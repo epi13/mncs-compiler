@@ -4723,12 +4723,35 @@ fn seq_view_up_to_type(base_ty: VmType) -> (result: VmType) {
     }
     return nested_seq_vm_type(seq_element_vm_type(base_ty), 2, base_ty.bound_value);
 }
+fn seq_view_override_outer_bound(default_ty: VmType, len: u64, length_valid: bool) -> (result: VmType) {
+    if length_valid || !(decl.view_bound_is_concrete(len)) || len == 0 || len > 65536 {
+        return default_ty;
+    }
+    if is_single_level_seq_vm_type(default_ty) {
+        return VmType { ..default_ty, bound_kind: 2, bound_value: len };
+    }
+    return nested_seq_vm_type(seq_element_vm_type(default_ty), 2, len);
+}
+fn seq_view_target_type(base_ty: VmType, inst_ty: decl.SemType) -> (result: VmType) {
+    let default_ty: VmType = seq_view_up_to_type(base_ty);
+    if !(default_ty.valid) { return invalid_vm_type(); }
+    return match inst_ty {
+        decl.SemType.TSeqExact { element: elem, length: len, length_valid: lv } =>
+            seq_view_override_outer_bound(default_ty, len, lv),
+        decl.SemType.TSeq => default_ty,
+        decl.SemType.TBool => default_ty,
+        decl.SemType.TByte => default_ty,
+        decl.SemType.TInt { width: w, signed: s } => default_ty,
+        decl.SemType.TNamed { start: s, end: e } => default_ty,
+        decl.SemType.TPoison => default_ty
+    };
+}
 fn prop_seq_view_from_base(prop: SeqPropState, blk_id: u64, inst: ssa.Instruction, rest: ssa.InstructionList, base_id: u64) -> (result: PropBlkInstsWalk) {
     let base: VmValTypeLookup = lookup_vm_value_type(prop.seq_vals, base_id);
     if !(base.found) || !(is_seq_vm_type(base.ty)) || base.ty.bound_value == 0 {
         return PropBlkInstsWalk { prop: prop, blk_id: blk_id, rest: rest };
     }
-    let view_ty: VmType = seq_view_up_to_type(base.ty);
+    let view_ty: VmType = seq_view_target_type(base.ty, inst.ty);
     if !(view_ty.valid) {
         return PropBlkInstsWalk { prop: SeqPropState { ..prop, ok: false, error_code: 4, error_block: blk_id, error_inst: inst.id }, blk_id: blk_id, rest: ssa.InstructionList.QNil };
     }
@@ -5079,7 +5102,7 @@ fn lower_spec_seq_view_emit(st: SpecInstListWalk, inst: ssa.Instruction, rest: s
     if !(vm_val_is_u64(st.val_types, start_id)) || !(vm_val_is_u64(st.val_types, end_id)) {
         return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 7, error_inst: inst.id };
     }
-    let view_ty: VmType = seq_view_up_to_type(base.ty);
+    let view_ty: VmType = seq_view_target_type(base.ty, inst.ty);
     if !(view_ty.valid) {
         return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 4, error_inst: inst.id };
     }

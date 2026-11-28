@@ -1,0 +1,344 @@
+mncs 0.18;
+module tests.compiler_decl_vm_emit_view_narrow;
+
+use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.ssa.v1 as ssa;
+use mncs.compiler.vm_emit.v1 as vm_emit;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+fn has_obl(obls: decl.OblList, wanted_kind: u64, wanted_status: u64) -> (result: bool) {
+    iterate i up_to 256 carrying rest: decl.OblList = obls {
+        let hit: bool = match rest {
+            decl.OblList.LNil => false,
+            decl.OblList.LCons { head: h, tail: t } => h.kind == wanted_kind && h.status == wanted_status
+        };
+        if hit { return true; }
+        let empty: bool = match rest {
+            decl.OblList.LNil => true,
+            decl.OblList.LCons { head: h, tail: t } => false
+        };
+        if empty { return false; }
+        next rest = match rest {
+            decl.OblList.LNil => decl.OblList.LNil,
+            decl.OblList.LCons { head: h, tail: t } => t
+        };
+    }
+    return false;
+}
+
+fn has_any_fail(obls: decl.OblList) -> (result: bool) {
+    iterate i up_to 256 carrying rest: decl.OblList = obls {
+        let hit: bool = match rest {
+            decl.OblList.LNil => false,
+            decl.OblList.LCons { head: h, tail: t } => h.status == 1
+        };
+        if hit { return true; }
+        let empty: bool = match rest {
+            decl.OblList.LNil => true,
+            decl.OblList.LCons { head: h, tail: t } => false
+        };
+        if empty { return false; }
+        next rest = match rest {
+            decl.OblList.LNil => decl.OblList.LNil,
+            decl.OblList.LCons { head: h, tail: t } => t
+        };
+    }
+    return false;
+}
+
+fn inst_list_has_view_construct(insts: vm_emit.VmInstructionList, from_outer: u64, to_outer: u64, inner_bound: u64) -> (result: bool) {
+    iterate i up_to 128 carrying rest: vm_emit.VmInstructionList = insts {
+        let hit: bool = match rest {
+            vm_emit.VmInstructionList.VINil => false,
+            vm_emit.VmInstructionList.VICons { head: h, tail: t } =>
+                h.opcode == 17
+                && h.from_ty.valid && h.from_ty.kind == 6 && h.from_ty.bound_kind == 2
+                && h.from_ty.bound_value == from_outer && h.from_ty.inner_bound_kind == 2
+                && h.from_ty.inner_bound_value == inner_bound
+                && h.ty.valid && h.ty.kind == 6 && h.ty.bound_kind == 2
+                && h.ty.bound_value == to_outer && h.ty.inner_bound_kind == 2
+                && h.ty.inner_bound_value == inner_bound
+        };
+        if hit { return true; }
+        let empty: bool = match rest {
+            vm_emit.VmInstructionList.VINil => true,
+            vm_emit.VmInstructionList.VICons { head: h, tail: t } => false
+        };
+        if empty { return false; }
+        next rest = match rest {
+            vm_emit.VmInstructionList.VINil => vm_emit.VmInstructionList.VINil,
+            vm_emit.VmInstructionList.VICons { head: h, tail: t } => t
+        };
+    }
+    return false;
+}
+
+fn blocks_have_view_construct(blocks: vm_emit.VmBlockList, from_outer: u64, to_outer: u64, inner_bound: u64) -> (result: bool) {
+    iterate i up_to 64 carrying rest: vm_emit.VmBlockList = blocks {
+        let hit: bool = match rest {
+            vm_emit.VmBlockList.VBNil => false,
+            vm_emit.VmBlockList.VBCons { head: b, tail: t } => inst_list_has_view_construct(b.instructions, from_outer, to_outer, inner_bound)
+        };
+        if hit { return true; }
+        let empty: bool = match rest {
+            vm_emit.VmBlockList.VBNil => true,
+            vm_emit.VmBlockList.VBCons { head: b, tail: t } => false
+        };
+        if empty { return false; }
+        next rest = match rest {
+            vm_emit.VmBlockList.VBNil => vm_emit.VmBlockList.VBNil,
+            vm_emit.VmBlockList.VBCons { head: b, tail: t } => t
+        };
+    }
+    return false;
+}
+
+fn fns_have_view_construct(fns: vm_emit.VmFunctionList, from_outer: u64, to_outer: u64, inner_bound: u64) -> (result: bool) {
+    iterate i up_to 32 carrying rest: vm_emit.VmFunctionList = fns {
+        let hit: bool = match rest {
+            vm_emit.VmFunctionList.VFNil => false,
+            vm_emit.VmFunctionList.VFCons { head: f, tail: t } => blocks_have_view_construct(f.blocks, from_outer, to_outer, inner_bound)
+        };
+        if hit { return true; }
+        let empty: bool = match rest {
+            vm_emit.VmFunctionList.VFNil => true,
+            vm_emit.VmFunctionList.VFCons { head: f, tail: t } => false
+        };
+        if empty { return false; }
+        next rest = match rest {
+            vm_emit.VmFunctionList.VFNil => vm_emit.VmFunctionList.VFNil,
+            vm_emit.VmFunctionList.VFCons { head: f, tail: t } => t
+        };
+    }
+    return false;
+}
+
+test decl_accepts_generic_nested_view_narrow_profile_019() -> (result: TestResult) {
+    // len=203
+    let src: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 57, 59, 32, 109, 111, 100, 117, 108,
+        101, 32, 109, 46, 118, 49, 59, 10, 102, 110, 32, 102, 60, 80, 58, 32,
+        78, 97, 116, 44, 32, 78, 58, 32, 78, 97, 116, 62, 40, 102, 108, 97,
+        116, 58, 32, 91, 91, 98, 121, 116, 101, 59, 32, 117, 112, 95, 116, 111,
+        32, 78, 93, 59, 32, 117, 112, 95, 116, 111, 32, 80, 93, 44, 32, 115,
+        58, 32, 117, 54, 52, 44, 32, 101, 58, 32, 117, 54, 52, 41, 32, 45,
+        62, 32, 40, 114, 58, 32, 91, 91, 98, 121, 116, 101, 59, 32, 117, 112,
+        95, 116, 111, 32, 78, 93, 59, 32, 117, 112, 95, 116, 111, 32, 49, 48,
+        50, 52, 93, 41, 32, 123, 10, 32, 32, 32, 32, 105, 102, 32, 115, 32,
+        62, 32, 102, 108, 97, 116, 46, 108, 101, 110, 32, 123, 32, 114, 101, 116,
+        117, 114, 110, 32, 102, 108, 97, 116, 91, 48, 46, 46, 48, 93, 59, 32,
+        125, 10, 32, 32, 32, 32, 114, 101, 116, 117, 114, 110, 32, 102, 108, 97,
+        116, 91, 115, 46, 46, 101, 93, 59, 10, 125, 10
+    ];
+    let res: decl.UnitProve = decl.prove_unit<1, 256>([src], 256, 203);
+    let ok: bool = res.ok && !(has_any_fail(res.obls)) && has_obl(res.obls, 79, 2);
+    return from_assertion(equals_bool(true, ok, 4401));
+}
+
+test decl_accepts_concrete_nested_view_narrow_profile_019() -> (result: TestResult) {
+    // len=192
+    let src: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 57, 59, 32, 109, 111, 100, 117, 108,
+        101, 32, 109, 46, 118, 49, 59, 10, 102, 110, 32, 102, 40, 102, 108, 97,
+        116, 58, 32, 91, 91, 98, 121, 116, 101, 59, 32, 117, 112, 95, 116, 111,
+        32, 51, 50, 93, 59, 32, 117, 112, 95, 116, 111, 32, 52, 48, 57, 54,
+        93, 44, 32, 115, 58, 32, 117, 54, 52, 44, 32, 101, 58, 32, 117, 54,
+        52, 41, 32, 45, 62, 32, 40, 114, 58, 32, 91, 91, 98, 121, 116, 101,
+        59, 32, 117, 112, 95, 116, 111, 32, 51, 50, 93, 59, 32, 117, 112, 95,
+        116, 111, 32, 49, 48, 50, 52, 93, 41, 32, 123, 10, 32, 32, 32, 32,
+        105, 102, 32, 115, 32, 62, 32, 102, 108, 97, 116, 46, 108, 101, 110, 32,
+        123, 32, 114, 101, 116, 117, 114, 110, 32, 102, 108, 97, 116, 91, 48, 46,
+        46, 48, 93, 59, 32, 125, 10, 32, 32, 32, 32, 114, 101, 116, 117, 114,
+        110, 32, 102, 108, 97, 116, 91, 115, 46, 46, 101, 93, 59, 10, 125, 10
+    ];
+    let res: decl.UnitProve = decl.prove_unit<1, 256>([src], 256, 192);
+    let ok: bool = res.ok && !(has_any_fail(res.obls)) && has_obl(res.obls, 79, 2);
+    return from_assertion(equals_bool(true, ok, 4402));
+}
+
+test decl_refuses_view_narrow_before_profile_014() -> (result: TestResult) {
+    // len=160
+    let src: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 51, 59, 32, 109, 111, 100, 117, 108,
+        101, 32, 109, 46, 118, 49, 59, 10, 102, 110, 32, 102, 60, 80, 58, 32,
+        78, 97, 116, 44, 32, 78, 58, 32, 78, 97, 116, 62, 40, 102, 108, 97,
+        116, 58, 32, 91, 91, 98, 121, 116, 101, 59, 32, 117, 112, 95, 116, 111,
+        32, 78, 93, 59, 32, 117, 112, 95, 116, 111, 32, 80, 93, 44, 32, 115,
+        58, 32, 117, 54, 52, 44, 32, 101, 58, 32, 117, 54, 52, 41, 32, 45,
+        62, 32, 40, 114, 58, 32, 91, 91, 98, 121, 116, 101, 59, 32, 117, 112,
+        95, 116, 111, 32, 78, 93, 59, 32, 117, 112, 95, 116, 111, 32, 49, 48,
+        50, 52, 93, 41, 32, 123, 10, 32, 32, 32, 32, 114, 101, 116, 117, 114,
+        110, 32, 102, 108, 97, 116, 91, 115, 46, 46, 101, 93, 59, 10, 125, 10
+    ];
+    let res: decl.UnitProve = decl.prove_unit<1, 256>([src], 256, 160);
+    let ok: bool = !(res.ok) && has_obl(res.obls, 100, 1);
+    return from_assertion(equals_bool(true, ok, 4403));
+}
+
+test decl_refuses_view_widen_and_dimension_mismatches() -> (result: TestResult) {
+    // len=146
+    let s_widen: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 57, 59, 32, 109, 111, 100, 117, 108,
+        101, 32, 109, 46, 118, 49, 59, 10, 102, 110, 32, 102, 40, 102, 108, 97,
+        116, 58, 32, 91, 91, 98, 121, 116, 101, 59, 32, 117, 112, 95, 116, 111,
+        32, 51, 50, 93, 59, 32, 117, 112, 95, 116, 111, 32, 56, 93, 44, 32,
+        115, 58, 32, 117, 54, 52, 44, 32, 101, 58, 32, 117, 54, 52, 41, 32,
+        45, 62, 32, 40, 114, 58, 32, 91, 91, 98, 121, 116, 101, 59, 32, 117,
+        112, 95, 116, 111, 32, 51, 50, 93, 59, 32, 117, 112, 95, 116, 111, 32,
+        49, 48, 50, 52, 93, 41, 32, 123, 10, 32, 32, 32, 32, 114, 101, 116,
+        117, 114, 110, 32, 102, 108, 97, 116, 91, 115, 46, 46, 101, 93, 59, 10,
+        125, 10
+    ];
+    // len=149
+    let s_inner: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 57, 59, 32, 109, 111, 100, 117, 108,
+        101, 32, 109, 46, 118, 49, 59, 10, 102, 110, 32, 102, 40, 102, 108, 97,
+        116, 58, 32, 91, 91, 98, 121, 116, 101, 59, 32, 117, 112, 95, 116, 111,
+        32, 49, 54, 93, 59, 32, 117, 112, 95, 116, 111, 32, 52, 48, 57, 54,
+        93, 44, 32, 115, 58, 32, 117, 54, 52, 44, 32, 101, 58, 32, 117, 54,
+        52, 41, 32, 45, 62, 32, 40, 114, 58, 32, 91, 91, 98, 121, 116, 101,
+        59, 32, 117, 112, 95, 116, 111, 32, 51, 50, 93, 59, 32, 117, 112, 95,
+        116, 111, 32, 49, 48, 50, 52, 93, 41, 32, 123, 10, 32, 32, 32, 32,
+        114, 101, 116, 117, 114, 110, 32, 102, 108, 97, 116, 91, 115, 46, 46, 101,
+        93, 59, 10, 125, 10
+    ];
+    // len=143
+    let s_exact: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 57, 59, 32, 109, 111, 100, 117, 108,
+        101, 32, 109, 46, 118, 49, 59, 10, 102, 110, 32, 102, 40, 102, 108, 97,
+        116, 58, 32, 91, 91, 98, 121, 116, 101, 59, 32, 117, 112, 95, 116, 111,
+        32, 51, 50, 93, 59, 32, 117, 112, 95, 116, 111, 32, 52, 48, 57, 54,
+        93, 44, 32, 115, 58, 32, 117, 54, 52, 44, 32, 101, 58, 32, 117, 54,
+        52, 41, 32, 45, 62, 32, 40, 114, 58, 32, 91, 91, 98, 121, 116, 101,
+        59, 32, 117, 112, 95, 116, 111, 32, 51, 50, 93, 59, 32, 49, 48, 50,
+        52, 93, 41, 32, 123, 10, 32, 32, 32, 32, 114, 101, 116, 117, 114, 110,
+        32, 102, 108, 97, 116, 91, 115, 46, 46, 101, 93, 59, 10, 125, 10
+    ];
+    // len=165
+    let s_gen: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 57, 59, 32, 109, 111, 100, 117, 108,
+        101, 32, 109, 46, 118, 49, 59, 10, 102, 110, 32, 102, 60, 80, 58, 32,
+        78, 97, 116, 44, 32, 81, 58, 32, 78, 97, 116, 44, 32, 78, 58, 32,
+        78, 97, 116, 62, 40, 102, 108, 97, 116, 58, 32, 91, 91, 98, 121, 116,
+        101, 59, 32, 117, 112, 95, 116, 111, 32, 78, 93, 59, 32, 117, 112, 95,
+        116, 111, 32, 80, 93, 44, 32, 115, 58, 32, 117, 54, 52, 44, 32, 101,
+        58, 32, 117, 54, 52, 41, 32, 45, 62, 32, 40, 114, 58, 32, 91, 91,
+        98, 121, 116, 101, 59, 32, 117, 112, 95, 116, 111, 32, 78, 93, 59, 32,
+        117, 112, 95, 116, 111, 32, 81, 93, 41, 32, 123, 10, 32, 32, 32, 32,
+        114, 101, 116, 117, 114, 110, 32, 102, 108, 97, 116, 91, 115, 46, 46, 101,
+        93, 59, 10, 125, 10
+    ];
+    let r1: decl.UnitProve = decl.prove_unit<1, 256>([s_widen], 256, 146);
+    let r2: decl.UnitProve = decl.prove_unit<1, 256>([s_inner], 256, 149);
+    let r3: decl.UnitProve = decl.prove_unit<1, 256>([s_exact], 256, 143);
+    let r4: decl.UnitProve = decl.prove_unit<1, 256>([s_gen], 256, 165);
+    let ok: bool = !(r1.ok) && has_obl(r1.obls, 100, 1)
+        && !(r2.ok) && has_obl(r2.obls, 100, 1)
+        && !(r3.ok) && has_obl(r3.obls, 100, 1)
+        && !(r4.ok) && has_obl(r4.obls, 100, 1);
+    return from_assertion(equals_bool(true, ok, 4404));
+}
+
+test ssa_lowers_and_verifies_narrowed_nested_view_slice() -> (result: TestResult) {
+    // len=203
+    let src: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 57, 59, 32, 109, 111, 100, 117, 108,
+        101, 32, 109, 46, 118, 49, 59, 10, 102, 110, 32, 102, 60, 80, 58, 32,
+        78, 97, 116, 44, 32, 78, 58, 32, 78, 97, 116, 62, 40, 102, 108, 97,
+        116, 58, 32, 91, 91, 98, 121, 116, 101, 59, 32, 117, 112, 95, 116, 111,
+        32, 78, 93, 59, 32, 117, 112, 95, 116, 111, 32, 80, 93, 44, 32, 115,
+        58, 32, 117, 54, 52, 44, 32, 101, 58, 32, 117, 54, 52, 41, 32, 45,
+        62, 32, 40, 114, 58, 32, 91, 91, 98, 121, 116, 101, 59, 32, 117, 112,
+        95, 116, 111, 32, 78, 93, 59, 32, 117, 112, 95, 116, 111, 32, 49, 48,
+        50, 52, 93, 41, 32, 123, 10, 32, 32, 32, 32, 105, 102, 32, 115, 32,
+        62, 32, 102, 108, 97, 116, 46, 108, 101, 110, 32, 123, 32, 114, 101, 116,
+        117, 114, 110, 32, 102, 108, 97, 116, 91, 48, 46, 46, 48, 93, 59, 32,
+        125, 10, 32, 32, 32, 32, 114, 101, 116, 117, 114, 110, 32, 102, 108, 97,
+        116, 91, 115, 46, 46, 101, 93, 59, 10, 125, 10
+    ];
+    let res: ssa.ValueSsaSummary = ssa.lower_flow_unit_value_ssa<1, 256>([src], 256, 203);
+    let ok: bool = res.valid && res.function_count == 1 && res.verified_function_count == 1;
+    return from_assertion(equals_bool(true, ok, 4405));
+}
+
+
+fn first_fn_decl(fns: decl.FnList) -> (result: decl.FnDecl) {
+    return match fns {
+        decl.FnList.DNil => vm_emit.dummy_fn_decl(),
+        decl.FnList.DCons { head: h, tail: t } => h
+    };
+}
+
+fn nat_list_2(a: u64, b: u64) -> (result: vm_emit.VmNatArgList) {
+    return vm_emit.VmNatArgList.NACons {
+        head: vm_emit.VmNatArg { value: a },
+        tail: vm_emit.VmNatArgList.NACons {
+            head: vm_emit.VmNatArg { value: b },
+            tail: vm_emit.VmNatArgList.NANil
+        }
+    };
+}
+
+test vm_emit_lowers_narrowed_nested_view_for_8_and_4096() -> (result: TestResult) {
+    // len=203
+    let src: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 57, 59, 32, 109, 111, 100, 117, 108,
+        101, 32, 109, 46, 118, 49, 59, 10, 102, 110, 32, 102, 60, 80, 58, 32,
+        78, 97, 116, 44, 32, 78, 58, 32, 78, 97, 116, 62, 40, 102, 108, 97,
+        116, 58, 32, 91, 91, 98, 121, 116, 101, 59, 32, 117, 112, 95, 116, 111,
+        32, 78, 93, 59, 32, 117, 112, 95, 116, 111, 32, 80, 93, 44, 32, 115,
+        58, 32, 117, 54, 52, 44, 32, 101, 58, 32, 117, 54, 52, 41, 32, 45,
+        62, 32, 40, 114, 58, 32, 91, 91, 98, 121, 116, 101, 59, 32, 117, 112,
+        95, 116, 111, 32, 78, 93, 59, 32, 117, 112, 95, 116, 111, 32, 49, 48,
+        50, 52, 93, 41, 32, 123, 10, 32, 32, 32, 32, 105, 102, 32, 115, 32,
+        62, 32, 102, 108, 97, 116, 46, 108, 101, 110, 32, 123, 32, 114, 101, 116,
+        117, 114, 110, 32, 102, 108, 97, 116, 91, 48, 46, 46, 48, 93, 59, 32,
+        125, 10, 32, 32, 32, 32, 114, 101, 116, 117, 114, 110, 32, 102, 108, 97,
+        116, 91, 115, 46, 46, 101, 93, 59, 10, 125, 10
+    ];
+    let unit: decl.Unit = decl.parse_unit<1, 256>([src], 256, 203);
+    let summary: ssa.ValueSsaSummary = ssa.lower_flow_unit_value_ssa<1, 256>([src], 256, 203);
+    let fn_lk: ssa.ValueSsaFunctionLookup = ssa.value_ssa_function_at(summary, 0);
+    let fn_ssa: ssa.Function = fn_lk.function;
+    let fn_decl: decl.FnDecl = first_fn_decl(unit.fns);
+    let schemas: vm_emit.VmSchemas = vm_emit.empty_vm_schemas();
+    let l8: vm_emit.SingleFnLowerResult = vm_emit.lower_ssa_fn_specialized_with_schemas<1, 256>(
+        [src], 256, 203, fn_ssa, fn_decl, nat_list_2(8, 32), schemas
+    );
+    let l4: vm_emit.SingleFnLowerResult = vm_emit.lower_ssa_fn_specialized_with_schemas<1, 256>(
+        [src], 256, 203, fn_ssa, fn_decl, nat_list_2(4096, 32), schemas
+    );
+    let ok: bool = l8.ok && l8.error_code == 0
+        && blocks_have_view_construct(l8.vm_fn.blocks, 8, 1024, 32)
+        && l4.ok && l4.error_code == 0
+        && blocks_have_view_construct(l4.vm_fn.blocks, 4096, 1024, 32);
+    return from_assertion(equals_bool(true, ok, 4406));
+}
+
+test vm_emit_lowers_concrete_nested_view_narrow_4_to_2() -> (result: TestResult) {
+    // len=140
+    let src: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 57, 59, 32, 109, 111, 100, 117, 108,
+        101, 32, 109, 46, 118, 49, 59, 10, 102, 110, 32, 110, 97, 114, 114, 111,
+        119, 40, 120, 58, 32, 91, 91, 98, 121, 116, 101, 59, 32, 117, 112, 95,
+        116, 111, 32, 56, 93, 59, 32, 117, 112, 95, 116, 111, 32, 52, 93, 44,
+        32, 115, 58, 32, 117, 54, 52, 44, 32, 101, 58, 32, 117, 54, 52, 41,
+        32, 45, 62, 32, 40, 114, 58, 32, 91, 91, 98, 121, 116, 101, 59, 32,
+        117, 112, 95, 116, 111, 32, 56, 93, 59, 32, 117, 112, 95, 116, 111, 32,
+        50, 93, 41, 32, 123, 10, 32, 32, 32, 32, 114, 101, 116, 117, 114, 110,
+        32, 120, 91, 115, 46, 46, 101, 93, 59, 10, 125, 10
+    ];
+    let unit: decl.Unit = decl.parse_unit<1, 256>([src], 256, 140);
+    let summary: ssa.ValueSsaSummary = ssa.lower_flow_unit_value_ssa<1, 256>([src], 256, 140);
+    let fn_lk: ssa.ValueSsaFunctionLookup = ssa.value_ssa_function_at(summary, 0);
+    let fn_ssa: ssa.Function = fn_lk.function;
+    let fn_decl: decl.FnDecl = first_fn_decl(unit.fns);
+    let schemas: vm_emit.VmSchemas = vm_emit.empty_vm_schemas();
+    let l: vm_emit.SingleFnLowerResult = vm_emit.lower_ssa_fn_specialized_with_schemas<1, 256>(
+        [src], 256, 140, fn_ssa, fn_decl, vm_emit.VmNatArgList.NANil, schemas
+    );
+    let ok: bool = l.ok && l.error_code == 0
+        && blocks_have_view_construct(l.vm_fn.blocks, 4, 2, 8);
+    return from_assertion(equals_bool(true, ok, 4407));
+}

@@ -1,0 +1,224 @@
+{
+  "schema": "mncs.self-host.stage1-project-view-narrow-blocker-resolution/1",
+  "recorded_at_utc": "2026-11-28T20:41:00Z",
+  "environment_session_id": "ses_4cfdaeea80b08d38",
+  "milestone": {
+    "id": "self_host_stage1_project_view_narrow_blocker_resolution",
+    "target": "mncs:0.2:function:mncs.test.vm_emit_project_module_caller.v1::call_compile_and_emit_project_vm_module",
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,32>",
+    "resolved_blocker": {
+      "callable": "mncs:0.2:function:mncs.compiler.project.v1::module_pages",
+      "function_index": 11,
+      "original_error_code": 1,
+      "original_phase": 12,
+      "source_start": 1861,
+      "source_end": 1877,
+      "expression": "flat_pages[0..0]",
+      "root_cause": "decl.mncs::finish_slice_required only accepted exact sem_eq(result_ty, required) and emitted MNE188 (kind 100) for Profile 0.14+ contextual sequence-view narrowing from [[byte; up_to N]; up_to P] (ceiling 65536) to [[byte; up_to N]; up_to 1024]. Downstream, decl::verify_top_sequence_view_types, ssa::emit_sequence_view, ssa::verify_sequence_view_values, and vm_emit::prop_seq_view_from_base / lower_spec_seq_view_emit also assumed the view outer bound always equaled the source sequence bound.",
+      "fix": "Added view_bound_ceiling, sem_eq_seq_elem_exact, and view_narrow_ok in src/compiler/decl.mncs (matching Stage-0 Profile 0.14+ view_narrow_dimensions + source_bound.ceiling(), preserving both sequence dimensions and runtime bounds obligation 79), wired view_narrow_ok into decl::finish_slice_required, decl::verify_top_sequence_view_types, ssa::emit_sequence_view, and ssa::verify_sequence_view_values, and added seq_view_target_type in src/compiler/vm_emit.mncs so ViewConstruct (opcode 17) carries the narrowed concrete outer view_bound while preserving the inner bound and source_bound.",
+      "functions_advanced_from": 11,
+      "functions_advanced_to": 392,
+      "functions_cleared": 381,
+      "status": "RESOLVED"
+    },
+    "next_blocker": {
+      "callable": "mncs:0.2:function:mncs.compiler.project.v1::duplicate_scan_candidate",
+      "function_index": 392,
+      "error_block": 0,
+      "error_instruction": 0,
+      "error_code": 1,
+      "phase": 12,
+      "ssa_kind": 0,
+      "expected_type_kind": 0,
+      "observed_type_kind": 0,
+      "source_start": 35283,
+      "source_end": 35294,
+      "source_line": 637,
+      "source_excerpt": "decl.Header",
+      "summary": "Declaration/SSA lowering refusal (phase 12, error_code 1) at `let header: decl.Header = candidate.unit.header;` in mncs.compiler.project.v1::duplicate_scan_candidate."
+    },
+    "stage1_claimed": false,
+    "stage2_claimed": false,
+    "stage1_to_stage2_rebuild": "UNKNOWN"
+  },
+  "identities": {
+    "baseline_compiler_revision": "f760040f6f8bc1e8a5c325505e4f5a30198dc5f3",
+    "stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+    "toolchain_language_revision": "8fa2e71ac3f62548ca61ea7b12d8640e85d4fc08",
+    "emitter_probe_bin": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+    "emitter_probe_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+    "vm_revision": "da99dee282336c5acdc91359b14f477745c77f77",
+    "vm_bin": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+    "vm_bin_sha256": "402fde9efe3e7fa27e19762889b74240a82459b0f61dd9b2aba5b02a2ccd2b38",
+    "compiler_sources": {
+      "src/compiler/decl.mncs": "4fdc6572aeb993ce6e263f4b7c093a7bc57f1363a101d3ad357feda0bbcd1e0f",
+      "src/compiler/ssa.mncs": "4b93b11d8298ab9b8dd30ee05bbc41ddba30430ef7e5feb9bc7da59e7a143d88",
+      "src/compiler/vm_emit.mncs": "6fafff3551dec427766c13cd73fcbfc9239c9cf5aa1b5557b202978a0dd5f4be",
+      "src/compiler/project.mncs": "b7335c5ff776b941530380f651dbbe39cc6d5baef27a30fc6ece7567a0cf69f5",
+      "tests/decl_vm_emit_view_narrow_suite.mncs": "bf4c4bc6e8cc225efd381734e1bed0faa8fda8863047d2984734c42253a398ea",
+      "tests/vm_emit_nested_seq_call_suite.mncs": "4a331a15c731f0f51f76dc844354d560247db5ed1a9152d16cca929a8f312658",
+      "tests/decl_vm_emit_implicit_nat_suite.mncs": "246e736c05a1b8b58aef9249dc4f48430a84ecff2e0be386e236ccd72a774b8b"
+    }
+  },
+  "locked_stage0_parity_fixtures": {
+    "oracle_bin": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs",
+    "declaration_inventory_cases": {
+      "generic_p_to_1024_p019": {
+        "stage0_valid": true,
+        "stage0_codes": [],
+        "native_matches": true
+      },
+      "concrete_narrow_4096_to_1024_p019": {
+        "stage0_valid": true,
+        "stage0_codes": [],
+        "native_matches": true
+      },
+      "concrete_widen_8_to_1024_p019_refuse": {
+        "stage0_valid": false,
+        "stage0_codes": [
+          "MNE188",
+          "MNE188"
+        ],
+        "native_matches": true
+      },
+      "narrow_64_to_16_p014": {
+        "stage0_valid": true,
+        "stage0_codes": [],
+        "native_matches": true
+      },
+      "narrow_64_to_16_p013_refuse": {
+        "stage0_valid": false,
+        "stage0_codes": [
+          "MNE188",
+          "MNE103"
+        ],
+        "native_matches": true
+      },
+      "inner_mismatch_p019_refuse": {
+        "stage0_valid": false,
+        "stage0_codes": [
+          "MNE188",
+          "MNE103"
+        ],
+        "native_matches": true
+      },
+      "exact_target_p019_refuse": {
+        "stage0_valid": false,
+        "stage0_codes": [
+          "MNE188",
+          "MNE103"
+        ],
+        "native_matches": true
+      },
+      "generic_p_to_q_p019_refuse": {
+        "stage0_valid": false,
+        "stage0_codes": [
+          "MNE188",
+          "MNE103"
+        ],
+        "native_matches": true
+      }
+    },
+    "runtime_call_cases": {
+      "caller8_empty_0_0": {
+        "status": "returned"
+      },
+      "caller8_nonempty_0_2": {
+        "status": "returned"
+      },
+      "caller4096_empty_0_0": {
+        "status": "returned"
+      },
+      "caller4096_nonempty_0_2": {
+        "status": "returned"
+      },
+      "narrow_4_to_2_empty_0_0": {
+        "status": "returned"
+      },
+      "narrow_4_to_2_nonempty_0_2": {
+        "status": "returned"
+      },
+      "narrow_4_to_2_oob_0_3": {
+        "status": "runtime_failure"
+      },
+      "narrow_4_to_2_inverted_2_1": {
+        "status": "runtime_failure"
+      }
+    }
+  },
+  "ambient_mncs_regressions": {
+    "decl_vm_emit_view_narrow_suite": {
+      "source": "tests/decl_vm_emit_view_narrow_suite.mncs",
+      "source_sha256": "bf4c4bc6e8cc225efd381734e1bed0faa8fda8863047d2984734c42253a398ea",
+      "verdict": "PASS",
+      "passed": 7,
+      "failed": 0,
+      "total": 7,
+      "step_budget": 2000000
+    },
+    "vm_emit_nested_seq_call_suite": {
+      "source": "tests/vm_emit_nested_seq_call_suite.mncs",
+      "source_sha256": "4a331a15c731f0f51f76dc844354d560247db5ed1a9152d16cca929a8f312658",
+      "verdict": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "total": 2,
+      "step_budget": 200000
+    },
+    "decl_vm_emit_implicit_nat_suite": {
+      "source": "tests/decl_vm_emit_implicit_nat_suite.mncs",
+      "source_sha256": "246e736c05a1b8b58aef9249dc4f48430a84ecff2e0be386e236ccd72a774b8b",
+      "verdict": "PASS",
+      "passed": 6,
+      "failed": 0,
+      "total": 6,
+      "step_budget": 200000
+    }
+  },
+  "real_target_emission_probe": {
+    "target": "mncs:0.2:function:mncs.test.vm_emit_project_module_caller.v1::call_compile_and_emit_project_vm_module",
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,32>",
+    "selected_emitter_specialization": [
+      4096,
+      1024
+    ],
+    "memory_guard_bytes": 8589934592,
+    "probe_status": "returned",
+    "total_wall_seconds": 199.107,
+    "emitter_probe": {
+      "elapsed_seconds": 198.478,
+      "request_bytes": 5000904,
+      "response_bytes": 3385,
+      "response_encoding": "compact",
+      "wait_elapsed_seconds": 112.6529,
+      "response_parse_seconds": 0.0001,
+      "reported_execution_steps": 1,
+      "child_peak_rss_bytes": 6072266752,
+      "backend": "cranelift",
+      "program_released_after_identities": true
+    },
+    "emission": {
+      "ok": false,
+      "detail": {
+        "ok": false,
+        "error_code": 1,
+        "error_function": 392,
+        "error_block": 0,
+        "error_instruction": 0,
+        "callable": "mncs:0.2:function:mncs.compiler.project.v1::duplicate_scan_candidate",
+        "phase": 12,
+        "ssa_kind": 0,
+        "expected_type_kind": 0,
+        "observed_type_kind": 0,
+        "observed_nominal": null,
+        "source_start": 35283,
+        "source_end": 35294
+      },
+      "function_count": 0,
+      "record_type_count": 0,
+      "finite_type_count": 0,
+      "block_count": 0,
+      "instruction_count": 0
+    }
+  }
+}

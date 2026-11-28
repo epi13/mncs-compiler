@@ -5480,6 +5480,62 @@ fn seq_borrow_expected<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
 fn view_bound_is_concrete(length: u64) -> (result: bool) {
     return length < 18446744073709550591;
 }
+fn view_bound_ceiling(length: u64) -> (result: u64) {
+    if view_bound_is_concrete(length) { return length; }
+    if view_generic_bound_index(length) > 0 || exact_generic_bound_index(length) > 0 { return 65536; }
+    return 0;
+}
+fn sem_eq_seq_elem_exact<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: SemType, b: SemType) -> (result: bool) {
+    return match a {
+        TSeqExact { element: ea, length: la, length_valid: va } => match b {
+            TSeqExact { element: eb, length: lb, length_valid: vb } => la == lb && seq_validity_matches(va, vb) && sem_eq<P, N>(pages, stride, total, ea, eb),
+            TBool => false,
+            TByte => false,
+            TInt { width: w, signed: s } => false,
+            TNamed { start: s, end: e } => false,
+            TSeq => false,
+            TPoison => false
+        },
+        TBool => sem_eq<P, N>(pages, stride, total, a, b),
+        TByte => sem_eq<P, N>(pages, stride, total, a, b),
+        TInt { width: w, signed: s } => sem_eq<P, N>(pages, stride, total, a, b),
+        TNamed { start: s, end: e } => sem_eq<P, N>(pages, stride, total, a, b),
+        TSeq => sem_eq<P, N>(pages, stride, total, a, b),
+        TPoison => false
+    };
+}
+// Profile 0.14+ view-to-view narrowing (Stage-0 view_narrow_dimensions +
+// source_bound.ceiling()): an `[E; up_to A]` view (including symbolic generic
+// `up_to P` whose ceiling is MAX_SEQUENCE_BOUND = 65536) narrows to a concrete
+// `[E; up_to B]` view when `B < ceiling(A)` and both element dimensions match.
+fn view_narrow_ok<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, actual: SemType, expected: SemType) -> (result: bool) {
+    return match actual {
+        TSeqExact { element: actual_elem, length: actual_len, length_valid: actual_valid } =>
+            view_narrow_expected<P, N>(pages, stride, total, expected, actual_elem, actual_len, actual_valid),
+        TBool => false,
+        TByte => false,
+        TInt { width: w, signed: s } => false,
+        TNamed { start: s, end: e } => false,
+        TSeq => false,
+        TPoison => false
+    };
+}
+fn view_narrow_expected<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, expected: SemType, actual_elem: SemType, actual_len: u64, actual_valid: bool) -> (result: bool) {
+    if actual_valid { return false; }
+    let source_cap: u64 = view_bound_ceiling(actual_len);
+    if source_cap == 0 { return false; }
+    return match expected {
+        TSeqExact { element: expected_elem, length: new_cap, length_valid: expected_valid } =>
+            !(expected_valid) && view_bound_is_concrete(new_cap) && new_cap > 0 && new_cap < source_cap
+                && sem_eq_seq_elem_exact<P, N>(pages, stride, total, actual_elem, expected_elem),
+        TBool => false,
+        TByte => false,
+        TInt { width: w, signed: s } => false,
+        TNamed { start: s, end: e } => false,
+        TSeq => false,
+        TPoison => false
+    };
+}
 fn is_int_ty(ty: SemType) -> (result: bool) {
     return match ty { TInt { width: w, signed: s } => true, TBool => false, TByte => false, TNamed { start: s, end: e } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false, TPoison => false };
 }
@@ -8735,6 +8791,10 @@ fn finish_slice_expected<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
 }
 fn finish_slice_required<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, base_ty: SemType, result_ty: SemType, required: SemType, start: u64, end: u64) -> (result: SemState) {
     if sem_eq<P, N>(pages, stride, total, result_ty, required) { return finish_slice<P, N>(pages, stride, total, st, base_ty, result_ty, start, end); }
+    let head: parser.Header = header<P, N>(pages, stride, total);
+    if profile_at_least_minor<P, N>(pages, stride, total, head.version_start, head.version_end, 14) && view_narrow_ok<P, N>(pages, stride, total, result_ty, required) {
+        return finish_slice<P, N>(pages, stride, total, st, base_ty, required, start, end);
+    }
     let mismatch: SemState = sem_emit(st, 100, start, end, 1);
     return finish_slice<P, N>(pages, stride, total, mismatch, base_ty, result_ty, start, end);
 }
@@ -10128,7 +10188,9 @@ fn verify_top_sequence_view_base<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
     };
 }
 fn verify_top_sequence_view_types<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, ty: SemType, base_ty: SemType, start_ty: SemType, end_ty: SemType, rest: TyStack) -> (result: TDepth) {
-    if !(is_sequence_sem(base_ty)) || !(is_u64_ty(start_ty)) || !(is_u64_ty(end_ty)) || !(sem_eq<P, N>(pages, stride, total, ty, sequence_view_type(base_ty))) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
+    let view_ty: SemType = sequence_view_type(base_ty);
+    let ty_ok: bool = sem_eq<P, N>(pages, stride, total, ty, view_ty) || view_narrow_ok<P, N>(pages, stride, total, view_ty, ty);
+    if !(is_sequence_sem(base_ty)) || !(is_u64_ty(start_ty)) || !(is_u64_ty(end_ty)) || !(ty_ok) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
     return TDepth { rest: t, stack: TyStack.WCons { head: ty, tail: rest }, depth: st.depth - 2, ok: true };
 }
 fn verify_top_cast(st: TDepth, t: TOpList, ty: SemType) -> (result: TDepth) {
