@@ -1,0 +1,141 @@
+{
+  "schema": "mncs.self-host.stage1-project-implicit-nat-blocker-resolution/1",
+  "recorded_at_utc": "2026-11-28T18:57:00Z",
+  "environment_session_id": "ses_5ffbca4c88c015b0",
+  "milestone": {
+    "id": "self_host_stage1_project_implicit_nat_blocker_resolution",
+    "target": "mncs:0.2:function:mncs.test.vm_emit_project_module_caller.v1::call_compile_and_emit_project_vm_module",
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,32>",
+    "resolved_blocker": {
+      "callable": "mncs:0.2:function:mncs.compiler.project.v1::source_ordered",
+      "function_index": 3,
+      "original_error_code": 1,
+      "original_phase": 12,
+      "expression": "source_order_step(sources, i, st)",
+      "root_cause": "Two coupled gaps: (1) decl.mncs::seed_call rejected every generic call with omitted `<...>` via MNE220 (kind 68) instead of implementing Profile 0.13+ deterministic generic argument inference matching Stage-0 frontend.rs::infer_generic_args; (2) vm_emit.mncs::parse_call_nat_args returned NANil when a call omitted `<...>`, leaving generic callees without concrete callee_nat_args for specialization.",
+      "fix": "Added iterative speculative Profile 0.13+ generic argument inference (KCallInfer, infer_call_generics, specialize_call_sig_inferred) gated on SemCtx.profile_013 in src/compiler/decl.mncs, and added implicit callee_nat_args inference (infer_callee_nat_args_from_decl, resolve_implicit_call_nat_args_in_vm_fn_od) wired into on-demand closure emission in src/compiler/vm_emit.mncs.",
+      "functions_advanced_from": 3,
+      "functions_advanced_to": 10,
+      "status": "RESOLVED"
+    },
+    "next_blocker": {
+      "callable": "mncs:0.2:function:mncs.compiler.project.v1::build_one_module",
+      "function_index": 10,
+      "error_block": 3,
+      "error_instruction": 20,
+      "error_code": 4,
+      "phase": 8,
+      "ssa_kind": 3,
+      "expected_type_kind": 8,
+      "observed_type_kind": 6,
+      "source_start": 28891,
+      "source_end": 28937,
+      "source_excerpt": "module_pages<M, N>(sources, flat_pages, index)",
+      "summary": "Call instruction returning nested scalar sequence `[[byte; up_to N]; up_to 1024]` (observed_type_kind 6) with generic inner Nat parameter `N` failed result-type resolution at phase 8 in mncs.compiler.project.v1::build_one_module."
+    },
+    "stage1_claimed": false,
+    "stage2_claimed": false,
+    "stage1_to_stage2_rebuild": "UNKNOWN"
+  },
+  "identities": {
+    "baseline_compiler_revision": "8a63f7ca9a40811457f4ca6259537b2e1ded0a0f",
+    "stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+    "toolchain_language_revision": "8fa2e71ac3f62548ca61ea7b12d8640e85d4fc08",
+    "emitter_probe_bin": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+    "emitter_probe_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+    "vm_revision": "da99dee282336c5acdc91359b14f477745c77f77",
+    "vm_bin": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+    "vm_bin_sha256": "402fde9efe3e7fa27e19762889b74240a82459b0f61dd9b2aba5b02a2ccd2b38",
+    "compiler_sources": {
+      "src/compiler/decl.mncs": "70dff15248ffcadaef9720bee49a3fe270ef810561e85b1e792a74caf4d86df8",
+      "src/compiler/vm_emit.mncs": "1ca85e51821f9d69f5bae71144c1bcb962f177e144d88adb4c12b9c34892bcd3",
+      "src/compiler/project.mncs": "b7335c5ff776b941530380f651dbbe39cc6d5baef27a30fc6ece7567a0cf69f5",
+      "tests/decl_vm_emit_implicit_nat_suite.mncs": "246e736c05a1b8b58aef9249dc4f48430a84ecff2e0be386e236ccd72a774b8b",
+      "tests/vm_emit_nominal_seq_project_suite.mncs": "efb21a5f77aac8694b07c428b9b261f14808dd339405af911b582bc241ca665b"
+    }
+  },
+  "locked_stage0_parity_fixtures": {
+    "oracle_bin": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs",
+    "cases": {
+      "pos_forward_profile_019": { "stage0_valid": true, "stage0_codes": [], "native_decl_matches": true },
+      "pos_concrete_profile_019": { "stage0_valid": true, "stage0_codes": [], "native_decl_matches": true },
+      "neg_profile_012": { "stage0_valid": false, "stage0_codes": ["MNE220"], "native_decl_matches": true },
+      "neg_conflicting_bounds": { "stage0_valid": false, "stage0_codes": ["MNE220"], "native_decl_matches": true },
+      "neg_exact_to_up_to": { "stage0_valid": false, "stage0_codes": ["MNE220"], "native_decl_matches": true }
+    }
+  },
+  "ambient_mncs_regressions": {
+    "decl_vm_emit_implicit_nat_suite": {
+      "source": "tests/decl_vm_emit_implicit_nat_suite.mncs",
+      "source_sha256": "246e736c05a1b8b58aef9249dc4f48430a84ecff2e0be386e236ccd72a774b8b",
+      "verdict": "PASS",
+      "passed": 6,
+      "failed": 0,
+      "total": 6,
+      "step_budget": 200000,
+      "compiled_function_count": 2188,
+      "module_elaboration_cache_reused": 13,
+      "run_id": "290e2565bdcacf89437bceb01ef6f77c40364d689687d126a279fe0bdb00df93"
+    },
+    "vm_emit_nominal_seq_project_suite": {
+      "source": "tests/vm_emit_nominal_seq_project_suite.mncs",
+      "source_sha256": "efb21a5f77aac8694b07c428b9b261f14808dd339405af911b582bc241ca665b",
+      "verdict": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "total": 2,
+      "step_budget": 200000,
+      "compiled_function_count": 655,
+      "module_elaboration_cache_reused": 14,
+      "run_id": "a121bc1acc51c1fcf0c825b4b4ee2db115cf626b61e0647cebe72f3defa73628"
+    }
+  },
+  "real_target_emission_probe": {
+    "target": "mncs:0.2:function:mncs.test.vm_emit_project_module_caller.v1::call_compile_and_emit_project_vm_module",
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,32>",
+    "selected_emitter_specialization": [
+      4096,
+      1024
+    ],
+    "total_pages": 2405,
+    "memory_guard_bytes": 8589934592,
+    "probe_status": "returned",
+    "total_wall_seconds": 507.328,
+    "emitter_probe": {
+      "elapsed_seconds": 506.717,
+      "request_bytes": 4981706,
+      "response_bytes": 3374,
+      "response_encoding": "compact",
+      "wait_elapsed_seconds": 34.9876,
+      "response_parse_seconds": 0.0002,
+      "reported_execution_steps": 1,
+      "child_peak_rss_bytes": 7567368192,
+      "backend": "cranelift",
+      "program_released_after_identities": true
+    },
+    "emission": {
+      "ok": false,
+      "detail": {
+        "ok": false,
+        "error_code": 4,
+        "error_function": 10,
+        "error_block": 3,
+        "error_instruction": 20,
+        "callable": "mncs:0.2:function:mncs.compiler.project.v1::build_one_module",
+        "phase": 8,
+        "ssa_kind": 3,
+        "expected_type_kind": 8,
+        "observed_type_kind": 6,
+        "observed_nominal": null,
+        "source_start": 28891,
+        "source_end": 28937
+      },
+      "function_count": 0,
+      "record_type_count": 0,
+      "finite_type_count": 0,
+      "block_count": 0,
+      "instruction_count": 0
+    },
+    "status": "emission_refused_at_next_blocker"
+  }
+}

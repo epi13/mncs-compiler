@@ -1,0 +1,250 @@
+mncs 0.18;
+module tests.compiler_decl_vm_emit_implicit_nat;
+
+use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.ssa.v1 as ssa;
+use mncs.compiler.vm_emit.v1 as vm_emit;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+fn has_fail_kind(obls: decl.OblList, wanted: u64) -> (result: bool) {
+    iterate i up_to 256 carrying rest: decl.OblList = obls {
+        let hit: bool = match rest {
+            decl.OblList.LNil => false,
+            decl.OblList.LCons { head: h, tail: t } => h.kind == wanted && h.status == 1
+        };
+        if hit { return true; }
+        let empty: bool = match rest {
+            decl.OblList.LNil => true,
+            decl.OblList.LCons { head: h, tail: t } => false
+        };
+        if empty { return false; }
+        next rest = match rest {
+            decl.OblList.LNil => decl.OblList.LNil,
+            decl.OblList.LCons { head: h, tail: t } => t
+        };
+    }
+    return false;
+}
+
+fn has_any_fail(obls: decl.OblList) -> (result: bool) {
+    iterate i up_to 256 carrying rest: decl.OblList = obls {
+        let hit: bool = match rest {
+            decl.OblList.LNil => false,
+            decl.OblList.LCons { head: h, tail: t } => h.status == 1
+        };
+        if hit { return true; }
+        let empty: bool = match rest {
+            decl.OblList.LNil => true,
+            decl.OblList.LCons { head: h, tail: t } => false
+        };
+        if empty { return false; }
+        next rest = match rest {
+            decl.OblList.LNil => decl.OblList.LNil,
+            decl.OblList.LCons { head: h, tail: t } => t
+        };
+    }
+    return false;
+}
+
+fn prove_snippet(src: [byte; up_to 256], total: u64) -> (result: decl.UnitProve) {
+    return decl.prove_unit<1, 256>([src], 256, total);
+}
+
+test decl_infers_forwarded_nat_arg_profile_019() -> (result: TestResult) {
+    let pos_forward: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 57, 59, 32, 109, 111, 100, 117, 108,
+        101, 32, 109, 46, 118, 49, 59, 10, 114, 101, 99, 111, 114, 100, 32, 73,
+        116, 101, 109, 32, 123, 32, 105, 100, 58, 32, 117, 54, 52, 32, 125, 10,
+        102, 110, 32, 115, 116, 101, 112, 60, 77, 58, 32, 78, 97, 116, 62, 40,
+        120, 115, 58, 32, 91, 73, 116, 101, 109, 59, 32, 117, 112, 95, 116, 111,
+        32, 77, 93, 44, 32, 105, 58, 32, 117, 54, 52, 41, 32, 45, 62, 32, 40,
+        114, 58, 32, 117, 54, 52, 41, 32, 123, 32, 114, 101, 116, 117, 114, 110,
+        32, 120, 115, 46, 108, 101, 110, 59, 32, 125, 10, 102, 110, 32, 111, 114,
+        100, 60, 77, 58, 32, 78, 97, 116, 62, 40, 120, 115, 58, 32, 91, 73, 116,
+        101, 109, 59, 32, 117, 112, 95, 116, 111, 32, 77, 93, 41, 32, 45, 62, 32,
+        40, 114, 58, 32, 117, 54, 52, 41, 32, 123, 32, 114, 101, 116, 117, 114,
+        110, 32, 115, 116, 101, 112, 40, 120, 115, 44, 32, 48, 41, 59, 32, 125, 10
+    ];
+    let r: decl.UnitProve = prove_snippet(pos_forward, 196);
+    return from_assertion(equals_bool(true, r.ok && !(has_any_fail(r.obls)), 4201));
+}
+
+test decl_infers_concrete_nat_arg_profile_019() -> (result: TestResult) {
+    let pos_concrete: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 57, 59, 32, 109, 111, 100, 117, 108,
+        101, 32, 109, 46, 118, 49, 59, 10, 114, 101, 99, 111, 114, 100, 32, 73,
+        116, 101, 109, 32, 123, 32, 105, 100, 58, 32, 117, 54, 52, 32, 125, 10,
+        102, 110, 32, 115, 116, 101, 112, 60, 77, 58, 32, 78, 97, 116, 62, 40,
+        120, 115, 58, 32, 91, 73, 116, 101, 109, 59, 32, 117, 112, 95, 116, 111,
+        32, 77, 93, 44, 32, 105, 58, 32, 117, 54, 52, 41, 32, 45, 62, 32, 40,
+        114, 58, 32, 117, 54, 52, 41, 32, 123, 32, 114, 101, 116, 117, 114, 110,
+        32, 120, 115, 46, 108, 101, 110, 59, 32, 125, 10, 102, 110, 32, 114, 117,
+        110, 40, 120, 115, 58, 32, 91, 73, 116, 101, 109, 59, 32, 117, 112, 95,
+        116, 111, 32, 52, 93, 41, 32, 45, 62, 32, 40, 114, 58, 32, 117, 54, 52,
+        41, 32, 123, 32, 114, 101, 116, 117, 114, 110, 32, 115, 116, 101, 112,
+        40, 120, 115, 44, 32, 48, 41, 59, 32, 125, 10
+    ];
+    let r: decl.UnitProve = prove_snippet(pos_concrete, 188);
+    return from_assertion(equals_bool(true, r.ok && !(has_any_fail(r.obls)), 4202));
+}
+
+test decl_rejects_implicit_nat_on_profile_012() -> (result: TestResult) {
+    let neg_prof012: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 50, 59, 32, 109, 111, 100, 117, 108,
+        101, 32, 109, 46, 118, 49, 59, 10, 102, 110, 32, 115, 116, 101, 112, 60,
+        77, 58, 32, 78, 97, 116, 62, 40, 120, 115, 58, 32, 91, 98, 121, 116, 101,
+        59, 32, 117, 112, 95, 116, 111, 32, 77, 93, 41, 32, 45, 62, 32, 40, 114,
+        58, 32, 117, 54, 52, 41, 32, 123, 32, 114, 101, 116, 117, 114, 110, 32,
+        120, 115, 46, 108, 101, 110, 59, 32, 125, 10, 102, 110, 32, 114, 117,
+        110, 40, 120, 115, 58, 32, 91, 98, 121, 116, 101, 59, 32, 117, 112, 95,
+        116, 111, 32, 52, 93, 41, 32, 45, 62, 32, 40, 114, 58, 32, 117, 54, 52,
+        41, 32, 123, 32, 114, 101, 116, 117, 114, 110, 32, 115, 116, 101, 112,
+        40, 120, 115, 41, 59, 32, 125, 10
+    ];
+    let r: decl.UnitProve = prove_snippet(neg_prof012, 153);
+    return from_assertion(equals_bool(true, has_fail_kind(r.obls, 68), 4203));
+}
+
+test decl_rejects_conflicting_inferred_nat_bounds() -> (result: TestResult) {
+    let neg_conflict: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 57, 59, 32, 109, 111, 100, 117, 108,
+        101, 32, 109, 46, 118, 49, 59, 10, 102, 110, 32, 112, 97, 105, 114, 60,
+        77, 58, 32, 78, 97, 116, 62, 40, 97, 58, 32, 91, 98, 121, 116, 101, 59,
+        32, 117, 112, 95, 116, 111, 32, 77, 93, 44, 32, 98, 58, 32, 91, 98, 121,
+        116, 101, 59, 32, 117, 112, 95, 116, 111, 32, 77, 93, 41, 32, 45, 62, 32,
+        40, 114, 58, 32, 117, 54, 52, 41, 32, 123, 32, 114, 101, 116, 117, 114,
+        110, 32, 97, 46, 108, 101, 110, 59, 32, 125, 10, 102, 110, 32, 114, 117,
+        110, 40, 97, 58, 32, 91, 98, 121, 116, 101, 59, 32, 117, 112, 95, 116,
+        111, 32, 52, 93, 44, 32, 98, 58, 32, 91, 98, 121, 116, 101, 59, 32, 117,
+        112, 95, 116, 111, 32, 56, 93, 41, 32, 45, 62, 32, 40, 114, 58, 32, 117,
+        54, 52, 41, 32, 123, 32, 114, 101, 116, 117, 114, 110, 32, 112, 97, 105,
+        114, 40, 97, 44, 32, 98, 41, 59, 32, 125, 10
+    ];
+    let r: decl.UnitProve = prove_snippet(neg_conflict, 192);
+    return from_assertion(equals_bool(true, has_fail_kind(r.obls, 68), 4204));
+}
+
+test decl_rejects_exact_arg_for_up_to_nat_inference() -> (result: TestResult) {
+    let neg_exact: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 57, 59, 32, 109, 111, 100, 117, 108,
+        101, 32, 109, 46, 118, 49, 59, 10, 102, 110, 32, 115, 116, 101, 112, 60,
+        77, 58, 32, 78, 97, 116, 62, 40, 120, 115, 58, 32, 91, 98, 121, 116, 101,
+        59, 32, 117, 112, 95, 116, 111, 32, 77, 93, 41, 32, 45, 62, 32, 40, 114,
+        58, 32, 117, 54, 52, 41, 32, 123, 32, 114, 101, 116, 117, 114, 110, 32,
+        120, 115, 46, 108, 101, 110, 59, 32, 125, 10, 102, 110, 32, 114, 117,
+        110, 40, 120, 115, 58, 32, 91, 98, 121, 116, 101, 59, 32, 52, 93, 41, 32,
+        45, 62, 32, 40, 114, 58, 32, 117, 54, 52, 41, 32, 123, 32, 114, 101, 116,
+        117, 114, 110, 32, 115, 116, 101, 112, 40, 120, 115, 41, 59, 32, 125, 10
+    ];
+    let r: decl.UnitProve = prove_snippet(neg_exact, 147);
+    return from_assertion(equals_bool(true, has_fail_kind(r.obls, 68), 4205));
+}
+
+fn nat_list_eq1(args: vm_emit.VmNatArgList, v0: u64) -> (result: bool) {
+    return match args {
+        vm_emit.VmNatArgList.NANil => false,
+        vm_emit.VmNatArgList.NACons { head: h, tail: t } => h.value == v0 && vm_emit.vm_nat_list_empty(t)
+    };
+}
+
+fn nat_list_eq2(args: vm_emit.VmNatArgList, v0: u64, v1: u64) -> (result: bool) {
+    return match args {
+        vm_emit.VmNatArgList.NANil => false,
+        vm_emit.VmNatArgList.NACons { head: h, tail: t } => h.value == v0 && nat_list_eq1(t, v1)
+    };
+}
+
+test vm_emit_infers_implicit_callee_nat_args_from_decl() -> (result: TestResult) {
+    // Byte layout (len 51):
+    //   0..1   "M"
+    //   2..3   "N"
+    //   4..19  "[Item; up_to M]"
+    //  20..46  "[[byte; up_to N]; up_to M]"
+    //  47..50  "Nat"
+    let p: [byte; up_to 64] = [
+        77, 32,
+        78, 32,
+        91, 73, 116, 101, 109, 59, 32, 117, 112, 95, 116, 111, 32, 77, 93, 32,
+        91, 91, 98, 121, 116, 101, 59, 32, 117, 112, 95, 116, 111, 32, 78, 93, 59, 32, 117, 112, 95, 116, 111, 32, 77, 93, 32,
+        78, 97, 116, 32
+    ];
+    let pages: [[byte; up_to 64]; up_to 1] = [p];
+    let dummy: decl.FnDecl = vm_emit.dummy_fn_decl();
+
+    let g_m: decl.GenericParam = decl.GenericParam { name_start: 0, name_end: 1, bound_start: 47, bound_end: 50, has_bound: true };
+    let g_n: decl.GenericParam = decl.GenericParam { name_start: 2, name_end: 3, bound_start: 47, bound_end: 50, has_bound: true };
+    let f_item_m: decl.Field = decl.Field { name_start: 0, name_end: 1, type_start: 4, type_end: 19, type_kind: 8 };
+    let f_nested_mn: decl.Field = decl.Field { name_start: 0, name_end: 1, type_start: 20, type_end: 46, type_kind: 8 };
+
+    let decl_step: decl.FnDecl = decl.FnDecl {
+        ..dummy,
+        sig: decl.FnSig {
+            ..dummy.sig,
+            generics: decl.GenericParamList.GCons { head: g_m, tail: decl.GenericParamList.GNil },
+            params: decl.FieldList.FCons { head: f_item_m, tail: decl.FieldList.FNil }
+        }
+    };
+    let rec_seq_64: vm_emit.VmType = vm_emit.seq_vm_type(vm_emit.record_vm_type_indexed(1), 2, 64);
+    let rec_seq_32: vm_emit.VmType = vm_emit.seq_vm_type(vm_emit.record_vm_type_indexed(1), 2, 32);
+    let nested_8_32: vm_emit.VmType = vm_emit.nested_seq_vm_type(vm_emit.byte_seq_vm_type(2, 32), 2, 8);
+    let val_types: vm_emit.VmValueList = vm_emit.VmValueList.VVCons {
+        head: vm_emit.VmValue { id: 1, ty: rec_seq_64 },
+        tail: vm_emit.VmValueList.VVCons {
+            head: vm_emit.VmValue { id: 2, ty: rec_seq_32 },
+            tail: vm_emit.VmValueList.VVCons {
+                head: vm_emit.VmValue { id: 3, ty: nested_8_32 },
+                tail: vm_emit.VmValueList.VVNil
+            }
+        }
+    };
+    let r_step: vm_emit.CallNatArgsResult = vm_emit.infer_callee_nat_args_from_decl<1, 64>(
+        pages, 64, 51, decl_step,
+        ssa.IdList.ICons { head: ssa.Id { value: 1 }, tail: ssa.IdList.INil },
+        val_types
+    );
+
+    let decl_grid: decl.FnDecl = decl.FnDecl {
+        ..dummy,
+        sig: decl.FnSig {
+            ..dummy.sig,
+            generics: decl.GenericParamList.GCons {
+                head: g_m,
+                tail: decl.GenericParamList.GCons { head: g_n, tail: decl.GenericParamList.GNil }
+            },
+            params: decl.FieldList.FCons { head: f_nested_mn, tail: decl.FieldList.FNil }
+        }
+    };
+    let r_grid: vm_emit.CallNatArgsResult = vm_emit.infer_callee_nat_args_from_decl<1, 64>(
+        pages, 64, 51, decl_grid,
+        ssa.IdList.ICons { head: ssa.Id { value: 3 }, tail: ssa.IdList.INil },
+        val_types
+    );
+
+    let decl_pair: decl.FnDecl = decl.FnDecl {
+        ..dummy,
+        sig: decl.FnSig {
+            ..dummy.sig,
+            generics: decl.GenericParamList.GCons { head: g_m, tail: decl.GenericParamList.GNil },
+            params: decl.FieldList.FCons {
+                head: f_item_m,
+                tail: decl.FieldList.FCons { head: f_item_m, tail: decl.FieldList.FNil }
+            }
+        }
+    };
+    let r_conf: vm_emit.CallNatArgsResult = vm_emit.infer_callee_nat_args_from_decl<1, 64>(
+        pages, 64, 51, decl_pair,
+        ssa.IdList.ICons { head: ssa.Id { value: 1 }, tail: ssa.IdList.ICons { head: ssa.Id { value: 2 }, tail: ssa.IdList.INil } },
+        val_types
+    );
+
+    let r_nongeneric: vm_emit.CallNatArgsResult = vm_emit.infer_callee_nat_args_from_decl<1, 64>(
+        pages, 64, 51, dummy, ssa.IdList.INil, val_types
+    );
+
+    let ok: bool = r_step.ok && nat_list_eq1(r_step.nat_args, 64)
+        && r_grid.ok && nat_list_eq2(r_grid.nat_args, 8, 32)
+        && !(r_conf.ok) && r_conf.error_code == 11
+        && r_nongeneric.ok && vm_emit.vm_nat_list_empty(r_nongeneric.nat_args);
+    return from_assertion(equals_bool(true, ok, 4206));
+}

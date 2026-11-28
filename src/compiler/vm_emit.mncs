@@ -1074,6 +1074,172 @@ fn parse_call_nat_arg_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], str
     return CallNatArgsWalk { rest: rest, acc: VmNatArgList.NACons { head: VmNatArg { value: looked.value }, tail: st.acc }, ok: true };
 }
 
+// Infer concrete generic Nat arguments for a Call instruction whose source
+// omitted `<...>` (Profile 0.13+ deterministic generic inference) by matching
+// the callee's declared sequence parameters against the concrete argument
+// VmTypes in the caller.
+record SeqBoundToken { ok: bool, bound_kind: u64, is_ident: bool, start: u64, end: u64, close_end: u64 }
+fn parse_seq_bound_token_after_semi<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, semi_cursor: u64) -> (result: SeqBoundToken) {
+    let t_semi: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, semi_cursor);
+    if t_semi.diagnostic != 0 || t_semi.kind != 63 {
+        return SeqBoundToken { ok: false, bound_kind: 0, is_ident: false, start: 0, end: 0, close_end: 0 };
+    }
+    let t_first: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, t_semi.end);
+    if t_first.diagnostic != 0 {
+        return SeqBoundToken { ok: false, bound_kind: 0, is_ident: false, start: 0, end: 0, close_end: 0 };
+    }
+    let is_up_to: bool = t_first.kind == 32;
+    let t_bound: lexer.Token = select_token(is_up_to, lexer.significant_global<P, N>(pages, stride, total, t_first.end), t_first);
+    if t_bound.diagnostic != 0 {
+        return SeqBoundToken { ok: false, bound_kind: 0, is_ident: false, start: 0, end: 0, close_end: 0 };
+    }
+    let t_close: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, t_bound.end);
+    if t_close.diagnostic != 0 || t_close.kind != 70 {
+        return SeqBoundToken { ok: false, bound_kind: 0, is_ident: false, start: 0, end: 0, close_end: 0 };
+    }
+    return SeqBoundToken {
+        ok: true,
+        bound_kind: select(is_up_to, 2, 1),
+        is_ident: t_bound.kind == 4,
+        start: t_bound.start,
+        end: t_bound.end,
+        close_end: t_close.end
+    };
+}
+enum InferredVmNatList { IVNNil, IVNCons { index: u64, value: u64, conflict: bool, tail: InferredVmNatList } }
+record InferredVmNatLookup { found: bool, value: u64, conflict: bool }
+record InferredVmNatWalk { rest: InferredVmNatList, found: bool, value: u64, conflict: bool }
+fn inferred_vm_nat_empty(list: InferredVmNatList) -> (result: bool) {
+    return match list { IVNNil => true, IVNCons { index: i, value: v, conflict: c, tail: t } => false };
+}
+fn lookup_inferred_vm_nat(list: InferredVmNatList, target: u64) -> (result: InferredVmNatLookup) {
+    iterate i up_to 64 carrying w: InferredVmNatWalk = InferredVmNatWalk { rest: list, found: false, value: 0, conflict: false } {
+        if w.found || inferred_vm_nat_empty(w.rest) {
+            return InferredVmNatLookup { found: w.found, value: w.value, conflict: w.conflict };
+        }
+        next w = lookup_inferred_vm_nat_step(w, target);
+    }
+    return InferredVmNatLookup { found: w.found, value: w.value, conflict: w.conflict };
+}
+fn lookup_inferred_vm_nat_step(w: InferredVmNatWalk, target: u64) -> (result: InferredVmNatWalk) {
+    return match w.rest {
+        IVNNil => w,
+        IVNCons { index: idx, value: val, conflict: conf, tail: t } => lookup_inferred_vm_nat_one(idx, val, conf, t, target)
+    };
+}
+fn lookup_inferred_vm_nat_one(idx: u64, val: u64, conf: bool, t: InferredVmNatList, target: u64) -> (result: InferredVmNatWalk) {
+    if idx == target { return InferredVmNatWalk { rest: InferredVmNatList.IVNNil, found: true, value: val, conflict: conf }; }
+    return InferredVmNatWalk { rest: t, found: false, value: 0, conflict: false };
+}
+fn record_inferred_vm_nat(list: InferredVmNatList, idx: u64, val: u64) -> (result: InferredVmNatList) {
+    if idx == 0 || val == 0 || val > 65536 { return list; }
+    let existing: InferredVmNatLookup = lookup_inferred_vm_nat(list, idx);
+    if existing.found {
+        if existing.conflict || existing.value == val { return list; }
+        return InferredVmNatList.IVNCons { index: idx, value: val, conflict: true, tail: list };
+    }
+    return InferredVmNatList.IVNCons { index: idx, value: val, conflict: false, tail: list };
+}
+fn bind_seq_bound_token<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, generics: decl.GenericParamList, bnd: SeqBoundToken, actual_bk: u64, actual_bv: u64, acc: InferredVmNatList) -> (result: InferredVmNatList) {
+    if !(bnd.ok) || !(bnd.is_ident) || bnd.bound_kind != actual_bk || actual_bv == 0 || actual_bv > 65536 { return acc; }
+    let idx: u64 = decl.generic_param_index<P, N>(pages, stride, total, generics, bnd.start, bnd.end, 0);
+    if idx == 0 { return acc; }
+    return record_inferred_vm_nat(acc, idx, actual_bv);
+}
+fn infer_param_vm_nats<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, generics: decl.GenericParamList, fld: decl.Field, arg_ty: VmType, acc: InferredVmNatList) -> (result: InferredVmNatList) {
+    if (fld.type_kind != 7 && fld.type_kind != 8) || !(is_seq_vm_type(arg_ty)) { return acc; }
+    if fld.type_end <= fld.type_start || fld.type_end > total { return acc; }
+    let t_open: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, fld.type_start);
+    if t_open.diagnostic != 0 || t_open.kind != 69 { return acc; }
+    let t_next: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, t_open.end);
+    if t_next.diagnostic != 0 { return acc; }
+    if t_next.kind == 69 {
+        if arg_ty.kind != 6 { return acc; }
+        let t_inner_elem: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, t_next.end);
+        let inner_span: SeqElemSpan = scan_seq_elem_span<P, N>(pages, stride, total, t_inner_elem);
+        if !(inner_span.ok) { return acc; }
+        let inner_bnd: SeqBoundToken = parse_seq_bound_token_after_semi<P, N>(pages, stride, total, inner_span.end);
+        if !(inner_bnd.ok) { return acc; }
+        let outer_bnd: SeqBoundToken = parse_seq_bound_token_after_semi<P, N>(pages, stride, total, inner_bnd.close_end);
+        let acc1: InferredVmNatList = bind_seq_bound_token<P, N>(pages, stride, total, generics, inner_bnd, arg_ty.inner_bound_kind, arg_ty.inner_bound_value, acc);
+        return bind_seq_bound_token<P, N>(pages, stride, total, generics, outer_bnd, arg_ty.bound_kind, arg_ty.bound_value, acc1);
+    }
+    let span: SeqElemSpan = scan_seq_elem_span<P, N>(pages, stride, total, t_next);
+    if !(span.ok) { return acc; }
+    let bnd: SeqBoundToken = parse_seq_bound_token_after_semi<P, N>(pages, stride, total, span.end);
+    return bind_seq_bound_token<P, N>(pages, stride, total, generics, bnd, arg_ty.bound_kind, arg_ty.bound_value, acc);
+}
+record InferCalleeParamsWalk { fields: decl.FieldList, inputs: ssa.IdList, acc: InferredVmNatList, done: bool }
+record BuildInferredNatArgsWalk { generics: decl.GenericParamList, index: u64, acc: VmNatArgList, ok: bool, done: bool }
+fn infer_callee_nat_args_from_decl<P: Nat, N: Nat>(callee_pages: [[byte; up_to N]; up_to P], callee_stride: u64, callee_total: u64, callee_decl: decl.FnDecl, inputs: ssa.IdList, val_types: VmValueList) -> (result: CallNatArgsResult) {
+    if decl_generic_list_empty(callee_decl.sig.generics) {
+        return CallNatArgsResult { ok: true, error_code: 0, nat_args: VmNatArgList.NANil };
+    }
+    let collected: InferredVmNatList = collect_inferred_callee_nats<P, N>(callee_pages, callee_stride, callee_total, callee_decl.sig.generics, callee_decl.sig.params, inputs, val_types);
+    return materialize_inferred_vm_nat_args<P, N>(callee_pages, callee_stride, callee_total, callee_decl.sig.generics, collected);
+}
+fn collect_inferred_callee_nats<P: Nat, N: Nat>(callee_pages: [[byte; up_to N]; up_to P], callee_stride: u64, callee_total: u64, generics: decl.GenericParamList, fields: decl.FieldList, inputs: ssa.IdList, val_types: VmValueList) -> (result: InferredVmNatList) {
+    let init: InferCalleeParamsWalk = InferCalleeParamsWalk { fields: fields, inputs: inputs, acc: InferredVmNatList.IVNNil, done: false };
+    iterate i up_to 128 carrying w: InferCalleeParamsWalk = init {
+        if w.done { return w.acc; }
+        next w = collect_inferred_callee_nat_step<P, N>(callee_pages, callee_stride, callee_total, generics, val_types, w);
+    }
+    return w.acc;
+}
+fn collect_inferred_callee_nat_step<P: Nat, N: Nat>(callee_pages: [[byte; up_to N]; up_to P], callee_stride: u64, callee_total: u64, generics: decl.GenericParamList, val_types: VmValueList, w: InferCalleeParamsWalk) -> (result: InferCalleeParamsWalk) {
+    return match w.fields {
+        decl.FieldList.FNil => InferCalleeParamsWalk { ..w, done: true },
+        decl.FieldList.FCons { head: fld, tail: frest } => collect_inferred_callee_nat_pair<P, N>(callee_pages, callee_stride, callee_total, generics, val_types, w.inputs, w.acc, fld, frest)
+    };
+}
+fn collect_inferred_callee_nat_pair<P: Nat, N: Nat>(callee_pages: [[byte; up_to N]; up_to P], callee_stride: u64, callee_total: u64, generics: decl.GenericParamList, val_types: VmValueList, inputs: ssa.IdList, acc: InferredVmNatList, fld: decl.Field, frest: decl.FieldList) -> (result: InferCalleeParamsWalk) {
+    return match inputs {
+        ssa.IdList.INil => InferCalleeParamsWalk { fields: decl.FieldList.FNil, inputs: ssa.IdList.INil, acc: acc, done: true },
+        ssa.IdList.ICons { head: aid, tail: irest } => collect_inferred_callee_nat_one<P, N>(callee_pages, callee_stride, callee_total, generics, val_types, acc, fld, frest, aid.value, irest)
+    };
+}
+fn collect_inferred_callee_nat_one<P: Nat, N: Nat>(callee_pages: [[byte; up_to N]; up_to P], callee_stride: u64, callee_total: u64, generics: decl.GenericParamList, val_types: VmValueList, acc: InferredVmNatList, fld: decl.Field, frest: decl.FieldList, arg_id: u64, irest: ssa.IdList) -> (result: InferCalleeParamsWalk) {
+    let lk: VmValTypeLookup = lookup_vm_value_type(val_types, arg_id);
+    let next_acc: InferredVmNatList = select_inferred_vm_nat_list(lk.found, infer_param_vm_nats<P, N>(callee_pages, callee_stride, callee_total, generics, fld, lk.ty, acc), acc);
+    return InferCalleeParamsWalk { fields: frest, inputs: irest, acc: next_acc, done: false };
+}
+fn select_inferred_vm_nat_list(pick_first: bool, a: InferredVmNatList, b: InferredVmNatList) -> (result: InferredVmNatList) {
+    if pick_first { return a; }
+    return b;
+}
+fn materialize_inferred_vm_nat_args<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, generics: decl.GenericParamList, collected: InferredVmNatList) -> (result: CallNatArgsResult) {
+    let init: BuildInferredNatArgsWalk = BuildInferredNatArgsWalk { generics: generics, index: 1, acc: VmNatArgList.NANil, ok: true, done: false };
+    iterate i up_to 64 carrying w: BuildInferredNatArgsWalk = init {
+        if w.done || !(w.ok) {
+            return CallNatArgsResult { ok: w.ok && w.done, error_code: select(w.ok && w.done, 0, 11), nat_args: reverse_vm_nat_args(w.acc) };
+        }
+        next w = materialize_inferred_vm_nat_step<P, N>(pages, stride, total, w, collected);
+    }
+    return CallNatArgsResult { ok: w.ok && w.done, error_code: select(w.ok && w.done, 0, 11), nat_args: reverse_vm_nat_args(w.acc) };
+}
+fn materialize_inferred_vm_nat_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, w: BuildInferredNatArgsWalk, collected: InferredVmNatList) -> (result: BuildInferredNatArgsWalk) {
+    return match w.generics {
+        decl.GenericParamList.GNil => BuildInferredNatArgsWalk { ..w, done: true },
+        decl.GenericParamList.GCons { head: gp, tail: rest } => materialize_inferred_vm_nat_one<P, N>(pages, stride, total, gp, rest, w.index, w.acc, collected)
+    };
+}
+fn materialize_inferred_vm_nat_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, gp: decl.GenericParam, rest: decl.GenericParamList, idx: u64, acc: VmNatArgList, collected: InferredVmNatList) -> (result: BuildInferredNatArgsWalk) {
+    if decl.generic_bound_kind<P, N>(pages, stride, total, gp) != 0 {
+        return BuildInferredNatArgsWalk { generics: decl.GenericParamList.GNil, index: idx, acc: acc, ok: false, done: true };
+    }
+    let lk: InferredVmNatLookup = lookup_inferred_vm_nat(collected, idx);
+    if !(lk.found) || lk.conflict || lk.value == 0 || lk.value > 65536 {
+        return BuildInferredNatArgsWalk { generics: decl.GenericParamList.GNil, index: idx, acc: acc, ok: false, done: true };
+    }
+    return BuildInferredNatArgsWalk {
+        generics: rest,
+        index: idx + 1,
+        acc: VmNatArgList.NACons { head: VmNatArg { value: lk.value }, tail: acc },
+        ok: true,
+        done: false
+    };
+}
+
 // ---------------------------------------------------------------------------
 // Record schema lookup and collection across reachable project modules
 // ---------------------------------------------------------------------------
@@ -7542,11 +7708,61 @@ fn project_module_verified_for_emit(mod_item: project.ProjectModule) -> (result:
         && mod_item.value_ssa.verified_function_count == mod_item.value_ssa.function_count
         && mod_item.value_ssa.unsupported_block_count == 0;
 }
+record RootImplicitResolveWalk { rest: VmFunctionList, acc: VmFunctionList, ok: bool, error_code: u64, error_block: u64, error_inst: u64, error_detail: VmEmitFailureDetail }
+fn resolve_implicit_call_nat_args_in_root_fns_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, root_fns: VmFunctionList) -> (result: RootImplicitResolveWalk) {
+    let init: RootImplicitResolveWalk = RootImplicitResolveWalk { rest: root_fns, acc: VmFunctionList.VFNil, ok: true, error_code: 0, error_block: 0, error_inst: 0, error_detail: empty_failure_detail() };
+    iterate i up_to 1024 carrying w: RootImplicitResolveWalk = init {
+        if !(w.ok) || vm_fn_list_empty(w.rest) {
+            return RootImplicitResolveWalk { ..w, acc: reverse_vm_fns(w.acc) };
+        }
+        next w = resolve_implicit_root_fn_step_od<M, N>(snapshot, flat_pages, ctx, w);
+    }
+    return RootImplicitResolveWalk { ..w, acc: reverse_vm_fns(w.acc) };
+}
+fn resolve_implicit_root_fn_step_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, w: RootImplicitResolveWalk) -> (result: RootImplicitResolveWalk) {
+    return match w.rest {
+        VFNil => w,
+        VFCons { head: fn_item, tail: rest } => resolve_implicit_root_fn_one_od<M, N>(snapshot, flat_pages, ctx, w, fn_item, rest)
+    };
+}
+fn resolve_implicit_root_fn_one_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, w: RootImplicitResolveWalk, fn_item: VmFunction, rest: VmFunctionList) -> (result: RootImplicitResolveWalk) {
+    let res: SingleFnLowerResult = resolve_implicit_call_nat_args_in_vm_fn_od<M, N>(snapshot, flat_pages, ctx, project.ProviderFnBucketsList.PFBNil, fn_item);
+    if !(res.ok) {
+        return RootImplicitResolveWalk { rest: VmFunctionList.VFNil, acc: w.acc, ok: false, error_code: res.error_code, error_block: res.error_block, error_inst: res.error_inst, error_detail: res.error_detail };
+    }
+    return RootImplicitResolveWalk { rest: rest, acc: VmFunctionList.VFCons { head: res.vm_fn, tail: w.acc }, ok: true, error_code: 0, error_block: 0, error_inst: 0, error_detail: w.error_detail };
+}
 fn expand_project_vm_closure_on_demand<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, schemas: VmSchemas, root_fns: VmFunctionList, root_fn_count: u64, root_block_count: u64, root_inst_count: u64) -> (result: OnDemandClosureWalk) {
-    let raw_pending: PendingSpecList = collect_fns_callees_in_order(root_fns);
-    let root_seen: [PendingSpecList; 64] = seed_seen_buckets_from_fns(empty_pending_buckets(), root_fns);
-    let seeded: PendingSeenPush = push_new_pending_specs_seen(raw_pending, PendingSpecList.PSNil, root_seen);
+    let resolved_roots: RootImplicitResolveWalk = resolve_implicit_call_nat_args_in_root_fns_od<M, N>(snapshot, flat_pages, ctx, root_fns);
     let empty_detail: VmEmitFailureDetail = empty_failure_detail();
+    if !(resolved_roots.ok) {
+        return OnDemandClosureWalk {
+            loaded_modules: ctx.result.modules,
+            loaded_ssa_buckets: seed_loaded_ssa_buckets(ctx.result.modules, ctx.reachable),
+            provider_schemas: project.TargetSchemaState {
+                wanted_markers: decl.NominalTypeIdentityList.NINil,
+                records: decl.ImportedRecordList.IRNil, enums: decl.ImportedEnumList.IENil,
+                provider_nominals: project.NominalModuleList.NMNil,
+                provider_fn_buckets: project.ProviderFnBucketsList.PFBNil,
+                provider_nominal_buckets: project.TargetNominalBucketsList.TNBNil,
+                changed: false
+            },
+            has_provider_schemas: false,
+            local_sig_cache: project.empty_provider_local_sig_cache(),
+            emitted_rev: VmFunctionList.VFNil,
+            emitted_buckets: seed_vm_fn_buckets(VmFunctionList.VFNil),
+            pending: PendingSpecList.PSNil,
+            seen_buckets: empty_pending_buckets(),
+            fn_count: 0, block_count: 0, inst_count: 0,
+            ok: false, error_code: resolved_roots.error_code, error_function: 0, error_block: resolved_roots.error_block, error_inst: resolved_roots.error_inst,
+            empty_detail: empty_detail,
+            error_detail: resolved_roots.error_detail
+        };
+    }
+    let eff_roots: VmFunctionList = resolved_roots.acc;
+    let raw_pending: PendingSpecList = collect_fns_callees_in_order(eff_roots);
+    let root_seen: [PendingSpecList; 64] = seed_seen_buckets_from_fns(empty_pending_buckets(), eff_roots);
+    let seeded: PendingSeenPush = push_new_pending_specs_seen(raw_pending, PendingSpecList.PSNil, root_seen);
     let initial: OnDemandClosureWalk = OnDemandClosureWalk {
         loaded_modules: ctx.result.modules,
         loaded_ssa_buckets: seed_loaded_ssa_buckets(ctx.result.modules, ctx.reachable),
@@ -7560,8 +7776,8 @@ fn expand_project_vm_closure_on_demand<M: Nat, N: Nat>(snapshot: project.Project
         },
         has_provider_schemas: false,
         local_sig_cache: project.empty_provider_local_sig_cache(),
-        emitted_rev: reverse_vm_fns(root_fns),
-        emitted_buckets: seed_vm_fn_buckets(root_fns),
+        emitted_rev: reverse_vm_fns(eff_roots),
+        emitted_buckets: seed_vm_fn_buckets(eff_roots),
         pending: seeded.tail,
         seen_buckets: seeded.seen,
         fn_count: root_fn_count, block_count: root_block_count, inst_count: root_inst_count,
@@ -7600,7 +7816,7 @@ fn expand_project_vm_closure_od_one<M: Nat, N: Nat>(snapshot: project.ProjectSna
     if has_ssa_fn_in_loaded_buckets(ready.loaded_ssa_buckets, spec_key.identity) {
         let located: ReachableSsaFnLookup = find_ssa_fn_in_loaded_buckets(ready.loaded_ssa_buckets, spec_key.identity);
         if located.found {
-            return lower_od_located_callee<M, N>(snapshot, flat_pages, schemas, ready, spec_key, rest, located);
+            return lower_od_located_callee<M, N>(snapshot, flat_pages, ctx, schemas, ready, spec_key, rest, located);
         }
     }
     let prov: ProviderCallableLookup = find_provider_source_for_callable_bucketed<M, N>(snapshot, flat_pages, ctx.dependency_modules, ctx.reachable, ready.provider_schemas.provider_fn_buckets, spec_key.identity);
@@ -7636,9 +7852,168 @@ fn attach_and_lower_od_provider_one<M: Nat, N: Nat>(snapshot: project.ProjectSna
     let next_loaded: project.ProjectModuleList = retain_provider_module_if_generic(spec_key.nat_args, mod_item, st.loaded_modules);
     let next_ssa_buckets: [LoadedSsaFnList; 64] = retain_loaded_ssa_if_generic(spec_key.nat_args, located, st.loaded_ssa_buckets);
     let updated_st: OnDemandClosureWalk = OnDemandClosureWalk { ..st, loaded_modules: next_loaded, loaded_ssa_buckets: next_ssa_buckets };
-    return lower_od_located_callee<M, N>(snapshot, flat_pages, schemas, updated_st, spec_key, rest, located);
+    return lower_od_located_callee<M, N>(snapshot, flat_pages, ctx, schemas, updated_st, spec_key, rest, located);
 }
-fn lower_od_located_callee<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], schemas: VmSchemas, st: OnDemandClosureWalk, spec_key: VmSpecKey, rest: PendingSpecList, located: ReachableSsaFnLookup) -> (result: OnDemandClosureWalk) {
+// Resolve implicit generic Nat arguments on Call instructions (opcode 13) whose
+// source omitted `<...>` (Profile 0.13+ generic inference).
+record VmFnValCollectBlks { rest: VmBlockList, acc: VmValueList }
+record VmFnValCollectInsts { rest: VmInstructionList, acc: VmValueList }
+fn collect_vm_fn_val_types(vm_fn: VmFunction) -> (result: VmValueList) {
+    iterate i up_to 1024 carrying w: VmFnValCollectBlks = VmFnValCollectBlks { rest: vm_fn.blocks, acc: vm_fn.inputs } {
+        if vm_block_list_empty(w.rest) { return w.acc; }
+        next w = collect_vm_fn_val_types_blk_step(w);
+    }
+    return w.acc;
+}
+fn collect_vm_fn_val_types_blk_step(w: VmFnValCollectBlks) -> (result: VmFnValCollectBlks) {
+    return match w.rest {
+        VBNil => w,
+        VBCons { head: blk, tail: rest } => collect_vm_fn_val_types_blk_one(blk, rest, w.acc)
+    };
+}
+fn collect_vm_fn_val_types_blk_one(blk: VmBlock, rest: VmBlockList, acc: VmValueList) -> (result: VmFnValCollectBlks) {
+    let acc1: VmValueList = append_unique_vm_values(blk.parameters, acc);
+    let acc2: VmValueList = collect_vm_fn_val_types_insts(blk.instructions, acc1);
+    return VmFnValCollectBlks { rest: rest, acc: acc2 };
+}
+fn collect_vm_fn_val_types_insts(insts: VmInstructionList, acc: VmValueList) -> (result: VmValueList) {
+    iterate i up_to 1024 carrying w: VmFnValCollectInsts = VmFnValCollectInsts { rest: insts, acc: acc } {
+        if vm_inst_list_empty(w.rest) { return w.acc; }
+        next w = collect_vm_fn_val_types_inst_step(w);
+    }
+    return w.acc;
+}
+fn collect_vm_fn_val_types_inst_step(w: VmFnValCollectInsts) -> (result: VmFnValCollectInsts) {
+    return match w.rest {
+        VINil => w,
+        VICons { head: inst, tail: rest } => VmFnValCollectInsts {
+            rest: rest,
+            acc: VmValueList.VVCons { head: VmValue { id: inst.result, ty: inst.ty }, tail: w.acc }
+        }
+    };
+}
+fn vm_insts_have_empty_nat_call(insts: VmInstructionList) -> (result: bool) {
+    iterate i up_to 1024 carrying rest: VmInstructionList = insts {
+        if vm_inst_list_empty(rest) { return false; }
+        let matched: bool = match rest {
+            VINil => false,
+            VICons { head: h, tail: t } => h.opcode == 13 && vm_nat_list_empty(h.callee_nat_args)
+        };
+        if matched { return true; }
+        next rest = match rest { VINil => VmInstructionList.VINil, VICons { head: h, tail: t } => t };
+    }
+    return false;
+}
+fn vm_fn_has_empty_nat_call(vm_fn: VmFunction) -> (result: bool) {
+    iterate i up_to 1024 carrying rest: VmBlockList = vm_fn.blocks {
+        if vm_block_list_empty(rest) { return false; }
+        let matched: bool = match rest {
+            VBNil => false,
+            VBCons { head: b, tail: t } => vm_insts_have_empty_nat_call(b.instructions)
+        };
+        if matched { return true; }
+        next rest = match rest { VBNil => VmBlockList.VBNil, VBCons { head: b, tail: t } => t };
+    }
+    return false;
+}
+fn vm_id_ref_semantic_id(r: VmIdentityRef) -> (result: decl.SemanticIdentity) {
+    return match r {
+        VINone => decl.invalid_semantic_identity(),
+        VISome { value: v } => v,
+        VIIndex { index: i } => decl.invalid_semantic_identity()
+    };
+}
+record ImplicitCallInstWalk { rest: VmInstructionList, acc: VmInstructionList, ok: bool, error_code: u64, error_inst: u64 }
+record ImplicitCallBlkWalk { rest: VmBlockList, acc: VmBlockList, ok: bool, error_code: u64, error_block: u64, error_inst: u64 }
+fn resolve_implicit_call_inst_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, fn_buckets: project.ProviderFnBucketsList, val_types: VmValueList, inst: VmInstruction) -> (result: InstLowerResult) {
+    if inst.opcode != 13 || !(vm_nat_list_empty(inst.callee_nat_args)) {
+        return InstLowerResult { ok: true, error_code: 0, inst: inst };
+    }
+    let callee_id: decl.SemanticIdentity = vm_id_ref_semantic_id(inst.callee_identity);
+    if !(callee_id.valid) { return InstLowerResult { ok: true, error_code: 0, inst: inst }; }
+    let prov: ProviderCallableLookup = find_provider_source_for_callable_bucketed<M, N>(snapshot, flat_pages, ctx.dependency_modules, ctx.reachable, fn_buckets, callee_id);
+    if !(prov.found) { return InstLowerResult { ok: true, error_code: 0, inst: inst }; }
+    let sel: project.TargetModuleSelection = project.select_target_module(ctx.dependency_modules, prov.source_index);
+    return match sel.selected {
+        project.ModuleList.MNil => InstLowerResult { ok: true, error_code: 0, inst: inst },
+        project.ModuleList.MCons { head: mod_item, tail: ignored } => resolve_implicit_call_with_parsed<M, N>(snapshot, flat_pages, fn_buckets, val_types, inst, callee_id, mod_item)
+    };
+}
+fn resolve_implicit_call_with_parsed<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], fn_buckets: project.ProviderFnBucketsList, val_types: VmValueList, inst: VmInstruction, callee_id: decl.SemanticIdentity, mod_item: project.ParsedModule) -> (result: InstLowerResult) {
+    let pages: [[byte; up_to N]; up_to 1024] = project.module_pages<M, N>(snapshot.sources, flat_pages, mod_item.source_index);
+    let stride: u64 = project.module_stride(snapshot.sources, mod_item.source_index);
+    let total: u64 = project.module_total(snapshot.sources, mod_item.source_index);
+    let decl_lk: FnDeclLookup = find_fn_decl_by_id_bucketed<1024, N>(pages, stride, total, mod_item.unit.header, mod_item.unit.fns, fn_buckets, mod_item.source_index, callee_id);
+    if !(decl_lk.found) || decl_generic_list_empty(decl_lk.fn_decl.sig.generics) {
+        return InstLowerResult { ok: true, error_code: 0, inst: inst };
+    }
+    let inferred: CallNatArgsResult = infer_callee_nat_args_from_decl<1024, N>(pages, stride, total, decl_lk.fn_decl, inst.inputs, val_types);
+    if !(inferred.ok) {
+        return InstLowerResult { ok: false, error_code: inferred.error_code, inst: inst };
+    }
+    return InstLowerResult { ok: true, error_code: 0, inst: VmInstruction { ..inst, callee_nat_args: inferred.nat_args } };
+}
+fn resolve_implicit_call_insts_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, fn_buckets: project.ProviderFnBucketsList, val_types: VmValueList, insts: VmInstructionList) -> (result: ImplicitCallInstWalk) {
+    let init: ImplicitCallInstWalk = ImplicitCallInstWalk { rest: insts, acc: VmInstructionList.VINil, ok: true, error_code: 0, error_inst: 0 };
+    iterate i up_to 1024 carrying w: ImplicitCallInstWalk = init {
+        if !(w.ok) || vm_inst_list_empty(w.rest) {
+            return ImplicitCallInstWalk { ..w, acc: reverse_vm_insts(w.acc) };
+        }
+        next w = resolve_implicit_call_inst_step_od<M, N>(snapshot, flat_pages, ctx, fn_buckets, val_types, w);
+    }
+    return ImplicitCallInstWalk { ..w, acc: reverse_vm_insts(w.acc) };
+}
+fn resolve_implicit_call_inst_step_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, fn_buckets: project.ProviderFnBucketsList, val_types: VmValueList, w: ImplicitCallInstWalk) -> (result: ImplicitCallInstWalk) {
+    return match w.rest {
+        VINil => w,
+        VICons { head: inst, tail: rest } => resolve_implicit_call_inst_one_od<M, N>(snapshot, flat_pages, ctx, fn_buckets, val_types, w, inst, rest)
+    };
+}
+fn resolve_implicit_call_inst_one_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, fn_buckets: project.ProviderFnBucketsList, val_types: VmValueList, w: ImplicitCallInstWalk, inst: VmInstruction, rest: VmInstructionList) -> (result: ImplicitCallInstWalk) {
+    let res: InstLowerResult = resolve_implicit_call_inst_od<M, N>(snapshot, flat_pages, ctx, fn_buckets, val_types, inst);
+    if !(res.ok) {
+        return ImplicitCallInstWalk { rest: VmInstructionList.VINil, acc: w.acc, ok: false, error_code: res.error_code, error_inst: inst.id };
+    }
+    return ImplicitCallInstWalk { rest: rest, acc: VmInstructionList.VICons { head: res.inst, tail: w.acc }, ok: true, error_code: 0, error_inst: 0 };
+}
+fn resolve_implicit_call_blks_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, fn_buckets: project.ProviderFnBucketsList, val_types: VmValueList, blocks: VmBlockList) -> (result: ImplicitCallBlkWalk) {
+    let init: ImplicitCallBlkWalk = ImplicitCallBlkWalk { rest: blocks, acc: VmBlockList.VBNil, ok: true, error_code: 0, error_block: 0, error_inst: 0 };
+    iterate i up_to 1024 carrying w: ImplicitCallBlkWalk = init {
+        if !(w.ok) || vm_block_list_empty(w.rest) {
+            return ImplicitCallBlkWalk { ..w, acc: reverse_vm_blocks(w.acc) };
+        }
+        next w = resolve_implicit_call_blk_step_od<M, N>(snapshot, flat_pages, ctx, fn_buckets, val_types, w);
+    }
+    return ImplicitCallBlkWalk { ..w, acc: reverse_vm_blocks(w.acc) };
+}
+fn resolve_implicit_call_blk_step_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, fn_buckets: project.ProviderFnBucketsList, val_types: VmValueList, w: ImplicitCallBlkWalk) -> (result: ImplicitCallBlkWalk) {
+    return match w.rest {
+        VBNil => w,
+        VBCons { head: blk, tail: rest } => resolve_implicit_call_blk_one_od<M, N>(snapshot, flat_pages, ctx, fn_buckets, val_types, w, blk, rest)
+    };
+}
+fn resolve_implicit_call_blk_one_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, fn_buckets: project.ProviderFnBucketsList, val_types: VmValueList, w: ImplicitCallBlkWalk, blk: VmBlock, rest: VmBlockList) -> (result: ImplicitCallBlkWalk) {
+    if !(vm_insts_have_empty_nat_call(blk.instructions)) {
+        return ImplicitCallBlkWalk { rest: rest, acc: VmBlockList.VBCons { head: blk, tail: w.acc }, ok: true, error_code: 0, error_block: 0, error_inst: 0 };
+    }
+    let resolved: ImplicitCallInstWalk = resolve_implicit_call_insts_od<M, N>(snapshot, flat_pages, ctx, fn_buckets, val_types, blk.instructions);
+    if !(resolved.ok) {
+        return ImplicitCallBlkWalk { rest: VmBlockList.VBNil, acc: w.acc, ok: false, error_code: resolved.error_code, error_block: blk.id, error_inst: resolved.error_inst };
+    }
+    return ImplicitCallBlkWalk { rest: rest, acc: VmBlockList.VBCons { head: VmBlock { ..blk, instructions: resolved.acc }, tail: w.acc }, ok: true, error_code: 0, error_block: 0, error_inst: 0 };
+}
+fn resolve_implicit_call_nat_args_in_vm_fn_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, fn_buckets: project.ProviderFnBucketsList, vm_fn: VmFunction) -> (result: SingleFnLowerResult) {
+    if !(vm_fn_has_empty_nat_call(vm_fn)) {
+        return SingleFnLowerResult { ok: true, error_code: 0, error_block: 0, error_inst: 0, error_detail: empty_failure_detail(), vm_fn: vm_fn };
+    }
+    let val_types: VmValueList = collect_vm_fn_val_types(vm_fn);
+    let blks: ImplicitCallBlkWalk = resolve_implicit_call_blks_od<M, N>(snapshot, flat_pages, ctx, fn_buckets, val_types, vm_fn.blocks);
+    if !(blks.ok) {
+        return single_fn_fail(blks.error_code, blks.error_block, blks.error_inst, phase_failure_detail(vm_fn.identity, 4, 3, 0, 0, decl.invalid_semantic_identity(), 0, 0));
+    }
+    return SingleFnLowerResult { ok: true, error_code: 0, error_block: 0, error_inst: 0, error_detail: empty_failure_detail(), vm_fn: VmFunction { ..vm_fn, blocks: blks.acc } };
+}
+fn lower_od_located_callee<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, schemas: VmSchemas, st: OnDemandClosureWalk, spec_key: VmSpecKey, rest: PendingSpecList, located: ReachableSsaFnLookup) -> (result: OnDemandClosureWalk) {
     let pages: [[byte; up_to N]; up_to 1024] = project.module_pages<M, N>(snapshot.sources, flat_pages, located.source_index);
     let stride: u64 = project.module_stride(snapshot.sources, located.source_index);
     let total: u64 = project.module_total(snapshot.sources, located.source_index);
@@ -7650,9 +8025,14 @@ fn lower_od_located_callee<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, fl
     if !(lowered.ok) {
         return OnDemandClosureWalk { ..st, pending: PendingSpecList.PSNil, ok: false, error_code: lowered.error_code, error_function: st.fn_count, error_block: lowered.error_block, error_inst: lowered.error_inst, error_detail: lowered.error_detail };
     }
-    let next_emitted: VmFunctionList = VmFunctionList.VFCons { head: lowered.vm_fn, tail: st.emitted_rev };
-    let next_buckets: [VmFunctionList; 64] = prepend_vm_fn_bucket(st.emitted_buckets, lowered.vm_fn);
-    let child_callees: PendingSpecList = collect_fn_callees_in_order(lowered.vm_fn);
+    let resolved: SingleFnLowerResult = resolve_implicit_call_nat_args_in_vm_fn_od<M, N>(snapshot, flat_pages, ctx, st.provider_schemas.provider_fn_buckets, lowered.vm_fn);
+    if !(resolved.ok) {
+        return OnDemandClosureWalk { ..st, pending: PendingSpecList.PSNil, ok: false, error_code: resolved.error_code, error_function: st.fn_count, error_block: resolved.error_block, error_inst: resolved.error_inst, error_detail: resolved.error_detail };
+    }
+    let final_fn: VmFunction = resolved.vm_fn;
+    let next_emitted: VmFunctionList = VmFunctionList.VFCons { head: final_fn, tail: st.emitted_rev };
+    let next_buckets: [VmFunctionList; 64] = prepend_vm_fn_bucket(st.emitted_buckets, final_fn);
+    let child_callees: PendingSpecList = collect_fn_callees_in_order(final_fn);
     let pushed: PendingSeenPush = push_new_pending_specs_seen(child_callees, rest, st.seen_buckets);
     return OnDemandClosureWalk {
         ..st,
@@ -7661,8 +8041,8 @@ fn lower_od_located_callee<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, fl
         pending: pushed.tail,
         seen_buckets: pushed.seen,
         fn_count: st.fn_count + 1,
-        block_count: st.block_count + lowered.vm_fn.block_count,
-        inst_count: st.inst_count + lowered.vm_fn.instruction_count,
+        block_count: st.block_count + final_fn.block_count,
+        inst_count: st.inst_count + final_fn.instruction_count,
         ok: true, error_code: 0, error_function: 0, error_block: 0, error_inst: 0,
         error_detail: st.empty_detail
     };

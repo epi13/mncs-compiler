@@ -7877,6 +7877,7 @@ enum SemKont {
     KBinLitR { op: u64, left: Expr, prior_tops: u64, start: u64, end: u64, rlit: bool, exp: ExpTy },
     KBinR { op: u64, lty: SemType, start: u64, end: u64, rlit: bool, exp: ExpTy },
     KCallA { sig: Sig, args: ExprList, ptys: TyList, start: u64, end: u64, exp: ExpTy },
+    KCallInfer { sig: Sig, all_args: ExprList, remaining: ExprList, actuals_rev: TyList, saved_obls: OblList, saved_tops: TOpList, ns: u64, ne: u64, start: u64, end: u64, exp: ExpTy },
     KProj { fstart: u64, fend: u64, bstart: u64, bend: u64, start: u64, end: u64, exp: ExpTy },
     KOpA { slot: u64, ns: u64, ne: u64, args: ExprList, index: u64, start: u64, end: u64, exp: ExpTy },
     KIndexBase { index: Expr, base_start: u64, base_end: u64, start: u64, end: u64, exp: ExpTy },
@@ -7894,7 +7895,7 @@ enum SemKont {
     KSeqElem { remaining: ExprList, element: SemType, result_ty: SemType, count: u64, elem_start: u64, elem_end: u64, start: u64, end: u64 }
 }
 enum KontList { QNil, QCons { head: SemKont, tail: KontList } }
-record SemCtx { sigs: SigTab, sig_index: SB256, has_sig_index: bool, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList, imported_records: ImportedRecordList, imported_enums: ImportedEnumList, effects: EffectIdentityList, caller_fx: EffectList, caller_caps: CapList, gparams: GenericParamList, total: u64 }
+record SemCtx { sigs: SigTab, sig_index: SB256, has_sig_index: bool, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList, imported_records: ImportedRecordList, imported_enums: ImportedEnumList, effects: EffectIdentityList, caller_fx: EffectList, caller_caps: CapList, gparams: GenericParamList, profile_013: bool, total: u64 }
 record SemState { jobs: JobList, konts: KontList, obls: OblList, tops: TOpList, last_ty: SemType, top_ty: SemType, failed: bool, env: ScopeStack, ctx: SemCtx }
 record ExprRes { ty: SemType, ok: bool, obls: OblList, tops: TOpList }
 fn prove_expr<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, env: ScopeStack, sigs: SigTab, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList, effects: EffectIdentityList, caller_fx: EffectList, caller_caps: CapList, gparams: GenericParamList, e: Expr, exp: ExpTy) -> (result: ExprRes) {
@@ -7916,7 +7917,7 @@ fn prove_expr_ctx<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
     return finish_prove_expr<P, N>(pages, stride, total, d);
 }
 fn prove_expr_indexed<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, env: ScopeStack, sigs: SigTab, sig_index: SB256, has_sig_index: bool, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList, imported_records: ImportedRecordList, imported_enums: ImportedEnumList, effects: EffectIdentityList, caller_fx: EffectList, caller_caps: CapList, gparams: GenericParamList, e: Expr, exp: ExpTy) -> (result: ExprRes) {
-    let ctx: SemCtx = SemCtx { sigs: sigs, sig_index: sig_index, has_sig_index: has_sig_index, rectab: rectab, enumtab: enumtab, nominals: nominals, imported_records: imported_records, imported_enums: imported_enums, effects: effects, caller_fx: caller_fx, caller_caps: caller_caps, gparams: gparams, total: total };
+    let ctx: SemCtx = SemCtx { sigs: sigs, sig_index: sig_index, has_sig_index: has_sig_index, rectab: rectab, enumtab: enumtab, nominals: nominals, imported_records: imported_records, imported_enums: imported_enums, effects: effects, caller_fx: caller_fx, caller_caps: caller_caps, gparams: gparams, profile_013: true, total: total };
     return prove_expr_ctx<P, N>(pages, stride, total, env, ctx, e, exp);
 }
 fn finish_prove_expr<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState) -> (result: ExprRes) {
@@ -9449,6 +9450,7 @@ fn apply_kont<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
         KBinLitR { op: o, left: l, prior_tops: pt, start: s, end: e, rlit: q, exp: x } => apply_bin_lit_r<P, N>(pages, stride, total, st, o, l, pt, s, e, q, x),
         KBinR { op: o, lty: l, start: s, end: e, rlit: q, exp: x } => apply_bin_r<P, N>(pages, stride, total, st, o, l, s, e, q, x),
         KCallA { sig: g, args: a, ptys: p, start: s, end: e, exp: x } => apply_call_a<P, N>(pages, stride, total, st, g, a, p, s, e, x),
+        KCallInfer { sig: g, all_args: aa, remaining: rem, actuals_rev: ar, saved_obls: so, saved_tops: stp, ns: ns, ne: ne, start: s, end: e, exp: x } => apply_call_infer<P, N>(pages, stride, total, st, g, aa, rem, ar, so, stp, ns, ne, s, e, x),
         KProj { fstart: fs, fend: fe, bstart: bs, bend: be, start: s, end: e, exp: x } => apply_proj<P, N>(pages, stride, total, st, fs, fe, bs, be, s, e, x),
         KOpA { slot: slot, ns: ns, ne: ne, args: a, index: i, start: s, end: e, exp: x } => apply_op_a<P, N>(pages, stride, total, st, slot, ns, ne, a, i, s, e, x),
         KIndexBase { index: index, base_start: bs, base_end: be, start: s, end: e, exp: x } => apply_index_base(st, index, bs, be, s, e, x),
@@ -10382,6 +10384,316 @@ fn preserve_call_nat_bound(index: u64, is_view: bool, element: SemType) -> (resu
     if is_view { return SemType.TSeqExact { element: element, length: 18446744073709551615 - index, length_valid: false }; }
     return SemType.TSeqExact { element: element, length: 9223372036854775807 - index, length_valid: false };
 }
+// Deterministic Profile 0.13+ generic argument inference for calls that omit
+// explicit `<...>` arguments. Mirrors Stage-0 `infer_generic_args` by
+// speculatively elaborating arguments with no expected type, solving directly
+// constrained Nat and Type parameters from argument types, rolling back
+// speculative ops/obligations, and re-elaborating against the solved signature.
+// kind: 0 = none, 1 = concrete Nat, 2 = forwarded caller Nat param, 3 = SemType
+record InferredArg { kind: u64, nat_val: u64, ty: SemType, conflict: bool }
+enum InferredArgList { IANil, IACons { index: u64, arg: InferredArg, tail: InferredArgList } }
+record InferredArgLookup { found: bool, arg: InferredArg }
+record InferredArgWalk { rest: InferredArgList, found: bool, arg: InferredArg }
+fn inferred_arg_list_empty(list: InferredArgList) -> (result: bool) {
+    return match list { IANil => true, IACons { index: i, arg: a, tail: t } => false };
+}
+fn dummy_inferred_arg() -> (result: InferredArg) {
+    return InferredArg { kind: 0, nat_val: 0, ty: SemType.TPoison, conflict: false };
+}
+fn lookup_inferred_arg(list: InferredArgList, target: u64) -> (result: InferredArgLookup) {
+    iterate i up_to 1024 carrying w: InferredArgWalk = InferredArgWalk { rest: list, found: false, arg: dummy_inferred_arg() } {
+        if w.found || inferred_arg_list_empty(w.rest) { return InferredArgLookup { found: w.found, arg: w.arg }; }
+        next w = lookup_inferred_arg_step(w, target);
+    }
+    return InferredArgLookup { found: w.found, arg: w.arg };
+}
+fn lookup_inferred_arg_step(w: InferredArgWalk, target: u64) -> (result: InferredArgWalk) {
+    return match w.rest {
+        IANil => w,
+        IACons { index: idx, arg: a, tail: t } => lookup_inferred_arg_one(idx, a, t, target)
+    };
+}
+fn lookup_inferred_arg_one(idx: u64, a: InferredArg, t: InferredArgList, target: u64) -> (result: InferredArgWalk) {
+    if idx == target { return InferredArgWalk { rest: InferredArgList.IANil, found: true, arg: a }; }
+    return InferredArgWalk { rest: t, found: false, arg: dummy_inferred_arg() };
+}
+fn record_inferred_nat(list: InferredArgList, idx: u64, kind: u64, val: u64) -> (result: InferredArgList) {
+    let existing: InferredArgLookup = lookup_inferred_arg(list, idx);
+    if existing.found {
+        if existing.arg.conflict { return list; }
+        if existing.arg.kind == kind && existing.arg.nat_val == val { return list; }
+        return InferredArgList.IACons { index: idx, arg: InferredArg { kind: kind, nat_val: val, ty: SemType.TPoison, conflict: true }, tail: list };
+    }
+    return InferredArgList.IACons { index: idx, arg: InferredArg { kind: kind, nat_val: val, ty: SemType.TPoison, conflict: false }, tail: list };
+}
+fn record_inferred_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, list: InferredArgList, idx: u64, ty: SemType) -> (result: InferredArgList) {
+    let existing: InferredArgLookup = lookup_inferred_arg(list, idx);
+    if existing.found {
+        if existing.arg.conflict { return list; }
+        if existing.arg.kind == 3 && sem_eq<P, N>(pages, stride, total, existing.arg.ty, ty) { return list; }
+        return InferredArgList.IACons { index: idx, arg: InferredArg { kind: 3, nat_val: 0, ty: ty, conflict: true }, tail: list };
+    }
+    return InferredArgList.IACons { index: idx, arg: InferredArg { kind: 3, nat_val: 0, ty: ty, conflict: false }, tail: list };
+}
+fn collect_infer_seq_bound(list: InferredArgList, d_len: u64, a_len: u64, a_valid: bool) -> (result: InferredArgList) {
+    let exact_idx: u64 = exact_generic_bound_index(d_len);
+    if exact_idx > 0 {
+        if a_valid { return record_inferred_nat(list, exact_idx, 1, a_len); }
+        let caller_exact: u64 = exact_generic_bound_index(a_len);
+        if caller_exact > 0 { return record_inferred_nat(list, exact_idx, 2, caller_exact); }
+        return list;
+    }
+    let view_idx: u64 = view_generic_bound_index(d_len);
+    if view_idx > 0 {
+        if !(a_valid) && concrete_view_bound(a_len) { return record_inferred_nat(list, view_idx, 1, a_len); }
+        let caller_view: u64 = view_generic_bound_index(a_len);
+        if caller_view > 0 { return record_inferred_nat(list, view_idx, 2, caller_view); }
+        return list;
+    }
+    return list;
+}
+fn collect_infer_leaf<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, list: InferredArgList, d_ty: SemType, a_ty: SemType) -> (result: InferredArgList) {
+    return match d_ty {
+        TNamed { start: s, end: e } => collect_infer_named<P, N>(pages, stride, total, list, s, e, a_ty),
+        TBool => list,
+        TByte => list,
+        TInt { width: w, signed: sg } => list,
+        TSeq => list,
+        TSeqExact { element: el, length: n, length_valid: v } => list,
+        TPoison => list
+    };
+}
+fn collect_infer_named<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, list: InferredArgList, start: u64, end: u64, a_ty: SemType) -> (result: InferredArgList) {
+    let idx: u64 = generic_type_marker_index(start, end);
+    if idx == 0 { return list; }
+    return record_inferred_type<P, N>(pages, stride, total, list, idx, a_ty);
+}
+fn collect_infer_inner_seq<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, list: InferredArgList, d_el: SemType, d_len: u64, a_ty: SemType) -> (result: InferredArgList) {
+    return match a_ty {
+        TSeqExact { element: a_el, length: a_len, length_valid: a_val } => collect_infer_leaf<P, N>(pages, stride, total, collect_infer_seq_bound(list, d_len, a_len, a_val), d_el, a_el),
+        TBool => list,
+        TByte => list,
+        TInt { width: w, signed: sg } => list,
+        TNamed { start: s, end: e } => list,
+        TSeq => list,
+        TPoison => list
+    };
+}
+fn collect_infer_child<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, list: InferredArgList, d_ty: SemType, a_ty: SemType) -> (result: InferredArgList) {
+    return match d_ty {
+        TNamed { start: s, end: e } => collect_infer_named<P, N>(pages, stride, total, list, s, e, a_ty),
+        TSeqExact { element: d_el, length: d_len, length_valid: d_val } => collect_infer_inner_seq<P, N>(pages, stride, total, list, d_el, d_len, a_ty),
+        TBool => list,
+        TByte => list,
+        TInt { width: w, signed: sg } => list,
+        TSeq => list,
+        TPoison => list
+    };
+}
+fn collect_infer_outer_seq<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, list: InferredArgList, d_el: SemType, d_len: u64, a_ty: SemType) -> (result: InferredArgList) {
+    return match a_ty {
+        TSeqExact { element: a_el, length: a_len, length_valid: a_val } => collect_infer_child<P, N>(pages, stride, total, collect_infer_seq_bound(list, d_len, a_len, a_val), d_el, a_el),
+        TBool => list,
+        TByte => list,
+        TInt { width: w, signed: sg } => list,
+        TNamed { start: s, end: e } => list,
+        TSeq => list,
+        TPoison => list
+    };
+}
+fn collect_infer_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, list: InferredArgList, d_ty: SemType, a_ty: SemType) -> (result: InferredArgList) {
+    return match d_ty {
+        TNamed { start: s, end: e } => collect_infer_named<P, N>(pages, stride, total, list, s, e, a_ty),
+        TSeqExact { element: d_el, length: d_len, length_valid: d_val } => collect_infer_outer_seq<P, N>(pages, stride, total, list, d_el, d_len, a_ty),
+        TBool => list,
+        TByte => list,
+        TInt { width: w, signed: sg } => list,
+        TSeq => list,
+        TPoison => list
+    };
+}
+record InferCollectWalk { ptys: TyList, actuals: TyList, acc: InferredArgList, done: bool }
+fn collect_infer_all<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ptys: TyList, actuals: TyList) -> (result: InferredArgList) {
+    iterate i up_to 1024 carrying w: InferCollectWalk = InferCollectWalk { ptys: ptys, actuals: actuals, acc: InferredArgList.IANil, done: false } {
+        if w.done { return w.acc; }
+        next w = collect_infer_all_step<P, N>(pages, stride, total, w);
+    }
+    return w.acc;
+}
+fn collect_infer_all_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, w: InferCollectWalk) -> (result: InferCollectWalk) {
+    return match w.ptys {
+        TyNil => InferCollectWalk { ..w, done: true },
+        TyCons { head: dt, tail: drest } => collect_infer_all_pair<P, N>(pages, stride, total, w.actuals, w.acc, dt, drest)
+    };
+}
+fn collect_infer_all_pair<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, actuals: TyList, acc: InferredArgList, dt: SemType, drest: TyList) -> (result: InferCollectWalk) {
+    return match actuals {
+        TyNil => InferCollectWalk { ptys: TyList.TyNil, actuals: TyList.TyNil, acc: acc, done: true },
+        TyCons { head: at, tail: arest } => InferCollectWalk { ptys: drest, actuals: arest, acc: collect_infer_type<P, N>(pages, stride, total, acc, dt, at), done: false }
+    };
+}
+record InferVerifyWalk { bounds: GenericBoundList, index: u64, ok: bool, done: bool }
+fn verify_inferred_bounds(bounds: GenericBoundList, args: InferredArgList) -> (result: bool) {
+    iterate i up_to 1024 carrying w: InferVerifyWalk = InferVerifyWalk { bounds: bounds, index: 1, ok: true, done: false } {
+        if w.done || !(w.ok) { return w.ok && w.done; }
+        next w = verify_inferred_bounds_step(w, args);
+    }
+    return w.ok && w.done;
+}
+fn verify_inferred_bounds_step(w: InferVerifyWalk, args: InferredArgList) -> (result: InferVerifyWalk) {
+    return match w.bounds {
+        KNil => InferVerifyWalk { ..w, done: true },
+        KCons { head: b, tail: rest } => verify_inferred_bound_one(b, rest, w.index, args)
+    };
+}
+fn verify_inferred_bound_one(bound: u64, rest: GenericBoundList, idx: u64, args: InferredArgList) -> (result: InferVerifyWalk) {
+    let lk: InferredArgLookup = lookup_inferred_arg(args, idx);
+    if !(lk.found) || lk.arg.conflict {
+        return InferVerifyWalk { bounds: GenericBoundList.KNil, index: idx, ok: false, done: true };
+    }
+    if bound == 0 && (lk.arg.kind == 1 || lk.arg.kind == 2) {
+        return InferVerifyWalk { bounds: rest, index: idx + 1, ok: true, done: false };
+    }
+    if bound == 1 && lk.arg.kind == 3 {
+        return InferVerifyWalk { bounds: rest, index: idx + 1, ok: true, done: false };
+    }
+    return InferVerifyWalk { bounds: GenericBoundList.KNil, index: idx, ok: false, done: true };
+}
+record InferResult { ok: bool, args: InferredArgList }
+fn infer_call_generics<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, bounds: GenericBoundList, ptys: TyList, actuals: TyList) -> (result: InferResult) {
+    let args: InferredArgList = collect_infer_all<P, N>(pages, stride, total, ptys, actuals);
+    let ok: bool = verify_inferred_bounds(bounds, args);
+    return InferResult { ok: ok, args: args };
+}
+fn specialize_inferred_nat_bound(args: InferredArgList, index: u64, is_view: bool, element: SemType) -> (result: SemType) {
+    let lk: InferredArgLookup = lookup_inferred_arg(args, index);
+    if !(lk.found) || lk.arg.conflict { return preserve_call_nat_bound(index, is_view, element); }
+    if lk.arg.kind == 1 {
+        return SemType.TSeqExact { element: element, length: lk.arg.nat_val, length_valid: !(is_view) };
+    }
+    if lk.arg.kind == 2 {
+        if is_view { return SemType.TSeqExact { element: element, length: 18446744073709551615 - lk.arg.nat_val, length_valid: false }; }
+        return SemType.TSeqExact { element: element, length: 9223372036854775807 - lk.arg.nat_val, length_valid: false };
+    }
+    return preserve_call_nat_bound(index, is_view, element);
+}
+fn specialize_inferred_named(start: u64, end: u64, args: InferredArgList) -> (result: SemType) {
+    let index: u64 = generic_type_marker_index(start, end);
+    if index == 0 { return SemType.TNamed { start: start, end: end }; }
+    let lk: InferredArgLookup = lookup_inferred_arg(args, index);
+    if !(lk.found) || lk.arg.conflict || lk.arg.kind != 3 { return SemType.TNamed { start: start, end: end }; }
+    return lk.arg.ty;
+}
+fn specialize_inferred_leaf(ty: SemType, args: InferredArgList) -> (result: SemType) {
+    return match ty {
+        TNamed { start: s, end: e } => specialize_inferred_named(s, e, args),
+        TBool => ty,
+        TByte => ty,
+        TInt { width: w, signed: sg } => ty,
+        TSeq => ty,
+        TSeqExact { element: el, length: n, length_valid: v } => ty,
+        TPoison => ty
+    };
+}
+fn specialize_inferred_inner_seq(element: SemType, length: u64, valid: bool, args: InferredArgList) -> (result: SemType) {
+    let child: SemType = specialize_inferred_leaf(element, args);
+    let exact_index: u64 = exact_generic_bound_index(length);
+    if exact_index > 0 { return specialize_inferred_nat_bound(args, exact_index, false, child); }
+    let view_index: u64 = view_generic_bound_index(length);
+    if view_index > 0 { return specialize_inferred_nat_bound(args, view_index, true, child); }
+    return SemType.TSeqExact { element: child, length: length, length_valid: valid };
+}
+fn specialize_inferred_child(child: SemType, args: InferredArgList) -> (result: SemType) {
+    return match child {
+        TNamed { start: s, end: e } => specialize_inferred_named(s, e, args),
+        TSeqExact { element: nested, length: length, length_valid: valid } => specialize_inferred_inner_seq(nested, length, valid, args),
+        TBool => child,
+        TByte => child,
+        TInt { width: w, signed: sg } => child,
+        TSeq => child,
+        TPoison => child
+    };
+}
+fn specialize_inferred_seq(element: SemType, length: u64, valid: bool, args: InferredArgList) -> (result: SemType) {
+    let child: SemType = specialize_inferred_child(element, args);
+    let exact_index: u64 = exact_generic_bound_index(length);
+    if exact_index > 0 { return specialize_inferred_nat_bound(args, exact_index, false, child); }
+    let view_index: u64 = view_generic_bound_index(length);
+    if view_index > 0 { return specialize_inferred_nat_bound(args, view_index, true, child); }
+    return SemType.TSeqExact { element: child, length: length, length_valid: valid };
+}
+fn specialize_inferred_type(ty: SemType, args: InferredArgList) -> (result: SemType) {
+    return match ty {
+        TNamed { start: s, end: e } => specialize_inferred_named(s, e, args),
+        TSeqExact { element: element, length: length, length_valid: valid } => specialize_inferred_seq(element, length, valid, args),
+        TBool => ty,
+        TByte => ty,
+        TInt { width: w, signed: sg } => ty,
+        TSeq => ty,
+        TPoison => ty
+    };
+}
+fn specialize_call_params_inferred<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, params: BindList, args: InferredArgList) -> (result: BindList) {
+    iterate i up_to 1024 carrying d: BindSpecialize = BindSpecialize { rest: params, acc: BindList.BNil } {
+        if bind_list_empty(d.rest) { return reverse_binds<P, N>(pages, stride, total, d.acc); }
+        next d = specialize_call_param_inferred_step(d, args);
+    }
+    return reverse_binds<P, N>(pages, stride, total, d.acc);
+}
+fn specialize_call_param_inferred_step(walk: BindSpecialize, args: InferredArgList) -> (result: BindSpecialize) {
+    return match walk.rest {
+        BNil => walk,
+        BCons { head: bind, tail: rest } => BindSpecialize { rest: rest, acc: BindList.BCons { head: Bind { start: bind.start, end: bind.end, ty: specialize_inferred_type(bind.ty, args) }, tail: walk.acc } }
+    };
+}
+fn specialize_call_sig_inferred<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, sig: Sig, args: InferredArgList) -> (result: Sig) {
+    let params: BindList = specialize_call_params_inferred<P, N>(pages, stride, total, sig.params, args);
+    let result: SemType = specialize_inferred_type(sig.result, args);
+    return Sig { ..sig, params: params, result: result };
+}
+fn seed_call_infer(st: SemState, sig: Sig, args: ExprList, ns: u64, ne: u64, start: u64, end: u64, exp: ExpTy) -> (result: SemState) {
+    return match args {
+        ENil => sem_drain(sem_emit(st, 68, ns, ne, 1)),
+        ECons { head: h, tail: t } => push_call_infer(st, sig, args, t, h, ns, ne, start, end, exp)
+    };
+}
+fn push_call_infer(st: SemState, sig: Sig, all_args: ExprList, remaining: ExprList, first_arg: Expr, ns: u64, ne: u64, start: u64, end: u64, exp: ExpTy) -> (result: SemState) {
+    let job: SemJob = SemJob { e: first_arg, exp: ExpTy.XNone };
+    let kont: SemKont = SemKont.KCallInfer {
+        sig: sig, all_args: all_args, remaining: remaining, actuals_rev: TyList.TyNil,
+        saved_obls: st.obls, saved_tops: st.tops, ns: ns, ne: ne, start: start, end: end, exp: exp
+    };
+    return SemState { ..st, jobs: JobList.JCons { head: job, tail: st.jobs }, konts: KontList.QCons { head: kont, tail: st.konts } };
+}
+fn apply_call_infer<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, sig: Sig, all_args: ExprList, remaining: ExprList, actuals_rev: TyList, saved_obls: OblList, saved_tops: TOpList, ns: u64, ne: u64, start: u64, end: u64, exp: ExpTy) -> (result: SemState) {
+    if is_poison(st.last_ty) {
+        return sem_drain(SemState { ..st, tops: saved_tops });
+    }
+    let next_actuals: TyList = TyList.TyCons { head: st.last_ty, tail: actuals_rev };
+    return match remaining {
+        ECons { head: nh, tail: nt } => push_next_call_infer(st, sig, all_args, nt, next_actuals, saved_obls, saved_tops, nh, ns, ne, start, end, exp),
+        ENil => finish_call_infer<P, N>(pages, stride, total, st, sig, all_args, next_actuals, saved_obls, saved_tops, ns, ne, start, end, exp)
+    };
+}
+fn push_next_call_infer(st: SemState, sig: Sig, all_args: ExprList, remaining: ExprList, actuals_rev: TyList, saved_obls: OblList, saved_tops: TOpList, next_arg: Expr, ns: u64, ne: u64, start: u64, end: u64, exp: ExpTy) -> (result: SemState) {
+    let job: SemJob = SemJob { e: next_arg, exp: ExpTy.XNone };
+    let kont: SemKont = SemKont.KCallInfer {
+        sig: sig, all_args: all_args, remaining: remaining, actuals_rev: actuals_rev,
+        saved_obls: saved_obls, saved_tops: saved_tops, ns: ns, ne: ne, start: start, end: end, exp: exp
+    };
+    return SemState { ..st, jobs: JobList.JCons { head: job, tail: st.jobs }, konts: KontList.QCons { head: kont, tail: st.konts } };
+}
+fn finish_call_infer<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, sig: Sig, all_args: ExprList, actuals_rev: TyList, saved_obls: OblList, saved_tops: TOpList, ns: u64, ne: u64, start: u64, end: u64, exp: ExpTy) -> (result: SemState) {
+    let actuals: TyList = reverse_tys<P, N>(pages, stride, total, actuals_rev);
+    let ptys: TyList = params_to_tys<P, N>(pages, stride, total, sig.params);
+    let solved: InferResult = infer_call_generics<P, N>(pages, stride, total, sig.generic_bounds, ptys, actuals);
+    if !(solved.ok) {
+        return sem_drain(sem_emit(SemState { ..st, obls: saved_obls, tops: saved_tops }, 68, ns, ne, 1));
+    }
+    let specialized: Sig = specialize_call_sig_inferred<P, N>(pages, stride, total, sig, solved.args);
+    let restored: SemState = SemState { ..st, obls: saved_obls, tops: saved_tops };
+    return seed_call_args<P, N>(pages, stride, total, restored, specialized, all_args, start, end, exp);
+}
 fn seed_call<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, ns: u64, ne: u64, args: ExprList, tg: TypeArgList, start: u64, end: u64, exp: ExpTy) -> (result: SemState) {
     let got: SigRes = sig_lookup_fast<P, N>(pages, stride, total, st.ctx.sigs, st.ctx.sig_index, st.ctx.has_sig_index, ns, ne);
     if !(got.found) {
@@ -10390,6 +10702,13 @@ fn seed_call<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
             return seed_select_call<P, N>(pages, stride, total, st, ns, ne, args, start, end, exp);
         }
         return sem_drain(sem_emit(st, 32, ns, ne, 1));
+    }
+    let ng: u64 = count_bounds(got.sig.generic_bounds);
+    let nt: u64 = count_targs(tg);
+    if nt == 0 && ng > 0 && st.ctx.profile_013 {
+        let argc: u64 = count_exprs<P, N>(pages, stride, total, args);
+        if argc != got.sig.nparams || argc == 0 { return sem_drain(sem_emit(st, 68, ns, ne, 1)); }
+        return seed_call_infer(st, got.sig, args, ns, ne, start, end, exp);
     }
     let checked: SemState = check_generic_apply<P, N>(pages, stride, total, st, got.sig, tg, ns, ne, start, end);
     if checked.failed { return checked; }
@@ -11550,7 +11869,7 @@ fn prove_fn_indexed<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u
     let par: OblList = field_type_obls<P, N>(pages, stride, total, h.sig.params, rectab, enumtab, nominals, h.sig.generics);
     let res: OblList = field_type_obls<P, N>(pages, stride, total, h.sig.results, rectab, enumtab, nominals, h.sig.generics);
     let env0: ScopeStack = ScopeStack.ZCons { head: Scope { binds: sig.params }, tail: ScopeStack.ZNil };
-    let ctx: SemCtx = SemCtx { sigs: sigs, sig_index: sig_index, has_sig_index: has_sig_index, rectab: rectab, enumtab: enumtab, nominals: nominals, imported_records: imported_records, imported_enums: imported_enums, effects: sig.effects, caller_fx: sig.fx, caller_caps: sig.raw_capabilities, gparams: h.sig.generics, total: total };
+    let ctx: SemCtx = SemCtx { sigs: sigs, sig_index: sig_index, has_sig_index: has_sig_index, rectab: rectab, enumtab: enumtab, nominals: nominals, imported_records: imported_records, imported_enums: imported_enums, effects: sig.effects, caller_fx: sig.fx, caller_caps: sig.raw_capabilities, gparams: h.sig.generics, profile_013: profile_013, total: total };
     let w0: StmtWalk = StmtWalk { rest: h.body.body, frames: StmtFrames.BrNil, env: env0, closed: false, ok: true, obls: OblList.LNil, tops: TopsList.TLNil, sig: sig, profile_011: profile_011, profile_013: profile_013, iteration_names: NameList.NNil, ctx: ctx };
     let w1: StmtWalk = prove_stmts<P, N>(pages, stride, total, w0);
     if walk_stuck(w1) {
