@@ -1144,6 +1144,81 @@ fn target_nominal_in_buckets_list<M: Nat, N: Nat>(sources: [ProjectSource; up_to
         TNBCons { head: entry, tail: t } => target_nominal_bucket_lookup_flat<M, N>(sources, flat_pages, caller_index, member_start, member_end, target_index, entry.buckets)
     };
 }
+record NominalProviderSearchState {
+    stack: [u64; 128],
+    sp: u64,
+    visited: [bool; 64],
+    matched: decl.NominalTypeIdentityList,
+    found: bool,
+    ambiguous: bool
+}
+fn target_or_transitive_nominal_in_buckets_list<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], all: ModuleList, caller_index: u64, member_start: u64, member_end: u64, target_index: u64, buckets_list: TargetNominalBucketsList) -> (result: decl.NominalTypeIdentityList) {
+    let direct: decl.NominalTypeIdentityList = target_nominal_in_buckets_list<M, N>(sources, flat_pages, caller_index, member_start, member_end, target_index, buckets_list);
+    if !(decl.nominal_type_identity_list_empty(direct)) { return direct; }
+    return transitive_nominal_in_buckets_list<M, N>(sources, flat_pages, all, caller_index, member_start, member_end, target_index, buckets_list);
+}
+fn transitive_nominal_in_buckets_list<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], all: ModuleList, caller_index: u64, member_start: u64, member_end: u64, provider_index: u64, buckets_list: TargetNominalBucketsList) -> (result: decl.NominalTypeIdentityList) {
+    if provider_index >= 64 { return decl.NominalTypeIdentityList.NINil; }
+    let empty_stack: [u64; 128] = [0; 128];
+    let empty_visited: [bool; 64] = [false; 64];
+    let visited0: [bool; 64] = replace(empty_visited, provider_index, true);
+    let seed0: NominalProviderSearchState = NominalProviderSearchState {
+        stack: empty_stack, sp: 0, visited: visited0,
+        matched: decl.NominalTypeIdentityList.NINil, found: false, ambiguous: false
+    };
+    let seeded: NominalProviderSearchState = push_nominal_provider_uses_by_index<M, N>(sources, flat_pages, all, provider_index, seed0);
+    iterate step up_to 128 carrying st: NominalProviderSearchState = seeded {
+        if st.ambiguous || st.sp == 0 {
+            if st.ambiguous || !(st.found) { return decl.NominalTypeIdentityList.NINil; }
+            return st.matched;
+        }
+        next st = transitive_nominal_bucket_step<M, N>(sources, flat_pages, all, caller_index, member_start, member_end, buckets_list, st);
+    }
+    if st.ambiguous || !(st.found) { return decl.NominalTypeIdentityList.NINil; }
+    return st.matched;
+}
+fn transitive_nominal_bucket_step<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], all: ModuleList, caller_index: u64, member_start: u64, member_end: u64, buckets_list: TargetNominalBucketsList, st: NominalProviderSearchState) -> (result: NominalProviderSearchState) {
+    if st.ambiguous || st.sp == 0 || st.sp > 128 { return st; }
+    let next_sp: u64 = st.sp - 1;
+    let idx: u64 = st.stack[next_sp];
+    if idx >= 64 { return NominalProviderSearchState { ..st, sp: next_sp }; }
+    if st.visited[idx] { return NominalProviderSearchState { ..st, sp: next_sp }; }
+    let popped: NominalProviderSearchState = NominalProviderSearchState { ..st, sp: next_sp, visited: replace(st.visited, idx, true) };
+    let hit: decl.NominalTypeIdentityList = target_nominal_in_buckets_list<M, N>(sources, flat_pages, caller_index, member_start, member_end, idx, buckets_list);
+    if !(decl.nominal_type_identity_list_empty(hit)) {
+        return record_transitive_nominal_hit(popped, hit);
+    }
+    return push_nominal_provider_uses_by_index<M, N>(sources, flat_pages, all, idx, popped);
+}
+fn record_transitive_nominal_hit(st: NominalProviderSearchState, hit: decl.NominalTypeIdentityList) -> (result: NominalProviderSearchState) {
+    let hit_id: decl.SemanticIdentity = decl.nominal_identity_head(hit).identity;
+    if !(hit_id.valid) { return st; }
+    if !(st.found) {
+        return NominalProviderSearchState { ..st, matched: hit, found: true };
+    }
+    let prev_id: decl.SemanticIdentity = decl.nominal_identity_head(st.matched).identity;
+    if decl.semantic_identity_equal(prev_id, hit_id) {
+        return st;
+    }
+    return NominalProviderSearchState { ..st, ambiguous: true };
+}
+fn push_nominal_provider_uses_by_index<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], all: ModuleList, target_index: u64, st: NominalProviderSearchState) -> (result: NominalProviderSearchState) {
+    let selected: TargetModuleSelection = select_target_module(all, target_index);
+    return match selected.selected {
+        MNil => st,
+        MCons { head: provider, tail: rest } => push_nominal_provider_uses<M, N>(sources, flat_pages, all, provider, st)
+    };
+}
+fn push_nominal_provider_uses<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], all: ModuleList, provider: ParsedModule, st: NominalProviderSearchState) -> (result: NominalProviderSearchState) {
+    let initial: PushUsesWalk = PushUsesWalk { rest: provider.unit.uses, stack: st.stack, sp: st.sp, visited: st.visited };
+    iterate i up_to 64 carrying u: PushUsesWalk = initial {
+        if decl.use_list_empty(u.rest) {
+            return NominalProviderSearchState { ..st, stack: u.stack, sp: u.sp };
+        }
+        next u = push_provider_use_step<M, N>(sources, flat_pages, all, provider, u);
+    }
+    return NominalProviderSearchState { ..st, stack: u.stack, sp: u.sp };
+}
 fn module_index_for_use_flat<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], all: ModuleList, caller_index: u64, mod_start: u64, mod_end: u64) -> (result: u64) {
     iterate i up_to 64 carrying rest: ModuleList = all {
         if module_list_empty(rest) { return sources.len; }
@@ -1180,7 +1255,7 @@ fn resolve_one_use_target<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], fl
     return UseTargetsBuild { rest: rest, acc: ResolvedUseTargetList.RUTCons { head: item, tail: acc }, has_bare: has_bare || !(usage.has_alias) };
 }
 record UseNominalNodeWalk { rest: ResolvedUseTargetList, matched: decl.NominalTypeIdentityList, ok: bool }
-fn nominal_span_node_from_uses_flat<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], caller_index: u64, resolved_uses: ResolvedUseTargetList, buckets_list: TargetNominalBucketsList, span: decl.NominalTypeSpan) -> (result: decl.NominalTypeIdentityList) {
+fn nominal_span_node_from_uses_flat<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], all: ModuleList, caller_index: u64, resolved_uses: ResolvedUseTargetList, buckets_list: TargetNominalBucketsList, span: decl.NominalTypeSpan) -> (result: decl.NominalTypeIdentityList) {
     if span.end <= span.start { return decl.NominalTypeIdentityList.NINil; }
     let span_len: u64 = span.end - span.start;
     iterate i up_to 1024 carrying st: UseNominalNodeWalk = UseNominalNodeWalk { rest: resolved_uses, matched: decl.NominalTypeIdentityList.NINil, ok: true } {
@@ -1190,7 +1265,7 @@ fn nominal_span_node_from_uses_flat<M: Nat, N: Nat>(sources: [ProjectSource; up_
         }
         next st = match st.rest {
             RUTNil => st,
-            RUTCons { head: u, tail: rest } => match_resolved_use_nominal_step<M, N>(sources, flat_pages, caller_index, buckets_list, span, span_len, st, u, rest)
+            RUTCons { head: u, tail: rest } => match_resolved_use_nominal_step<M, N>(sources, flat_pages, all, caller_index, buckets_list, span, span_len, st, u, rest)
         };
     }
     if st.ok { return st.matched; }
@@ -1199,10 +1274,10 @@ fn nominal_span_node_from_uses_flat<M: Nat, N: Nat>(sources: [ProjectSource; up_
 fn resolved_use_target_list_empty(xs: ResolvedUseTargetList) -> (result: bool) {
     return match xs { RUTNil => true, RUTCons { head: h, tail: t } => false };
 }
-fn match_resolved_use_nominal_step<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], caller_index: u64, buckets_list: TargetNominalBucketsList, span: decl.NominalTypeSpan, span_len: u64, st: UseNominalNodeWalk, u: ResolvedUseTarget, rest: ResolvedUseTargetList) -> (result: UseNominalNodeWalk) {
+fn match_resolved_use_nominal_step<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], all: ModuleList, caller_index: u64, buckets_list: TargetNominalBucketsList, span: decl.NominalTypeSpan, span_len: u64, st: UseNominalNodeWalk, u: ResolvedUseTarget, rest: ResolvedUseTargetList) -> (result: UseNominalNodeWalk) {
     if span.kind == 5 {
         if u.has_alias { return UseNominalNodeWalk { ..st, rest: rest }; }
-        let hit: decl.NominalTypeIdentityList = target_nominal_in_buckets_list<M, N>(sources, flat_pages, caller_index, span.start, span.end, u.target_index, buckets_list);
+        let hit: decl.NominalTypeIdentityList = target_or_transitive_nominal_in_buckets_list<M, N>(sources, flat_pages, all, caller_index, span.start, span.end, u.target_index, buckets_list);
         return merge_matched_nominal_node(st, hit, rest);
     }
     if u.prefix_end <= u.prefix_start { return UseNominalNodeWalk { ..st, rest: rest }; }
@@ -1214,7 +1289,7 @@ fn match_resolved_use_nominal_step<M: Nat, N: Nat>(sources: [ProjectSource; up_t
     if !(spans_equal_flat_sources<M, N>(sources, flat_pages, caller_index, span.start, span.start + plen, caller_index, u.prefix_start, u.prefix_end)) {
         return UseNominalNodeWalk { ..st, rest: rest };
     }
-    let hit: decl.NominalTypeIdentityList = target_nominal_in_buckets_list<M, N>(sources, flat_pages, caller_index, span.start + plen + 1, span.end, u.target_index, buckets_list);
+    let hit: decl.NominalTypeIdentityList = target_or_transitive_nominal_in_buckets_list<M, N>(sources, flat_pages, all, caller_index, span.start + plen + 1, span.end, u.target_index, buckets_list);
     return merge_matched_nominal_node(st, hit, rest);
 }
 fn merge_matched_nominal_node(st: UseNominalNodeWalk, hit: decl.NominalTypeIdentityList, rest: ResolvedUseTargetList) -> (result: UseNominalNodeWalk) {
@@ -1241,16 +1316,16 @@ fn project_nominal_spans_bucketed<M: Nat, N: Nat>(sources: [ProjectSource; up_to
             if decl.nominal_type_span_list_empty(st.rest) { return st.acc; }
             next st = match st.rest {
                 NSNil => st,
-                NSCons { head: span, tail: rest } => project_nominal_span_bucketed_one<M, N>(sources, flat_pages, current.source_index, uses_info.acc, uses_info.has_bare, buckets_list, span, rest, st.acc)
+                NSCons { head: span, tail: rest } => project_nominal_span_bucketed_one<M, N>(sources, flat_pages, all, current.source_index, uses_info.acc, uses_info.has_bare, buckets_list, span, rest, st.acc)
             };
         }
         next outer = st;
     }
     return outer.acc;
 }
-fn project_nominal_span_bucketed_one<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], caller_index: u64, resolved_uses: ResolvedUseTargetList, has_bare: bool, buckets_list: TargetNominalBucketsList, span: decl.NominalTypeSpan, rest: decl.NominalTypeSpanList, acc: decl.NominalTypeIdentityList) -> (result: SpanBucketsWalk) {
+fn project_nominal_span_bucketed_one<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], all: ModuleList, caller_index: u64, resolved_uses: ResolvedUseTargetList, has_bare: bool, buckets_list: TargetNominalBucketsList, span: decl.NominalTypeSpan, rest: decl.NominalTypeSpanList, acc: decl.NominalTypeIdentityList) -> (result: SpanBucketsWalk) {
     if span.kind == 5 && !(has_bare) { return SpanBucketsWalk { rest: rest, acc: acc }; }
-    let matched: decl.NominalTypeIdentityList = nominal_span_node_from_uses_flat<M, N>(sources, flat_pages, caller_index, resolved_uses, buckets_list, span);
+    let matched: decl.NominalTypeIdentityList = nominal_span_node_from_uses_flat<M, N>(sources, flat_pages, all, caller_index, resolved_uses, buckets_list, span);
     if decl.nominal_type_identity_list_empty(matched) {
         return SpanBucketsWalk { rest: rest, acc: acc };
     }
@@ -1386,11 +1461,77 @@ fn select_semantic_identity(first: bool, candidate: decl.SemanticIdentity, previ
     if first { return candidate; }
     return previous;
 }
-fn nominal_identity_from_target<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], modules: ModuleList, locals: NominalModuleList, target_index: u64, caller_index: u64, name_start: u64, name_end: u64) -> (result: decl.SemanticIdentity) {
+fn direct_nominal_identity_from_target<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], modules: ModuleList, locals: NominalModuleList, target_index: u64, caller_index: u64, name_start: u64, name_end: u64) -> (result: decl.SemanticIdentity) {
     iterate i over sources carrying st: TargetIdentityWalk = TargetIdentityWalk { modules: modules, locals: locals, target_index: target_index, caller_index: caller_index, name_start: name_start, name_end: name_end, found: false, identity: decl.invalid_semantic_identity() } {
         next st = nominal_target_step<M, N>(sources, flat_pages, st);
     }
     return st.identity;
+}
+record TransitiveTargetIdSearch {
+    stack: [u64; 128],
+    sp: u64,
+    visited: [bool; 64],
+    identity: decl.SemanticIdentity,
+    found: bool,
+    ambiguous: bool
+}
+fn nominal_identity_from_target<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], modules: ModuleList, locals: NominalModuleList, target_index: u64, caller_index: u64, name_start: u64, name_end: u64) -> (result: decl.SemanticIdentity) {
+    let direct: decl.SemanticIdentity = direct_nominal_identity_from_target<M, N>(sources, flat_pages, modules, locals, target_index, caller_index, name_start, name_end);
+    if direct.valid { return direct; }
+    if target_index >= 64 { return decl.invalid_semantic_identity(); }
+    let empty_stack: [u64; 128] = [0; 128];
+    let empty_visited: [bool; 64] = [false; 64];
+    let visited0: [bool; 64] = replace(empty_visited, target_index, true);
+    let seed0: TransitiveTargetIdSearch = TransitiveTargetIdSearch {
+        stack: empty_stack, sp: 0, visited: visited0,
+        identity: decl.invalid_semantic_identity(), found: false, ambiguous: false
+    };
+    let seeded: TransitiveTargetIdSearch = push_transitive_id_uses_by_index<M, N>(sources, flat_pages, modules, target_index, seed0);
+    iterate step up_to 128 carrying st: TransitiveTargetIdSearch = seeded {
+        if st.ambiguous || st.sp == 0 {
+            if st.ambiguous || !(st.found) { return decl.invalid_semantic_identity(); }
+            return st.identity;
+        }
+        next st = transitive_target_id_step<M, N>(sources, flat_pages, modules, locals, caller_index, name_start, name_end, st);
+    }
+    if st.ambiguous || !(st.found) { return decl.invalid_semantic_identity(); }
+    return st.identity;
+}
+fn transitive_target_id_step<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], modules: ModuleList, locals: NominalModuleList, caller_index: u64, name_start: u64, name_end: u64, st: TransitiveTargetIdSearch) -> (result: TransitiveTargetIdSearch) {
+    if st.ambiguous || st.sp == 0 || st.sp > 128 { return st; }
+    let next_sp: u64 = st.sp - 1;
+    let idx: u64 = st.stack[next_sp];
+    if idx >= 64 { return TransitiveTargetIdSearch { ..st, sp: next_sp }; }
+    if st.visited[idx] { return TransitiveTargetIdSearch { ..st, sp: next_sp }; }
+    let popped: TransitiveTargetIdSearch = TransitiveTargetIdSearch { ..st, sp: next_sp, visited: replace(st.visited, idx, true) };
+    let hit: decl.SemanticIdentity = direct_nominal_identity_from_target<M, N>(sources, flat_pages, modules, locals, idx, caller_index, name_start, name_end);
+    if hit.valid {
+        if !(popped.found) {
+            return TransitiveTargetIdSearch { ..popped, identity: hit, found: true };
+        }
+        if decl.semantic_identity_equal(popped.identity, hit) {
+            return popped;
+        }
+        return TransitiveTargetIdSearch { ..popped, ambiguous: true };
+    }
+    return push_transitive_id_uses_by_index<M, N>(sources, flat_pages, modules, idx, popped);
+}
+fn push_transitive_id_uses_by_index<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], all: ModuleList, target_index: u64, st: TransitiveTargetIdSearch) -> (result: TransitiveTargetIdSearch) {
+    let selected: TargetModuleSelection = select_target_module(all, target_index);
+    return match selected.selected {
+        MNil => st,
+        MCons { head: provider, tail: rest } => push_transitive_id_uses<M, N>(sources, flat_pages, all, provider, st)
+    };
+}
+fn push_transitive_id_uses<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], all: ModuleList, provider: ParsedModule, st: TransitiveTargetIdSearch) -> (result: TransitiveTargetIdSearch) {
+    let initial: PushUsesWalk = PushUsesWalk { rest: provider.unit.uses, stack: st.stack, sp: st.sp, visited: st.visited };
+    iterate i up_to 64 carrying u: PushUsesWalk = initial {
+        if decl.use_list_empty(u.rest) {
+            return TransitiveTargetIdSearch { ..st, stack: u.stack, sp: u.sp };
+        }
+        next u = push_provider_use_step<M, N>(sources, flat_pages, all, provider, u);
+    }
+    return TransitiveTargetIdSearch { ..st, stack: u.stack, sp: u.sp };
 }
 fn nominal_target_step<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], st: TargetIdentityWalk) -> (result: TargetIdentityWalk) {
     if st.found { return st; }

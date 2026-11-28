@@ -1,0 +1,120 @@
+{
+  "schema": "mncs.self-host.stage1-project-transitive-nominal-blocker-resolution/1",
+  "recorded_at_utc": "2026-11-28T21:38:00Z",
+  "environment_session_id": "ses_8d41c8c4e031b14f",
+  "milestone": {
+    "id": "self_host_stage1_project_transitive_nominal_blocker_resolution",
+    "target": "mncs:0.2:function:mncs.test.vm_emit_project_module_caller.v1::call_compile_and_emit_project_vm_module",
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,32>",
+    "resolved_blocker": {
+      "callable": "mncs:0.2:function:mncs.compiler.project.v1::duplicate_scan_candidate",
+      "function_index": 392,
+      "original_error_code": 1,
+      "original_phase": 12,
+      "source_start": 35283,
+      "source_end": 35294,
+      "expression": "decl.Header",
+      "root_cause": "project.mncs::match_resolved_use_nominal_step (bucketed path) and project.mncs::nominal_identity_from_target (unbucketed path) only searched the directly imported module's local nominal declarations, failing to resolve nominals declared in an upstream module (parser.mncs::Header) and transitively re-exported through an intermediate module (decl.mncs).",
+      "fix": "Added local-first transitive nominal-type lookup (target_or_transitive_nominal_in_buckets_list, transitive_nominal_in_buckets_list, and transitive fallback in nominal_identity_from_target) in src/compiler/project.mncs reusing the existing bounded use-closure stack pattern (select_target_module / push_provider_use_step). Preserves canonical declaring-module SemanticIdentity, collapses same-identity diamond imports, prefers local declarations over transitive imports, and rejects ambiguous distinct declaring-module collisions.",
+      "functions_advanced_from": 392,
+      "status": "RESOLVED"
+    },
+    "next_blocker": {
+      "kind": "cranelift_jit_canonical_arena_exhausted",
+      "status": "budget_exhausted",
+      "error_code": "MNCS_RSRC_EXHAUSTED",
+      "arena_used_bytes": 1073741824,
+      "arena_capacity_bytes": 1073741824,
+      "execution_elapsed_seconds": 272.8494,
+      "child_peak_rss_bytes": 5496590336,
+      "reason": "MNCS_RSRC_EXHAUSTED cranelift JIT canonical arena exhausted: requested 152 byte(s), 1073741824 of 1073741824 byte(s) used; bounded loops and unsupported call-result shapes may retain bump-only allocations",
+      "summary": "Function 392 (project::duplicate_scan_candidate, decl.Header) cleared; no further semantic or lowering refusal occurred before compile_and_emit_project_vm_callable<4096,1024> exhausted the 1 GiB (1,073,741,824-byte) Cranelift JIT canonical bump arena during execution (272.8s, peak RSS 5.50 GiB under 8 GiB virtual memory guard)."
+    },
+    "stage1_claimed": false,
+    "stage2_claimed": false,
+    "stage1_to_stage2_rebuild": "UNKNOWN"
+  },
+  "identities": {
+    "baseline_compiler_revision": "e06453429a3b3b83878a52c65e0b872a33bb33aa",
+    "stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+    "toolchain_language_revision": "8fa2e71ac3f62548ca61ea7b12d8640e85d4fc08",
+    "emitter_probe_bin": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+    "emitter_probe_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+    "vm_revision": "da99dee282336c5acdc91359b14f477745c77f77",
+    "vm_bin": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+    "vm_bin_sha256": "402fde9efe3e7fa27e19762889b74240a82459b0f61dd9b2aba5b02a2ccd2b38",
+    "compiler_sources": {
+      "src/compiler/project.mncs": "d5e88bb8ece21048b36faacd9341f8f7b8f82410645a1e1e1549a03c1d3746c3",
+      "src/compiler/decl.mncs": "4fdc6572aeb993ce6e263f4b7c093a7bc57f1363a101d3ad357feda0bbcd1e0f",
+      "src/compiler/ssa.mncs": "4b93b11d8298ab9b8dd30ee05bbc41ddba30430ef7e5feb9bc7da59e7a143d88",
+      "src/compiler/vm_emit.mncs": "6fafff3551dec427766c13cd73fcbfc9239c9cf5aa1b5557b202978a0dd5f4be",
+      "tests/project_transitive_nominal_suite.mncs": "0648834dcbc92be2d8ddd0cd817ee1bbecba5f11c1fc29931a4d46b47d55bcab",
+      "tests/decl_vm_emit_view_narrow_suite.mncs": "bf4c4bc6e8cc225efd381734e1bed0faa8fda8863047d2984734c42253a398ea"
+    }
+  },
+  "locked_stage0_parity_fixtures": {
+    "oracle_bin": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs",
+    "three_module_cases": {
+      "transitive_aliased_use": {
+        "stage0_status": "returned",
+        "canonical_type_identity": "mncs:0.2:record-type:mncs.compiler.tx_a.v1::Header::code%3Au64%3B",
+        "native_matches": true
+      },
+      "transitive_unaliased_use": {
+        "stage0_status": "returned",
+        "native_matches": true
+      },
+      "transitive_diamond_same_id": {
+        "stage0_status": "returned",
+        "native_matches": true
+      }
+    }
+  },
+  "ambient_mncs_regressions": {
+    "project_transitive_nominal_suite": {
+      "source": "tests/project_transitive_nominal_suite.mncs",
+      "source_sha256": "0648834dcbc92be2d8ddd0cd817ee1bbecba5f11c1fc29931a4d46b47d55bcab",
+      "verdict": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "total": 4,
+      "step_budget": 4000000
+    },
+    "decl_vm_emit_view_narrow_suite": {
+      "source": "tests/decl_vm_emit_view_narrow_suite.mncs",
+      "source_sha256": "bf4c4bc6e8cc225efd381734e1bed0faa8fda8863047d2984734c42253a398ea",
+      "verdict": "PASS",
+      "passed": 7,
+      "failed": 0,
+      "total": 7,
+      "step_budget": 2000000
+    }
+  },
+  "real_target_emission_probe": {
+    "target": "mncs:0.2:function:mncs.test.vm_emit_project_module_caller.v1::call_compile_and_emit_project_vm_module",
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,32>",
+    "selected_emitter_specialization": [
+      4096,
+      1024
+    ],
+    "memory_guard_bytes": 8589934592,
+    "probe_status": "budget_exhausted",
+    "total_wall_seconds": 362.687,
+    "emitter_probe": {
+      "elapsed_seconds": 362.043,
+      "request_bytes": 5020327,
+      "response_bytes": 905,
+      "response_encoding": "compact",
+      "wait_elapsed_seconds": 272.8494,
+      "response_parse_seconds": 0.0,
+      "reported_execution_steps": 0,
+      "child_peak_rss_bytes": 5496590336,
+      "backend": "cranelift",
+      "program_released_after_identities": true
+    },
+    "failure": {
+      "identity": "mncs:compiler:backend-artifact:8ec8686e058361e1f2765f28804028d24a8e0ad3c05d2b46f6a6e9a25839b8c7",
+      "reason": "MNCS_RSRC_EXHAUSTED cranelift JIT canonical arena exhausted: requested 152 byte(s), 1073741824 of 1073741824 byte(s) used; bounded loops and unsupported call-result shapes may retain bump-only allocations"
+    }
+  }
+}
