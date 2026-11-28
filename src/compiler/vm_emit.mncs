@@ -4172,9 +4172,11 @@ fn resolve_sem_type_non_seq<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], s
     };
 }
 fn resolve_exact_seq_vm_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, element: decl.SemType, length: u64, length_valid: bool, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas) -> (result: VmType) {
-    if !(length_valid) || length == 0 { return invalid_vm_type(); }
+    if length == 0 || length > 65536 { return invalid_vm_type(); }
+    if !(length_valid) && !(decl.concrete_view_bound(length)) { return invalid_vm_type(); }
     let elem_ty: VmType = resolve_sem_type_scalar_or_named<P, N>(pages, stride, total, element, nominals, schemas);
-    return exact_seq_vm_type(elem_ty, length);
+    let bound_kind: u64 = select(length_valid, 1, 2);
+    return seq_vm_type(elem_ty, bound_kind, length);
 }
 fn resolve_exact_scalar_seq_vm_type(element: decl.SemType, length: u64, length_valid: bool) -> (result: VmType) {
     if !(length_valid) || length == 0 { return invalid_vm_type(); }
@@ -5649,6 +5651,17 @@ fn find_ssa_inst_by_id(insts: ssa.InstructionList, wanted: u64) -> (result: SsaI
     }
     return SsaInstIdLookup { found: false, inst: dummy_ssa_inst() };
 }
+fn resolve_seq_elem_nominal_id<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, el: decl.SemType, nominals: decl.NominalTypeIdentityList) -> (result: decl.SemanticIdentity) {
+    return match el {
+        TNamed { start: s, end: e } => lookup_nominal_identity<P, N>(pages, stride, total, nominals, s, e).identity,
+        TBool => decl.invalid_semantic_identity(),
+        TByte => decl.invalid_semantic_identity(),
+        TInt { width: w, signed: sg } => decl.invalid_semantic_identity(),
+        TSeq => decl.invalid_semantic_identity(),
+        TSeqExact { element: inner, length: n, length_valid: v } => decl.invalid_semantic_identity(),
+        TPoison => decl.invalid_semantic_identity()
+    };
+}
 fn resolve_sem_type_nominal_id<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ty: decl.SemType, nominals: decl.NominalTypeIdentityList) -> (result: decl.SemanticIdentity) {
     return match ty {
         TNamed { start: s, end: e } => lookup_nominal_identity<P, N>(pages, stride, total, nominals, s, e).identity,
@@ -5656,8 +5669,25 @@ fn resolve_sem_type_nominal_id<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
         TByte => decl.invalid_semantic_identity(),
         TInt { width: w, signed: sg } => decl.invalid_semantic_identity(),
         TSeq => decl.invalid_semantic_identity(),
-        TSeqExact { element: el, length: n, length_valid: v } => decl.invalid_semantic_identity(),
+        TSeqExact { element: el, length: n, length_valid: v } => resolve_seq_elem_nominal_id<P, N>(pages, stride, total, el, nominals),
         TPoison => decl.invalid_semantic_identity()
+    };
+}
+fn classify_named_seq_elem_kind<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas) -> (result: u64) {
+    let elem_kind: u64 = classify_named_sem_type<P, N>(pages, stride, total, start, end, nominals, schemas);
+    if elem_kind == 5 { return 8; }
+    if elem_kind == 7 { return 9; }
+    return 4;
+}
+fn classify_seq_sem_type_kind<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, el: decl.SemType, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas) -> (result: u64) {
+    return match el {
+        TBool => 4,
+        TByte => 4,
+        TInt { width: w, signed: sg } => 4,
+        TSeq => 6,
+        TSeqExact { element: inner, length: n, length_valid: v } => 6,
+        TNamed { start: s, end: e } => classify_named_seq_elem_kind<P, N>(pages, stride, total, s, e, nominals, schemas),
+        TPoison => 4
     };
 }
 fn classify_sem_type_kind<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ty: decl.SemType, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas) -> (result: u64) {
@@ -5666,7 +5696,7 @@ fn classify_sem_type_kind<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], str
         TByte => 2,
         TInt { width: w, signed: sg } => 3,
         TSeq => 4,
-        TSeqExact { element: el, length: n, length_valid: v } => 4,
+        TSeqExact { element: el, length: n, length_valid: v } => classify_seq_sem_type_kind<P, N>(pages, stride, total, el, nominals, schemas),
         TNamed { start: s, end: e } => classify_named_sem_type<P, N>(pages, stride, total, s, e, nominals, schemas),
         TPoison => 0
     };

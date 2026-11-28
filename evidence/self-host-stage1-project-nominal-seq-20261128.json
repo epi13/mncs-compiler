@@ -1,0 +1,129 @@
+{
+  "schema": "mncs.self-host.stage1-project-nominal-seq-blocker-resolution/1",
+  "recorded_at_utc": "2026-11-28T18:25:00Z",
+  "environment_session_id": "ses_d72f2cceeaca7075",
+  "milestone": {
+    "id": "self_host_stage1_project_nominal_seq_blocker_resolution",
+    "target": "mncs:0.2:function:mncs.test.vm_emit_project_module_caller.v1::call_compile_and_emit_project_vm_module",
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,32>",
+    "resolved_blocker": {
+      "callable": "mncs:0.2:function:mncs.compiler.project.v1::compile_project",
+      "function_index": 2,
+      "original_error_code": 4,
+      "original_phase": 8,
+      "original_ssa_kind": 8,
+      "original_expected_type_kind": 8,
+      "original_observed_type_kind": 4,
+      "expression": "snapshot.sources ([ProjectSource; up_to 64])",
+      "root_cause": "resolve_exact_seq_vm_type rejected SemType.TSeqExact with length_valid=false, which is decl.mncs's representation for concrete bounded (up_to) sequences. classify_sem_type_kind also returned 4 for all TSeqExact types and resolve_sem_type_nominal_id dropped the element nominal identity.",
+      "fix": "Extended resolve_exact_seq_vm_type to resolve concrete bounded TSeqExact (length_valid=false with 0 < length <= 65536 and decl.concrete_view_bound(length)) to seq_vm_type(elem_ty, 2, length), preserving nominal record (kind 8) and finite (kind 9) element identity and bound while continuing to reject zero, >65536, and generic Nat sentinel bounds. Updated classify_sem_type_kind and resolve_sem_type_nominal_id to preserve nominal sequence kinds and element identities.",
+      "status": "RESOLVED"
+    },
+    "next_blocker": {
+      "callable": "mncs:0.2:function:mncs.compiler.project.v1::source_ordered",
+      "function_index": 3,
+      "error_code": 1,
+      "phase": 12,
+      "ssa_kind": 0,
+      "source_start": 30906,
+      "source_end": 30923,
+      "source_excerpt": "source_order_step",
+      "summary": "On-demand provider materialization failed at phase 12 in mncs.compiler.project.v1::source_ordered on unparameterized call source_order_step(sources, i, st) to generic fn source_order_step<M: Nat>."
+    },
+    "stage1_claimed": false,
+    "stage2_claimed": false,
+    "stage1_to_stage2_rebuild": "UNKNOWN"
+  },
+  "identities": {
+    "baseline_compiler_revision": "d6f7244ccc348b7af1ecf54042d08edf5e9f900d",
+    "stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+    "toolchain_language_revision": "8fa2e71ac3f62548ca61ea7b12d8640e85d4fc08",
+    "emitter_probe_bin": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+    "emitter_probe_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+    "vm_revision": "da99dee282336c5acdc91359b14f477745c77f77",
+    "vm_bin": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+    "vm_bin_sha256": "402fde9efe3e7fa27e19762889b74240a82459b0f61dd9b2aba5b02a2ccd2b38",
+    "compiler_sources": {
+      "src/compiler/vm_emit.mncs": "95f060c2694b6326ab65251392f2dd3478df91a14243a2a46e779744006a2bb4",
+      "src/compiler/project.mncs": "b7335c5ff776b941530380f651dbbe39cc6d5baef27a30fc6ece7567a0cf69f5",
+      "src/compiler/decl.mncs": "311ca262e64dbda4e682d911a8c0268d6afa742facfc35b4b3f8c3cfee329eee",
+      "tests/vm_emit_nominal_seq_project_suite.mncs": "efb21a5f77aac8694b07c428b9b261f14808dd339405af911b582bc241ca665b",
+      "tests/vm_emit_record_project_suite.mncs": "2265f1d7659d81d45caf9366c8b9be0b6e5f378ad05186b70fc094371ab79737"
+    }
+  },
+  "ambient_mncs_regressions": {
+    "vm_emit_nominal_seq_project_suite": {
+      "source": "tests/vm_emit_nominal_seq_project_suite.mncs",
+      "source_sha256": "efb21a5f77aac8694b07c428b9b261f14808dd339405af911b582bc241ca665b",
+      "pre_fix_verdict": "FAIL (2/2 failed: assertion codes 4101, 4102)",
+      "post_fix_verdict": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "total": 2,
+      "step_budget": 200000,
+      "compiled_function_count": 655,
+      "module_elaboration_cache_reused": 14,
+      "run_id": "4a5a374d41daef657906ed7e3c40aed3b264fa02bb1dcfe14d84eb00e84b14c0"
+    },
+    "vm_emit_record_project_suite": {
+      "source": "tests/vm_emit_record_project_suite.mncs",
+      "source_sha256": "2265f1d7659d81d45caf9366c8b9be0b6e5f378ad05186b70fc094371ab79737",
+      "verdict": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "total": 3,
+      "step_budget": 200000,
+      "compiled_function_count": 78,
+      "module_elaboration_cache_reused": 14,
+      "run_id": "91116cc9968206eeda29495c2dda6065997607a70706b06f1dc95e1971dbd5d0"
+    }
+  },
+  "real_target_emission_probe": {
+    "target": "mncs:0.2:function:mncs.test.vm_emit_project_module_caller.v1::call_compile_and_emit_project_vm_module",
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,32>",
+    "selected_emitter_specialization": [
+      4096,
+      1024
+    ],
+    "total_pages": 2357,
+    "memory_guard_bytes": 8589934592,
+    "probe_status": "returned",
+    "total_wall_seconds": 491.535,
+    "emitter_probe": {
+      "elapsed_seconds": 490.888,
+      "request_bytes": 4883172,
+      "response_bytes": 3370,
+      "response_encoding": "compact",
+      "wait_elapsed_seconds": 34.129,
+      "response_parse_seconds": 0.0001,
+      "reported_execution_steps": 1,
+      "child_peak_rss_bytes": 7415508992,
+      "backend": "cranelift",
+      "program_released_after_identities": true
+    },
+    "emission": {
+      "ok": false,
+      "detail": {
+        "ok": false,
+        "error_code": 1,
+        "error_function": 3,
+        "error_block": 0,
+        "error_instruction": 0,
+        "callable": "mncs:0.2:function:mncs.compiler.project.v1::source_ordered",
+        "phase": 12,
+        "ssa_kind": 0,
+        "expected_type_kind": 0,
+        "observed_type_kind": 0,
+        "observed_nominal": null,
+        "source_start": 30906,
+        "source_end": 30923
+      },
+      "function_count": 0,
+      "record_type_count": 0,
+      "finite_type_count": 0,
+      "block_count": 0,
+      "instruction_count": 0
+    },
+    "status": "emission_refused_at_next_blocker"
+  }
+}
