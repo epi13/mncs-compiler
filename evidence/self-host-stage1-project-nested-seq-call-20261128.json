@@ -1,0 +1,151 @@
+{
+  "schema": "mncs.self-host.stage1-project-nested-seq-call-blocker-resolution/1",
+  "recorded_at_utc": "2026-11-28T19:44:00Z",
+  "environment_session_id": "ses_8efcebb503e2be01",
+  "milestone": {
+    "id": "self_host_stage1_project_nested_seq_call_blocker_resolution",
+    "target": "mncs:0.2:function:mncs.test.vm_emit_project_module_caller.v1::call_compile_and_emit_project_vm_module",
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,32>",
+    "resolved_blocker": {
+      "callable": "mncs:0.2:function:mncs.compiler.project.v1::build_one_module",
+      "function_index": 10,
+      "original_block": 3,
+      "original_instruction": 20,
+      "original_error_code": 4,
+      "original_phase": 8,
+      "original_ssa_kind": 3,
+      "original_expected_type_kind": 8,
+      "original_observed_type_kind": 6,
+      "source_start": 28891,
+      "source_end": 28937,
+      "expression": "module_pages<M, N>(sources, flat_pages, index)",
+      "root_cause": "decl.mncs and ssa.mncs preserved the nested sequence SemType (`[[byte; up_to N]; up_to 1024]`, with inner generic view bound sentinel 18446744073709551615 - 2) on the Call instruction, but vm_emit.mncs::resolve_spec_inst_result_type delegated to resolve_sem_type_non_seq -> resolve_exact_seq_vm_type without nat_args substitution and without nested scalar sequence (kind 6) support.",
+      "fix": "Added vm_nat_arg_at, resolve_sem_seq_bound, resolve_inner_scalar_seq_vm_type, resolve_seq_vm_type_with_nats, and resolve_sem_type_with_nats in src/compiler/vm_emit.mncs (preserving resolve_sem_type_non_seq and resolve_exact_seq_vm_type as zero-arg wrappers) and threaded nat_args through lower_ssa_fn_specialized_with_schemas_and_detail into SSA value-type collection, block parameter lowering, and resolve_spec_inst_result_type.",
+      "functions_advanced_from": 10,
+      "functions_advanced_to": 11,
+      "status": "RESOLVED"
+    },
+    "next_blocker": {
+      "callable": "mncs:0.2:function:mncs.compiler.project.v1::module_pages",
+      "function_index": 11,
+      "error_block": 0,
+      "error_instruction": 0,
+      "error_code": 1,
+      "phase": 12,
+      "ssa_kind": 0,
+      "expected_type_kind": 0,
+      "observed_type_kind": 0,
+      "source_start": 1861,
+      "source_end": 1877,
+      "source_line": 39,
+      "source_excerpt": "flat_pages[0..0]",
+      "summary": "Declaration/SSA lowering refusal (phase 12, error_code 1) on nested sequence slice expression `flat_pages[0..0]` in mncs.compiler.project.v1::module_pages."
+    },
+    "stage1_claimed": false,
+    "stage2_claimed": false,
+    "stage1_to_stage2_rebuild": "UNKNOWN"
+  },
+  "identities": {
+    "baseline_compiler_revision": "d281c43536bd6f16d4795d220a03a35197e8e383",
+    "stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+    "toolchain_language_revision": "8fa2e71ac3f62548ca61ea7b12d8640e85d4fc08",
+    "emitter_probe_bin": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+    "emitter_probe_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+    "vm_revision": "da99dee282336c5acdc91359b14f477745c77f77",
+    "vm_bin": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+    "vm_bin_sha256": "402fde9efe3e7fa27e19762889b74240a82459b0f61dd9b2aba5b02a2ccd2b38",
+    "compiler_sources": {
+      "src/compiler/vm_emit.mncs": "ab20ae9d4135b177411a2b13c4de1e4d9cccd50ec798bea5aeecb15f26f101b0",
+      "src/compiler/decl.mncs": "70dff15248ffcadaef9720bee49a3fe270ef810561e85b1e792a74caf4d86df8",
+      "src/compiler/project.mncs": "b7335c5ff776b941530380f651dbbe39cc6d5baef27a30fc6ece7567a0cf69f5",
+      "tests/vm_emit_nested_seq_call_suite.mncs": "4a331a15c731f0f51f76dc844354d560247db5ed1a9152d16cca929a8f312658",
+      "tests/decl_vm_emit_implicit_nat_suite.mncs": "246e736c05a1b8b58aef9249dc4f48430a84ecff2e0be386e236ccd72a774b8b",
+      "tests/vm_emit_nested_seq_suite.mncs": "16c1169f2f35112b8d47b96eb453b76d27f00f4a40476739e35471f1fc49cdc0"
+    }
+  },
+  "locked_stage0_parity_fixtures": {
+    "oracle_bin": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs",
+    "cases": {
+      "nested_seq_generic_call_make_pages_build_one": {
+        "stage0_valid": true,
+        "stage0_diagnostics": 0,
+        "native_vm_emit_matches": true
+      }
+    }
+  },
+  "ambient_mncs_regressions": {
+    "vm_emit_nested_seq_call_suite": {
+      "source": "tests/vm_emit_nested_seq_call_suite.mncs",
+      "source_sha256": "4a331a15c731f0f51f76dc844354d560247db5ed1a9152d16cca929a8f312658",
+      "verdict": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "total": 2,
+      "step_budget": 200000
+    },
+    "decl_vm_emit_implicit_nat_suite": {
+      "source": "tests/decl_vm_emit_implicit_nat_suite.mncs",
+      "source_sha256": "246e736c05a1b8b58aef9249dc4f48430a84ecff2e0be386e236ccd72a774b8b",
+      "verdict": "PASS",
+      "passed": 6,
+      "failed": 0,
+      "total": 6,
+      "step_budget": 200000
+    },
+    "vm_emit_nested_seq_suite": {
+      "source": "tests/vm_emit_nested_seq_suite.mncs",
+      "source_sha256": "16c1169f2f35112b8d47b96eb453b76d27f00f4a40476739e35471f1fc49cdc0",
+      "verdict": "PASS",
+      "passed": 3,
+      "failed": 0,
+      "total": 3,
+      "step_budget": 200000
+    }
+  },
+  "real_target_emission_probe": {
+    "target": "mncs:0.2:function:mncs.test.vm_emit_project_module_caller.v1::call_compile_and_emit_project_vm_module",
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,32>",
+    "selected_emitter_specialization": [
+      4096,
+      1024
+    ],
+    "memory_guard_bytes": 8589934592,
+    "probe_status": "returned",
+    "total_wall_seconds": 118.607,
+    "emitter_probe": {
+      "elapsed_seconds": 118.01,
+      "request_bytes": 4991250,
+      "response_bytes": 3365,
+      "response_encoding": "compact",
+      "wait_elapsed_seconds": 34.3656,
+      "response_parse_seconds": 0.0001,
+      "reported_execution_steps": 1,
+      "child_peak_rss_bytes": 5182545920,
+      "backend": "cranelift",
+      "program_released_after_identities": true
+    },
+    "emission": {
+      "ok": false,
+      "detail": {
+        "ok": false,
+        "error_code": 1,
+        "error_function": 11,
+        "error_block": 0,
+        "error_instruction": 0,
+        "callable": "mncs:0.2:function:mncs.compiler.project.v1::module_pages",
+        "phase": 12,
+        "ssa_kind": 0,
+        "expected_type_kind": 0,
+        "observed_type_kind": 0,
+        "observed_nominal": null,
+        "source_start": 1861,
+        "source_end": 1877
+      },
+      "function_count": 0,
+      "record_type_count": 0,
+      "finite_type_count": 0,
+      "block_count": 0,
+      "instruction_count": 0
+    }
+  }
+}

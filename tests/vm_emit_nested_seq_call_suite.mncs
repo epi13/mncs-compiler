@@ -1,0 +1,313 @@
+mncs 0.18;
+module tests.compiler_vm_emit_nested_seq_call;
+
+use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.ssa.v1 as ssa;
+use mncs.compiler.vm_emit.v1 as vm_emit;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+// Byte layout (len 57):
+//   0..1   "M"
+//   2..3   "N"
+//   4..7   "Nat"
+//   8..34  "[[byte; up_to N]; up_to M]"
+//  35..56  "make_pages<M, N>(flat)"
+fn test_pages() -> (result: [[byte; up_to 64]; up_to 1]) {
+    let p: [byte; up_to 64] = [
+        77, 32,
+        78, 32,
+        78, 97, 116, 32,
+        91, 91, 98, 121, 116, 101, 59, 32, 117, 112, 95, 116, 111, 32, 78, 93, 59, 32, 117, 112, 95, 116, 111, 32, 77, 93, 32,
+        109, 97, 107, 101, 95, 112, 97, 103, 101, 115, 60, 77, 44, 32, 78, 62, 40, 102, 108, 97, 116, 41
+    ];
+    return [p];
+}
+
+// "mncs:0.2:function:m.v1::build_one" (33 bytes)
+fn make_caller_id() -> (result: decl.SemanticIdentity) {
+    let p: [byte; up_to 64] = [
+        109, 110, 99, 115, 58, 48, 46, 50, 58,
+        102, 117, 110, 99, 116, 105, 111, 110, 58,
+        109, 46, 118, 49, 58, 58, 98, 117, 105, 108, 100, 95, 111, 110, 101
+    ];
+    return vm_emit.span_to_ident<1, 64>([p], 64, 33, 0, 33);
+}
+
+// "mncs:0.2:function:m.v1::make_pages" (34 bytes)
+fn make_callee_id() -> (result: decl.SemanticIdentity) {
+    let p: [byte; up_to 64] = [
+        109, 110, 99, 115, 58, 48, 46, 50, 58,
+        102, 117, 110, 99, 116, 105, 111, 110, 58,
+        109, 46, 118, 49, 58, 58, 109, 97, 107, 101, 95, 112, 97, 103, 101, 115
+    ];
+    return vm_emit.span_to_ident<1, 64>([p], 64, 34, 0, 34);
+}
+
+fn nat_list_2(a: u64, b: u64) -> (result: vm_emit.VmNatArgList) {
+    return vm_emit.VmNatArgList.NACons {
+        head: vm_emit.VmNatArg { value: a },
+        tail: vm_emit.VmNatArgList.NACons {
+            head: vm_emit.VmNatArg { value: b },
+            tail: vm_emit.VmNatArgList.NANil
+        }
+    };
+}
+
+fn nat_list_eq2(args: vm_emit.VmNatArgList, v0: u64, v1: u64) -> (result: bool) {
+    return match args {
+        vm_emit.VmNatArgList.NANil => false,
+        vm_emit.VmNatArgList.NACons { head: h0, tail: t0 } => h0.value == v0 && match t0 {
+            vm_emit.VmNatArgList.NANil => false,
+            vm_emit.VmNatArgList.NACons { head: h1, tail: t1 } => h1.value == v1 && vm_emit.vm_nat_list_empty(t1)
+        }
+    };
+}
+
+fn first_block_insts(blocks: vm_emit.VmBlockList) -> (result: vm_emit.VmInstructionList) {
+    return match blocks {
+        vm_emit.VmBlockList.VBNil => vm_emit.VmInstructionList.VINil,
+        vm_emit.VmBlockList.VBCons { head: b, tail: rest } => b.instructions
+    };
+}
+
+fn inst_at(insts: vm_emit.VmInstructionList, target_idx: u64) -> (result: vm_emit.VmInstruction) {
+    let dummy: vm_emit.VmInstruction = vm_emit.VmInstruction {
+        id: 0, result: 0, opcode: 0, op_code: 0, intent: 0,
+        imm_u64: 0, imm_bool: false,
+        ty: vm_emit.invalid_vm_type(), from_ty: vm_emit.invalid_vm_type(),
+        inputs: ssa.IdList.INil, callee_identity: vm_emit.VmIdentityRef.VINone,
+        callee_nat_args: vm_emit.VmNatArgList.NANil, field_names: vm_emit.VmNameList.VNNil
+    };
+    iterate i up_to 16 carrying rest: vm_emit.VmInstructionList = insts {
+        if i == target_idx {
+            return match rest {
+                vm_emit.VmInstructionList.VINil => dummy,
+                vm_emit.VmInstructionList.VICons { head: h, tail: t } => h
+            };
+        }
+        next rest = match rest {
+            vm_emit.VmInstructionList.VINil => vm_emit.VmInstructionList.VINil,
+            vm_emit.VmInstructionList.VICons { head: h, tail: t } => t
+        };
+    }
+    return dummy;
+}
+
+test nested_seq_sem_type_resolves_generic_inner_and_outer_nats() -> (result: TestResult) {
+    let pages: [[byte; up_to 64]; up_to 1] = test_pages();
+    let schemas: vm_emit.VmSchemas = vm_emit.empty_vm_schemas();
+    let nats_8_32: vm_emit.VmNatArgList = nat_list_2(8, 32);
+    let nats_only_8: vm_emit.VmNatArgList = vm_emit.VmNatArgList.NACons {
+        head: vm_emit.VmNatArg { value: 8 },
+        tail: vm_emit.VmNatArgList.NANil
+    };
+
+    // [[byte; up_to N]; up_to 1024] where N = param #2 (18446744073709551615 - 2)
+    let inner_byte_n: decl.SemType = decl.SemType.TSeqExact {
+        element: decl.SemType.TByte,
+        length: 18446744073709551613,
+        length_valid: false
+    };
+    let pages_sem: decl.SemType = decl.SemType.TSeqExact {
+        element: inner_byte_n,
+        length: 1024,
+        length_valid: false
+    };
+
+    // [[u64; N]; M] where M = param #1 (9223372036854775807 - 1), N = param #2 (9223372036854775807 - 2)
+    let inner_u64_n: decl.SemType = decl.SemType.TSeqExact {
+        element: decl.SemType.TInt { width: 64, signed: false },
+        length: 9223372036854775805,
+        length_valid: false
+    };
+    let exact_nested_sem: decl.SemType = decl.SemType.TSeqExact {
+        element: inner_u64_n,
+        length: 9223372036854775806,
+        length_valid: false
+    };
+
+    let t_pages: vm_emit.VmType = vm_emit.resolve_sem_type_with_nats<1, 64>(
+        pages, 64, 57, pages_sem, decl.NominalTypeIdentityList.NINil, schemas, nats_8_32
+    );
+    let t_exact: vm_emit.VmType = vm_emit.resolve_sem_type_with_nats<1, 64>(
+        pages, 64, 57, exact_nested_sem, decl.NominalTypeIdentityList.NINil, schemas, nats_8_32
+    );
+    let t_missing_n: vm_emit.VmType = vm_emit.resolve_sem_type_with_nats<1, 64>(
+        pages, 64, 57, pages_sem, decl.NominalTypeIdentityList.NINil, schemas, nats_only_8
+    );
+    let t_zero_n: vm_emit.VmType = vm_emit.resolve_sem_type_with_nats<1, 64>(
+        pages, 64, 57, pages_sem, decl.NominalTypeIdentityList.NINil, schemas, nat_list_2(8, 0)
+    );
+    let t_over_n: vm_emit.VmType = vm_emit.resolve_sem_type_with_nats<1, 64>(
+        pages, 64, 57, pages_sem, decl.NominalTypeIdentityList.NINil, schemas, nat_list_2(8, 65537)
+    );
+
+    let ok: bool = t_pages.valid && t_pages.kind == 6 && t_pages.bits == 0
+        && t_pages.bound_kind == 2 && t_pages.bound_value == 1024
+        && t_pages.inner_bound_kind == 2 && t_pages.inner_bound_value == 32
+        && t_exact.valid && t_exact.kind == 6 && t_exact.bits == 64 && !(t_exact.signed)
+        && t_exact.bound_kind == 1 && t_exact.bound_value == 8
+        && t_exact.inner_bound_kind == 1 && t_exact.inner_bound_value == 32
+        && !(t_missing_n.valid) && !(t_zero_n.valid) && !(t_over_n.valid);
+    return from_assertion(equals_bool(true, ok, 4301));
+}
+
+test specialized_fn_lowers_call_returning_nested_generic_seq() -> (result: TestResult) {
+    let pages: [[byte; up_to 64]; up_to 1] = test_pages();
+    let schemas: vm_emit.VmSchemas = vm_emit.empty_vm_schemas();
+    let caller_id: decl.SemanticIdentity = make_caller_id();
+    let callee_id: decl.SemanticIdentity = make_callee_id();
+    let nats_8_32: vm_emit.VmNatArgList = nat_list_2(8, 32);
+
+    let inner_byte_n: decl.SemType = decl.SemType.TSeqExact {
+        element: decl.SemType.TByte,
+        length: 18446744073709551613,
+        length_valid: false
+    };
+    let flat_sem: decl.SemType = decl.SemType.TSeqExact {
+        element: inner_byte_n,
+        length: 18446744073709551614,
+        length_valid: false
+    };
+    let pages_sem: decl.SemType = decl.SemType.TSeqExact {
+        element: inner_byte_n,
+        length: 1024,
+        length_valid: false
+    };
+    let u64_sem: decl.SemType = decl.SemType.TInt { width: 64, signed: false };
+
+    let v0: ssa.Value = ssa.Value { id: 0, ty: flat_sem, owner_block: 0, kind: 0, index: 0 };
+    let v1: ssa.Value = ssa.Value { id: 1, ty: u64_sem, owner_block: 0, kind: 0, index: 1 };
+    let v2: ssa.Value = ssa.Value { id: 2, ty: pages_sem, owner_block: 0, kind: 1, index: 0 };
+    let v3: ssa.Value = ssa.Value { id: 3, ty: inner_byte_n, owner_block: 0, kind: 1, index: 1 };
+    let v4: ssa.Value = ssa.Value { id: 4, ty: u64_sem, owner_block: 0, kind: 1, index: 2 };
+
+    // SSA stores func.inputs in reverse parameter order (lower_spec_inputs reverses it).
+    let inputs: ssa.ValueList = ssa.ValueList.VCons {
+        head: v1,
+        tail: ssa.ValueList.VCons { head: v0, tail: ssa.ValueList.VNil }
+    };
+    let all_vals: ssa.ValueList = ssa.ValueList.VCons {
+        head: v0,
+        tail: ssa.ValueList.VCons {
+            head: v1,
+            tail: ssa.ValueList.VCons {
+                head: v2,
+                tail: ssa.ValueList.VCons {
+                    head: v3,
+                    tail: ssa.ValueList.VCons { head: v4, tail: ssa.ValueList.VNil }
+                }
+            }
+        }
+    };
+
+    // inst 0: v2 = Call make_pages<M, N>(v0) : [[byte; up_to N]; up_to 1024]
+    let i_call: ssa.Instruction = ssa.Instruction {
+        id: 0, sequence: 0, kind: 3, operator: 0, result: 2, ty: pages_sem,
+        inputs: ssa.IdList.ICons { head: ssa.Id { value: 0 }, tail: ssa.IdList.INil },
+        argc: 1, params: decl.BindList.BNil,
+        identity: callee_id, nominal_identity: decl.invalid_semantic_identity(),
+        variant_start: 0, variant_end: 0, binding_start: 0, binding_end: 0,
+        effects: decl.EffectIdentityList.EINil, capabilities: decl.CapabilityIdentityList.CINil,
+        start: 35, end: 57
+    };
+    // inst 1: v3 = SeqIndex(v2, v1) : [byte; up_to N]
+    let i_idx: ssa.Instruction = ssa.Instruction {
+        id: 1, sequence: 1, kind: 11, operator: 0, result: 3, ty: inner_byte_n,
+        inputs: ssa.IdList.ICons {
+            head: ssa.Id { value: 2 },
+            tail: ssa.IdList.ICons { head: ssa.Id { value: 1 }, tail: ssa.IdList.INil }
+        },
+        argc: 2, params: decl.BindList.BNil,
+        identity: decl.invalid_semantic_identity(), nominal_identity: decl.invalid_semantic_identity(),
+        variant_start: 0, variant_end: 0, binding_start: 0, binding_end: 0,
+        effects: decl.EffectIdentityList.EINil, capabilities: decl.CapabilityIdentityList.CINil,
+        start: 35, end: 57
+    };
+    // inst 2: v4 = SeqLength(v3) : u64
+    let i_len: ssa.Instruction = ssa.Instruction {
+        id: 2, sequence: 2, kind: 10, operator: 0, result: 4, ty: u64_sem,
+        inputs: ssa.IdList.ICons { head: ssa.Id { value: 3 }, tail: ssa.IdList.INil },
+        argc: 1, params: decl.BindList.BNil,
+        identity: decl.invalid_semantic_identity(), nominal_identity: decl.invalid_semantic_identity(),
+        variant_start: 0, variant_end: 0, binding_start: 0, binding_end: 0,
+        effects: decl.EffectIdentityList.EINil, capabilities: decl.CapabilityIdentityList.CINil,
+        start: 35, end: 57
+    };
+
+    let blk0: ssa.SsaBlock = ssa.SsaBlock {
+        id: 0,
+        parameters: ssa.ValueList.VNil,
+        parameter_bindings: ssa.Environment.EnvNil,
+        instructions: ssa.InstructionList.QCons {
+            head: i_call,
+            tail: ssa.InstructionList.QCons {
+                head: i_idx,
+                tail: ssa.InstructionList.QCons { head: i_len, tail: ssa.InstructionList.QNil }
+            }
+        },
+        terminator: ssa.Terminator.Return { value: 4 },
+        reachable: true,
+        has_failure_target: false,
+        failure_target: 0,
+        lowering_ok: true,
+        lowering_failure_kind: 0
+    };
+
+    let func: ssa.Function = ssa.Function {
+        identity: caller_id,
+        nominals: decl.NominalTypeIdentityList.NINil,
+        imported_records: decl.ImportedRecordList.IRNil,
+        imported_enums: decl.ImportedEnumList.IENil,
+        inputs: inputs,
+        result_type: u64_sem,
+        blocks: ssa.SsaBlockList.LCons { head: blk0, tail: ssa.SsaBlockList.LNil },
+        block_count: 1,
+        values: all_vals,
+        value_count: 5,
+        supported: true,
+        verified: true
+    };
+
+    let dummy: decl.FnDecl = vm_emit.dummy_fn_decl();
+    let g_m: decl.GenericParam = decl.GenericParam { name_start: 0, name_end: 1, bound_start: 4, bound_end: 7, has_bound: true };
+    let g_n: decl.GenericParam = decl.GenericParam { name_start: 2, name_end: 3, bound_start: 4, bound_end: 7, has_bound: true };
+    let f_flat: decl.Field = decl.Field { name_start: 0, name_end: 1, type_start: 8, type_end: 34, type_kind: 8 };
+    let f_idx: decl.Field = decl.Field { name_start: 2, name_end: 3, type_start: 4, type_end: 7, type_kind: 3 };
+    let fn_decl: decl.FnDecl = decl.FnDecl {
+        ..dummy,
+        sig: decl.FnSig {
+            ..dummy.sig,
+            name_start: 35,
+            name_end: 45,
+            generics: decl.GenericParamList.GCons {
+                head: g_m,
+                tail: decl.GenericParamList.GCons { head: g_n, tail: decl.GenericParamList.GNil }
+            },
+            params: decl.FieldList.FCons {
+                head: f_flat,
+                tail: decl.FieldList.FCons { head: f_idx, tail: decl.FieldList.FNil }
+            },
+            results: decl.FieldList.FCons { head: f_idx, tail: decl.FieldList.FNil }
+        }
+    };
+
+    let lowered: vm_emit.SingleFnLowerResult = vm_emit.lower_ssa_fn_specialized_with_schemas<1, 64>(
+        pages, 64, 57, func, fn_decl, nats_8_32, schemas
+    );
+    let insts: vm_emit.VmInstructionList = first_block_insts(lowered.vm_fn.blocks);
+    let vm_call: vm_emit.VmInstruction = inst_at(insts, 0);
+    let vm_idx: vm_emit.VmInstruction = inst_at(insts, 1);
+
+    let ok: bool = lowered.ok && lowered.error_code == 0
+        && vm_call.opcode == 13
+        && vm_call.ty.valid && vm_call.ty.kind == 6 && vm_call.ty.bits == 0
+        && vm_call.ty.bound_kind == 2 && vm_call.ty.bound_value == 1024
+        && vm_call.ty.inner_bound_kind == 2 && vm_call.ty.inner_bound_value == 32
+        && nat_list_eq2(vm_call.callee_nat_args, 8, 32)
+        && vm_idx.opcode == 15
+        && vm_idx.ty.valid && vm_idx.ty.kind == 4 && vm_idx.ty.bits == 0
+        && vm_idx.ty.bound_kind == 2 && vm_idx.ty.bound_value == 32;
+    return from_assertion(equals_bool(true, ok, 4302));
+}

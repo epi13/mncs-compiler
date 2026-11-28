@@ -4324,7 +4324,72 @@ fn resolve_sem_type_scalar_or_named<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_
         TPoison => invalid_vm_type()
     };
 }
-fn resolve_sem_type_non_seq<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ty: decl.SemType, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas) -> (result: VmType) {
+record VmNatArgAtWalk { rest: VmNatArgList, index: u64, value: u64, found: bool }
+fn vm_nat_arg_at(args: VmNatArgList, target: u64) -> (result: u64) {
+    if target == 0 { return 0; }
+    iterate i up_to 64 carrying w: VmNatArgAtWalk = VmNatArgAtWalk { rest: args, index: 1, value: 0, found: false } {
+        if w.found || vm_nat_list_empty(w.rest) { return w.value; }
+        next w = vm_nat_arg_at_step(w, target);
+    }
+    return w.value;
+}
+fn vm_nat_arg_at_step(w: VmNatArgAtWalk, target: u64) -> (result: VmNatArgAtWalk) {
+    return match w.rest {
+        NANil => w,
+        NACons { head: h, tail: t } => vm_nat_arg_at_one(h.value, t, w.index, target)
+    };
+}
+fn vm_nat_arg_at_one(val: u64, t: VmNatArgList, idx: u64, target: u64) -> (result: VmNatArgAtWalk) {
+    if idx == target { return VmNatArgAtWalk { rest: VmNatArgList.NANil, index: idx, value: val, found: true }; }
+    return VmNatArgAtWalk { rest: t, index: idx + 1, value: 0, found: false };
+}
+record SeqBoundResolved { ok: bool, bound_kind: u64, bound_value: u64 }
+fn resolve_sem_seq_bound(length: u64, length_valid: bool, nat_args: VmNatArgList) -> (result: SeqBoundResolved) {
+    if length_valid {
+        if length == 0 || length > 65536 { return SeqBoundResolved { ok: false, bound_kind: 0, bound_value: 0 }; }
+        return SeqBoundResolved { ok: true, bound_kind: 1, bound_value: length };
+    }
+    let exact_idx: u64 = decl.exact_generic_bound_index(length);
+    if exact_idx > 0 {
+        let val: u64 = vm_nat_arg_at(nat_args, exact_idx);
+        if val == 0 || val > 65536 { return SeqBoundResolved { ok: false, bound_kind: 0, bound_value: 0 }; }
+        return SeqBoundResolved { ok: true, bound_kind: 1, bound_value: val };
+    }
+    let view_idx: u64 = decl.view_generic_bound_index(length);
+    if view_idx > 0 {
+        let val: u64 = vm_nat_arg_at(nat_args, view_idx);
+        if val == 0 || val > 65536 { return SeqBoundResolved { ok: false, bound_kind: 0, bound_value: 0 }; }
+        return SeqBoundResolved { ok: true, bound_kind: 2, bound_value: val };
+    }
+    if decl.concrete_view_bound(length) && length > 0 && length <= 65536 {
+        return SeqBoundResolved { ok: true, bound_kind: 2, bound_value: length };
+    }
+    return SeqBoundResolved { ok: false, bound_kind: 0, bound_value: 0 };
+}
+fn resolve_inner_scalar_seq_vm_type(element: decl.SemType, length: u64, length_valid: bool, nat_args: VmNatArgList) -> (result: VmType) {
+    let bnd: SeqBoundResolved = resolve_sem_seq_bound(length, length_valid, nat_args);
+    if !(bnd.ok) { return invalid_vm_type(); }
+    let elem_ty: VmType = sem_type_to_vm_scalar(element);
+    return scalar_seq_vm_type(elem_ty, bnd.bound_kind, bnd.bound_value);
+}
+fn resolve_seq_vm_type_with_nats<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, element: decl.SemType, length: u64, length_valid: bool, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, nat_args: VmNatArgList) -> (result: VmType) {
+    let outer: SeqBoundResolved = resolve_sem_seq_bound(length, length_valid, nat_args);
+    if !(outer.ok) { return invalid_vm_type(); }
+    let elem_ty: VmType = resolve_sem_type_scalar_or_named<P, N>(pages, stride, total, element, nominals, schemas);
+    if elem_ty.valid {
+        return seq_vm_type(elem_ty, outer.bound_kind, outer.bound_value);
+    }
+    return match element {
+        TSeqExact { element: inner_el, length: inner_n, length_valid: inner_v } => nested_seq_vm_type(resolve_inner_scalar_seq_vm_type(inner_el, inner_n, inner_v, nat_args), outer.bound_kind, outer.bound_value),
+        TBool => invalid_vm_type(),
+        TByte => invalid_vm_type(),
+        TInt { width: w, signed: sg } => invalid_vm_type(),
+        TNamed { start: s, end: e } => invalid_vm_type(),
+        TSeq => invalid_vm_type(),
+        TPoison => invalid_vm_type()
+    };
+}
+fn resolve_sem_type_with_nats<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ty: decl.SemType, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, nat_args: VmNatArgList) -> (result: VmType) {
     let base: VmType = resolve_sem_type_scalar_or_named<P, N>(pages, stride, total, ty, nominals, schemas);
     if base.valid { return base; }
     return match ty {
@@ -4333,16 +4398,15 @@ fn resolve_sem_type_non_seq<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], s
         TByte => byte_vm_type(),
         TInt { width: w, signed: sg } => int_vm_type(w, sg),
         TSeq => invalid_vm_type(),
-        TSeqExact { element: el, length: n, length_valid: v } => resolve_exact_seq_vm_type<P, N>(pages, stride, total, el, n, v, nominals, schemas),
+        TSeqExact { element: el, length: n, length_valid: v } => resolve_seq_vm_type_with_nats<P, N>(pages, stride, total, el, n, v, nominals, schemas, nat_args),
         TPoison => invalid_vm_type()
     };
 }
+fn resolve_sem_type_non_seq<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ty: decl.SemType, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas) -> (result: VmType) {
+    return resolve_sem_type_with_nats<P, N>(pages, stride, total, ty, nominals, schemas, VmNatArgList.NANil);
+}
 fn resolve_exact_seq_vm_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, element: decl.SemType, length: u64, length_valid: bool, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas) -> (result: VmType) {
-    if length == 0 || length > 65536 { return invalid_vm_type(); }
-    if !(length_valid) && !(decl.concrete_view_bound(length)) { return invalid_vm_type(); }
-    let elem_ty: VmType = resolve_sem_type_scalar_or_named<P, N>(pages, stride, total, element, nominals, schemas);
-    let bound_kind: u64 = select(length_valid, 1, 2);
-    return seq_vm_type(elem_ty, bound_kind, length);
+    return resolve_seq_vm_type_with_nats<P, N>(pages, stride, total, element, length, length_valid, nominals, schemas, VmNatArgList.NANil);
 }
 fn resolve_exact_scalar_seq_vm_type(element: decl.SemType, length: u64, length_valid: bool) -> (result: VmType) {
     if !(length_valid) || length == 0 { return invalid_vm_type(); }
@@ -4805,24 +4869,24 @@ fn propagate_spec_seq_types(blocks: ssa.SsaBlockList, fn_inputs: VmValueList) ->
 
 // Lower one block's parameters to concrete VmType values.
 record SpecBlkParamsWalk { rest: ssa.ValueList, acc: VmValueList, ok: bool, error_code: u64 }
-fn lower_spec_block_params<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, blk: ssa.SsaBlock, func: ssa.Function, fn_decl: decl.FnDecl, nat_env: NatEnv, schemas: VmSchemas, seq_vals: VmValueList) -> (result: SpecBlkParamsWalk) {
+fn lower_spec_block_params<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, blk: ssa.SsaBlock, func: ssa.Function, fn_decl: decl.FnDecl, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, seq_vals: VmValueList) -> (result: SpecBlkParamsWalk) {
     let initial: SpecBlkParamsWalk = SpecBlkParamsWalk { rest: blk.parameters, acc: VmValueList.VVNil, ok: true, error_code: 0 };
     iterate i up_to 1024 carrying st: SpecBlkParamsWalk = initial {
         if !(st.ok) || ssa_value_list_empty(st.rest) {
             return SpecBlkParamsWalk { rest: st.rest, acc: reverse_vm_values(st.acc), ok: st.ok && ssa_value_list_empty(st.rest), error_code: st.error_code };
         }
-        next st = lower_spec_block_param_step<P, N>(pages, stride, total, blk.parameter_bindings, func.nominals, fn_decl.sig.params, nat_env, schemas, seq_vals, st);
+        next st = lower_spec_block_param_step<P, N>(pages, stride, total, blk.parameter_bindings, func.nominals, fn_decl.sig.params, nat_env, nat_args, schemas, seq_vals, st);
     }
     return SpecBlkParamsWalk { rest: st.rest, acc: reverse_vm_values(st.acc), ok: st.ok && ssa_value_list_empty(st.rest), error_code: st.error_code };
 }
-fn lower_spec_block_param_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, pbinds: ssa.Environment, nominals: decl.NominalTypeIdentityList, fn_params: decl.FieldList, nat_env: NatEnv, schemas: VmSchemas, seq_vals: VmValueList, st: SpecBlkParamsWalk) -> (result: SpecBlkParamsWalk) {
+fn lower_spec_block_param_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, pbinds: ssa.Environment, nominals: decl.NominalTypeIdentityList, fn_params: decl.FieldList, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, seq_vals: VmValueList, st: SpecBlkParamsWalk) -> (result: SpecBlkParamsWalk) {
     return match st.rest {
         ssa.ValueList.VNil => st,
-        ssa.ValueList.VCons { head: v, tail: rest } => lower_spec_block_param_one<P, N>(pages, stride, total, pbinds, nominals, fn_params, nat_env, schemas, seq_vals, st, v, rest)
+        ssa.ValueList.VCons { head: v, tail: rest } => lower_spec_block_param_one<P, N>(pages, stride, total, pbinds, nominals, fn_params, nat_env, nat_args, schemas, seq_vals, st, v, rest)
     };
 }
-fn lower_spec_block_param_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, pbinds: ssa.Environment, nominals: decl.NominalTypeIdentityList, fn_params: decl.FieldList, nat_env: NatEnv, schemas: VmSchemas, seq_vals: VmValueList, st: SpecBlkParamsWalk, v: ssa.Value, rest: ssa.ValueList) -> (result: SpecBlkParamsWalk) {
-    let non_seq: VmType = resolve_sem_type_non_seq<P, N>(pages, stride, total, v.ty, nominals, schemas);
+fn lower_spec_block_param_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, pbinds: ssa.Environment, nominals: decl.NominalTypeIdentityList, fn_params: decl.FieldList, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, seq_vals: VmValueList, st: SpecBlkParamsWalk, v: ssa.Value, rest: ssa.ValueList) -> (result: SpecBlkParamsWalk) {
+    let non_seq: VmType = resolve_sem_type_with_nats<P, N>(pages, stride, total, v.ty, nominals, schemas, nat_args);
     if non_seq.valid {
         return SpecBlkParamsWalk { rest: rest, acc: VmValueList.VVCons { head: VmValue { id: v.id, ty: non_seq }, tail: st.acc }, ok: true, error_code: 0 };
     }
@@ -4861,28 +4925,28 @@ fn append_unique_vm_values_one(h: VmValue, t: VmValueList, acc: VmValueList) -> 
 }
 
 record NonSeqValMapWalk { rest: ssa.ValueList, acc: VmValueList }
-fn add_non_seq_ssa_values<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, values: ssa.ValueList, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, acc: VmValueList) -> (result: VmValueList) {
+fn add_non_seq_ssa_values<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, values: ssa.ValueList, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, nat_args: VmNatArgList, acc: VmValueList) -> (result: VmValueList) {
     iterate chunk up_to 8 carrying st: NonSeqValMapWalk = NonSeqValMapWalk { rest: values, acc: acc } {
         if ssa_value_list_empty(st.rest) { return st.acc; }
-        next st = add_non_seq_ssa_chunk<P, N>(pages, stride, total, nominals, schemas, st);
+        next st = add_non_seq_ssa_chunk<P, N>(pages, stride, total, nominals, schemas, nat_args, st);
     }
     return st.acc;
 }
-fn add_non_seq_ssa_chunk<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, initial: NonSeqValMapWalk) -> (result: NonSeqValMapWalk) {
+fn add_non_seq_ssa_chunk<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, nat_args: VmNatArgList, initial: NonSeqValMapWalk) -> (result: NonSeqValMapWalk) {
     iterate i up_to 1024 carrying st: NonSeqValMapWalk = initial {
         if ssa_value_list_empty(st.rest) { return st; }
-        next st = add_non_seq_ssa_step<P, N>(pages, stride, total, nominals, schemas, st);
+        next st = add_non_seq_ssa_step<P, N>(pages, stride, total, nominals, schemas, nat_args, st);
     }
     return st;
 }
-fn add_non_seq_ssa_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, st: NonSeqValMapWalk) -> (result: NonSeqValMapWalk) {
+fn add_non_seq_ssa_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, nat_args: VmNatArgList, st: NonSeqValMapWalk) -> (result: NonSeqValMapWalk) {
     return match st.rest {
         ssa.ValueList.VNil => st,
-        ssa.ValueList.VCons { head: v, tail: rest } => add_non_seq_ssa_one<P, N>(pages, stride, total, nominals, schemas, st, v, rest)
+        ssa.ValueList.VCons { head: v, tail: rest } => add_non_seq_ssa_one<P, N>(pages, stride, total, nominals, schemas, nat_args, st, v, rest)
     };
 }
-fn add_non_seq_ssa_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, st: NonSeqValMapWalk, v: ssa.Value, rest: ssa.ValueList) -> (result: NonSeqValMapWalk) {
-    let vt: VmType = resolve_sem_type_non_seq<P, N>(pages, stride, total, v.ty, nominals, schemas);
+fn add_non_seq_ssa_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, nat_args: VmNatArgList, st: NonSeqValMapWalk, v: ssa.Value, rest: ssa.ValueList) -> (result: NonSeqValMapWalk) {
+    let vt: VmType = resolve_sem_type_with_nats<P, N>(pages, stride, total, v.ty, nominals, schemas, nat_args);
     if vt.valid {
         return NonSeqValMapWalk { rest: rest, acc: VmValueList.VVCons { head: VmValue { id: v.id, ty: vt }, tail: st.acc } };
     }
@@ -4890,25 +4954,25 @@ fn add_non_seq_ssa_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
 }
 
 record CollectBlkParamTypesWalk { rest: ssa.SsaBlockList, acc: VmValueList, ok: bool, error_code: u64, error_block: u64 }
-fn collect_all_spec_block_param_types<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, fn_decl: decl.FnDecl, nat_env: NatEnv, schemas: VmSchemas, seq_vals: VmValueList, seed: VmValueList) -> (result: CollectBlkParamTypesWalk) {
+fn collect_all_spec_block_param_types<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, fn_decl: decl.FnDecl, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, seq_vals: VmValueList, seed: VmValueList) -> (result: CollectBlkParamTypesWalk) {
     let initial: CollectBlkParamTypesWalk = CollectBlkParamTypesWalk { rest: func.blocks, acc: seed, ok: true, error_code: 0, error_block: 0 };
     iterate i up_to 1024 carrying st: CollectBlkParamTypesWalk = initial {
         if !(st.ok) || ssa_block_list_empty(st.rest) { return st; }
-        next st = collect_all_spec_block_param_step<P, N>(pages, stride, total, func, fn_decl, nat_env, schemas, seq_vals, st);
+        next st = collect_all_spec_block_param_step<P, N>(pages, stride, total, func, fn_decl, nat_env, nat_args, schemas, seq_vals, st);
     }
     return st;
 }
-fn collect_all_spec_block_param_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, fn_decl: decl.FnDecl, nat_env: NatEnv, schemas: VmSchemas, seq_vals: VmValueList, st: CollectBlkParamTypesWalk) -> (result: CollectBlkParamTypesWalk) {
+fn collect_all_spec_block_param_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, fn_decl: decl.FnDecl, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, seq_vals: VmValueList, st: CollectBlkParamTypesWalk) -> (result: CollectBlkParamTypesWalk) {
     return match st.rest {
         ssa.SsaBlockList.LNil => st,
-        ssa.SsaBlockList.LCons { head: blk, tail: rest } => collect_all_spec_block_param_one<P, N>(pages, stride, total, func, fn_decl, nat_env, schemas, seq_vals, st, blk, rest)
+        ssa.SsaBlockList.LCons { head: blk, tail: rest } => collect_all_spec_block_param_one<P, N>(pages, stride, total, func, fn_decl, nat_env, nat_args, schemas, seq_vals, st, blk, rest)
     };
 }
-fn collect_all_spec_block_param_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, fn_decl: decl.FnDecl, nat_env: NatEnv, schemas: VmSchemas, seq_vals: VmValueList, st: CollectBlkParamTypesWalk, blk: ssa.SsaBlock, rest: ssa.SsaBlockList) -> (result: CollectBlkParamTypesWalk) {
+fn collect_all_spec_block_param_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, fn_decl: decl.FnDecl, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, seq_vals: VmValueList, st: CollectBlkParamTypesWalk, blk: ssa.SsaBlock, rest: ssa.SsaBlockList) -> (result: CollectBlkParamTypesWalk) {
     if ssa_value_list_empty(blk.parameters) {
         return CollectBlkParamTypesWalk { rest: rest, acc: st.acc, ok: true, error_code: 0, error_block: 0 };
     }
-    let lp: SpecBlkParamsWalk = lower_spec_block_params<P, N>(pages, stride, total, blk, func, fn_decl, nat_env, schemas, seq_vals);
+    let lp: SpecBlkParamsWalk = lower_spec_block_params<P, N>(pages, stride, total, blk, func, fn_decl, nat_env, nat_args, schemas, seq_vals);
     if !(lp.ok) {
         return CollectBlkParamTypesWalk { rest: ssa.SsaBlockList.LNil, acc: st.acc, ok: false, error_code: lp.error_code, error_block: blk.id };
     }
@@ -5187,24 +5251,24 @@ fn lower_vm_up_to_guard_emit<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
     };
 }
 
-fn lower_spec_instructions<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, nat_env: NatEnv, schemas: VmSchemas, val_types: VmValueList, insts: ssa.InstructionList, next_val_id: u64, next_inst_id: u64) -> (result: SpecInstListWalk) {
+fn lower_spec_instructions<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, val_types: VmValueList, insts: ssa.InstructionList, next_val_id: u64, next_inst_id: u64) -> (result: SpecInstListWalk) {
     let initial: SpecInstListWalk = SpecInstListWalk { rest: insts, val_types: val_types, acc: VmInstructionList.VINil, count: 0, next_val_id: next_val_id, next_inst_id: next_inst_id, ok: true, error_code: 0, error_inst: 0 };
     iterate i up_to 1024 carrying st: SpecInstListWalk = initial {
         if !(st.ok) || ssa_inst_list_empty(st.rest) {
             return SpecInstListWalk { ..st, acc: reverse_vm_insts(st.acc) };
         }
-        next st = lower_spec_inst_step<P, N>(pages, stride, total, func.nominals, nat_env, schemas, st);
+        next st = lower_spec_inst_step<P, N>(pages, stride, total, func.nominals, nat_env, nat_args, schemas, st);
     }
     return SpecInstListWalk { ..st, acc: reverse_vm_insts(st.acc), ok: st.ok && ssa_inst_list_empty(st.rest), error_code: select(st.ok && !(ssa_inst_list_empty(st.rest)), 5, st.error_code) };
 }
-fn lower_spec_inst_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: decl.NominalTypeIdentityList, nat_env: NatEnv, schemas: VmSchemas, st: SpecInstListWalk) -> (result: SpecInstListWalk) {
+fn lower_spec_inst_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: decl.NominalTypeIdentityList, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, st: SpecInstListWalk) -> (result: SpecInstListWalk) {
     return match st.rest {
         ssa.InstructionList.QNil => st,
-        ssa.InstructionList.QCons { head: inst, tail: rest } => lower_spec_inst_one<P, N>(pages, stride, total, nominals, nat_env, schemas, st, inst, rest)
+        ssa.InstructionList.QCons { head: inst, tail: rest } => lower_spec_inst_one<P, N>(pages, stride, total, nominals, nat_env, nat_args, schemas, st, inst, rest)
     };
 }
-fn resolve_spec_inst_result_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, inst: ssa.Instruction, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, val_types: VmValueList) -> (result: VmType) {
-    let non_seq: VmType = resolve_sem_type_non_seq<P, N>(pages, stride, total, inst.ty, nominals, schemas);
+fn resolve_spec_inst_result_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, inst: ssa.Instruction, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, nat_args: VmNatArgList, val_types: VmValueList) -> (result: VmType) {
+    let non_seq: VmType = resolve_sem_type_with_nats<P, N>(pages, stride, total, inst.ty, nominals, schemas, nat_args);
     if non_seq.valid { return non_seq; }
     if is_seq_sem_type(inst.ty) {
         let seq_lk: VmValTypeLookup = lookup_vm_value_type(val_types, inst.result);
@@ -5214,14 +5278,14 @@ fn resolve_spec_inst_result_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
     }
     return invalid_vm_type();
 }
-fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: decl.NominalTypeIdentityList, nat_env: NatEnv, schemas: VmSchemas, st: SpecInstListWalk, inst: ssa.Instruction, rest: ssa.InstructionList) -> (result: SpecInstListWalk) {
+fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: decl.NominalTypeIdentityList, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, st: SpecInstListWalk, inst: ssa.Instruction, rest: ssa.InstructionList) -> (result: SpecInstListWalk) {
     if !(effects_empty(inst.effects)) || !(capabilities_empty(inst.capabilities)) {
         return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 3, error_inst: inst.id };
     }
     if inst.kind == 17 {
         return lower_spec_seq_view(st, inst, rest);
     }
-    let res_ty: VmType = resolve_spec_inst_result_type<P, N>(pages, stride, total, inst, nominals, schemas, st.val_types);
+    let res_ty: VmType = resolve_spec_inst_result_type<P, N>(pages, stride, total, inst, nominals, schemas, nat_args, st.val_types);
     if !(res_ty.valid) {
         return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 4, error_inst: inst.id };
     }
@@ -5304,7 +5368,7 @@ record SpecBlockListWalk {
     error_block: u64,
     error_inst: u64
 }
-fn lower_spec_blocks<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, fn_decl: decl.FnDecl, nat_env: NatEnv, schemas: VmSchemas, seq_vals: VmValueList, val_types: VmValueList, next_val_id: u64, next_inst_id: u64, next_blk_id: u64) -> (result: SpecBlockListWalk) {
+fn lower_spec_blocks<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, fn_decl: decl.FnDecl, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, seq_vals: VmValueList, val_types: VmValueList, next_val_id: u64, next_inst_id: u64, next_blk_id: u64) -> (result: SpecBlockListWalk) {
     let initial: SpecBlockListWalk = SpecBlockListWalk {
         rest: func.blocks, val_types: val_types, acc: VmBlockList.VBNil,
         block_count: 0, inst_count: 0, next_val_id: next_val_id, next_inst_id: next_inst_id, next_blk_id: next_blk_id,
@@ -5314,49 +5378,49 @@ fn lower_spec_blocks<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: 
         if !(st.ok) || ssa_block_list_empty(st.rest) {
             return SpecBlockListWalk { ..st, acc: reverse_vm_blocks(st.acc) };
         }
-        next st = lower_spec_block_step<P, N>(pages, stride, total, func, fn_decl, nat_env, schemas, seq_vals, st);
+        next st = lower_spec_block_step<P, N>(pages, stride, total, func, fn_decl, nat_env, nat_args, schemas, seq_vals, st);
     }
     return SpecBlockListWalk { ..st, acc: reverse_vm_blocks(st.acc), ok: st.ok && ssa_block_list_empty(st.rest), error_code: select(st.ok && !(ssa_block_list_empty(st.rest)), 2, st.error_code) };
 }
-fn lower_spec_block_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, fn_decl: decl.FnDecl, nat_env: NatEnv, schemas: VmSchemas, seq_vals: VmValueList, st: SpecBlockListWalk) -> (result: SpecBlockListWalk) {
+fn lower_spec_block_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, fn_decl: decl.FnDecl, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, seq_vals: VmValueList, st: SpecBlockListWalk) -> (result: SpecBlockListWalk) {
     return match st.rest {
         ssa.SsaBlockList.LNil => st,
-        ssa.SsaBlockList.LCons { head: blk, tail: rest } => lower_spec_block_one<P, N>(pages, stride, total, func, fn_decl, nat_env, schemas, seq_vals, st, blk, rest)
+        ssa.SsaBlockList.LCons { head: blk, tail: rest } => lower_spec_block_one<P, N>(pages, stride, total, func, fn_decl, nat_env, nat_args, schemas, seq_vals, st, blk, rest)
     };
 }
-fn lower_spec_block_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, fn_decl: decl.FnDecl, nat_env: NatEnv, schemas: VmSchemas, seq_vals: VmValueList, st: SpecBlockListWalk, blk: ssa.SsaBlock, rest: ssa.SsaBlockList) -> (result: SpecBlockListWalk) {
+fn lower_spec_block_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, fn_decl: decl.FnDecl, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, seq_vals: VmValueList, st: SpecBlockListWalk, blk: ssa.SsaBlock, rest: ssa.SsaBlockList) -> (result: SpecBlockListWalk) {
     if !(blk.lowering_ok) {
         return SpecBlockListWalk { ..st, rest: rest, ok: false, error_code: 2, error_block: blk.id, error_inst: 0 };
     }
     if ssa_value_list_empty(blk.parameters) {
-        return lower_spec_block_with_params<P, N>(pages, stride, total, func, schemas, st, blk, rest, VmValueList.VVNil, nat_env);
+        return lower_spec_block_with_params<P, N>(pages, stride, total, func, schemas, st, blk, rest, VmValueList.VVNil, nat_env, nat_args);
     }
-    let params: SpecBlkParamsWalk = lower_spec_block_params<P, N>(pages, stride, total, blk, func, fn_decl, nat_env, schemas, seq_vals);
+    let params: SpecBlkParamsWalk = lower_spec_block_params<P, N>(pages, stride, total, blk, func, fn_decl, nat_env, nat_args, schemas, seq_vals);
     if !(params.ok) {
         return SpecBlockListWalk { ..st, rest: rest, ok: false, error_code: params.error_code, error_block: blk.id, error_inst: 0 };
     }
-    return lower_spec_block_with_params<P, N>(pages, stride, total, func, schemas, st, blk, rest, params.acc, nat_env);
+    return lower_spec_block_with_params<P, N>(pages, stride, total, func, schemas, st, blk, rest, params.acc, nat_env, nat_args);
 }
-fn lower_spec_block_with_params<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, schemas: VmSchemas, st: SpecBlockListWalk, blk: ssa.SsaBlock, rest: ssa.SsaBlockList, lowered_params: VmValueList, nat_env: NatEnv) -> (result: SpecBlockListWalk) {
-    let insts: SpecInstListWalk = lower_spec_instructions<P, N>(pages, stride, total, func, nat_env, schemas, st.val_types, blk.instructions, st.next_val_id, st.next_inst_id);
+fn lower_spec_block_with_params<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, schemas: VmSchemas, st: SpecBlockListWalk, blk: ssa.SsaBlock, rest: ssa.SsaBlockList, lowered_params: VmValueList, nat_env: NatEnv, nat_args: VmNatArgList) -> (result: SpecBlockListWalk) {
+    let insts: SpecInstListWalk = lower_spec_instructions<P, N>(pages, stride, total, func, nat_env, nat_args, schemas, st.val_types, blk.instructions, st.next_val_id, st.next_inst_id);
     if !(insts.ok) {
         return SpecBlockListWalk { ..st, rest: rest, ok: false, error_code: insts.error_code, error_block: blk.id, error_inst: insts.error_inst };
     }
-    return lower_spec_block_term<P, N>(pages, stride, total, func, schemas, st, blk, rest, lowered_params, insts);
+    return lower_spec_block_term<P, N>(pages, stride, total, func, schemas, nat_args, st, blk, rest, lowered_params, insts);
 }
-fn lower_spec_block_term<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, schemas: VmSchemas, st: SpecBlockListWalk, blk: ssa.SsaBlock, rest: ssa.SsaBlockList, params: VmValueList, insts: SpecInstListWalk) -> (result: SpecBlockListWalk) {
+fn lower_spec_block_term<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, schemas: VmSchemas, nat_args: VmNatArgList, st: SpecBlockListWalk, blk: ssa.SsaBlock, rest: ssa.SsaBlockList, params: VmValueList, insts: SpecInstListWalk) -> (result: SpecBlockListWalk) {
     return match blk.terminator {
-        ssa.Terminator.ScalarSwitch { subject: subj, subject_ty: subj_ty, result_type: res_ty, source_start: ss, source_end: se, arm_count: ac, default_target: dt, join_target: jt, cases: cs } => lower_spec_scalar_switch_finish<P, N>(pages, stride, total, func, schemas, st, blk, rest, params, insts, subj, subj_ty, res_ty, ac, dt, jt, cs),
+        ssa.Terminator.ScalarSwitch { subject: subj, subject_ty: subj_ty, result_type: res_ty, source_start: ss, source_end: se, arm_count: ac, default_target: dt, join_target: jt, cases: cs } => lower_spec_scalar_switch_finish<P, N>(pages, stride, total, func, schemas, nat_args, st, blk, rest, params, insts, subj, subj_ty, res_ty, ac, dt, jt, cs),
         ssa.Terminator.Return { value: v } => lower_spec_plain_term(st, blk, rest, params, insts),
         ssa.Terminator.Jump { target: tgt, arguments: args } => lower_spec_plain_term(st, blk, rest, params, insts),
         ssa.Terminator.Branch { condition: c, yes: y, no: n, yes_args: ya, no_args: na } => lower_spec_plain_term(st, blk, rest, params, insts),
         ssa.Terminator.Fail => lower_spec_plain_term(st, blk, rest, params, insts),
-        ssa.Terminator.FiniteSwitch { subject: s, subject_ty: sty, nominal_identity: ni, result_type: rt, source_start: ss, source_end: se, arm_count: ac, join_target: jt, cases: cs } => lower_spec_finite_switch_finish<P, N>(pages, stride, total, func, schemas, st, blk, rest, params, insts, s, ni, rt, ac, jt, cs)
+        ssa.Terminator.FiniteSwitch { subject: s, subject_ty: sty, nominal_identity: ni, result_type: rt, source_start: ss, source_end: se, arm_count: ac, join_target: jt, cases: cs } => lower_spec_finite_switch_finish<P, N>(pages, stride, total, func, schemas, nat_args, st, blk, rest, params, insts, s, ni, rt, ac, jt, cs)
     };
 }
-fn lower_spec_finite_switch_finish<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, schemas: VmSchemas, st: SpecBlockListWalk, blk: ssa.SsaBlock, rest: ssa.SsaBlockList, params: VmValueList, insts: SpecInstListWalk, subject: u64, nominal_identity: decl.SemanticIdentity, res_ty: decl.SemType, arm_count: u64, join_target: u64, cases: ssa.FiniteMatchCaseList) -> (result: SpecBlockListWalk) {
+fn lower_spec_finite_switch_finish<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, schemas: VmSchemas, nat_args: VmNatArgList, st: SpecBlockListWalk, blk: ssa.SsaBlock, rest: ssa.SsaBlockList, params: VmValueList, insts: SpecInstListWalk, subject: u64, nominal_identity: decl.SemanticIdentity, res_ty: decl.SemType, arm_count: u64, join_target: u64, cases: ssa.FiniteMatchCaseList) -> (result: SpecBlockListWalk) {
     let res_is_seq: bool = is_seq_sem_type(res_ty);
-    let res_vm: VmType = resolve_sem_type_non_seq<P, N>(pages, stride, total, res_ty, func.nominals, schemas);
+    let res_vm: VmType = resolve_sem_type_with_nats<P, N>(pages, stride, total, res_ty, func.nominals, schemas, nat_args);
     let sw: ScalarSwitchLowerResult = lower_finite_switch_block<P, N>(
         pages, stride, total,
         func.blocks, schemas.finites, blk.id, params, insts.acc, insts.count,
@@ -5375,9 +5439,9 @@ fn lower_spec_finite_switch_finish<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_t
         ok: true, error_code: 0, error_block: 0, error_inst: 0
     };
 }
-fn lower_spec_scalar_switch_finish<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, schemas: VmSchemas, st: SpecBlockListWalk, blk: ssa.SsaBlock, rest: ssa.SsaBlockList, params: VmValueList, insts: SpecInstListWalk, subject: u64, subject_ty: decl.SemType, res_ty: decl.SemType, arm_count: u64, default_target: u64, join_target: u64, cases: ssa.ScalarMatchCaseList) -> (result: SpecBlockListWalk) {
+fn lower_spec_scalar_switch_finish<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, schemas: VmSchemas, nat_args: VmNatArgList, st: SpecBlockListWalk, blk: ssa.SsaBlock, rest: ssa.SsaBlockList, params: VmValueList, insts: SpecInstListWalk, subject: u64, subject_ty: decl.SemType, res_ty: decl.SemType, arm_count: u64, default_target: u64, join_target: u64, cases: ssa.ScalarMatchCaseList) -> (result: SpecBlockListWalk) {
     let res_is_seq: bool = is_seq_sem_type(res_ty);
-    let res_vm: VmType = resolve_sem_type_non_seq<P, N>(pages, stride, total, res_ty, func.nominals, schemas);
+    let res_vm: VmType = resolve_sem_type_with_nats<P, N>(pages, stride, total, res_ty, func.nominals, schemas, nat_args);
     let sw: ScalarSwitchLowerResult = lower_scalar_switch_block(
         func.blocks, blk.id, params, insts.acc, insts.count,
         blk.has_failure_target, blk.failure_target,
@@ -5966,14 +6030,14 @@ fn lower_ssa_fn_specialized_with_schemas_and_detail<P: Nat, N: Nat>(pages: [[byt
     if !(seq_prop.ok) {
         return single_fn_fail(seq_prop.error_code, seq_prop.error_block, seq_prop.error_inst, build_fn_failure_detail<P, N>(pages, stride, total, func, fn_decl, schemas, 6, seq_prop.error_code, seq_prop.error_block, seq_prop.error_inst));
     }
-    let non_seq_vals: VmValueList = add_non_seq_ssa_values<P, N>(pages, stride, total, func.values, func.nominals, schemas, inputs.acc);
+    let non_seq_vals: VmValueList = add_non_seq_ssa_values<P, N>(pages, stride, total, func.values, func.nominals, schemas, nat_args, inputs.acc);
     let base_val_types: VmValueList = append_unique_vm_values(seq_prop.seq_vals, non_seq_vals);
-    let blk_val_types: CollectBlkParamTypesWalk = collect_all_spec_block_param_types<P, N>(pages, stride, total, func, fn_decl, nat_built.env, schemas, seq_prop.seq_vals, base_val_types);
+    let blk_val_types: CollectBlkParamTypesWalk = collect_all_spec_block_param_types<P, N>(pages, stride, total, func, fn_decl, nat_built.env, nat_args, schemas, seq_prop.seq_vals, base_val_types);
     if !(blk_val_types.ok) {
         return single_fn_fail(blk_val_types.error_code, blk_val_types.error_block, 0, build_fn_failure_detail<P, N>(pages, stride, total, func, fn_decl, schemas, 7, blk_val_types.error_code, blk_val_types.error_block, 0));
     }
     let max_ids: FnMaxIds = max_fn_val_inst_ids(func);
-    let blocks: SpecBlockListWalk = lower_spec_blocks<P, N>(pages, stride, total, func, fn_decl, nat_built.env, schemas, seq_prop.seq_vals, blk_val_types.acc, max_ids.next_val, max_ids.next_inst, max_ids.next_blk);
+    let blocks: SpecBlockListWalk = lower_spec_blocks<P, N>(pages, stride, total, func, fn_decl, nat_built.env, nat_args, schemas, seq_prop.seq_vals, blk_val_types.acc, max_ids.next_val, max_ids.next_inst, max_ids.next_blk);
     if !(blocks.ok) {
         let bphase: u64 = select(blocks.error_code == 6, 9, 8);
         return single_fn_fail(blocks.error_code, blocks.error_block, blocks.error_inst, build_fn_failure_detail<P, N>(pages, stride, total, func, fn_decl, schemas, bphase, blocks.error_code, blocks.error_block, blocks.error_inst));
