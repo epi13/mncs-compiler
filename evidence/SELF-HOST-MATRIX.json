@@ -10055,7 +10055,7 @@
     "status": "passed_with_expected_proof_rejection",
     "workspace_resolution": "derived from the Compiler linked worktree Git common directory; source repository top-level and Doctor manifest identity checked"
   },
-  "evidence_updated_at": "2026-11-23T22:00:00Z",
+  "evidence_updated_at": "2026-11-29T05:41:46Z",
   "stage0_revision_role": "Historical Stage-0 identity for the matrix capture and its module-stage evidence; later exact Stage-0 pins are recorded per campaign and do not silently retarget prior evidence.",
   "candidate_worktree_role": "Historical candidate source-content snapshot associated with compiler_head; not a current Git worktree or current delivery identity.",
   "previous_campaign_frontier_update": {
@@ -27415,5 +27415,42 @@
     "allocation_evidence": "evidence/cranelift-loop-arena-reclamation-20261128.json",
     "validated_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module@[64,1024]",
     "target_validation_note": "The completed real multi-module harness exercised the same emitter implementation with generic arguments [64,1024]. The separate historical caller wrapper labeled <8,32> was not independently invoked by this harness."
+  },
+  "current_campaign_stage1_project_emission_arena_20261128": {
+    "baseline": "d6778236b148ae4b25832f913a9e9d131d75eb1c",
+    "target": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,32>",
+    "bootstrap_specialization": [
+      4096,
+      1024
+    ],
+    "arena_exhaustion": "PASS",
+    "compiler_artifact_emission": "FAIL",
+    "compiler_artifact_admission": "NOT_APPLICABLE",
+    "hosted_compiler_execution": "PASS_WITH_STRUCTURED_REFUSAL",
+    "hosted_compilation_output_determinism": "UNKNOWN",
+    "generated_project_admission": "UNKNOWN",
+    "generated_project_execution": "UNKNOWN",
+    "locked_stage0_behavioral_parity": "UNKNOWN",
+    "self_consumption": "UNKNOWN",
+    "stage1_to_stage2_rebuild": "UNKNOWN",
+    "stage1_claimed": false,
+    "stage2_claimed": false,
+    "evidence": "evidence/self-host-stage1-project-emission-arena-20261128.json",
+    "allocation_evidence": [
+      "evidence/cranelift-loop-arena-reclamation-20261128.json",
+      "evidence/native-project-vm-emit-arena-reclamation-20261128.json"
+    ],
+    "exact_request": {
+      "source_count": 13,
+      "total_pages": 2425,
+      "arena_cap_bytes": 1073741824,
+      "address_space_guard_bytes": 8589934592
+    },
+    "candidate_arena_peak_bytes": 441466376,
+    "candidate_peak_rss_bytes": 5218816000,
+    "candidate_target_execution_seconds": 514.8701,
+    "next_blocker": "VmEmitResult.ok=false: phase 12/provider_materialization at collect_longs_in_dep_modules, source span 427615..427621 (parsed). No artifact was emitted, so exact-target VM admission and locked Stage-0 parity remain UNKNOWN.",
+    "resulting_frontier": "The exact hosted call returns below the 1 GiB arena cap after reachable call-result graph reclamation. It reaches a structured provider-materialization refusal before emission completes. No canonical artifact was emitted or admitted. Existing [64,1024] admission and 160/160 locked Stage-0 parity remain separate and PASS.",
+    "language_candidate_commit": "6a9f15ae6c406bb3b9e54863bdd2b09e8d3d4462"
   }
 }

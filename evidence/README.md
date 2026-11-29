@@ -1555,3 +1555,27 @@ improvement. The changed artifact was admitted by the selected VM CLI and its
 not exercise Forge execution or Environment Store publication. The unused
 import isolates module-closure refresh; reachable dependency invalidation is
 covered by the existing records above. Evidence SHA-256: `ba39b5b62ce638ea44536466ced6783de8ccf59244d363674143df5de1dd7f58`.
+
+## Exact `<8,32>` project-emission arena frontier (2026-11-28)
+
+The [arena record](self-host-stage1-project-emission-arena-20261128.json)
+reprobes the historical `compile_and_emit_project_vm_module<8,32>` caller on
+13 sources and 2,425 pages. Reachable call-result graph reclamation brings the
+1 GiB arena peak down to 441,466,376 bytes and peak RSS to 5.22 GB. The hosted
+call returns, but its `VmEmitResult` refuses provider materialization at
+`collect_longs_in_dep_modules`; no artifact exists for canonical-VM admission,
+and exact-target locked Stage-0 parity remains UNKNOWN. The candidate's target
+runtime is 41.9% slower than the preceding 1 GiB exhaustion run. The separate
+`[64,1024]` admitted artifact and 160/160 Stage-0 results remain unchanged.
+
+## Exact `<8,32>` project-emission arena frontier (2026-11-28)
+
+The [arena record](self-host-stage1-project-emission-arena-20261128.json)
+reprobes the historical `compile_and_emit_project_vm_module<8,32>` caller on
+13 sources and 2,425 pages. Reachable call-result graph reclamation brings the
+1 GiB arena peak down to 441,466,376 bytes and peak RSS to 5.22 GB. The hosted
+call returns, but its `VmEmitResult` refuses provider materialization at
+`collect_longs_in_dep_modules`; no artifact exists for canonical-VM admission,
+and exact-target locked Stage-0 parity remains UNKNOWN. The candidate's target
+runtime is 41.9% slower than the preceding 1 GiB exhaustion run. The separate
+`[64,1024]` admitted artifact and 160/160 Stage-0 results remain unchanged.

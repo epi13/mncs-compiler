@@ -1,0 +1,246 @@
+{
+  "schema": "mncs.cranelift.project-emission-arena/1",
+  "recorded_at_utc": "2026-11-29T05:41:46Z",
+  "implementation": {
+    "language_repository": "mncs-language",
+    "language_base_revision": "b6f964914b9d764be9322c55bad6595ba7ac5cbb",
+    "language_candidate_branch": "fix/cranelift-dead-call-results-20261128",
+    "changed_paths": [
+      "crates/mncs-codegen/src/cranelift_backend.rs",
+      "crates/mncs-codegen/src/lower.rs"
+    ],
+    "compiler_revision": "8261ac37ce45cbeb974cc6b904c257b931a496cd",
+    "locked_stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+    "backend_source_sha256_at_exact_reprobe": "2befed315daeeb9e2c6ed9ed3e7617f94596dcd0e93165cb34c795d6308989eb",
+    "candidate_probe_sha256": "79912ae8ae9f22de33114573714fdcbc94f3d932c8ef8cf7d920e951e704da9d",
+    "language_candidate_commit": "6a9f15ae6c406bb3b9e54863bdd2b09e8d3d4462",
+    "backend_source_sha256_at_final_commit": "9e91c7a705f18153f2ecab19ba523d347282dca416032907fd3db48eb29749a4",
+    "exact_probe_source_note": "The exact release probe used the same production code as the final commit; the only source change after that run was the test-only recursive_call_region_clone_preserves_finite_and_lane_graphs regression."
+  },
+  "reproduction": {
+    "target": "mncs:0.2:function:mncs.test.vm_emit_project_module_caller.v1::call_compile_and_emit_project_vm_module",
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,32>",
+    "outer_emitter": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_callable<4096,1024>",
+    "source_count": 13,
+    "total_pages": 2425,
+    "backend": "cranelift",
+    "address_space_guard_bytes": 8589934592,
+    "backend_artifact_cache": "hit; reused existing compiler artifact"
+  },
+  "dominant_hotspots": {
+    "exact_candidate_materialization_profile": {
+      "sequence_replace_sites": 33,
+      "reusable_sequence_replace_sites": 0,
+      "sequence_replace_bytes_per_pass": 43008,
+      "cell_alloc_sites": 6439,
+      "cell_alloc_bytes_per_pass": 322880,
+      "sequence_copy_sites": 0,
+      "live_opaque_cell_calls": 184,
+      "live_view_calls": 28,
+      "planned_loop_headers": 56,
+      "largest_sequence_sites_bytes_per_pass": [
+        [
+          "decl.long_identity.byte",
+          8192
+        ],
+        [
+          "vm_emit.append_ident_byte",
+          4096
+        ],
+        [
+          "decl.callable_identity.byte",
+          4096
+        ],
+        [
+          "decl.copy_into_512_step",
+          4096
+        ],
+        [
+          "decl.duplicate_fn_names.cons",
+          4096
+        ],
+        [
+          "decl.duplicate_fn_names.flat_cons",
+          4096
+        ]
+      ],
+      "largest_cell_sites_bytes_per_pass": [
+        [
+          "decl.build_long_record_header",
+          8512
+        ],
+        [
+          "decl.try_fast_record_field_long",
+          8288
+        ],
+        [
+          "decl.canonical_record_ref_key",
+          4344
+        ],
+        [
+          "vm_emit.canonical_finite_variant_identity",
+          4336
+        ],
+        [
+          "decl.canonical_record_type_identity",
+          4328
+        ]
+      ],
+      "interpretation": "The project path is dominated by repeated cell-valued calls and nominal identity/record materialization. SequenceReplace in-place reuse is ineligible at all 33 sites in this exact workload; the focused bounded-loop test exercises the eligible ownership case."
+    },
+    "earlier_live_site_telemetry_bytes": [
+      [
+        "call-result-copy",
+        71284240
+      ],
+      [
+        "nominal identity CellAlloc site 1",
+        67006248
+      ],
+      [
+        "nominal identity CellAlloc site 2",
+        44670832
+      ],
+      [
+        "SSA emit result copy",
+        50156880
+      ],
+      [
+        "imported record filter",
+        40989888
+      ],
+      [
+        "resolve type call copy",
+        28435000
+      ]
+    ],
+    "retention_mechanisms": [
+      "Cell-valued calls retained whole callee activation regions although only reachable returned cells escaped.",
+      "Bounded natural loops retained carried cells unless liveness and a bounded complete rebase shape were proven.",
+      "Up-to views and unsupported layouts remain conservative bump-only cases."
+    ]
+  },
+  "allocation_reductions_at_owner": {
+    "bounded_loop_canary": {
+      "evidence": "evidence/cranelift-loop-arena-reclamation-20261128.json",
+      "arena_peak_bytes_before_after": [
+        285253656,
+        311368
+      ],
+      "arena_peak_reduction_percent": 99.8908,
+      "rss_bytes_before_after": [
+        885772288,
+        626458624
+      ],
+      "rss_reduction_percent": 29.2754,
+      "allocated_bytes_before_after": [
+        285253656,
+        302055448
+      ],
+      "reclaimed_bytes_after": 302022632,
+      "loop_resets": 1024,
+      "elapsed_seconds_before_after": [
+        120.48,
+        134.5
+      ],
+      "semantic_result_before_after": [
+        1024,
+        1024
+      ],
+      "interpretation": "Retention and RSS fell sharply; copy/rebuild increases total allocation traffic and adds 11.6% to this canary runtime."
+    },
+    "owned_sequence_replace_regression": {
+      "test": "jit_reuses_unique_sequence_replace_cells_inside_bounded_loops",
+      "iterations": 1024,
+      "allocated_bytes_before_after": [
+        262400,
+        256
+      ],
+      "arena_peak_bytes_before_after": [
+        262400,
+        256
+      ],
+      "semantic_result_before_after": [
+        7,
+        7
+      ],
+      "interpretation": "Unique owned sequence cells update in place; aliasing/non-unique cases remain on the copy path."
+    },
+    "exact_project_candidate": {
+      "mechanism": "For recursive cell-valued call results, snapshot and rebase only cells reachable from the returned root, share caller-owned tails, and truncate unreachable callee temporaries. Keep the fixed 1 GiB arena cap; unsupported or malformed shapes fall back without truncation.",
+      "new_regression": "recursive_call_region_clone_preserves_finite_and_lane_graphs",
+      "companion_regression": "recursive_call_region_clone_reclaims_unreachable_cells_and_shares_caller_tail"
+    }
+  },
+  "exact_target_measurements": {
+    "arena_cap_bytes": 1073741824,
+    "original_exhaustion": {
+      "language_revision": "0cb5e3854ead60a6f9c9a9c7952a2a0d9ce03528",
+      "arena_peak_bytes": 1073741824,
+      "allocated_bytes": 38106861216,
+      "reclaimed_bytes": 37052950176,
+      "resets": 1728125493,
+      "final_bytes": 1073741824,
+      "failed_request_bytes": 24,
+      "child_peak_rss_bytes": 7941578752,
+      "target_execution_seconds": 297.2792,
+      "process_elapsed_seconds": 663.864,
+      "outcome": "budget_exhausted"
+    },
+    "after_loop_and_dead_result_reclamation_before_recursive_graph_clone": {
+      "language_revision": "b6f964914b9d764be9322c55bad6595ba7ac5cbb",
+      "arena_peak_bytes": 1073741824,
+      "allocated_bytes": 39418154952,
+      "reclaimed_bytes": 38364243952,
+      "resets": 2361430696,
+      "final_bytes": 1073741824,
+      "failed_request_bytes": 152,
+      "child_peak_rss_bytes": 5973118976,
+      "target_execution_seconds": 362.9435,
+      "process_elapsed_seconds": 476.1,
+      "outcome": "budget_exhausted"
+    },
+    "candidate": {
+      "language_base_revision": "b6f964914b9d764be9322c55bad6595ba7ac5cbb",
+      "arena_peak_bytes": 441466376,
+      "allocated_bytes": 62133591424,
+      "reclaimed_bytes": 62120524872,
+      "resets": 3183126722,
+      "final_bytes": 32897376,
+      "child_peak_rss_bytes": 5218816000,
+      "target_execution_seconds": 514.8701,
+      "process_elapsed_seconds": 644.099,
+      "probe_status": "returned",
+      "vm_emit_result_ok": false,
+      "error_code": 1,
+      "error_detail_phase": 12,
+      "error_detail_phase_name": "provider_materialization",
+      "error_callable": "mncs:0.2:function:mncs.compiler.vm_emit.v1::collect_longs_in_dep_modules",
+      "error_source_span": [
+        427615,
+        427621
+      ],
+      "error_source_excerpt": "parsed",
+      "arena_peak_reduction_percent_vs_1_gib": 58.9,
+      "rss_reduction_percent_vs_before_graph_bytes": 12.6,
+      "runtime_change_percent_vs_before_graph": 41.9,
+      "runtime_change_percent_vs_original": 73.2
+    },
+    "comparison_note": "The candidate is the first exact run to return below the arena cap, but the compiler returns a structured provider-materialization refusal. It emitted no artifact. RSS fell while cumulative allocation volume and target runtime rose."
+  },
+  "verification": {
+    "command": "cargo test -p mncs-codegen",
+    "result": "passed: 86 tests, 0 failed; doc tests 0",
+    "additional_checks": [
+      "git diff --check"
+    ],
+    "exact_locked_stage0_parity": "UNKNOWN: no artifact was emitted for this exact target",
+    "prior_independent_frontier": "The existing [64,1024] multi-module admission remains PASS with 160/160 locked Stage-0 cases; it is not evidence for this exact [8,32] caller."
+  },
+  "canonical_vm": {
+    "artifact_emitted": false,
+    "admission_attempted": false,
+    "reason": "The exact target returned VmEmitResult.ok=false, so there is no artifact to admit."
+  },
+  "resulting_frontier": "The 1 GiB arena exhaustion is resolved for the exact hosted call: peak arena use is 441,466,376 bytes and the call returns. Emission still refuses at phase 12 (provider_materialization) while compiling collect_longs_in_dep_modules; no exact artifact exists, canonical mncs-vm admission is not applicable, and exact-target locked Stage-0 parity remains UNKNOWN. The independent [64,1024] admitted artifact frontier is unchanged."
+}
