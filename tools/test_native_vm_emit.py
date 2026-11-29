@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import json
 import os
+import resource
 import subprocess
 import sys
 import tempfile
@@ -57,6 +58,9 @@ PROBE_BIN = Path(
         "MNCS_PROBE_BIN",
         MAIN_ROOT / ".bootstrap" / "target" / "release" / "mncs-compiler-stage0-probe",
     )
+)
+STAGE0_ORACLE_PROBE_BIN = Path(
+    os.environ.get("MNCS_STAGE0_ORACLE_PROBE_BIN", str(PROBE_BIN))
 )
 STDLIB_ROOT = Path(
     os.environ.get("MNCS_STDLIB_ROOT", MAIN_ROOT.parent / "mncs-stdlib")
@@ -173,6 +177,21 @@ class NativeEmitterProbe:
             },
         ])
         self.t0 = time.monotonic()
+        probe_kwargs = {}
+        if MAX_AS_BYTES > 0 and os.name == "posix":
+            def apply_address_space_limit():
+                _, hard_limit = resource.getrlimit(resource.RLIMIT_AS)
+                effective_limit = (
+                    min(MAX_AS_BYTES, hard_limit)
+                    if hard_limit != resource.RLIM_INFINITY
+                    else MAX_AS_BYTES
+                )
+                resource.setrlimit(
+                    resource.RLIMIT_AS,
+                    (effective_limit, effective_limit),
+                )
+
+            probe_kwargs["preexec_fn"] = apply_address_space_limit
         self.proc = subprocess.Popen(
             [str(PROBE_BIN)],
             stdin=subprocess.PIPE,
@@ -180,6 +199,7 @@ class NativeEmitterProbe:
             text=True,
             cwd=ROOT,
             env=env,
+            **probe_kwargs,
         )
         self.peak_rss_bytes = None
 
@@ -222,7 +242,7 @@ class NativeEmitterProbe:
 class Stage0ModuleOracle:
     """Locked Stage-0 probe executing a target library module directly for differential comparison."""
 
-    def __init__(self, module_name, library_paths, *, generic_seeds=(), probe_bin=PROBE_BIN,
+    def __init__(self, module_name, library_paths, *, generic_seeds=(), probe_bin=STAGE0_ORACLE_PROBE_BIN,
                  toolchain_identity_root=None):
         env = dict(os.environ)
         env.pop("MNCS_PROBE_BACKEND", None)

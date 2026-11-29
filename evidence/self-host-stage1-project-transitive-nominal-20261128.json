@@ -1,7 +1,7 @@
 {
   "schema": "mncs.self-host.stage1-project-transitive-nominal-blocker-resolution/1",
-  "recorded_at_utc": "2026-11-28T21:38:00Z",
-  "environment_session_id": "ses_8d41c8c4e031b14f",
+  "recorded_at_utc": "2026-11-29T00:43:45.599602Z",
+  "environment_session_id": "ses_06407976b7e6e88c",
   "milestone": {
     "id": "self_host_stage1_project_transitive_nominal_blocker_resolution",
     "target": "mncs:0.2:function:mncs.test.vm_emit_project_module_caller.v1::call_compile_and_emit_project_vm_module",
@@ -116,5 +116,65 @@
       "identity": "mncs:compiler:backend-artifact:8ec8686e058361e1f2765f28804028d24a8e0ad3c05d2b46f6a6e9a25839b8c7",
       "reason": "MNCS_RSRC_EXHAUSTED cranelift JIT canonical arena exhausted: requested 152 byte(s), 1073741824 of 1073741824 byte(s) used; bounded loops and unsupported call-result shapes may retain bump-only allocations"
     }
+  },
+  "loop_arena_reclamation_resolution": {
+    "status": "RESOLVED_FOR_MULTI_MODULE_EMISSION",
+    "language_commit": "0cb5e3854ead60a6f9c9a9c7952a2a0d9ce03528",
+    "evidence": "evidence/cranelift-loop-arena-reclamation-20261128.json",
+    "target_reprobe": "evidence/native-project-vm-emit-arena-reclamation-20261128.json",
+    "mechanism_summary": "Bounded natural-loop reclamation copies only CFG-live carried cells, resets per backedge, and avoids redundant scratch preclear; the 1 GiB canonical arena guard remains unchanged.",
+    "target_call": {
+      "export": "mncs_mncs_compiler_vm__emit_v1__compile__and__emit__project__vm__module____spec__0c281177",
+      "peak_live_bytes": 2497008,
+      "allocated_bytes": 149211600,
+      "reclaimed_bytes": 146762824,
+      "resets": 730654,
+      "final_bytes": 2497008,
+      "arena_cap_bytes": 1073741824
+    },
+    "focused_source": {
+      "before_peak_live_bytes": 285253656,
+      "after_peak_live_bytes": 311368,
+      "after_reclaimed_bytes": 302022632,
+      "after_resets": 1024,
+      "before_peak_rss_bytes": 885772288,
+      "after_peak_rss_bytes": 626458624,
+      "before_wall_seconds": 120.48,
+      "after_wall_seconds": 134.5
+    },
+    "real_multi_module_harness_status": "passed",
+    "artifact_id": "sha256:7006dd15f40821714aa568657c72085e97b9133baec7a0028ca88367cbc68173",
+    "canonical_vm_admission": "admitted",
+    "locked_stage0_matches": "160/160",
+    "resulting_frontier": "The compiler project-emission path now emits a deterministic artifact and passes canonical VM admission plus 160 locked Stage-0 comparisons. Stage1 self-consumption and stage1-to-stage2 rebuild remain UNKNOWN."
+  },
+  "real_target_emission_probe_after": {
+    "harness": "tools/test_native_project_vm_emit.py",
+    "harness_status": "passed",
+    "executed_type_arguments": [
+      64,
+      1024
+    ],
+    "process1_wall_seconds": 160.836,
+    "process1_peak_rss_bytes": 6452310016,
+    "process2_wall_seconds": 162.056,
+    "process2_peak_rss_bytes": 6451986432,
+    "address_space_limit_bytes": 8589934592,
+    "target_call_arena": {
+      "export": "mncs_mncs_compiler_vm__emit_v1__compile__and__emit__project__vm__module____spec__0c281177",
+      "peak_live_bytes": 2497008,
+      "allocated_bytes": 149211600,
+      "reclaimed_bytes": 146762824,
+      "resets": 730654,
+      "final_bytes": 2497008,
+      "arena_cap_bytes": 1073741824
+    },
+    "artifact_id": "sha256:7006dd15f40821714aa568657c72085e97b9133baec7a0028ca88367cbc68173",
+    "artifact_status": "admitted",
+    "locked_stage0_differential": {
+      "matches": 160,
+      "cases": 160
+    },
+    "output_deterministic": true
   }
 }

@@ -1,0 +1,93 @@
+{
+  "status": "passed",
+  "provenance": {
+    "closure_selection_and_executable_lowering": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module",
+    "native_project_ssa_producer": "mncs.compiler.project.v1::compile_project",
+    "transport_codec_and_sealer": "tools/native_vm_artifact.py",
+    "independent_vm_admission_and_execution": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+    "behavioral_oracle": "locked Stage-0 mncs-compiler-stage0-probe (6a3f6907e4acd4a98afd4a9421548a978ff266e6)",
+    "compiler_revision": "d6778236b148ae4b25832f913a9e9d131d75eb1c",
+    "vm_revision": "da99dee282336c5acdc91359b14f477745c77f77",
+    "emitter_source_sha256": "6fafff3551dec427766c13cd73fcbfc9239c9cf5aa1b5557b202978a0dd5f4be"
+  },
+  "multi_module_utf8_closure": {
+    "root_module": "mncs.test.utf8_app.v1",
+    "input_sources": [
+      [
+        "00_std_utf8_primitives.mncs",
+        "6f6cf43073cbd7d0e2fe22977845b38311dc3a61e2b8806607b4c4ab8c267a45"
+      ],
+      [
+        "01_std_utf8_scalar.mncs",
+        "43821c9e71cd5ac64d49baed55501ceacbfe4290c54bf3068f23474c4abae28c"
+      ],
+      [
+        "02_utf8_reexport.mncs",
+        "6081e78733deca32242ed157fffb6f27289068abddb7bd135f5fdb74165d49d6"
+      ],
+      [
+        "03_unused_distractor.mncs",
+        "e95b823900d17a607e5bd9b4095d9aa4eb2bdfd1053b188f14dd524cc7807052"
+      ],
+      [
+        "04_utf8_app.mncs",
+        "fd2f3bccf08dd1dc07de4150bcd02e8f9dd51f132621402dd261df99614d2866"
+      ]
+    ],
+    "unreachable_distractor_excluded": "03_unused_distractor.mncs",
+    "uncalled_non_scalar_provider_fn_skipped": "mncs:0.2:function:mncs.std.utf8_scalar.v1::step_scalar_generic",
+    "emitted_callables": [
+      "mncs:0.2:function:mncs.test.utf8_app.v1::classify_lead_and_cont",
+      "mncs:0.2:function:mncs.std.utf8_primitives.v1::utf8_lead_need",
+      "mncs:0.2:function:mncs.std.utf8_primitives.v1::utf8_first_continuation_valid",
+      "mncs:0.2:function:mncs.std.utf8_scalar.v1::is_whitespace_scalar",
+      "mncs:0.2:function:mncs.std.utf8_primitives.v1::is_utf8_continuation"
+    ],
+    "declaring_modules": [
+      "mncs.test.utf8_app.v1",
+      "mncs.std.utf8_primitives.v1",
+      "mncs.std.utf8_scalar.v1"
+    ],
+    "function_count": 5,
+    "block_count": 43,
+    "instruction_count": 111,
+    "artifact_id": "sha256:7006dd15f40821714aa568657c72085e97b9133baec7a0028ca88367cbc68173",
+    "artifact_sha256": "107c87a46f3715d194d0da3356a99de3167fed2f2e39a8f4771d12925d59a316",
+    "artifact_bytes": 70507,
+    "deterministic_across_fresh_processes": true,
+    "emit_process1_wall_s": 160.836,
+    "emit_process1_peak_rss_bytes": 6452310016,
+    "emit_process2_wall_s": 162.056,
+    "emit_process2_peak_rss_bytes": 6451986432,
+    "vm_admission_status": "admitted",
+    "vm_differential_cases": 160,
+    "vm_differential_matches": 160,
+    "vm_session_wall_s": 0.2619,
+    "vm_resident_peak_rss_bytes": 29048832,
+    "vm_max_memory_cells": 60,
+    "vm_max_steps_per_call": 137,
+    "vm_total_steps": 18760
+  },
+  "negative_rejections": {
+    "unverified_project_bare_conflict": {
+      "ok": false,
+      "error_code": 1
+    },
+    "unverified_project_result_wire": {
+      "ok": false,
+      "error_code": 1
+    },
+    "missing_callee_in_closure": {
+      "ok": false,
+      "error_code": 9
+    },
+    "mismatched_callee_signature": {
+      "ok": false,
+      "error_code": 10
+    },
+    "tampered_artifact_vm_admission": {
+      "status": "refused",
+      "returncode": 2
+    }
+  }
+}

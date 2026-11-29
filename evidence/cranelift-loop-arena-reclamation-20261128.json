@@ -1,0 +1,144 @@
+{
+  "schema": "mncs.cranelift.loop-arena-reclamation/1",
+  "recorded_at_utc": "2026-11-29T00:43:45.599602Z",
+  "implementation": {
+    "language_repository": "mncs-language",
+    "language_commit": "0cb5e3854ead60a6f9c9a9c7952a2a0d9ce03528",
+    "changed_path": "crates/mncs-codegen/src/cranelift_backend.rs",
+    "compiler_repository": "mncs-compiler",
+    "compiler_base_revision": "d6778236b148ae4b25832f913a9e9d131d75eb1c",
+    "mechanism": [
+      "Natural-loop CFG analysis with single-entry eligibility and a 8192-word per-loop and per-function copy bound.",
+      "Copy only CFG-live carried canonical cells; scalar-only and cell-allocation-free loops remain on the existing path.",
+      "Flatten live values into one bounded stack scratch area, rewind the canonical arena to the loop activation mark, then rebuild the carried graph.",
+      "Remove redundant scratch zero-fills because flattening writes every word consumed by the matching rebuild shape.",
+      "Keep the existing 1 GiB canonical arena cap and add optional per-call allocation/reclamation telemetry."
+    ]
+  },
+  "focused_source_reproduction": {
+    "source": "mncs-language/examples/source/pressure-loop-region.mncs",
+    "source_sha256": "1d0d30478612cf7515b8c11e335f2746dc51370992d6f87b542221763c6ca1f1",
+    "input_corpus_sha256": "da7836b11d5883c2a8048399d1a503ffb7702b506a094d4839a6616bbbd7c446",
+    "before_no_reclamation": {
+      "case_id": "carry-beyond256",
+      "case_result": "returned 1024; status_met=true",
+      "experiment_summary_status": "UNKNOWN",
+      "experiment_summary_note": "The selected case passed; the runner retains unrelated unresolved obligations in its top-level status.",
+      "arena_cap_bytes": 1073741824,
+      "peak_live_bytes": 285253656,
+      "allocated_bytes": 285253656,
+      "reclaimed_bytes": 0,
+      "resets": 0,
+      "final_bytes": 285253656,
+      "wall_seconds": 120.48,
+      "peak_rss_bytes": 885772288,
+      "telemetry_file": "/tmp/mncs-loop-after-final.stderr"
+    },
+    "after_reclamation": {
+      "case_id": "carry-beyond256",
+      "case_result": "returned 1024; status_met=true",
+      "experiment_summary_status": "UNKNOWN",
+      "experiment_summary_note": "The selected case passed; the runner retains unrelated unresolved obligations in its top-level status.",
+      "arena_cap_bytes": 1073741824,
+      "peak_live_bytes": 311368,
+      "allocated_bytes": 302055448,
+      "reclaimed_bytes": 302022632,
+      "resets": 1024,
+      "final_bytes": 32816,
+      "wall_seconds": 134.5,
+      "peak_rss_bytes": 626458624,
+      "telemetry_file": "/tmp/mncs-loop-after-final2.stderr"
+    },
+    "comparison": {
+      "arena_peak_reduction_percent": 99.8908,
+      "process_peak_rss_reduction_percent": 29.2754,
+      "wall_time_change_percent": 11.6368,
+      "tradeoff": "The source canary uses additional copy/rebuild allocation traffic and runs 11.6% slower, while retaining only 311,368 bytes instead of 285,253,656 bytes."
+    }
+  },
+  "real_multi_module_target_reprobe": {
+    "harness": "mncs-compiler/tools/test_native_project_vm_emit.py",
+    "harness_status": "passed",
+    "requested_matrix_target": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,32>",
+    "executed_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module",
+    "executed_type_arguments": [
+      64,
+      1024
+    ],
+    "specialization_note": "This existing multi-module harness invokes the same project-emission implementation with type arguments [64,1024]; the historic caller wrapper labeled <8,32> is recorded separately in the matrix baseline.",
+    "baseline_before_fix": {
+      "probe_status": "budget_exhausted",
+      "arena_cap_bytes": 1073741824,
+      "arena_used_bytes": 1073741824,
+      "failed_request_bytes": 152,
+      "emitter_wall_seconds": 362.043,
+      "process_wall_seconds": 362.687,
+      "child_peak_rss_bytes": 5496590336,
+      "evidence_source": "evidence/self-host-stage1-project-transitive-nominal-20261128.json"
+    },
+    "candidate_after_fix": {
+      "probe_status": "passed",
+      "harness_wall_seconds": 324.83,
+      "process1_emitter_wall_seconds": 160.836,
+      "process2_emitter_wall_seconds": 162.056,
+      "process1_peak_rss_bytes": 6452310016,
+      "process2_peak_rss_bytes": 6451986432,
+      "address_space_guard": {
+        "kind": "RLIMIT_AS",
+        "limit_bytes": 8589934592,
+        "applied_to_candidate_probe": true
+      },
+      "target_call_arena_telemetry": {
+        "export": "mncs_mncs_compiler_vm__emit_v1__compile__and__emit__project__vm__module____spec__0c281177",
+        "peak_live_bytes": 2497008,
+        "allocated_bytes": 149211600,
+        "reclaimed_bytes": 146762824,
+        "resets": 730654,
+        "final_bytes": 2497008,
+        "arena_cap_bytes": 1073741824
+      },
+      "additional_hot_calls": [
+        {
+          "export": "compile_project_for_emit",
+          "peak_live_bytes": 445816,
+          "allocated_bytes": 17023080,
+          "reclaimed_bytes": 16604008,
+          "resets": 36221,
+          "final_bytes": 430360
+        },
+        {
+          "export": "compile_and_emit_project_vm_module (nested specialization)",
+          "peak_live_bytes": 168624,
+          "allocated_bytes": 2387752,
+          "reclaimed_bytes": 2222168,
+          "resets": 4844,
+          "final_bytes": 168624
+        }
+      ],
+      "deterministic_across_fresh_processes": true,
+      "artifact_id": "sha256:7006dd15f40821714aa568657c72085e97b9133baec7a0028ca88367cbc68173",
+      "artifact_sha256": "107c87a46f3715d194d0da3356a99de3167fed2f2e39a8f4771d12925d59a316",
+      "artifact_bytes": 70507,
+      "canonical_vm_revision": "da99dee282336c5acdc91359b14f477745c77f77",
+      "canonical_vm_admission": "admitted",
+      "locked_stage0_differential_cases": 160,
+      "locked_stage0_differential_matches": 160,
+      "negative_rejections_passed": true,
+      "raw_harness_result": "evidence/native-project-vm-emit-arena-reclamation-20261128.json"
+    },
+    "comparison": {
+      "emitter_wall_reduction_percent": 55.5754,
+      "emitter_peak_rss_change_percent": 17.3875,
+      "result": "Emission completes; RSS remains below the enforced 8 GiB limit but is higher than the historical baseline."
+    }
+  },
+  "frontier": {
+    "completed": "Canonical project VM artifact emitted deterministically, admitted by mncs-vm, and matched 160/160 locked Stage-0 input cases.",
+    "remaining_unknown": [
+      "Broader stage1 self-consumption",
+      "stage1-to-stage2 rebuild"
+    ],
+    "stage1_claimed": false,
+    "stage2_claimed": false
+  }
+}

@@ -27394,18 +27394,26 @@
       1024
     ],
     "resolved_blocker": "mncs:0.2:function:mncs.compiler.project.v1::duplicate_scan_candidate (function 392, phase 12, error_code 1, source 35283..35294 decl.Header transitive nominal-type resolution)",
-    "next_blocker": "MNCS_RSRC_EXHAUSTED cranelift JIT canonical arena exhausted (1073741824 / 1073741824 bytes used after 272.8s execution, peak RSS 5.50 GiB; no compiler semantic or lowering refusal observed)",
-    "compiler_artifact_emission": "REFUSED_AT_NEXT_BLOCKER",
-    "compiler_artifact_admission": "UNKNOWN",
-    "hosted_compiler_execution": "UNKNOWN",
-    "hosted_compilation_output_determinism": "UNKNOWN",
-    "generated_project_admission": "UNKNOWN",
-    "generated_project_execution": "UNKNOWN",
-    "locked_stage0_behavioral_parity": "UNKNOWN",
+    "next_blocker": "No arena exhaustion in the completed multi-module emission path; broader self-consumption and stage1-to-stage2 rebuild remain unprobed.",
+    "compiler_artifact_emission": "PASS",
+    "compiler_artifact_admission": "PASS",
+    "hosted_compiler_execution": "PASS",
+    "hosted_compilation_output_determinism": "PASS",
+    "generated_project_admission": "PASS",
+    "generated_project_execution": "PASS",
+    "locked_stage0_behavioral_parity": "PASS",
     "self_consumption": "UNKNOWN",
     "stage1_to_stage2_rebuild": "UNKNOWN",
     "stage1_claimed": false,
     "stage2_claimed": false,
-    "evidence": "evidence/self-host-stage1-project-transitive-nominal-20261128.json"
+    "evidence": "evidence/self-host-stage1-project-transitive-nominal-20261128.json",
+    "validated_multi_module_type_arguments": [
+      64,
+      1024
+    ],
+    "resulting_frontier": "Multi-module artifact emitted deterministically, admitted in canonical mncs-vm, and matched all 160 locked Stage-0 cases; stage1 self-consumption/rebuild remain UNKNOWN.",
+    "allocation_evidence": "evidence/cranelift-loop-arena-reclamation-20261128.json",
+    "validated_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module@[64,1024]",
+    "target_validation_note": "The completed real multi-module harness exercised the same emitter implementation with generic arguments [64,1024]. The separate historical caller wrapper labeled <8,32> was not independently invoked by this harness."
   }
 }
