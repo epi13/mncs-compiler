@@ -4987,6 +4987,24 @@ fn collect_fn_body_nominal_type_spans_with_walk<P: Nat, N: Nat>(pages: [[byte; u
     let constructions: NominalTypeSpanList = expression_nominal_type_spans<P, N>(pages, stride, total, walked.nominal_references);
     return append_nominal_type_spans(patterns, append_nominal_type_spans(constructions, body_spans));
 }
+record FnListSigNominalWalk { rest: FnList, acc: NominalTypeSpanList }
+fn collect_fn_list_sig_nominal_type_spans<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, fns: FnList, acc: NominalTypeSpanList) -> (result: NominalTypeSpanList) {
+    iterate chunk up_to 16 carrying outer: FnListSigNominalWalk = FnListSigNominalWalk { rest: fns, acc: acc } {
+        if declared_fn_list_empty(outer.rest) { return outer.acc; }
+        iterate i up_to 1024 carrying st: FnListSigNominalWalk = outer {
+            if declared_fn_list_empty(st.rest) { return st.acc; }
+            next st = match st.rest {
+                DNil => st,
+                DCons { head: f, tail: rest } => FnListSigNominalWalk {
+                    rest: rest,
+                    acc: collect_field_nominal_spans<P, N>(pages, stride, total, f.sig.results, collect_field_nominal_spans<P, N>(pages, stride, total, f.sig.params, st.acc))
+                }
+            };
+        }
+        next outer = st;
+    }
+    return outer.acc;
+}
 fn collect_body_nominal_spans<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, body: StmtList, acc: NominalTypeSpanList) -> (result: NominalTypeSpanList) {
     iterate i up_to 1024 carrying st: NominalStmtWalk = NominalStmtWalk { rest: body, acc: acc } {
         if stmt_list_empty(st.rest) { return st.acc; }

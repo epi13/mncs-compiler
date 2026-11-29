@@ -4237,14 +4237,15 @@ fn local_call_declarations_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
     return LocalCallDeclarations { rest: rest, declarations: next_declarations };
 }
 
-fn resolve_provider_callable_nominals<M: Nat, N: Nat>(snapshot: ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], pages: [[byte; up_to N]; up_to 1024], stride: u64, total: u64, ctx: SelectedProjectContext, schemas: TargetSchemaState, parsed_provider: ParsedModule, body: decl.FnDecl, walked: decl.CallWalk, existing_nom: NominalModuleLookup) -> (result: decl.NominalTypeIdentityList) {
+fn resolve_provider_callable_nominals<M: Nat, N: Nat>(snapshot: ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], pages: [[byte; up_to N]; up_to 1024], stride: u64, total: u64, ctx: SelectedProjectContext, schemas: TargetSchemaState, parsed_provider: ParsedModule, body: decl.FnDecl, local_calls: decl.FnList, walked: decl.CallWalk, existing_nom: NominalModuleLookup) -> (result: decl.NominalTypeIdentityList) {
     let body_spans: decl.NominalTypeSpanList = decl.collect_fn_body_nominal_type_spans_with_walk<1024, N>(pages, stride, total, body, walked);
-    if decl.nominal_type_span_list_empty(body_spans) {
+    let all_spans: decl.NominalTypeSpanList = decl.collect_fn_list_sig_nominal_type_spans<1024, N>(pages, stride, total, local_calls, body_spans);
+    if decl.nominal_type_span_list_empty(all_spans) {
         return existing_nom.facts.resolved;
     }
     let refreshed_refs: decl.NominalTypeIdentityList = project_nominal_spans_bucketed<M, N>(
         snapshot.sources, flat_pages, parsed_provider,
-        ctx.dependency_modules, schemas.provider_nominal_buckets, body_spans
+        ctx.dependency_modules, schemas.provider_nominal_buckets, all_spans
     );
     return decl.combine_nominal_type_identities<1024, N>(pages, stride, total, refreshed_refs, existing_nom.facts.resolved);
 }
@@ -4271,7 +4272,7 @@ fn build_provider_callable_cached<M: Nat, N: Nat>(snapshot: ProjectSnapshot, fla
     let bucket_node: ProviderFnBucketsList = find_provider_fn_buckets_node(schemas.provider_fn_buckets, provider_source_index);
     let local_calls: decl.FnList = local_declarations_for_call_sites_bucketed<1024, N>(pages, item.stride, item.total, calls, provider.unit.fns, bucket_node);
     let existing_nom: NominalModuleLookup = nominal_module_by_index<M, N>(snapshot.sources, flat_pages, schemas.provider_nominals, provider_source_index);
-    let nominals: decl.NominalTypeIdentityList = resolve_provider_callable_nominals<M, N>(snapshot, flat_pages, pages, item.stride, item.total, ctx, schemas, parsed_provider, body, walked, existing_nom);
+    let nominals: decl.NominalTypeIdentityList = resolve_provider_callable_nominals<M, N>(snapshot, flat_pages, pages, item.stride, item.total, ctx, schemas, parsed_provider, body, local_calls, walked, existing_nom);
     let sig_res: CallSigResult = resolve_call_signatures_with_cache_and_sites_and_buckets<M, N>(snapshot.sources, flat_pages, pages, item.stride, item.total, parsed_provider, ctx.dependency_modules, nominals, ctx.dependency_nominal_modules, local_calls, local_sig_cache, schemas.provider_fn_buckets, false, calls);
     let proof: decl.UnitProve = prove_provider_body_with_identity<1024, N>(pages, item.stride, item.total, unit, sig_res.tab, nominals, schemas, known_identity);
     let lowered: flow.LoweredUnit = flow.lower_proven_unit<1024, N>(pages, item.stride, item.total, proof);

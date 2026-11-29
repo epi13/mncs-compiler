@@ -1,0 +1,114 @@
+{
+  "schema": "mncs.self-host.stage1-project-emission-admitted/1",
+  "recorded_at_utc": "2026-11-29T06:47:00Z",
+  "environment_session_id": "ses_a037d58ac0a3976a",
+  "milestone": {
+    "id": "self_host_stage1_project_vm_module_emission_and_admission",
+    "target": "mncs:0.2:function:mncs.test.vm_emit_project_module_caller.v1::call_compile_and_emit_project_vm_module",
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,32>",
+    "resolved_blocker": {
+      "callable": "mncs:0.2:function:mncs.compiler.vm_emit.v1::collect_longs_in_dep_modules",
+      "original_error_code": 1,
+      "original_phase": 12,
+      "original_phase_name": "provider_materialization",
+      "source_start": 427615,
+      "source_end": 427621,
+      "expression": "parsed",
+      "root_cause": "During on-demand provider materialization (project::build_provider_callable_cached), resolve_provider_callable_nominals collected nominal type spans only from the materialized function body and precombined record/enum declarations (decl_only_unit), omitting the parameter and result signatures of local_calls (collect_longs_in_dep_one). Because project.ParsedModule did not appear in collect_longs_in_dep_modules itself, collect_longs_in_dep_one's parsed parameter span was absent from nominals and failed sem_eq against the ImportedEnumSchema marker type bound to parsed in the finite-enum match inside iterate next.",
+      "fix": "Added decl::collect_fn_list_sig_nominal_type_spans in src/compiler/decl.mncs and passed local_calls into project::resolve_provider_callable_nominals in src/compiler/project.mncs so nominal type spans in local callee parameter and result signatures are resolved alongside the materialized callable's body spans.",
+      "status": "RESOLVED"
+    },
+    "emission_result": {
+      "ok": true,
+      "function_count": 2821,
+      "record_type_count": 697,
+      "finite_type_count": 113,
+      "block_count": 26531,
+      "instruction_count": 71900,
+      "artifact_bytes": 65987140,
+      "artifact_sha256": "f88dcef9e1832e9c363bb55fe1d3a94af0e677ba6a091c743dfc2c845aa101f0",
+      "deterministic_repeat_sha256_match": true,
+      "package_seconds": 13.083
+    },
+    "canonical_vm_admission": {
+      "status": "PASS",
+      "rc": 0,
+      "elapsed_seconds": 1.896,
+      "admitted_artifact_id": "sha256:5977b420c9ad341f3a8d4d82f6fbebcb83c96a365fbd7a897fec015abf7c8042"
+    },
+    "next_frontier": "Execute the admitted VM-hosted compile_and_emit_project_vm_module<8,32> artifact inside canonical mncs-vm on a multi-module project fixture, verify output determinism, admit and execute the generated project artifact in a second fresh canonical mncs-vm, and establish locked Stage-0 behavioral parity.",
+    "stage1_claimed": false,
+    "stage2_claimed": false,
+    "stage1_to_stage2_rebuild": "UNKNOWN"
+  },
+  "identities": {
+    "baseline_compiler_revision": "efc5d347cbd18d494f36fc073757c817a5b3e77d",
+    "language_candidate_revision": "6a9f15ae6c406bb3b9e54863bdd2b09e8d3d4462",
+    "locked_stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+    "candidate_probe_bin": "/home/epi13/Documents/Projects/mncs-language/target/release/mncs-compiler-stage0-probe",
+    "candidate_probe_sha256": "79912ae8ae9f22de33114573714fdcbc94f3d932c8ef8cf7d920e951e704da9d",
+    "vm_revision": "da99dee282336c5acdc91359b14f477745c77f77",
+    "vm_bin": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+    "vm_bin_sha256": "402fde9efe3e7fa27e19762889b74240a82459b0f61dd9b2aba5b02a2ccd2b38",
+    "compiler_sources": {
+      "src/compiler/decl.mncs": "d72705a193e837ad6ab1da42c41b077a9eb49b955994b21e27a4e3af673b9f32",
+      "src/compiler/project.mncs": "50b737e9987180dc47a2080b20454f094d9a5c01c71e2d3ec4504730a899e2dd",
+      "src/compiler/vm_emit.mncs": "6fafff3551dec427766c13cd73fcbfc9239c9cf5aa1b5557b202978a0dd5f4be",
+      "tests/project_provider_match_payload_suite.mncs": "39f544fec54e25ee29633a4e28b8fc03f5b9e4ddb0ebaa204208436b40294afa",
+      "tests/project_transitive_nominal_suite.mncs": "0648834dcbc92be2d8ddd0cd817ee1bbecba5f11c1fc29931a4d46b47d55bcab"
+    }
+  },
+  "locked_stage0_parity_fixtures": {
+    "oracle_bin": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs",
+    "cases": {
+      "imported_enum_match_in_iterate_next": {
+        "stage0_status": "returned",
+        "stage0_value": 9,
+        "native_provider_materialization_matches": true
+      }
+    }
+  },
+  "ambient_mncs_regressions": {
+    "project_provider_match_payload_suite": {
+      "source": "tests/project_provider_match_payload_suite.mncs",
+      "source_sha256": "39f544fec54e25ee29633a4e28b8fc03f5b9e4ddb0ebaa204208436b40294afa",
+      "verdict": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "total": 1,
+      "step_budget": 4000000
+    },
+    "project_transitive_nominal_suite": {
+      "source": "tests/project_transitive_nominal_suite.mncs",
+      "source_sha256": "0648834dcbc92be2d8ddd0cd817ee1bbecba5f11c1fc29931a4d46b47d55bcab",
+      "verdict": "PASS",
+      "passed": 4,
+      "failed": 0,
+      "total": 4,
+      "step_budget": 4000000
+    }
+  },
+  "real_target_emission_probe": {
+    "target": "mncs:0.2:function:mncs.test.vm_emit_project_module_caller.v1::call_compile_and_emit_project_vm_module",
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,32>",
+    "selected_emitter_specialization": [
+      4096,
+      1024
+    ],
+    "memory_guard_bytes": 8589934592,
+    "probe_status": "returned",
+    "total_wall_seconds": 672.978,
+    "emitter_probe": {
+      "elapsed_seconds": 672.385,
+      "request_bytes": 5022766,
+      "response_bytes": 180458978,
+      "response_encoding": "compact",
+      "wait_elapsed_seconds": 536.5701,
+      "response_parse_seconds": 4.4364,
+      "reported_execution_steps": 1,
+      "child_peak_rss_bytes": 8256684032,
+      "backend": "cranelift",
+      "program_released_after_identities": true
+    }
+  }
+}
