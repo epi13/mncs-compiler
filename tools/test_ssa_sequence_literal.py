@@ -89,6 +89,32 @@ SMALL_CASES = [
     ),
 ]
 
+# Branch-and-return blocks exercise the bounded SSA block walk through the
+# canonical VM transport without making the test request excessively deep.
+_block_walk_branches = 4
+BLOCK_WALK_SEQUENCE_SOURCE = (
+    "mncs 0.18; module frontier.seq; "
+    "fn block_walk_many(flag: bool, last: u64) -> (r: [u64; 1]) { "
+    + " ".join("if flag { return [" + str(i) + "]; }" for i in range(_block_walk_branches))
+    + " return [last]; }"
+)
+SMALL_CASES.append(("seq-bounded-block-walk", BLOCK_WALK_SEQUENCE_SOURCE, _block_walk_branches + 1))
+
+# Place the opening bracket at the final byte of the first source page so the
+# sequence validation path exercises checked global reads across a page.
+_sequence_prefix = (
+    "mncs 0.18; module frontier.seq; "
+    "fn page_bytes() -> (r: [byte; 3]) { return "
+)
+_sequence_start = STRIDE - 1
+PAGED_DECIMAL_SEQUENCE_SOURCE = (
+    _sequence_prefix
+    + " " * (_sequence_start - len(_sequence_prefix.encode("utf-8")))
+    + "[67, 80, 45]; }"
+)
+assert PAGED_DECIMAL_SEQUENCE_SOURCE.encode("utf-8").index(b"[67, 80, 45]") == _sequence_start
+SMALL_CASES.append(("seq-paged-decimal-elements", PAGED_DECIMAL_SEQUENCE_SOURCE, 1))
+
 DECL_VM_CASES = [
     ("vm-decl-missing-expected", "mncs 0.18; module t; fn f() -> (r: u64) { return [1, 2].len; }"),
     ("vm-decl-len-mismatch", "mncs 0.18; module t; fn f() -> (r: [u64; 3]) { return [1, 2]; }"),
@@ -461,6 +487,20 @@ def test_ssa_and_vm(flow_out: dict, bp_nominal_wire: dict, bp_args: list) -> dic
                 "seq_count": seq_count,
             }
 
+        # lower_value_ssa does not need to parse each literal a second time;
+        # the function verifier still checks its source span and element count.
+        # Pair the valid lowered function with source whose literal has one
+        # fewer element and require the verifier to reject that mismatch.
+        bytes_view_source = next(src for case_id, src, _ in SMALL_CASES if case_id == "seq-bytes-view")
+        mismatched_source = bytes_view_source.replace("[67, 80, 45]", "[67, 80]")
+        assert mismatched_source != bytes_view_source
+        mismatched_source_args = paged_args(mismatched_source.encode("utf-8"))
+        source_mismatch_ver = call(
+            ssa, SSA_MODULE, "verify_function",
+            [*mismatched_source_args, prepared["seq-bytes-view"]["function_wires"][0]],
+        )
+        assert source_mismatch_ver["returned"] == [{"boolean": {"value": False}}], source_mismatch_ver
+
         # 2. Anti-tamper negative tests on Cranelift
         tampers = make_tamper_variants(prepared)
         for label, t_args, t_fn in tampers:
@@ -540,6 +580,13 @@ def test_ssa_and_vm(flow_out: dict, bp_nominal_wire: dict, bp_args: list) -> dic
         "type_args": TYPE_ARGS,
         "step_budget": STEP_BUDGET,
     })
+    vm_cases.append({
+        "id": "reject:seq-source-mismatch",
+        "function": "verify_function",
+        "args": [*mismatched_source_args, prepared["seq-bytes-view"]["function_wires"][0]],
+        "type_args": TYPE_ARGS,
+        "step_budget": STEP_BUDGET,
+    })
     for label, t_args, t_fn in tampers:
         vm_cases.append({
             "id": f"reject:{label}",
@@ -561,6 +608,8 @@ def test_ssa_and_vm(flow_out: dict, bp_nominal_wire: dict, bp_args: list) -> dic
         assert decode(vm_to_wire(row["record"]["returned"][0])) == prepared[case_id]["native_summary"], case_id
     assert vm_res["verify:seq-record-call-ok"]["outcome"] == {"kind": "completed"}
     assert decode(vm_to_wire(vm_res["verify:seq-record-call-ok"]["record"]["returned"][0])) is True
+    assert vm_res["reject:seq-source-mismatch"]["outcome"] == {"kind": "completed"}
+    assert decode(vm_to_wire(vm_res["reject:seq-source-mismatch"]["record"]["returned"][0])) is False
     for label, _, _ in tampers:
         row = vm_res[f"reject:{label}"]
         assert row["outcome"] == {"kind": "completed"}, (label, row)
@@ -571,6 +620,13 @@ def test_ssa_and_vm(flow_out: dict, bp_nominal_wire: dict, bp_args: list) -> dic
         "small_stage0_seq_constructs": oracle_total,
         "small_native_seq_constructs": native_total,
         "tamper_rejections": [label for label, _, _ in tampers],
+        "sequence_source_mismatch_rejected": True,
+        "bounded_block_walk_canonical_vm": {
+            "case": "seq-bounded-block-walk",
+            "blocks": prepared["seq-bounded-block-walk"]["native_summary"]["block_count"],
+            "vm_steps": vm_res["lower:seq-bounded-block-walk"]["record"]["usage"]["steps"],
+            "vm_max_memory_cells": vm_res["lower:seq-bounded-block-walk"]["record"]["usage"]["max_memory_cells"],
+        },
         "backend_policy": {
             "valid": bp_ssa_dec["valid"],
             "functions": bp_ssa_dec["verified_function_count"],

@@ -1215,150 +1215,173 @@ impl ProbeReply {
     }
 }
 
-struct CompactExecutionValue<'a>(&'a mncs_model::ExecutionValue);
-
-struct CompactExecutionValueSlice<'a>(&'a [mncs_model::ExecutionValue]);
-
-struct CompactFieldPairs<'a>(&'a [(String, mncs_model::ExecutionValue)]);
-
-impl serde::Serialize for CompactExecutionValueSlice<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeSeq;
-        let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
-        for value in self.0 {
-            seq.serialize_element(&CompactExecutionValue(value))?;
-        }
-        seq.end()
-    }
+enum CompactWriteTask<'a> {
+    Value(&'a mncs_model::ExecutionValue),
+    Sequence(&'a [mncs_model::ExecutionValue], usize),
+    Fields(&'a [(String, mncs_model::ExecutionValue)], usize),
+    Close(&'static [u8]),
 }
 
-impl serde::Serialize for CompactFieldPairs<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap;
-        let mut map = serializer.serialize_map(Some(self.0.len()))?;
-        for (name, value) in self.0 {
-            map.serialize_entry(name, &CompactExecutionValue(value))?;
-        }
-        map.end()
-    }
+fn write_compact_json<W: Write, T: serde::Serialize + ?Sized>(
+    writer: &mut W,
+    value: &T,
+) -> io::Result<()> {
+    serde_json::to_writer(writer, value).map_err(io::Error::other)
 }
 
-impl serde::Serialize for CompactExecutionValue<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use mncs_model::ExecutionValue;
-        use serde::ser::SerializeMap;
-        match self.0 {
-            ExecutionValue::Boolean { value } => serializer.serialize_bool(*value),
-            ExecutionValue::Byte { value } | ExecutionValue::Integer { value, .. } => {
-                serializer.serialize_i128(*value)
-            }
-            ExecutionValue::Sequence { values } => {
-                CompactExecutionValueSlice(values.as_slice()).serialize(serializer)
-            }
-            ExecutionValue::Record { fields, .. } => {
-                CompactFieldPairs(fields.as_slice()).serialize(serializer)
-            }
-            ExecutionValue::Finite {
-                discriminant,
-                payload,
-                ..
-            } => {
-                let mut map = serializer.serialize_map(Some(2))?;
-                map.serialize_entry("$v", discriminant)?;
-                map.serialize_entry("$p", &CompactFieldPairs(payload.as_slice()))?;
-                map.end()
-            }
-            ExecutionValue::Vector { values } => {
-                #[derive(serde::Serialize)]
-                struct VectorInner<'b> {
-                    values: CompactExecutionValueSlice<'b>,
+fn write_compact_values<W: Write>(
+    writer: &mut W,
+    values: &[mncs_model::ExecutionValue],
+) -> io::Result<()> {
+    use mncs_model::ExecutionValue;
+
+    let mut tasks = vec![CompactWriteTask::Sequence(values, 0)];
+    writer.write_all(b"[")?;
+    while let Some(task) = tasks.pop() {
+        match task {
+            CompactWriteTask::Close(bytes) => writer.write_all(bytes)?,
+            CompactWriteTask::Sequence(values, index) => {
+                if index == values.len() {
+                    writer.write_all(b"]")?;
+                } else {
+                    if index != 0 {
+                        writer.write_all(b",")?;
+                    }
+                    tasks.push(CompactWriteTask::Sequence(values, index + 1));
+                    tasks.push(CompactWriteTask::Value(&values[index]));
                 }
-                let mut map = serializer.serialize_map(Some(1))?;
-                map.serialize_entry(
-                    "vector",
-                    &VectorInner {
-                        values: CompactExecutionValueSlice(values.as_slice()),
-                    },
-                )?;
-                map.end()
             }
-            ExecutionValue::Float { .. } | ExecutionValue::Mask { .. } => self.0.serialize(serializer),
+            CompactWriteTask::Fields(fields, index) => {
+                if index == fields.len() {
+                    writer.write_all(b"}")?;
+                } else {
+                    if index != 0 {
+                        writer.write_all(b",")?;
+                    }
+                    let (name, value) = &fields[index];
+                    write_compact_json(writer, name)?;
+                    writer.write_all(b":")?;
+                    tasks.push(CompactWriteTask::Fields(fields, index + 1));
+                    tasks.push(CompactWriteTask::Value(value));
+                }
+            }
+            CompactWriteTask::Value(value) => match value {
+                ExecutionValue::Boolean { value } => write_compact_json(writer, value)?,
+                ExecutionValue::Byte { value } | ExecutionValue::Integer { value, .. } => {
+                    write_compact_json(writer, value)?
+                }
+                ExecutionValue::Sequence { values } => {
+                    writer.write_all(b"[")?;
+                    tasks.push(CompactWriteTask::Sequence(values, 0));
+                }
+                ExecutionValue::Record { fields, .. } => {
+                    writer.write_all(b"{")?;
+                    tasks.push(CompactWriteTask::Fields(fields, 0));
+                }
+                ExecutionValue::Finite {
+                    discriminant,
+                    payload,
+                    ..
+                } => {
+                    writer.write_all(b"{\"$v\":")?;
+                    write_compact_json(writer, discriminant)?;
+                    writer.write_all(b",\"$p\":{")?;
+                    if payload.is_empty() {
+                        writer.write_all(b"}}")?;
+                    } else {
+                        tasks.push(CompactWriteTask::Close(b"}"));
+                        tasks.push(CompactWriteTask::Fields(payload, 0));
+                    }
+                }
+                ExecutionValue::Vector { values } => {
+                    writer.write_all(b"{\"vector\":{\"values\":[")?;
+                    if values.is_empty() {
+                        writer.write_all(b"]}}")?;
+                    } else {
+                        tasks.push(CompactWriteTask::Close(b"}}"));
+                        tasks.push(CompactWriteTask::Sequence(values, 0));
+                    }
+                }
+                // These variants have shallow, fixed model representations;
+                // only recursive aggregate traversal needs the explicit stack.
+                ExecutionValue::Float { .. } | ExecutionValue::Mask { .. } => {
+                    write_compact_json(writer, value)?
+                }
+            },
         }
     }
+    Ok(())
 }
 
-#[derive(serde::Serialize)]
-struct CompactBackendExecutionResult<'a> {
-    schema_version: &'a str,
-    status: &'a mncs_model::ExecutionStatus,
-    target: &'a mncs_model::ExecutionTarget,
-    backend: &'a mncs_model::BackendIdentity,
-    artifact_identity: &'a Option<SemanticId>,
-    artifact_sha256: &'a Option<String>,
-    returned: CompactExecutionValueSlice<'a>,
-    steps: u64,
-    effects: &'a [mncs_model::ExecutionEffectEvent],
-    failure: &'a Option<mncs_model::ExecutionFailure>,
-    value_encoding: &'static str,
+fn write_compact_key<W: Write>(writer: &mut W, name: &str, first: &mut bool) -> io::Result<()> {
+    if !*first {
+        writer.write_all(b",")?;
+    }
+    *first = false;
+    write_compact_json(writer, name)?;
+    writer.write_all(b":")
 }
 
-#[derive(serde::Serialize)]
-struct CompactExecutionResult<'a> {
-    schema_version: &'a str,
-    status: &'a mncs_model::ExecutionStatus,
-    target: &'a mncs_model::ExecutionTarget,
-    program_identity: &'a Option<SemanticId>,
-    program_fingerprint: &'a Option<String>,
-    function_identity: &'a Option<SemanticId>,
-    returned: CompactExecutionValueSlice<'a>,
-    steps: u64,
-    failure: &'a Option<mncs_model::ExecutionFailure>,
-    trace: &'a [mncs_model::ExecutionTraceEntry],
-    trace_truncated: bool,
-    effects: &'a [mncs_model::ExecutionEffectEvent],
-    value_encoding: &'static str,
-}
-
-#[derive(serde::Serialize)]
-#[serde(untagged)]
-enum CompactProbeReply<'a> {
-    Json(&'a Value),
-    Backend(CompactBackendExecutionResult<'a>),
-    Reference(CompactExecutionResult<'a>),
-}
-
-impl<'a> CompactProbeReply<'a> {
-    fn from_reply(reply: &'a ProbeReply) -> Self {
-        match reply {
-            ProbeReply::Json(value) => Self::Json(value),
-            ProbeReply::Backend(result) => Self::Backend(CompactBackendExecutionResult {
-                schema_version: &result.schema_version,
-                status: &result.status,
-                target: &result.target,
-                backend: &result.backend,
-                artifact_identity: &result.artifact_identity,
-                artifact_sha256: &result.artifact_sha256,
-                returned: CompactExecutionValueSlice(&result.returned),
-                steps: result.steps,
-                effects: &result.effects,
-                failure: &result.failure,
-                value_encoding: "compact",
-            }),
-            ProbeReply::Reference(result) => Self::Reference(CompactExecutionResult {
-                schema_version: &result.schema_version,
-                status: &result.status,
-                target: &result.target,
-                program_identity: &result.program_identity,
-                program_fingerprint: &result.program_fingerprint,
-                function_identity: &result.function_identity,
-                returned: CompactExecutionValueSlice(&result.returned),
-                steps: result.steps,
-                failure: &result.failure,
-                trace: &result.trace,
-                trace_truncated: result.trace_truncated,
-                effects: &result.effects,
-                value_encoding: "compact",
-            }),
+fn write_compact_probe_reply<W: Write>(writer: &mut W, reply: &ProbeReply) -> io::Result<()> {
+    match reply {
+        ProbeReply::Json(value) => write_compact_json(writer, value),
+        ProbeReply::Backend(result) => {
+            writer.write_all(b"{")?;
+            let mut first = true;
+            write_compact_key(writer, "schema_version", &mut first)?;
+            write_compact_json(writer, &result.schema_version)?;
+            write_compact_key(writer, "status", &mut first)?;
+            write_compact_json(writer, &result.status)?;
+            write_compact_key(writer, "target", &mut first)?;
+            write_compact_json(writer, &result.target)?;
+            write_compact_key(writer, "backend", &mut first)?;
+            write_compact_json(writer, &result.backend)?;
+            write_compact_key(writer, "artifact_identity", &mut first)?;
+            write_compact_json(writer, &result.artifact_identity)?;
+            write_compact_key(writer, "artifact_sha256", &mut first)?;
+            write_compact_json(writer, &result.artifact_sha256)?;
+            write_compact_key(writer, "returned", &mut first)?;
+            write_compact_values(writer, &result.returned)?;
+            write_compact_key(writer, "steps", &mut first)?;
+            write_compact_json(writer, &result.steps)?;
+            write_compact_key(writer, "effects", &mut first)?;
+            write_compact_json(writer, &result.effects)?;
+            write_compact_key(writer, "failure", &mut first)?;
+            write_compact_json(writer, &result.failure)?;
+            write_compact_key(writer, "value_encoding", &mut first)?;
+            write_compact_json(writer, "compact")?;
+            writer.write_all(b"}")
+        }
+        ProbeReply::Reference(result) => {
+            writer.write_all(b"{")?;
+            let mut first = true;
+            write_compact_key(writer, "schema_version", &mut first)?;
+            write_compact_json(writer, &result.schema_version)?;
+            write_compact_key(writer, "status", &mut first)?;
+            write_compact_json(writer, &result.status)?;
+            write_compact_key(writer, "target", &mut first)?;
+            write_compact_json(writer, &result.target)?;
+            write_compact_key(writer, "program_identity", &mut first)?;
+            write_compact_json(writer, &result.program_identity)?;
+            write_compact_key(writer, "program_fingerprint", &mut first)?;
+            write_compact_json(writer, &result.program_fingerprint)?;
+            write_compact_key(writer, "function_identity", &mut first)?;
+            write_compact_json(writer, &result.function_identity)?;
+            write_compact_key(writer, "returned", &mut first)?;
+            write_compact_values(writer, &result.returned)?;
+            write_compact_key(writer, "steps", &mut first)?;
+            write_compact_json(writer, &result.steps)?;
+            write_compact_key(writer, "failure", &mut first)?;
+            write_compact_json(writer, &result.failure)?;
+            write_compact_key(writer, "trace", &mut first)?;
+            write_compact_json(writer, &result.trace)?;
+            write_compact_key(writer, "trace_truncated", &mut first)?;
+            write_compact_json(writer, &result.trace_truncated)?;
+            write_compact_key(writer, "effects", &mut first)?;
+            write_compact_json(writer, &result.effects)?;
+            write_compact_key(writer, "value_encoding", &mut first)?;
+            write_compact_json(writer, "compact")?;
+            writer.write_all(b"}")
         }
     }
 }
@@ -1374,7 +1397,7 @@ fn write_probe_reply(output: ProbeReply, compact_response: bool, request_kind: &
     let stdout = io::stdout();
     let mut writer = CountingWriter::new(BufWriter::with_capacity(256 * 1024, stdout.lock()));
     if compact_response {
-        serde_json::to_writer(&mut writer, &CompactProbeReply::from_reply(&output)).unwrap();
+        write_compact_probe_reply(&mut writer, &output).unwrap();
     } else {
         serde_json::to_writer(&mut writer, &output).unwrap();
     }
@@ -3481,7 +3504,9 @@ mod tests {
             trace_truncated: false,
             effects: Vec::new(),
         });
-        let encoded = serde_json::to_string(&CompactProbeReply::from_reply(&reply)).unwrap();
+        let mut encoded_bytes = Vec::new();
+        write_compact_probe_reply(&mut encoded_bytes, &reply).unwrap();
+        let encoded = String::from_utf8(encoded_bytes).unwrap();
         assert!(
             encoded.ends_with("\"value_encoding\":\"compact\"}"),
             "expected compact suffix marker in {encoded}"
@@ -3497,6 +3522,52 @@ mod tests {
                 "vec": { "vector": { "values": [9] } }
             })
         );
+    }
+
+    #[test]
+    fn compact_execution_value_writes_deep_records_without_recursive_calls() {
+        use mncs_model::ExecutionValue;
+        use std::sync::Arc;
+
+        const DEPTH: usize = 16_384;
+        let mut value = ExecutionValue::Byte { value: 7 };
+        for _ in 0..DEPTH {
+            value = ExecutionValue::Record {
+                type_identity: SemanticId("test:record:nested".to_owned()),
+                name: "Nested".to_owned(),
+                fields: Arc::new(vec![("child".to_owned(), value)]),
+            };
+        }
+
+        let mut encoded = Vec::new();
+        write_compact_values(&mut encoded, std::slice::from_ref(&value)).unwrap();
+
+        // Tear down the nested Arc values iteratively too, so the regression
+        // tests serialization depth without depending on recursive Drop.
+        let mut current = value;
+        loop {
+            match current {
+                ExecutionValue::Record { fields, .. } => {
+                    let fields = Arc::try_unwrap(fields)
+                        .expect("the test owns each nested record field vector");
+                    let mut fields = fields.into_iter();
+                    current = fields.next().expect("one nested child").1;
+                    assert!(fields.next().is_none());
+                }
+                ExecutionValue::Byte { value: 7 } => break,
+                other => panic!("unexpected value after nested record: {other:?}"),
+            }
+        }
+
+        assert_eq!(encoded.len(), DEPTH * 10 + 3);
+        assert!(encoded.starts_with(b"[{\"child\":{\"child\":"));
+        assert_eq!(encoded.iter().filter(|byte| **byte == b'{').count(), DEPTH);
+        assert_eq!(encoded.iter().filter(|byte| **byte == b'}').count(), DEPTH);
+        assert_eq!(encoded[DEPTH * 9 + 1], b'7');
+        assert!(encoded[DEPTH * 9 + 2..encoded.len() - 1]
+            .iter()
+            .all(|byte| *byte == b'}'));
+        assert_eq!(encoded.last(), Some(&b']'));
     }
 
     #[test]

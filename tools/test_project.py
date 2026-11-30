@@ -1930,7 +1930,7 @@ def _sec_missing_member(probe, identities, project_root):
 
 
 def _sec_parse_failure(probe, identities, project_root):
-    """Unparseable module explains itself (ParseFailed)."""
+    """Unparseable modules explain themselves in original source order."""
     dependency = _DEPENDENCY_SRC
     broken_root = "mncs 0.18; module demo.broken; fn main( -> (r: u64) { return 1; }"
     for path in project_root.glob("*.mncs"):
@@ -1945,11 +1945,37 @@ def _sec_parse_failure(probe, identities, project_root):
     assert len(parse_failed) == 1, broken_diags
     assert parse_failed[0]["$p"]["source_index"] == 0, parse_failed
     assert broken_oracle["valid"] is False, broken_oracle
+
+    # build_modules now parses from the end so prepending produces the final
+    # source-ordered list without copying large ParsedModule ASTs. If multiple
+    # modules fail, reverse traversal must still report the first source in
+    # the request, not the first failure visited by the implementation.
+    broken_first = (
+        "mncs 0.18; module demo.first_broken; "
+        "fn first( -> (r: u64) { return 1; }"
+    )
+    broken_second = (
+        "mncs 0.18; module demo.second_broken; "
+        "fn second( -> (r: u64) { return 2; }"
+    )
+    for path in project_root.glob("*.mncs"):
+        path.unlink()
+    (project_root / "a-first-broken.mncs").write_text(broken_first)
+    (project_root / "b-second-broken.mncs").write_text(broken_second)
+    multiple_broken_sources = discover_sources(project_root)
+    multiple_broken = probe.native(request_value(identities, multiple_broken_sources))
+    multiple_broken_diags = flist(multiple_broken["diagnostics"])
+    multiple_parse_failed = [d for d in multiple_broken_diags if d["$v"] == 4]
+    assert multiple_broken["valid"] is False, multiple_broken
+    assert len(multiple_parse_failed) == 1, multiple_broken_diags
+    assert multiple_parse_failed[0]["$p"]["source_index"] == 0, multiple_parse_failed
     parse_failure_case = {
         "native_valid": broken_native["valid"],
         "native_diagnostics": broken_diags,
         "stage0_valid": broken_oracle["valid"],
         "stage0_diagnostics": broken_oracle["diagnostics"],
+        "multiple_failures_source_ids": [source[0] for source in multiple_broken_sources],
+        "multiple_failures_reported_source_index": multiple_parse_failed[0]["$p"]["source_index"],
     }
     return {"parse_failure_explains_itself": parse_failure_case}
 
@@ -2830,6 +2856,20 @@ def run_resolution(_run=None):
         }
 
 
+def run_order_regression(_run=None):
+    """Focused regression for source order and reverse-parse diagnostics."""
+    with _maybe_run(_run) as run:
+        basic = _sec_basic(run.probe, run.identities, run.project_root)
+        parse_failure = _sec_parse_failure(
+            run.probe, run.identities, run.project_root,
+        )
+        return {
+            **_mode_common(run),
+            "source_ordered_modules": basic["native_modules"],
+            "parse_failure_order": parse_failure["parse_failure_explains_itself"],
+        }
+
+
 def run_imported_identity(_run=None):
     """Imported-callable identity and imported-signature proof closure."""
     with _maybe_run(_run) as run:
@@ -3162,6 +3202,7 @@ def run():
 
 MODES = {
     "resolution": (run_resolution, "ordered snapshots, module/import/member resolution, edge cases"),
+    "order-regression": (run_order_regression, "source order and earliest parse failure after reverse traversal"),
     "imported-identity": (run_imported_identity, "imported callable identity, argument proof, nominal types"),
     "imported-sequence": (run_imported_sequence, "generic imported sequence signature transport and proof"),
     "match-ssa": (run_match_ssa, "merge/join, enum, scalar-match, projection, nested-match SSA"),

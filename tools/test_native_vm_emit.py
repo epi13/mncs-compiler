@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import backend_policy
 import native_vm_artifact
 import test_sem as sem
+import test_project as project
 import test_vm_emit as vm_emit_test
 
 
@@ -114,6 +115,40 @@ def _stage0_lock_rev():
 def _paged_args(source_bytes, stride=1024):
     chunks = [source_bytes[i:i + stride] for i in range(0, len(source_bytes), stride)] if source_bytes else []
     return [sem.pages_value(chunks), sem.integer(stride), sem.integer(len(source_bytes))]
+
+
+def _project_record_identities():
+    def encode(component):
+        return "".join(
+            chr(byte) if (
+                0x61 <= byte <= 0x7A or 0x41 <= byte <= 0x5A
+                or 0x30 <= byte <= 0x39 or byte in (0x5F, 0x2D, 0x2E)
+            ) else f"%{byte:02X}"
+            for byte in component.encode("utf-8")
+        )
+
+    def identity(name, fields):
+        canonical_fields = "".join(
+            f"{field_name}:{field_type};" for field_name, field_type in sorted(fields)
+        )
+        return "mncs:0.2:record-type:" + "::".join(encode(part) for part in (
+            "mncs.compiler.project.v1", name, canonical_fields,
+        ))
+
+    return {
+        "ProjectSource": {"identity": identity("ProjectSource", [
+            ("source_id", "[byte; up_to 256]"),
+            ("source_path", "[byte; up_to 256]"),
+            ("page_start", "u64"),
+            ("page_count", "u64"),
+            ("stride", "u64"),
+            ("total", "u64"),
+        ])},
+        "ProjectSnapshot": {"identity": identity("ProjectSnapshot", [
+            ("fingerprint", "[byte; up_to 64]"),
+            ("sources", "[ProjectSource; up_to 64]"),
+        ])},
+    }
 
 
 def _byte_val(n):
@@ -246,6 +281,11 @@ class Stage0ModuleOracle:
                  toolchain_identity_root=None):
         env = dict(os.environ)
         env.pop("MNCS_PROBE_BACKEND", None)
+        # Compact mode is used for the large hosted-emitter response path,
+        # but it removes the typed wire tags consumed by SEM.decode. Keep the
+        # independent Stage-0 oracle in its canonical tagged encoding even
+        # when its parent is preparing a compact candidate-probe response.
+        env.pop("MNCS_PROBE_COMPACT_RESPONSE", None)
         env["MNCS_LIBRARY_PATH"] = ":".join(str(p) for p in library_paths)
         env["MNCS_PROBE_MODULES"] = ""
         env["MNCS_PROBE_LIBRARY_MODULES"] = module_name
@@ -438,6 +478,20 @@ fn caller_entry(a: byte, b: byte, flag: bool) -> (result: u64) {
     let mixed: u64 = mix_bits(wa, wb);
     return arith_select(flag, mixed, 7);
 }
+
+"""
+
+SEQUENCE_CONSTRUCTOR_SOURCE = """\
+mncs 0.19;
+module mncs.test.sequence_constructor.v1;
+fn bounded_sequence_constructor() -> (result: u64) {
+    let bytes: [byte; up_to 8] = [65, 66, 67];
+    return bytes.len;
+}
+fn empty_bounded_sequence_constructor() -> (result: u64) {
+    let bytes: [byte; up_to 8] = [];
+    return bytes.len;
+}
 """
 
 UNSUPPORTED_RECORD_SOURCE = """\
@@ -494,6 +548,24 @@ def main():
             witness_emit = p1.call("compile_and_emit_vm_module", _paged_args(witness_bytes))
             assert witness_emit["ok"] is True, witness_emit
             assert witness_emit["function_count"] == 4, witness_emit
+
+            # SequenceConstruct lives on the source-backed Project lowering
+            # path. Keep this fixture separate from the scalar-only module
+            # emitter witness above.
+            sequence_bytes = SEQUENCE_CONSTRUCTOR_SOURCE.encode("utf-8")
+            project_records = _project_record_identities()
+            sequence_project = project.request_value(
+                project_records,
+                [("sequence_constructor.mncs", Path("sequence_constructor.mncs"), sequence_bytes)],
+                stride=1024,
+            )
+            sequence_project_emit = p1.call(
+                "compile_and_emit_project_vm_module",
+                sequence_project["arguments"] + [sem.integer(0)],
+                type_arguments=[sem.nat_arg(64), sem.nat_arg(1024)],
+            )
+            assert sequence_project_emit["ok"] is True, sequence_project_emit
+            assert sequence_project_emit["function_count"] == 2, sequence_project_emit
 
             recs = p1.record_types("mncs.compiler.vm_emit.v1")
 
@@ -680,6 +752,47 @@ def main():
         finally:
             witness_oracle.close()
 
+        # 6. Bounded and empty SequenceConstruct behavior through the
+        # source-backed Project lowering path, compared with locked Stage-0.
+        sequence_project_artifact = native_vm_artifact.package_native_vm_artifact(
+            sequence_project_emit,
+            sequence_bytes,
+            allow_multi_module=True,
+            producer_entry="mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module",
+            ssa_producer_entry="mncs.compiler.project.v1::compile_project",
+            emitter_source_sha256=emitter_src_sha256,
+            compiler_revision=compiler_rev,
+            stage0_revision=stage0_rev,
+        )
+        sequence_artifact_path = tmp / "sequence_constructor.project.vm.json"
+        sequence_artifact_path.write_text(json.dumps(sequence_project_artifact, separators=(",", ":")))
+        sequence_vm = FreshVmSession(sequence_artifact_path)
+        sequence_results = {}
+        try:
+            for fn_name, expected in (("bounded_sequence_constructor", 3), ("empty_bounded_sequence_constructor", 0)):
+                result = sequence_vm.call("mncs.test.sequence_constructor.v1", fn_name, [])
+                assert result["outcome"]["kind"] == "completed", (fn_name, result)
+                returned = result["execution"]["returned"]
+                assert returned == [_u64_val(expected)], (fn_name, returned, expected)
+                sequence_results[fn_name] = returned
+        finally:
+            sequence_vm.close()
+
+        sequence_lib_dir = tmp / "sequence_lib" / "test"
+        sequence_lib_dir.mkdir(parents=True)
+        (sequence_lib_dir / "sequence_constructor.mncs").write_bytes(sequence_bytes)
+        sequence_oracle = Stage0ModuleOracle(
+            "mncs.test.sequence_constructor.v1", [tmp / "sequence_lib"]
+        )
+        try:
+            for fn_name, expected in (("bounded_sequence_constructor", 3), ("empty_bounded_sequence_constructor", 0)):
+                s0 = sequence_oracle.call(fn_name, [])
+                assert s0["status"] == "returned", (fn_name, s0)
+                assert s0["returned"] == sequence_results[fn_name], (fn_name, s0, sequence_results[fn_name])
+                assert s0["returned"] == [_u64_val(expected)], (fn_name, s0, expected)
+        finally:
+            sequence_oracle.close()
+
         summary = {
             "status": "passed",
             "provenance": {
@@ -727,6 +840,16 @@ def main():
                 "checked_overflow_trap_matched": True,
                 "vm_resident_peak_rss_bytes": witness_vm.peak_rss_bytes,
                 "vm_max_memory_cells": witness_vm_max_cells,
+            },
+            "bounded_sequence_constructor": {
+                "module": "mncs.test.sequence_constructor.v1",
+                "function_count": sequence_project_emit["function_count"],
+                "artifact_id": sequence_project_artifact["artifact_id"],
+                "bounded_literal_length": 3,
+                "empty_literal_length": 0,
+                "fresh_vm_admitted_and_executed": True,
+                "locked_stage0_parity": True,
+                "vm_resident_peak_rss_bytes": sequence_vm.peak_rss_bytes,
             },
             "negative_rejections": {
                 "unverified_ssa_invalid_summary": {"ok": unverified_res["ok"], "error_code": unverified_res["error_code"]},

@@ -174,7 +174,13 @@ fn call_site_list_empty(calls: CallSiteList) -> (result: bool) {
     return match calls { CNil => true, CCons { head: head, tail: tail } => false };
 }
 fn call_walk_done(st: CallWalk) -> (result: bool) {
-    return declared_fn_list_empty(st.fns) && stmt_list_empty(st.stmts) && expr_list_empty(st.exprs);
+    return match st.fns {
+        DNil => match st.stmts {
+            SNil => match st.exprs { ENil => true, ECons { head: expr, tail: rest } => false },
+            SCons { head: stmt, tail: rest } => false
+        },
+        DCons { head: function, tail: rest } => false
+    };
 }
 fn collect_call_sites<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, fns: FnList) -> (result: CallSiteList) {
     let st: CallWalk = collect_call_walk<P, N>(pages, stride, total, fns);
@@ -2673,13 +2679,28 @@ fn int_value<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
         // Positions outside the exact token are identity steps in int_step;
         // keep the 1024-byte bound but stop once the token span is exhausted.
         if pos < start || pos >= end { return IntVal { value: d.value, overflow: d.overflow }; }
-        next d = int_step(start, end, d, pos, source.byte_at_global<P, N>(pages, stride, total, pos) as u64);
+        // Decimal literals are common in compiler source. Keep the same total
+        // page checks as byte_at_global here, but combine access and digit
+        // accumulation in one frame for each byte of a literal.
+        next d = int_step<P, N>(pages, stride, total, start, end, d, pos);
     }
     return IntVal { value: d.value, overflow: d.overflow };
 }
-fn int_step(start: u64, end: u64, st: IntAcc, pos: u64, byte: u64) -> (result: IntAcc) {
+fn int_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64, st: IntAcc, pos: u64) -> (result: IntAcc) {
     if pos < start || pos >= end { return st; }
-    let digit: u64 = byte - 48;
+    if stride == 0 || pos >= total { return int_step_missing_byte(st); }
+    let page_index: u64 = pos / stride;
+    let intra: u64 = pos % stride;
+    if page_index >= pages.len { return int_step_missing_byte(st); }
+    let page: [byte; up_to N] = pages[page_index];
+    if intra >= page.len { return int_step_missing_byte(st); }
+    let digit: u64 = (page[intra] as u64) - 48;
+    if st.value > 1844674407370955161 { return IntAcc { value: st.value, overflow: true }; }
+    if st.value == 1844674407370955161 && digit > 5 { return IntAcc { value: st.value, overflow: true }; }
+    return IntAcc { value: st.value * 10 + digit, overflow: st.overflow };
+}
+fn int_step_missing_byte(st: IntAcc) -> (result: IntAcc) {
+    let digit: u64 = 256 - 48;
     if st.value > 1844674407370955161 { return IntAcc { value: st.value, overflow: true }; }
     if st.value == 1844674407370955161 && digit > 5 { return IntAcc { value: st.value, overflow: true }; }
     return IntAcc { value: st.value * 10 + digit, overflow: st.overflow };
@@ -2883,7 +2904,8 @@ fn is_up_to_bound<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
             if intra < view.len && total - start >= 4 && stride - intra >= 4 && view.len - intra >= 4 {
                 if view[intra + 0] as u64 != 117 || view[intra + 1] as u64 != 112 || view[intra + 2] as u64 != 95 || view[intra + 3] as u64 != 116 { return false; }
                 if segment.byte_at_global<P, N>(pages, stride, total, start + 4) != 111 { return false; }
-                if !(lexer.space(segment.byte_at_global<P, N>(pages, stride, total, start + 5))) { return false; }
+                let after_bound: u64 = segment.byte_at_global<P, N>(pages, stride, total, start + 5);
+                if !(after_bound == 32 || (after_bound >= 9 && after_bound <= 13)) { return false; }
                 return true;
             }
         }
@@ -2893,7 +2915,8 @@ fn is_up_to_bound<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
     if segment.byte_at_global<P, N>(pages, stride, total, start + 2) != 95 { return false; }
     if segment.byte_at_global<P, N>(pages, stride, total, start + 3) != 116 { return false; }
     if segment.byte_at_global<P, N>(pages, stride, total, start + 4) != 111 { return false; }
-    if !(lexer.space(segment.byte_at_global<P, N>(pages, stride, total, start + 5))) { return false; }
+    let after_bound: u64 = segment.byte_at_global<P, N>(pages, stride, total, start + 5);
+    if !(after_bound == 32 || (after_bound >= 9 && after_bound <= 13)) { return false; }
     return true;
 }
 
@@ -5806,7 +5829,8 @@ fn up_to_digits<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
 }
 fn up_to_space_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: UpToScan) -> (result: UpToScan) {
     if st.done || !(st.ok) || !(st.cursor < st.end) { return st; }
-    if lexer.space(segment.byte_at_global<P, N>(pages, stride, total, st.cursor)) { return UpToScan { cursor: st.cursor + 1, end: st.end, ok: true, done: false }; }
+    let byte: u64 = segment.byte_at_global<P, N>(pages, stride, total, st.cursor);
+    if byte == 32 || (byte >= 9 && byte <= 13) { return UpToScan { cursor: st.cursor + 1, end: st.end, ok: true, done: false }; }
     return UpToScan { cursor: st.cursor, end: st.end, ok: true, done: true };
 }
 fn resolve_sequence_element<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, element: TypeRef, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList) -> (result: TyRes) {

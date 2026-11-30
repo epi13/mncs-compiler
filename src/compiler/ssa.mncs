@@ -733,25 +733,23 @@ fn lower_function_with_identity<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P
     let result_ok: bool = supported_value_type<P, N>(pages, stride, total, result_type, nominals);
     let initial_failure: u64 = function_support_failure(cfg_ok, parameters.ok, result_ok, identity.valid);
     let empty_id: decl.SemanticIdentity = invalid_identity();
-    let initial: SsaBuild = SsaBuild {
-        rest: flow.ssa_cfg_blocks(cfg), edges: EdgeList.ENil, join_scopes: JoinScopeList.JSNil, blocks: SsaBlockList.LNil,
-        values: parameters.values, inputs: parameters.inputs, entry_env: parameters.env,
-        next_value: parameters.next_value, next_instruction: 0, next_block_id: cfg.block_count,
-        result_type: result_type, identity: identity, nominals: nominals, entry: flow.ssa_cfg_entry(cfg),
-        supported: cfg_ok && parameters.ok && result_ok && identity.valid,
-        initial_failure_kind: initial_failure
-    };
-    let block_walk: SsaBlockWalk = lower_flow_blocks_with_empty_id<P, N>(pages, stride, total, cfg.block_count, initial, empty_id);
+    let block_walk: SsaBlockWalk = lower_flow_blocks_with_empty_id<P, N>(
+        pages, stride, total, cfg.block_count,
+        SsaBuild {
+            rest: flow.ssa_cfg_blocks(cfg), edges: EdgeList.ENil, join_scopes: JoinScopeList.JSNil, blocks: SsaBlockList.LNil,
+            values: parameters.values, inputs: parameters.inputs, entry_env: parameters.env,
+            next_value: parameters.next_value, next_instruction: 0, next_block_id: cfg.block_count,
+            result_type: result_type, identity: identity, nominals: nominals, entry: flow.ssa_cfg_entry(cfg),
+            supported: cfg_ok && parameters.ok && result_ok && identity.valid,
+            initial_failure_kind: initial_failure
+        },
+        empty_id
+    );
     let st: SsaBuild = block_walk.build;
     let normal_block_count: u64 = st.next_block_id;
     let block_count: u64 = select(normal_block_count < 1024, normal_block_count + 1, 0);
     let blocks_complete: bool = block_count > 0 && block_walk.processed == cfg.block_count && flow_block_list_empty(st.rest) && ssa_block_list_exact(st.blocks, normal_block_count);
-    let normal_blocks: SsaBlockList = reverse_blocks<P, N>(pages, stride, total, st.blocks, normal_block_count);
-    let failure_id: u64 = normal_block_count;
-    let failure_block: SsaBlock = SsaBlock { id: failure_id, parameters: ValueList.VNil, parameter_bindings: Environment.EnvNil, instructions: InstructionList.QNil, terminator: Terminator.Fail, reachable: false, has_failure_target: false, failure_target: 0, lowering_ok: true, lowering_failure_kind: 0 };
-    let bound_reversed: SsaBlockList = bind_failure_targets<P, N>(normal_blocks, failure_id);
-    let all_reversed: SsaBlockList = SsaBlockList.LCons { head: failure_block, tail: bound_reversed };
-    let blocks: SsaBlockList = reverse_blocks<P, N>(pages, stride, total, all_reversed, block_count);
+    let blocks: SsaBlockList = finalize_blocks(st.blocks, normal_block_count, block_count);
     let used_nominals: decl.NominalTypeIdentityList = collect_function_value_nominals<P, N>(pages, stride, total, st.values, st.nominals);
     let fn_records: decl.ImportedRecordList = filter_function_imported_records(used_nominals, imported_records);
     let fn_enums: decl.ImportedEnumList = filter_function_imported_enums(used_nominals, imported_enums);
@@ -1107,19 +1105,15 @@ fn lower_block_expressions<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], st
 fn lower_flow_blocks_with_empty_id<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, expected: u64, initial: SsaBuild, empty_id: decl.SemanticIdentity) -> (result: SsaBlockWalk) {
     iterate i up_to 1024 carrying walk: SsaBlockWalk = SsaBlockWalk { build: initial, processed: 0 } {
         if i >= expected || flow_block_list_empty(walk.build.rest) { return walk; }
-        next walk = lower_flow_block_step_with_empty_id<P, N>(pages, stride, total, walk, empty_id);
+        next walk = match walk.build.rest {
+            flow.BlockList.BNil => walk,
+            flow.BlockList.BCons { head: block, tail: rest } => SsaBlockWalk {
+                build: lower_one_block_ctx<P, N>(pages, stride, total, walk.build, block, rest, empty_id),
+                processed: walk.processed + 1
+            }
+        };
     }
     return walk;
-}
-fn lower_flow_block_step_with_empty_id<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, walk: SsaBlockWalk, empty_id: decl.SemanticIdentity) -> (result: SsaBlockWalk) {
-    if flow_block_list_empty(walk.build.rest) { return walk; }
-    return SsaBlockWalk { build: lower_block_step_with_empty_id<P, N>(pages, stride, total, walk.build, empty_id), processed: walk.processed + 1 };
-}
-fn lower_block_step_with_empty_id<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SsaBuild, empty_id: decl.SemanticIdentity) -> (result: SsaBuild) {
-    return match st.rest {
-        flow.BlockList.BNil => st,
-        flow.BlockList.BCons { head: block, tail: rest } => lower_one_block_ctx<P, N>(pages, stride, total, st, block, rest, empty_id)
-    };
 }
 fn lower_one_block<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SsaBuild, block: flow.Block, rest: flow.BlockList) -> (result: SsaBuild) {
     return lower_one_block_ctx<P, N>(pages, stride, total, st, block, rest, invalid_identity());
@@ -1131,33 +1125,43 @@ fn lower_one_block_ctx<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
     // get fresh, typed block parameters matched against predecessor edges.
     let actual_env: Environment = entry_or_parameters(block.id, st.entry, st.entry_env, incoming, prepared.env);
     let params: ValueList = select_block_parameters(block.id, st.entry, prepared.params);
-    let expression_seed: ExpressionBuild = ExpressionBuild {
-        rest: block.expressions, env: actual_env, parameter_bindings: actual_env, instructions: InstructionList.QNil,
-        values: prepared.values, next_value: prepared.next_value,
-        next_instruction: st.next_instruction, sequence: 0, block: block.id,
-        branch_value: 0, return_value: 0, has_branch: false, has_return: false,
-        parameters: params, generated_blocks: SsaBlockList.LNil, next_block_id: st.next_block_id,
-        nominals: st.nominals, empty_id: empty_id,
-        ok: st.supported && (block.id == st.entry || (incoming.found && incoming.ok)),
-        failure_op: 0
-    };
-    let lowered: ExpressionBuild = lower_block_expressions<P, N>(pages, stride, total, expression_seed);
-    let exprs: ExpressionBuild = finish_loop_block<P, N>(pages, stride, total, block, lowered);
+    let exprs: ExpressionBuild = finish_loop_block<P, N>(
+        pages, stride, total, block,
+        lower_block_expressions<P, N>(pages, stride, total, ExpressionBuild {
+            rest: block.expressions, env: actual_env, parameter_bindings: actual_env, instructions: InstructionList.QNil,
+            values: prepared.values, next_value: prepared.next_value,
+            next_instruction: st.next_instruction, sequence: 0, block: block.id,
+            branch_value: 0, return_value: 0, has_branch: false, has_return: false,
+            parameters: params, generated_blocks: SsaBlockList.LNil, next_block_id: st.next_block_id,
+            nominals: st.nominals, empty_id: empty_id,
+            ok: st.supported && (block.id == st.entry || (incoming.found && incoming.ok)),
+            failure_op: 0
+        })
+    );
     let instructions: InstructionList = reverse_instructions<P, N>(pages, stride, total, exprs.instructions);
     let jump_sel: EnvironmentProjection = select_jump_env<P, N>(pages, stride, total, block, exprs.env, st.edges, st.join_scopes);
-    let exprs_checked: ExpressionBuild = ExpressionBuild { ..exprs, ok: exprs.ok && jump_sel.ok };
-    let term: Terminator = make_terminator<P, N>(pages, stride, total, block, exprs_checked, jump_sel.bindings);
-    let edges: EdgeList = add_block_edges_from<P, N>(pages, stride, total, st.edges, exprs_checked.block, block, term, exprs_checked.env, jump_sel.bindings);
-    let join_scopes: JoinScopeList = record_if_join_scope(st.join_scopes, block, exprs_checked.env);
-    let block_ok: bool = exprs_checked.ok && terminator_shape(block, term);
-    let local_failure: u64 = classify_block_failure(block, st.entry, incoming, exprs_checked, term, st.supported);
+    let expression_ok: bool = exprs.ok && jump_sel.ok;
+    let term: Terminator = make_terminator<P, N>(pages, stride, total, block, exprs, jump_sel.bindings);
+    let edges: EdgeList = add_block_edges_from<P, N>(pages, stride, total, st.edges, exprs.block, block, term, exprs.env, jump_sel.bindings);
+    let join_scopes: JoinScopeList = record_if_join_scope(st.join_scopes, block, exprs.env);
+    let term_ok: bool = terminator_shape(block, term);
+    let block_ok: bool = expression_ok && term_ok;
+    let local_failure: u64 = classify_block_failure(block.id, st.entry, incoming.found, incoming.ok, expression_ok, exprs.failure_op, term_ok, st.supported);
     let failure_kind: u64 = select(st.initial_failure_kind > 0, st.initial_failure_kind, local_failure);
-    let ssa_block: SsaBlock = SsaBlock { id: exprs_checked.block, parameters: exprs_checked.parameters, parameter_bindings: exprs_checked.parameter_bindings, instructions: instructions, terminator: term, reachable: block.reachable, has_failure_target: false, failure_target: 0, lowering_ok: block_ok, lowering_failure_kind: failure_kind };
-    let prior_blocks: SsaBlockList = prepend_generated_blocks<P, N>(pages, stride, total, exprs_checked.generated_blocks, st.blocks);
+    let ssa_block: SsaBlock = SsaBlock { id: exprs.block, parameters: exprs.parameters, parameter_bindings: exprs.parameter_bindings, instructions: instructions, terminator: term, reachable: block.reachable, has_failure_target: false, failure_target: 0, lowering_ok: block_ok, lowering_failure_kind: failure_kind };
+    // Most source blocks do not synthesize SSA blocks. Keep the accumulated
+    // block list in this frame on that common path instead of passing the
+    // entire list through a bounded prepend helper just to discover that the
+    // generated list is empty. This matters for large functions because the
+    // VM charges held sequence values while the helper frame is active.
+    let prior_blocks: SsaBlockList = match exprs.generated_blocks {
+        SsaBlockList.LNil => st.blocks,
+        SsaBlockList.LCons { head: generated_head, tail: generated_tail } => prepend_generated_blocks<P, N>(pages, stride, total, exprs.generated_blocks, st.blocks)
+    };
     return SsaBuild {
         rest: rest, edges: edges, join_scopes: join_scopes, blocks: SsaBlockList.LCons { head: ssa_block, tail: prior_blocks },
-        values: exprs_checked.values, inputs: st.inputs, entry_env: st.entry_env, next_value: exprs_checked.next_value,
-        next_instruction: exprs_checked.next_instruction, next_block_id: exprs_checked.next_block_id, result_type: st.result_type,
+        values: exprs.values, inputs: st.inputs, entry_env: st.entry_env, next_value: exprs.next_value,
+        next_instruction: exprs.next_instruction, next_block_id: exprs.next_block_id, result_type: st.result_type,
         identity: st.identity, nominals: st.nominals, entry: st.entry, supported: block_ok,
         initial_failure_kind: st.initial_failure_kind
     };
@@ -1217,15 +1221,15 @@ fn prepend_generated_step(st: GeneratedBlockPrepend) -> (result: GeneratedBlockP
 // 6 repeat literal, 7 scalar match, 8 field projection, 9 finite match,
 // 10 enum construction. Kinds 6-10 name the first explicitly deferred
 // typed operation in the block.
-fn classify_block_failure(block: flow.Block, entry: u64, incoming: Incoming, exprs: ExpressionBuild, term: Terminator, prior_supported: bool) -> (result: u64) {
+fn classify_block_failure(block_id: u64, entry: u64, incoming_found: bool, incoming_ok: bool, expressions_ok: bool, failure_op: u64, term_ok: bool, prior_supported: bool) -> (result: u64) {
     if !(prior_supported) { return 5; }
-    if block.id != entry && !(incoming.found) { return 1; }
-    if block.id != entry && !(incoming.ok) { return 2; }
-    if !(exprs.ok) {
-        if exprs.failure_op > 0 { return 5 + exprs.failure_op; }
+    if block_id != entry && !(incoming_found) { return 1; }
+    if block_id != entry && !(incoming_ok) { return 2; }
+    if !(expressions_ok) {
+        if failure_op > 0 { return 5 + failure_op; }
         return 3;
     }
-    if !(terminator_shape(block, term)) { return 4; }
+    if !(term_ok) { return 4; }
     return 0;
 }
 fn select_block_parameters(block: u64, entry: u64, params: ValueList) -> (result: ValueList) {
@@ -1345,13 +1349,22 @@ fn lower_expression_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
         flow.TypedExprList.ECons { head: expression, tail: rest } => lower_expression<P, N>(pages, stride, total, st, expression, rest)
     };
 }
-fn top_list_empty(ops: decl.TOpList) -> (result: bool) {
-    return match ops { decl.TOpList.PNil => true, decl.TOpList.PCons { head: h, tail: t } => false };
-}
 fn lower_expression_ops<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, seed: ExprBuild) -> (result: ExprBuild) {
     iterate i up_to 1024 carrying built: ExprBuild = seed {
-        if top_list_empty(built.rest) { return built; }
-        next built = lower_operation_step<P, N>(pages, stride, total, built);
+        // Inline this one-field emptiness check: it runs once per expression
+        // operation, so a helper frame here dominates the bounded loop's
+        // temporary retention on large source functions.
+        let rest_empty: bool = match built.rest {
+            decl.TOpList.PNil => true,
+            decl.TOpList.PCons { head: operation, tail: rest } => false
+        };
+        if rest_empty { return built; }
+        // Dispatch the next item in this loop frame so the bounded walk does
+        // not retain a second ExprBuild frame for every operation.
+        next built = match built.rest {
+            decl.TOpList.PNil => built,
+            decl.TOpList.PCons { head: operation, tail: rest } => lower_operation<P, N>(pages, stride, total, built, operation, rest)
+        };
     }
     return built;
 }
@@ -1462,16 +1475,66 @@ fn arm_jump_args<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64,
     return ArmJumpArguments { arguments: arguments, ok: current_ok };
 }
 
-fn lower_operation_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprBuild) -> (result: ExprBuild) {
-    return match st.rest {
-        decl.TOpList.PNil => st,
-        decl.TOpList.PCons { head: operation, tail: rest } => lower_operation<P, N>(pages, stride, total, st, operation, rest)
-    };
-}
 fn lower_operation<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprBuild, operation: decl.TOp, rest: decl.TOpList) -> (result: ExprBuild) {
+    // Keep scalar constant validation in this dispatch frame. Calling the
+    // tiny scalar_type helper once for each operation retains another frame
+    // for every item in the bounded expression walk.
+    let constant_scalar_ok: bool = match operation {
+        TInt { value: value, ty: ty, start: start, end: end } => match ty {
+            TBool => true,
+            TByte => true,
+            TInt { width: width, signed: signed } => true,
+            TNamed { start: named_start, end: named_end } => false,
+            TSeq => false,
+            TSeqExact { element: element, length: length, length_valid: valid } => false,
+            TPoison => false
+        },
+        TBool { value: value, ty: ty, start: start, end: end } => match ty {
+            TBool => true,
+            TByte => true,
+            TInt { width: width, signed: signed } => true,
+            TNamed { start: named_start, end: named_end } => false,
+            TSeq => false,
+            TSeqExact { element: element, length: length, length_valid: valid } => false,
+            TPoison => false
+        },
+        TName { ty: ty, start: start, end: end } => false,
+        TNot { ty: ty, start: start, end: end } => false,
+        TRepeat { ty: ty, element: element, count: count, start: start, end: end } => false,
+        TSequenceLiteral { ty: ty, element: element, count: count, start: start, end: end } => false,
+        TMatch { ty: ty, subject_ty: subject_ty, arms: arms, arm_count: arm_count, default_count: default_count, start: start, end: end } => false,
+        TFiniteMatch { ty: ty, subject_ty: subject_ty, arms: arms, arm_count: arm_count, start: start, end: end } => false,
+        TEnumConstruct { ty: ty, variant_start: variant_start, variant_end: variant_end, field_count: field_count, params: params, start: start, end: end } => false,
+        TRecordConstruct { ty: ty, type_start: type_start, type_end: type_end, has_base: has_base, field_count: field_count, params: params, start: start, end: end } => false,
+        TBin { op: op, ty: ty, start: start, end: end } => false,
+        TCall { ty: ty, argc: argc, params: params, start: start, end: end, ns: ns, ne: ne, identity: identity, effects: effects, capabilities: capabilities } => false,
+        TProj { ty: ty, fstart: fstart, fend: fend, field_index: field_index, start: start, end: end } => false,
+        TOp { slot: slot, ty: ty, argc: argc, ns: ns, ne: ne, identity: identity, start: start, end: end } => false
+    };
     return match operation {
-        TInt { value: v, ty: ty, start: s, end: e } => emit_constant(st, rest, 0, v, false, ty, s, e),
-        TBool { value: v, ty: ty, start: s, end: e } => emit_constant(st, rest, 1, 0, v, ty, s, e),
+        // Constants are the common straight-line operation. Build the result
+        // here so a second ExprBuild frame does not retain duplicate copies
+        // of the accumulated value, instruction, and operand sequences.
+        TInt { value: v, ty: ty, start: s, end: e } => ExprBuild {
+            rest: rest, env: st.env,
+            stack: ValueStack.WCons { head: Value { id: st.next_value, ty: ty, owner_block: st.block, kind: 2, index: st.sequence }, tail: st.stack },
+            instructions: InstructionList.QCons { head: Instruction { id: st.next_instruction, sequence: st.sequence, kind: 0, operator: v, result: st.next_value, ty: ty, inputs: IdList.INil, argc: 0, params: decl.BindList.BNil, identity: st.empty_id, nominal_identity: st.empty_id, variant_start: 0, variant_end: 0, binding_start: 0, binding_end: 0, effects: decl.EffectIdentityList.EINil, capabilities: decl.CapabilityIdentityList.CINil, start: s, end: e }, tail: st.instructions },
+            values: ValueList.VCons { head: Value { id: st.next_value, ty: ty, owner_block: st.block, kind: 2, index: st.sequence }, tail: st.values },
+            next_value: st.next_value + 1, next_instruction: st.next_instruction + 1, sequence: st.sequence + 1,
+            block: st.block, parameters: st.parameters, generated_blocks: st.generated_blocks,
+            next_block_id: st.next_block_id, nominals: st.nominals, empty_id: st.empty_id,
+            ok: st.ok && constant_scalar_ok, failure_op: st.failure_op
+        },
+        TBool { value: v, ty: ty, start: s, end: e } => ExprBuild {
+            rest: rest, env: st.env,
+            stack: ValueStack.WCons { head: Value { id: st.next_value, ty: ty, owner_block: st.block, kind: 2, index: st.sequence }, tail: st.stack },
+            instructions: InstructionList.QCons { head: Instruction { id: st.next_instruction, sequence: st.sequence, kind: 1, operator: boolean_value(v), result: st.next_value, ty: ty, inputs: IdList.INil, argc: 0, params: decl.BindList.BNil, identity: st.empty_id, nominal_identity: st.empty_id, variant_start: 0, variant_end: 0, binding_start: 0, binding_end: 0, effects: decl.EffectIdentityList.EINil, capabilities: decl.CapabilityIdentityList.CINil, start: s, end: e }, tail: st.instructions },
+            values: ValueList.VCons { head: Value { id: st.next_value, ty: ty, owner_block: st.block, kind: 2, index: st.sequence }, tail: st.values },
+            next_value: st.next_value + 1, next_instruction: st.next_instruction + 1, sequence: st.sequence + 1,
+            block: st.block, parameters: st.parameters, generated_blocks: st.generated_blocks,
+            next_block_id: st.next_block_id, nominals: st.nominals, empty_id: st.empty_id,
+            ok: st.ok && constant_scalar_ok, failure_op: st.failure_op
+        },
         TName { ty: ty, start: s, end: e } => lower_name<P, N>(pages, stride, total, st, rest, ty, s, e),
         TNot { ty: ty, start: s, end: e } => lower_not<P, N>(pages, stride, total, st, rest, ty, s, e),
         TRepeat { ty: ty, element: element, count: count, start: s, end: e } => lower_repeat<P, N>(pages, stride, total, st, rest, ty, element, count, s, e),
@@ -2063,9 +2126,11 @@ fn pop_stack_args(stack: ValueStack, count: u64) -> (result: PopArgs) {
 fn lower_sequence_literal<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprBuild, rest: decl.TOpList, ty: decl.SemType, element_ty: decl.SemType, count: u64, start: u64, end: u64) -> (result: ExprBuild) {
     let popped: PopArgs = pop_stack_args(st.stack, count);
     let type_ok: bool = sequence_literal_type_ok<P, N>(pages, stride, total, ty, element_ty, count);
-    let source_ok: bool = decl.sequence_literal_source_valid<P, N>(pages, stride, total, start, end, count);
     let inputs_ok: bool = popped.ok && popped.remaining == 0 && sequence_inputs_match<P, N>(pages, stride, total, st.values, popped.arguments, element_ty, count);
-    if !(type_ok) || !(source_ok) || !(inputs_ok) || !(supported_value_type<P, N>(pages, stride, total, ty, st.nominals)) {
+    // The verified Function boundary checks this source span and element
+    // count after lowering. Re-parsing the same literal here retains a second
+    // ExprParse tree alongside the function's accumulated SSA values.
+    if !(type_ok) || !(inputs_ok) || !(supported_value_type<P, N>(pages, stride, total, ty, st.nominals)) {
         return ExprBuild { ..st, rest: rest, ok: false, failure_op: select(st.failure_op > 0, st.failure_op, 3) };
     }
     let value: Value = Value { id: st.next_value, ty: ty, owner_block: st.block, kind: 2, index: st.sequence };
@@ -2360,6 +2425,30 @@ fn bind_failure_target_step(st: FailureTargetBind) -> (result: FailureTargetBind
     return match st.rest {
         LNil => st,
         LCons { head: block, tail: rest } => FailureTargetBind { rest: rest, acc: SsaBlockList.LCons { head: SsaBlock { ..block, has_failure_target: true, failure_target: st.target }, tail: st.acc }, target: st.target }
+    };
+}
+
+record BlockFinalize { rest: SsaBlockList, acc: SsaBlockList, normal_count: u64, failure_id: u64 }
+fn finalize_blocks(blocks: SsaBlockList, normal_count: u64, block_count: u64) -> (result: SsaBlockList) {
+    if block_count == 0 { return SsaBlockList.LNil; }
+    let failure_id: u64 = normal_count;
+    let failure_block: SsaBlock = SsaBlock { id: failure_id, parameters: ValueList.VNil, parameter_bindings: Environment.EnvNil, instructions: InstructionList.QNil, terminator: Terminator.Fail, reachable: false, has_failure_target: false, failure_target: 0, lowering_ok: true, lowering_failure_kind: 0 };
+    let initial: BlockFinalize = BlockFinalize { rest: blocks, acc: SsaBlockList.LCons { head: failure_block, tail: SsaBlockList.LNil }, normal_count: normal_count, failure_id: failure_id };
+    iterate i up_to 1024 carrying st: BlockFinalize = initial {
+        if i >= st.normal_count || block_list_empty(st.rest) { return st.acc; }
+        next st = finalize_block_step(st);
+    }
+    return st.acc;
+}
+fn finalize_block_step(st: BlockFinalize) -> (result: BlockFinalize) {
+    return match st.rest {
+        LNil => st,
+        LCons { head: block, tail: rest } => BlockFinalize {
+            rest: rest,
+            acc: SsaBlockList.LCons { head: SsaBlock { ..block, has_failure_target: true, failure_target: st.failure_id }, tail: st.acc },
+            normal_count: st.normal_count,
+            failure_id: st.failure_id
+        }
     };
 }
 

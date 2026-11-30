@@ -1686,7 +1686,7 @@
             "canonical_vm_total_steps_change_percent": -19.57,
             "canonical_vm_wall_change_percent": -18.09,
             "maximum_steps_per_call_change_percent": 0.06,
-            "interpretation": "The prefix scan reduced aggregate reference-interpreter and canonical-VM steps by about 19.6% across the same 85 requests. Two candidate VM batch samples were 9.23\u20139.32 s versus one 11.38 s baseline sample; CPU comparisons include differing compilation cache state and are not claimed as speedups. The maximum individual call remains the end-of-source scan.",
+            "interpretation": "The prefix scan reduced aggregate reference-interpreter and canonical-VM steps by about 19.6% across the same 85 requests. Two candidate VM batch samples were 9.23–9.32 s versus one 11.38 s baseline sample; CPU comparisons include differing compilation cache state and are not claimed as speedups. The maximum individual call remains the end-of-source scan.",
             "canonical_vm_candidate_wall_seconds_samples": [
               9.22781,
               9.320808
@@ -3336,7 +3336,7 @@
     "artifact": ".build/campaign-artifacts/compiler-facts/campaign-20261008-compiler-module-pipeline-all.json"
   },
   "previous_next_frontier_before_20261018_decl_parse": "Current-head bounded decl.check_unit and decl.prove_unit frontiers pass on canonical VM with reference/Cranelift agreement and explicit UNKNOWN obligations. Continue smaller Compiler self-consumption closures; Language-owned fact reuse and Forge digest_app execution still require their matching authenticated scopes.",
-  "next_frontier": "Use the preserved compile_and_emit_project_vm_module<8,32> compiler artifact for a subsequent self-consumption closure over the compiler project sources; seal and admit that emitted compiler application in a fresh canonical mncs-vm, then compare its behavior against locked Stage-0 before advancing the Stage-1 to Stage-2 claim.",
+  "next_frontier": "Use the preserved <8,1024> compiler artifact to self-consume a larger compiler-owned source closure, then meet the established Stage-1 to Stage-2 rebuild criteria. Keep full Stage-1 and Stage-2 claims UNKNOWN until those criteria pass.",
   "stage1_claimed": false,
   "matrix_basis": "Per-module full-pipeline evidence in modules/group_probes remains tied to its recorded source identities; candidate worktree identities and focused probes below are separate.",
   "candidate_worktree": {
@@ -9475,7 +9475,7 @@
         "canonical_vm_total_steps_change_percent": -19.57,
         "canonical_vm_wall_change_percent": -18.09,
         "maximum_steps_per_call_change_percent": 0.06,
-        "interpretation": "The prefix scan reduced aggregate reference-interpreter and canonical-VM steps by about 19.6% across the same 85 requests. Two candidate VM batch samples were 9.23\u20139.32 s versus one 11.38 s baseline sample; CPU comparisons include differing compilation cache state and are not claimed as speedups. The maximum individual call remains the end-of-source scan.",
+        "interpretation": "The prefix scan reduced aggregate reference-interpreter and canonical-VM steps by about 19.6% across the same 85 requests. Two candidate VM batch samples were 9.23–9.32 s versus one 11.38 s baseline sample; CPU comparisons include differing compilation cache state and are not claimed as speedups. The maximum individual call remains the end-of-source scan.",
         "canonical_vm_candidate_wall_seconds_samples": [
           9.22781,
           9.320808
@@ -9907,6 +9907,24 @@
       "stage1_claimed": false,
       "stage2_claimed": false,
       "scope": "Selected lexer batch specialization: empty and short source completion, 1,024-token cap, paginated continuation, and final EOF across fresh canonical VM artifact and Stage-0. Not full lexer-module proof or compiler succession."
+    },
+    "current_campaign_stage1_compiler_self_consumption_20261129": {
+      "campaign_id": "cmp_d3b11f517b2c8202",
+      "compiler_branch": "campaign/stage1-self-consumption-20261129-agent2",
+      "tested_compiler_revision": "54d098c9f699972fc9a88faf710e65c48e24df06",
+      "compiler_source_manifest_sha256": "2749e4107af48ebc13733ad07a3a41a39b552149542967d05a0726d76c3c6f8a",
+      "compiler_artifact_id": "sha256:9e284bb164cb47a570ffbe8d93c6472cad6b0be54c982a92eb34c8092f0c1bc2",
+      "compiler_artifact_sha256": "ff8a924cb6012335200d25140491a8e975b99877eee2eec6258853910c7c1e75",
+      "generated_application_artifact_id": "sha256:67b9b5d19b616a600b23fd62f506895476548564a38e3a6b3fb0affdfb72de79",
+      "generated_application_artifact_sha256": "708db40f12707f7dc202157744b8a4170141b0c4a00ca6290f7eef0fdad42f59",
+      "candidate_probe_sha256": "c4394dddfd874409d7f32de851f25c65399c117e63f270b766745a7fb2f83f08",
+      "locked_stage0_probe_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+      "canonical_vm_binary_sha256": "6b826430b9da4870beb72f493a270b29763470bc082b291bccb93659dfe4820b",
+      "evidence_artifact": "evidence/self-host-stage1-backend-policy-self-consumption-20261129-vm-bounded-sequence-supported-final.json",
+      "evidence_sha256": "6f9bb382992f025d9938e1fdcd0d02d84d85219670d2e636297d5d9e951fdd91",
+      "observed_at": "2026-11-30T06:54:58Z",
+      "stage1_claimed": false,
+      "stage2_claimed": false
     }
   },
   "current_campaign_decl_parse_unit_frontier_20261018": {
@@ -10055,7 +10073,7 @@
     "status": "passed_with_expected_proof_rejection",
     "workspace_resolution": "derived from the Compiler linked worktree Git common directory; source repository top-level and Doctor manifest identity checked"
   },
-  "evidence_updated_at": "2026-11-29T08:16:44Z",
+  "evidence_updated_at": "2026-11-30T06:54:58Z",
   "stage0_revision_role": "Historical Stage-0 identity for the matrix capture and its module-stage evidence; later exact Stage-0 pins are recorded per campaign and do not silently retarget prior evidence.",
   "candidate_worktree_role": "Historical candidate source-content snapshot associated with compiler_head; not a current Git worktree or current delivery identity.",
   "previous_campaign_frontier_update": {
@@ -10118,153 +10136,160 @@
     "next_frontier": "Continue the Forge digest_app route and retained native Test workflow; implement Language-owned verified-fact reuse when the authorized Language scope is available."
   },
   "current_campaign_frontier_update": {
-    "kind": "hosted-project-emission-execution",
+    "kind": "vm-hosted-compiler-self-consumption",
     "campaign_id": "cmp_d3b11f517b2c8202",
-    "status": "passed_hosted_project_emission_execution",
-    "observed_at": "2026-11-29T08:16:44Z",
-    "compiler_branch": "campaign/hosted-project-emission-20261129",
-    "compiler_revision_at_run": "85317e108f89cbb63f8db1a77ad063e64674cbc6",
-    "stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
-    "language_candidate_revision": "6a9f15ae6c406bb3b9e54863bdd2b09e8d3d4462",
-    "candidate_probe_sha256": "79912ae8ae9f22de33114573714fdcbc94f3d932c8ef8cf7d920e951e704da9d",
+    "status": "passed_compiler_owned_module_self_consumption",
+    "observed_at": "2026-11-30T06:54:58Z",
+    "baseline_compiler_revision": "54d098c9f699972fc9a88faf710e65c48e24df06",
+    "compiler_branch": "campaign/stage1-self-consumption-20261129-agent2",
+    "compiler_revision_at_run": "54d098c9f699972fc9a88faf710e65c48e24df06",
+    "compiler_source_manifest_sha256": "2749e4107af48ebc13733ad07a3a41a39b552149542967d05a0726d76c3c6f8a",
+    "compiler_worktree_diff_at_artifact_generation_sha256": "7008117176282c0c71c1803525695098d64df0d1f8af5e291e595fda899efafa",
+    "compiler_execution_worktree_diff_sha256": "af83888c60bb78002df547fcec085cd18b06a43a74798b6fdeb40a8eb1d959a2",
+    "tested_source_commit_containing": null,
+    "target_source": {
+      "module": "mncs.compiler.backend_policy.v1",
+      "source_id": "src/compiler/backend_policy.mncs",
+      "bytes": 7603,
+      "sha256": "ec5c0a48d4025d0e68c8bfef49a1a791721775ad6191e4a57030ef12de5f48e3",
+      "unchanged": true
+    },
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,1024>",
+    "compiler_runtime_specialization": [
+      8,
+      1024
+    ],
+    "outer_bootstrap_specialization": [
+      4096,
+      1024
+    ],
+    "candidate_probe_sha256": "c4394dddfd874409d7f32de851f25c65399c117e63f270b766745a7fb2f83f08",
+    "candidate_probe_language_revision": "6a9f15ae6c406bb3b9e54863bdd2b09e8d3d4462",
+    "locked_stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
     "locked_stage0_probe_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+    "candidate_and_oracle_distinct": true,
     "canonical_vm_revision": "da99dee282336c5acdc91359b14f477745c77f77",
-    "canonical_vm_binary_sha256": "402fde9efe3e7fa27e19762889b74240a82459b0f61dd9b2aba5b02a2ccd2b38",
-    "environment_session_id": "ses_a3bd32f391be74ec",
-    "project_fixture": {
-      "root_module": "mncs.test.a.v1",
-      "module_count": 2,
-      "imports_provider_function": true,
-      "source_pages": 7,
-      "stride": 32
-    },
+    "canonical_vm_binary_sha256": "6b826430b9da4870beb72f493a270b29763470bc082b291bccb93659dfe4820b",
     "compiler_artifact": {
-      "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler.artifact.json",
-      "artifact_id": "sha256:d12bbbe20a13402fd6fa6b2354c14dd22f418bc0f9b172221d4561d593a0ebd9",
-      "sha256": "c3d74d26b02c5733f7313e89cdc8244edba6376ec3f996c37149ddf51bbdf8d5",
-      "bytes": 65987140,
-      "reused_from_shared_custody": true,
-      "canonical_vm1_admitted": "admitted"
+      "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler_8_1024_bounded_sequence_supported.artifact.json",
+      "artifact_id": "sha256:9e284bb164cb47a570ffbe8d93c6472cad6b0be54c982a92eb34c8092f0c1bc2",
+      "sha256": "ff8a924cb6012335200d25140491a8e975b99877eee2eec6258853910c7c1e75",
+      "bytes": 66644895,
+      "canonical_vm1_admission": "PASS",
+      "reused_from_custody_for_final_execution": true,
+      "generation_provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler_8_1024_bounded_sequence_supported.artifact.artifact.provenance.json",
+      "generation_probe_elapsed_seconds": 684.896,
+      "generation_probe_peak_rss_bytes": 8307949568,
+      "generation_response_bytes": 181843889,
+      "bootstrap_cache_key": "aa07903cbacb42885168addb691ecc948cf026a37aa405e55491b97265b57fea",
+      "bootstrap_cache_hit": true,
+      "address_space_guard_bytes": 8589934592
     },
-    "deterministic_hosted_execution": {
+    "deterministic_self_consumption": {
+      "status": "PASS",
       "two_runs_byte_equal": true,
+      "wire_result_sha256": "55093b5125a0da9565ad8d88b215e2ca4559c4442c7cb270443479915feabbe7",
       "step_counts": [
-        183402,
-        183402
+        92070781,
+        92070781
       ],
       "max_memory_cells": [
-        815293,
-        815293
-      ]
+        169413,
+        169413
+      ],
+      "execution_seconds": 109.7493,
+      "peak_rss_bytes": 656400384,
+      "emitted_functions": 7,
+      "emitted_blocks": 113,
+      "emitted_instructions": 1114
     },
     "generated_application_artifact": {
-      "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/emitted_imported_application.artifact.json",
-      "artifact_id": "sha256:05029565bef294140d4cf4d4d1499730d398218298ce3a34261993109d034f25",
-      "sha256": "484b5d1397705f58c5558b4f54fbd1c3c68f8061254c52ad20281d38b39a3061",
-      "bytes": 6284,
-      "declaring_modules": [
-        "mncs.test.a.v1",
-        "mncs.test.p.v1"
-      ],
-      "canonical_vm2_admitted": "admitted",
-      "stage0_behavioral_parity": true,
-      "cases": [
-        {
-          "arg": 0,
-          "returned": 1,
-          "type_identity": {
-            "bits": 64,
-            "signed": false
-          },
-          "matches_locked_stage0": true,
-          "steps": 6,
-          "max_memory_cells": 4
-        },
-        {
-          "arg": 1,
-          "returned": 2,
-          "type_identity": {
-            "bits": 64,
-            "signed": false
-          },
-          "matches_locked_stage0": true,
-          "steps": 6,
-          "max_memory_cells": 4
-        },
-        {
-          "arg": 41,
-          "returned": 42,
-          "type_identity": {
-            "bits": 64,
-            "signed": false
-          },
-          "matches_locked_stage0": true,
-          "steps": 6,
-          "max_memory_cells": 4
-        }
-      ]
+      "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/backend_policy_vm_self_consumed_bounded_sequence_supported.artifact.json",
+      "provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/backend_policy_vm_self_consumed_bounded_sequence_supported.artifact.artifact.provenance.json",
+      "artifact_id": "sha256:67b9b5d19b616a600b23fd62f506895476548564a38e3a6b3fb0affdfb72de79",
+      "sha256": "708db40f12707f7dc202157744b8a4170141b0c4a00ca6290f7eef0fdad42f59",
+      "bytes": 454194,
+      "deterministic_seal_bytes_equal": true,
+      "canonical_vm2_admission": "PASS",
+      "execution": "PASS",
+      "locked_stage0_value_and_type_identity_parity": "PASS",
+      "cases": 3,
+      "vm2_peak_rss_bytes": 29945856,
+      "vm2_elapsed_seconds": 0.0746
     },
-    "resource_measurements": {
-      "compiler_artifact_generation": {
-        "probe_execution_ms": 504750,
-        "probe_child_peak_rss_bytes": 8256913408,
-        "request_bytes": 5022850,
-        "response_bytes": 180458979,
-        "bootstrap_cache_key": "2e296a389069b02bb06c91206a26c6077d3cdf427d9ca4394e0065f788fb8589",
-        "bootstrap_cache_hit": true,
-        "artifact_id": "sha256:d12bbbe20a13402fd6fa6b2354c14dd22f418bc0f9b172221d4561d593a0ebd9",
-        "artifact_sha256": "c3d74d26b02c5733f7313e89cdc8244edba6376ec3f996c37149ddf51bbdf8d5"
+    "vm_memory_accounting": {
+      "classification": "overly_conservative_recursive_cell_accounting_for_shared_aggregate_storage",
+      "envelope_cells": 10000000,
+      "before_exhaustion": {
+        "status": "budget_exhausted",
+        "steps": 14708853,
+        "max_memory_cells": 10006907,
+        "memory_cells_limit": 10000000,
+        "peak_rss_bytes": 445558784,
+        "execution_wall_seconds": 116.1046,
+        "vm_process_elapsed_seconds": 118.0323,
+        "max_memory_cells_censored": true,
+        "actual_retained_cells_from_shared_storage_telemetry": 77811,
+        "unique_aggregate_storage_nodes": 9135
       },
-      "vm1": {
-        "elapsed_seconds": 0.5736,
-        "peak_rss_bytes": 440954880,
-        "run_steps": [
-          183402,
-          183402
-        ]
-      },
-      "locked_stage0_oracle": {
-        "elapsed_seconds": 0.0183,
-        "peak_rss_bytes": 11624448,
-        "cases": 3
-      },
-      "vm2": {
-        "elapsed_seconds": 0.0607,
-        "peak_rss_bytes": 28192768,
-        "cases": 3
-      },
-      "whole_harness": {
-        "wall_seconds": 5.988,
-        "host_peak_rss_bytes": 816816128,
-        "per_process_memory_guard_bytes": 8589934592
-      }
-    },
-    "fixture_resolution_regression": {
-      "status": "passed",
-      "root_import_is_standalone_line": true,
-      "cause": "The locked Stage-0 library closure loader discovers imports from standalone use lines.",
-      "fix": "Place the root fixture use directive on its own line so the provider is loaded into the oracle module closure.",
-      "fixture_modules": [
-        {
-          "module": "mncs.test.p.v1",
-          "path": "test/p.mncs"
+      "same_progress_after_fix": {
+        "before_steps": 14708853,
+        "before_reported_max_memory_cells": 10006907,
+        "before_actual_retained_cells": 77811,
+        "after": {
+          "outcome": "budget_exhausted_by_step_limit",
+          "step_budget": 14708853,
+          "steps": 14708854,
+          "max_memory_cells": 77815,
+          "memory_cells": 77815,
+          "memory_cells_limit": 10000000,
+          "wall_seconds": 18.18,
+          "peak_rss_bytes": 445014016
         },
-        {
-          "module": "mncs.test.a.v1",
-          "path": "test/a.mncs"
-        }
-      ]
+        "actual_retained_cells_delta": 4,
+        "wall_seconds_before": 117.82,
+        "wall_seconds_after": 18.18,
+        "wall_speedup": 6.481
+      },
+      "completed_after_fix": {
+        "max_memory_cells": 169413,
+        "memory_cells_limit": 10000000,
+        "peak_rss_bytes": 656400384,
+        "execution_wall_seconds": 109.7493,
+        "steps": 92070781
+      },
+      "frame_value_debug_regression": "mncs-vm/tests/views.rs::shared_aggregate_debug_shows_same_value_in_caller_and_callee_frames",
+      "accounting_regression": "mncs-vm/tests/views.rs::shared_aggregate_payload_is_counted_once_across_call_frames",
+      "focused_test_status": "PASS",
+      "ssa_last_use_optimization_required": false,
+      "resource_envelope_increased": false
     },
-    "evidence_artifact": "evidence/self-host-stage1-project-hosted-emission-20261129.json",
-    "evidence_sha256": "031d9d8928d91fdfcab24effe4acd3bbb718cb702a55eb41ca395653887e9db7",
-    "next_frontier": "Use the preserved compile_and_emit_project_vm_module<8,32> compiler artifact for a subsequent self-consumption closure over the compiler project sources; seal and admit that emitted compiler application in a fresh canonical mncs-vm, then compare its behavior against locked Stage-0 before advancing the Stage-1 to Stage-2 claim.",
-    "probe_binding": {
-      "emitter_environment_variable": "MNCS_PROBE_BIN",
-      "emitter_sha256": "79912ae8ae9f22de33114573714fdcbc94f3d932c8ef8cf7d920e951e704da9d",
-      "locked_stage0_environment_variable": "MNCS_STAGE0_ORACLE_PROBE_BIN",
-      "locked_stage0_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
-      "distinct_binaries": true
-    }
+    "bounded_sequence_regression": {
+      "evidence": "evidence/native-vm-emit-bounded-sequence-20261129.json",
+      "status": "PASS",
+      "bounded_and_empty_literals": true,
+      "fresh_vm_admission_and_stage0_parity": true
+    },
+    "environment_continuation": {
+      "status": "ready_for_both_owner_scoped_sessions",
+      "campaign_id": "cmp_d3b11f517b2c8202",
+      "compiler_session_id": "ses_7094e3a112cc9c7f",
+      "compiler_work_intent": "int_f8d518af0bc6118c",
+      "compiler_continuation": "ready",
+      "vm_session_id": "ses_c4ebee4aa6f67dd1",
+      "vm_work_intent": "int_842c13414aff551f",
+      "vm_continuation": "ready",
+      "authority_denial_reproduced": false,
+      "assessment": "Exact session and campaign continuation linked each registered checkout to its owner-scoped Work Intent; no cross-repository write grant was required for the separate repository session.",
+      "readiness_note": "Compiler context reported no blocking or required-unavailable capability; compiler-next-generation remains an optional undeclared invocation capability and was not used."
+    },
+    "self_consumption": "PASS_FOR_BACKEND_POLICY_MODULE",
+    "stage1_claimed": false,
+    "stage2_claimed": false,
+    "stage1_to_stage2_rebuild": "UNKNOWN",
+    "next_frontier": "Use the preserved <8,1024> compiler artifact to self-consume a larger compiler-owned source closure, then meet the established Stage-1 to Stage-2 rebuild criteria. Keep full Stage-1 and Stage-2 claims UNKNOWN until those criteria pass.",
+    "evidence_artifact": "evidence/self-host-stage1-backend-policy-self-consumption-20261129-vm-bounded-sequence-supported-final.json",
+    "evidence_sha256": "6f9bb382992f025d9938e1fdcd0d02d84d85219670d2e636297d5d9e951fdd91"
   },
   "campaign_frontier_history": [
     {
@@ -14218,7 +14243,7 @@
         "selected_intent_repositories": [
           "mncs-compiler"
         ],
-        "missing_authority": "No exact owner-approved campaign/repository scope grant for mncs-language is configured in Control; its supported grant path requires that owner grant, and this campaign\u2019s current work intent includes only mncs-compiler.",
+        "missing_authority": "No exact owner-approved campaign/repository scope grant for mncs-language is configured in Control; its supported grant path requires that owner grant, and this campaign’s current work intent includes only mncs-compiler.",
         "language_write_attempted": false
       },
       "environment_continuity": {
@@ -14229,7 +14254,7 @@
       },
       "stage1_claimed": false,
       "stage2_claimed": false,
-      "next_frontier": "Advance mncs.test.digest::digest_app through Forge\u2019s authorized native application route; in parallel, correct the remaining Control bare-root continuation selection under its owning scope and implement Language-owned verified-fact reuse when the exact mncs-language grant is available."
+      "next_frontier": "Advance mncs.test.digest::digest_app through Forge’s authorized native application route; in parallel, correct the remaining Control bare-root continuation selection under its owning scope and implement Language-owned verified-fact reuse when the exact mncs-language grant is available."
     },
     {
       "kind": "mncs-test-production-vm-transport",
@@ -14404,6 +14429,162 @@
         "locked_stage0_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
         "distinct_binaries": true
       }
+    },
+    {
+      "kind": "vm-hosted-compiler-self-consumption",
+      "campaign_id": "cmp_d3b11f517b2c8202",
+      "status": "passed_compiler_owned_module_self_consumption",
+      "observed_at": "2026-11-30T06:54:58Z",
+      "baseline_compiler_revision": "54d098c9f699972fc9a88faf710e65c48e24df06",
+      "compiler_branch": "campaign/stage1-self-consumption-20261129-agent2",
+      "compiler_revision_at_run": "54d098c9f699972fc9a88faf710e65c48e24df06",
+      "compiler_source_manifest_sha256": "2749e4107af48ebc13733ad07a3a41a39b552149542967d05a0726d76c3c6f8a",
+      "compiler_worktree_diff_at_artifact_generation_sha256": "7008117176282c0c71c1803525695098d64df0d1f8af5e291e595fda899efafa",
+      "compiler_execution_worktree_diff_sha256": "af83888c60bb78002df547fcec085cd18b06a43a74798b6fdeb40a8eb1d959a2",
+      "tested_source_commit_containing": null,
+      "target_source": {
+        "module": "mncs.compiler.backend_policy.v1",
+        "source_id": "src/compiler/backend_policy.mncs",
+        "bytes": 7603,
+        "sha256": "ec5c0a48d4025d0e68c8bfef49a1a791721775ad6191e4a57030ef12de5f48e3",
+        "unchanged": true
+      },
+      "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,1024>",
+      "compiler_runtime_specialization": [
+        8,
+        1024
+      ],
+      "outer_bootstrap_specialization": [
+        4096,
+        1024
+      ],
+      "candidate_probe_sha256": "c4394dddfd874409d7f32de851f25c65399c117e63f270b766745a7fb2f83f08",
+      "candidate_probe_language_revision": "6a9f15ae6c406bb3b9e54863bdd2b09e8d3d4462",
+      "locked_stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+      "locked_stage0_probe_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+      "candidate_and_oracle_distinct": true,
+      "canonical_vm_revision": "da99dee282336c5acdc91359b14f477745c77f77",
+      "canonical_vm_binary_sha256": "6b826430b9da4870beb72f493a270b29763470bc082b291bccb93659dfe4820b",
+      "compiler_artifact": {
+        "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler_8_1024_bounded_sequence_supported.artifact.json",
+        "artifact_id": "sha256:9e284bb164cb47a570ffbe8d93c6472cad6b0be54c982a92eb34c8092f0c1bc2",
+        "sha256": "ff8a924cb6012335200d25140491a8e975b99877eee2eec6258853910c7c1e75",
+        "bytes": 66644895,
+        "canonical_vm1_admission": "PASS",
+        "reused_from_custody_for_final_execution": true,
+        "generation_provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler_8_1024_bounded_sequence_supported.artifact.artifact.provenance.json",
+        "generation_probe_elapsed_seconds": 684.896,
+        "generation_probe_peak_rss_bytes": 8307949568,
+        "generation_response_bytes": 181843889,
+        "bootstrap_cache_key": "aa07903cbacb42885168addb691ecc948cf026a37aa405e55491b97265b57fea",
+        "bootstrap_cache_hit": true,
+        "address_space_guard_bytes": 8589934592
+      },
+      "deterministic_self_consumption": {
+        "status": "PASS",
+        "two_runs_byte_equal": true,
+        "wire_result_sha256": "55093b5125a0da9565ad8d88b215e2ca4559c4442c7cb270443479915feabbe7",
+        "step_counts": [
+          92070781,
+          92070781
+        ],
+        "max_memory_cells": [
+          169413,
+          169413
+        ],
+        "execution_seconds": 109.7493,
+        "peak_rss_bytes": 656400384,
+        "emitted_functions": 7,
+        "emitted_blocks": 113,
+        "emitted_instructions": 1114
+      },
+      "generated_application_artifact": {
+        "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/backend_policy_vm_self_consumed_bounded_sequence_supported.artifact.json",
+        "provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/backend_policy_vm_self_consumed_bounded_sequence_supported.artifact.artifact.provenance.json",
+        "artifact_id": "sha256:67b9b5d19b616a600b23fd62f506895476548564a38e3a6b3fb0affdfb72de79",
+        "sha256": "708db40f12707f7dc202157744b8a4170141b0c4a00ca6290f7eef0fdad42f59",
+        "bytes": 454194,
+        "deterministic_seal_bytes_equal": true,
+        "canonical_vm2_admission": "PASS",
+        "execution": "PASS",
+        "locked_stage0_value_and_type_identity_parity": "PASS",
+        "cases": 3,
+        "vm2_peak_rss_bytes": 29945856,
+        "vm2_elapsed_seconds": 0.0746
+      },
+      "vm_memory_accounting": {
+        "classification": "overly_conservative_recursive_cell_accounting_for_shared_aggregate_storage",
+        "envelope_cells": 10000000,
+        "before_exhaustion": {
+          "status": "budget_exhausted",
+          "steps": 14708853,
+          "max_memory_cells": 10006907,
+          "memory_cells_limit": 10000000,
+          "peak_rss_bytes": 445558784,
+          "execution_wall_seconds": 116.1046,
+          "vm_process_elapsed_seconds": 118.0323,
+          "max_memory_cells_censored": true,
+          "actual_retained_cells_from_shared_storage_telemetry": 77811,
+          "unique_aggregate_storage_nodes": 9135
+        },
+        "same_progress_after_fix": {
+          "before_steps": 14708853,
+          "before_reported_max_memory_cells": 10006907,
+          "before_actual_retained_cells": 77811,
+          "after": {
+            "outcome": "budget_exhausted_by_step_limit",
+            "step_budget": 14708853,
+            "steps": 14708854,
+            "max_memory_cells": 77815,
+            "memory_cells": 77815,
+            "memory_cells_limit": 10000000,
+            "wall_seconds": 18.18,
+            "peak_rss_bytes": 445014016
+          },
+          "actual_retained_cells_delta": 4,
+          "wall_seconds_before": 117.82,
+          "wall_seconds_after": 18.18,
+          "wall_speedup": 6.481
+        },
+        "completed_after_fix": {
+          "max_memory_cells": 169413,
+          "memory_cells_limit": 10000000,
+          "peak_rss_bytes": 656400384,
+          "execution_wall_seconds": 109.7493,
+          "steps": 92070781
+        },
+        "frame_value_debug_regression": "mncs-vm/tests/views.rs::shared_aggregate_debug_shows_same_value_in_caller_and_callee_frames",
+        "accounting_regression": "mncs-vm/tests/views.rs::shared_aggregate_payload_is_counted_once_across_call_frames",
+        "focused_test_status": "PASS",
+        "ssa_last_use_optimization_required": false,
+        "resource_envelope_increased": false
+      },
+      "bounded_sequence_regression": {
+        "evidence": "evidence/native-vm-emit-bounded-sequence-20261129.json",
+        "status": "PASS",
+        "bounded_and_empty_literals": true,
+        "fresh_vm_admission_and_stage0_parity": true
+      },
+      "environment_continuation": {
+        "status": "ready_for_both_owner_scoped_sessions",
+        "campaign_id": "cmp_d3b11f517b2c8202",
+        "compiler_session_id": "ses_7094e3a112cc9c7f",
+        "compiler_work_intent": "int_f8d518af0bc6118c",
+        "compiler_continuation": "ready",
+        "vm_session_id": "ses_c4ebee4aa6f67dd1",
+        "vm_work_intent": "int_842c13414aff551f",
+        "vm_continuation": "ready",
+        "authority_denial_reproduced": false,
+        "assessment": "Exact session and campaign continuation linked each registered checkout to its owner-scoped Work Intent; no cross-repository write grant was required for the separate repository session.",
+        "readiness_note": "Compiler context reported no blocking or required-unavailable capability; compiler-next-generation remains an optional undeclared invocation capability and was not used."
+      },
+      "self_consumption": "PASS_FOR_BACKEND_POLICY_MODULE",
+      "stage1_claimed": false,
+      "stage2_claimed": false,
+      "stage1_to_stage2_rebuild": "UNKNOWN",
+      "next_frontier": "Use the preserved <8,1024> compiler artifact to self-consume a larger compiler-owned source closure, then meet the established Stage-1 to Stage-2 rebuild criteria. Keep full Stage-1 and Stage-2 claims UNKNOWN until those criteria pass.",
+      "evidence_artifact": "evidence/self-host-stage1-backend-policy-self-consumption-20261129-vm-bounded-sequence-supported-final.json",
+      "evidence_sha256": "6f9bb382992f025d9938e1fdcd0d02d84d85219670d2e636297d5d9e951fdd91"
     }
   ],
   "retained_legacy_campaign_frontier_update_20261017": {
@@ -18253,7 +18434,7 @@
       "selected_intent_repositories": [
         "mncs-compiler"
       ],
-      "missing_authority": "No exact owner-approved campaign/repository scope grant for mncs-language is configured in Control; its supported grant path requires that owner grant, and this campaign\u2019s current work intent includes only mncs-compiler.",
+      "missing_authority": "No exact owner-approved campaign/repository scope grant for mncs-language is configured in Control; its supported grant path requires that owner grant, and this campaign’s current work intent includes only mncs-compiler.",
       "language_write_attempted": false
     },
     "environment_continuity": {
@@ -18264,7 +18445,7 @@
     },
     "stage1_claimed": false,
     "stage2_claimed": false,
-    "next_frontier": "Advance mncs.test.digest::digest_app through Forge\u2019s authorized native application route; in parallel, correct the remaining Control bare-root continuation selection under its owning scope and implement Language-owned verified-fact reuse when the exact mncs-language grant is available."
+    "next_frontier": "Advance mncs.test.digest::digest_app through Forge’s authorized native application route; in parallel, correct the remaining Control bare-root continuation selection under its owning scope and implement Language-owned verified-fact reuse when the exact mncs-language grant is available."
   },
   "current_campaign_effectful_digest_app_canonical_vm_20261019": {
     "kind": "mncs.compiler.native-test-digest-canonical-vm-execution",
@@ -19119,7 +19300,7 @@
     "tokens_compared": 3161,
     "elapsed_seconds": 12.322,
     "execution_mode": "retained_cranelift",
-    "scope": "The complete focused Segment suite matched locked Stage-0 lexical facts. The malformed-byte fixtures remain; the valid caf\u00e9 module header is no longer misclassified as malformed UTF-8."
+    "scope": "The complete focused Segment suite matched locked Stage-0 lexical facts. The malformed-byte fixtures remain; the valid café module header is no longer misclassified as malformed UTF-8."
   },
   "current_campaign_cp0001_smoke_revalidation_20261019": {
     "kind": "cp0001-current-source-smoke-revalidation",
@@ -20530,7 +20711,7 @@
     "limitations": [
       "The local bounded structured-file provider completes single-test and two-test paths, a combined eight-case heterogeneous-artifact batch, and a three-call retained VM session over that batch; the seven-case mncs-test self-suite is also exercised separately. Execution still uses the local adapter rather than Forge, Environment, and canonical Store, and it does not prove fresh-process Store readback."
     ],
-    "scope": "The harness now preserves a unique immutable checkout report per run while exporting the verifier payload under the exact declared shareable name into each invocation\u2019s isolated artifact directory. Two back-to-back authenticated verification runs passed. Store readback covers the verifier report; provider execution remains on the bounded local canonical-VM adapter and does not establish Forge execution."
+    "scope": "The harness now preserves a unique immutable checkout report per run while exporting the verifier payload under the exact declared shareable name into each invocation’s isolated artifact directory. Two back-to-back authenticated verification runs passed. Store readback covers the verifier report; provider execution remains on the bounded local canonical-VM adapter and does not establish Forge execution."
   },
   "current_campaign_source_byte_at_global_frontier_20261020": {
     "kind": "source-byte-at-global-canonical-vm-frontier",
@@ -27713,5 +27894,161 @@
     "stage1_claimed": false,
     "stage2_claimed": false,
     "evidence": "evidence/self-host-stage1-project-emission-admitted-20261128.json"
+  },
+  "current_campaign_stage1_compiler_self_consumption_20261129": {
+    "kind": "vm-hosted-compiler-self-consumption",
+    "campaign_id": "cmp_d3b11f517b2c8202",
+    "status": "passed_compiler_owned_module_self_consumption",
+    "observed_at": "2026-11-30T06:54:58Z",
+    "baseline_compiler_revision": "54d098c9f699972fc9a88faf710e65c48e24df06",
+    "compiler_branch": "campaign/stage1-self-consumption-20261129-agent2",
+    "compiler_revision_at_run": "54d098c9f699972fc9a88faf710e65c48e24df06",
+    "compiler_source_manifest_sha256": "2749e4107af48ebc13733ad07a3a41a39b552149542967d05a0726d76c3c6f8a",
+    "compiler_worktree_diff_at_artifact_generation_sha256": "7008117176282c0c71c1803525695098d64df0d1f8af5e291e595fda899efafa",
+    "compiler_execution_worktree_diff_sha256": "af83888c60bb78002df547fcec085cd18b06a43a74798b6fdeb40a8eb1d959a2",
+    "tested_source_commit_containing": null,
+    "target_source": {
+      "module": "mncs.compiler.backend_policy.v1",
+      "source_id": "src/compiler/backend_policy.mncs",
+      "bytes": 7603,
+      "sha256": "ec5c0a48d4025d0e68c8bfef49a1a791721775ad6191e4a57030ef12de5f48e3",
+      "unchanged": true
+    },
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module<8,1024>",
+    "compiler_runtime_specialization": [
+      8,
+      1024
+    ],
+    "outer_bootstrap_specialization": [
+      4096,
+      1024
+    ],
+    "candidate_probe_sha256": "c4394dddfd874409d7f32de851f25c65399c117e63f270b766745a7fb2f83f08",
+    "candidate_probe_language_revision": "6a9f15ae6c406bb3b9e54863bdd2b09e8d3d4462",
+    "locked_stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+    "locked_stage0_probe_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+    "candidate_and_oracle_distinct": true,
+    "canonical_vm_revision": "da99dee282336c5acdc91359b14f477745c77f77",
+    "canonical_vm_binary_sha256": "6b826430b9da4870beb72f493a270b29763470bc082b291bccb93659dfe4820b",
+    "compiler_artifact": {
+      "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler_8_1024_bounded_sequence_supported.artifact.json",
+      "artifact_id": "sha256:9e284bb164cb47a570ffbe8d93c6472cad6b0be54c982a92eb34c8092f0c1bc2",
+      "sha256": "ff8a924cb6012335200d25140491a8e975b99877eee2eec6258853910c7c1e75",
+      "bytes": 66644895,
+      "canonical_vm1_admission": "PASS",
+      "reused_from_custody_for_final_execution": true,
+      "generation_provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler_8_1024_bounded_sequence_supported.artifact.artifact.provenance.json",
+      "generation_probe_elapsed_seconds": 684.896,
+      "generation_probe_peak_rss_bytes": 8307949568,
+      "generation_response_bytes": 181843889,
+      "bootstrap_cache_key": "aa07903cbacb42885168addb691ecc948cf026a37aa405e55491b97265b57fea",
+      "bootstrap_cache_hit": true,
+      "address_space_guard_bytes": 8589934592
+    },
+    "deterministic_self_consumption": {
+      "status": "PASS",
+      "two_runs_byte_equal": true,
+      "wire_result_sha256": "55093b5125a0da9565ad8d88b215e2ca4559c4442c7cb270443479915feabbe7",
+      "step_counts": [
+        92070781,
+        92070781
+      ],
+      "max_memory_cells": [
+        169413,
+        169413
+      ],
+      "execution_seconds": 109.7493,
+      "peak_rss_bytes": 656400384,
+      "emitted_functions": 7,
+      "emitted_blocks": 113,
+      "emitted_instructions": 1114
+    },
+    "generated_application_artifact": {
+      "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/backend_policy_vm_self_consumed_bounded_sequence_supported.artifact.json",
+      "provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/backend_policy_vm_self_consumed_bounded_sequence_supported.artifact.artifact.provenance.json",
+      "artifact_id": "sha256:67b9b5d19b616a600b23fd62f506895476548564a38e3a6b3fb0affdfb72de79",
+      "sha256": "708db40f12707f7dc202157744b8a4170141b0c4a00ca6290f7eef0fdad42f59",
+      "bytes": 454194,
+      "deterministic_seal_bytes_equal": true,
+      "canonical_vm2_admission": "PASS",
+      "execution": "PASS",
+      "locked_stage0_value_and_type_identity_parity": "PASS",
+      "cases": 3,
+      "vm2_peak_rss_bytes": 29945856,
+      "vm2_elapsed_seconds": 0.0746
+    },
+    "vm_memory_accounting": {
+      "classification": "overly_conservative_recursive_cell_accounting_for_shared_aggregate_storage",
+      "envelope_cells": 10000000,
+      "before_exhaustion": {
+        "status": "budget_exhausted",
+        "steps": 14708853,
+        "max_memory_cells": 10006907,
+        "memory_cells_limit": 10000000,
+        "peak_rss_bytes": 445558784,
+        "execution_wall_seconds": 116.1046,
+        "vm_process_elapsed_seconds": 118.0323,
+        "max_memory_cells_censored": true,
+        "actual_retained_cells_from_shared_storage_telemetry": 77811,
+        "unique_aggregate_storage_nodes": 9135
+      },
+      "same_progress_after_fix": {
+        "before_steps": 14708853,
+        "before_reported_max_memory_cells": 10006907,
+        "before_actual_retained_cells": 77811,
+        "after": {
+          "outcome": "budget_exhausted_by_step_limit",
+          "step_budget": 14708853,
+          "steps": 14708854,
+          "max_memory_cells": 77815,
+          "memory_cells": 77815,
+          "memory_cells_limit": 10000000,
+          "wall_seconds": 18.18,
+          "peak_rss_bytes": 445014016
+        },
+        "actual_retained_cells_delta": 4,
+        "wall_seconds_before": 117.82,
+        "wall_seconds_after": 18.18,
+        "wall_speedup": 6.481
+      },
+      "completed_after_fix": {
+        "max_memory_cells": 169413,
+        "memory_cells_limit": 10000000,
+        "peak_rss_bytes": 656400384,
+        "execution_wall_seconds": 109.7493,
+        "steps": 92070781
+      },
+      "frame_value_debug_regression": "mncs-vm/tests/views.rs::shared_aggregate_debug_shows_same_value_in_caller_and_callee_frames",
+      "accounting_regression": "mncs-vm/tests/views.rs::shared_aggregate_payload_is_counted_once_across_call_frames",
+      "focused_test_status": "PASS",
+      "ssa_last_use_optimization_required": false,
+      "resource_envelope_increased": false
+    },
+    "bounded_sequence_regression": {
+      "evidence": "evidence/native-vm-emit-bounded-sequence-20261129.json",
+      "status": "PASS",
+      "bounded_and_empty_literals": true,
+      "fresh_vm_admission_and_stage0_parity": true
+    },
+    "environment_continuation": {
+      "status": "ready_for_both_owner_scoped_sessions",
+      "campaign_id": "cmp_d3b11f517b2c8202",
+      "compiler_session_id": "ses_7094e3a112cc9c7f",
+      "compiler_work_intent": "int_f8d518af0bc6118c",
+      "compiler_continuation": "ready",
+      "vm_session_id": "ses_c4ebee4aa6f67dd1",
+      "vm_work_intent": "int_842c13414aff551f",
+      "vm_continuation": "ready",
+      "authority_denial_reproduced": false,
+      "assessment": "Exact session and campaign continuation linked each registered checkout to its owner-scoped Work Intent; no cross-repository write grant was required for the separate repository session.",
+      "readiness_note": "Compiler context reported no blocking or required-unavailable capability; compiler-next-generation remains an optional undeclared invocation capability and was not used."
+    },
+    "self_consumption": "PASS_FOR_BACKEND_POLICY_MODULE",
+    "stage1_claimed": false,
+    "stage2_claimed": false,
+    "stage1_to_stage2_rebuild": "UNKNOWN",
+    "next_frontier": "Use the preserved <8,1024> compiler artifact to self-consume a larger compiler-owned source closure, then meet the established Stage-1 to Stage-2 rebuild criteria. Keep full Stage-1 and Stage-2 claims UNKNOWN until those criteria pass.",
+    "evidence_artifact": "evidence/self-host-stage1-backend-policy-self-consumption-20261129-vm-bounded-sequence-supported-final.json",
+    "evidence_sha256": "6f9bb382992f025d9938e1fdcd0d02d84d85219670d2e636297d5d9e951fdd91"
   }
 }

@@ -25,7 +25,8 @@ SOURCE = (
     "fn computed(value: u64) -> (r: u64) { "
     "return match value + 1 { 0 => 10, _ => 20 }; } "
     "fn called(value: u64) -> (r: u64) { "
-    "return match classify(value) { 0 => 10, _ => 20 }; }"
+    "return match classify(value) { 0 => 10, _ => 20 }; } "
+    "fn truth() -> (r: bool) { return true; }"
 )
 
 
@@ -78,11 +79,12 @@ def run():
         native = decode(native_wire)
         functions = wire_linked(field(native_wire, "functions"))
         assert native["valid"] is True, native
-        assert native["function_count"] == 4, native
-        assert native["supported_function_count"] == native["verified_function_count"] == 4, native
+        assert native["function_count"] == 5, native
+        assert native["supported_function_count"] == native["verified_function_count"] == 5, native
 
         switches = []
         operation_slots = []
+        constant_kinds = []
         for function in functions:
             verified = call(ssa, SSA_MODULE, "verify_function", [*args, function])
             assert verified["returned"] == [{"boolean": {"value": True}}], verified
@@ -98,9 +100,16 @@ def run():
                 for instruction in wire_linked(field(block, "instructions"))
                 if field(instruction, "kind")["integer"]["value"] == 9
             )
+            constant_kinds.extend(
+                field(instruction, "kind")["integer"]["value"]
+                for block in wire_linked(field(function, "blocks"))
+                for instruction in wire_linked(field(block, "instructions"))
+                if field(instruction, "kind")["integer"]["value"] in (0, 1)
+            )
 
         assert len(switches) == 4, len(switches)
-        assert len(oracle["ssa"].get("functions", [])) == 4, oracle["ssa"]
+        assert 1 in constant_kinds, constant_kinds
+        assert len(oracle["ssa"].get("functions", [])) == 5, oracle["ssa"]
         assert 8 in operation_slots, operation_slots
         return {
             "source_sha256": hashlib.sha256(raw).hexdigest(),
@@ -111,6 +120,7 @@ def run():
             "stage0_ssa_functions": len(oracle["ssa"].get("functions", [])),
             "computed_subject_forms": ["select operation", "binary expression", "function call"],
             "native_operation_slots": operation_slots,
+            "native_constant_kinds": sorted(set(constant_kinds)),
             "stage0_diagnostics": oracle.get("diagnostics", []),
         }
     finally:

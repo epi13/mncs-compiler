@@ -574,6 +574,7 @@ def source_manifest(sources):
 
 def run_request(target, sources, page_bound, step_budget):
     targs = [sem.nat_arg(page_bound), sem.nat_arg(PROJECT_STRIDE)]
+    selected_backend = batch.backend_policy.resolve("project")
     env = {
         "MNCS_LIBRARY_PATH": f"{ROOT / 'src'}:{batch.single_emit.STDLIB_ROOT / 'library'}",
         "MNCS_PROBE_BIN": str(batch.single_emit.PROBE_BIN),
@@ -582,8 +583,7 @@ def run_request(target, sources, page_bound, step_budget):
         "MNCS_PROBE_MODULES": "source,lexer,parser,segment,decl,flow,ssa,project",
         "MNCS_PROBE_LIBRARY_MODULES": f"{EMITTER},mncs.std.text_utf8.v1",
         "MNCS_PROBE_EXECUTION_MODULES": EMITTER,
-        "MNCS_PROBE_BACKEND": batch.backend_policy.resolve("project"),
-        "MNCS_PROBE_BACKEND_ROOTS": PRODUCER,
+        "MNCS_PROBE_BACKEND": selected_backend,
         "MNCS_PROBE_CACHE_DIR": str(batch.single_emit.CACHE_DIR),
         "MNCS_PROBE_MAX_ADDRESS_SPACE_BYTES": str(MEMORY_LIMIT),
         "MNCS_PROBE_RELEASE_PROGRAMS_AFTER_IDENTITIES": os.environ.get(
@@ -594,6 +594,11 @@ def run_request(target, sources, page_bound, step_budget):
         ]),
         "MNCS_PROBE_TELEMETRY": "1",
     }
+    # The body interpreter intentionally removes MNCS_PROBE_BACKEND before
+    # launching the probe. Backend-root selection belongs to Cranelift and
+    # fails closed when left behind without that backend selection.
+    if selected_backend != "reference_interpreter":
+        env["MNCS_PROBE_BACKEND_ROOTS"] = PRODUCER
     started = time.monotonic()
     with patch.dict(os.environ, env):
         probe = project.Probe()

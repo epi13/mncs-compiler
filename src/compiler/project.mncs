@@ -474,7 +474,10 @@ record MaterializedProviderBuild {
 
 record ModuleBuild { rest: ModuleList, acc: ModuleList, valid: bool, count: u64, parse_failed: bool, parse_index: u64, parse_start: u64, parse_end: u64 }
 fn build_modules<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], target_source_index: u64, target_only: bool) -> (result: ModuleBuild) {
-    iterate i over sources carrying st: ModuleBuild = ModuleBuild {
+    // Prepend modules while visiting source descriptors in reverse so the
+    // final accumulator is already in source order. Keeping a second reversed
+    // list of ParsedModule values retains the large parsed ASTs twice.
+    iterate i up_to 64 carrying st: ModuleBuild = ModuleBuild {
         rest: ModuleList.MNil,
         acc: ModuleList.MNil,
         valid: true,
@@ -484,7 +487,9 @@ fn build_modules<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages:
         parse_start: 0,
         parse_end: 0
     } {
-        next st = build_one_module<M, N>(sources, flat_pages, i, target_source_index, target_only, st);
+        if i >= sources.len { return st; }
+        let source_index: u64 = sources.len - i - 1;
+        next st = build_one_module<M, N>(sources, flat_pages, source_index, target_source_index, target_only, st);
     }
     return st;
 }
@@ -493,6 +498,7 @@ fn build_one_module<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pag
     let item: ProjectSource = sources[index];
     let pages: [[byte; up_to N]; up_to 1024] = module_pages<M, N>(sources, flat_pages, index);
     let unit: decl.Unit = parse_project_unit<M, N>(pages, item.stride, item.total, index, target_source_index, target_only);
+    let replace_parse_failure: bool = !(unit.ok) && (!(st.parse_failed) || index < st.parse_index);
     return ModuleBuild {
         rest: st.rest,
         acc: ModuleList.MCons {
@@ -507,9 +513,9 @@ fn build_one_module<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pag
         valid: st.valid && unit.ok,
         count: st.count + 1,
         parse_failed: st.parse_failed || !(unit.ok),
-        parse_index: select(st.parse_failed, st.parse_index, index),
-        parse_start: select(st.parse_failed, st.parse_start, unit.err_start),
-        parse_end: select(st.parse_failed, st.parse_end, unit.err_end)
+        parse_index: select(replace_parse_failure, index, st.parse_index),
+        parse_start: select(replace_parse_failure, unit.err_start, st.parse_start),
+        parse_end: select(replace_parse_failure, unit.err_end, st.parse_end)
     };
 }
 fn parse_project_unit<M: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 1024], stride: u64, total: u64, source_index: u64, target_source_index: u64, target_only: bool) -> (result: decl.Unit) {
@@ -4042,7 +4048,7 @@ fn compile_project<M: Nat, N: Nat>(snapshot: ProjectSnapshot, flat_pages: [[byte
     // the project exactly like the old source/view count mismatch did.
     let counts_match: bool = descriptors_cover<M, N>(snapshot.sources, flat_pages);
     let built: ModuleBuild = build_modules<M, N>(snapshot.sources, flat_pages, 0, false);
-    let parsed: ModuleList = reverse_modules<64>(snapshot.sources, built.acc);
+    let parsed: ModuleList = built.acc;
     let duplicate: DiagnosticList = duplicate_modules<M, N>(snapshot.sources, flat_pages, parsed);
     let resolved: Resolution = resolve_imports<M, N>(snapshot.sources, flat_pages, parsed);
     let local_nominals: NominalModuleList = collect_local_nominal_modules<M, N>(snapshot.sources, flat_pages, parsed);
@@ -4081,7 +4087,7 @@ fn compile_project_target_with_context<M: Nat, N: Nat>(snapshot: ProjectSnapshot
     // Parse target bodies for lowering; parse provider bodies fully for the
     // same syntax diagnostics, then retain only their import signatures.
     let built: ModuleBuild = build_modules<M, N>(snapshot.sources, flat_pages, target_source_index, true);
-    let parsed: ModuleList = reverse_modules<64>(snapshot.sources, built.acc);
+    let parsed: ModuleList = built.acc;
     let duplicate: DiagnosticList = duplicate_modules<M, N>(snapshot.sources, flat_pages, parsed);
     let resolved: Resolution = resolve_imports<M, N>(snapshot.sources, flat_pages, parsed);
     let local_nominals: NominalModuleList = collect_local_nominal_modules<M, N>(snapshot.sources, flat_pages, parsed);

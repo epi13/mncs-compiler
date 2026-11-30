@@ -287,25 +287,43 @@ fn byte_at_global<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
 
 fn utf8_scalar_global<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, at: u64) -> (result: Utf8Scalar) {
     if at >= total { return Utf8Scalar { scalar: 0, next: at, valid: false }; }
-    let b0: u64 = byte_at_global<P, N>(pages, stride, total, at);
-    if b0 >= 256 { return Utf8Scalar { scalar: 0, next: at + 1, valid: false }; }
+    if stride == 0 { return Utf8Scalar { scalar: 0, next: at + 1, valid: false }; }
+    let page_index: u64 = at / stride;
+    let intra: u64 = at % stride;
+    if page_index >= pages.len { return Utf8Scalar { scalar: 0, next: at + 1, valid: false }; }
+    let view: [byte; up_to N] = pages[page_index];
+    if intra >= view.len { return Utf8Scalar { scalar: 0, next: at + 1, valid: false }; }
+    // Most compiler identifiers are ASCII. Select the first byte from the
+    // already-addressed page so a scalar decode does not allocate a general
+    // global-byte frame for every source position.
+    let b0: u64 = view[intra] as u64;
     if b0 < 128 { return Utf8Scalar { scalar: b0, next: at + 1, valid: true }; }
     let need: u64 = utf8_lead_continuations(b0);
     if need == 0 { return Utf8Scalar { scalar: 0, next: at + 1, valid: false }; }
     if at + need >= total { return Utf8Scalar { scalar: 0, next: at + 1, valid: false }; }
-    let b1: u64 = byte_at_global<P, N>(pages, stride, total, at + 1);
+    let same_page: bool = stride - intra > need && view.len - intra > need;
+    let b1: u64 = match select(same_page, 1, 0) {
+        1 => view[intra + 1] as u64,
+        _ => byte_at_global_delta<P, N>(pages, stride, total, at, 1)
+    };
     if !(utf8_first_continuation_valid(b0, b1)) {
         return Utf8Scalar { scalar: 0, next: at + 1, valid: false };
     }
     if need == 1 {
         return Utf8Scalar { scalar: (b0 - 192) * 64 + b1 % 64, next: at + 2, valid: true };
     }
-    let b2: u64 = byte_at_global<P, N>(pages, stride, total, at + 2);
+    let b2: u64 = match select(same_page, 1, 0) {
+        1 => view[intra + 2] as u64,
+        _ => byte_at_global_delta<P, N>(pages, stride, total, at, 2)
+    };
     if !(utf8_continuation(b2)) { return Utf8Scalar { scalar: 0, next: at + 1, valid: false }; }
     if need == 2 {
         return Utf8Scalar { scalar: (b0 - 224) * 4096 + (b1 % 64) * 64 + b2 % 64, next: at + 3, valid: true };
     }
-    let b3: u64 = byte_at_global<P, N>(pages, stride, total, at + 3);
+    let b3: u64 = match select(same_page, 1, 0) {
+        1 => view[intra + 3] as u64,
+        _ => byte_at_global_delta<P, N>(pages, stride, total, at, 3)
+    };
     if !(utf8_continuation(b3)) { return Utf8Scalar { scalar: 0, next: at + 1, valid: false }; }
     return Utf8Scalar { scalar: (b0 - 240) * 262144 + (b1 % 64) * 4096 + (b2 % 64) * 64 + b3 % 64, next: at + 4, valid: true };
 }
@@ -780,7 +798,15 @@ fn byte_window4_page<N: Nat>(view: [byte; up_to N], selected_page: u64, address:
 
 fn byte_at_global_delta<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, offset: u64, delta: u64) -> (result: u64) {
     if offset > 18446744073709551615 - delta { return 256; }
-    return byte_at_global<P, N>(pages, stride, total, offset + delta);
+    let at: u64 = offset + delta;
+    if stride == 0 { return 256; }
+    if at >= total { return 256; }
+    let page_index: u64 = at / stride;
+    let intra: u64 = at % stride;
+    if page_index >= pages.len { return 256; }
+    let page: [byte; up_to N] = pages[page_index];
+    if intra >= page.len { return 256; }
+    return page[intra] as u64;
 }
 
 fn missing_window4() -> (result: ByteWindow4) {

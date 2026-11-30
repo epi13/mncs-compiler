@@ -114,7 +114,7 @@ record VmSchemas {
 // 16 = RecordConstruct (ty = record VmType, field_names = source-order field names)
 // 17 = ViewConstruct (from_ty = source sequence VmType, ty = UpTo view VmType)
 // 18 = RecordProject (from_ty = nominal record VmType, ty = field VmType, op_code = field_index, field_names = [field_name])
-// 19 = SequenceConstruct (ty = exact scalar sequence VmType, from_ty = scalar element VmType, inputs = element value ids)
+// 19 = SequenceConstruct (ty = contextual scalar sequence VmType, imm_u64 = actual element count, from_ty = scalar element VmType, inputs = element value ids)
 // 20 = FiniteConstruct (ty = finite VmType, callee_identity = variant_identity, op_code = discriminant, field_names = payload field names, inputs = payload value ids)
 // 21 = FinitePayloadProject (from_ty = finite VmType, ty = field VmType, callee_identity = variant_identity, op_code = discriminant, field_names = [field_name], inputs = [subject])
 // 22 = FiniteIsVariant (from_ty = finite VmType, ty = bool, callee_identity = variant_identity, op_code = discriminant, inputs = [subject])
@@ -2632,10 +2632,14 @@ record SeqConstructCheck {
     done: bool
 }
 fn lower_vm_seq_construct(val_types: VmValueList, inst: ssa.Instruction, res_ty: VmType) -> (result: InstLowerResult) {
-    if !(is_single_level_seq_vm_type(res_ty)) || res_ty.bound_kind != 1 || res_ty.bound_value == 0 {
+    if !(is_single_level_seq_vm_type(res_ty)) || (res_ty.bound_kind != 1 && res_ty.bound_kind != 2) || res_ty.bound_value == 0 {
         return inst_error(4);
     }
-    if inst.argc != res_ty.bound_value || inst.operator != res_ty.bound_value {
+    if inst.argc > 1024 || inst.operator != inst.argc {
+        return inst_error(7);
+    }
+    if (res_ty.bound_kind == 1 && inst.argc != res_ty.bound_value)
+        || (res_ty.bound_kind == 2 && inst.argc > res_ty.bound_value) {
         return inst_error(7);
     }
     let elem_ty: VmType = seq_element_vm_type(res_ty);
@@ -2653,12 +2657,12 @@ fn lower_vm_seq_construct(val_types: VmValueList, inst: ssa.Instruction, res_ty:
     return finish_seq_construct(inst, res_ty, elem_ty, st);
 }
 fn finish_seq_construct(inst: ssa.Instruction, res_ty: VmType, elem_ty: VmType, st: SeqConstructCheck) -> (result: InstLowerResult) {
-    if !(st.ok) || !(st.done) || st.count != res_ty.bound_value { return inst_error(7); }
+    if !(st.ok) || !(st.done) || st.count != inst.argc { return inst_error(7); }
     return InstLowerResult {
         ok: true, error_code: 0,
         inst: VmInstruction {
             id: inst.id, result: inst.result, opcode: 19, op_code: 0, intent: 0,
-            imm_u64: res_ty.bound_value, imm_bool: false,
+            imm_u64: inst.argc, imm_bool: false,
             ty: res_ty, from_ty: elem_ty,
             inputs: inst.inputs, callee_identity: VmIdentityRef.VINone,
             callee_nat_args: VmNatArgList.NANil, field_names: VmNameList.VNNil
@@ -5291,6 +5295,9 @@ fn lower_spec_inst_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
     };
 }
 fn resolve_spec_inst_result_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, inst: ssa.Instruction, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, nat_args: VmNatArgList, val_types: VmValueList) -> (result: VmType) {
+    if inst.kind == 18 {
+        return resolve_spec_seq_construct_result_type<P, N>(pages, stride, total, inst, nominals, schemas, nat_args);
+    }
     let non_seq: VmType = resolve_sem_type_with_nats<P, N>(pages, stride, total, inst.ty, nominals, schemas, nat_args);
     if non_seq.valid { return non_seq; }
     if is_seq_sem_type(inst.ty) {
@@ -5300,6 +5307,21 @@ fn resolve_spec_inst_result_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
         }
     }
     return invalid_vm_type();
+}
+fn resolve_spec_seq_construct_result_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, inst: ssa.Instruction, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, nat_args: VmNatArgList) -> (result: VmType) {
+    if inst.argc > 1024 || inst.operator != inst.argc {
+        return invalid_vm_type();
+    }
+    let declared: VmType = resolve_sem_type_with_nats<P, N>(pages, stride, total, inst.ty, nominals, schemas, nat_args);
+    if !(declared.valid) || !(is_single_level_seq_vm_type(declared))
+        || (declared.bound_kind != 1 && declared.bound_kind != 2) || declared.bound_value == 0 {
+        return invalid_vm_type();
+    }
+    if (declared.bound_kind == 1 && inst.argc != declared.bound_value)
+        || (declared.bound_kind == 2 && inst.argc > declared.bound_value) {
+        return invalid_vm_type();
+    }
+    return declared;
 }
 fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: decl.NominalTypeIdentityList, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, st: SpecInstListWalk, inst: ssa.Instruction, rest: ssa.InstructionList) -> (result: SpecInstListWalk) {
     if !(effects_empty(inst.effects)) || !(capabilities_empty(inst.capabilities)) {
@@ -5335,7 +5357,9 @@ fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
     if inst.kind == 18 {
         let sc: InstLowerResult = lower_vm_seq_construct(st.val_types, inst, res_ty);
         if !(sc.ok) { return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: sc.error_code, error_inst: inst.id }; }
-        return SpecInstListWalk { ..st, rest: rest, acc: VmInstructionList.VICons { head: sc.inst, tail: st.acc }, count: st.count + 1, ok: true, error_code: 0, error_inst: 0 };
+        let already_has: bool = vm_val_matches_type(st.val_types, inst.result, res_ty);
+        let next_vals: VmValueList = maybe_prepend_vm_value(already_has, st.val_types, inst.result, res_ty);
+        return SpecInstListWalk { ..st, rest: rest, val_types: next_vals, acc: VmInstructionList.VICons { head: sc.inst, tail: st.acc }, count: st.count + 1, ok: true, error_code: 0, error_inst: 0 };
     }
     if inst.kind == 19 {
         let sp: InstLowerResult = lower_vm_seq_replace(st.val_types, inst, res_ty);

@@ -328,13 +328,25 @@ def _vm_inst_kind(inst, record_names=None, finite_names=None, rec_by_index=None,
         }
     if opcode == 19:
         seq_ty = _body_type(inst["ty"], record_names, finite_names, rec_by_index, fin_by_index)
-        assert isinstance(seq_ty, dict) and "sequence" in seq_ty and "exact" in seq_ty["sequence"]["bound"], (
-            f"SequenceConstruct must produce exact sequence type: {seq_ty}"
+        actual_length = int(inst["imm_u64"])
+        assert isinstance(seq_ty, dict) and "sequence" in seq_ty, (
+            f"SequenceConstruct must produce a sequence type: {seq_ty}"
         )
+        result_bound = seq_ty["sequence"]["bound"]
+        if "exact" in result_bound:
+            assert result_bound["exact"] == actual_length, (
+                f"SequenceConstruct exact result length must match its operands: {seq_ty} vs {actual_length}"
+            )
+        elif "up_to" in result_bound:
+            assert actual_length <= result_bound["up_to"], (
+                f"SequenceConstruct length must fit its bounded result type: {seq_ty} vs {actual_length}"
+            )
+        else:
+            raise AssertionError(f"SequenceConstruct result must have exact or bounded type: {seq_ty}")
         return {
             "SequenceConstruct": {
                 "element_type": seq_ty["sequence"]["element"],
-                "length": seq_ty["sequence"]["bound"]["exact"],
+                "length": actual_length,
             }
         }
     if opcode == 20:

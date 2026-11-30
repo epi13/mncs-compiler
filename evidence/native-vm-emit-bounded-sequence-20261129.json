@@ -1,0 +1,85 @@
+{
+  "status": "passed",
+  "provenance": {
+    "executable_program_producer": "mncs.compiler.vm_emit.v1::compile_and_emit_vm_module",
+    "native_ssa_producer": "mncs.compiler.ssa.v1::lower_flow_unit_value_ssa",
+    "transport_codec_and_sealer": "tools/native_vm_artifact.py",
+    "independent_vm_admission_and_execution": "/home/epi13/Documents/Projects/mncs-vm/.worktrees/stage1-vm-memory-20261129/target/release/mncs-vm",
+    "host_probe_execution_lock": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+    "compiler_revision": "54d098c9f699972fc9a88faf710e65c48e24df06",
+    "vm_revision": "da99dee282336c5acdc91359b14f477745c77f77",
+    "emitter_source_sha256": "9a8a34c2ba42d06b780ff45601726f422422e7a75cfde98fbfb282d2467917a3"
+  },
+  "utf8_primitives": {
+    "source_path": "/home/epi13/Documents/Projects/mncs-stdlib/library/std/utf8_primitives.mncs",
+    "source_sha256": "6f6cf43073cbd7d0e2fe22977845b38311dc3a61e2b8806607b4c4ab8c267a45",
+    "module": "mncs.std.utf8_primitives.v1",
+    "function_count": 3,
+    "block_count": 27,
+    "instruction_count": 55,
+    "artifact_id": "sha256:1d1c7d1d77c669e20e1538b9241d0adad68f225ed87f6b061a11458c725c14f5",
+    "artifact_sha256": "7c47121ba50424dce5a7140b561155a32c702974b25ff46ac98175c4db63c22b",
+    "artifact_bytes": 39483,
+    "deterministic_across_fresh_processes": true,
+    "emit_process1_wall_s": 186.775,
+    "emit_process1_peak_rss_bytes": 6504009728,
+    "emit_process2_wall_s": 185.933,
+    "emit_process2_peak_rss_bytes": 6511677440,
+    "vm_admission_status": "admitted",
+    "vm_differential_cases": 672,
+    "vm_differential_matches": 672,
+    "vm_session_wall_s": 0.7852,
+    "vm_resident_peak_rss_bytes": 28413952,
+    "vm_max_memory_cells": 33,
+    "vm_max_steps_per_call": 34,
+    "vm_total_steps": 13526
+  },
+  "scalar_call_witness": {
+    "module": "mncs.test.native_vm_scalar_witness.v1",
+    "function_count": 4,
+    "block_count": 8,
+    "instruction_count": 24,
+    "artifact_id": "sha256:b71cac34f68f41ccc67e175c2677a922e8099666c7986d01d9b9b660befe4109",
+    "differential_cases": 9,
+    "differential_matches": 9,
+    "checked_overflow_trap_matched": true,
+    "vm_resident_peak_rss_bytes": 28340224,
+    "vm_max_memory_cells": 20
+  },
+  "bounded_sequence_constructor": {
+    "module": "mncs.test.sequence_constructor.v1",
+    "function_count": 2,
+    "artifact_id": "sha256:7495152d9f43fce11d54d4084c7f2fca503d77b7912120a24fe414bddfa519fb",
+    "bounded_literal_length": 3,
+    "empty_literal_length": 0,
+    "fresh_vm_admitted_and_executed": true,
+    "locked_stage0_parity": true,
+    "vm_resident_peak_rss_bytes": 28389376
+  },
+  "negative_rejections": {
+    "unverified_ssa_invalid_summary": {
+      "ok": false,
+      "error_code": 1
+    },
+    "unverified_ssa_count_mismatch": {
+      "ok": false,
+      "error_code": 1
+    },
+    "unverified_source_type_error": {
+      "ok": false,
+      "error_code": 1
+    },
+    "unsupported_record_type": {
+      "ok": false,
+      "error_code": 4
+    },
+    "unsupported_bounded_loop": {
+      "ok": false,
+      "error_code": 5
+    },
+    "tampered_artifact_vm_admission": {
+      "status": "refused",
+      "returncode": 2
+    }
+  }
+}

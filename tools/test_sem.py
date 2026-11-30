@@ -988,6 +988,14 @@ class Probe:
         if reference_interpreter:
             env.pop("MNCS_PROBE_BACKEND", None)
         env['MNCS_PROBE_MODULES'] = 'source,lexer,parser,segment,decl'
+        library_root = next(
+            (parent / 'mncs-stdlib' / 'library' for parent in ROOT.parents
+             if (parent / 'mncs-stdlib' / 'library' / 'std' / 'text_utf8.mncs').is_file()),
+            None,
+        )
+        assert library_root is not None, 'mncs-stdlib/library with std/text_utf8.mncs is required'
+        env['MNCS_LIBRARY_PATH'] = f"{ROOT / 'src'}:{library_root}"
+        env['MNCS_PROBE_LIBRARY_MODULES'] = 'mncs.std.text_utf8.v1'
         env['MNCS_PROBE_EXECUTION_MODULES'] = 'mncs.compiler.decl.v1'
         if not reference_interpreter:
             env.setdefault('MNCS_PROBE_BACKEND', backend_policy.resolve('sem'))
@@ -1114,6 +1122,58 @@ def paged_nested_match_case(probe):
             'stage0_fact_match': True}
 
 
+def paged_decimal_literal_case(probe):
+    """Decode a split UTF-8 identifier and decimal token across source pages."""
+    literal = '18446744073709551615'
+    header = b'mncs 0.18; module t;'
+    function_start = STRIDE_BOUND - 4
+    before_unicode_name = header + b' ' * (function_start - len(header)) + b'fn '
+    assert len(before_unicode_name) == STRIDE_BOUND - 1
+    prefix = before_unicode_name + 'λ() -> (r: u64) { return 1; } fn f() -> (r: u64) { return '.encode()
+    start = STRIDE_BOUND * 2 - 7
+    assert len(prefix) < start
+    raw = prefix + b' ' * (start - len(prefix)) + literal.encode() + b'; }'
+    assert raw.index('λ'.encode()) == STRIDE_BOUND - 1
+    assert raw.index(literal.encode()) == start
+    chunks = [raw[i:i + STRIDE_BOUND] for i in range(0, len(raw), STRIDE_BOUND)]
+    assert len(chunks) == 3
+
+    text = raw.decode()
+    oracle = probe.send({'oracle': text})
+    reference_diags = [(d['code'], d['span']['start'], d['span']['end'])
+                       for d in probe.send({'elaborate': text})
+                       if d['code'].startswith('MNE')]
+    request = {
+        'schema_version': '0.1',
+        'target': {'module': 'mncs.compiler.decl.v1', 'function': 'prove_unit'},
+        'arguments': [pages_value(chunks), integer(STRIDE_BOUND), integer(len(raw))],
+        'type_arguments': [nat_arg(PAGE_BOUND), nat_arg(STRIDE_BOUND)],
+        'step_budget': 8000000,
+    }
+    response = probe.send(request)
+    assert response['status'] == 'returned', response
+    got = decode(response['returned'][0])
+    obls = flist(got['obls'], 1)
+    native_diags = [(KIND_TO_MNE[o['kind']], o['start'], o['end'])
+                    for o in obls if o['status'] == 1]
+    assert native_diags == reference_diags == [], (native_diags, reference_diags)
+    native_fns = flist(got['unit']['fns'], 1)
+    assert got['ok'] and got['fn_count'] == len(oracle['ast']['functions']) == 2, got
+    native_expr = native_fns[1]['body']['ret']
+    assert native_expr['$v'] == 1, native_expr
+    native_integer = native_expr['$p']
+    stage0_integer = oracle['ast']['functions'][1]['body']['returned_value']['Integer']
+    expected = 18446744073709551615
+    assert native_integer['value'] == expected and not native_integer['overflow'], native_integer
+    assert stage0_integer['value'] == expected, stage0_integer
+    probe.count += 1
+    probe.steps.append(response['steps'])
+    probe.digest.update(json.dumps([request, response['returned']], sort_keys=True).encode())
+    return {'case': 'paged-utf8-scalar-and-decimal-cross-page', 'fails': 0, 'fn_count': 2,
+            'page_count': len(chunks), 'unicode_start': STRIDE_BOUND - 1, 'literal_start': start,
+            'value': expected, 'stage0_value_match': True}
+
+
 def suite():
     probe = Probe()
     details = []
@@ -1143,6 +1203,7 @@ def suite():
             details.append({'case': name, 'fails': len(fails), 'unknowns': sorted(unknowns),
                             'fn_count': got['fn_count']})
         details.append(paged_nested_match_case(probe))
+        details.append(paged_decimal_literal_case(probe))
         # Keep one real compiler module in the deepest proven semantic cell.
         # Its native proof can carry conservative arithmetic/runtime-bound
         # UNKNOWNs; Stage-0 must still accept the same complete source.
@@ -1187,7 +1248,7 @@ def suite():
         assert probe.run('decl', 'sabotage_op_arity', args) is False
         assert probe.run('decl', 'sabotage_op_source', args) is False
         assert probe.run('decl', 'sound_sample', args) is True
-        return {'requests': probe.count, 'cases': len(CASES) + 1,
+        return {'requests': probe.count, 'cases': len(CASES) + 2,
                 'result_sha256': probe.digest.hexdigest(),
                 'execution_steps_total': sum(probe.steps), 'execution_steps_max': max(probe.steps),
                 'execution_mode': ('retained_' + (execution_status['backend'] or 'unknown')) if execution_status['retained_sessions'] else 'reference_interpreter',
