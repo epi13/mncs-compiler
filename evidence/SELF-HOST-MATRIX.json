@@ -10073,7 +10073,7 @@
     "status": "passed_with_expected_proof_rejection",
     "workspace_resolution": "derived from the Compiler linked worktree Git common directory; source repository top-level and Doctor manifest identity checked"
   },
-  "evidence_updated_at": "2026-11-30T06:54:58Z",
+  "evidence_updated_at": "2026-12-02T20:38:21Z",
   "stage0_revision_role": "Historical Stage-0 identity for the matrix capture and its module-stage evidence; later exact Stage-0 pins are recorded per campaign and do not silently retarget prior evidence.",
   "candidate_worktree_role": "Historical candidate source-content snapshot associated with compiler_head; not a current Git worktree or current delivery identity.",
   "previous_campaign_frontier_update": {
@@ -28452,5 +28452,305 @@
     "next_frontier": "Reuse the custodied <256,1024> selected-callable hosted compiler artifact to self-consume segment::lex_batch_from<4,32> and larger compiler closures (e.g., decl::parse_unit_signatures<4,32> once closure page capacity is sized appropriately), then meet the established Stage-1 to Stage-2 rebuild criteria. Keep full Stage-1 and Stage-2 claims UNKNOWN until those criteria pass.",
     "evidence_artifact": "evidence/self-host-stage1-parser-header-global-self-consumption-20261201.json",
     "evidence_sha256": "bd32458cc866937990a35d9b561c921a705e4b34b7b829668ad0c4f49e26121b"
+  },
+  "vm_hosted_segment_lex_batch_from_self_consumption": {
+    "kind": "vm-hosted-compiler-self-consumption",
+    "status": "passed_compiler_owned_segment_lex_batch_from_self_consumption",
+    "observed_at": "2026-12-02T20:38:21Z",
+    "baseline_compiler_revision": "6c2a5a1a93165098e193cfd568b94f09c69efa4a",
+    "compiler_branch": "campaign/stage1-segment-decl-self-consumption-20261201",
+    "target_source": {
+      "module": "mncs.compiler.segment.v1",
+      "source_id": "src/compiler/segment.mncs",
+      "bytes": 2430,
+      "sha256": "c7c9c17135bc358405504bf72d5aa2b0b9d7bc0666d48e2863c4f0ba91df28a5",
+      "unchanged": true,
+      "closure_sources": [
+        {
+          "source_id": "00_utf8_primitives.mncs",
+          "bytes": 1084,
+          "pages": 2,
+          "sha256": "6f6cf43073cbd7d0e2fe22977845b38311dc3a61e2b8806607b4c4ab8c267a45"
+        },
+        {
+          "source_id": "01_utf8_scalar.mncs",
+          "bytes": 3808,
+          "pages": 4,
+          "sha256": "43821c9e71cd5ac64d49baed55501ceacbfe4290c54bf3068f23474c4abae28c"
+        },
+        {
+          "source_id": "02_text_utf8.mncs",
+          "bytes": 57577,
+          "pages": 57,
+          "sha256": "e1be1e5c4fc75571e82276d2343ff38ece1df20df326f63c6d821abfa19a67c3"
+        },
+        {
+          "source_id": "03_source.mncs",
+          "bytes": 64483,
+          "pages": 63,
+          "sha256": "a616f236c1520912917aab72bf5d94499f986277c208895fb551716e3b836d52"
+        },
+        {
+          "source_id": "04_lexer.mncs",
+          "bytes": 63237,
+          "pages": 62,
+          "sha256": "52080ce2a54fb9ab628d4611a6a8ef1fbebf62a48b6e53148deb22d225a672d5"
+        },
+        {
+          "source_id": "05_segment.mncs",
+          "bytes": 2430,
+          "pages": 3,
+          "sha256": "c7c9c17135bc358405504bf72d5aa2b0b9d7bc0666d48e2863c4f0ba91df28a5"
+        },
+        {
+          "source_id": "06_lex_batch.mncs",
+          "bytes": 322,
+          "pages": 1,
+          "sha256": "42c1c98019f41c9306b4f7b56ffd7323bd7120dcd93ccb4f58410b127af579eb"
+        }
+      ],
+      "total_pages": 192,
+      "fits_256_1024_specialization": true,
+      "wrapper_module": "mncs.test.lex_batch_caller.v1",
+      "wrapper_function": "call_lex_batch_from",
+      "wrapper_source_id": "06_lex_batch.mncs",
+      "selected_closure_target": "mncs.compiler.segment.v1::lex_batch_from<4,32>"
+    },
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_callable<256,1024>",
+    "compiler_runtime_specialization": [
+      256,
+      1024
+    ],
+    "locked_stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+    "locked_stage0_probe_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+    "canonical_vm_revision": "15085560437d6220c6ae2c0b4143b47400ef8791",
+    "canonical_vm_binary_sha256": "ddc124f596ab6cd3a48e1bbfee2f5bdf994762aa4dcfd91e9935cbf1e2cf04f9",
+    "compiler_artifact": {
+      "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler_256_1024_callable.artifact.json",
+      "provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler_256_1024_callable.artifact.artifact.provenance.json",
+      "artifact_id": "sha256:a87a2edc02a19bcb81d8c3c238b84b35a0c43e2d8443be48a2dbc35cd543d637",
+      "sha256": "227bb9c2235dc920db5db790c7d64b055e9717db79e431087554ff1a92f20e1f",
+      "bytes": 70812578,
+      "verified_against_parser_receipt_sha256": "bd32458cc866937990a35d9b561c921a705e4b34b7b829668ad0c4f49e26121b",
+      "reused_without_rebuild": true,
+      "canonical_vm1_admission": "PASS"
+    },
+    "vm1_self_consumption": {
+      "deterministic_two_runs": true,
+      "wire_results_equal": true,
+      "sealed_bytes_equal": true,
+      "wire_result_sha256": "47e973204792b061a5650f110ff1b6d99630086b2039d87b45f387061ec5070b",
+      "steps_per_run": 9034478270,
+      "max_memory_cells": 1250516,
+      "canonical_memory_cells_limit": 10000000,
+      "peak_rss_bytes": 3450179584,
+      "run1_wall_seconds": 3929.6366,
+      "run2_wall_seconds": 3927.649,
+      "execution_wall_seconds_two_runs": 7857.2856,
+      "emitted_function_count": 40,
+      "emitted_record_type_count": 9,
+      "emitted_finite_type_count": 1,
+      "emitted_block_count": 1113,
+      "emitted_instruction_count": 6481
+    },
+    "generated_application_artifact": {
+      "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/segment_lex_batch_from_4_32_vm_self_consumed.artifact.json",
+      "provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/segment_lex_batch_from_4_32_vm_self_consumed.artifact.artifact.provenance.json",
+      "artifact_id": "sha256:073171b0b89bdc69340ba98d44f2e6c00463db747a33eef8dbfa3dad6120351f",
+      "sha256": "61e9616163af746bc417cc818cd29d3f3e69c66e20ba4aa4dad5bbb16b0a2eb7",
+      "bytes": 4758210,
+      "declaring_modules": [
+        "mncs.compiler.lexer.v1",
+        "mncs.compiler.segment.v1",
+        "mncs.compiler.source.v1",
+        "mncs.std.utf8_scalar.v1",
+        "mncs.test.lex_batch_caller.v1"
+      ],
+      "callable_count": 40,
+      "deterministic_seal_bytes_equal": true,
+      "canonical_vm2_admission": "PASS",
+      "tampered_artifact_refused": true,
+      "execution": "PASS",
+      "locked_stage0_batch_and_type_identity_parity": "PASS",
+      "cases_passed": 15,
+      "direct_generic_dispatch_4_32_passed": true,
+      "uncompiled_specializations_refused": [
+        "<8,32>",
+        "<4,16>"
+      ],
+      "vm2_max_steps": 26628,
+      "vm2_max_memory_cells": 3227,
+      "vm2_peak_rss_bytes": 56020992,
+      "vm2_elapsed_seconds": 0.3383
+    },
+    "environment_session_id": "ses_05eb9c5ad0481bcf",
+    "self_consumption": "PASS_FOR_SEGMENT_LEX_BATCH_FROM_4_32_CLOSURE",
+    "stage1_claimed": false,
+    "stage2_claimed": false,
+    "stage1_to_stage2_rebuild": "UNKNOWN",
+    "evidence_artifact": "evidence/self-host-stage1-segment-lex-batch-from-self-consumption-20261202.json",
+    "evidence_sha256": "18b18429e2f77fa5e7582b9595285bfcda469105d6f2fdd079e5b8652a8da920"
+  },
+  "vm_hosted_decl_parse_unit_signatures_self_consumption": {
+    "kind": "vm-hosted-compiler-self-consumption",
+    "status": "passed_compiler_owned_decl_parse_unit_signatures_self_consumption",
+    "observed_at": "2026-12-02T20:38:21Z",
+    "baseline_compiler_revision": "6c2a5a1a93165098e193cfd568b94f09c69efa4a",
+    "compiler_branch": "campaign/stage1-segment-decl-self-consumption-20261201",
+    "target_source": {
+      "module": "mncs.compiler.decl.v1",
+      "source_id": "src/compiler/decl.mncs",
+      "bytes": 996647,
+      "sha256": "3fbbb4ad29e0566c9b38a5350214b448650da11052adad0bc1e6093dedce9083",
+      "unchanged": true,
+      "closure_sources": [
+        {
+          "source_id": "00_utf8_primitives.mncs",
+          "bytes": 1084,
+          "pages": 2,
+          "sha256": "6f6cf43073cbd7d0e2fe22977845b38311dc3a61e2b8806607b4c4ab8c267a45"
+        },
+        {
+          "source_id": "01_utf8_scalar.mncs",
+          "bytes": 3808,
+          "pages": 4,
+          "sha256": "43821c9e71cd5ac64d49baed55501ceacbfe4290c54bf3068f23474c4abae28c"
+        },
+        {
+          "source_id": "02_text_utf8.mncs",
+          "bytes": 57577,
+          "pages": 57,
+          "sha256": "e1be1e5c4fc75571e82276d2343ff38ece1df20df326f63c6d821abfa19a67c3"
+        },
+        {
+          "source_id": "03_source.mncs",
+          "bytes": 64483,
+          "pages": 63,
+          "sha256": "a616f236c1520912917aab72bf5d94499f986277c208895fb551716e3b836d52"
+        },
+        {
+          "source_id": "04_lexer.mncs",
+          "bytes": 63237,
+          "pages": 62,
+          "sha256": "52080ce2a54fb9ab628d4611a6a8ef1fbebf62a48b6e53148deb22d225a672d5"
+        },
+        {
+          "source_id": "04_parser.mncs",
+          "bytes": 8038,
+          "pages": 8,
+          "sha256": "4c29394be5c5fed1ca257464a1fc5dd9d138006ea3aa718932b60aafb51e9745"
+        },
+        {
+          "source_id": "05_decl.mncs",
+          "bytes": 996647,
+          "pages": 974,
+          "sha256": "3fbbb4ad29e0566c9b38a5350214b448650da11052adad0bc1e6093dedce9083"
+        },
+        {
+          "source_id": "05_segment.mncs",
+          "bytes": 2430,
+          "pages": 3,
+          "sha256": "c7c9c17135bc358405504bf72d5aa2b0b9d7bc0666d48e2863c4f0ba91df28a5"
+        },
+        {
+          "source_id": "06_parse_unit_signatures_caller.mncs",
+          "bytes": 283,
+          "pages": 1,
+          "sha256": "3d180af6e2841622d24359bfbc2fa334cb0fdd775ba4c1c4030ad36af24b29ea"
+        }
+      ],
+      "total_pages": 1174,
+      "smallest_supported_tier": [
+        2048,
+        1024
+      ],
+      "fits_2048_1024_specialization": true,
+      "wrapper_source_id": "06_parse_unit_signatures_caller.mncs",
+      "wrapper_target_callable": "mncs:0.2:function:mncs.test.parse_unit_signatures_caller.v1::call_parse_unit_signatures",
+      "selected_closure_target": "mncs.compiler.decl.v1::parse_unit_signatures<4,32>"
+    },
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_callable<2048,1024>",
+    "compiler_runtime_specialization": [
+      2048,
+      1024
+    ],
+    "outer_emitter_specialization": [
+      4096,
+      1024
+    ],
+    "locked_stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+    "locked_stage0_probe_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+    "candidate_bootstrap_probe_sha256": "c4394dddfd874409d7f32de851f25c65399c117e63f270b766745a7fb2f83f08",
+    "canonical_vm_revision": "15085560437d6220c6ae2c0b4143b47400ef8791",
+    "canonical_vm_binary_sha256": "ddc124f596ab6cd3a48e1bbfee2f5bdf994762aa4dcfd91e9935cbf1e2cf04f9",
+    "compiler_artifact": {
+      "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler_2048_1024_callable.artifact.json",
+      "provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler_2048_1024_callable.artifact.artifact.provenance.json",
+      "artifact_id": "sha256:8915f8e6603a043f48546574aa340b657484cc4073934eb2fdb41986fb06d8e7",
+      "sha256": "919b0d1801ae5f3eb43913ae520eec706356edcc670e029ef458c6fb991a240a",
+      "bytes": 70813320,
+      "reused_existing_artifact": true,
+      "canonical_vm1_admission": "PASS"
+    },
+    "vm1_self_consumption": {
+      "mode": "mncs-vm batch --calls FILE",
+      "deterministic_two_runs": true,
+      "wire_results_equal": true,
+      "sealed_bytes_equal": true,
+      "wire_result_sha256": "69ef465d879406a4fb9250cc9567bae1ee2e0282493d46917e66c544aea97fd2",
+      "steps_per_run": 18214589536,
+      "max_memory_cells": 7034039,
+      "canonical_memory_cells_limit": 10000000,
+      "peak_rss_bytes": 7876988928,
+      "run1_wall_seconds": 10222.6713,
+      "run2_wall_seconds": 10323.8684,
+      "execution_wall_seconds_two_runs": 20546.5397,
+      "emitted_function_count": 368,
+      "emitted_record_type_count": 87,
+      "emitted_finite_type_count": 25,
+      "emitted_block_count": 5083,
+      "emitted_instruction_count": 18084
+    },
+    "generated_application_artifact": {
+      "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/decl_parse_unit_signatures_4_32_vm_self_consumed.artifact.json",
+      "provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/decl_parse_unit_signatures_4_32_vm_self_consumed.artifact.artifact.provenance.json",
+      "artifact_id": "sha256:13927bf0f77b384131c74b7828d6edde1cf5ae76bda89ac4629d35f26a85862b",
+      "sha256": "a9c28075eea91a762a684f9d4ac5a838beb3578a731a7ffa20fbbe40b890ada1",
+      "bytes": 14630041,
+      "declaring_modules": [
+        "mncs.compiler.decl.v1",
+        "mncs.compiler.lexer.v1",
+        "mncs.compiler.segment.v1",
+        "mncs.compiler.source.v1",
+        "mncs.std.utf8_scalar.v1",
+        "mncs.test.parse_unit_signatures_caller.v1"
+      ],
+      "callable_count": 368,
+      "deterministic_seal_bytes_equal": true,
+      "canonical_vm2_admission": "PASS",
+      "tampered_artifact_refused": true,
+      "execution": "PASS",
+      "locked_stage0_unit_and_type_identity_parity": "PASS",
+      "cases_passed": 5,
+      "case_names": [
+        "valid_unit",
+        "qualified_imported_type",
+        "page_split_inside_decl",
+        "malformed_declaration",
+        "malformed_split_decl"
+      ],
+      "vm2_max_steps": 61892,
+      "vm2_max_memory_cells": 3591,
+      "vm2_peak_rss_bytes": 119656448,
+      "vm2_elapsed_seconds": 32.5699
+    },
+    "environment_session_id": "ses_05eb9c5ad0481bcf",
+    "self_consumption": "PASS_FOR_DECL_PARSE_UNIT_SIGNATURES_4_32_CLOSURE",
+    "stage1_claimed": false,
+    "stage2_claimed": false,
+    "stage1_to_stage2_rebuild": "UNKNOWN",
+    "next_frontier": "Reuse the custodied <2048,1024> selected-callable hosted compiler artifact to self-consume deeper declaration, flow, and SSA closures (e.g., decl::parse_unit / check_unit / prove_unit, flow::lower_unit, ssa::lower_flow_unit_value_ssa) and advance toward full compiler rebuild and Stage-1 to Stage-2 succession criteria. Keep full Stage-1 and Stage-2 claims UNKNOWN until those criteria pass.",
+    "evidence_artifact": "evidence/self-host-stage1-decl-parse-unit-signatures-self-consumption-20261202.json",
+    "evidence_sha256": "b2cdeaaf8b8f3451a6b63e16b4f1b4b73f993b86799e8ac37c20c9e74b8377dd"
   }
 }
