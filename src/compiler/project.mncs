@@ -2155,9 +2155,7 @@ fn prepend_selected_local_signature<M: Nat, N: Nat>(sources: [ProjectSource; up_
     if cached.found {
         return SelectedLocalSigResult { acc: decl.SigTab.HCons { head: cached.sig, tail: acc }, local_sig_cache: local_sig_cache };
     }
-    let mod_nom: NominalModuleLookup = nominal_module_by_index<M, N>(sources, flat_pages, nominal_modules, source_index);
-    let sig_nominals: decl.NominalTypeIdentityList = select_combined_sig_nominals<N>(pages, stride, total, nominals, mod_nom);
-    let rep: decl.SigRep = decl.check_sig<1024, N>(pages, stride, total, fd, unit.records, unit.enums, sig_nominals);
+    let rep: decl.SigRep = decl.check_sig<1024, N>(pages, stride, total, fd, unit.records, unit.enums, nominals);
     let owned: decl.Sig = decl.bind_callable_signature<1024, N>(pages, stride, total, unit.header.module_start, unit.header.module_end, rep.sig);
     let next_cache: ProviderLocalSigCache = insert_cached_local_sig(local_sig_cache, source_index, fd.sig.name_start, fd.sig.name_end, owned);
     return SelectedLocalSigResult { acc: decl.SigTab.HCons { head: owned, tail: acc }, local_sig_cache: next_cache };
@@ -2575,7 +2573,72 @@ fn signature_from_target_fn_hit_step_flat<M: Nat, N: Nat>(sources: [ProjectSourc
         decl.FnList.DCons { head: candidate, tail: rest } => signature_from_target_fn_matched_flat<M, N>(sources, flat_pages, st, candidate, rest)
     };
 }
-fn resolve_target_owned_signature_flat<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], target: ParsedModule, target_nominals: decl.NominalTypeIdentityList, candidate: decl.FnDecl, local_sig_cache: ProviderLocalSigCache, empty_sig: decl.Sig) -> (result: TargetOwnedSigResult) {
+fn canonicalize_imported_nominal(start: u64, end: u64, target_nominals: decl.NominalTypeIdentityList, caller_nominals: decl.NominalTypeIdentityList) -> (result: decl.SemType) {
+    let imported: decl.NominalLookup = decl.nominal_identity_at_marker(target_nominals, start, end);
+    if !(imported.found) { return decl.SemType.TNamed { start: start, end: end }; }
+    let marker: decl.NominalRefLookup = decl.nominal_marker_reference_by_identity(caller_nominals, imported.identity);
+    if marker.found { return decl.SemType.TNamed { start: marker.start, end: marker.end }; }
+    return decl.SemType.TNamed { start: start, end: end };
+}
+fn canonicalize_imported_type(ty: decl.SemType, target_nominals: decl.NominalTypeIdentityList, caller_nominals: decl.NominalTypeIdentityList) -> (result: decl.SemType) {
+    return match ty {
+        TBool => ty,
+        TByte => ty,
+        TInt { width: w, signed: s } => ty,
+        TNamed { start: a, end: b } => canonicalize_imported_nominal(a, b, target_nominals, caller_nominals),
+        TSeq => ty,
+        TSeqExact { element: elem, length: length, length_valid: valid } => decl.SemType.TSeqExact {
+            element: canonicalize_imported_seq_elem(elem, target_nominals, caller_nominals),
+            length: length,
+            length_valid: valid
+        },
+        TPoison => ty
+    };
+}
+fn canonicalize_imported_seq_elem(ty: decl.SemType, target_nominals: decl.NominalTypeIdentityList, caller_nominals: decl.NominalTypeIdentityList) -> (result: decl.SemType) {
+    return match ty {
+        TBool => ty,
+        TByte => ty,
+        TInt { width: w, signed: s } => ty,
+        TNamed { start: a, end: b } => canonicalize_imported_nominal(a, b, target_nominals, caller_nominals),
+        TSeq => ty,
+        TSeqExact { element: elem, length: length, length_valid: valid } => decl.SemType.TSeqExact {
+            element: canonicalize_imported_nested_elem(elem, target_nominals, caller_nominals),
+            length: length,
+            length_valid: valid
+        },
+        TPoison => ty
+    };
+}
+fn canonicalize_imported_nested_elem(ty: decl.SemType, target_nominals: decl.NominalTypeIdentityList, caller_nominals: decl.NominalTypeIdentityList) -> (result: decl.SemType) {
+    return match ty {
+        TNamed { start: a, end: b } => canonicalize_imported_nominal(a, b, target_nominals, caller_nominals),
+        TBool => ty,
+        TByte => ty,
+        TInt { width: w, signed: s } => ty,
+        TSeq => ty,
+        TSeqExact { element: elem, length: length, length_valid: valid } => ty,
+        TPoison => ty
+    };
+}
+fn canonicalize_imported_params(params: decl.BindList, target_nominals: decl.NominalTypeIdentityList, caller_nominals: decl.NominalTypeIdentityList) -> (result: decl.BindList) {
+    iterate i up_to 1024 carrying st: ParameterTransport = ParameterTransport { rest: params, acc: decl.BindList.BNil, ok: true } {
+        if bind_list_empty(st.rest) { return reverse_transported_parameters(st.acc); }
+        next st = match st.rest {
+            decl.BindList.BNil => st,
+            decl.BindList.BCons { head: p, tail: rest } => ParameterTransport {
+                rest: rest,
+                acc: decl.BindList.BCons {
+                    head: decl.Bind { ..p, ty: canonicalize_imported_type(p.ty, target_nominals, caller_nominals) },
+                    tail: st.acc
+                },
+                ok: true
+            }
+        };
+    }
+    return reverse_transported_parameters(st.acc);
+}
+fn resolve_target_owned_signature_flat<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], target: ParsedModule, target_nominals: decl.NominalTypeIdentityList, caller_nominals: decl.NominalTypeIdentityList, candidate: decl.FnDecl, local_sig_cache: ProviderLocalSigCache, empty_sig: decl.Sig) -> (result: TargetOwnedSigResult) {
     let cached: ProviderLocalSigLookup = lookup_cached_local_sig_or(local_sig_cache, target.source_index, candidate.sig.name_start, candidate.sig.name_end, empty_sig);
     if cached.found {
         return TargetOwnedSigResult { owned: cached.sig, local_sig_cache: local_sig_cache };
@@ -2584,12 +2647,17 @@ fn resolve_target_owned_signature_flat<M: Nat, N: Nat>(sources: [ProjectSource; 
     let t_stride: u64 = module_stride(sources, target.source_index);
     let t_total: u64 = module_total(sources, target.source_index);
     let rep: decl.SigRep = decl.check_sig<1024, N>(t_pages, t_stride, t_total, candidate, target.unit.records, target.unit.enums, target_nominals);
-    let owned: decl.Sig = decl.bind_callable_signature<1024, N>(t_pages, t_stride, t_total, target.unit.header.module_start, target.unit.header.module_end, rep.sig);
+    let raw_owned: decl.Sig = decl.bind_callable_signature<1024, N>(t_pages, t_stride, t_total, target.unit.header.module_start, target.unit.header.module_end, rep.sig);
+    let owned: decl.Sig = decl.Sig {
+        ..raw_owned,
+        params: canonicalize_imported_params(raw_owned.params, target_nominals, caller_nominals),
+        result: canonicalize_imported_type(raw_owned.result, target_nominals, caller_nominals)
+    };
     let next_cache: ProviderLocalSigCache = insert_cached_local_sig(local_sig_cache, target.source_index, candidate.sig.name_start, candidate.sig.name_end, owned);
     return TargetOwnedSigResult { owned: owned, local_sig_cache: next_cache };
 }
 fn signature_from_target_fn_matched_flat<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], st: TargetFnSigWalk, candidate: decl.FnDecl, rest: decl.FnList) -> (result: TargetFnSigWalk) {
-    let resolved_owned: TargetOwnedSigResult = resolve_target_owned_signature_flat<M, N>(sources, flat_pages, st.target, st.target_nominals, candidate, st.local_sig_cache, st.empty_sig);
+    let resolved_owned: TargetOwnedSigResult = resolve_target_owned_signature_flat<M, N>(sources, flat_pages, st.target, st.target_nominals, st.caller_nominals, candidate, st.local_sig_cache, st.empty_sig);
     let owned: decl.Sig = resolved_owned.owned;
     let transported: SignatureTransport = transport_signature<M, N>(sources, flat_pages, st.caller.source_index, st.target.source_index, owned, st.target_nominals, st.caller_nominals);
     if !(transported.ok) { return TargetFnSigWalk { ..st, rest: rest, local_sig_cache: resolved_owned.local_sig_cache }; }
@@ -2833,6 +2901,10 @@ fn transport_nested_sequence_element<M: Nat, N: Nat>(sources: [ProjectSource; up
 fn transport_nominal_type<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], caller_index: u64, target_index: u64, start: u64, end: u64, target_nominals: decl.NominalTypeIdentityList, caller_nominals: decl.NominalTypeIdentityList) -> (result: TypeTransport) {
     let imported: decl.NominalLookup = decl.nominal_identity_at_marker(target_nominals, start, end);
     if imported.found { return finish_transport_nominal(imported, caller_nominals); }
+    if end == 18446744073709551615 && start < 18446744073709551615 - 1024 {
+        let marker_in_caller: decl.NominalLookup = decl.nominal_identity_at_marker(caller_nominals, start, end);
+        if marker_in_caller.found { return finish_transport_nominal(marker_in_caller, caller_nominals); }
+    }
     let target: decl.NominalLookup = nominal_identity_by_name_flat<M, N>(sources, flat_pages, target_index, target_nominals, start, end);
     return finish_transport_nominal(target, caller_nominals);
 }

@@ -28163,5 +28163,155 @@
     "next_frontier": "Use the preserved <64,1024> hosted compiler artifact to self-consume broader compiler-owned closures (e.g., lexer.mncs or multi-module compiler stages), then meet the established Stage-1 to Stage-2 rebuild criteria. Keep full Stage-1 and Stage-2 claims UNKNOWN until those criteria pass.",
     "evidence_artifact": "evidence/self-host-stage1-source-ascii32-self-consumption-20261201.json",
     "evidence_sha256": "b4393156381c2f402cb248ade5cc7f5f303be6032b7c75b907cd735a4b16fd6e"
+  },
+  "vm_hosted_lexer_next_token_global_self_consumption": {
+    "kind": "vm-hosted-compiler-self-consumption",
+    "status": "passed_compiler_owned_lexer_next_token_global_self_consumption",
+    "observed_at": "2026-12-02T01:42:31Z",
+    "baseline_compiler_revision": "bbd6e9623d9d33c423b217c982f3ada6c10b20fa",
+    "compiler_branch": "campaign/stage1-lexer-self-consumption-20261201",
+    "compiler_source_manifest_sha256": "4efb07515a2b80eb74315b1eb9513c6705349295455ee8f2cf34ff357dcd5210",
+    "target_source": {
+      "module": "mncs.compiler.lexer.v1",
+      "source_id": "src/compiler/lexer.mncs",
+      "bytes": 63237,
+      "sha256": "52080ce2a54fb9ab628d4611a6a8ef1fbebf62a48b6e53148deb22d225a672d5",
+      "unchanged": true,
+      "closure_sources": [
+        {
+          "source_id": "00_utf8_primitives.mncs",
+          "bytes": 1084,
+          "pages": 2,
+          "sha256": "6f6cf43073cbd7d0e2fe22977845b38311dc3a61e2b8806607b4c4ab8c267a45"
+        },
+        {
+          "source_id": "01_utf8_scalar.mncs",
+          "bytes": 3808,
+          "pages": 4,
+          "sha256": "43821c9e71cd5ac64d49baed55501ceacbfe4290c54bf3068f23474c4abae28c"
+        },
+        {
+          "source_id": "02_text_utf8.mncs",
+          "bytes": 57577,
+          "pages": 57,
+          "sha256": "e1be1e5c4fc75571e82276d2343ff38ece1df20df326f63c6d821abfa19a67c3"
+        },
+        {
+          "source_id": "03_source.mncs",
+          "bytes": 64483,
+          "pages": 63,
+          "sha256": "a616f236c1520912917aab72bf5d94499f986277c208895fb551716e3b836d52"
+        },
+        {
+          "source_id": "04_lexer.mncs",
+          "bytes": 63237,
+          "pages": 62,
+          "sha256": "52080ce2a54fb9ab628d4611a6a8ef1fbebf62a48b6e53148deb22d225a672d5"
+        },
+        {
+          "source_id": "05_ntg.mncs",
+          "bytes": 295,
+          "pages": 1,
+          "sha256": "dc884426821f9147d6c1f32f9f3550fe356e77d869ac3d2842cb8b9c3ca5e71d"
+        }
+      ],
+      "total_pages": 189,
+      "wrapper_module": "mncs.test.next_token_global_caller.v1",
+      "wrapper_function": "call_next_token_global",
+      "wrapper_source_id": "05_ntg.mncs",
+      "selected_closure_target": "mncs.compiler.lexer.v1::next_token_global<4,32>"
+    },
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_callable<256,1024>",
+    "compiler_runtime_specialization": [
+      256,
+      1024
+    ],
+    "outer_bootstrap_specialization": [
+      4096,
+      1024
+    ],
+    "candidate_probe_sha256": "c4394dddfd874409d7f32de851f25c65399c117e63f270b766745a7fb2f83f08",
+    "candidate_probe_language_revision": "6a9f15ae6c406bb3b9e54863bdd2b09e8d3d4462",
+    "locked_stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+    "locked_stage0_probe_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+    "candidate_and_oracle_distinct": true,
+    "canonical_vm_revision": "15085560437d6220c6ae2c0b4143b47400ef8791",
+    "canonical_vm_binary_sha256": "ddc124f596ab6cd3a48e1bbfee2f5bdf994762aa4dcfd91e9935cbf1e2cf04f9",
+    "compiler_artifact": {
+      "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler_256_1024_callable.artifact.json",
+      "provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler_256_1024_callable.artifact.artifact.provenance.json",
+      "artifact_id": "sha256:a87a2edc02a19bcb81d8c3c238b84b35a0c43e2d8443be48a2dbc35cd543d637",
+      "sha256": "227bb9c2235dc920db5db790c7d64b055e9717db79e431087554ff1a92f20e1f",
+      "bytes": 70812578,
+      "canonical_vm1_admission": "PASS",
+      "generation_probe_elapsed_seconds": 696.221,
+      "generation_probe_peak_rss_bytes": 6524461056,
+      "preserved_8_1024_and_64_1024_compiler_artifacts_intact": true
+    },
+    "vm1_self_consumption": {
+      "deterministic_two_runs": true,
+      "wire_results_equal": true,
+      "wire_result_sha256": "2aa8a19c97af92203f0304a3bb57183a82dd18bcc6d4569c0c7901e0aa82a37e",
+      "steps_per_run": 9017409568,
+      "max_memory_cells": 1232579,
+      "canonical_memory_cells_limit": 10000000,
+      "peak_rss_bytes": 3331432448,
+      "execution_wall_seconds_two_runs": 7737.4929,
+      "emitted_function_count": 34,
+      "emitted_record_type_count": 6,
+      "emitted_finite_type_count": 0,
+      "emitted_block_count": 1066,
+      "emitted_instruction_count": 6390
+    },
+    "generated_application_artifact": {
+      "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/lexer_next_token_global_4_32_vm_self_consumed.artifact.json",
+      "provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/lexer_next_token_global_4_32_vm_self_consumed.artifact.artifact.provenance.json",
+      "artifact_id": "sha256:99c385d66ae35a98738a949fe83d80970f298fd228840d48775d63dc02fb091c",
+      "sha256": "8a409e853f36fb3579775be57e672b2c504b36cae0cdc79f5c839c29dac1db72",
+      "bytes": 4603270,
+      "declaring_modules": [
+        "mncs.compiler.lexer.v1",
+        "mncs.compiler.source.v1",
+        "mncs.std.utf8_scalar.v1",
+        "mncs.test.next_token_global_caller.v1"
+      ],
+      "callable_count": 34,
+      "deterministic_seal_bytes_equal": true,
+      "canonical_vm2_admission": "PASS",
+      "tampered_artifact_refused": true,
+      "execution": "PASS",
+      "locked_stage0_token_and_type_identity_parity": "PASS",
+      "single_token_cases_passed": 39,
+      "stream_layout_equivalence_passed": true,
+      "stream_token_count": 46,
+      "direct_generic_dispatch_4_32_passed": true,
+      "uncompiled_specializations_refused": [
+        "<8,32>",
+        "<4,16>"
+      ],
+      "vm2_max_steps": 3263,
+      "vm2_max_memory_cells": 3229,
+      "vm2_peak_rss_bytes": 56070144,
+      "vm2_elapsed_seconds": 0.4627
+    },
+    "compiler_fixes_landed": [
+      {
+        "file": "src/compiler/project.mncs",
+        "summary": "Canonicalize imported nominal references in resolve_target_owned_signature_flat (preserving local declaration spans) and resolve project-wide markers in transport_nominal_type so provider local_sig_cache entries are order-independent across local and cross-module callers; remove redundant nominals list copy in prepend_selected_local_signature.",
+        "ambient_regression_suite": "tests/vm_emit_provider_local_sig_cache_suite.mncs"
+      },
+      {
+        "file": "src/compiler/vm_emit.mncs",
+        "summary": "Compact indexed instruction encoding (elide redundant schema-order field_names and indexed finite variant identities when VIIndex is present, reconstructed losslessly in tools/native_vm_artifact.py), reducing <256,1024> selected-callable bootstrap peak HWM from >8.59 GiB to 6.08 GiB under the 8 GiB guard; skip redundant implicit-generic AST rebuilds for non-generic calls and reuse ctx.nominal_markers."
+      }
+    ],
+    "environment_session_id": "ses_c7161c028c934e27",
+    "self_consumption": "PASS_FOR_LEXER_NEXT_TOKEN_GLOBAL_4_32_CLOSURE",
+    "stage1_claimed": false,
+    "stage2_claimed": false,
+    "stage1_to_stage2_rebuild": "UNKNOWN",
+    "next_frontier": "Use the preserved <256,1024> selected-callable hosted compiler artifact to self-consume parser/segment/decl closures (e.g. parser::header_global<4,32>, segment::lex_batch_from<4,32>, decl::parse_unit_signatures<4,32>), then meet the established Stage-1 to Stage-2 rebuild criteria. Keep full Stage-1 and Stage-2 claims UNKNOWN until those criteria pass.",
+    "evidence_artifact": "evidence/self-host-stage1-lexer-next-token-global-self-consumption-20261201.json",
+    "evidence_sha256": "f02a9f8ee08aa94d2f6a1b77f4f7a638868fcf6e8b0ca58131d1c497548b20d2"
   }
 }

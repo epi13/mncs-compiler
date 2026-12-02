@@ -105,6 +105,12 @@ def _resolve_semantic_id_str(ident, long_identities=None):
     return raw
 
 
+def _is_identity_ref_none(ref):
+    return isinstance(ref, dict) and (
+        ref.get("$v") in (0, "VINone") or ref.get("_variant") == "VINone"
+    )
+
+
 def _identity_ref_str(ref, by_index=None, long_identities=None):
     if isinstance(ref, dict) and "$v" in ref:
         disc = ref["$v"]
@@ -232,7 +238,15 @@ def _ssa_inst_id(fn_ssa_id, blk_id, inst_id):
     return f"{fn_ssa_id}:b{blk_id}:i{inst_id}"
 
 
-def _vm_inst_kind(inst, record_names=None, finite_names=None, rec_by_index=None, fin_by_index=None):
+def _vm_inst_kind(
+    inst,
+    record_names=None,
+    finite_names=None,
+    rec_by_index=None,
+    fin_by_index=None,
+    rec_fields_by_id=None,
+    fin_variants_by_id=None,
+):
     opcode = inst["opcode"]
     if opcode == 1:
         return {"Constant": {"value": inst["imm_u64"], "ty": _body_type(inst["ty"], record_names, finite_names, rec_by_index, fin_by_index)}}
@@ -301,6 +315,8 @@ def _vm_inst_kind(inst, record_names=None, finite_names=None, rec_by_index=None,
     if opcode == 16:
         rec_id = _identity_ref_str(inst["ty"]["nominal_identity"], rec_by_index)
         field_names = [_semantic_id_str(n) for n in flist(inst["field_names"])]
+        if not field_names and rec_fields_by_id and rec_id in rec_fields_by_id:
+            field_names = list(rec_fields_by_id[rec_id])
         return {
             "RecordConstruct": {
                 "type_identity": rec_id,
@@ -319,6 +335,9 @@ def _vm_inst_kind(inst, record_names=None, finite_names=None, rec_by_index=None,
     if opcode == 18:
         rec_id = _identity_ref_str(inst["from_ty"]["nominal_identity"], rec_by_index)
         field_names = [_semantic_id_str(n) for n in flist(inst["field_names"])]
+        if not field_names and rec_fields_by_id and rec_id in rec_fields_by_id:
+            field_idx = int(inst["op_code"])
+            field_names = [rec_fields_by_id[rec_id][field_idx]]
         assert len(field_names) == 1, f"RecordProject must have exactly 1 field name: {field_names}"
         return {
             "RecordProject": {
@@ -351,37 +370,55 @@ def _vm_inst_kind(inst, record_names=None, finite_names=None, rec_by_index=None,
         }
     if opcode == 20:
         fin_id = _identity_ref_str(inst["ty"]["nominal_identity"], fin_by_index)
-        var_id = _identity_ref_str(inst["callee_identity"])
+        disc = int(inst["op_code"])
+        callee_ref = inst["callee_identity"]
+        if _is_identity_ref_none(callee_ref) and fin_variants_by_id and fin_id in fin_variants_by_id:
+            var_id, schema_payload_fields = fin_variants_by_id[fin_id][disc]
+        else:
+            var_id = _identity_ref_str(callee_ref)
+            schema_payload_fields = fin_variants_by_id[fin_id][disc][1] if (fin_variants_by_id and fin_id in fin_variants_by_id) else []
         payload_fields = [_semantic_id_str(n) for n in flist(inst["field_names"])]
+        if not payload_fields and schema_payload_fields:
+            payload_fields = list(schema_payload_fields)
         fc = {
             "type_identity": fin_id,
             "variant_identity": var_id,
-            "discriminant": int(inst["op_code"]),
+            "discriminant": disc,
         }
         if payload_fields:
             fc["payload_fields"] = payload_fields
         return {"FiniteConstruct": fc}
     if opcode == 21:
         fin_id = _identity_ref_str(inst["from_ty"]["nominal_identity"], fin_by_index)
-        var_id = _identity_ref_str(inst["callee_identity"])
+        disc = int(inst["op_code"])
+        callee_ref = inst["callee_identity"]
+        if _is_identity_ref_none(callee_ref) and fin_variants_by_id and fin_id in fin_variants_by_id:
+            var_id = fin_variants_by_id[fin_id][disc][0]
+        else:
+            var_id = _identity_ref_str(callee_ref)
         field_names = [_semantic_id_str(n) for n in flist(inst["field_names"])]
         assert len(field_names) == 1, f"FinitePayloadProject must have exactly 1 field name: {field_names}"
         return {
             "FinitePayloadProject": {
                 "type_identity": fin_id,
                 "variant_identity": var_id,
-                "discriminant": int(inst["op_code"]),
+                "discriminant": disc,
                 "field": field_names[0],
             }
         }
     if opcode == 22:
         fin_id = _identity_ref_str(inst["from_ty"]["nominal_identity"], fin_by_index)
-        var_id = _identity_ref_str(inst["callee_identity"])
+        disc = int(inst["op_code"])
+        callee_ref = inst["callee_identity"]
+        if _is_identity_ref_none(callee_ref) and fin_variants_by_id and fin_id in fin_variants_by_id:
+            var_id = fin_variants_by_id[fin_id][disc][0]
+        else:
+            var_id = _identity_ref_str(callee_ref)
         return {
             "FiniteIsVariant": {
                 "type_identity": fin_id,
                 "variant_identity": var_id,
-                "discriminant": int(inst["op_code"]),
+                "discriminant": disc,
             }
         }
     if opcode == 23:
@@ -554,21 +591,31 @@ def package_native_vm_artifact(
     raw_rec_ids = [int(item["value"]) for item in flist(vm_emit_result.get("record_type_ids"))]
     record_names = {}
     rec_by_index = {}
+    rec_fields_by_id = {}
     for pos, rec in enumerate(raw_record_types):
         rec_id = _resolve_semantic_id_str(rec["identity"], long_id_map)
         record_names[rec_id] = _semantic_id_str(rec["name"])
         idx = raw_rec_ids[pos] if pos < len(raw_rec_ids) else (pos + 1)
         rec_by_index[idx] = rec_id
+        rec_fields_by_id[rec_id] = [_semantic_id_str(f["name"]) for f in flist(rec["fields"])]
 
     raw_finite_types = flist(vm_emit_result.get("finite_types"))
     raw_fin_ids = [int(item["value"]) for item in flist(vm_emit_result.get("finite_type_ids"))]
     finite_names = {}
     fin_by_index = {}
+    fin_variants_by_id = {}
     for pos, fin in enumerate(raw_finite_types):
         fin_id = _semantic_id_str(fin["identity"])
         finite_names[fin_id] = _semantic_id_str(fin["name"])
         idx = raw_fin_ids[pos] if pos < len(raw_fin_ids) else (pos + 1)
         fin_by_index[idx] = fin_id
+        fin_variants_by_id[fin_id] = {
+            int(v["discriminant"]): (
+                _semantic_id_str(v["identity"]),
+                [_semantic_id_str(f["name"]) for f in flist(v["fields"])],
+            )
+            for v in flist(fin["variants"])
+        }
 
     ssa_record_types = []
     seen_rec_ids = set()
@@ -689,7 +736,15 @@ def package_native_vm_artifact(
                     "identity": inst_id,
                     "semantic_identity": None,
                     "hir_identity": None,
-                    "kind": _vm_inst_kind(inst, record_names, finite_names, rec_by_index, fin_by_index),
+                    "kind": _vm_inst_kind(
+                        inst,
+                        record_names,
+                        finite_names,
+                        rec_by_index,
+                        fin_by_index,
+                        rec_fields_by_id,
+                        fin_variants_by_id,
+                    ),
                     "inputs": [_ssa_val_id(fn_ssa_id, item["value"]) for item in flist(inst["inputs"])],
                     "outputs": [
                         {

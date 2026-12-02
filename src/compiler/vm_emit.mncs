@@ -2809,8 +2809,44 @@ fn lower_vm_record_construct<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
     }
     return finish_record_construct(inst, res_ty, expected_fields, st);
 }
+record NamesMatchFieldsWalk { names: VmNameList, fields: VmRecordFieldList, ok: bool, done: bool }
+fn vm_names_match_fields_step(w: NamesMatchFieldsWalk) -> (result: NamesMatchFieldsWalk) {
+    return match w.names {
+        VNNil => NamesMatchFieldsWalk { ..w, ok: vm_record_field_list_empty(w.fields), done: true },
+        VNCons { head: nm, tail: nrest } => vm_names_match_fields_pair(w, nm, nrest)
+    };
+}
+fn vm_names_match_fields_pair(w: NamesMatchFieldsWalk, nm: decl.SemanticIdentity, nrest: VmNameList) -> (result: NamesMatchFieldsWalk) {
+    return match w.fields {
+        VRFNil => NamesMatchFieldsWalk { ..w, ok: false, done: true },
+        VRFCons { head: fld, tail: frest } => NamesMatchFieldsWalk {
+            names: nrest, fields: frest,
+            ok: semantic_ids_equal(nm, fld.name), done: false
+        }
+    };
+}
+fn vm_names_match_schema_order(names: VmNameList, fields: VmRecordFieldList) -> (result: bool) {
+    iterate i up_to 128 carrying w: NamesMatchFieldsWalk = NamesMatchFieldsWalk { names: names, fields: fields, ok: true, done: false } {
+        if !(w.ok) || w.done { return w.ok && w.done; }
+        next w = vm_names_match_fields_step(w);
+    }
+    return w.ok && w.done;
+}
+fn compact_vm_names(elide: bool, fallback: VmNameList) -> (result: VmNameList) {
+    if elide { return VmNameList.VNNil; }
+    return fallback;
+}
+fn compact_vm_id_ref(elide: bool, fallback: decl.SemanticIdentity) -> (result: VmIdentityRef) {
+    if elide { return VmIdentityRef.VINone; }
+    return VmIdentityRef.VISome { value: fallback };
+}
 fn finish_record_construct(inst: ssa.Instruction, res_ty: VmType, expected_fields: u64, st: RecordConstructCheck) -> (result: InstLowerResult) {
     if !(st.ok) || !(st.done) || st.count != expected_fields { return inst_error(7); }
+    let ordered_names: VmNameList = reverse_vm_names(st.names_acc);
+    let compact_names: VmNameList = compact_vm_names(
+        vm_id_ref_index(res_ty.nominal_identity) > 0 && vm_names_match_schema_order(ordered_names, st.schema_fields),
+        ordered_names
+    );
     return InstLowerResult {
         ok: true, error_code: 0,
         inst: VmInstruction {
@@ -2818,7 +2854,7 @@ fn finish_record_construct(inst: ssa.Instruction, res_ty: VmType, expected_field
             imm_u64: 0, imm_bool: false,
             ty: res_ty, from_ty: invalid_vm_type(),
             inputs: inst.inputs, callee_identity: VmIdentityRef.VINone,
-            callee_nat_args: VmNatArgList.NANil, field_names: reverse_vm_names(st.names_acc)
+            callee_nat_args: VmNatArgList.NANil, field_names: compact_names
         }
     };
 }
@@ -2979,6 +3015,10 @@ fn emit_record_update_field_one(w: RecordUpdateEmitWalk, fld: VmRecordField, res
     }
     let proj_val_id: u64 = w.next_val_id;
     let proj_inst_id: u64 = w.next_inst_id;
+    let proj_names: VmNameList = compact_vm_names(
+        vm_id_ref_index(w.base_ty.nominal_identity) > 0,
+        VmNameList.VNCons { head: fld.name, tail: VmNameList.VNNil }
+    );
     let proj_inst: VmInstruction = VmInstruction {
         id: proj_inst_id, result: proj_val_id, opcode: 18, op_code: w.field_index, intent: 0,
         imm_u64: 0, imm_bool: false,
@@ -2986,7 +3026,7 @@ fn emit_record_update_field_one(w: RecordUpdateEmitWalk, fld: VmRecordField, res
         inputs: ssa.IdList.ICons { head: ssa.Id { value: w.base_id }, tail: ssa.IdList.INil },
         callee_identity: VmIdentityRef.VINone,
         callee_nat_args: VmNatArgList.NANil,
-        field_names: VmNameList.VNCons { head: fld.name, tail: VmNameList.VNNil }
+        field_names: proj_names
     };
     return RecordUpdateEmitWalk {
         rest_fields: rest,
@@ -3043,6 +3083,10 @@ fn lower_vm_record_update_body<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
         construct_inputs_rev: ssa.IdList.INil,
         construct_names_rev: VmNameList.VNNil
     });
+    let rc_names: VmNameList = compact_vm_names(
+        vm_id_ref_index(res_ty.nominal_identity) > 0,
+        reverse_vm_names(built.construct_names_rev)
+    );
     let rc_inst: VmInstruction = VmInstruction {
         id: inst.id, result: inst.result, opcode: 16, op_code: 0, intent: 0,
         imm_u64: 0, imm_bool: false,
@@ -3050,7 +3094,7 @@ fn lower_vm_record_update_body<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
         inputs: reverse_ssa_ids(built.construct_inputs_rev),
         callee_identity: VmIdentityRef.VINone,
         callee_nat_args: VmNatArgList.NANil,
-        field_names: reverse_vm_names(built.construct_names_rev)
+        field_names: rc_names
     };
     return SpecInstListWalk {
         rest: rest,
@@ -3090,6 +3134,10 @@ fn lower_vm_record_project_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
     if !(res_ty.valid) || !(vm_type_equal(res_ty, fld_at.ty)) {
         return inst_error(7);
     }
+    let proj_names: VmNameList = compact_vm_names(
+        vm_id_ref_index(base_lk.ty.nominal_identity) > 0,
+        VmNameList.VNCons { head: fld_at.name, tail: VmNameList.VNNil }
+    );
     return InstLowerResult {
         ok: true, error_code: 0,
         inst: VmInstruction {
@@ -3098,7 +3146,7 @@ fn lower_vm_record_project_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
             ty: res_ty, from_ty: base_lk.ty,
             inputs: inst.inputs, callee_identity: VmIdentityRef.VINone,
             callee_nat_args: VmNatArgList.NANil,
-            field_names: VmNameList.VNCons { head: fld_at.name, tail: VmNameList.VNNil }
+            field_names: proj_names
         }
     };
 }
@@ -3129,14 +3177,21 @@ fn lower_vm_finite_construct<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
 }
 fn finish_finite_construct(inst: ssa.Instruction, res_ty: VmType, variant: VmFiniteVariant, expected_fields: u64, st: RecordConstructCheck) -> (result: InstLowerResult) {
     if !(st.ok) || !(st.done) || st.count != expected_fields { return inst_error(7); }
+    let indexed: bool = vm_id_ref_index(res_ty.nominal_identity) > 0;
+    let ordered_names: VmNameList = reverse_vm_names(st.names_acc);
+    let compact_names: VmNameList = compact_vm_names(
+        indexed && vm_names_match_schema_order(ordered_names, variant.fields),
+        ordered_names
+    );
+    let var_ref: VmIdentityRef = compact_vm_id_ref(indexed, variant.identity);
     return InstLowerResult {
         ok: true, error_code: 0,
         inst: VmInstruction {
             id: inst.id, result: inst.result, opcode: 20, op_code: variant.discriminant, intent: 0,
             imm_u64: 0, imm_bool: false,
             ty: res_ty, from_ty: invalid_vm_type(),
-            inputs: inst.inputs, callee_identity: VmIdentityRef.VISome { value: variant.identity },
-            callee_nat_args: VmNatArgList.NANil, field_names: reverse_vm_names(st.names_acc)
+            inputs: inst.inputs, callee_identity: var_ref,
+            callee_nat_args: VmNatArgList.NANil, field_names: compact_names
         }
     };
 }
@@ -3174,13 +3229,17 @@ fn lower_vm_finite_payload_project_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; 
     if !(fld_lk.found) || !(res_ty.valid) || !(vm_type_equal(res_ty, fld_lk.ty)) {
         return inst_error(7);
     }
+    let var_ref: VmIdentityRef = compact_vm_id_ref(
+        vm_id_ref_index(base_lk.ty.nominal_identity) > 0,
+        var_lk.variant.identity
+    );
     return InstLowerResult {
         ok: true, error_code: 0,
         inst: VmInstruction {
             id: inst.id, result: inst.result, opcode: 21, op_code: var_lk.variant.discriminant, intent: 0,
             imm_u64: 0, imm_bool: false,
             ty: res_ty, from_ty: base_lk.ty,
-            inputs: inst.inputs, callee_identity: VmIdentityRef.VISome { value: var_lk.variant.identity },
+            inputs: inst.inputs, callee_identity: var_ref,
             callee_nat_args: VmNatArgList.NANil,
             field_names: VmNameList.VNCons { head: fld_lk.name, tail: VmNameList.VNNil }
         }
@@ -3749,12 +3808,16 @@ fn finite_cases_empty(cs: ssa.FiniteMatchCaseList) -> (result: bool) {
     return match cs { ssa.FiniteMatchCaseList.MCNil => true, ssa.FiniteMatchCaseList.MCCons { head: h, tail: t } => false };
 }
 fn make_finite_is_variant_inst(inst_id: u64, res_id: u64, subj_ty: VmType, subject: u64, var_id: decl.SemanticIdentity, disc: u64) -> (result: VmInstruction) {
+    let var_ref: VmIdentityRef = compact_vm_id_ref(
+        vm_id_ref_index(subj_ty.nominal_identity) > 0,
+        var_id
+    );
     return VmInstruction {
         id: inst_id, result: res_id, opcode: 22, op_code: disc, intent: 0,
         imm_u64: 0, imm_bool: false,
         ty: bool_vm_type(), from_ty: subj_ty,
         inputs: ssa.IdList.ICons { head: ssa.Id { value: subject }, tail: ssa.IdList.INil },
-        callee_identity: VmIdentityRef.VISome { value: var_id },
+        callee_identity: var_ref,
         callee_nat_args: VmNatArgList.NANil,
         field_names: VmNameList.VNNil
     };
@@ -7506,8 +7569,7 @@ record ContextRecordsWalk {
     reachable: [bool; 64],
     acc: VmRecordTypeList
 }
-fn collect_context_record_types<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], dep_modules: project.ModuleList, dep_nominals: project.NominalModuleList, reachable: [bool; 64]) -> (result: VmRecordTypeList) {
-    let all_markers: decl.NominalTypeIdentityList = project.project_nominal_markers(dep_nominals);
+fn collect_context_record_types<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], dep_modules: project.ModuleList, dep_nominals: project.NominalModuleList, all_markers: decl.NominalTypeIdentityList, reachable: [bool; 64]) -> (result: VmRecordTypeList) {
     let initial: ContextRecordsWalk = ContextRecordsWalk {
         rest: dep_modules, dep_nominals: dep_nominals, all_markers: all_markers,
         reachable: reachable, acc: VmRecordTypeList.VRTNil
@@ -7544,8 +7606,7 @@ record ContextFinitesWalk {
     reachable: [bool; 64],
     acc: VmFiniteTypeList
 }
-fn collect_context_finite_types<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], dep_modules: project.ModuleList, dep_nominals: project.NominalModuleList, reachable: [bool; 64]) -> (result: VmFiniteTypeList) {
-    let all_markers: decl.NominalTypeIdentityList = project.project_nominal_markers(dep_nominals);
+fn collect_context_finite_types<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], dep_modules: project.ModuleList, dep_nominals: project.NominalModuleList, all_markers: decl.NominalTypeIdentityList, reachable: [bool; 64]) -> (result: VmFiniteTypeList) {
     let initial: ContextFinitesWalk = ContextFinitesWalk {
         rest: dep_modules, dep_nominals: dep_nominals, all_markers: all_markers,
         reachable: reachable, acc: VmFiniteTypeList.VFTNil
@@ -7575,33 +7636,31 @@ fn collect_context_finite_one<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot,
     return ContextFinitesWalk { ..st, rest: rest, acc: next_acc };
 }
 
-record ProviderCallableLookup { found: bool, source_index: u64, start: u64, end: u64 }
+record ProviderCallableLookup { found: bool, source_index: u64, start: u64, end: u64, has_generics: bool }
 record ProviderCallableSearch {
     rest: project.ModuleList,
-    reachable: [bool; 64],
-    fn_buckets: project.ProviderFnBucketsList,
-    wanted: decl.SemanticIdentity,
     found: bool,
     source_index: u64,
     start: u64,
-    end: u64
+    end: u64,
+    has_generics: bool
 }
 fn find_provider_source_for_callable_bucketed<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], dep_modules: project.ModuleList, reachable: [bool; 64], fn_buckets: project.ProviderFnBucketsList, wanted: decl.SemanticIdentity) -> (result: ProviderCallableLookup) {
     let initial: ProviderCallableSearch = ProviderCallableSearch {
-        rest: dep_modules, reachable: reachable, fn_buckets: fn_buckets, wanted: wanted, found: false, source_index: 0, start: 0, end: 0
+        rest: dep_modules, found: false, source_index: 0, start: 0, end: 0, has_generics: false
     };
     iterate i up_to 64 carrying st: ProviderCallableSearch = initial {
         if st.found || parsed_module_list_empty(st.rest) {
-            return ProviderCallableLookup { found: st.found, source_index: st.source_index, start: st.start, end: st.end };
+            return ProviderCallableLookup { found: st.found, source_index: st.source_index, start: st.start, end: st.end, has_generics: st.has_generics };
         }
-        next st = find_provider_source_step<M, N>(snapshot, flat_pages, st);
+        next st = find_provider_source_step<M, N>(snapshot, flat_pages, reachable, fn_buckets, wanted, st);
     }
-    return ProviderCallableLookup { found: st.found, source_index: st.source_index, start: st.start, end: st.end };
+    return ProviderCallableLookup { found: st.found, source_index: st.source_index, start: st.start, end: st.end, has_generics: st.has_generics };
 }
 fn find_provider_source_for_callable<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], dep_modules: project.ModuleList, reachable: [bool; 64], wanted: decl.SemanticIdentity) -> (result: ProviderCallableLookup) {
     return find_provider_source_for_callable_bucketed<M, N>(snapshot, flat_pages, dep_modules, reachable, project.ProviderFnBucketsList.PFBNil, wanted);
 }
-record ProviderFnSpanLookup { found: bool, start: u64, end: u64 }
+record ProviderFnSpanLookup { found: bool, start: u64, end: u64, has_generics: bool }
 fn provider_identity_fn_bucket64(wanted: decl.SemanticIdentity, fn_off: u64) -> (result: u64) {
     if fn_off >= wanted.len || wanted.len > wanted.bytes.len || wanted.len == 0 { return 0; }
     let fn_len: u64 = wanted.len - fn_off;
@@ -7614,18 +7673,18 @@ fn provider_identity_fn_bucket64(wanted: decl.SemanticIdentity, fn_off: u64) -> 
 }
 fn provider_decl_head_matches<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], source_index: u64, rest: decl.FnList, wanted: decl.SemanticIdentity, fn_off: u64, fn_len: u64) -> (result: ProviderFnSpanLookup) {
     return match rest {
-        decl.FnList.DNil => ProviderFnSpanLookup { found: false, start: 0, end: 0 },
+        decl.FnList.DNil => ProviderFnSpanLookup { found: false, start: 0, end: 0, has_generics: false },
         decl.FnList.DCons { head: h, tail: t } => provider_decl_match_check<M, N>(snapshot, flat_pages, source_index, h, wanted, fn_off, fn_len)
     };
 }
 fn provider_decl_match_check<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], source_index: u64, h: decl.FnDecl, wanted: decl.SemanticIdentity, fn_off: u64, fn_len: u64) -> (result: ProviderFnSpanLookup) {
     if h.sig.name_end <= h.sig.name_start || h.sig.name_end - h.sig.name_start != fn_len {
-        return ProviderFnSpanLookup { found: false, start: 0, end: 0 };
+        return ProviderFnSpanLookup { found: false, start: 0, end: 0, has_generics: false };
     }
     if !(project.identity_span_matches_flat<M, N>(snapshot.sources, flat_pages, source_index, wanted, fn_off, h.sig.name_start, h.sig.name_end)) {
-        return ProviderFnSpanLookup { found: false, start: 0, end: 0 };
+        return ProviderFnSpanLookup { found: false, start: 0, end: 0, has_generics: false };
     }
-    return ProviderFnSpanLookup { found: true, start: h.fn_start, end: h.fn_end };
+    return ProviderFnSpanLookup { found: true, start: h.fn_start, end: h.fn_end, has_generics: !(decl_generic_list_empty(h.sig.generics)) };
 }
 fn provider_decl_tail(rest: decl.FnList) -> (result: decl.FnList) {
     return match rest {
@@ -7649,45 +7708,45 @@ fn provider_decl_has_dup_flat<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot,
 fn find_provider_decl_by_id_flat<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], parsed: project.ParsedModule, fn_buckets: project.ProviderFnBucketsList, wanted: decl.SemanticIdentity) -> (result: ProviderFnSpanLookup) {
     let mod_len: u64 = parsed.unit.header.module_end - parsed.unit.header.module_start;
     let fn_off: u64 = 18 + mod_len + 2;
-    if fn_off >= wanted.len || wanted.len > wanted.bytes.len { return ProviderFnSpanLookup { found: false, start: 0, end: 0 }; }
+    if fn_off >= wanted.len || wanted.len > wanted.bytes.len { return ProviderFnSpanLookup { found: false, start: 0, end: 0, has_generics: false }; }
     let fn_len: u64 = wanted.len - fn_off;
     let bucket: u64 = provider_identity_fn_bucket64(wanted, fn_off);
     let candidates: decl.FnList = project.select_fn_list_in_bucket_index(fn_buckets, parsed.source_index, parsed.unit.fns, bucket);
     iterate chunk up_to 64 carrying outer: decl.FnList = candidates {
         iterate i up_to 1024 carrying rest: decl.FnList = outer {
-            if decl.declared_fn_list_empty(rest) { return ProviderFnSpanLookup { found: false, start: 0, end: 0 }; }
+            if decl.declared_fn_list_empty(rest) { return ProviderFnSpanLookup { found: false, start: 0, end: 0, has_generics: false }; }
             let hit: ProviderFnSpanLookup = provider_decl_head_matches<M, N>(snapshot, flat_pages, parsed.source_index, rest, wanted, fn_off, fn_len);
             if hit.found {
                 if provider_decl_has_dup_flat<M, N>(snapshot, flat_pages, parsed.source_index, provider_decl_tail(rest), wanted, fn_off, fn_len) {
-                    return ProviderFnSpanLookup { found: false, start: 0, end: 0 };
+                    return ProviderFnSpanLookup { found: false, start: 0, end: 0, has_generics: false };
                 }
                 return hit;
             }
             next rest = provider_decl_tail(rest);
         }
-        if decl.declared_fn_list_empty(rest) { return ProviderFnSpanLookup { found: false, start: 0, end: 0 }; }
+        if decl.declared_fn_list_empty(rest) { return ProviderFnSpanLookup { found: false, start: 0, end: 0, has_generics: false }; }
         next outer = rest;
     }
-    return ProviderFnSpanLookup { found: false, start: 0, end: 0 };
+    return ProviderFnSpanLookup { found: false, start: 0, end: 0, has_generics: false };
 }
-fn find_provider_source_step<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], st: ProviderCallableSearch) -> (result: ProviderCallableSearch) {
+fn find_provider_source_step<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], reachable: [bool; 64], fn_buckets: project.ProviderFnBucketsList, wanted: decl.SemanticIdentity, st: ProviderCallableSearch) -> (result: ProviderCallableSearch) {
     return match st.rest {
         project.ModuleList.MNil => st,
-        project.ModuleList.MCons { head: parsed, tail: rest } => find_provider_source_one<M, N>(snapshot, flat_pages, st, parsed, rest)
+        project.ModuleList.MCons { head: parsed, tail: rest } => find_provider_source_one<M, N>(snapshot, flat_pages, reachable, fn_buckets, wanted, st, parsed, rest)
     };
 }
-fn find_provider_source_one<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], st: ProviderCallableSearch, parsed: project.ParsedModule, rest: project.ModuleList) -> (result: ProviderCallableSearch) {
-    if parsed.source_index >= 64 || !(st.reachable[parsed.source_index]) {
+fn find_provider_source_one<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], reachable: [bool; 64], fn_buckets: project.ProviderFnBucketsList, wanted: decl.SemanticIdentity, st: ProviderCallableSearch, parsed: project.ParsedModule, rest: project.ModuleList) -> (result: ProviderCallableSearch) {
+    if parsed.source_index >= 64 || !(reachable[parsed.source_index]) {
         return ProviderCallableSearch { ..st, rest: rest };
     }
-    if !(project.function_identity_module_matches_flat<M, N>(snapshot.sources, flat_pages, parsed.source_index, parsed.unit.header.module_start, parsed.unit.header.module_end, st.wanted)) {
+    if !(project.function_identity_module_matches_flat<M, N>(snapshot.sources, flat_pages, parsed.source_index, parsed.unit.header.module_start, parsed.unit.header.module_end, wanted)) {
         return ProviderCallableSearch { ..st, rest: rest };
     }
-    let decl_lk: ProviderFnSpanLookup = find_provider_decl_by_id_flat<M, N>(snapshot, flat_pages, parsed, st.fn_buckets, st.wanted);
+    let decl_lk: ProviderFnSpanLookup = find_provider_decl_by_id_flat<M, N>(snapshot, flat_pages, parsed, fn_buckets, wanted);
     if decl_lk.found {
         return ProviderCallableSearch {
-            rest: project.ModuleList.MNil, reachable: st.reachable, fn_buckets: st.fn_buckets, wanted: st.wanted,
-            found: true, source_index: parsed.source_index, start: decl_lk.start, end: decl_lk.end
+            rest: project.ModuleList.MNil,
+            found: true, source_index: parsed.source_index, start: decl_lk.start, end: decl_lk.end, has_generics: decl_lk.has_generics
         };
     }
     return ProviderCallableSearch { ..st, rest: rest };
@@ -7960,9 +8019,8 @@ fn attach_and_lower_od_provider_one<M: Nat, N: Nat>(snapshot: project.ProjectSna
     if !(located.found) {
         return OnDemandClosureWalk { ..st, pending: PendingSpecList.PSNil, ok: false, error_code: 9, error_function: st.fn_count, error_block: 0, error_inst: 0, error_detail: phase_failure_detail(spec_key.identity, 12, 0, 0, 0, decl.invalid_semantic_identity(), 0, 0) };
     }
-    let next_loaded: project.ProjectModuleList = retain_provider_module_if_generic(spec_key.nat_args, mod_item, st.loaded_modules);
     let next_ssa_buckets: [LoadedSsaFnList; 64] = retain_loaded_ssa_if_generic(spec_key.nat_args, located, st.loaded_ssa_buckets);
-    let updated_st: OnDemandClosureWalk = OnDemandClosureWalk { ..st, loaded_modules: next_loaded, loaded_ssa_buckets: next_ssa_buckets };
+    let updated_st: OnDemandClosureWalk = OnDemandClosureWalk { ..st, loaded_ssa_buckets: next_ssa_buckets };
     return lower_od_located_callee<M, N>(snapshot, flat_pages, ctx, schemas, updated_st, spec_key, rest, located);
 }
 // Resolve implicit generic Nat arguments on Call instructions (opcode 13) whose
@@ -8036,6 +8094,37 @@ fn vm_id_ref_semantic_id(r: VmIdentityRef) -> (result: decl.SemanticIdentity) {
 }
 record ImplicitCallInstWalk { rest: VmInstructionList, acc: VmInstructionList, ok: bool, error_code: u64, error_inst: u64 }
 record ImplicitCallBlkWalk { rest: VmBlockList, acc: VmBlockList, ok: bool, error_code: u64, error_block: u64, error_inst: u64 }
+fn vm_inst_is_implicit_generic_call_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, fn_buckets: project.ProviderFnBucketsList, inst: VmInstruction) -> (result: bool) {
+    if inst.opcode != 13 || !(vm_nat_list_empty(inst.callee_nat_args)) { return false; }
+    let callee_id: decl.SemanticIdentity = vm_id_ref_semantic_id(inst.callee_identity);
+    if !(callee_id.valid) { return false; }
+    let prov: ProviderCallableLookup = find_provider_source_for_callable_bucketed<M, N>(snapshot, flat_pages, ctx.dependency_modules, ctx.reachable, fn_buckets, callee_id);
+    return prov.found && prov.has_generics;
+}
+fn vm_insts_have_implicit_generic_call_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, fn_buckets: project.ProviderFnBucketsList, insts: VmInstructionList) -> (result: bool) {
+    iterate i up_to 1024 carrying rest: VmInstructionList = insts {
+        if vm_inst_list_empty(rest) { return false; }
+        let matched: bool = match rest {
+            VINil => false,
+            VICons { head: h, tail: t } => vm_inst_is_implicit_generic_call_od<M, N>(snapshot, flat_pages, ctx, fn_buckets, h)
+        };
+        if matched { return true; }
+        next rest = match rest { VINil => VmInstructionList.VINil, VICons { head: h, tail: t } => t };
+    }
+    return false;
+}
+fn vm_fn_has_implicit_generic_call_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, fn_buckets: project.ProviderFnBucketsList, vm_fn: VmFunction) -> (result: bool) {
+    iterate i up_to 1024 carrying rest: VmBlockList = vm_fn.blocks {
+        if vm_block_list_empty(rest) { return false; }
+        let matched: bool = match rest {
+            VBNil => false,
+            VBCons { head: b, tail: t } => vm_insts_have_implicit_generic_call_od<M, N>(snapshot, flat_pages, ctx, fn_buckets, b.instructions)
+        };
+        if matched { return true; }
+        next rest = match rest { VBNil => VmBlockList.VBNil, VBCons { head: b, tail: t } => t };
+    }
+    return false;
+}
 fn resolve_implicit_call_inst_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, fn_buckets: project.ProviderFnBucketsList, val_types: VmValueList, inst: VmInstruction) -> (result: InstLowerResult) {
     if inst.opcode != 13 || !(vm_nat_list_empty(inst.callee_nat_args)) {
         return InstLowerResult { ok: true, error_code: 0, inst: inst };
@@ -8043,7 +8132,7 @@ fn resolve_implicit_call_inst_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapsh
     let callee_id: decl.SemanticIdentity = vm_id_ref_semantic_id(inst.callee_identity);
     if !(callee_id.valid) { return InstLowerResult { ok: true, error_code: 0, inst: inst }; }
     let prov: ProviderCallableLookup = find_provider_source_for_callable_bucketed<M, N>(snapshot, flat_pages, ctx.dependency_modules, ctx.reachable, fn_buckets, callee_id);
-    if !(prov.found) { return InstLowerResult { ok: true, error_code: 0, inst: inst }; }
+    if !(prov.found) || !(prov.has_generics) { return InstLowerResult { ok: true, error_code: 0, inst: inst }; }
     let sel: project.TargetModuleSelection = project.select_target_module(ctx.dependency_modules, prov.source_index);
     return match sel.selected {
         project.ModuleList.MNil => InstLowerResult { ok: true, error_code: 0, inst: inst },
@@ -8104,7 +8193,7 @@ fn resolve_implicit_call_blk_step_od<M: Nat, N: Nat>(snapshot: project.ProjectSn
     };
 }
 fn resolve_implicit_call_blk_one_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, fn_buckets: project.ProviderFnBucketsList, val_types: VmValueList, w: ImplicitCallBlkWalk, blk: VmBlock, rest: VmBlockList) -> (result: ImplicitCallBlkWalk) {
-    if !(vm_insts_have_empty_nat_call(blk.instructions)) {
+    if !(vm_insts_have_implicit_generic_call_od<M, N>(snapshot, flat_pages, ctx, fn_buckets, blk.instructions)) {
         return ImplicitCallBlkWalk { rest: rest, acc: VmBlockList.VBCons { head: blk, tail: w.acc }, ok: true, error_code: 0, error_block: 0, error_inst: 0 };
     }
     let resolved: ImplicitCallInstWalk = resolve_implicit_call_insts_od<M, N>(snapshot, flat_pages, ctx, fn_buckets, val_types, blk.instructions);
@@ -8114,7 +8203,7 @@ fn resolve_implicit_call_blk_one_od<M: Nat, N: Nat>(snapshot: project.ProjectSna
     return ImplicitCallBlkWalk { rest: rest, acc: VmBlockList.VBCons { head: VmBlock { ..blk, instructions: resolved.acc }, tail: w.acc }, ok: true, error_code: 0, error_block: 0, error_inst: 0 };
 }
 fn resolve_implicit_call_nat_args_in_vm_fn_od<M: Nat, N: Nat>(snapshot: project.ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M], ctx: project.SelectedProjectContext, fn_buckets: project.ProviderFnBucketsList, vm_fn: VmFunction) -> (result: SingleFnLowerResult) {
-    if !(vm_fn_has_empty_nat_call(vm_fn)) {
+    if !(vm_fn_has_implicit_generic_call_od<M, N>(snapshot, flat_pages, ctx, fn_buckets, vm_fn)) {
         return SingleFnLowerResult { ok: true, error_code: 0, error_block: 0, error_inst: 0, error_detail: empty_failure_detail(), vm_fn: vm_fn };
     }
     let val_types: VmValueList = collect_vm_fn_val_types(vm_fn);
@@ -8176,8 +8265,8 @@ fn emit_verified_selected_project_callable<M: Nat, N: Nat>(snapshot: project.Pro
         || inspected.target_ssa.unsupported_block_count > 0 {
         return emit_failure_detailed(1, 0, 0, 0, phase_failure_detail(target_callable, 2, 0, 0, 0, decl.invalid_semantic_identity(), 0, 0));
     }
-    let all_recs: VmRecordTypeList = collect_context_record_types<M, N>(snapshot, flat_pages, ctx.dependency_modules, ctx.dependency_nominal_modules, ctx.reachable);
-    let all_fins: VmFiniteTypeList = collect_context_finite_types<M, N>(snapshot, flat_pages, ctx.dependency_modules, ctx.dependency_nominal_modules, ctx.reachable);
+    let all_recs: VmRecordTypeList = collect_context_record_types<M, N>(snapshot, flat_pages, ctx.dependency_modules, ctx.dependency_nominal_modules, ctx.nominal_markers, ctx.reachable);
+    let all_fins: VmFiniteTypeList = collect_context_finite_types<M, N>(snapshot, flat_pages, ctx.dependency_modules, ctx.dependency_nominal_modules, ctx.nominal_markers, ctx.reachable);
     let schemas: VmSchemas = index_vm_schemas(all_recs, all_fins);
     let root_pages: [[byte; up_to N]; up_to 1024] = project.module_pages<M, N>(snapshot.sources, flat_pages, target_source_index);
     let root_stride: u64 = project.module_stride(snapshot.sources, target_source_index);
