@@ -138,6 +138,12 @@ LEXER_TARGET_SOURCE_ID = "src/compiler/lexer.mncs"
 LEXER_NTG_WRAPPER_MODULE = "mncs.test.next_token_global_caller.v1"
 LEXER_NTG_WRAPPER_FN = "call_next_token_global"
 LEXER_NTG_WRAPPER_SOURCE_ID = "05_ntg.mncs"
+PARSER_MODULE = "mncs.compiler.parser.v1"
+PARSER_TARGET_SOURCE_ID = "src/compiler/parser.mncs"
+PARSER_HDR_WRAPPER_MODULE = "mncs.test.header_global_caller.v1"
+PARSER_HDR_WRAPPER_FN = "call_header_global"
+PARSER_HDR_WRAPPER_SOURCE_ID = "06_hdr.mncs"
+LEXER_CAMPAIGN_RECEIPT_REL = "evidence/self-host-stage1-lexer-next-token-global-self-consumption-20261201.json"
 SEMANTIC_IDENTITY_TYPE_ID = (
     "mncs:0.2:record-type:mncs.compiler.decl.v1::SemanticIdentity::"
     "bytes%3A%5Bbyte%3B%20512%5D%3Blen%3Au64%3Bvalid%3Abool%3B"
@@ -423,6 +429,68 @@ def _semantic_id_wire_value(text: str) -> dict:
                 ["valid", {"boolean": {"value": True}}],
             ],
         }
+    }
+
+
+def _decode_vm_header_with_identity(val: dict) -> dict:
+    assert "record" in val, val
+    rec = val["record"]
+    decoded = lexer_ntg_emit._decode_vm_header(val)
+    return {
+        "type_identity": rec["type_identity"],
+        "name": rec["name"],
+        **decoded,
+    }
+
+
+def _build_parser_header_global_corpus() -> list[tuple[str, list[bytes], int, int]]:
+    valid_single = b"mncs 0.19;\nmodule a.b;\nfn f() -> (r: u64) { return 0; }"
+    valid_split_mid = b"mncs 0.19; /* comment */ module alpha.beta.v1; fn x() {}"
+    malformed_no_semi = b"mncs 0.19 module a.b;"
+    malformed_no_mod = b"mncs 0.19;\nfn f() -> (r: u64) { return 0; }"
+    malformed_bad_kw = b"foo 0.19;\nmodule a.b;"
+    return [
+        ("valid_single_page", lexer_ntg_emit._chunk_pages(valid_single, 32), 32, len(valid_single)),
+        ("valid_split_across_pages", [b"mncs 0.19; ", b"module a.b;"], 11, 22),
+        ("valid_split_mid_tokens", lexer_ntg_emit._chunk_pages(valid_split_mid, 16), 16, len(valid_split_mid)),
+        ("malformed_missing_semicolon", [malformed_no_semi], len(malformed_no_semi), len(malformed_no_semi)),
+        ("malformed_missing_module", lexer_ntg_emit._chunk_pages(malformed_no_mod, 32), 32, len(malformed_no_mod)),
+        ("malformed_empty_input", [b""], 1, 0),
+        ("malformed_invalid_keyword", [malformed_bad_kw], len(malformed_bad_kw), len(malformed_bad_kw)),
+    ]
+
+
+def run_stage0_parser_header_oracle(
+    cases: list[tuple[str, list[bytes], int, int]],
+) -> dict:
+    """Execute unchanged parser::header_global<4,32> with the independent locked Stage-0 binary."""
+    oracle = single_emit.Stage0ModuleOracle(
+        PARSER_MODULE,
+        [ROOT / "src", BATCH.single_emit.STDLIB_ROOT / "library"],
+        generic_seeds=[("header_global", [SEM.nat_arg(4), SEM.nat_arg(32)])],
+        probe_bin=decl_vm.LOCKED_ORACLE_PROBE,
+        toolchain_identity_root=BATCH.single_emit.MAIN_ROOT,
+    )
+    out: dict[str, dict] = {}
+    try:
+        for label, pages, stride, total in cases:
+            reply = oracle.call(
+                "header_global",
+                [
+                    lexer_ntg_emit._vm_pages(pages),
+                    lexer_ntg_emit._u64_val(stride),
+                    lexer_ntg_emit._u64_val(total),
+                ],
+                type_arguments=[SEM.nat_arg(4), SEM.nat_arg(32)],
+            )
+            assert reply.get("status") == "returned", (label, pages, stride, total, reply)
+            out[label] = _decode_vm_header_with_identity(reply["returned"][0])
+        oracle_peak_rss = single_emit._read_proc_vmhwm_bytes(oracle.proc.pid)
+    finally:
+        oracle.close()
+    return {
+        "cases": out,
+        "peak_rss_bytes": oracle_peak_rss,
     }
 
 
@@ -2617,6 +2685,472 @@ def run_lexer_self_consumption_harness(
     return report
 
 
+def run_parser_self_consumption_harness(
+    *,
+    page_bound: int = 4096,
+    emitter_step_budget: int = decl_vm.DEFAULT_STEP_BUDGET,
+    vm1_step_budget: int = 15_000_000_000,
+    compiler_probe_bin: Path | None = None,
+    artifact1_path: Path | None = None,
+    artifact2_path: Path | None = None,
+    output_path: Path | None = None,
+) -> dict:
+    """Reuse custodied <256,1024> selected-callable compiler to self-consume unchanged parser::header_global<4,32>."""
+    decl_vm.guard_host_memory()
+    locked_oracle_sha256 = compiler_diagnosis.file_sha256(decl_vm.LOCKED_ORACLE_PROBE)
+    lock = json.loads((BATCH.single_emit.MAIN_ROOT / "mncs-language.lock.json").read_text())
+    stage0_revision = lock["revision"]
+    compiler_revision = BATCH.single_emit._git_head(ROOT)
+    compiler_diff = subprocess.check_output(
+        ["git", "-C", str(ROOT), "diff", "--binary", "HEAD"],
+    )
+    compiler_diff_sha256 = hashlib.sha256(compiler_diff).hexdigest()
+    vm_repo = BATCH.single_emit.VM_REPO
+    vm_revision = BATCH.single_emit._git_head(vm_repo)
+    vm_sha256 = compiler_diagnosis.file_sha256(BATCH.single_emit.VM_BIN)
+
+    custody = (
+        Path(os.environ.get("MNCS_ENV_SESSION_ARTIFACT_DIR", ""))
+        if os.environ.get("MNCS_ENV_SESSION_ARTIFACT_DIR")
+        else BATCH.single_emit.MAIN_ROOT / ".build" / "artifact-custody"
+        / "hosted-project-emission-20261129"
+    )
+    compiler_artifact_path = (artifact1_path or (
+        custody / "hosted_project_compiler_256_1024_callable.artifact.json"
+    )).resolve()
+    application_artifact_path = (artifact2_path or (
+        custody / "parser_header_global_4_32_vm_self_consumed.artifact.json"
+    )).resolve()
+    compiler_provenance_path = compiler_artifact_path.with_suffix(
+        ".artifact.provenance.json"
+    )
+    application_provenance_path = application_artifact_path.with_suffix(
+        ".artifact.provenance.json"
+    )
+    lexer_receipt_path = (ROOT / LEXER_CAMPAIGN_RECEIPT_REL).resolve()
+    assert lexer_receipt_path.is_file(), f"missing lexer campaign receipt: {lexer_receipt_path}"
+    lexer_receipt_bytes = lexer_receipt_path.read_bytes()
+    lexer_receipt_sha256 = hashlib.sha256(lexer_receipt_bytes).hexdigest()
+    lexer_receipt = json.loads(lexer_receipt_bytes)
+    expected_custody = lexer_receipt["compiler_artifact_custody"]
+
+    assert compiler_artifact_path.is_file(), f"missing custodied compiler artifact: {compiler_artifact_path}"
+    assert compiler_provenance_path.is_file(), f"missing custodied compiler provenance: {compiler_provenance_path}"
+    compiler_artifact_bytes = compiler_artifact_path.read_bytes()
+    compiler_artifact_sha256 = hashlib.sha256(compiler_artifact_bytes).hexdigest()
+    compiler_artifact = json.loads(compiler_artifact_bytes)
+    compiler_provenance = json.loads(compiler_provenance_path.read_text())
+
+    assert compiler_artifact_sha256 == expected_custody["artifact_sha256"], (
+        compiler_artifact_sha256, expected_custody["artifact_sha256"]
+    )
+    assert compiler_artifact["artifact_id"] == expected_custody["artifact_id"], (
+        compiler_artifact["artifact_id"], expected_custody["artifact_id"]
+    )
+    assert compiler_provenance["artifact_sha256"] == compiler_artifact_sha256, (
+        compiler_provenance["artifact_sha256"], compiler_artifact_sha256
+    )
+    assert compiler_provenance["artifact_id"] == compiler_artifact["artifact_id"], (
+        compiler_provenance["artifact_id"], compiler_artifact["artifact_id"]
+    )
+    assert compiler_provenance["hosted_entrypoint"] == LEXER_SELF_CONSUMPTION_CALLER_TARGET
+    assert compiler_provenance["specialization"] == [256, 1024]
+    assert compiler_provenance["locked_stage0_sha256"] == locked_oracle_sha256
+    assert compiler_provenance["candidate_probe_sha256"] != locked_oracle_sha256
+
+    stdlib_dir = BATCH.single_emit.STDLIB_ROOT / "library" / "std"
+    utf8_prim_path = stdlib_dir / "utf8_primitives.mncs"
+    utf8_scalar_path = stdlib_dir / "utf8_scalar.mncs"
+    text_utf8_path = stdlib_dir / "text_utf8.mncs"
+    source_path = ROOT / "src/compiler/source.mncs"
+    lexer_path = ROOT / "src/compiler/lexer.mncs"
+    parser_path = ROOT / PARSER_TARGET_SOURCE_ID
+    wrapper_bytes = lexer_ntg_emit.HDR_GLOBAL_CALLER_SRC.encode("utf-8")
+
+    project_sources = [
+        ("00_utf8_primitives.mncs", utf8_prim_path, utf8_prim_path.read_bytes()),
+        ("01_utf8_scalar.mncs", utf8_scalar_path, utf8_scalar_path.read_bytes()),
+        ("02_text_utf8.mncs", text_utf8_path, text_utf8_path.read_bytes()),
+        ("03_source.mncs", source_path, source_path.read_bytes()),
+        ("04_lexer.mncs", lexer_path, lexer_path.read_bytes()),
+        ("05_parser.mncs", parser_path, parser_path.read_bytes()),
+        (PARSER_HDR_WRAPPER_SOURCE_ID, Path(PARSER_HDR_WRAPPER_SOURCE_ID), wrapper_bytes),
+    ]
+    closure_source_summary = []
+    closure_total_pages = 0
+    for sid, _, raw in project_sources:
+        pages = len(project.chunk(raw, 1024))
+        closure_total_pages += pages
+        closure_source_summary.append({
+            "source_id": sid,
+            "bytes": len(raw),
+            "pages": pages,
+            "sha256": hashlib.sha256(raw).hexdigest(),
+        })
+    assert closure_total_pages <= 256, (closure_total_pages, "exceeds <256,1024>")
+    closure_digests = [(row["source_id"], row["sha256"]) for row in closure_source_summary]
+
+    emitter_source = ROOT / "src/compiler/vm_emit.mncs"
+    report: dict = {
+        "target": LEXER_SELF_CONSUMPTION_CALLER_TARGET,
+        "source_target": {
+            "module": PARSER_MODULE,
+            "source_id": PARSER_TARGET_SOURCE_ID,
+            "parser_bytes": parser_path.stat().st_size,
+            "parser_sha256": hashlib.sha256(parser_path.read_bytes()).hexdigest(),
+            "wrapper_module": PARSER_HDR_WRAPPER_MODULE,
+            "wrapper_function": PARSER_HDR_WRAPPER_FN,
+            "wrapper_source_id": PARSER_HDR_WRAPPER_SOURCE_ID,
+            "wrapper_target_callable": lexer_ntg_emit.TARGET_HDR_GLOBAL_CALLER,
+            "closure_sources": closure_source_summary,
+            "total_pages": closure_total_pages,
+            "fits_256_1024_specialization": closure_total_pages <= 256,
+            "stride": 1024,
+            "selected_source_index": 6,
+            "selected_closure_target": f"{PARSER_MODULE}::header_global<4,32>",
+        },
+        "hosted_callable": f"{decl_vm.EMITTER}::compile_and_emit_project_vm_callable<256,1024>",
+        "compiler_revision": compiler_revision,
+        "compiler_worktree_diff_sha256": compiler_diff_sha256,
+        "emitter_source_sha256": compiler_diagnosis.file_sha256(emitter_source),
+        "stage0_revision": stage0_revision,
+        "locked_oracle_bin": str(decl_vm.LOCKED_ORACLE_PROBE),
+        "locked_oracle_sha256": locked_oracle_sha256,
+        "vm_revision": vm_revision,
+        "vm_bin": str(BATCH.single_emit.VM_BIN),
+        "vm_bin_sha256": vm_sha256,
+        "memory_guards": {
+            "probe_address_space_bytes": decl_vm.MEMORY_LIMIT,
+            "canonical_vm_memory_cells": 10_000_000,
+        },
+        "vm1_step_budget": vm1_step_budget,
+        "compiler_artifact_custody_verification": {
+            "lexer_campaign_receipt_path": str(lexer_receipt_path),
+            "lexer_campaign_receipt_sha256": lexer_receipt_sha256,
+            "compiler_artifact_path": str(compiler_artifact_path),
+            "compiler_provenance_path": str(compiler_provenance_path),
+            "artifact_id": compiler_artifact["artifact_id"],
+            "artifact_sha256": compiler_artifact_sha256,
+            "artifact_bytes": len(compiler_artifact_bytes),
+            "digest_matches_lexer_receipt": True,
+            "provenance_matches_lexer_receipt": True,
+            "reused_without_rebuild": True,
+            "exported_self_consumption_entrypoint": [
+                LEXER_SELF_CONSUMPTION_CALLER_MODULE, LEXER_SELF_CONSUMPTION_CALLER_FN,
+            ],
+        },
+    }
+
+    admit1 = BATCH._admit_artifact(compiler_artifact_path)
+    report["vm1_admission"] = admit1
+    assert admit1["ok"], admit1
+
+    project_args = _build_project_args(project_sources, 6, stride=1024) + [
+        _semantic_id_wire_value(lexer_ntg_emit.TARGET_HDR_GLOBAL_CALLER),
+    ]
+
+    def usage(result: dict) -> dict:
+        return result.get("record", {}).get("usage", result.get("usage", {}))
+
+    # 1. First hosted emission run in canonical VM #1
+    vm1_run1 = VmSessionWithBudget(compiler_artifact_path)
+    run1_started = time.monotonic()
+    try:
+        hosted_res1 = vm1_run1.call_with_budget(
+            LEXER_SELF_CONSUMPTION_CALLER_MODULE,
+            LEXER_SELF_CONSUMPTION_CALLER_FN,
+            project_args,
+            step_budget=vm1_step_budget,
+        )
+        run1_elapsed = time.monotonic() - run1_started
+    finally:
+        vm1_run1.close()
+
+    run1_usage = usage(hosted_res1)
+    run1_summary = {
+        "run": 1,
+        "outcome": hosted_res1.get("outcome", {}).get("kind"),
+        "steps": run1_usage.get("steps"),
+        "max_memory_cells": run1_usage.get("max_memory_cells"),
+        "peak_rss_bytes": vm1_run1.peak_rss_bytes,
+        "execution_wall_seconds": round(run1_elapsed, 4),
+        "vm_process_elapsed_seconds": round(vm1_run1.elapsed_s, 4),
+    }
+    report["vm1_self_consumption"] = {
+        "calls": [run1_summary],
+        "canonical_memory_cells_limit": 10_000_000,
+    }
+    if run1_summary["outcome"] != "completed":
+        report["status"] = "self_consumption_vm_budget_exhausted"
+        if output_path:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(json.dumps(report, indent=2) + "\n")
+        return report
+
+    assert run1_usage.get("max_memory_cells", 10_000_001) <= 10_000_000, run1_usage
+    wire1 = hosted_res1["execution"]["returned"][0]
+    wire_bytes1 = json.dumps(wire1, sort_keys=True, separators=(",", ":")).encode()
+    wire_sha1 = hashlib.sha256(wire_bytes1).hexdigest()
+    emitted_application1 = SEM.decode(wire1)
+    if not emitted_application1["ok"]:
+        report["status"] = "self_consumption_emitter_refused"
+        report["vm1_self_consumption"]["emitted_detail"] = BATCH._emit_detail_summary(
+            emitted_application1
+        )
+        if output_path:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(json.dumps(report, indent=2) + "\n")
+        return report
+
+    report["vm1_self_consumption"].update({
+        "wire_result_sha256": wire_sha1,
+        "result_type_identity": wire1["record"]["type_identity"],
+        "emitted_function_count": emitted_application1["function_count"],
+        "emitted_record_type_count": emitted_application1["record_type_count"],
+        "emitted_finite_type_count": emitted_application1["finite_type_count"],
+        "emitted_block_count": emitted_application1["block_count"],
+        "emitted_instruction_count": emitted_application1["instruction_count"],
+    })
+
+    # 2. Seal output from run 1
+    application_artifact1 = native_vm_artifact.package_native_vm_artifact(
+        emitted_application1,
+        wrapper_bytes,
+        allow_multi_module=True,
+        closure_source_digests=closure_digests,
+        producer_entry=f"{decl_vm.EMITTER}::compile_and_emit_project_vm_callable<256,1024>",
+        ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context",
+        emitter_source_sha256=report["emitter_source_sha256"],
+        compiler_revision=compiler_revision,
+        stage0_revision=stage0_revision,
+    )
+    application_artifact_bytes1 = json.dumps(
+        application_artifact1, sort_keys=True, separators=(",", ":"),
+    ).encode()
+    ssa_mod = source_ascii_emit._extract_dag_module(application_artifact1)
+    source_ascii_emit._assert_no_symbolic_bounds(ssa_mod)
+
+    application_artifact_path.parent.mkdir(parents=True, exist_ok=True)
+    application_artifact_path.write_bytes(application_artifact_bytes1)
+    application_artifact_sha256 = hashlib.sha256(application_artifact_bytes1).hexdigest()
+
+    # 3. Fresh canonical VM #2 admission + tamper refusal
+    admit2 = BATCH._admit_artifact(application_artifact_path)
+    report["vm2_admission"] = admit2
+    assert admit2["ok"], admit2
+
+    with tempfile.TemporaryDirectory(prefix="mncs_vm2_parser_tamper_") as tmp_tamper:
+        tampered = json.loads(application_artifact_bytes1.decode("utf-8"))
+        tampered["callables"][0]["name"] = "tampered_hdr"
+        tampered_path = Path(tmp_tamper) / "tampered.artifact.json"
+        tampered_path.write_text(json.dumps(tampered, sort_keys=True) + "\n")
+        admit_bad = BATCH._admit_artifact(tampered_path)
+        assert not admit_bad["ok"], admit_bad
+        report["vm2_tampered_artifact_refused"] = True
+
+    # 4. Locked Stage-0 differential in fresh canonical VM #2
+    cases = _build_parser_header_global_corpus()
+    oracle_started = time.monotonic()
+    stage0_observation = run_stage0_parser_header_oracle(cases)
+    stage0_elapsed = time.monotonic() - oracle_started
+    oracle_cases = stage0_observation["cases"]
+
+    vm2 = single_emit.FreshVmSession(application_artifact_path)
+    vm2_cases = []
+    vm2_max_steps = 0
+    vm2_max_cells = 0
+    try:
+        for label, pages, stride, total in cases:
+            res = vm2.call(
+                PARSER_HDR_WRAPPER_MODULE,
+                PARSER_HDR_WRAPPER_FN,
+                [
+                    lexer_ntg_emit._vm_pages(pages),
+                    lexer_ntg_emit._u64_val(stride),
+                    lexer_ntg_emit._u64_val(total),
+                ],
+            )
+            assert res["outcome"]["kind"] == "completed", (label, res)
+            got = _decode_vm_header_with_identity(res["execution"]["returned"][0])
+            expected = oracle_cases[label]
+            assert got == expected, (label, got, expected)
+            steps = res["record"]["usage"]["steps"]
+            cells = res["record"]["usage"]["max_memory_cells"]
+            vm2_max_steps = max(vm2_max_steps, steps)
+            vm2_max_cells = max(vm2_max_cells, cells)
+            vm2_cases.append({
+                "case": label,
+                "pages": len(pages),
+                "stride": stride,
+                "total": total,
+                "header": got,
+                "matches_locked_stage0_header_and_type_identity": True,
+                "steps": steps,
+                "max_memory_cells": cells,
+            })
+
+        direct_res = vm2.call(
+            PARSER_MODULE,
+            "header_global",
+            [
+                lexer_ntg_emit._vm_pages([b"mncs 0.19; ", b"module a.b;"]),
+                lexer_ntg_emit._u64_val(11),
+                lexer_ntg_emit._u64_val(22),
+            ],
+            type_arguments=[SEM.nat_arg(4), SEM.nat_arg(32)],
+        )
+        assert direct_res["outcome"]["kind"] == "completed", direct_res
+        assert (
+            _decode_vm_header_with_identity(direct_res["execution"]["returned"][0])
+            == oracle_cases["valid_split_across_pages"]
+        )
+
+        bad_outer = vm2.call(
+            PARSER_MODULE,
+            "header_global",
+            [
+                lexer_ntg_emit._vm_pages([b"mncs 0.19; module a.b;"]),
+                lexer_ntg_emit._u64_val(22),
+                lexer_ntg_emit._u64_val(22),
+            ],
+            type_arguments=[SEM.nat_arg(8), SEM.nat_arg(32)],
+            expect_ok=False,
+        )
+        assert (not bad_outer.get("ok")) or bad_outer["result"]["outcome"]["kind"] != "completed", bad_outer
+
+        bad_inner = vm2.call(
+            PARSER_MODULE,
+            "header_global",
+            [
+                lexer_ntg_emit._vm_pages([b"mncs 0.19; module a.b;"]),
+                lexer_ntg_emit._u64_val(22),
+                lexer_ntg_emit._u64_val(22),
+            ],
+            type_arguments=[SEM.nat_arg(4), SEM.nat_arg(16)],
+            expect_ok=False,
+        )
+        assert (not bad_inner.get("ok")) or bad_inner["result"]["outcome"]["kind"] != "completed", bad_inner
+    finally:
+        vm2.close()
+
+    report["vm2_execution"] = {
+        "all_cases_passed": True,
+        "matches_locked_stage0_header_and_type_identity": True,
+        "cases_passed": len(vm2_cases),
+        "direct_generic_dispatch_4_32_passed": True,
+        "uncompiled_specializations_refused": ["<8,32>", "<4,16>"],
+        "peak_rss_bytes": vm2.peak_rss_bytes,
+        "elapsed_seconds": round(vm2.elapsed_s, 4),
+        "max_steps": vm2_max_steps,
+        "max_memory_cells": vm2_max_cells,
+        "cases": vm2_cases,
+    }
+    report["locked_stage0_oracle"] = {
+        "probe_path": str(decl_vm.LOCKED_ORACLE_PROBE),
+        "probe_sha256": locked_oracle_sha256,
+        "compiler_revision": stage0_revision,
+        "elapsed_seconds": round(stage0_elapsed, 4),
+        "peak_rss_bytes": stage0_observation["peak_rss_bytes"],
+        "cases": len(oracle_cases),
+    }
+
+    # 5. Parity passed: repeat hosted emission in fresh canonical VM #1 for determinism
+    vm1_run2 = VmSessionWithBudget(compiler_artifact_path)
+    run2_started = time.monotonic()
+    try:
+        hosted_res2 = vm1_run2.call_with_budget(
+            LEXER_SELF_CONSUMPTION_CALLER_MODULE,
+            LEXER_SELF_CONSUMPTION_CALLER_FN,
+            project_args,
+            step_budget=vm1_step_budget,
+        )
+        run2_elapsed = time.monotonic() - run2_started
+    finally:
+        vm1_run2.close()
+
+    run2_usage = usage(hosted_res2)
+    run2_summary = {
+        "run": 2,
+        "outcome": hosted_res2.get("outcome", {}).get("kind"),
+        "steps": run2_usage.get("steps"),
+        "max_memory_cells": run2_usage.get("max_memory_cells"),
+        "peak_rss_bytes": vm1_run2.peak_rss_bytes,
+        "execution_wall_seconds": round(run2_elapsed, 4),
+        "vm_process_elapsed_seconds": round(vm1_run2.elapsed_s, 4),
+    }
+    report["vm1_self_consumption"]["calls"].append(run2_summary)
+    assert run2_summary["outcome"] == "completed", run2_summary
+    assert run2_usage.get("max_memory_cells", 10_000_001) <= 10_000_000, run2_usage
+    wire2 = hosted_res2["execution"]["returned"][0]
+    wire_bytes2 = json.dumps(wire2, sort_keys=True, separators=(",", ":")).encode()
+    assert wire1 == wire2 and wire_bytes1 == wire_bytes2, "hosted compiler output is not deterministic"
+    emitted_application2 = SEM.decode(wire2)
+    application_artifact2 = native_vm_artifact.package_native_vm_artifact(
+        emitted_application2,
+        wrapper_bytes,
+        allow_multi_module=True,
+        closure_source_digests=closure_digests,
+        producer_entry=f"{decl_vm.EMITTER}::compile_and_emit_project_vm_callable<256,1024>",
+        ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context",
+        emitter_source_sha256=report["emitter_source_sha256"],
+        compiler_revision=compiler_revision,
+        stage0_revision=stage0_revision,
+    )
+    application_artifact_bytes2 = json.dumps(
+        application_artifact2, sort_keys=True, separators=(",", ":"),
+    ).encode()
+    assert application_artifact_bytes1 == application_artifact_bytes2
+    assert application_artifact1["artifact_id"] == application_artifact2["artifact_id"]
+
+    report["vm1_self_consumption"].update({
+        "deterministic_two_runs": True,
+        "wire_results_equal": True,
+        "sealed_bytes_equal": True,
+        "peak_rss_bytes": max(vm1_run1.peak_rss_bytes, vm1_run2.peak_rss_bytes),
+        "execution_wall_seconds_two_runs": round(run1_elapsed + run2_elapsed, 4),
+    })
+
+    application_provenance = {
+        "schema_version": "mncs.compiler.vm-hosted-artifact-provenance/1",
+        "artifact_path": str(application_artifact_path),
+        "artifact_id": application_artifact1["artifact_id"],
+        "artifact_sha256": application_artifact_sha256,
+        "source_path": PARSER_TARGET_SOURCE_ID,
+        "closure_sources": closure_source_summary,
+        "compiler_artifact_id": compiler_artifact["artifact_id"],
+        "compiler_artifact_sha256": compiler_artifact_sha256,
+        "compiler_revision": compiler_revision,
+        "compiler_worktree_diff_sha256": compiler_diff_sha256,
+        "candidate_probe_sha256": compiler_provenance["candidate_probe_sha256"],
+        "locked_stage0_revision": stage0_revision,
+        "locked_stage0_sha256": locked_oracle_sha256,
+        "canonical_vm_sha256": vm_sha256,
+        "seal_deterministic": True,
+    }
+    application_provenance_path.write_text(json.dumps(application_provenance, indent=2) + "\n")
+    report["generated_application_artifact"] = {
+        "artifact_path": str(application_artifact_path),
+        "provenance_path": str(application_provenance_path),
+        "artifact_id": application_artifact1["artifact_id"],
+        "artifact_sha256": application_artifact_sha256,
+        "artifact_bytes": len(application_artifact_bytes1),
+        "declaring_modules": sorted({
+            item["module"] for item in application_artifact1["callables"]
+        }),
+        "callable_count": len(application_artifact1["callables"]),
+        "deterministic_seal_bytes_equal": True,
+    }
+
+    report["status"] = "passed"
+    report["host_peak_rss_bytes"] = (
+        decl_vm.resource.getrusage(decl_vm.resource.RUSAGE_SELF).ru_maxrss * 1024
+    )
+    if output_path is not None:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(json.dumps(report, indent=2) + "\n")
+    return report
+
+
 def run_harness(
     *,
     page_bound: int = 4096,
@@ -2846,6 +3380,10 @@ def main() -> int:
         "--lexer-self-consumption", action="store_true",
         help="bootstrap <256,1024> selected-callable compiler and execute it on unchanged lexer::next_token_global<4,32>",
     )
+    parser.add_argument(
+        "--parser-self-consumption", action="store_true",
+        help="reuse custodied <256,1024> selected-callable compiler on unchanged parser::header_global<4,32>",
+    )
     parser.add_argument("--page-bound", type=int, default=4096)
     parser.add_argument("--emitter-step-budget", type=int, default=decl_vm.DEFAULT_STEP_BUDGET)
     parser.add_argument("--vm1-step-budget", type=int, default=None)
@@ -2856,17 +3394,18 @@ def main() -> int:
     args = parser.parse_args()
 
     started = time.monotonic()
-    if sum((args.project_import, args.self_consumption, args.source_self_consumption, args.lexer_self_consumption)) > 1:
-        parser.error("--project-import, --self-consumption, --source-self-consumption, and --lexer-self-consumption are mutually exclusive")
+    if sum((args.project_import, args.self_consumption, args.source_self_consumption, args.lexer_self_consumption, args.parser_self_consumption)) > 1:
+        parser.error("--project-import, --self-consumption, --source-self-consumption, --lexer-self-consumption, and --parser-self-consumption are mutually exclusive")
     runner = (
-        run_lexer_self_consumption_harness if args.lexer_self_consumption
+        run_parser_self_consumption_harness if args.parser_self_consumption
+        else run_lexer_self_consumption_harness if args.lexer_self_consumption
         else run_source_self_consumption_harness if args.source_self_consumption
         else run_self_consumption_harness if args.self_consumption
         else run_project_harness if args.project_import
         else run_harness
     )
     default_vm1_budget = (
-        15_000_000_000 if args.lexer_self_consumption
+        15_000_000_000 if (args.lexer_self_consumption or args.parser_self_consumption)
         else 1_500_000_000 if args.source_self_consumption
         else 100_000_000
     )
@@ -2878,7 +3417,7 @@ def main() -> int:
         artifact2_path=args.artifact2,
         output_path=args.output,
     )
-    if args.project_import or args.self_consumption or args.source_self_consumption or args.lexer_self_consumption:
+    if args.project_import or args.self_consumption or args.source_self_consumption or args.lexer_self_consumption or args.parser_self_consumption:
         run_args["compiler_probe_bin"] = args.compiler_probe
     report = runner(**run_args)
     report["total_wall_seconds"] = round(time.monotonic() - started, 3)
