@@ -4872,6 +4872,920 @@ def run_decl_check_unit_self_consumption_harness(
     return report
 
 
+def run_flow_lower_unit_self_consumption_harness(
+    *,
+    page_bound: int = 4096,
+    emitter_step_budget: int = decl_vm.DEFAULT_STEP_BUDGET,
+    vm1_step_budget: int = 100_000_000_000,
+    compiler_probe_bin: Path | None = None,
+    artifact1_path: Path | None = None,
+    artifact2_path: Path | None = None,
+    output_path: Path | None = None,
+) -> dict:
+    """Reuse custodied <2048,1024> compiler to self-consume unchanged flow::lower_unit<4,32> and prove both decl::prove_unit<4,32> and flow::lower_unit<4,32>."""
+    del page_bound, emitter_step_budget, compiler_probe_bin
+    decl_vm.guard_host_memory()
+
+    # 1. Verify custodied <2048,1024> compiler artifact against latest checker receipt.
+    checker_receipt_path = (
+        ROOT / "evidence/self-host-stage1-decl-check-unit-and-parse-unit-self-consumption-20261203.json"
+    )
+    checker_receipt_bytes = checker_receipt_path.read_bytes()
+    checker_receipt_sha256 = hashlib.sha256(checker_receipt_bytes).hexdigest()
+    checker_receipt = json.loads(checker_receipt_bytes)
+    expected_compiler_custody = checker_receipt["compiler_artifact_custody_verification"]
+
+    custody = (
+        Path(os.environ.get("MNCS_ENV_SESSION_ARTIFACT_DIR", ""))
+        if os.environ.get("MNCS_ENV_SESSION_ARTIFACT_DIR")
+        else BATCH.single_emit.MAIN_ROOT / ".build" / "artifact-custody"
+        / "hosted-project-emission-20261129"
+    )
+    compiler_artifact_path = (artifact1_path or Path(expected_compiler_custody["compiler_artifact_path"])).resolve()
+    compiler_provenance_path = compiler_artifact_path.with_suffix(".artifact.provenance.json")
+    assert compiler_artifact_path.is_file(), f"missing custodied <2048,1024> artifact: {compiler_artifact_path}"
+    assert compiler_provenance_path.is_file(), f"missing custodied <2048,1024> provenance: {compiler_provenance_path}"
+
+    compiler_artifact_bytes = compiler_artifact_path.read_bytes()
+    compiler_artifact_sha256 = hashlib.sha256(compiler_artifact_bytes).hexdigest()
+    compiler_artifact = json.loads(compiler_artifact_bytes)
+    compiler_provenance = json.loads(compiler_provenance_path.read_text())
+
+    assert compiler_artifact_sha256 == expected_compiler_custody["artifact_sha256"], (
+        compiler_artifact_sha256,
+        expected_compiler_custody["artifact_sha256"],
+    )
+    assert compiler_artifact["artifact_id"] == expected_compiler_custody["artifact_id"], (
+        compiler_artifact["artifact_id"],
+        expected_compiler_custody["artifact_id"],
+    )
+    assert compiler_provenance.get("artifact_sha256") == compiler_artifact_sha256, compiler_provenance
+    assert compiler_provenance.get("artifact_id") == compiler_artifact["artifact_id"], compiler_provenance
+    assert compiler_provenance.get("specialization") == [2048, 1024], compiler_provenance
+
+    application_artifact_path = (artifact2_path or (
+        custody / "flow_lower_unit_4_32_vm_self_consumed.artifact.json"
+    )).resolve()
+    application_provenance_path = application_artifact_path.with_suffix(
+        ".artifact.provenance.json"
+    )
+
+    # 2. Preflight unchanged flow::lower_unit closure.
+    target_callable, project_sources = decl_vm.select_sources("flow_lower_unit")
+    wrapper_bytes = project_sources[-1][2]
+    closure_source_summary = []
+    closure_total_pages = 0
+    for sid, _, raw in project_sources:
+        pages = len(project.chunk(raw, 1024))
+        closure_total_pages += pages
+        closure_source_summary.append({
+            "source_id": sid,
+            "bytes": len(raw),
+            "pages": pages,
+            "sha256": hashlib.sha256(raw).hexdigest(),
+        })
+    assert closure_total_pages <= 2048, (closure_total_pages, "exceeds <2048,1024>")
+    closure_digests = [(row["source_id"], row["sha256"]) for row in closure_source_summary]
+    flow_path = ROOT / "src/compiler/flow.mncs"
+    decl_path = ROOT / "src/compiler/decl.mncs"
+    emitter_source = ROOT / "src/compiler/vm_emit.mncs"
+
+    lock = json.loads((BATCH.single_emit.MAIN_ROOT / "mncs-language.lock.json").read_text())
+    stage0_revision = lock["revision"]
+    locked_oracle_sha256 = compiler_diagnosis.file_sha256(decl_vm.LOCKED_ORACLE_PROBE)
+    compiler_revision = BATCH.single_emit._git_head(ROOT)
+    compiler_diff = subprocess.check_output(["git", "-C", str(ROOT), "diff", "--binary", "HEAD"])
+    compiler_diff_sha256 = hashlib.sha256(compiler_diff).hexdigest()
+    vm_repo = BATCH.single_emit.VM_REPO
+    vm_revision = BATCH.single_emit._git_head(vm_repo)
+    vm_sha256 = compiler_diagnosis.file_sha256(BATCH.single_emit.VM_BIN)
+
+    report: dict = {
+        "target": DECL_SELF_CONSUMPTION_CALLER_TARGET,
+        "source_target": {
+            "module": "mncs.compiler.flow.v1",
+            "source_id": "src/compiler/flow.mncs",
+            "flow_bytes": flow_path.stat().st_size,
+            "flow_sha256": hashlib.sha256(flow_path.read_bytes()).hexdigest(),
+            "decl_bytes": decl_path.stat().st_size,
+            "decl_sha256": hashlib.sha256(decl_path.read_bytes()).hexdigest(),
+            "wrapper_source_id": project_sources[-1][0],
+            "wrapper_target_callable": target_callable,
+            "closure_sources": closure_source_summary,
+            "total_pages": closure_total_pages,
+            "fits_2048_1024_specialization": closure_total_pages <= 2048,
+            "stride": 1024,
+            "selected_source_index": len(project_sources) - 1,
+            "selected_closure_target": "mncs.compiler.flow.v1::lower_unit<4,32>",
+            "verified_closure_entrypoints": [
+                f"{decl_vm.DECL_MODULE}::prove_unit<4,32>",
+                "mncs.compiler.flow.v1::lower_unit<4,32>",
+            ],
+        },
+        "hosted_callable": f"{decl_vm.EMITTER}::compile_and_emit_project_vm_callable<2048,1024>",
+        "compiler_revision": compiler_revision,
+        "compiler_worktree_diff_sha256": compiler_diff_sha256,
+        "emitter_source_sha256": compiler_diagnosis.file_sha256(emitter_source),
+        "stage0_revision": stage0_revision,
+        "locked_oracle_bin": str(decl_vm.LOCKED_ORACLE_PROBE),
+        "locked_oracle_sha256": locked_oracle_sha256,
+        "vm_revision": vm_revision,
+        "vm_bin": str(BATCH.single_emit.VM_BIN),
+        "vm_bin_sha256": vm_sha256,
+        "memory_guards": {
+            "probe_address_space_bytes": decl_vm.MEMORY_LIMIT,
+            "canonical_vm_memory_cells": 10_000_000,
+        },
+        "vm1_step_budget": vm1_step_budget,
+        "compiler_artifact_custody_verification": {
+            "checker_receipt_path": str(checker_receipt_path),
+            "checker_receipt_sha256": checker_receipt_sha256,
+            "compiler_artifact_path": str(compiler_artifact_path),
+            "compiler_provenance_path": str(compiler_provenance_path),
+            "artifact_id": compiler_artifact["artifact_id"],
+            "artifact_sha256": compiler_artifact_sha256,
+            "artifact_bytes": len(compiler_artifact_bytes),
+            "digest_matches_receipt": True,
+            "provenance_matches_receipt": True,
+            "reused_without_rebuild": True,
+            "exported_self_consumption_entrypoint": [
+                DECL_SELF_CONSUMPTION_CALLER_MODULE,
+                DECL_SELF_CONSUMPTION_CALLER_FN,
+            ],
+        },
+    }
+
+    admit1 = BATCH._admit_artifact(compiler_artifact_path)
+    report["vm1_admission"] = admit1
+    assert admit1["ok"], admit1
+
+    project_args = _build_project_args(project_sources, len(project_sources) - 1, stride=1024) + [
+        _semantic_id_wire_value(target_callable),
+    ]
+
+    def usage(result: dict) -> dict:
+        return result.get("record", {}).get("usage", result.get("usage", {}))
+
+    # 3. First hosted emission run in canonical VM #1 via file-backed `mncs-vm batch --calls FILE`.
+    hosted_res1, run1_peak_rss, run1_elapsed = _run_vm_one_shot(
+        compiler_artifact_path,
+        DECL_SELF_CONSUMPTION_CALLER_MODULE,
+        DECL_SELF_CONSUMPTION_CALLER_FN,
+        project_args,
+        step_budget=vm1_step_budget,
+    )
+    run1_usage = usage(hosted_res1)
+    run1_summary = {
+        "run": 1,
+        "mode": "mncs-vm batch --calls FILE",
+        "outcome": hosted_res1.get("outcome", {}).get("kind"),
+        "steps": run1_usage.get("steps"),
+        "max_memory_cells": run1_usage.get("max_memory_cells"),
+        "peak_rss_bytes": run1_peak_rss,
+        "execution_wall_seconds": round(run1_elapsed, 4),
+    }
+    report["vm1_self_consumption"] = {
+        "calls": [run1_summary],
+        "canonical_memory_cells_limit": 10_000_000,
+    }
+    if run1_summary["outcome"] != "completed":
+        report["status"] = "self_consumption_vm_budget_exhausted"
+        report["vm1_self_consumption"]["failure_outcome"] = hosted_res1.get("outcome")
+        if output_path:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(json.dumps(report, indent=2) + "\n")
+        return report
+
+    assert run1_usage.get("max_memory_cells", 10_000_001) <= 10_000_000, run1_usage
+    wire1 = hosted_res1["record"]["returned"][0]
+    return_digest1 = hosted_res1["record"].get("return_digest")
+    wire_bytes1 = json.dumps(wire1, sort_keys=True, separators=(",", ":")).encode()
+    wire_sha1 = hashlib.sha256(wire_bytes1).hexdigest()
+    emitted_application1 = _decode_vm_batch_value(wire1)
+    if not emitted_application1["ok"]:
+        report["status"] = "self_consumption_emitter_refused"
+        report["vm1_self_consumption"]["emitted_detail"] = BATCH._emit_detail_summary(
+            emitted_application1
+        )
+        if output_path:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(json.dumps(report, indent=2) + "\n")
+        return report
+
+    report["vm1_self_consumption"].update({
+        "wire_result_sha256": wire_sha1,
+        "return_digest": return_digest1,
+        "result_type_identity": _wire_record_type_identity(wire1),
+        "emitted_function_count": emitted_application1["function_count"],
+        "emitted_record_type_count": emitted_application1["record_type_count"],
+        "emitted_finite_type_count": emitted_application1["finite_type_count"],
+        "emitted_block_count": emitted_application1["block_count"],
+        "emitted_instruction_count": emitted_application1["instruction_count"],
+    })
+
+    # 4. Seal and immediately preserve output from Run 1 BEFORE VM2 or Run 2.
+    application_artifact1 = native_vm_artifact.package_native_vm_artifact(
+        emitted_application1,
+        wrapper_bytes,
+        allow_multi_module=True,
+        closure_source_digests=closure_digests,
+        producer_entry=f"{decl_vm.EMITTER}::compile_and_emit_project_vm_callable<2048,1024>",
+        ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context",
+        emitter_source_sha256=report["emitter_source_sha256"],
+        compiler_revision=compiler_revision,
+        stage0_revision=stage0_revision,
+    )
+    application_artifact_bytes1 = json.dumps(
+        application_artifact1, sort_keys=True, separators=(",", ":"),
+    ).encode()
+    ssa_mod = source_ascii_emit._extract_dag_module(application_artifact1)
+    source_ascii_emit._assert_no_symbolic_bounds(ssa_mod)
+
+    application_artifact_path.parent.mkdir(parents=True, exist_ok=True)
+    application_artifact_path.write_bytes(application_artifact_bytes1)
+    application_artifact_sha256 = hashlib.sha256(application_artifact_bytes1).hexdigest()
+    # Free large Run 1 in-memory structures before VM2 and Run 2.
+    del wire1, wire_bytes1, hosted_res1, emitted_application1
+
+    application_provenance = {
+        "schema_version": "mncs.compiler.vm-hosted-artifact-provenance/1",
+        "artifact_path": str(application_artifact_path),
+        "artifact_id": application_artifact1["artifact_id"],
+        "artifact_sha256": application_artifact_sha256,
+        "source_path": "src/compiler/flow.mncs",
+        "closure_sources": closure_source_summary,
+        "compiler_artifact_id": compiler_artifact["artifact_id"],
+        "compiler_artifact_sha256": compiler_artifact_sha256,
+        "compiler_revision": compiler_revision,
+        "compiler_worktree_diff_sha256": compiler_diff_sha256,
+        "locked_stage0_revision": stage0_revision,
+        "locked_stage0_sha256": locked_oracle_sha256,
+        "canonical_vm_sha256": vm_sha256,
+        "seal_deterministic": None,
+    }
+    application_provenance_path.write_text(json.dumps(application_provenance, indent=2) + "\n")
+
+    prove_unit_generic_entries = [
+        item for item in application_artifact1.get("generic_entrypoints", [])
+        if item.get("generic_module") == decl_vm.DECL_MODULE and item.get("generic_function") == "prove_unit"
+    ]
+    flow_lower_unit_generic_entries = [
+        item for item in application_artifact1.get("generic_entrypoints", [])
+        if item.get("generic_module") == "mncs.compiler.flow.v1" and item.get("generic_function") == "lower_unit"
+    ]
+    report["generated_application_artifact"] = {
+        "artifact_path": str(application_artifact_path),
+        "provenance_path": str(application_provenance_path),
+        "artifact_id": application_artifact1["artifact_id"],
+        "artifact_sha256": application_artifact_sha256,
+        "artifact_bytes": len(application_artifact_bytes1),
+        "declaring_modules": sorted({
+            item["module"] for item in application_artifact1["callables"]
+        }),
+        "callable_count": len(application_artifact1["callables"]),
+        "generic_entrypoint_count": len(application_artifact1.get("generic_entrypoints", [])),
+        "prove_unit_generic_entrypoints": prove_unit_generic_entries,
+        "flow_lower_unit_generic_entrypoints": flow_lower_unit_generic_entries,
+        "deterministic_seal_bytes_equal": None,
+    }
+
+    # 5. Fresh canonical VM #2 admission + tamper refusal.
+    admit2 = BATCH._admit_artifact(application_artifact_path)
+    report["vm2_admission"] = admit2
+    assert admit2["ok"], admit2
+
+    with tempfile.TemporaryDirectory(prefix="mncs_vm2_flow_tamper_") as tmp_tamper:
+        tampered = json.loads(application_artifact_bytes1.decode("utf-8"))
+        tampered["callables"][0]["name"] = "tampered_flow_lower"
+        tampered_path = Path(tmp_tamper) / "tampered.artifact.json"
+        tampered_path.write_text(json.dumps(tampered, sort_keys=True) + "\n")
+        admit_bad = BATCH._admit_artifact(tampered_path)
+        assert not admit_bad["ok"], admit_bad
+        report["vm2_tampered_artifact_refused"] = True
+
+    # 6a. Prove declaration proof via decl::prove_unit<4,32> in fresh VM #2 (tracked separately from Flow).
+    prove_oracle = decl_vm.stage0_results("prove_unit")
+    prove_started = time.monotonic()
+    prove_vm = single_emit.FreshVmSession(application_artifact_path)
+    prove_cases_report: dict = {}
+    prove_decoded_by_label: dict = {}
+    prove_parity_passed = False
+    try:
+        prove_targs = [SEM.nat_arg(4), SEM.nat_arg(32)]
+        for label, stride, args, _ in decl_vm.execution_cases("prove_unit"):
+            raw_resp = prove_vm.call(
+                decl_vm.DECL_MODULE,
+                "prove_unit",
+                args,
+                type_arguments=prove_targs,
+                expect_ok=False,
+            )
+            if not raw_resp.get("ok") or raw_resp.get("result", {}).get("outcome", {}).get("kind") != "completed":
+                report["vm2_prove_unit_execution"] = {
+                    "all_cases_passed": False,
+                    "matches_locked_stage0_unit_prove_and_type_identity": False,
+                    "direct_generic_dispatch_4_32_passed": False,
+                    "failed_case": label,
+                    "direct_dispatch_failure": raw_resp,
+                }
+                report["status"] = "vm2_prove_unit_direct_dispatch_failed"
+                if output_path is not None:
+                    output_path.parent.mkdir(parents=True, exist_ok=True)
+                    output_path.write_text(json.dumps(report, indent=2) + "\n")
+                return report
+            res = raw_resp["result"]
+            returned = res["execution"]["returned"][0]
+            assert returned["record"]["name"] == "UnitProve", (label, returned)
+            oracle_tid, oracle_val = prove_oracle[label]
+            assert returned["record"]["type_identity"] == oracle_tid, (label, returned, oracle_tid)
+            decoded = SEM.decode(returned)
+            assert decoded == oracle_val, (label, decoded, oracle_val)
+            prove_decoded_by_label[label] = decoded
+            prove_cases_report[label] = {
+                "stride": stride,
+                "unit_ok": decoded["unit"]["ok"],
+                "ok": decoded["ok"],
+                "err_start": decoded["err_start"],
+                "err_end": decoded["err_end"],
+                "fn_count": decoded["fn_count"],
+                "type_identity": returned["record"]["type_identity"],
+                "matches_stage0": True,
+                "steps": res["record"]["usage"]["steps"],
+                "max_memory_cells": res["record"]["usage"]["max_memory_cells"],
+            }
+
+        assert prove_decoded_by_label["valid_unit"] == prove_decoded_by_label["valid_unit_layout_2"]
+        sem_inv = prove_decoded_by_label["semantically_invalid_unit"]
+        assert sem_inv["unit"]["ok"] is True and sem_inv["ok"] is False and sem_inv["err_start"] < sem_inv["err_end"], sem_inv
+
+        # Verify uncompiled specializations are refused for prove_unit.
+        _, _, probe_args, _ = next(decl_vm.execution_cases("prove_unit"))
+        bad_outer = prove_vm.call(
+            decl_vm.DECL_MODULE, "prove_unit", probe_args,
+            type_arguments=[SEM.nat_arg(8), SEM.nat_arg(32)], expect_ok=False,
+        )
+        assert (not bad_outer.get("ok")) or bad_outer["result"]["outcome"]["kind"] != "completed", bad_outer
+        bad_inner = prove_vm.call(
+            decl_vm.DECL_MODULE, "prove_unit", probe_args,
+            type_arguments=[SEM.nat_arg(4), SEM.nat_arg(16)], expect_ok=False,
+        )
+        assert (not bad_inner.get("ok")) or bad_inner["result"]["outcome"]["kind"] != "completed", bad_inner
+        prove_parity_passed = True
+    finally:
+        prove_vm.close()
+    prove_elapsed = time.monotonic() - prove_started
+
+    report["vm2_prove_unit_execution"] = {
+        "all_cases_passed": prove_parity_passed,
+        "matches_locked_stage0_unit_prove_and_type_identity": True,
+        "direct_generic_dispatch_4_32_passed": True,
+        "layout_invariance_passed": (
+            prove_decoded_by_label["valid_unit"] == prove_decoded_by_label["valid_unit_layout_2"]
+        ),
+        "semantic_error_span_verified": {
+            "case": "semantically_invalid_unit",
+            "unit_ok": prove_decoded_by_label["semantically_invalid_unit"]["unit"]["ok"],
+            "ok": prove_decoded_by_label["semantically_invalid_unit"]["ok"],
+            "err_start": prove_decoded_by_label["semantically_invalid_unit"]["err_start"],
+            "err_end": prove_decoded_by_label["semantically_invalid_unit"]["err_end"],
+        },
+        "uncompiled_specializations_refused": ["<8,32>", "<4,16>"],
+        "cases_passed": len(prove_cases_report),
+        "case_names": list(prove_cases_report.keys()),
+        "vm_peak_rss_bytes": prove_vm.peak_rss_bytes,
+        "max_memory_cells": max(c["max_memory_cells"] for c in prove_cases_report.values()),
+        "max_steps": max(c["steps"] for c in prove_cases_report.values()),
+        "elapsed_seconds": round(prove_elapsed, 4),
+        "cases": prove_cases_report,
+    }
+
+    # 6b. Prove control-flow lowering via flow::lower_unit<4,32> in fresh VM #2 (tracked separately from proof).
+    flow_started = time.monotonic()
+    vm2_flow = decl_vm.run_execution("flow_lower_unit", target_callable, application_artifact_path)
+    flow_elapsed = time.monotonic() - flow_started
+    assert vm2_flow["status"] == "returned", vm2_flow
+
+    # On shared inputs (`valid_unit`, `semantically_invalid_unit`), verify embedded proof == direct prove_unit output.
+    embedded_proof_matches: dict[str, bool] = {}
+    for shared_label in ("valid_unit", "semantically_invalid_unit"):
+        matches = vm2_flow["cases"][shared_label]["returned"]["proof"] == prove_decoded_by_label[shared_label]
+        assert matches, (shared_label, "embedded proof != direct prove_unit output")
+        embedded_proof_matches[shared_label] = matches
+
+    report["vm2_flow_lower_unit_execution"] = {
+        "all_cases_passed": True,
+        "matches_locked_stage0_lowered_unit_and_type_identity": True,
+        "embedded_proof_equals_direct_prove_unit": embedded_proof_matches,
+        "cases_passed": len(vm2_flow["cases"]),
+        "case_names": list(vm2_flow["cases"].keys()),
+        "vm_peak_rss_bytes": vm2_flow["vm_peak_rss_bytes"],
+        "max_memory_cells": vm2_flow["max_memory_cells"],
+        "max_steps": max(c["steps"] for c in vm2_flow["cases"].values()),
+        "elapsed_seconds": round(flow_elapsed, 4),
+        "cases": {
+            label: {
+                "stride": row["stride"],
+                "type_identity": row["type_identity"],
+                "valid": row["returned"]["valid"],
+                "graph_ok": row["returned"]["graph_ok"],
+                "block_count": row["returned"]["block_count"],
+                "proof_ok": row["returned"]["proof"]["ok"],
+                "matches_stage0": row["matches_stage0"],
+                "steps": row["steps"],
+                "max_memory_cells": row["max_memory_cells"],
+            }
+            for label, row in vm2_flow["cases"].items()
+        },
+    }
+
+    # 7. Both proof & Flow parity passed: repeat VM #1 in an independent process for determinism.
+    hosted_res2, run2_peak_rss, run2_elapsed = _run_vm_one_shot(
+        compiler_artifact_path,
+        DECL_SELF_CONSUMPTION_CALLER_MODULE,
+        DECL_SELF_CONSUMPTION_CALLER_FN,
+        project_args,
+        step_budget=vm1_step_budget,
+    )
+    run2_usage = usage(hosted_res2)
+    run2_summary = {
+        "run": 2,
+        "mode": "mncs-vm batch --calls FILE",
+        "outcome": hosted_res2.get("outcome", {}).get("kind"),
+        "steps": run2_usage.get("steps"),
+        "max_memory_cells": run2_usage.get("max_memory_cells"),
+        "peak_rss_bytes": run2_peak_rss,
+        "execution_wall_seconds": round(run2_elapsed, 4),
+    }
+    report["vm1_self_consumption"]["calls"].append(run2_summary)
+    assert run2_summary["outcome"] == "completed", run2_summary
+    assert run2_usage.get("max_memory_cells", 10_000_001) <= 10_000_000, run2_usage
+    wire2 = hosted_res2["record"]["returned"][0]
+    return_digest2 = hosted_res2["record"].get("return_digest")
+    wire_bytes2 = json.dumps(wire2, sort_keys=True, separators=(",", ":")).encode()
+    wire_sha2 = hashlib.sha256(wire_bytes2).hexdigest()
+    assert wire_sha1 == wire_sha2, (wire_sha1, wire_sha2)
+    assert return_digest1 == return_digest2, (return_digest1, return_digest2)
+    emitted_application2 = _decode_vm_batch_value(wire2)
+    application_artifact2 = native_vm_artifact.package_native_vm_artifact(
+        emitted_application2,
+        wrapper_bytes,
+        allow_multi_module=True,
+        closure_source_digests=closure_digests,
+        producer_entry=f"{decl_vm.EMITTER}::compile_and_emit_project_vm_callable<2048,1024>",
+        ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context",
+        emitter_source_sha256=report["emitter_source_sha256"],
+        compiler_revision=compiler_revision,
+        stage0_revision=stage0_revision,
+    )
+    application_artifact_bytes2 = json.dumps(
+        application_artifact2, sort_keys=True, separators=(",", ":"),
+    ).encode()
+    application_artifact_sha256_run2 = hashlib.sha256(application_artifact_bytes2).hexdigest()
+    assert application_artifact_bytes1 == application_artifact_bytes2
+    assert application_artifact_sha256 == application_artifact_sha256_run2
+    assert application_artifact1["artifact_id"] == application_artifact2["artifact_id"]
+
+    report["vm1_self_consumption"].update({
+        "deterministic_two_runs": True,
+        "wire_results_equal": True,
+        "wire_result_sha256_run1": wire_sha1,
+        "wire_result_sha256_run2": wire_sha2,
+        "sealed_bytes_equal": True,
+        "sealed_artifact_sha256_run1": application_artifact_sha256,
+        "sealed_artifact_sha256_run2": application_artifact_sha256_run2,
+        "peak_rss_bytes": max(run1_peak_rss, run2_peak_rss),
+        "execution_wall_seconds_two_runs": round(run1_elapsed + run2_elapsed, 4),
+    })
+    report["generated_application_artifact"]["deterministic_seal_bytes_equal"] = True
+    application_provenance["seal_deterministic"] = True
+    application_provenance_path.write_text(json.dumps(application_provenance, indent=2) + "\n")
+
+    report["status"] = "passed"
+    report["host_peak_rss_bytes"] = (
+        decl_vm.resource.getrusage(decl_vm.resource.RUSAGE_SELF).ru_maxrss * 1024
+    )
+    if output_path is not None:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(json.dumps(report, indent=2) + "\n")
+    return report
+
+
+def run_decl_prove_unit_self_consumption_harness(
+    *,
+    page_bound: int = 4096,
+    emitter_step_budget: int = decl_vm.DEFAULT_STEP_BUDGET,
+    vm1_step_budget: int = 100_000_000_000,
+    compiler_probe_bin: Path | None = None,
+    artifact1_path: Path | None = None,
+    artifact2_path: Path | None = None,
+    output_path: Path | None = None,
+) -> dict:
+    """Reuse custodied <2048,1024> compiler to self-consume unchanged decl::prove_unit<4,32> independently via PROVE_UNIT_CALLER_SRC."""
+    del page_bound, emitter_step_budget, compiler_probe_bin
+    decl_vm.guard_host_memory()
+
+    checker_receipt_path = (
+        ROOT / "evidence/self-host-stage1-decl-check-unit-and-parse-unit-self-consumption-20261203.json"
+    )
+    checker_receipt_bytes = checker_receipt_path.read_bytes()
+    checker_receipt_sha256 = hashlib.sha256(checker_receipt_bytes).hexdigest()
+    checker_receipt = json.loads(checker_receipt_bytes)
+    expected_compiler_custody = checker_receipt["compiler_artifact_custody_verification"]
+
+    custody = (
+        Path(os.environ.get("MNCS_ENV_SESSION_ARTIFACT_DIR", ""))
+        if os.environ.get("MNCS_ENV_SESSION_ARTIFACT_DIR")
+        else BATCH.single_emit.MAIN_ROOT / ".build" / "artifact-custody"
+        / "hosted-project-emission-20261129"
+    )
+    compiler_artifact_path = (artifact1_path or Path(expected_compiler_custody["compiler_artifact_path"])).resolve()
+    compiler_provenance_path = compiler_artifact_path.with_suffix(".artifact.provenance.json")
+    assert compiler_artifact_path.is_file(), f"missing custodied <2048,1024> artifact: {compiler_artifact_path}"
+    assert compiler_provenance_path.is_file(), f"missing custodied <2048,1024> provenance: {compiler_provenance_path}"
+
+    compiler_artifact_bytes = compiler_artifact_path.read_bytes()
+    compiler_artifact_sha256 = hashlib.sha256(compiler_artifact_bytes).hexdigest()
+    compiler_artifact = json.loads(compiler_artifact_bytes)
+    compiler_provenance = json.loads(compiler_provenance_path.read_text())
+
+    assert compiler_artifact_sha256 == expected_compiler_custody["artifact_sha256"], (
+        compiler_artifact_sha256,
+        expected_compiler_custody["artifact_sha256"],
+    )
+    assert compiler_artifact["artifact_id"] == expected_compiler_custody["artifact_id"], (
+        compiler_artifact["artifact_id"],
+        expected_compiler_custody["artifact_id"],
+    )
+    assert compiler_provenance.get("artifact_sha256") == compiler_artifact_sha256, compiler_provenance
+    assert compiler_provenance.get("artifact_id") == compiler_artifact["artifact_id"], compiler_provenance
+    assert compiler_provenance.get("specialization") == [2048, 1024], compiler_provenance
+
+    application_artifact_path = (artifact2_path or (
+        custody / "decl_prove_unit_4_32_vm_self_consumed.artifact.json"
+    )).resolve()
+    application_provenance_path = application_artifact_path.with_suffix(
+        ".artifact.provenance.json"
+    )
+
+    target_callable, project_sources = decl_vm.select_sources("prove_unit")
+    wrapper_bytes = project_sources[-1][2]
+    closure_source_summary = []
+    closure_total_pages = 0
+    for sid, _, raw in project_sources:
+        pages = len(project.chunk(raw, 1024))
+        closure_total_pages += pages
+        closure_source_summary.append({
+            "source_id": sid,
+            "bytes": len(raw),
+            "pages": pages,
+            "sha256": hashlib.sha256(raw).hexdigest(),
+        })
+    assert closure_total_pages <= 2048, (closure_total_pages, "exceeds <2048,1024>")
+    closure_digests = [(row["source_id"], row["sha256"]) for row in closure_source_summary]
+    decl_path = ROOT / "src/compiler/decl.mncs"
+    emitter_source = ROOT / "src/compiler/vm_emit.mncs"
+
+    lock = json.loads((BATCH.single_emit.MAIN_ROOT / "mncs-language.lock.json").read_text())
+    stage0_revision = lock["revision"]
+    locked_oracle_sha256 = compiler_diagnosis.file_sha256(decl_vm.LOCKED_ORACLE_PROBE)
+    compiler_revision = BATCH.single_emit._git_head(ROOT)
+    compiler_diff = subprocess.check_output(["git", "-C", str(ROOT), "diff", "--binary", "HEAD"])
+    compiler_diff_sha256 = hashlib.sha256(compiler_diff).hexdigest()
+    vm_repo = BATCH.single_emit.VM_REPO
+    vm_revision = BATCH.single_emit._git_head(vm_repo)
+    vm_sha256 = compiler_diagnosis.file_sha256(BATCH.single_emit.VM_BIN)
+
+    report: dict = {
+        "target": DECL_SELF_CONSUMPTION_CALLER_TARGET,
+        "source_target": {
+            "module": decl_vm.DECL_MODULE,
+            "source_id": "src/compiler/decl.mncs",
+            "decl_bytes": decl_path.stat().st_size,
+            "decl_sha256": hashlib.sha256(decl_path.read_bytes()).hexdigest(),
+            "wrapper_source_id": project_sources[-1][0],
+            "wrapper_target_callable": target_callable,
+            "closure_sources": closure_source_summary,
+            "total_pages": closure_total_pages,
+            "fits_2048_1024_specialization": closure_total_pages <= 2048,
+            "stride": 1024,
+            "selected_source_index": len(project_sources) - 1,
+            "selected_closure_target": f"{decl_vm.DECL_MODULE}::prove_unit<4,32>",
+        },
+        "hosted_callable": f"{decl_vm.EMITTER}::compile_and_emit_project_vm_callable<2048,1024>",
+        "compiler_revision": compiler_revision,
+        "compiler_worktree_diff_sha256": compiler_diff_sha256,
+        "emitter_source_sha256": compiler_diagnosis.file_sha256(emitter_source),
+        "stage0_revision": stage0_revision,
+        "locked_oracle_bin": str(decl_vm.LOCKED_ORACLE_PROBE),
+        "locked_oracle_sha256": locked_oracle_sha256,
+        "vm_revision": vm_revision,
+        "vm_bin": str(BATCH.single_emit.VM_BIN),
+        "vm_bin_sha256": vm_sha256,
+        "memory_guards": {
+            "probe_address_space_bytes": decl_vm.MEMORY_LIMIT,
+            "canonical_vm_memory_cells": 10_000_000,
+        },
+        "vm1_step_budget": vm1_step_budget,
+        "compiler_artifact_custody_verification": {
+            "checker_receipt_path": str(checker_receipt_path),
+            "checker_receipt_sha256": checker_receipt_sha256,
+            "compiler_artifact_path": str(compiler_artifact_path),
+            "compiler_provenance_path": str(compiler_provenance_path),
+            "artifact_id": compiler_artifact["artifact_id"],
+            "artifact_sha256": compiler_artifact_sha256,
+            "artifact_bytes": len(compiler_artifact_bytes),
+            "digest_matches_receipt": True,
+            "provenance_matches_receipt": True,
+            "reused_without_rebuild": True,
+            "exported_self_consumption_entrypoint": [
+                DECL_SELF_CONSUMPTION_CALLER_MODULE,
+                DECL_SELF_CONSUMPTION_CALLER_FN,
+            ],
+        },
+    }
+
+    admit1 = BATCH._admit_artifact(compiler_artifact_path)
+    report["vm1_admission"] = admit1
+    assert admit1["ok"], admit1
+
+    project_args = _build_project_args(project_sources, len(project_sources) - 1, stride=1024) + [
+        _semantic_id_wire_value(target_callable),
+    ]
+
+    def usage(result: dict) -> dict:
+        return result.get("record", {}).get("usage", result.get("usage", {}))
+
+    hosted_res1, run1_peak_rss, run1_elapsed = _run_vm_one_shot(
+        compiler_artifact_path,
+        DECL_SELF_CONSUMPTION_CALLER_MODULE,
+        DECL_SELF_CONSUMPTION_CALLER_FN,
+        project_args,
+        step_budget=vm1_step_budget,
+    )
+    run1_usage = usage(hosted_res1)
+    run1_summary = {
+        "run": 1,
+        "mode": "mncs-vm batch --calls FILE",
+        "outcome": hosted_res1.get("outcome", {}).get("kind"),
+        "steps": run1_usage.get("steps"),
+        "max_memory_cells": run1_usage.get("max_memory_cells"),
+        "peak_rss_bytes": run1_peak_rss,
+        "execution_wall_seconds": round(run1_elapsed, 4),
+    }
+    report["vm1_self_consumption"] = {
+        "calls": [run1_summary],
+        "canonical_memory_cells_limit": 10_000_000,
+    }
+    if run1_summary["outcome"] != "completed":
+        report["status"] = "self_consumption_vm_budget_exhausted"
+        report["vm1_self_consumption"]["failure_outcome"] = hosted_res1.get("outcome")
+        if output_path:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(json.dumps(report, indent=2) + "\n")
+        return report
+
+    assert run1_usage.get("max_memory_cells", 10_000_001) <= 10_000_000, run1_usage
+    wire1 = hosted_res1["record"]["returned"][0]
+    return_digest1 = hosted_res1["record"].get("return_digest")
+    wire_bytes1 = json.dumps(wire1, sort_keys=True, separators=(",", ":")).encode()
+    wire_sha1 = hashlib.sha256(wire_bytes1).hexdigest()
+    emitted_application1 = _decode_vm_batch_value(wire1)
+    if not emitted_application1["ok"]:
+        report["status"] = "self_consumption_emitter_refused"
+        report["vm1_self_consumption"]["emitted_detail"] = BATCH._emit_detail_summary(
+            emitted_application1
+        )
+        if output_path:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(json.dumps(report, indent=2) + "\n")
+        return report
+
+    report["vm1_self_consumption"].update({
+        "wire_result_sha256": wire_sha1,
+        "return_digest": return_digest1,
+        "result_type_identity": _wire_record_type_identity(wire1),
+        "emitted_function_count": emitted_application1["function_count"],
+        "emitted_record_type_count": emitted_application1["record_type_count"],
+        "emitted_finite_type_count": emitted_application1["finite_type_count"],
+        "emitted_block_count": emitted_application1["block_count"],
+        "emitted_instruction_count": emitted_application1["instruction_count"],
+    })
+
+    application_artifact1 = native_vm_artifact.package_native_vm_artifact(
+        emitted_application1,
+        wrapper_bytes,
+        allow_multi_module=True,
+        closure_source_digests=closure_digests,
+        producer_entry=f"{decl_vm.EMITTER}::compile_and_emit_project_vm_callable<2048,1024>",
+        ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context",
+        emitter_source_sha256=report["emitter_source_sha256"],
+        compiler_revision=compiler_revision,
+        stage0_revision=stage0_revision,
+    )
+    application_artifact_bytes1 = json.dumps(
+        application_artifact1, sort_keys=True, separators=(",", ":"),
+    ).encode()
+    ssa_mod = source_ascii_emit._extract_dag_module(application_artifact1)
+    source_ascii_emit._assert_no_symbolic_bounds(ssa_mod)
+
+    application_artifact_path.parent.mkdir(parents=True, exist_ok=True)
+    application_artifact_path.write_bytes(application_artifact_bytes1)
+    application_artifact_sha256 = hashlib.sha256(application_artifact_bytes1).hexdigest()
+    del wire1, wire_bytes1, hosted_res1, emitted_application1
+
+    application_provenance = {
+        "schema_version": "mncs.compiler.vm-hosted-artifact-provenance/1",
+        "artifact_path": str(application_artifact_path),
+        "artifact_id": application_artifact1["artifact_id"],
+        "artifact_sha256": application_artifact_sha256,
+        "source_path": "src/compiler/decl.mncs",
+        "closure_sources": closure_source_summary,
+        "compiler_artifact_id": compiler_artifact["artifact_id"],
+        "compiler_artifact_sha256": compiler_artifact_sha256,
+        "compiler_revision": compiler_revision,
+        "compiler_worktree_diff_sha256": compiler_diff_sha256,
+        "locked_stage0_revision": stage0_revision,
+        "locked_stage0_sha256": locked_oracle_sha256,
+        "canonical_vm_sha256": vm_sha256,
+        "seal_deterministic": None,
+    }
+    application_provenance_path.write_text(json.dumps(application_provenance, indent=2) + "\n")
+
+    prove_unit_generic_entries = [
+        item for item in application_artifact1.get("generic_entrypoints", [])
+        if item.get("generic_module") == decl_vm.DECL_MODULE and item.get("generic_function") == "prove_unit"
+    ]
+    report["generated_application_artifact"] = {
+        "artifact_path": str(application_artifact_path),
+        "provenance_path": str(application_provenance_path),
+        "artifact_id": application_artifact1["artifact_id"],
+        "artifact_sha256": application_artifact_sha256,
+        "artifact_bytes": len(application_artifact_bytes1),
+        "declaring_modules": sorted({
+            item["module"] for item in application_artifact1["callables"]
+        }),
+        "callable_count": len(application_artifact1["callables"]),
+        "generic_entrypoint_count": len(application_artifact1.get("generic_entrypoints", [])),
+        "prove_unit_generic_entrypoints": prove_unit_generic_entries,
+        "deterministic_seal_bytes_equal": None,
+    }
+
+    admit2 = BATCH._admit_artifact(application_artifact_path)
+    report["vm2_admission"] = admit2
+    assert admit2["ok"], admit2
+
+    with tempfile.TemporaryDirectory(prefix="mncs_vm2_prove_tamper_") as tmp_tamper:
+        tampered = json.loads(application_artifact_bytes1.decode("utf-8"))
+        tampered["callables"][0]["name"] = "tampered_prove_unit"
+        tampered_path = Path(tmp_tamper) / "tampered.artifact.json"
+        tampered_path.write_text(json.dumps(tampered, sort_keys=True) + "\n")
+        admit_bad = BATCH._admit_artifact(tampered_path)
+        assert not admit_bad["ok"], admit_bad
+        report["vm2_tampered_artifact_refused"] = True
+
+    # Run all 4 PROVE_UNIT_CASES through wrapper and verify direct generic dispatch + refusal of uncompiled specializations.
+    exec_started = time.monotonic()
+    vm2_prove = decl_vm.run_execution("prove_unit", target_callable, application_artifact_path)
+    exec_elapsed = time.monotonic() - exec_started
+    assert vm2_prove["status"] == "returned", vm2_prove
+
+    # Direct generic dispatch check for prove_unit<4,32> + refusal of <8,32> and <4,16>.
+    direct_vm = single_emit.FreshVmSession(application_artifact_path)
+    try:
+        _, _, probe_args, _ = next(decl_vm.execution_cases("prove_unit"))
+        direct_resp = direct_vm.call(
+            decl_vm.DECL_MODULE, "prove_unit", probe_args,
+            type_arguments=[SEM.nat_arg(4), SEM.nat_arg(32)],
+        )
+        assert direct_resp["outcome"]["kind"] == "completed", direct_resp
+        assert SEM.decode(direct_resp["execution"]["returned"][0]) == vm2_prove["cases"]["valid_unit"]["returned"]
+        bad_outer = direct_vm.call(
+            decl_vm.DECL_MODULE, "prove_unit", probe_args,
+            type_arguments=[SEM.nat_arg(8), SEM.nat_arg(32)], expect_ok=False,
+        )
+        assert (not bad_outer.get("ok")) or bad_outer["result"]["outcome"]["kind"] != "completed", bad_outer
+        bad_inner = direct_vm.call(
+            decl_vm.DECL_MODULE, "prove_unit", probe_args,
+            type_arguments=[SEM.nat_arg(4), SEM.nat_arg(16)], expect_ok=False,
+        )
+        assert (not bad_inner.get("ok")) or bad_inner["result"]["outcome"]["kind"] != "completed", bad_inner
+    finally:
+        direct_vm.close()
+
+    sem_inv = vm2_prove["cases"]["semantically_invalid_unit"]["returned"]
+    assert sem_inv["unit"]["ok"] is True and sem_inv["ok"] is False and sem_inv["err_start"] < sem_inv["err_end"], sem_inv
+
+    report["vm2_prove_unit_execution"] = {
+        "all_cases_passed": True,
+        "matches_locked_stage0_unit_prove_and_type_identity": True,
+        "direct_generic_dispatch_4_32_passed": True,
+        "uncompiled_specializations_refused": ["<8,32>", "<4,16>"],
+        "layout_invariance_passed": (
+            vm2_prove["cases"]["valid_unit"]["returned"]
+            == vm2_prove["cases"]["valid_unit_layout_2"]["returned"]
+        ),
+        "semantic_error_span_verified": {
+            "case": "semantically_invalid_unit",
+            "unit_ok": sem_inv["unit"]["ok"],
+            "ok": sem_inv["ok"],
+            "err_start": sem_inv["err_start"],
+            "err_end": sem_inv["err_end"],
+        },
+        "cases_passed": len(vm2_prove["cases"]),
+        "case_names": list(vm2_prove["cases"].keys()),
+        "vm_peak_rss_bytes": vm2_prove["vm_peak_rss_bytes"],
+        "max_memory_cells": vm2_prove["max_memory_cells"],
+        "max_steps": max(c["steps"] for c in vm2_prove["cases"].values()),
+        "elapsed_seconds": round(exec_elapsed, 4),
+        "cases": {
+            label: {
+                "stride": row["stride"],
+                "unit_ok": row["returned"]["unit"]["ok"],
+                "ok": row["returned"]["ok"],
+                "err_start": row["returned"]["err_start"],
+                "err_end": row["returned"]["err_end"],
+                "fn_count": row["returned"]["fn_count"],
+                "type_identity": row["type_identity"],
+                "matches_stage0": row["matches_stage0"],
+                "steps": row["steps"],
+                "max_memory_cells": row["max_memory_cells"],
+            }
+            for label, row in vm2_prove["cases"].items()
+        },
+    }
+
+    # Repeat VM #1 in an independent process for determinism.
+    hosted_res2, run2_peak_rss, run2_elapsed = _run_vm_one_shot(
+        compiler_artifact_path,
+        DECL_SELF_CONSUMPTION_CALLER_MODULE,
+        DECL_SELF_CONSUMPTION_CALLER_FN,
+        project_args,
+        step_budget=vm1_step_budget,
+    )
+    run2_usage = usage(hosted_res2)
+    run2_summary = {
+        "run": 2,
+        "mode": "mncs-vm batch --calls FILE",
+        "outcome": hosted_res2.get("outcome", {}).get("kind"),
+        "steps": run2_usage.get("steps"),
+        "max_memory_cells": run2_usage.get("max_memory_cells"),
+        "peak_rss_bytes": run2_peak_rss,
+        "execution_wall_seconds": round(run2_elapsed, 4),
+    }
+    report["vm1_self_consumption"]["calls"].append(run2_summary)
+    assert run2_summary["outcome"] == "completed", run2_summary
+    assert run2_usage.get("max_memory_cells", 10_000_001) <= 10_000_000, run2_usage
+    wire2 = hosted_res2["record"]["returned"][0]
+    return_digest2 = hosted_res2["record"].get("return_digest")
+    wire_bytes2 = json.dumps(wire2, sort_keys=True, separators=(",", ":")).encode()
+    wire_sha2 = hashlib.sha256(wire_bytes2).hexdigest()
+    assert wire_sha1 == wire_sha2, (wire_sha1, wire_sha2)
+    assert return_digest1 == return_digest2, (return_digest1, return_digest2)
+    emitted_application2 = _decode_vm_batch_value(wire2)
+    application_artifact2 = native_vm_artifact.package_native_vm_artifact(
+        emitted_application2,
+        wrapper_bytes,
+        allow_multi_module=True,
+        closure_source_digests=closure_digests,
+        producer_entry=f"{decl_vm.EMITTER}::compile_and_emit_project_vm_callable<2048,1024>",
+        ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context",
+        emitter_source_sha256=report["emitter_source_sha256"],
+        compiler_revision=compiler_revision,
+        stage0_revision=stage0_revision,
+    )
+    application_artifact_bytes2 = json.dumps(
+        application_artifact2, sort_keys=True, separators=(",", ":"),
+    ).encode()
+    application_artifact_sha256_run2 = hashlib.sha256(application_artifact_bytes2).hexdigest()
+    assert application_artifact_bytes1 == application_artifact_bytes2
+    assert application_artifact_sha256 == application_artifact_sha256_run2
+    assert application_artifact1["artifact_id"] == application_artifact2["artifact_id"]
+
+    report["vm1_self_consumption"].update({
+        "deterministic_two_runs": True,
+        "wire_results_equal": True,
+        "wire_result_sha256_run1": wire_sha1,
+        "wire_result_sha256_run2": wire_sha2,
+        "sealed_bytes_equal": True,
+        "sealed_artifact_sha256_run1": application_artifact_sha256,
+        "sealed_artifact_sha256_run2": application_artifact_sha256_run2,
+        "peak_rss_bytes": max(run1_peak_rss, run2_peak_rss),
+        "execution_wall_seconds_two_runs": round(run1_elapsed + run2_elapsed, 4),
+    })
+    report["generated_application_artifact"]["deterministic_seal_bytes_equal"] = True
+    application_provenance["seal_deterministic"] = True
+    application_provenance_path.write_text(json.dumps(application_provenance, indent=2) + "\n")
+
+    report["status"] = "passed"
+    report["host_peak_rss_bytes"] = (
+        decl_vm.resource.getrusage(decl_vm.resource.RUSAGE_SELF).ru_maxrss * 1024
+    )
+    if output_path is not None:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(json.dumps(report, indent=2) + "\n")
+    return report
+
+
 def run_harness(
     *,
     page_bound: int = 4096,
@@ -5117,6 +6031,14 @@ def main() -> int:
         "--decl-check-unit-self-consumption", action="store_true",
         help="reuse custodied <2048,1024> selected-callable compiler on unchanged decl::check_unit<4,32> and prove parse_unit<4,32> + check_unit<4,32>",
     )
+    parser.add_argument(
+        "--flow-lower-unit-self-consumption", action="store_true",
+        help="reuse custodied <2048,1024> selected-callable compiler on unchanged flow::lower_unit<4,32> and prove decl::prove_unit<4,32> + flow::lower_unit<4,32>",
+    )
+    parser.add_argument(
+        "--decl-prove-unit-self-consumption", action="store_true",
+        help="reuse custodied <2048,1024> selected-callable compiler on unchanged decl::prove_unit<4,32> independently via PROVE_UNIT_CALLER_SRC",
+    )
     parser.add_argument("--page-bound", type=int, default=4096)
     parser.add_argument("--emitter-step-budget", type=int, default=decl_vm.DEFAULT_STEP_BUDGET)
     parser.add_argument("--vm1-step-budget", type=int, default=None)
@@ -5127,10 +6049,12 @@ def main() -> int:
     args = parser.parse_args()
 
     started = time.monotonic()
-    if sum((args.project_import, args.self_consumption, args.source_self_consumption, args.lexer_self_consumption, args.parser_self_consumption, args.segment_self_consumption, args.decl_self_consumption, args.decl_check_unit_self_consumption)) > 1:
-        parser.error("--project-import, --self-consumption, --source-self-consumption, --lexer-self-consumption, --parser-self-consumption, --segment-self-consumption, --decl-self-consumption, and --decl-check-unit-self-consumption are mutually exclusive")
+    if sum((args.project_import, args.self_consumption, args.source_self_consumption, args.lexer_self_consumption, args.parser_self_consumption, args.segment_self_consumption, args.decl_self_consumption, args.decl_check_unit_self_consumption, args.flow_lower_unit_self_consumption, args.decl_prove_unit_self_consumption)) > 1:
+        parser.error("mode flags are mutually exclusive")
     runner = (
-        run_decl_check_unit_self_consumption_harness if args.decl_check_unit_self_consumption
+        run_decl_prove_unit_self_consumption_harness if args.decl_prove_unit_self_consumption
+        else run_flow_lower_unit_self_consumption_harness if args.flow_lower_unit_self_consumption
+        else run_decl_check_unit_self_consumption_harness if args.decl_check_unit_self_consumption
         else run_decl_self_consumption_harness if args.decl_self_consumption
         else run_segment_self_consumption_harness if args.segment_self_consumption
         else run_parser_self_consumption_harness if args.parser_self_consumption
@@ -5141,7 +6065,7 @@ def main() -> int:
         else run_harness
     )
     default_vm1_budget = (
-        100_000_000_000 if args.decl_check_unit_self_consumption
+        100_000_000_000 if (args.decl_check_unit_self_consumption or args.flow_lower_unit_self_consumption or args.decl_prove_unit_self_consumption)
         else 60_000_000_000 if args.decl_self_consumption
         else 15_000_000_000 if (args.lexer_self_consumption or args.parser_self_consumption or args.segment_self_consumption)
         else 1_500_000_000 if args.source_self_consumption
@@ -5155,7 +6079,7 @@ def main() -> int:
         artifact2_path=args.artifact2,
         output_path=args.output,
     )
-    if args.project_import or args.self_consumption or args.source_self_consumption or args.lexer_self_consumption or args.parser_self_consumption or args.segment_self_consumption or args.decl_self_consumption or args.decl_check_unit_self_consumption:
+    if args.project_import or args.self_consumption or args.source_self_consumption or args.lexer_self_consumption or args.parser_self_consumption or args.segment_self_consumption or args.decl_self_consumption or args.decl_check_unit_self_consumption or args.flow_lower_unit_self_consumption or args.decl_prove_unit_self_consumption:
         run_args["compiler_probe_bin"] = args.compiler_probe
     report = runner(**run_args)
     report["total_wall_seconds"] = round(time.monotonic() - started, 3)

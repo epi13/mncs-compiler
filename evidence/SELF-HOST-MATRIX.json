@@ -10073,7 +10073,7 @@
     "status": "passed_with_expected_proof_rejection",
     "workspace_resolution": "derived from the Compiler linked worktree Git common directory; source repository top-level and Doctor manifest identity checked"
   },
-  "evidence_updated_at": "2026-12-03T14:59:06Z",
+  "evidence_updated_at": "2026-12-04T07:35:36Z",
   "stage0_revision_role": "Historical Stage-0 identity for the matrix capture and its module-stage evidence; later exact Stage-0 pins are recorded per campaign and do not silently retarget prior evidence.",
   "candidate_worktree_role": "Historical candidate source-content snapshot associated with compiler_head; not a current Git worktree or current delivery identity.",
   "previous_campaign_frontier_update": {
@@ -28964,5 +28964,85 @@
     "next_frontier": "Reuse the custodied <2048,1024> selected-callable hosted compiler artifact to self-consume unchanged decl::prove_unit<4,32>, then advance to flow::lower_unit, ssa::lower_flow_unit_value_ssa, and full compiler rebuild criteria. Keep full Stage-1 and Stage-2 succession UNKNOWN until those criteria pass.",
     "evidence_artifact": "evidence/self-host-stage1-decl-check-unit-and-parse-unit-self-consumption-20261203.json",
     "evidence_sha256": "62982eb0ba9f56476c114562e1fecd9ae5addbb0e804cbe49348ab95420d1d5c"
+  },
+  "vm_hosted_flow_lower_unit_and_prove_unit_memory_cells_blocker": {
+    "kind": "vm-hosted-compiler-self-consumption-blocker",
+    "status": "blocked_canonical_vm_10m_memory_cells_limit_in_vm_execution",
+    "observed_at": "2026-12-04T07:35:36Z",
+    "baseline_compiler_revision": "3454cfcef12599c158c21426857b810985c3dfeb",
+    "compiler_branch": "campaign/stage1-flow-lower-unit-self-consumption-20261203",
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_callable<2048,1024>",
+    "compiler_runtime_specialization": [
+      2048,
+      1024
+    ],
+    "compiler_artifact": {
+      "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler_2048_1024_callable.artifact.json",
+      "provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler_2048_1024_callable.artifact.artifact.provenance.json",
+      "artifact_id": "sha256:8915f8e6603a043f48546574aa340b657484cc4073934eb2fdb41986fb06d8e7",
+      "sha256": "919b0d1801ae5f3eb43913ae520eec706356edcc670e029ef458c6fb991a240a",
+      "verified_against_checker_receipt_sha256": "62982eb0ba9f56476c114562e1fecd9ae5addbb0e804cbe49348ab95420d1d5c",
+      "reused_without_rebuild": true,
+      "canonical_vm1_admission": "PASS"
+    },
+    "canonical_vm_revision": "c5c2ddfc440e3add58472ce0d09ab555a5588628",
+    "canonical_vm_binary_sha256": "7f61c303fdd74b7b53fc45a61fef0c22d9dde977a78de0258cd4c64a499bba94",
+    "vm_liveness_improvement_delivered": [
+      "mncs-vm bdef708: Release dead SSA frame bindings via CFG liveness in unobserved VM runs (+ regression dead_caller_bindings_are_released_before_subsequent_calls)",
+      "mncs-vm c5c2ddf: Reconcile usage.memory_cells directly against live value_cells after liveness release (+ regression repeated_call_liveness); reduced check_unit<4,32> live cells by 49.0% (3,589 -> 1,831 at identical 73,376 steps)"
+    ],
+    "guards": {
+      "probe_address_space_bytes": 8589934592,
+      "canonical_vm_memory_cells": 10000000
+    },
+    "flow_lower_unit_blocker": {
+      "selected_closure_target": "mncs.compiler.flow.v1::lower_unit<4,32>",
+      "closure_modules": 10,
+      "closure_pages": 1216,
+      "fits_2048_1024_specialization": true,
+      "failing_phase": "vm1_execution (distinguished from response writing and host decoding; host RSS stayed at 1.26 GiB)",
+      "vm_76770fb_observation": {
+        "outcome": "budget_exhausted",
+        "dimension": "memory_cells",
+        "steps": 29222091552,
+        "max_memory_cells": 10000001,
+        "peak_rss_bytes": 1357934592,
+        "execution_wall_seconds": 14207.5579
+      },
+      "vm_c5c2ddf_observation": {
+        "run": 1,
+        "mode": "mncs-vm batch --calls FILE",
+        "outcome": "budget_exhausted",
+        "steps": 29280369272,
+        "max_memory_cells": 10000073,
+        "peak_rss_bytes": 1357987840,
+        "execution_wall_seconds": 20878.4714
+      },
+      "evidence_artifact": "evidence/self-host-stage1-flow-lower-unit-memory-cells-blocker-20261204.json",
+      "evidence_sha256": "0617c4e5b9da77e9fad388c69ba9d2f3ce6a9f8b8e0bcfc65ce819ac51b6591e"
+    },
+    "standalone_decl_prove_unit_blocker": {
+      "selected_closure_target": "mncs.compiler.decl.v1::prove_unit<4,32>",
+      "closure_modules": 9,
+      "closure_pages": 1174,
+      "fits_2048_1024_specialization": true,
+      "failing_phase": "vm1_execution (distinguished from response writing and host decoding; host RSS stayed at 1.25 GiB)",
+      "vm_c5c2ddf_observation": {
+        "run": 1,
+        "mode": "mncs-vm batch --calls FILE",
+        "outcome": "budget_exhausted",
+        "steps": 29973299181,
+        "max_memory_cells": 10000002,
+        "peak_rss_bytes": 1339822080,
+        "execution_wall_seconds": 21712.8228
+      },
+      "evidence_artifact": "evidence/self-host-stage1-decl-prove-unit-memory-cells-blocker-20261204.json",
+      "evidence_sha256": "797fe9b5cb7fad29368dddcfab33f274a2834ed7991a97e06eaed291f657f750"
+    },
+    "environment_session_id": "ses_814be3200adecd93",
+    "stage1_claimed": false,
+    "stage2_claimed": false,
+    "stage1_to_stage2_rebuild": "UNKNOWN",
+    "next_frontier": "Unblock decl::prove_unit<4,32> and flow::lower_unit<4,32> above the 10,000,000 live logical VM cell ceiling (host RSS is only 1.25-1.26 GiB at 10M cells on mncs-vm c5c2ddf) by either raising the canonical VM memory_cells envelope or reducing live peak cells inside mncs-compiler project.mncs/vm_emit.mncs, then advance to ssa::lower_flow_unit_value_ssa<4,32>. Keep full Stage-1 and Stage-2 succession UNKNOWN until full rebuild criteria pass."
   }
 }
