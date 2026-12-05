@@ -554,6 +554,7 @@ def _run_vm_one_shot(
     *,
     step_budget: int,
     max_memory_cells: int = 10_000_000,
+    workload_profile: str | None = None,
 ) -> tuple[dict, int, float]:
     """Execute one call via canonical `mncs-vm batch --calls FILE --output FILE`
     (supports >16 MiB arguments, drops argument echo, and writes compact JSON)."""
@@ -581,16 +582,19 @@ def _run_vm_one_shot(
                 {"dimension": "iterations", "limit": step_budget},
             ]
         }))
+        cmd = [
+            str(BATCH.single_emit.VM_BIN),
+            "batch",
+            "--artifact", str(artifact_path),
+            "--calls", str(calls_file),
+            "--envelope", str(env_file),
+            "--output", str(out_file),
+        ]
+        if workload_profile is not None:
+            cmd.extend(["--workload-profile", workload_profile])
         started = time.monotonic()
         proc = subprocess.Popen(
-            [
-                str(BATCH.single_emit.VM_BIN),
-                "batch",
-                "--artifact", str(artifact_path),
-                "--calls", str(calls_file),
-                "--envelope", str(env_file),
-                "--output", str(out_file),
-            ],
+            cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -4994,7 +4998,9 @@ def run_flow_lower_unit_self_consumption_harness(
         "vm_bin_sha256": vm_sha256,
         "memory_guards": {
             "probe_address_space_bytes": decl_vm.MEMORY_LIMIT,
-            "canonical_vm_memory_cells": 10_000_000,
+            "vm_workload_profile": "compiler",
+            "ordinary_default_vm_memory_cells": 10_000_000,
+            "canonical_vm_memory_cells": 30_000_000,
         },
         "vm1_step_budget": vm1_step_budget,
         "compiler_artifact_custody_verification": {
@@ -5026,18 +5032,22 @@ def run_flow_lower_unit_self_consumption_harness(
     def usage(result: dict) -> dict:
         return result.get("record", {}).get("usage", result.get("usage", {}))
 
-    # 3. First hosted emission run in canonical VM #1 via file-backed `mncs-vm batch --calls FILE`.
+    # 3. First hosted emission run in canonical VM #1 via file-backed `mncs-vm batch --calls FILE`
+    # under the explicit bounded compiler-workload envelope (30M cells; ordinary default remains 10M).
+    compiler_cells_limit = 30_000_000
     hosted_res1, run1_peak_rss, run1_elapsed = _run_vm_one_shot(
         compiler_artifact_path,
         DECL_SELF_CONSUMPTION_CALLER_MODULE,
         DECL_SELF_CONSUMPTION_CALLER_FN,
         project_args,
         step_budget=vm1_step_budget,
+        max_memory_cells=compiler_cells_limit,
+        workload_profile="compiler",
     )
     run1_usage = usage(hosted_res1)
     run1_summary = {
         "run": 1,
-        "mode": "mncs-vm batch --calls FILE",
+        "mode": "mncs-vm batch --calls FILE --workload-profile compiler",
         "outcome": hosted_res1.get("outcome", {}).get("kind"),
         "steps": run1_usage.get("steps"),
         "max_memory_cells": run1_usage.get("max_memory_cells"),
@@ -5046,7 +5056,9 @@ def run_flow_lower_unit_self_consumption_harness(
     }
     report["vm1_self_consumption"] = {
         "calls": [run1_summary],
-        "canonical_memory_cells_limit": 10_000_000,
+        "vm_workload_profile": "compiler",
+        "canonical_memory_cells_limit": compiler_cells_limit,
+        "effective_resource_limits": hosted_res1.get("record", {}).get("resource_limits"),
     }
     if run1_summary["outcome"] != "completed":
         report["status"] = "self_consumption_vm_budget_exhausted"
@@ -5056,7 +5068,7 @@ def run_flow_lower_unit_self_consumption_harness(
             output_path.write_text(json.dumps(report, indent=2) + "\n")
         return report
 
-    assert run1_usage.get("max_memory_cells", 10_000_001) <= 10_000_000, run1_usage
+    assert run1_usage.get("max_memory_cells", compiler_cells_limit + 1) <= compiler_cells_limit, run1_usage
     wire1 = hosted_res1["record"]["returned"][0]
     return_digest1 = hosted_res1["record"].get("return_digest")
     wire_bytes1 = json.dumps(wire1, sort_keys=True, separators=(",", ":")).encode()
@@ -5305,11 +5317,13 @@ def run_flow_lower_unit_self_consumption_harness(
         DECL_SELF_CONSUMPTION_CALLER_FN,
         project_args,
         step_budget=vm1_step_budget,
+        max_memory_cells=compiler_cells_limit,
+        workload_profile="compiler",
     )
     run2_usage = usage(hosted_res2)
     run2_summary = {
         "run": 2,
-        "mode": "mncs-vm batch --calls FILE",
+        "mode": "mncs-vm batch --calls FILE --workload-profile compiler",
         "outcome": hosted_res2.get("outcome", {}).get("kind"),
         "steps": run2_usage.get("steps"),
         "max_memory_cells": run2_usage.get("max_memory_cells"),
@@ -5318,7 +5332,7 @@ def run_flow_lower_unit_self_consumption_harness(
     }
     report["vm1_self_consumption"]["calls"].append(run2_summary)
     assert run2_summary["outcome"] == "completed", run2_summary
-    assert run2_usage.get("max_memory_cells", 10_000_001) <= 10_000_000, run2_usage
+    assert run2_usage.get("max_memory_cells", compiler_cells_limit + 1) <= compiler_cells_limit, run2_usage
     wire2 = hosted_res2["record"]["returned"][0]
     return_digest2 = hosted_res2["record"].get("return_digest")
     wire_bytes2 = json.dumps(wire2, sort_keys=True, separators=(",", ":")).encode()
