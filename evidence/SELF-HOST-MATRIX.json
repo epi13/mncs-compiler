@@ -29306,5 +29306,228 @@
     "next_frontier": "Reuse the custodied <2048,1024> selected-callable hosted compiler artifact under the bounded compiler workload profile to self-consume unchanged mncs.compiler.ssa.v1::lower_flow_unit_value_ssa<4,32>, then advance toward full compiler rebuild and Stage-1 to Stage-2 succession criteria. Keep full Stage-1 and Stage-2 succession UNKNOWN until those criteria pass.",
     "evidence_artifact": "evidence/self-host-stage1-flow-lower-unit-and-prove-unit-self-consumption-20261205.json",
     "evidence_sha256": "7523119a0d9985253f82f34889fa8574cb91dbc3dee6207f5667d38b8f80e167"
+  },
+  "vm_hosted_ssa_lower_flow_unit_value_ssa_self_consumption": {
+    "kind": "vm-hosted-compiler-self-consumption",
+    "status": "passed_compiler_owned_ssa_lower_flow_unit_value_ssa_self_consumption",
+    "observed_at": "2026-12-06T21:27:28Z",
+    "baseline_compiler_revision": "d757c91c80ff33fa536a4368de0dd12b5b769619",
+    "compiler_branch": "campaign/stage1-ssa-lower-flow-unit-self-consumption-20261205",
+    "target_source": {
+      "module": "mncs.compiler.ssa.v1",
+      "source_id": "src/compiler/ssa.mncs",
+      "ssa_bytes": 426985,
+      "ssa_sha256": "c39987cc59b29e9a00f2cab6c89483e06a74a8565db74760f0838bc8a0e1d221",
+      "unchanged": true,
+      "closure_sources": [
+        {
+          "source_id": "00_utf8_primitives.mncs",
+          "bytes": 1084,
+          "pages": 2,
+          "sha256": "6f6cf43073cbd7d0e2fe22977845b38311dc3a61e2b8806607b4c4ab8c267a45"
+        },
+        {
+          "source_id": "01_utf8_scalar.mncs",
+          "bytes": 3808,
+          "pages": 4,
+          "sha256": "43821c9e71cd5ac64d49baed55501ceacbfe4290c54bf3068f23474c4abae28c"
+        },
+        {
+          "source_id": "02_text_utf8.mncs",
+          "bytes": 57577,
+          "pages": 57,
+          "sha256": "e1be1e5c4fc75571e82276d2343ff38ece1df20df326f63c6d821abfa19a67c3"
+        },
+        {
+          "source_id": "03_source.mncs",
+          "bytes": 64483,
+          "pages": 63,
+          "sha256": "a616f236c1520912917aab72bf5d94499f986277c208895fb551716e3b836d52"
+        },
+        {
+          "source_id": "04_lexer.mncs",
+          "bytes": 63237,
+          "pages": 62,
+          "sha256": "52080ce2a54fb9ab628d4611a6a8ef1fbebf62a48b6e53148deb22d225a672d5"
+        },
+        {
+          "source_id": "04_parser.mncs",
+          "bytes": 8038,
+          "pages": 8,
+          "sha256": "4c29394be5c5fed1ca257464a1fc5dd9d138006ea3aa718932b60aafb51e9745"
+        },
+        {
+          "source_id": "05_decl.mncs",
+          "bytes": 996647,
+          "pages": 974,
+          "sha256": "3fbbb4ad29e0566c9b38a5350214b448650da11052adad0bc1e6093dedce9083"
+        },
+        {
+          "source_id": "05_segment.mncs",
+          "bytes": 2430,
+          "pages": 3,
+          "sha256": "c7c9c17135bc358405504bf72d5aa2b0b9d7bc0666d48e2863c4f0ba91df28a5"
+        },
+        {
+          "source_id": "06_flow.mncs",
+          "bytes": 42078,
+          "pages": 42,
+          "sha256": "a8fc74e9ff1df0cfd3cce4ba43b9c3a742534f4af98421546eb9a0f339981ef1"
+        },
+        {
+          "source_id": "07_ssa.mncs",
+          "bytes": 426985,
+          "pages": 417,
+          "sha256": "c39987cc59b29e9a00f2cab6c89483e06a74a8565db74760f0838bc8a0e1d221"
+        },
+        {
+          "source_id": "08_ssa_lower_flow_unit_caller.mncs",
+          "bytes": 296,
+          "pages": 1,
+          "sha256": "a81481e0db6114e2569dc267e4b59de4dcbd8d5246a61629123e4a6431666f9d"
+        }
+      ],
+      "total_pages": 1633,
+      "fits_2048_1024_specialization": true,
+      "wrapper_source_id": "08_ssa_lower_flow_unit_caller.mncs",
+      "wrapper_target_callable": "mncs:0.2:function:mncs.test.ssa_lower_flow_unit_caller.v1::call_lower_flow_unit_value_ssa",
+      "selected_closure_target": "mncs.compiler.ssa.v1::lower_flow_unit_value_ssa<4,32>",
+      "verified_closure_entrypoints": [
+        "mncs.compiler.ssa.v1::lower_flow_unit_value_ssa<4,32>"
+      ]
+    },
+    "hosted_callable": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_callable<2048,1024>",
+    "compiler_runtime_specialization": [
+      2048,
+      1024
+    ],
+    "locked_stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+    "locked_stage0_probe_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+    "canonical_vm_revision": "3564465cf9d4c14d60b2bcb21e1e9897e2c3ed4d",
+    "canonical_vm_binary_sha256": "1117c1b5ae0bbefea1c1292d380eace41ac1f1b14848ba46bddf07019adb3d60",
+    "hosted_compiler_artifact_custody": {
+      "flow_receipt_sha256": "7523119a0d9985253f82f34889fa8574cb91dbc3dee6207f5667d38b8f80e167",
+      "compiler_artifact_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler_2048_1024_callable.artifact.json",
+      "compiler_provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/hosted_project_compiler_2048_1024_callable.artifact.artifact.provenance.json",
+      "artifact_id": "sha256:8915f8e6603a043f48546574aa340b657484cc4073934eb2fdb41986fb06d8e7",
+      "artifact_sha256": "919b0d1801ae5f3eb43913ae520eec706356edcc670e029ef458c6fb991a240a",
+      "artifact_bytes": 70813320,
+      "digest_matches_receipt": true,
+      "provenance_matches_receipt": true,
+      "reused_without_rebuild": true
+    },
+    "vm1_hosted_emission": {
+      "mode": "mncs-vm batch --calls FILE --workload-profile compiler",
+      "vm_workload_profile": "compiler",
+      "canonical_memory_cells_limit": 30000000,
+      "effective_resource_limits": [
+        {
+          "dimension": "call_depth",
+          "limit": 1024
+        },
+        {
+          "dimension": "effects",
+          "limit": 1024
+        },
+        {
+          "dimension": "iterations",
+          "limit": 1000000
+        },
+        {
+          "dimension": "memory_cells",
+          "limit": 30000000
+        },
+        {
+          "dimension": "steps",
+          "limit": 100000000000
+        }
+      ],
+      "deterministic_two_runs": true,
+      "wire_results_equal": true,
+      "sealed_bytes_equal": true,
+      "wire_result_sha256": "1f2c61ae19b7a7386faff9ab6b9b44ff712beef5e14bdf1ada7b8b41f40b1046",
+      "return_digest": "sha256:8223ac42e388aa4406064fed9c4d2bc657b539efd02d9304be30a6cdf741949c",
+      "steps_per_run": 47073570079,
+      "max_memory_cells": 15040619,
+      "run1_peak_rss_bytes": 2192687104,
+      "run2_peak_rss_bytes": 6165659648,
+      "peak_rss_bytes": 6165659648,
+      "run1_wall_seconds": 34333.8534,
+      "run2_wall_seconds": 34637.242,
+      "execution_wall_seconds_two_runs": 68971.0954,
+      "host_peak_rss_bytes": 6242488320,
+      "total_wall_seconds": 69204.687,
+      "emitted_function_count": 1838,
+      "emitted_record_type_count": 407,
+      "emitted_finite_type_count": 76,
+      "emitted_block_count": 18052,
+      "emitted_instruction_count": 52791
+    },
+    "generated_application_artifact": {
+      "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/ssa_lower_flow_unit_value_ssa_4_32_vm_self_consumed.artifact.json",
+      "provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/ssa_lower_flow_unit_value_ssa_4_32_vm_self_consumed.artifact.artifact.provenance.json",
+      "artifact_id": "sha256:928597fc218f24b280b0763e413352737cc7b7d18662860775f37dffb7eb1b96",
+      "sha256": "b19196534c03379e9e132b4046630dcfc618c361f3e52bf7bb5052d7b87e42d6",
+      "bytes": 47138998,
+      "declaring_modules": [
+        "mncs.compiler.decl.v1",
+        "mncs.compiler.flow.v1",
+        "mncs.compiler.lexer.v1",
+        "mncs.compiler.segment.v1",
+        "mncs.compiler.source.v1",
+        "mncs.compiler.ssa.v1",
+        "mncs.std.utf8_scalar.v1",
+        "mncs.test.ssa_lower_flow_unit_caller.v1"
+      ],
+      "callable_count": 1838,
+      "generic_entrypoint_count": 1233,
+      "ssa_lower_flow_unit_generic_entrypoints": [
+        {
+          "generic_module": "mncs.compiler.ssa.v1",
+          "generic_function": "lower_flow_unit_value_ssa",
+          "args_spellings": [
+            "4",
+            "32"
+          ],
+          "canonical_args": "value:4|value:32",
+          "function": "mncs:0.4:ssa:function:mncs.compiler.ssa.v1::lower_flow_unit_value_ssa__spec_503d154c"
+        }
+      ],
+      "deterministic_seal_bytes_equal": true,
+      "canonical_vm2_admission": "PASS",
+      "tampered_artifact_refused": true
+    },
+    "vm2_ssa_lower_flow_unit_parity": {
+      "status": "PASS",
+      "direct_generic_dispatch_4_32_passed": true,
+      "uncompiled_specializations_refused": [
+        "<8,32>",
+        "<4,16>"
+      ],
+      "layout_invariance_passed": true,
+      "cases_passed": 7,
+      "case_names": [
+        "fallthrough_join",
+        "scalar_and_direct_call",
+        "scalar_and_direct_call_layout_2",
+        "record_construct_and_project",
+        "finite_enum_match",
+        "conditional_return_counted_iteration",
+        "semantically_invalid_unit"
+      ],
+      "matches_locked_stage0_value_ssa_summary_and_type_identity": true,
+      "vm2_max_steps": 316735,
+      "vm2_max_memory_cells": 7234,
+      "vm2_peak_rss_bytes": 323469312,
+      "vm2_elapsed_seconds": 139.3857
+    },
+    "environment_session_id": "ses_3fe5b4082991e6a0",
+    "self_consumption": "PASS_FOR_SSA_LOWER_FLOW_UNIT_VALUE_SSA_4_32_CLOSURE",
+    "stage1_claimed": false,
+    "stage2_claimed": false,
+    "stage1_to_stage2_rebuild": "UNKNOWN",
+    "next_frontier": "Advance VM-hosted self-consumption to the executable-emitter layers (mncs.compiler.project.v1 and mncs.compiler.vm_emit.v1), preflighting their closure page counts against the <2048,1024> tier (or bootstrapping the next tier if required), then advance toward full compiler rebuild and Stage-1 to Stage-2 succession criteria. Keep full Stage-1 and Stage-2 succession UNKNOWN until those criteria pass.",
+    "evidence_artifact": "evidence/self-host-stage1-ssa-lower-flow-unit-value-ssa-self-consumption-20261206.json",
+    "evidence_sha256": "bc8d3898cf449186d99159f33e1dd070b9d969e089f248951b2dfe7dd1df04db"
   }
 }
