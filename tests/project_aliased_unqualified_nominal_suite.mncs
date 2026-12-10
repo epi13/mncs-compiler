@@ -1,0 +1,117 @@
+mncs 0.18;
+module tests.compiler_project_aliased_unqualified_nominal;
+
+use mncs.compiler.project.v1 as project;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+test aliased_use_exposes_unqualified_nominal_record() -> (result: TestResult) {
+    let p0: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 10, 109, 111, 100, 117, 108,
+        101, 32, 100, 101, 112, 46, 97, 59, 10, 114, 101, 99, 111, 114, 100, 32,
+        66, 111, 120, 32, 123, 32, 118, 58, 32, 105, 54, 52, 32, 125, 10
+    ];
+    let p1: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 10, 109, 111, 100, 117, 108,
+        101, 32, 100, 101, 109, 111, 46, 114, 111, 111, 116, 59, 10, 117, 115, 101,
+        32, 100, 101, 112, 46, 97, 32, 97, 115, 32, 97, 59, 10, 114, 101, 99,
+        111, 114, 100, 32, 87, 114, 97, 112, 32, 123, 32, 105, 110, 110, 101, 114,
+        58, 32, 66, 111, 120, 32, 125, 10, 102, 110, 32, 109, 97, 107, 101, 40,
+        120, 58, 32, 105, 54, 52, 41, 32, 45, 62, 32, 40, 114, 58, 32, 87,
+        114, 97, 112, 41, 32, 123, 32, 114, 101, 116, 117, 114, 110, 32, 87, 114,
+        97, 112, 32, 123, 32, 105, 110, 110, 101, 114, 58, 32, 66, 111, 120, 32,
+        123, 32, 118, 58, 32, 120, 32, 125, 32, 125, 59, 32, 125, 10
+    ];
+    let id0: [byte; up_to 256] = [
+        48, 48, 95, 97, 46, 109, 110, 99, 115
+    ];
+    let id1: [byte; up_to 256] = [
+        48, 50, 95, 114, 46, 109, 110, 99, 115
+    ];
+    let fp: [byte; up_to 64] = [97, 117];
+    let srcs: [project.ProjectSource; up_to 64] = [
+        project.ProjectSource { source_id: id0, source_path: id0, page_start: 0, page_count: 1, stride: 256, total: 47 },
+        project.ProjectSource { source_id: id1, source_path: id1, page_start: 1, page_count: 1, stride: 256, total: 142 }
+    ];
+    let snap: project.ProjectSnapshot = project.ProjectSnapshot { fingerprint: fp, sources: srcs };
+    let flat: [[byte; up_to 256]; up_to 8] = [p0, p1];
+    let res: project.ProjectResult = project.compile_project_target<8, 256>(snap, flat, 1);
+    let ok: bool = res.valid && res.value_ssa_valid;
+    return from_assertion(equals_bool(true, ok, 4601));
+}
+
+test aliased_use_ambiguous_unqualified_nominal_rejected() -> (result: TestResult) {
+    let p0: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 10, 109, 111, 100, 117, 108,
+        101, 32, 100, 101, 112, 46, 97, 59, 10, 114, 101, 99, 111, 114, 100, 32,
+        66, 111, 120, 32, 123, 32, 118, 58, 32, 105, 54, 52, 32, 125, 10
+    ];
+    let p1: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 10, 109, 111, 100, 117, 108,
+        101, 32, 100, 101, 112, 46, 98, 59, 10, 114, 101, 99, 111, 114, 100, 32,
+        66, 111, 120, 32, 123, 32, 118, 58, 32, 105, 54, 52, 32, 125, 10
+    ];
+    let p2: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 10, 109, 111, 100, 117, 108,
+        101, 32, 100, 101, 109, 111, 46, 114, 111, 111, 116, 59, 10, 117, 115, 101,
+        32, 100, 101, 112, 46, 97, 32, 97, 115, 32, 97, 59, 10, 117, 115, 101,
+        32, 100, 101, 112, 46, 98, 32, 97, 115, 32, 98, 59, 10, 102, 110, 32,
+        109, 97, 107, 101, 40, 120, 58, 32, 105, 54, 52, 41, 32, 45, 62, 32,
+        40, 114, 58, 32, 66, 111, 120, 41, 32, 123, 32, 114, 101, 116, 117, 114,
+        110, 32, 66, 111, 120, 32, 123, 32, 118, 58, 32, 120, 32, 125, 59, 32,
+        125, 10
+    ];
+    let id0: [byte; up_to 256] = [
+        48, 48, 95, 97, 46, 109, 110, 99, 115
+    ];
+    let id1: [byte; up_to 256] = [
+        48, 49, 95, 98, 46, 109, 110, 99, 115
+    ];
+    let id2: [byte; up_to 256] = [
+        48, 50, 95, 114, 46, 109, 110, 99, 115
+    ];
+    let fp: [byte; up_to 64] = [97, 117];
+    let srcs: [project.ProjectSource; up_to 64] = [
+        project.ProjectSource { source_id: id0, source_path: id0, page_start: 0, page_count: 1, stride: 256, total: 47 },
+        project.ProjectSource { source_id: id1, source_path: id1, page_start: 1, page_count: 1, stride: 256, total: 47 },
+        project.ProjectSource { source_id: id2, source_path: id2, page_start: 2, page_count: 1, stride: 256, total: 114 }
+    ];
+    let snap: project.ProjectSnapshot = project.ProjectSnapshot { fingerprint: fp, sources: srcs };
+    let flat: [[byte; up_to 256]; up_to 8] = [p0, p1, p2];
+    let res: project.ProjectResult = project.compile_project_target<8, 256>(snap, flat, 2);
+    return from_assertion(equals_bool(false, res.valid, 4602));
+}
+
+test local_nominal_shadows_aliased_unqualified_nominal() -> (result: TestResult) {
+    let p0: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 10, 109, 111, 100, 117, 108,
+        101, 32, 100, 101, 112, 46, 97, 59, 10, 114, 101, 99, 111, 114, 100, 32,
+        66, 111, 120, 32, 123, 32, 118, 58, 32, 105, 54, 52, 32, 125, 10
+    ];
+    let p1: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 10, 109, 111, 100, 117, 108,
+        101, 32, 100, 101, 109, 111, 46, 114, 111, 111, 116, 59, 10, 117, 115, 101,
+        32, 100, 101, 112, 46, 97, 32, 97, 115, 32, 97, 59, 10, 114, 101, 99,
+        111, 114, 100, 32, 66, 111, 120, 32, 123, 32, 119, 58, 32, 117, 54, 52,
+        32, 125, 10, 102, 110, 32, 109, 97, 107, 101, 40, 120, 58, 32, 117, 54,
+        52, 41, 32, 45, 62, 32, 40, 114, 58, 32, 66, 111, 120, 41, 32, 123,
+        32, 114, 101, 116, 117, 114, 110, 32, 66, 111, 120, 32, 123, 32, 119, 58,
+        32, 120, 32, 125, 59, 32, 125, 10
+    ];
+    let id0: [byte; up_to 256] = [
+        48, 48, 95, 97, 46, 109, 110, 99, 115
+    ];
+    let id1: [byte; up_to 256] = [
+        48, 50, 95, 114, 46, 109, 110, 99, 115
+    ];
+    let fp: [byte; up_to 64] = [97, 117];
+    let srcs: [project.ProjectSource; up_to 64] = [
+        project.ProjectSource { source_id: id0, source_path: id0, page_start: 0, page_count: 1, stride: 256, total: 47 },
+        project.ProjectSource { source_id: id1, source_path: id1, page_start: 1, page_count: 1, stride: 256, total: 120 }
+    ];
+    let snap: project.ProjectSnapshot = project.ProjectSnapshot { fingerprint: fp, sources: srcs };
+    let flat: [[byte; up_to 256]; up_to 8] = [p0, p1];
+    let res: project.ProjectResult = project.compile_project_target<8, 256>(snap, flat, 1);
+    let ok: bool = res.valid && res.value_ssa_valid;
+    return from_assertion(equals_bool(true, ok, 4603));
+}

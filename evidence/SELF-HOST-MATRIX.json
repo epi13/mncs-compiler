@@ -30247,5 +30247,116 @@
     "scope": "VM-hosted Stage-1 self-compilation of unchanged mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_callable<4096,1024> (13 modules, 2,446 pages, 3,015 callables, 1,702 generic entrypoints) inside canonical mncs-vm under the bounded 30M-cell / 100B-step compiler workload profile; independent VM2 execution on positive two-module import and negative missing-symbol fixtures with VM3 locked Stage-0 parity; and Stage-1 -> Stage-2 fixed-point rebuild on the exact frozen manifest achieving byte-identical wire output, return_digest, artifact_id, and sealed artifact bytes (using the existing host packager for transport and sealing). Canonical compiler promotion into mncs-language remains separate and requires whole-family compilation, broader conformance/backend coverage, and diagnostics/recovery criteria.",
     "evidence_artifact": "evidence/self-host-stage1-stage2-vm-emit-4096-fixed-point-20261210.json",
     "evidence_sha256": "5afba18788b5d8413b56dcde7f0b6f4656b88ba1c0667344693907e97a5ece38"
+  },
+  "authoritative_bootstrap_campaign": {
+    "campaign_key": "vm_hosted_vm_emit_4096_stage1_and_stage2_fixed_point",
+    "evidence_artifact": "evidence/self-host-stage1-stage2-vm-emit-4096-fixed-point-20261210.json",
+    "evidence_sha256": "5afba18788b5d8413b56dcde7f0b6f4656b88ba1c0667344693907e97a5ece38"
+  },
+  "stage2_family_conformance_20261210": {
+    "kind": "stage2-post-fixed-point-family-conformance",
+    "status": "completed_with_cli_outcome_discrepancy_fixed_in_source",
+    "observed_at": "2026-12-10T15:58:06Z",
+    "compiler_branch": "campaign/stage2-family-conformance-20261210",
+    "frozen_stage2_compiler": {
+      "fixed_point_receipt_path": "evidence/self-host-stage1-stage2-vm-emit-4096-fixed-point-20261210.json",
+      "fixed_point_receipt_sha256": "5afba18788b5d8413b56dcde7f0b6f4656b88ba1c0667344693907e97a5ece38",
+      "artifact_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/vm_emit_4096_1024_stage2_vm_self_consumed.artifact.json",
+      "artifact_id": "sha256:5302118387f20fc8938a281fbdd18afb9ae021810bf7254ed9459e0c76ef598d",
+      "artifact_sha256": "224ab854912874e7435632fe0a2721d75aa62982e1197869f51f33d5b6d73bca",
+      "origin_compiler_revision": "743217185b36f90345c841ef263432ee1f7cd9d0",
+      "origin_manifest_sha256": "5899610c2873510fafd4df9a6dfadffdb724edd6ecef51313e8a907a87a5d03f",
+      "canonical_vm_admission": "PASS"
+    },
+    "canonical_vm": {
+      "revision": "3564465cf9d4c14d60b2bcb21e1e9897e2c3ed4d",
+      "bin": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+      "sha256": "1117c1b5ae0bbefea1c1292d380eace41ac1f1b14848ba46bddf07019adb3d60"
+    },
+    "locked_stage0_oracle": {
+      "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+      "bin": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+      "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26"
+    },
+    "family_repository_revisions": {
+      "mncs-doctor": "80afeef861795a79e7d68940d5a5902f5b92257e",
+      "mncs-cli": "428e2e498d87bc56808f28d85c4bf4a9c8f52abb",
+      "mncs-language": "6a9f15ae6c406bb3b9e54863bdd2b09e8d3d4462",
+      "mncs-stdlib": "7f1d3bae9ab676c45b73811cdb2e5827658c69ff"
+    },
+    "summary": {
+      "total_cases": 4,
+      "stage2_positive_pass_matches_stage0": [
+        "lang-cre1-combine"
+      ],
+      "stage2_negative_refusal_matches_stage0": [
+        "doctor-healthy-pair-bare-use",
+        "lang-cre1-non-exhaustive"
+      ],
+      "stage2_discrepancies": [
+        "cli-outcome"
+      ]
+    },
+    "per_case_verdicts": {
+      "doctor-healthy-pair-bare-use": {
+        "verdict": "STAGE2_REFUSED_MATCHES_STAGE0_NEGATIVE",
+        "compiler_role": "frozen_stage2_4096_1024",
+        "compiler_artifact_id": "sha256:5302118387f20fc8938a281fbdd18afb9ae021810bf7254ed9459e0c76ef598d",
+        "phases": {
+          "source_resolution": "passed",
+          "compiler_proof_or_lowering": "refused",
+          "vm_admission": "not_run",
+          "vm_execution": "not_run"
+        },
+        "locked_stage0_valid": false
+      },
+      "cli-outcome": {
+        "verdict": "STAGE2_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "compiler_role": "frozen_stage2_4096_1024",
+        "compiler_artifact_id": "sha256:5302118387f20fc8938a281fbdd18afb9ae021810bf7254ed9459e0c76ef598d",
+        "phases": {
+          "source_resolution": "passed",
+          "compiler_proof_or_lowering": "refused",
+          "vm_admission": "not_run",
+          "vm_execution": "not_run"
+        },
+        "locked_stage0_valid": true
+      },
+      "lang-cre1-combine": {
+        "verdict": "STAGE2_PASS_MATCHES_STAGE0",
+        "compiler_role": "frozen_stage2_4096_1024",
+        "compiler_artifact_id": "sha256:5302118387f20fc8938a281fbdd18afb9ae021810bf7254ed9459e0c76ef598d",
+        "phases": {
+          "source_resolution": "passed",
+          "compiler_proof_or_lowering": "passed",
+          "vm_admission": "passed",
+          "vm_execution": "passed"
+        },
+        "locked_stage0_valid": true
+      },
+      "lang-cre1-non-exhaustive": {
+        "verdict": "STAGE2_REFUSED_MATCHES_STAGE0_NEGATIVE",
+        "compiler_role": "frozen_stage2_4096_1024",
+        "compiler_artifact_id": "sha256:5302118387f20fc8938a281fbdd18afb9ae021810bf7254ed9459e0c76ef598d",
+        "phases": {
+          "source_resolution": "passed",
+          "compiler_proof_or_lowering": "refused",
+          "vm_admission": "not_run",
+          "vm_execution": "not_run"
+        },
+        "locked_stage0_valid": false
+      }
+    },
+    "discrepancy_resolution": {
+      "case": "cli-outcome",
+      "owning_file": "src/compiler/project.mncs",
+      "native_regression_suite": "tests/project_aliased_unqualified_nominal_suite.mncs",
+      "corrected_compiler_role": "corrected_source_candidate_emitter_not_frozen_stage2",
+      "corrected_cli_outcome_artifact_id": "sha256:9c5147b52a5ce89802944123c0c273231002603f6b9613ca69d56fa0f2607830",
+      "all_6_exit_class_variants_passed": true
+    },
+    "environment_session_id": "ses_c8633dc267ab5c87",
+    "evidence_artifact": "evidence/stage2-family-conformance-20261210.json",
+    "evidence_sha256": "24bd0814902e900e5be83c20d95019b44b82beb23370aef3cffea110fe83e795"
   }
 }

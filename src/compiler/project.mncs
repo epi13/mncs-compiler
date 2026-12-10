@@ -1282,7 +1282,6 @@ fn resolved_use_target_list_empty(xs: ResolvedUseTargetList) -> (result: bool) {
 }
 fn match_resolved_use_nominal_step<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], all: ModuleList, caller_index: u64, buckets_list: TargetNominalBucketsList, span: decl.NominalTypeSpan, span_len: u64, st: UseNominalNodeWalk, u: ResolvedUseTarget, rest: ResolvedUseTargetList) -> (result: UseNominalNodeWalk) {
     if span.kind == 5 {
-        if u.has_alias { return UseNominalNodeWalk { ..st, rest: rest }; }
         let hit: decl.NominalTypeIdentityList = target_or_transitive_nominal_in_buckets_list<M, N>(sources, flat_pages, all, caller_index, span.start, span.end, u.target_index, buckets_list);
         return merge_matched_nominal_node(st, hit, rest);
     }
@@ -1330,7 +1329,12 @@ fn project_nominal_spans_bucketed<M: Nat, N: Nat>(sources: [ProjectSource; up_to
     return outer.acc;
 }
 fn project_nominal_span_bucketed_one<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], all: ModuleList, caller_index: u64, resolved_uses: ResolvedUseTargetList, has_bare: bool, buckets_list: TargetNominalBucketsList, span: decl.NominalTypeSpan, rest: decl.NominalTypeSpanList, acc: decl.NominalTypeIdentityList) -> (result: SpanBucketsWalk) {
-    if span.kind == 5 && !(has_bare) { return SpanBucketsWalk { rest: rest, acc: acc }; }
+    if span.kind == 5 {
+        let local_hit: decl.NominalTypeIdentityList = target_nominal_in_buckets_list<M, N>(sources, flat_pages, caller_index, span.start, span.end, caller_index, buckets_list);
+        if !(decl.nominal_type_identity_list_empty(local_hit)) {
+            return SpanBucketsWalk { rest: rest, acc: acc };
+        }
+    }
     let matched: decl.NominalTypeIdentityList = nominal_span_node_from_uses_flat<M, N>(sources, flat_pages, all, caller_index, resolved_uses, buckets_list, span);
     if decl.nominal_type_identity_list_empty(matched) {
         return SpanBucketsWalk { rest: rest, acc: acc };
@@ -1456,7 +1460,7 @@ fn resolve_nominal_use_one<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], f
 }
 fn nominal_span_matches_use<N: Nat>(pages: [[byte; up_to N]; up_to 1024], stride: u64, total: u64, span: decl.NominalTypeSpan, usage: decl.UseDecl) -> (result: bool) {
     if span.end <= span.start { return false; }
-    if span.kind == 5 { return !(usage.has_alias) && decl.spans_equal<1024, N>(pages, stride, total, span.start, span.end, span.start, span.end); }
+    if span.kind == 5 { return decl.spans_equal<1024, N>(pages, stride, total, span.start, span.end, span.start, span.end); }
     let prefix_start: u64 = select(usage.has_alias, usage.alias_start, usage.module_start);
     let prefix_end: u64 = select(usage.has_alias, usage.alias_end, usage.module_end);
     if prefix_end <= prefix_start || span.end - span.start <= prefix_end - prefix_start + 1 { return false; }

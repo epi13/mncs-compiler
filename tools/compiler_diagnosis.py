@@ -181,6 +181,7 @@ def load_bootstrap_status(checkout: Path) -> dict[str, Any]:
             "stage1_to_stage2_rebuild": "UNKNOWN",
             "stage1_claimed": False,
             "stage2_claimed": False,
+            "canonical_compiler_promotion_claimed": False,
             "self_host_matrix": {"path": str(MATRIX_REL_PATH), "sha256": "", "status": "missing"},
             "supporting_evidence": None,
             "recorded_first_remaining_blocker": None,
@@ -193,45 +194,110 @@ def load_bootstrap_status(checkout: Path) -> dict[str, Any]:
             "stage1_to_stage2_rebuild": "UNKNOWN",
             "stage1_claimed": False,
             "stage2_claimed": False,
+            "canonical_compiler_promotion_claimed": False,
             "self_host_matrix": {"path": str(MATRIX_REL_PATH), "sha256": matrix_sha, "status": "unreadable"},
             "supporting_evidence": None,
             "recorded_first_remaining_blocker": None,
             "missing_rebuild_evidence": list(MISSING_STAGE1_STAGE2_EVIDENCE),
         }
 
-    campaign_keys = [k for k in data.keys() if k.startswith("current_campaign_")]
-    latest_key = campaign_keys[-1] if campaign_keys else None
-    latest = data.get(latest_key, {}) if latest_key else {}
+    auth_ref = data.get("authoritative_bootstrap_campaign")
+    selection_source = "legacy_current_campaign_prefix"
+    selected_key: str | None = None
+    expected_ev_rel: str | None = None
+    expected_ev_sha: str | None = None
+
+    if isinstance(auth_ref, str) and auth_ref in data and isinstance(data.get(auth_ref), dict):
+        selected_key = auth_ref
+        selection_source = "authoritative_bootstrap_campaign"
+    elif isinstance(auth_ref, dict):
+        cand_key = auth_ref.get("campaign_key")
+        if isinstance(cand_key, str) and cand_key in data and isinstance(data.get(cand_key), dict):
+            selected_key = cand_key
+            selection_source = "authoritative_bootstrap_campaign"
+            if isinstance(auth_ref.get("evidence_artifact"), str):
+                expected_ev_rel = auth_ref["evidence_artifact"]
+            if isinstance(auth_ref.get("evidence_sha256"), str):
+                expected_ev_sha = auth_ref["evidence_sha256"]
+
+    if selected_key is None:
+        campaign_keys = [k for k in data.keys() if k.startswith("current_campaign_")]
+        selected_key = campaign_keys[-1] if campaign_keys else None
+
+    latest = data.get(selected_key, {}) if selected_key else {}
     stage1_stage2 = str(latest.get("stage1_to_stage2_rebuild") or "UNKNOWN")
     stage1_claimed = bool(latest.get("stage1_claimed", False))
     stage2_claimed = bool(latest.get("stage2_claimed", False))
+    canonical_promotion_claimed = bool(latest.get("canonical_compiler_promotion_claimed", False))
 
-    ev_rel = latest.get("evidence_artifact")
+    ev_rel = expected_ev_rel or latest.get("evidence_artifact")
+    expected_sha = expected_ev_sha or latest.get("evidence_sha256")
     ev_info = None
+    digest_verified = False
+    receipt_status = "absent"
     if isinstance(ev_rel, str) and ev_rel:
         ev_path = checkout / ev_rel
+        present = ev_path.is_file()
+        actual_sha = file_sha256(ev_path) if present else ""
+        if not present:
+            receipt_status = "missing"
+        elif isinstance(expected_sha, str) and expected_sha:
+            if actual_sha == expected_sha:
+                digest_verified = True
+                receipt_status = "verified"
+            else:
+                receipt_status = "digest_mismatch"
+        else:
+            receipt_status = "unpinned_digest"
         ev_info = {
             "path": ev_rel,
-            "sha256": file_sha256(ev_path),
-            "present": ev_path.is_file(),
+            "sha256": actual_sha,
+            "expected_sha256": expected_sha if isinstance(expected_sha, str) else None,
+            "present": present,
+            "digest_verified": digest_verified,
+            "status": receipt_status,
         }
 
-    return {
+    if selection_source == "authoritative_bootstrap_campaign" and not digest_verified:
+        stage1_claimed = False
+        stage2_claimed = False
+        canonical_promotion_claimed = False
+        stage1_stage2 = (
+            "UNVERIFIED_RECEIPT_MISSING"
+            if receipt_status in ("missing", "absent")
+            else "UNVERIFIED_RECEIPT_DIGEST_MISMATCH"
+        )
+
+    is_verified_pass = (
+        stage1_stage2 not in ("UNKNOWN", "UNVERIFIED_RECEIPT_MISSING", "UNVERIFIED_RECEIPT_DIGEST_MISMATCH")
+        and (selection_source != "authoritative_bootstrap_campaign" or digest_verified)
+    )
+
+    result: dict[str, Any] = {
         "stage1_to_stage2_rebuild": stage1_stage2,
         "stage1_claimed": stage1_claimed,
         "stage2_claimed": stage2_claimed,
+        "canonical_compiler_promotion_claimed": canonical_promotion_claimed,
         "self_host_matrix": {
             "path": str(MATRIX_REL_PATH),
             "sha256": matrix_sha,
-            "latest_campaign_key": latest_key,
+            "latest_campaign_key": selected_key,
+            "selection_source": selection_source,
             "status": "present",
         },
         "supporting_evidence": ev_info,
         "recorded_first_remaining_blocker": latest.get("first_remaining_blocker"),
         "missing_rebuild_evidence": (
-            list(MISSING_STAGE1_STAGE2_EVIDENCE) if stage1_stage2 == "UNKNOWN" else []
+            [] if is_verified_pass else list(MISSING_STAGE1_STAGE2_EVIDENCE)
         ),
     }
+    if latest.get("compiler_runtime_specialization") is not None:
+        result["compiler_runtime_specialization"] = latest.get("compiler_runtime_specialization")
+    if latest.get("hosted_callable") is not None:
+        result["hosted_callable"] = latest.get("hosted_callable")
+    if latest.get("scope") is not None:
+        result["scope"] = latest.get("scope")
+    return result
 
 
 def _module_to_source_path(checkout: Path, workspace_root: Path, module_name: str) -> Path | None:

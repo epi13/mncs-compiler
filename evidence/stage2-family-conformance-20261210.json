@@ -1,0 +1,532 @@
+{
+  "schema_version": "mncs.compiler.stage2-family-conformance/1",
+  "observed_at": "2026-12-10T15:58:06Z",
+  "compiler_revision": "821d913c61a8e371be974cdb1a063324129c8e9c",
+  "frozen_stage2_compiler": {
+    "fixed_point_receipt_path": "evidence/self-host-stage1-stage2-vm-emit-4096-fixed-point-20261210.json",
+    "fixed_point_receipt_sha256": "5afba18788b5d8413b56dcde7f0b6f4656b88ba1c0667344693907e97a5ece38",
+    "artifact_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/vm_emit_4096_1024_stage2_vm_self_consumed.artifact.json",
+    "artifact_id": "sha256:5302118387f20fc8938a281fbdd18afb9ae021810bf7254ed9459e0c76ef598d",
+    "artifact_sha256": "224ab854912874e7435632fe0a2721d75aa62982e1197869f51f33d5b6d73bca",
+    "origin_compiler_revision": "743217185b36f90345c841ef263432ee1f7cd9d0",
+    "origin_manifest_sha256": "5899610c2873510fafd4df9a6dfadffdb724edd6ecef51313e8a907a87a5d03f",
+    "canonical_vm_admission": "PASS"
+  },
+  "canonical_vm": {
+    "revision": "3564465cf9d4c14d60b2bcb21e1e9897e2c3ed4d",
+    "bin": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+    "sha256": "1117c1b5ae0bbefea1c1292d380eace41ac1f1b14848ba46bddf07019adb3d60"
+  },
+  "locked_stage0_oracle": {
+    "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+    "bin": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+    "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26"
+  },
+  "family_repository_revisions": {
+    "mncs-doctor": "80afeef861795a79e7d68940d5a5902f5b92257e",
+    "mncs-cli": "428e2e498d87bc56808f28d85c4bf4a9c8f52abb",
+    "mncs-language": "6a9f15ae6c406bb3b9e54863bdd2b09e8d3d4462",
+    "mncs-stdlib": "7f1d3bae9ab676c45b73811cdb2e5827658c69ff"
+  },
+  "cases": {
+    "doctor-healthy-pair-bare-use": {
+      "slice_name": "doctor-healthy-pair-bare-use",
+      "repository": "mncs-doctor",
+      "classification": "unmodified-real-source",
+      "target_callable": "mncs:0.2:function:healthy.main::run",
+      "compiler_role": "frozen_stage2_4096_1024",
+      "compiler_artifact_id": "sha256:5302118387f20fc8938a281fbdd18afb9ae021810bf7254ed9459e0c76ef598d",
+      "compiler_artifact_sha256": "224ab854912874e7435632fe0a2721d75aa62982e1197869f51f33d5b6d73bca",
+      "sources": [
+        {
+          "source_id": "00_lib.mncs",
+          "workspace_relative_path": "mncs-doctor/fixtures/repos/healthy/src/lib.mncs",
+          "bytes": 80,
+          "pages_1024": 1,
+          "sha256": "dca57c6e58191ff385fe010b43db57b636a4467eab8e2ba74eb2311e7065f304"
+        },
+        {
+          "source_id": "01_main.mncs",
+          "workspace_relative_path": "mncs-doctor/fixtures/repos/healthy/src/main.mncs",
+          "bytes": 106,
+          "pages_1024": 1,
+          "sha256": "3fdcbfb9bb01d5b9b8375ade81bdd51f73adb91611700c142bb69fc9abf17f65"
+        }
+      ],
+      "locked_stage0_oracle": {
+        "valid": false,
+        "diagnostics": [
+          {
+            "code": "MNE131",
+            "expected": [],
+            "found": null,
+            "message": "call target does not resolve to a function in this module",
+            "severity": "error",
+            "span": {
+              "column": 12,
+              "end": 100,
+              "line": 7,
+              "start": 90
+            },
+            "stage": "elaboration"
+          }
+        ]
+      },
+      "phases": {
+        "source_resolution": "passed",
+        "compiler_proof_or_lowering": "refused",
+        "vm_admission": "not_run",
+        "vm_execution": "not_run"
+      },
+      "stage2_compile": {
+        "vm_outcome": "completed",
+        "steps": 91708,
+        "max_memory_cells": 3258,
+        "peak_rss_bytes": 487424000,
+        "elapsed_seconds": 2.2066,
+        "emitted_ok": false,
+        "emitted_detail": {
+          "ok": false,
+          "error_code": 1,
+          "error_function": 0,
+          "error_block": 0,
+          "error_instruction": 0,
+          "callable": "mncs:0.2:function:healthy.main::run",
+          "phase": 1,
+          "ssa_kind": 0,
+          "expected_type_kind": 0,
+          "observed_type_kind": 0,
+          "observed_nominal": null,
+          "source_start": 0,
+          "source_end": 0
+        }
+      },
+      "stage2_project_diagnostic": {
+        "valid": false,
+        "value_ssa_valid": false,
+        "diagnostics": [
+          {
+            "kind": "ProofFailed",
+            "source_index": 1,
+            "source_id": "01_main.mncs",
+            "start": 90,
+            "end": 100,
+            "snippet": "lib.answer"
+          }
+        ]
+      },
+      "verdict": "STAGE2_REFUSED_MATCHES_STAGE0_NEGATIVE"
+    },
+    "cli-outcome": {
+      "slice_name": "cli-outcome",
+      "repository": "mncs-cli",
+      "classification": "unmodified-real-source",
+      "target_callable": "mncs:0.2:function:mncs.cli.outcome.v1::exit_code",
+      "compiler_role": "frozen_stage2_4096_1024",
+      "compiler_artifact_id": "sha256:5302118387f20fc8938a281fbdd18afb9ae021810bf7254ed9459e0c76ef598d",
+      "compiler_artifact_sha256": "224ab854912874e7435632fe0a2721d75aa62982e1197869f51f33d5b6d73bca",
+      "sources": [
+        {
+          "source_id": "00_application.mncs",
+          "workspace_relative_path": "mncs-stdlib/library/std/application.mncs",
+          "bytes": 1711,
+          "pages_1024": 2,
+          "sha256": "5669f67e921e71c0f54742325f06fddfe3b11692c1fe3d27ee515f8a3fd30c7e"
+        },
+        {
+          "source_id": "01_outcome.mncs",
+          "workspace_relative_path": "mncs-cli/src/cli/outcome.mncs",
+          "bytes": 4364,
+          "pages_1024": 5,
+          "sha256": "607c374fb85c6bbccb03cb0ef7c6da317bc904c588400c0e72fe8fb9e16ba477"
+        }
+      ],
+      "locked_stage0_oracle": {
+        "valid": true,
+        "diagnostics": []
+      },
+      "phases": {
+        "source_resolution": "passed",
+        "compiler_proof_or_lowering": "refused",
+        "vm_admission": "not_run",
+        "vm_execution": "not_run"
+      },
+      "stage2_compile": {
+        "vm_outcome": "completed",
+        "steps": 2992485,
+        "max_memory_cells": 30684,
+        "peak_rss_bytes": 487518208,
+        "elapsed_seconds": 5.7627,
+        "emitted_ok": false,
+        "emitted_detail": {
+          "ok": false,
+          "error_code": 1,
+          "error_function": 0,
+          "error_block": 0,
+          "error_instruction": 0,
+          "callable": "mncs:0.2:function:mncs.cli.outcome.v1::exit_code",
+          "phase": 1,
+          "ssa_kind": 0,
+          "expected_type_kind": 0,
+          "observed_type_kind": 0,
+          "observed_nominal": null,
+          "source_start": 0,
+          "source_end": 0
+        }
+      },
+      "stage2_project_diagnostic": {
+        "valid": false,
+        "value_ssa_valid": false,
+        "diagnostics": [
+          {
+            "kind": "ProofFailed",
+            "source_index": 1,
+            "source_id": "01_outcome.mncs",
+            "start": 2932,
+            "end": 2947,
+            "snippet": "ApplicationExit"
+          }
+        ]
+      },
+      "verdict": "STAGE2_DISCREPANCY_REFUSED_VALID_STAGE0"
+    },
+    "lang-cre1-combine": {
+      "slice_name": "lang-cre1-combine",
+      "repository": "mncs-language",
+      "classification": "unmodified-real-source",
+      "target_callable": "mncs:0.2:function:examples.cre1::candidate",
+      "compiler_role": "frozen_stage2_4096_1024",
+      "compiler_artifact_id": "sha256:5302118387f20fc8938a281fbdd18afb9ae021810bf7254ed9459e0c76ef598d",
+      "compiler_artifact_sha256": "224ab854912874e7435632fe0a2721d75aa62982e1197869f51f33d5b6d73bca",
+      "sources": [
+        {
+          "source_id": "00_cre1_combine.mncs",
+          "workspace_relative_path": "mncs-language/examples/source/cre1-evidence-combine.mncs",
+          "bytes": 708,
+          "pages_1024": 1,
+          "sha256": "1b34edd6b204ba21dbfd4058971a28bc65846e6a1125f27fbbc18af0643fc507"
+        }
+      ],
+      "locked_stage0_oracle": {
+        "valid": true,
+        "diagnostics": []
+      },
+      "phases": {
+        "source_resolution": "passed",
+        "compiler_proof_or_lowering": "passed",
+        "vm_admission": "passed",
+        "vm_execution": "passed"
+      },
+      "stage2_compile": {
+        "vm_outcome": "completed",
+        "steps": 1523490,
+        "max_memory_cells": 19931,
+        "peak_rss_bytes": 487493632,
+        "elapsed_seconds": 3.4401,
+        "emitted_ok": true,
+        "function_count": 2,
+        "record_type_count": 0,
+        "finite_type_count": 1,
+        "block_count": 18,
+        "instruction_count": 11
+      },
+      "generated_application": {
+        "artifact_id": "sha256:6064704bb8218f858f7beaca6bf7997abb24a5339e1428643f925f67703f572b",
+        "artifact_sha256": "77eb31a3e07b05fad6f39b58f5ba654148c1c9b5d3018fe7f3726bc9673f1a6d",
+        "artifact_bytes": 15175,
+        "declaring_modules": [
+          "examples.cre1"
+        ]
+      },
+      "vm_execution": {
+        "cases_passed": 9,
+        "all_9_combinations_matched_locked_stage0": true,
+        "vm_peak_rss_bytes": 28504064,
+        "vm_elapsed_seconds": 0.0877,
+        "combinations": [
+          {
+            "left": "PASS",
+            "right": "PASS",
+            "returned_discriminant": 0,
+            "returned_variant": "PASS",
+            "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+            "matches_locked_stage0": true,
+            "steps": 9,
+            "max_memory_cells": 6
+          },
+          {
+            "left": "PASS",
+            "right": "FAIL",
+            "returned_discriminant": 1,
+            "returned_variant": "FAIL",
+            "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+            "matches_locked_stage0": true,
+            "steps": 9,
+            "max_memory_cells": 6
+          },
+          {
+            "left": "PASS",
+            "right": "UNKNOWN",
+            "returned_discriminant": 2,
+            "returned_variant": "UNKNOWN",
+            "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+            "matches_locked_stage0": true,
+            "steps": 9,
+            "max_memory_cells": 6
+          },
+          {
+            "left": "FAIL",
+            "right": "PASS",
+            "returned_discriminant": 1,
+            "returned_variant": "FAIL",
+            "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+            "matches_locked_stage0": true,
+            "steps": 13,
+            "max_memory_cells": 6
+          },
+          {
+            "left": "FAIL",
+            "right": "FAIL",
+            "returned_discriminant": 1,
+            "returned_variant": "FAIL",
+            "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+            "matches_locked_stage0": true,
+            "steps": 13,
+            "max_memory_cells": 6
+          },
+          {
+            "left": "FAIL",
+            "right": "UNKNOWN",
+            "returned_discriminant": 1,
+            "returned_variant": "FAIL",
+            "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+            "matches_locked_stage0": true,
+            "steps": 13,
+            "max_memory_cells": 6
+          },
+          {
+            "left": "UNKNOWN",
+            "right": "PASS",
+            "returned_discriminant": 2,
+            "returned_variant": "UNKNOWN",
+            "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+            "matches_locked_stage0": true,
+            "steps": 21,
+            "max_memory_cells": 6
+          },
+          {
+            "left": "UNKNOWN",
+            "right": "FAIL",
+            "returned_discriminant": 1,
+            "returned_variant": "FAIL",
+            "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+            "matches_locked_stage0": true,
+            "steps": 24,
+            "max_memory_cells": 6
+          },
+          {
+            "left": "UNKNOWN",
+            "right": "UNKNOWN",
+            "returned_discriminant": 2,
+            "returned_variant": "UNKNOWN",
+            "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+            "matches_locked_stage0": true,
+            "steps": 27,
+            "max_memory_cells": 6
+          }
+        ]
+      },
+      "verdict": "STAGE2_PASS_MATCHES_STAGE0"
+    },
+    "lang-cre1-non-exhaustive": {
+      "slice_name": "lang-cre1-non-exhaustive",
+      "repository": "mncs-language",
+      "classification": "unmodified-real-source",
+      "target_callable": "mncs:0.2:function:examples.cre1_non_exhaustive::candidate",
+      "compiler_role": "frozen_stage2_4096_1024",
+      "compiler_artifact_id": "sha256:5302118387f20fc8938a281fbdd18afb9ae021810bf7254ed9459e0c76ef598d",
+      "compiler_artifact_sha256": "224ab854912874e7435632fe0a2721d75aa62982e1197869f51f33d5b6d73bca",
+      "sources": [
+        {
+          "source_id": "00_cre1_non_exhaustive.mncs",
+          "workspace_relative_path": "mncs-language/examples/source/cre1-non-exhaustive.mncs",
+          "bytes": 293,
+          "pages_1024": 1,
+          "sha256": "dbcde3de9a3b29326cb64cf403e407bbcf59822fb5393fba589b704a77405d41"
+        }
+      ],
+      "locked_stage0_oracle": {
+        "valid": false,
+        "diagnostics": [
+          {
+            "code": "MNE140",
+            "expected": [],
+            "found": null,
+            "message": "non-exhaustive match; missing variants: UNKNOWN",
+            "severity": "error",
+            "span": {
+              "column": 12,
+              "end": 290,
+              "line": 9,
+              "start": 208
+            },
+            "stage": "elaboration"
+          }
+        ]
+      },
+      "phases": {
+        "source_resolution": "passed",
+        "compiler_proof_or_lowering": "refused",
+        "vm_admission": "not_run",
+        "vm_execution": "not_run"
+      },
+      "stage2_compile": {
+        "vm_outcome": "completed",
+        "steps": 143547,
+        "max_memory_cells": 5981,
+        "peak_rss_bytes": 487391232,
+        "elapsed_seconds": 2.1917,
+        "emitted_ok": false,
+        "emitted_detail": {
+          "ok": false,
+          "error_code": 1,
+          "error_function": 0,
+          "error_block": 0,
+          "error_instruction": 0,
+          "callable": "mncs:0.2:function:examples.cre1_non_exhaustive::candidate",
+          "phase": 1,
+          "ssa_kind": 0,
+          "expected_type_kind": 0,
+          "observed_type_kind": 0,
+          "observed_nominal": null,
+          "source_start": 0,
+          "source_end": 0
+        }
+      },
+      "stage2_project_diagnostic": {
+        "valid": false,
+        "value_ssa_valid": false,
+        "diagnostics": [
+          {
+            "kind": "ProofFailed",
+            "source_index": 0,
+            "source_id": "00_cre1_non_exhaustive.mncs",
+            "start": 208,
+            "end": 290,
+            "snippet": "match value {\n        PASS => Evidence.PASS,\n        FAIL => Evidence.FAIL,\n    };"
+          }
+        ]
+      },
+      "verdict": "STAGE2_REFUSED_MATCHES_STAGE0_NEGATIVE"
+    }
+  },
+  "summary": {
+    "total_cases": 4,
+    "stage2_positive_pass_matches_stage0": [
+      "lang-cre1-combine"
+    ],
+    "stage2_negative_refusal_matches_stage0": [
+      "doctor-healthy-pair-bare-use",
+      "lang-cre1-non-exhaustive"
+    ],
+    "stage2_discrepancies": [
+      "cli-outcome"
+    ]
+  },
+  "discrepancy_resolution": {
+    "case": "cli-outcome",
+    "root_cause": "src/compiler/project.mncs skipped aliased use declarations (use mncs.std.application.v1 as app) when resolving unqualified nominal type spans (span.kind == 5), causing ProofFailed at ApplicationExit { ... } (bytes 2932..2947) even though locked Stage-0 resolves unqualified nominal types from aliased imports unless ambiguous.",
+    "owning_file": "src/compiler/project.mncs",
+    "native_regression_suite": "tests/project_aliased_unqualified_nominal_suite.mncs",
+    "corrected_compiler_cli_outcome_verification": {
+      "compiler_role": "corrected_source_candidate_emitter_not_frozen_stage2",
+      "compiler_source_project_sha256": "6f359592fbd84a1e348a5b12cdf817740d05f6406362ff9c2e2c7f01eb56be27",
+      "candidate_probe_sha256": "c4394dddfd874409d7f32de851f25c65399c117e63f270b766745a7fb2f83f08",
+      "emitted_ok": true,
+      "emitted_function_count": 1,
+      "emitted_record_type_count": 0,
+      "emitted_finite_type_count": 1,
+      "generated_artifact_id": "sha256:9c5147b52a5ce89802944123c0c273231002603f6b9613ca69d56fa0f2607830",
+      "generated_artifact_sha256": "8aaf2729a65509a026e17bf955a7404e665fa78e798cf4b7c2de92e98f3ba91c",
+      "vm_admission": "PASS",
+      "all_6_exit_class_variants_passed": true,
+      "vm_peak_rss_bytes": 28438528,
+      "vm_elapsed_seconds": 0.0745,
+      "variants": [
+        {
+          "variant": "Success",
+          "discriminant": 0,
+          "returned": 0,
+          "type_identity": {
+            "bits": 64,
+            "signed": true
+          },
+          "matches_locked_stage0": true,
+          "steps": 7,
+          "max_memory_cells": 4
+        },
+        {
+          "variant": "SemanticFail",
+          "discriminant": 1,
+          "returned": 1,
+          "type_identity": {
+            "bits": 64,
+            "signed": true
+          },
+          "matches_locked_stage0": true,
+          "steps": 10,
+          "max_memory_cells": 4
+        },
+        {
+          "variant": "Incomplete",
+          "discriminant": 2,
+          "returned": 2,
+          "type_identity": {
+            "bits": 64,
+            "signed": true
+          },
+          "matches_locked_stage0": true,
+          "steps": 13,
+          "max_memory_cells": 4
+        },
+        {
+          "variant": "Usage",
+          "discriminant": 3,
+          "returned": 64,
+          "type_identity": {
+            "bits": 64,
+            "signed": true
+          },
+          "matches_locked_stage0": true,
+          "steps": 16,
+          "max_memory_cells": 4
+        },
+        {
+          "variant": "Unavailable",
+          "discriminant": 4,
+          "returned": 69,
+          "type_identity": {
+            "bits": 64,
+            "signed": true
+          },
+          "matches_locked_stage0": true,
+          "steps": 19,
+          "max_memory_cells": 4
+        },
+        {
+          "variant": "Internal",
+          "discriminant": 5,
+          "returned": 70,
+          "type_identity": {
+            "bits": 64,
+            "signed": true
+          },
+          "matches_locked_stage0": true,
+          "steps": 22,
+          "max_memory_cells": 4
+        }
+      ]
+    }
+  },
+  "total_wall_seconds": 512.106
+}
