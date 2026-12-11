@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 54,
+  "revision": 55,
   "obligations": [
     {
       "identity": "mncs-compiler.frontend-differential",
@@ -2973,6 +2973,54 @@
         "entrypoint": "mncs-test run",
         "source_paths": [
           "tests/decl_long_record_identity_suite.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.project-aliased-unqualified-nominal-native",
+      "title": "Project nominal resolution exposes unqualified nominal types from aliased use imports while preserving ambiguity rejection and local shadowing",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.project.v1::match_resolved_use_nominal_step",
+        "mncs:0.2:function:mncs.compiler.project.v1::project_nominal_span_bucketed_one",
+        "mncs:0.2:function:mncs.compiler.project.v1::nominal_span_matches_use"
+      ],
+      "invalidation_dependencies": [
+        "tests/project_aliased_unqualified_nominal_suite.mncs",
+        "src/compiler/project.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/project_aliased_unqualified_nominal_suite.mncs"
         ],
         "library_paths": [
           "src"

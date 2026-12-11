@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Post-fixed-point family conformance campaign using the custodied Stage-2 compiler.
+"""Post-fixed-point family conformance campaign for a verified VM-hosted compiler artifact.
 
-Runs four existing family targets from tools/run_family_campaign.py through:
-  1. Independent locked Stage-0 oracle (6a3f6907),
-  2. Custodied frozen Stage-2 compiler (vm_emit_4096_1024_stage2_vm_self_consumed.artifact.json),
-  3. Fresh canonical mncs-vm execution of each Stage-2-generated positive application,
-  4. Optional post-fix verification of cli-outcome through the corrected project.mncs source
-     (explicitly attributed separately from the frozen Stage-2 artifact).
+Accepts any verified compiler artifact (frozen Stage-2 parent or a generated successor),
+runs the four family targets from tools/run_family_campaign.py against independent locked
+Stage-0 (6a3f6907) executables, executes all positive generated applications in fresh
+canonical mncs-vm, and enforces strict diagnostic category/source/span parity on negative
+cases (never allowing budget exhaustion, crashes, or wrong spans to pass).
 """
 
 from __future__ import annotations
@@ -41,6 +40,7 @@ STAGE2_ARTIFACT_REL = (
     ".build/artifact-custody/hosted-project-emission-20261129/"
     "vm_emit_4096_1024_stage2_vm_self_consumed.artifact.json"
 )
+LOCKED_STAGE0_MNCS_BIN = BATCH.single_emit.MAIN_ROOT / ".bootstrap/target/release/mncs"
 
 EVIDENCE_VARIANTS = [(0, "PASS"), (1, "FAIL"), (2, "UNKNOWN")]
 EXIT_CLASS_VARIANTS = [
@@ -51,6 +51,79 @@ EXIT_CLASS_VARIANTS = [
     (4, "Unavailable", 69),
     (5, "Internal", 70),
 ]
+
+EXPECTED_NEGATIVE_DIAGNOSTICS: dict[str, dict] = {
+    "doctor-healthy-pair-bare-use": {
+        "kind": "ProofFailed",
+        "source_id": "01_main.mncs",
+        "start": 90,
+        "end": 100,
+        "stage0_code": "MNE131",
+    },
+    "lang-cre1-non-exhaustive": {
+        "kind": "ProofFailed",
+        "source_id": "00_cre1_non_exhaustive.mncs",
+        "start": 208,
+        "end": 290,
+        "stage0_code": "MNE140",
+    },
+}
+
+
+def classify_case_outcome(
+    *,
+    stage0_valid: bool,
+    vm_crashed: bool,
+    vm_outcome: str | None,
+    emitted_ok: bool,
+    app_admitted: bool | None = None,
+    app_exec_passed: bool | None = None,
+    project_diagnostics: list[dict] | None = None,
+    expected_negative: dict | None = None,
+) -> tuple[str, dict]:
+    """Strictly classify a compiler conformance case.
+
+    Resource exhaustion, VM crashes, admission failures, and wrong diagnostic
+    category/source/span can NEVER earn a passing negative or positive verdict.
+    """
+    if vm_crashed:
+        return "COMPILER_VM_CRASH", {"reason": "compiler_vm_process_failed"}
+    if vm_outcome != "completed":
+        if vm_outcome == "budget_exhausted":
+            return "COMPILER_VM_BUDGET_EXHAUSTED", {"vm_outcome": vm_outcome}
+        return "COMPILER_VM_NON_COMPLETED", {"vm_outcome": vm_outcome}
+
+    if emitted_ok:
+        if not stage0_valid:
+            return "COMPILER_DISCREPANCY_ACCEPTED_INVALID_STAGE0", {"stage0_valid": False}
+        if app_admitted is False:
+            return "GENERATED_APP_ADMISSION_REFUSED", {"app_admitted": False}
+        if app_exec_passed is False:
+            return "GENERATED_APP_EXECUTION_MISMATCH", {"app_exec_passed": False}
+        return "COMPILER_PASS_MATCHES_STAGE0", {"stage0_valid": True}
+
+    # Compiler completed and refused emission (emitted_ok is False).
+    if stage0_valid:
+        return "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0", {"stage0_valid": True}
+
+    if expected_negative is not None:
+        diags = project_diagnostics or []
+        matched = any(
+            d.get("kind") == expected_negative["kind"]
+            and d.get("source_id") == expected_negative["source_id"]
+            and d.get("start") == expected_negative["start"]
+            and d.get("end") == expected_negative["end"]
+            for d in diags
+        )
+        if not matched:
+            return "COMPILER_NEGATIVE_DIAGNOSTIC_MISMATCH", {
+                "expected": expected_negative,
+                "observed": diags,
+            }
+    return "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE", {
+        "expected": expected_negative,
+        "observed": project_diagnostics or [],
+    }
 
 
 def _finite_arg(type_identity: str, variant_identity: str, discriminant: int) -> dict:
@@ -87,8 +160,13 @@ def _stage0_project_oracle(root_src: str, modules: dict[str, str]) -> dict:
                 os.environ[k] = v
 
 
-def _stage0_exec_cre1(lang_repo: Path, ev_tid: str, ev_vids: dict[int, str]) -> dict[tuple[int, int], tuple[str, int]]:
-    mncs_bin = lang_repo / "target/release/mncs"
+def _stage0_exec_cre1(lang_repo: Path, ev_tid: str) -> tuple[dict, dict[tuple[int, int], tuple[str, int]]]:
+    """Execute CRE-1 against the verified locked Stage-0 `mncs` binary (6a3f6907)."""
+    mncs_bin = LOCKED_STAGE0_MNCS_BIN.resolve()
+    assert mncs_bin.is_file(), f"missing locked Stage-0 mncs binary: {mncs_bin}"
+    mncs_sha = compiler_diagnosis.file_sha256(mncs_bin)
+    rev_file = BATCH.single_emit.MAIN_ROOT / ".bootstrap/revision"
+    mncs_rev = rev_file.read_text(encoding="utf-8").strip() if rev_file.is_file() else ""
     src_path = lang_repo / "examples/source/cre1-evidence-combine.mncs"
     results: dict[tuple[int, int], tuple[str, int]] = {}
     with tempfile.TemporaryDirectory(prefix="mncs_s0_cre1_") as td:
@@ -113,14 +191,26 @@ def _stage0_exec_cre1(lang_repo: Path, ev_tid: str, ev_vids: dict[int, str]) -> 
                 tid = w["finite"]["type_identity"]
                 disc = w["finite"]["discriminant"]
                 results[(ld, rd)] = (tid, disc)
-    return results
+    oracle_meta = {
+        "executable": str(mncs_bin),
+        "sha256": mncs_sha,
+        "revision": mncs_rev,
+        "mode": "mncs call",
+    }
+    return oracle_meta, results
 
 
-def _stage0_exec_cli_outcome(cli_repo: Path, std_repo: Path, ec_tid: str, ec_vids: dict[int, str]) -> dict[int, tuple[object, int]]:
+def _stage0_exec_cli_outcome(
+    cli_repo: Path, std_repo: Path, ec_tid: str, ec_vids: dict[int, str],
+) -> tuple[dict, dict[int, tuple[object, int]]]:
+    probe_bin = decl_vm.LOCKED_ORACLE_PROBE.resolve()
+    probe_sha = compiler_diagnosis.file_sha256(probe_bin)
+    rev_file = BATCH.single_emit.MAIN_ROOT / ".bootstrap/revision"
+    probe_rev = rev_file.read_text(encoding="utf-8").strip() if rev_file.is_file() else ""
     oracle = single_emit.Stage0ModuleOracle(
         "mncs.cli.outcome.v1",
         [cli_repo / "src", std_repo / "library"],
-        probe_bin=decl_vm.LOCKED_ORACLE_PROBE,
+        probe_bin=probe_bin,
         toolchain_identity_root=cli_repo,
     )
     try:
@@ -133,15 +223,21 @@ def _stage0_exec_cli_outcome(cli_repo: Path, std_repo: Path, ec_tid: str, ec_vid
             tid = hosted.scalar_type_identity(w)
             assert val == expected, (disc, val, expected)
             results[disc] = (tid, val)
-        return results
+        oracle_meta = {
+            "executable": str(probe_bin),
+            "sha256": probe_sha,
+            "revision": probe_rev,
+            "mode": "Stage0ModuleOracle",
+        }
+        return oracle_meta, results
     finally:
         oracle.close()
 
 
-def _stage2_project_diagnostic(
-    stage2_path: Path, srcs: list[tuple[str, Path, bytes]], target_idx: int,
+def _compiler_project_diagnostic(
+    compiler_path: Path, srcs: list[tuple[str, Path, bytes]], target_idx: int,
 ) -> dict:
-    vm = hosted.VmSessionWithBudget(stage2_path)
+    vm = hosted.VmSessionWithBudget(compiler_path)
     try:
         args = hosted._build_project_args(srcs, target_idx, stride=1024)
         res = vm.call_with_budget(
@@ -151,7 +247,13 @@ def _stage2_project_diagnostic(
             type_arguments=[SEM.nat_arg(4096), SEM.nat_arg(1024)],
             step_budget=50_000_000,
         )
-        assert res["outcome"]["kind"] == "completed", res
+        if res["outcome"]["kind"] != "completed":
+            return {
+                "vm_outcome": res["outcome"]["kind"],
+                "valid": False,
+                "value_ssa_valid": False,
+                "diagnostics": [],
+            }
         dec = SEM.decode(res["execution"]["returned"][0])["result"]
         diags = []
         for d in project.flist(dec["diagnostics"]):
@@ -169,6 +271,7 @@ def _stage2_project_diagnostic(
                 "snippet": snippet,
             })
         return {
+            "vm_outcome": "completed",
             "valid": dec["valid"],
             "value_ssa_valid": dec["value_ssa_valid"],
             "diagnostics": diags,
@@ -194,100 +297,86 @@ def _source_manifest_entries(srcs: list[tuple[str, Path, bytes]], ws: Path) -> l
     return out
 
 
-def _verify_corrected_cli_outcome(
-    cli_srcs: list[tuple[str, Path, bytes]],
-    ec_tid: str,
-    ec_vids: dict[int, str],
-    s0_exit_results: dict[int, tuple[object, int]],
-    compiler_revision: str,
-    stage0_revision: str,
-    emitter_source_sha256: str,
+def _verify_compiler_artifact(
+    compiler_artifact_path: Path | None,
+    compiler_provenance_path: Path | None,
+    expected_artifact_sha256: str | None,
+    compiler_role: str,
 ) -> dict:
-    """Compile unchanged cli-outcome using the corrected src/compiler/project.mncs via
-    the independent candidate emitter, seal it, admit in fresh VM, and verify all 6 ExitClass variants."""
-    custody_probe = (
-        BATCH.single_emit.MAIN_ROOT / ".build/artifact-custody/hosted-project-emission-20261129"
-        / "mncs-compiler-stage0-probe-iterative-compact-response"
-    )
-    assert custody_probe.is_file(), custody_probe
-    probe_sha = compiler_diagnosis.file_sha256(custody_probe)
-    assert probe_sha != compiler_diagnosis.file_sha256(decl_vm.LOCKED_ORACLE_PROBE)
+    if compiler_artifact_path is None:
+        fp_receipt_path = (ROOT / FIXED_POINT_RECEIPT_REL).resolve()
+        assert fp_receipt_path.is_file(), fp_receipt_path
+        fp_receipt_bytes = fp_receipt_path.read_bytes()
+        fp_receipt_sha256 = hashlib.sha256(fp_receipt_bytes).hexdigest()
+        fp_receipt = json.loads(fp_receipt_bytes)
+        compiler_artifact_path = (BATCH.single_emit.MAIN_ROOT / STAGE2_ARTIFACT_REL).resolve()
+        compiler_provenance_path = compiler_artifact_path.with_suffix(".artifact.provenance.json")
+        expected_sha = expected_artifact_sha256 or fp_receipt["stage2_compiler_artifact"]["artifact_sha256"]
+        expected_id = fp_receipt["stage2_compiler_artifact"]["artifact_id"]
+        origin_rev = fp_receipt["compiler_revision"]
+        origin_manifest_sha = fp_receipt["frozen_rebuild_input"]["compiler_source_manifest_sha256"]
+        emitter_sha = fp_receipt["emitter_source_sha256"]
+        receipt_ref = {
+            "path": FIXED_POINT_RECEIPT_REL,
+            "sha256": fp_receipt_sha256,
+        }
+    else:
+        compiler_artifact_path = compiler_artifact_path.resolve()
+        if compiler_provenance_path is None:
+            cand = compiler_artifact_path.with_suffix(".artifact.provenance.json")
+            if cand.is_file():
+                compiler_provenance_path = cand
+        expected_sha = expected_artifact_sha256
+        expected_id = None
+        origin_rev = None
+        origin_manifest_sha = None
+        emitter_sha = compiler_diagnosis.file_sha256(ROOT / "src/compiler/vm_emit.mncs")
+        receipt_ref = None
 
-    previous_probe = BATCH.single_emit.PROBE_BIN
-    BATCH.single_emit.PROBE_BIN = custody_probe
-    try:
-        response, metrics = decl_vm.run_request(
-            "mncs:0.2:function:mncs.cli.outcome.v1::exit_code",
-            cli_srcs,
-            1024,
-            50_000_000,
+    assert compiler_artifact_path.is_file(), f"missing compiler artifact: {compiler_artifact_path}"
+    actual_sha = compiler_diagnosis.file_sha256(compiler_artifact_path)
+    if expected_sha is not None:
+        assert actual_sha == expected_sha, (actual_sha, expected_sha)
+
+    prov_data = None
+    if compiler_provenance_path is not None and compiler_provenance_path.is_file():
+        prov_data = json.loads(compiler_provenance_path.read_text(encoding="utf-8"))
+        assert prov_data.get("artifact_sha256") == actual_sha, (
+            prov_data.get("artifact_sha256"), actual_sha
         )
-    finally:
-        BATCH.single_emit.PROBE_BIN = previous_probe
-    assert response is not None and response.get("status") == "returned", response
-    emitted = response["returned"][0]
-    assert emitted["ok"] is True, BATCH._emit_detail_summary(emitted)
+        expected_id = expected_id or prov_data.get("artifact_id")
+        origin_rev = origin_rev or prov_data.get("compiler_revision")
+        origin_manifest_sha = origin_manifest_sha or prov_data.get("compiler_source_manifest_sha256")
 
-    digests = [(sid, hashlib.sha256(raw).hexdigest()) for sid, _, raw in cli_srcs]
-    artifact = native_vm_artifact.package_native_vm_artifact(
-        emitted,
-        cli_srcs[-1][2],
-        allow_multi_module=True,
-        closure_source_digests=digests,
-        producer_entry=f"{decl_vm.EMITTER}::compile_and_emit_project_vm_callable<1024,1024>",
-        ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context",
-        emitter_source_sha256=emitter_source_sha256,
-        compiler_revision=compiler_revision,
-        stage0_revision=stage0_revision,
-    )
-    with tempfile.TemporaryDirectory(prefix="mncs_cli_outcome_fixed_") as td:
-        art_path = Path(td) / "cli_outcome_exit_code.artifact.json"
-        art_bytes = json.dumps(artifact, sort_keys=True, separators=(",", ":")).encode()
-        art_path.write_bytes(art_bytes)
-        admit = BATCH._admit_artifact(art_path)
-        assert admit["ok"], admit
-        vm = single_emit.FreshVmSession(art_path)
-        variant_rows = []
-        try:
-            for disc, name, expected in EXIT_CLASS_VARIANTS:
-                r = vm.call("mncs.cli.outcome.v1", "exit_code", [_finite_arg(ec_tid, ec_vids[disc], disc)])
-                assert r["outcome"]["kind"] == "completed", (name, r)
-                w = r["execution"]["returned"][0]
-                val = SEM.decode(w)
-                tid = hosted.scalar_type_identity(w)
-                s0_tid, s0_val = s0_exit_results[disc]
-                assert val == s0_val == expected, (name, val, s0_val, expected)
-                assert tid == s0_tid, (name, tid, s0_tid)
-                variant_rows.append({
-                    "variant": name,
-                    "discriminant": disc,
-                    "returned": val,
-                    "type_identity": tid,
-                    "matches_locked_stage0": True,
-                    "steps": r["record"]["usage"]["steps"],
-                    "max_memory_cells": r["record"]["usage"]["max_memory_cells"],
-                })
-        finally:
-            vm.close()
+    admit = BATCH._admit_artifact(compiler_artifact_path)
+    assert admit["ok"], admit
+    artifact_id = admit["output"]["artifact_id"]
+    if expected_id is not None:
+        assert artifact_id == expected_id, (artifact_id, expected_id)
+
     return {
-        "compiler_role": "corrected_source_candidate_emitter_not_frozen_stage2",
-        "compiler_source_project_sha256": compiler_diagnosis.file_sha256(ROOT / "src/compiler/project.mncs"),
-        "candidate_probe_sha256": probe_sha,
-        "emitted_ok": True,
-        "emitted_function_count": emitted["function_count"],
-        "emitted_record_type_count": emitted["record_type_count"],
-        "emitted_finite_type_count": emitted["finite_type_count"],
-        "generated_artifact_id": artifact["artifact_id"],
-        "generated_artifact_sha256": hashlib.sha256(art_bytes).hexdigest(),
-        "vm_admission": "PASS",
-        "all_6_exit_class_variants_passed": True,
-        "vm_peak_rss_bytes": vm.peak_rss_bytes,
-        "vm_elapsed_seconds": round(vm.elapsed_s, 4),
-        "variants": variant_rows,
+        "compiler_role": compiler_role,
+        "artifact_path": str(compiler_artifact_path),
+        "provenance_path": str(compiler_provenance_path) if compiler_provenance_path else None,
+        "provenance_verified": prov_data is not None,
+        "artifact_id": artifact_id,
+        "artifact_sha256": actual_sha,
+        "origin_compiler_revision": origin_rev or BATCH.single_emit._git_head(ROOT),
+        "origin_manifest_sha256": origin_manifest_sha,
+        "emitter_source_sha256": emitter_sha,
+        "fixed_point_receipt": receipt_ref,
+        "canonical_vm_admission": "PASS",
     }
 
 
-def run_campaign(*, output_path: Path | None = None, verify_cli_fix: bool = True) -> dict:
+def run_campaign(
+    *,
+    compiler_artifact_path: Path | None = None,
+    compiler_provenance_path: Path | None = None,
+    expected_artifact_sha256: str | None = None,
+    compiler_role: str = "frozen_stage2_4096_1024",
+    output_path: Path | None = None,
+) -> dict:
     started = time.monotonic()
     ws = fam.resolve_workspace_root(ROOT)
     doc_repo = fam.resolve_workspace_repository(ws, "mncs-doctor")
@@ -295,33 +384,19 @@ def run_campaign(*, output_path: Path | None = None, verify_cli_fix: bool = True
     lang_repo = fam.resolve_workspace_repository(ws, "mncs-language")
     std_repo = fam.resolve_workspace_repository(ws, "mncs-stdlib")
 
-    # 1. Verify frozen Stage-2 artifact against fixed-point receipt and admit in canonical VM.
-    fp_receipt_path = (ROOT / FIXED_POINT_RECEIPT_REL).resolve()
-    assert fp_receipt_path.is_file(), fp_receipt_path
-    fp_receipt_bytes = fp_receipt_path.read_bytes()
-    fp_receipt_sha256 = hashlib.sha256(fp_receipt_bytes).hexdigest()
-    fp_receipt = json.loads(fp_receipt_bytes)
-
-    stage2_path = (BATCH.single_emit.MAIN_ROOT / STAGE2_ARTIFACT_REL).resolve()
-    assert stage2_path.is_file(), stage2_path
-    stage2_sha256 = compiler_diagnosis.file_sha256(stage2_path)
-    expected_s2 = fp_receipt["stage2_compiler_artifact"]
-    assert stage2_sha256 == expected_s2["artifact_sha256"], (stage2_sha256, expected_s2["artifact_sha256"])
-
-    admit_s2 = BATCH._admit_artifact(stage2_path)
-    assert admit_s2["ok"], admit_s2
-    stage2_artifact_id = admit_s2["output"]["artifact_id"]
-    assert stage2_artifact_id == expected_s2["artifact_id"], (stage2_artifact_id, expected_s2["artifact_id"])
+    compiler_info = _verify_compiler_artifact(
+        compiler_artifact_path, compiler_provenance_path, expected_artifact_sha256, compiler_role,
+    )
+    active_compiler_path = Path(compiler_info["artifact_path"])
 
     lock = json.loads((BATCH.single_emit.MAIN_ROOT / "mncs-language.lock.json").read_text())
     stage0_revision = lock["revision"]
-    locked_oracle_sha256 = compiler_diagnosis.file_sha256(decl_vm.LOCKED_ORACLE_PROBE)
+    locked_probe_bin = decl_vm.LOCKED_ORACLE_PROBE.resolve()
+    locked_probe_sha256 = compiler_diagnosis.file_sha256(locked_probe_bin)
     vm_revision = BATCH.single_emit._git_head(BATCH.single_emit.VM_REPO)
     vm_sha256 = compiler_diagnosis.file_sha256(BATCH.single_emit.VM_BIN)
     compiler_revision = BATCH.single_emit._git_head(ROOT)
-    emitter_source_sha256 = compiler_diagnosis.file_sha256(ROOT / "src/compiler/vm_emit.mncs")
 
-    # Build unchanged source manifests from run_family_campaign inventory
     doc_srcs = [
         ("00_lib.mncs", doc_repo / "fixtures/repos/healthy/src/lib.mncs", (doc_repo / "fixtures/repos/healthy/src/lib.mncs").read_bytes()),
         ("01_main.mncs", doc_repo / "fixtures/repos/healthy/src/main.mncs", (doc_repo / "fixtures/repos/healthy/src/main.mncs").read_bytes()),
@@ -337,61 +412,77 @@ def run_campaign(*, output_path: Path | None = None, verify_cli_fix: bool = True
         ("00_cre1_non_exhaustive.mncs", lang_repo / "examples/source/cre1-non-exhaustive.mncs", (lang_repo / "examples/source/cre1-non-exhaustive.mncs").read_bytes()),
     ]
 
-    # 2. Preflight locked Stage-0 oracle on all 4 targets
+    # Preflight locked Stage-0 project_oracle and execution oracles.
+    project_oracle_meta = {
+        "executable": str(locked_probe_bin),
+        "sha256": locked_probe_sha256,
+        "revision": stage0_revision,
+        "mode": "project_oracle",
+    }
     s0_doc = _stage0_project_oracle(doc_srcs[1][2].decode(), {"healthy.lib": doc_srcs[0][2].decode()})
     s0_cli = _stage0_project_oracle(cli_srcs[1][2].decode(), {"mncs.std.application.v1": cli_srcs[0][2].decode()})
     s0_cre1_pos = _stage0_project_oracle(cre1_pos_srcs[0][2].decode(), {})
     s0_cre1_neg = _stage0_project_oracle(cre1_neg_srcs[0][2].decode(), {})
 
-    ev_ft = next(
-        ft for ft in s0_cre1_pos["program"]["finite_types"] if ft["name"] == "Evidence"
-    )
+    ev_ft = next(ft for ft in s0_cre1_pos["program"]["finite_types"] if ft["name"] == "Evidence")
     ev_tid = ev_ft["identity"]
     ev_vids = {v["discriminant"]: v["identity"] for v in ev_ft["variants"]}
-    ec_ft = next(
-        ft for ft in s0_cli["program"]["finite_types"] if ft["name"] == "ExitClass"
-    )
+    ec_ft = next(ft for ft in s0_cli["program"]["finite_types"] if ft["name"] == "ExitClass")
     ec_tid = ec_ft["identity"]
     ec_vids = {v["discriminant"]: v["identity"] for v in ec_ft["variants"]}
-    s0_cre1_exec = _stage0_exec_cre1(lang_repo, ev_tid, ev_vids)
-    s0_cli_exec = _stage0_exec_cli_outcome(cli_repo, std_repo, ec_tid, ec_vids)
 
-    # 3. Run all 4 targets through frozen custodied Stage-2 compiler
+    cre1_oracle_meta, s0_cre1_exec = _stage0_exec_cre1(lang_repo, ev_tid)
+    cli_oracle_meta, s0_cli_exec = _stage0_exec_cli_outcome(cli_repo, std_repo, ec_tid, ec_vids)
+
     target_specs = [
-        ("doctor-healthy-pair-bare-use", "mncs-doctor", doc_srcs, 1, "mncs:0.2:function:healthy.main::run", s0_doc),
-        ("cli-outcome", "mncs-cli", cli_srcs, 1, "mncs:0.2:function:mncs.cli.outcome.v1::exit_code", s0_cli),
-        ("lang-cre1-combine", "mncs-language", cre1_pos_srcs, 0, "mncs:0.2:function:examples.cre1::candidate", s0_cre1_pos),
-        ("lang-cre1-non-exhaustive", "mncs-language", cre1_neg_srcs, 0, "mncs:0.2:function:examples.cre1_non_exhaustive::candidate", s0_cre1_neg),
+        ("doctor-healthy-pair-bare-use", "mncs-doctor", doc_srcs, 1, "mncs:0.2:function:healthy.main::run", s0_doc, None),
+        ("cli-outcome", "mncs-cli", cli_srcs, 1, "mncs:0.2:function:mncs.cli.outcome.v1::exit_code", s0_cli, cli_oracle_meta),
+        ("lang-cre1-combine", "mncs-language", cre1_pos_srcs, 0, "mncs:0.2:function:examples.cre1::candidate", s0_cre1_pos, cre1_oracle_meta),
+        ("lang-cre1-non-exhaustive", "mncs-language", cre1_neg_srcs, 0, "mncs:0.2:function:examples.cre1_non_exhaustive::candidate", s0_cre1_neg, None),
     ]
 
     case_reports: dict[str, dict] = {}
-    for name, repo_name, srcs, target_idx, target_callable, s0_oracle in target_specs:
+    for name, repo_name, srcs, target_idx, target_callable, s0_oracle, exec_oracle_meta in target_specs:
         args = hosted._build_project_args(srcs, target_idx, stride=1024) + [
             hosted._semantic_id_wire_value(target_callable),
         ]
-        res, rss, elapsed = hosted._run_vm_one_shot(
-            stage2_path,
-            hosted.VM_EMIT_4096_CALLER_MODULE,
-            hosted.VM_EMIT_4096_CALLER_FN,
-            args,
-            step_budget=500_000_000,
-            max_memory_cells=30_000_000,
-            workload_profile="compiler",
-        )
-        outcome = res.get("outcome", {}).get("kind")
-        usage = res.get("record", {}).get("usage", {})
-        emitted = hosted._decode_vm_batch_value(res["record"]["returned"][0]) if outcome == "completed" else None
+        vm_crashed = False
+        crash_error = None
+        outcome = None
+        usage: dict = {}
+        rss = 0
+        elapsed = 0.0
+        emitted = None
+        try:
+            res, rss, elapsed = hosted._run_vm_one_shot(
+                active_compiler_path,
+                hosted.VM_EMIT_4096_CALLER_MODULE,
+                hosted.VM_EMIT_4096_CALLER_FN,
+                args,
+                step_budget=500_000_000,
+                max_memory_cells=30_000_000,
+                workload_profile="compiler",
+            )
+            outcome = res.get("outcome", {}).get("kind")
+            usage = res.get("record", {}).get("usage", {})
+            if outcome == "completed":
+                emitted = hosted._decode_vm_batch_value(res["record"]["returned"][0])
+        except Exception as exc:  # noqa: BLE001
+            vm_crashed = True
+            crash_error = repr(exc)
 
         row: dict = {
             "slice_name": name,
             "repository": repo_name,
             "classification": "unmodified-real-source",
             "target_callable": target_callable,
-            "compiler_role": "frozen_stage2_4096_1024",
-            "compiler_artifact_id": stage2_artifact_id,
-            "compiler_artifact_sha256": stage2_sha256,
+            "compiler_role": compiler_info["compiler_role"],
+            "compiler_artifact_id": compiler_info["artifact_id"],
+            "compiler_artifact_sha256": compiler_info["artifact_sha256"],
             "sources": _source_manifest_entries(srcs, ws),
             "locked_stage0_oracle": {
+                "project_oracle": project_oracle_meta,
+                "execution_oracle": exec_oracle_meta,
                 "valid": s0_oracle.get("valid"),
                 "diagnostics": s0_oracle.get("diagnostics", []),
             },
@@ -401,19 +492,29 @@ def run_campaign(*, output_path: Path | None = None, verify_cli_fix: bool = True
                 "vm_admission": None,
                 "vm_execution": None,
             },
-            "stage2_compile": {
+            "compiler_run": {
+                "vm_crashed": vm_crashed,
+                "crash_error": crash_error,
                 "vm_outcome": outcome,
                 "steps": usage.get("steps"),
                 "max_memory_cells": usage.get("max_memory_cells"),
                 "peak_rss_bytes": rss,
                 "elapsed_seconds": round(elapsed, 4),
-                "emitted_ok": emitted["ok"] if emitted else False,
+                "emitted_ok": bool(emitted and emitted["ok"]),
             },
         }
 
-        if emitted and emitted["ok"]:
+        app_admitted = None
+        app_exec_passed = None
+        proj_diag_doc = None
+
+        if vm_crashed or outcome != "completed":
+            row["phases"]["compiler_proof_or_lowering"] = "vm_crash" if vm_crashed else str(outcome)
+            row["phases"]["vm_admission"] = "not_run"
+            row["phases"]["vm_execution"] = "not_run"
+        elif emitted and emitted["ok"]:
             row["phases"]["compiler_proof_or_lowering"] = "passed"
-            row["stage2_compile"].update({
+            row["compiler_run"].update({
                 "function_count": emitted["function_count"],
                 "record_type_count": emitted["record_type_count"],
                 "finite_type_count": emitted["finite_type_count"],
@@ -428,26 +529,27 @@ def run_campaign(*, output_path: Path | None = None, verify_cli_fix: bool = True
                 closure_source_digests=digests,
                 producer_entry=f"{decl_vm.EMITTER}::compile_and_emit_project_vm_callable<4096,1024>",
                 ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context",
-                emitter_source_sha256=fp_receipt["emitter_source_sha256"],
-                compiler_revision=fp_receipt["compiler_revision"],
+                emitter_source_sha256=compiler_info["emitter_source_sha256"],
+                compiler_revision=compiler_info["origin_compiler_revision"],
                 stage0_revision=stage0_revision,
             )
-            with tempfile.TemporaryDirectory(prefix=f"mncs_s2_{name}_") as td:
+            with tempfile.TemporaryDirectory(prefix=f"mncs_fam_{name}_") as td:
                 app_path = Path(td) / f"{name}.artifact.json"
                 app_bytes = json.dumps(app_art, sort_keys=True, separators=(",", ":")).encode()
                 app_path.write_bytes(app_bytes)
                 admit_app = BATCH._admit_artifact(app_path)
-                row["phases"]["vm_admission"] = "passed" if admit_app["ok"] else "refused"
-                assert admit_app["ok"], admit_app
+                app_admitted = bool(admit_app["ok"])
+                row["phases"]["vm_admission"] = "passed" if app_admitted else "refused"
                 row["generated_application"] = {
                     "artifact_id": app_art["artifact_id"],
                     "artifact_sha256": hashlib.sha256(app_bytes).hexdigest(),
                     "artifact_bytes": len(app_bytes),
                     "declaring_modules": sorted({c["module"] for c in app_art["callables"]}),
                 }
-                if name == "lang-cre1-combine":
+                if app_admitted and name == "lang-cre1-combine":
                     vm_app = single_emit.FreshVmSession(app_path)
                     combos = []
+                    app_exec_passed = True
                     try:
                         for ld, lname in EVIDENCE_VARIANTS:
                             for rd, rname in EVIDENCE_VARIANTS:
@@ -456,76 +558,117 @@ def run_campaign(*, output_path: Path | None = None, verify_cli_fix: bool = True
                                     "candidate",
                                     [_finite_arg(ev_tid, ev_vids[ld], ld), _finite_arg(ev_tid, ev_vids[rd], rd)],
                                 )
-                                assert r["outcome"]["kind"] == "completed", (lname, rname, r)
+                                if r["outcome"]["kind"] != "completed":
+                                    app_exec_passed = False
+                                    combos.append({"left": lname, "right": rname, "outcome": r["outcome"], "matches_locked_stage0": False})
+                                    continue
                                 w = r["execution"]["returned"][0]
                                 tid = w["finite"]["type_identity"]
                                 disc = w["finite"]["discriminant"]
                                 s0_tid, s0_disc = s0_cre1_exec[(ld, rd)]
-                                assert disc == s0_disc, (lname, rname, disc, s0_disc)
-                                assert tid == s0_tid, (lname, rname, tid, s0_tid)
+                                ok_case = (disc == s0_disc) and (tid == s0_tid)
+                                if not ok_case:
+                                    app_exec_passed = False
                                 combos.append({
                                     "left": lname,
                                     "right": rname,
                                     "returned_discriminant": disc,
                                     "returned_variant": EVIDENCE_VARIANTS[disc][1],
                                     "type_identity": tid,
-                                    "matches_locked_stage0": True,
+                                    "matches_locked_stage0": ok_case,
                                     "steps": r["record"]["usage"]["steps"],
                                     "max_memory_cells": r["record"]["usage"]["max_memory_cells"],
                                 })
                     finally:
                         vm_app.close()
-                    row["phases"]["vm_execution"] = "passed"
+                    row["phases"]["vm_execution"] = "passed" if app_exec_passed else "failed"
                     row["vm_execution"] = {
-                        "cases_passed": len(combos),
-                        "all_9_combinations_matched_locked_stage0": True,
+                        "cases_passed": sum(1 for c in combos if c.get("matches_locked_stage0")),
+                        "total_cases": len(combos),
+                        "all_9_combinations_matched_locked_stage0": app_exec_passed,
                         "vm_peak_rss_bytes": vm_app.peak_rss_bytes,
                         "vm_elapsed_seconds": round(vm_app.elapsed_s, 4),
                         "combinations": combos,
                     }
-                    row["verdict"] = "STAGE2_PASS_MATCHES_STAGE0"
+                elif app_admitted and name == "cli-outcome":
+                    vm_app = single_emit.FreshVmSession(app_path)
+                    variants = []
+                    app_exec_passed = True
+                    try:
+                        for disc, vname, expected in EXIT_CLASS_VARIANTS:
+                            r = vm_app.call(
+                                "mncs.cli.outcome.v1",
+                                "exit_code",
+                                [_finite_arg(ec_tid, ec_vids[disc], disc)],
+                            )
+                            if r["outcome"]["kind"] != "completed":
+                                app_exec_passed = False
+                                variants.append({"variant": vname, "outcome": r["outcome"], "matches_locked_stage0": False})
+                                continue
+                            w = r["execution"]["returned"][0]
+                            val = SEM.decode(w)
+                            tid = hosted.scalar_type_identity(w)
+                            s0_tid, s0_val = s0_cli_exec[disc]
+                            ok_case = (val == s0_val == expected) and (tid == s0_tid)
+                            if not ok_case:
+                                app_exec_passed = False
+                            variants.append({
+                                "variant": vname,
+                                "discriminant": disc,
+                                "returned": val,
+                                "expected": expected,
+                                "type_identity": tid,
+                                "matches_locked_stage0": ok_case,
+                                "steps": r["record"]["usage"]["steps"],
+                                "max_memory_cells": r["record"]["usage"]["max_memory_cells"],
+                            })
+                    finally:
+                        vm_app.close()
+                    row["phases"]["vm_execution"] = "passed" if app_exec_passed else "failed"
+                    row["vm_execution"] = {
+                        "cases_passed": sum(1 for v in variants if v.get("matches_locked_stage0")),
+                        "total_cases": len(variants),
+                        "all_6_exit_class_variants_matched_locked_stage0": app_exec_passed,
+                        "vm_peak_rss_bytes": vm_app.peak_rss_bytes,
+                        "vm_elapsed_seconds": round(vm_app.elapsed_s, 4),
+                        "variants": variants,
+                    }
         else:
             row["phases"]["compiler_proof_or_lowering"] = "refused"
             row["phases"]["vm_admission"] = "not_run"
             row["phases"]["vm_execution"] = "not_run"
-            row["stage2_compile"]["emitted_detail"] = BATCH._emit_detail_summary(emitted) if emitted else None
-            row["stage2_project_diagnostic"] = _stage2_project_diagnostic(stage2_path, srcs, target_idx)
-            if not s0_oracle.get("valid"):
-                row["verdict"] = "STAGE2_REFUSED_MATCHES_STAGE0_NEGATIVE"
-            else:
-                row["verdict"] = "STAGE2_DISCREPANCY_REFUSED_VALID_STAGE0"
+            row["compiler_run"]["emitted_detail"] = BATCH._emit_detail_summary(emitted) if emitted else None
+            proj_diag_doc = _compiler_project_diagnostic(active_compiler_path, srcs, target_idx)
+            row["compiler_project_diagnostic"] = proj_diag_doc
 
+        verdict, verdict_detail = classify_case_outcome(
+            stage0_valid=bool(s0_oracle.get("valid")),
+            vm_crashed=vm_crashed,
+            vm_outcome=outcome,
+            emitted_ok=bool(emitted and emitted["ok"]),
+            app_admitted=app_admitted,
+            app_exec_passed=app_exec_passed,
+            project_diagnostics=(proj_diag_doc or {}).get("diagnostics") if proj_diag_doc else None,
+            expected_negative=EXPECTED_NEGATIVE_DIAGNOSTICS.get(name),
+        )
+        row["verdict"] = verdict
+        row["verdict_detail"] = verdict_detail
         case_reports[name] = row
 
-    post_fix_cli = None
-    if verify_cli_fix:
-        post_fix_cli = _verify_corrected_cli_outcome(
-            cli_srcs, ec_tid, ec_vids, s0_cli_exec, compiler_revision, stage0_revision, emitter_source_sha256,
-        )
-
     report = {
-        "schema_version": "mncs.compiler.stage2-family-conformance/1",
+        "schema_version": "mncs.compiler.stage2-family-conformance/2",
         "observed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "compiler_revision": compiler_revision,
-        "frozen_stage2_compiler": {
-            "fixed_point_receipt_path": FIXED_POINT_RECEIPT_REL,
-            "fixed_point_receipt_sha256": fp_receipt_sha256,
-            "artifact_path": str(stage2_path),
-            "artifact_id": stage2_artifact_id,
-            "artifact_sha256": stage2_sha256,
-            "origin_compiler_revision": fp_receipt["compiler_revision"],
-            "origin_manifest_sha256": fp_receipt["frozen_rebuild_input"]["compiler_source_manifest_sha256"],
-            "canonical_vm_admission": "PASS",
-        },
+        "compiler_under_test": compiler_info,
         "canonical_vm": {
             "revision": vm_revision,
             "bin": str(BATCH.single_emit.VM_BIN),
             "sha256": vm_sha256,
         },
-        "locked_stage0_oracle": {
-            "revision": stage0_revision,
-            "bin": str(decl_vm.LOCKED_ORACLE_PROBE),
-            "sha256": locked_oracle_sha256,
+        "locked_stage0_oracles": {
+            "project_oracle": project_oracle_meta,
+            "cre1_execution_oracle": cre1_oracle_meta,
+            "cli_outcome_execution_oracle": cli_oracle_meta,
         },
         "family_repository_revisions": {
             "mncs-doctor": fam.git_head(doc_repo)[0],
@@ -536,27 +679,16 @@ def run_campaign(*, output_path: Path | None = None, verify_cli_fix: bool = True
         "cases": case_reports,
         "summary": {
             "total_cases": len(case_reports),
-            "stage2_positive_pass_matches_stage0": [
-                k for k, v in case_reports.items() if v["verdict"] == "STAGE2_PASS_MATCHES_STAGE0"
+            "positive_pass_matches_stage0": [
+                k for k, v in case_reports.items() if v["verdict"] == "COMPILER_PASS_MATCHES_STAGE0"
             ],
-            "stage2_negative_refusal_matches_stage0": [
-                k for k, v in case_reports.items() if v["verdict"] == "STAGE2_REFUSED_MATCHES_STAGE0_NEGATIVE"
+            "negative_refusal_matches_stage0": [
+                k for k, v in case_reports.items() if v["verdict"] == "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE"
             ],
-            "stage2_discrepancies": [
-                k for k, v in case_reports.items() if v["verdict"] == "STAGE2_DISCREPANCY_REFUSED_VALID_STAGE0"
+            "discrepancies": [
+                k for k, v in case_reports.items()
+                if v["verdict"] not in ("COMPILER_PASS_MATCHES_STAGE0", "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE")
             ],
-        },
-        "discrepancy_resolution": {
-            "case": "cli-outcome",
-            "root_cause": (
-                "src/compiler/project.mncs skipped aliased use declarations (use mncs.std.application.v1 as app) "
-                "when resolving unqualified nominal type spans (span.kind == 5), causing ProofFailed at "
-                "ApplicationExit { ... } (bytes 2932..2947) even though locked Stage-0 resolves unqualified "
-                "nominal types from aliased imports unless ambiguous."
-            ),
-            "owning_file": "src/compiler/project.mncs",
-            "native_regression_suite": "tests/project_aliased_unqualified_nominal_suite.mncs",
-            "corrected_compiler_cli_outcome_verification": post_fix_cli,
         },
         "total_wall_seconds": round(time.monotonic() - started, 3),
     }
@@ -569,14 +701,20 @@ def run_campaign(*, output_path: Path | None = None, verify_cli_fix: bool = True
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--compiler-artifact", type=Path, default=None)
+    ap.add_argument("--compiler-provenance", type=Path, default=None)
+    ap.add_argument("--expected-artifact-sha256", type=str, default=None)
+    ap.add_argument("--compiler-role", type=str, default="frozen_stage2_4096_1024")
     ap.add_argument("--output", type=Path, default=None)
-    ap.add_argument("--no-cli-fix-check", action="store_true")
     args = ap.parse_args()
-    report = run_campaign(output_path=args.output, verify_cli_fix=not args.no_cli_fix_check)
+    report = run_campaign(
+        compiler_artifact_path=args.compiler_artifact,
+        compiler_provenance_path=args.compiler_provenance,
+        expected_artifact_sha256=args.expected_artifact_sha256,
+        compiler_role=args.compiler_role,
+        output_path=args.output,
+    )
     print(json.dumps(report["summary"], indent=2))
-    if report["discrepancy_resolution"]["corrected_compiler_cli_outcome_verification"]:
-        c = report["discrepancy_resolution"]["corrected_compiler_cli_outcome_verification"]
-        print("corrected cli-outcome:", c["all_6_exit_class_variants_passed"], "artifact_id=", c["generated_artifact_id"])
     return 0
 
 

@@ -30358,5 +30358,102 @@
     "environment_session_id": "ses_c8633dc267ab5c87",
     "evidence_artifact": "evidence/stage2-family-conformance-20261210.json",
     "evidence_sha256": "24bd0814902e900e5be83c20d95019b44b82beb23370aef3cffea110fe83e795"
+  },
+  "stage2_successor_cli_outcome_conformance_20261211": {
+    "kind": "vm-generated-stage2-successor-family-conformance",
+    "status": "passed_successor_fixes_cli_outcome_and_preserves_controls",
+    "observed_at": "2026-12-11T08:42:26Z",
+    "compiler_branch": "campaign/stage2-successor-cli-outcome-20261210",
+    "parent_frozen_stage2": {
+      "fixed_point_receipt_path": "evidence/self-host-stage1-stage2-vm-emit-4096-fixed-point-20261210.json",
+      "fixed_point_receipt_sha256": "5afba18788b5d8413b56dcde7f0b6f4656b88ba1c0667344693907e97a5ece38",
+      "artifact_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/vm_emit_4096_1024_stage2_vm_self_consumed.artifact.json",
+      "artifact_id": "sha256:5302118387f20fc8938a281fbdd18afb9ae021810bf7254ed9459e0c76ef598d",
+      "artifact_sha256": "224ab854912874e7435632fe0a2721d75aa62982e1197869f51f33d5b6d73bca",
+      "project_source_sha256": "8432231bd6e1b82ca7617faada363ac54c61e238d80a415fd516a08eca1d41b4",
+      "manifest_sha256": "5899610c2873510fafd4df9a6dfadffdb724edd6ecef51313e8a907a87a5d03f"
+    },
+    "successor_compiler": {
+      "artifact_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/successor-24e9dd7de563/vm_emit_4096_1024_successor_from_stage2.artifact.json",
+      "provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/successor-24e9dd7de563/vm_emit_4096_1024_successor_from_stage2.artifact.artifact.provenance.json",
+      "artifact_id": "sha256:ff48f05aaa3bde8e457dfdf532da7a68306b0f5da6668c5b32778fc13a9edc4f",
+      "artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+      "artifact_bytes": 70812041,
+      "callable_count": 3015,
+      "generic_entrypoint_count": 1702,
+      "project_source_sha256": "6f359592fbd84a1e348a5b12cdf817740d05f6406362ff9c2e2c7f01eb56be27",
+      "manifest_sha256": "24e9dd7de563a4ca79cd723ad9545cb06eed1778df59ef41e2bb3f72604261ad",
+      "total_pages": 2446,
+      "canonical_vm_admission": "PASS",
+      "successor_fixed_point_status": "untested"
+    },
+    "successor_generation_vm": {
+      "outcome": "completed",
+      "steps": 84692694875,
+      "max_memory_cells": 22062258,
+      "peak_rss_bytes": 3133460480,
+      "execution_wall_seconds": 59643.9931,
+      "wire_result_sha256": "20ed5e735773b7eb60aefd8d80ebf54399a361040ec277d857fa3f5506177e38",
+      "return_digest": "sha256:57c13fa88598292e135fe62dbefb455ea33fe43ac4908150599d731316088e44",
+      "emitted_function_count": 3015,
+      "emitted_block_count": 28350,
+      "emitted_instruction_count": 76545
+    },
+    "locked_stage0_oracles": {
+      "project_oracle": {
+        "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+        "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+        "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+        "mode": "project_oracle"
+      },
+      "cre1_execution_oracle": {
+        "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs",
+        "sha256": "bb117503a5036007961a8b6f735909f0fe5896aabeb12786594061440a15ebf6",
+        "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+        "mode": "mncs call"
+      },
+      "cli_outcome_execution_oracle": {
+        "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+        "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+        "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+        "mode": "Stage0ModuleOracle"
+      }
+    },
+    "summary": {
+      "parent": {
+        "total_cases": 4,
+        "positive_pass_matches_stage0": [
+          "lang-cre1-combine"
+        ],
+        "negative_refusal_matches_stage0": [
+          "doctor-healthy-pair-bare-use",
+          "lang-cre1-non-exhaustive"
+        ],
+        "discrepancies": [
+          "cli-outcome"
+        ]
+      },
+      "successor": {
+        "total_cases": 4,
+        "positive_pass_matches_stage0": [
+          "cli-outcome",
+          "lang-cre1-combine"
+        ],
+        "negative_refusal_matches_stage0": [
+          "doctor-healthy-pair-bare-use",
+          "lang-cre1-non-exhaustive"
+        ],
+        "discrepancies": []
+      },
+      "cli_outcome_fixed_by_vm_generated_successor": true,
+      "authoritative_fixed_point_unchanged": true,
+      "successor_fixed_point_status": "untested",
+      "canonical_compiler_promotion_claimed": false
+    },
+    "successor_fixed_point_status": "untested",
+    "canonical_compiler_promotion_claimed": false,
+    "environment_session_id": "ses_808549d85b14ab52",
+    "evidence_artifact": "evidence/stage2-successor-cli-outcome-conformance-20261211.json",
+    "evidence_sha256": "1466092a5419f423b9c56c315b65ca157237fdb0c6eaba71ae454f9b0813ce80"
   }
 }
