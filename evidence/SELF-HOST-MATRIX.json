@@ -30595,5 +30595,131 @@
     "scope": "Scoped <4096,1024> byte-identical fixed point of the corrected VM-generated successor compiler (manifest 24e9dd7d..., including src/compiler/project.mncs aliased unqualified nominal fix 6f359592..., sealed SHA-256 707a6f58..., artifact_id sha256:ff48f05a...). Admitted in fresh canonical mncs-vm 3564465 and passed 4/4 family conformance cases (cli-outcome 6/6, lang-cre1-combine 9/9, lang-cre1-non-exhaustive, doctor-healthy-pair-bare-use) with 0 discrepancies. Original frozen fixed-point receipt (5afba187...) is preserved separately. Canonical compiler promotion remains open pending broader family, backend, and diagnostic coverage.",
     "evidence_artifact": "evidence/stage2-successor-fixed-point-20261212.json",
     "evidence_sha256": "d351015d1ebc83d247c150092f7000f1f0b771c00046558d11d3b2ce19b38b1c"
+  },
+  "production_family_parity": {
+    "campaign_key": "phase3_vm_production_parity_20261212",
+    "selected_conformance_generation": "corrected_successor_a08ad74",
+    "selected_compiler_artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+    "evidence_artifact": "evidence/phase3-vm-production-parity-20261212.json",
+    "evidence_sha256": "3aea58ab02492e5c1e14660963f9fb5b94c39d8f6e07c8c40f7a7d8100847021"
+  },
+  "phase3_vm_production_parity_20261212": {
+    "kind": "phase3-vm-production-parity",
+    "status": "passed_batch_summary_self_hosted_and_request_policy_candidate_verified",
+    "observed_at": "2026-12-12T17:20:25Z",
+    "selected_conformance_generation": "corrected_successor_a08ad74",
+    "selected_compiler_artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+    "selected_compiler_artifact_id": "sha256:ff48f05aaa3bde8e457dfdf532da7a68306b0f5da6668c5b32778fc13a9edc4f",
+    "coverage": {
+      "cli-outcome": "COMPILER_PASS_MATCHES_STAGE0 (6/6)",
+      "lang-cre1-combine": "COMPILER_PASS_MATCHES_STAGE0 (9/9)",
+      "lang-cre1-non-exhaustive": "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE",
+      "doctor-healthy-pair-bare-use": "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE",
+      "vm-batch-summary": "COMPILER_PASS_MATCHES_STAGE0 (12/12 vs Stage-0 and embedded VM artifact; deterministic; tamper-refused)",
+      "vm-request-policy": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on frozen successor; 8/8 entrypoints (36/36 cases) PASS on corrected decl.mncs candidate"
+    },
+    "outstanding_discrepancies": [
+      {
+        "target": "vm-request-policy",
+        "callable": "mncs:0.2:function:mncs.vm.request_policy.v1::resolve_request_policy_for_workload",
+        "owning_layer": "declaration_proof",
+        "owning_file": "src/compiler/decl.mncs",
+        "owning_function": "mncs:0.2:function:mncs.compiler.decl.v1::iterate_generic_bound",
+        "candidate_fix_verified": true,
+        "candidate_entrypoints_passed": "8/8 (36/36 cases)",
+        "native_regression_obligation": "mncs-compiler.decl-iterate-generic-exact-bound-native",
+        "requires_successor_rebuild": true
+      }
+    ],
+    "batch_summary_generated_artifact": {
+      "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/phase3-vm-production-parity-20261212/successor-707a6f582027/vm_batch_summary_summarize_chunk.artifact.json",
+      "artifact_id": "sha256:c01328f7baffc7ba5333d2e5da1005dba2d322537c63fde7645abf8494d4dc04",
+      "artifact_sha256": "4611d35c8876100154d1c706797d9e9b2e81995e3d14b436b87046dac5a937de",
+      "artifact_bytes": 287663,
+      "admitted": true,
+      "tampered_refused": true
+    },
+    "batch_summary_determinism": {
+      "wire_equal": true,
+      "sealed_bytes_equal": true,
+      "run1_wire_sha256": "e519ea04474ef6bc37b0249ca4b64a28bcb1eafa83e93dbf4b0c6daf98423941",
+      "run2_wire_sha256": "e519ea04474ef6bc37b0249ca4b64a28bcb1eafa83e93dbf4b0c6daf98423941",
+      "run1_sealed_sha256": "4611d35c8876100154d1c706797d9e9b2e81995e3d14b436b87046dac5a937de",
+      "run2_sealed_sha256": "4611d35c8876100154d1c706797d9e9b2e81995e3d14b436b87046dac5a937de",
+      "run2_steps": 57537037,
+      "run2_max_memory_cells": 108184,
+      "run2_peak_rss_bytes": 487587840,
+      "run2_elapsed_seconds": 45.1668
+    },
+    "request_policy_candidate_entrypoints_summary": {
+      "resolve_request_policy_for_workload": {
+        "admitted": true,
+        "tampered_refused": true,
+        "artifact_id": "sha256:f9e5050a3de6ad8a5928194a012f1577d060c9572374c036ac9042e1afe6b027",
+        "cases_passed": 16,
+        "total_cases": 16,
+        "deterministic": true
+      },
+      "classify_artifact_schema": {
+        "admitted": true,
+        "tampered_refused": true,
+        "artifact_id": "sha256:1228851f6b6a65c587cc486defa8405a628ed003c5f8261d5995d8283256ef01",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "deterministic": null
+      },
+      "classify_vm_contract": {
+        "admitted": true,
+        "tampered_refused": true,
+        "artifact_id": "sha256:7b420165da499c049f57cc1968e3c8a8c2f3701afb53cb78b8f9ce33fe0fd2ae",
+        "cases_passed": 2,
+        "total_cases": 2,
+        "deterministic": null
+      },
+      "classify_ssa_schema": {
+        "admitted": true,
+        "tampered_refused": true,
+        "artifact_id": "sha256:da9b1d260c208d9748328635dc10fe951ebbcacff303761ade09b2fa4ced55ce",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "deterministic": null
+      },
+      "classify_bound_dimensions": {
+        "admitted": true,
+        "tampered_refused": true,
+        "artifact_id": "sha256:524153150324c25b48911b8463c81fd25ad122093552ba58fd75755482a9eba6",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "deterministic": null
+      },
+      "merge_runtime_envelope": {
+        "admitted": true,
+        "tampered_refused": true,
+        "artifact_id": "sha256:261d5c15428cf644fd8cbe2fc05e6c93b60fc4dc549941dcecff569b0f24c8a8",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "deterministic": null
+      },
+      "is_completed_outcome": {
+        "admitted": true,
+        "tampered_refused": true,
+        "artifact_id": "sha256:8ea83f3de170ab96b27d18deb56cbf51aa2537ccf07bea56ae2a8154d3705e69",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "deterministic": null
+      },
+      "resolve_call_policy": {
+        "admitted": true,
+        "tampered_refused": true,
+        "artifact_id": "sha256:d1890f9157b08c50f74f41b5cf0551b6d95ae22882fc187dee9df5aabb1d4b0d",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "deterministic": null
+      }
+    },
+    "environment_session_id": "ses_280f37e736b4cdca",
+    "canonical_compiler_promotion_claimed": false,
+    "evidence_artifact": "evidence/phase3-vm-production-parity-20261212.json",
+    "evidence_sha256": "3aea58ab02492e5c1e14660963f9fb5b94c39d8f6e07c8c40f7a7d8100847021"
   }
 }

@@ -334,6 +334,33 @@ def load_bootstrap_status(checkout: Path) -> dict[str, Any]:
                 ),
             })
         result["verified_fixed_point_generations"] = verified_list
+
+    pf_ref = data.get("production_family_parity")
+    if isinstance(pf_ref, dict):
+        pf_key = pf_ref.get("campaign_key")
+        pf_entry = data.get(pf_key, {}) if isinstance(pf_key, str) else {}
+        pf_path = pf_ref.get("evidence_artifact") or pf_entry.get("evidence_artifact")
+        pf_exp_sha = pf_ref.get("evidence_sha256") or pf_entry.get("evidence_sha256")
+        pf_full = (checkout / pf_path) if isinstance(pf_path, str) and pf_path else None
+        pf_present = bool(pf_full and pf_full.is_file())
+        pf_actual = file_sha256(pf_full) if pf_present and pf_full else ""
+        pf_verified = bool(pf_present and isinstance(pf_exp_sha, str) and pf_exp_sha and pf_actual == pf_exp_sha)
+        result["production_family_parity"] = {
+            "campaign_key": pf_key,
+            "selected_conformance_generation": pf_ref.get("selected_conformance_generation") or pf_entry.get("selected_conformance_generation"),
+            "selected_compiler_artifact_sha256": pf_ref.get("selected_compiler_artifact_sha256") or pf_entry.get("selected_compiler_artifact_sha256"),
+            "coverage": pf_entry.get("coverage", {}) if pf_verified else {},
+            "outstanding_discrepancies": pf_entry.get("outstanding_discrepancies", []) if pf_verified else [],
+            "evidence_artifact": pf_path,
+            "evidence_sha256": pf_actual,
+            "expected_sha256": pf_exp_sha,
+            "present": pf_present,
+            "digest_verified": pf_verified,
+            "status": "verified" if pf_verified else ("missing" if not pf_present else "digest_mismatch"),
+            "canonical_compiler_promotion_claimed": bool(
+                pf_entry.get("canonical_compiler_promotion_claimed", False)
+            ),
+        }
     return result
 
 

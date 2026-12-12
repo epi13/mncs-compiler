@@ -11717,7 +11717,7 @@ fn validate_iterate_sequence<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
 }
 fn iterate_generic_bound(ty: SemType) -> (result: bool) {
     return match ty {
-        TSeqExact { element: element, length: length, length_valid: valid } => !(valid) && (length == 18446744073709551615 || view_generic_bound_index(length) > 0),
+        TSeqExact { element: element, length: length, length_valid: valid } => !(valid) && (length == 18446744073709551615 || view_generic_bound_index(length) > 0 || exact_generic_bound_index(length) > 0),
         TBool => false,
         TByte => false,
         TInt { width: width, signed: signed } => false,

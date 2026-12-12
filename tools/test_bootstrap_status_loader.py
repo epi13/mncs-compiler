@@ -49,6 +49,13 @@ def test_live_checkout_reports_verified_fixed_point() -> None:
     assert gens[1]["stage1_to_stage2_rebuild"] == "PASS_BYTE_IDENTICAL_FIXED_POINT"
     assert gens[1]["digest_verified"] is True
     assert gens[1]["canonical_compiler_promotion_claimed"] is False
+    pf = status.get("production_family_parity")
+    assert isinstance(pf, dict), status
+    assert pf["digest_verified"] is True, pf
+    assert pf["selected_conformance_generation"] == "corrected_successor_a08ad74", pf
+    assert pf["canonical_compiler_promotion_claimed"] is False, pf
+    assert "vm-batch-summary" in pf["coverage"], pf
+    assert "vm-request-policy" in pf["coverage"], pf
 
 
 def test_missing_receipt_degrades_safely() -> None:

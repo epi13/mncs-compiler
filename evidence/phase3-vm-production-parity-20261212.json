@@ -1,0 +1,2674 @@
+{
+  "schema_version": "mncs.compiler.phase3-vm-production-parity/1",
+  "observed_at": "2026-12-12T17:20:25Z",
+  "status": "passed_batch_summary_self_hosted_and_request_policy_candidate_verified",
+  "baseline": {
+    "mncs_compiler_revision": "eb271d3",
+    "mncs_vm_revision": "3564465cf9d4c14d60b2bcb21e1e9897e2c3ed4d",
+    "locked_stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+    "corrected_successor_manifest_sha256": "24e9dd7de563a4ca79cd723ad9545cb06eed1778df59ef41e2bb3f72604261ad",
+    "verified_successor_artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+    "verified_successor_fixed_point_receipt": "evidence/stage2-successor-fixed-point-20261212.json"
+  },
+  "selected_conformance_generation": "corrected_successor_a08ad74",
+  "compiler_under_test": {
+    "compiler_role": "corrected_successor_fixed_point_4096_1024",
+    "artifact_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/successor-fixed-point-707a6f582027/vm_emit_4096_1024_successor_rebuilt_fixed_point.artifact.json",
+    "provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/hosted-project-emission-20261129/successor-fixed-point-707a6f582027/vm_emit_4096_1024_successor_rebuilt_fixed_point.artifact.artifact.provenance.json",
+    "provenance_verified": true,
+    "artifact_id": "sha256:ff48f05aaa3bde8e457dfdf532da7a68306b0f5da6668c5b32778fc13a9edc4f",
+    "artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+    "origin_compiler_revision": "a08ad74b5425dccd95bbe2ab5ebd2daa4a58c5c0",
+    "origin_manifest_sha256": "24e9dd7de563a4ca79cd723ad9545cb06eed1778df59ef41e2bb3f72604261ad",
+    "emitter_source_sha256": "4e9dc85bcf11587df28c26be675b6f0f033fc2d77795ab2f89b41fc3a9ccaec2",
+    "fixed_point_receipt": {
+      "path": "evidence/stage2-successor-fixed-point-20261212.json",
+      "sha256": "d351015d1ebc83d247c150092f7000f1f0b771c00046558d11d3b2ce19b38b1c"
+    },
+    "canonical_vm_admission": "PASS"
+  },
+  "canonical_vm": {
+    "revision": "3564465cf9d4c14d60b2bcb21e1e9897e2c3ed4d",
+    "bin": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+    "sha256": "1117c1b5ae0bbefea1c1292d380eace41ac1f1b14848ba46bddf07019adb3d60"
+  },
+  "family_repository_revisions": {
+    "mncs-doctor": "80afeef861795a79e7d68940d5a5902f5b92257e",
+    "mncs-cli": "428e2e498d87bc56808f28d85c4bf4a9c8f52abb",
+    "mncs-language": "6a9f15ae6c406bb3b9e54863bdd2b09e8d3d4462",
+    "mncs-stdlib": "7f1d3bae9ab676c45b73811cdb2e5827658c69ff",
+    "mncs-vm": "3564465cf9d4c14d60b2bcb21e1e9897e2c3ed4d"
+  },
+  "hardened_runner_regression_tests": {
+    "suite": "tools/test_stage2_family_conformance.py",
+    "tests_passed": 13,
+    "tests_total": 13
+  },
+  "verified_successor_core_family_cases": {
+    "summary": {
+      "total_cases": 4,
+      "positive_pass_matches_stage0": [
+        "cli-outcome",
+        "lang-cre1-combine"
+      ],
+      "negative_refusal_matches_stage0": [
+        "doctor-healthy-pair-bare-use",
+        "lang-cre1-non-exhaustive"
+      ],
+      "discrepancies": []
+    },
+    "cases": {
+      "doctor-healthy-pair-bare-use": {
+        "slice_name": "doctor-healthy-pair-bare-use",
+        "repository": "mncs-doctor",
+        "classification": "unmodified-real-source",
+        "target_callable": "mncs:0.2:function:healthy.main::run",
+        "compiler_role": "corrected_successor_fixed_point_4096_1024",
+        "compiler_artifact_id": "sha256:ff48f05aaa3bde8e457dfdf532da7a68306b0f5da6668c5b32778fc13a9edc4f",
+        "compiler_artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+        "sources": [
+          {
+            "source_id": "00_lib.mncs",
+            "workspace_relative_path": "mncs-doctor/fixtures/repos/healthy/src/lib.mncs",
+            "bytes": 80,
+            "pages_1024": 1,
+            "sha256": "dca57c6e58191ff385fe010b43db57b636a4467eab8e2ba74eb2311e7065f304"
+          },
+          {
+            "source_id": "01_main.mncs",
+            "workspace_relative_path": "mncs-doctor/fixtures/repos/healthy/src/main.mncs",
+            "bytes": 106,
+            "pages_1024": 1,
+            "sha256": "3fdcbfb9bb01d5b9b8375ade81bdd51f73adb91611700c142bb69fc9abf17f65"
+          }
+        ],
+        "locked_stage0_oracle": {
+          "project_oracle": {
+            "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+            "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+            "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+            "mode": "project_oracle"
+          },
+          "execution_oracle": null,
+          "valid": false,
+          "diagnostics": [
+            {
+              "code": "MNE131",
+              "expected": [],
+              "found": null,
+              "message": "call target does not resolve to a function in this module",
+              "severity": "error",
+              "span": {
+                "column": 12,
+                "end": 100,
+                "line": 7,
+                "start": 90
+              },
+              "stage": "elaboration"
+            }
+          ]
+        },
+        "phases": {
+          "source_resolution": "passed",
+          "compiler_proof_or_lowering": "refused",
+          "vm_admission": "not_run",
+          "vm_execution": "not_run"
+        },
+        "compiler_run": {
+          "vm_crashed": false,
+          "crash_error": null,
+          "vm_outcome": "completed",
+          "steps": 91708,
+          "max_memory_cells": 3258,
+          "peak_rss_bytes": 487690240,
+          "elapsed_seconds": 2.2776,
+          "emitted_ok": false,
+          "emitted_detail": {
+            "ok": false,
+            "error_code": 1,
+            "error_function": 0,
+            "error_block": 0,
+            "error_instruction": 0,
+            "callable": "mncs:0.2:function:healthy.main::run",
+            "phase": 1,
+            "ssa_kind": 0,
+            "expected_type_kind": 0,
+            "observed_type_kind": 0,
+            "observed_nominal": null,
+            "source_start": 0,
+            "source_end": 0
+          }
+        },
+        "compiler_project_diagnostic": {
+          "vm_outcome": "completed",
+          "valid": false,
+          "value_ssa_valid": false,
+          "diagnostics": [
+            {
+              "kind": "ProofFailed",
+              "source_index": 1,
+              "source_id": "01_main.mncs",
+              "start": 90,
+              "end": 100,
+              "snippet": "lib.answer"
+            }
+          ]
+        },
+        "verdict": "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE",
+        "verdict_detail": {
+          "expected": {
+            "kind": "ProofFailed",
+            "source_id": "01_main.mncs",
+            "start": 90,
+            "end": 100,
+            "stage0_code": "MNE131"
+          },
+          "observed": [
+            {
+              "kind": "ProofFailed",
+              "source_index": 1,
+              "source_id": "01_main.mncs",
+              "start": 90,
+              "end": 100,
+              "snippet": "lib.answer"
+            }
+          ]
+        }
+      },
+      "cli-outcome": {
+        "slice_name": "cli-outcome",
+        "repository": "mncs-cli",
+        "classification": "unmodified-real-source",
+        "target_callable": "mncs:0.2:function:mncs.cli.outcome.v1::exit_code",
+        "compiler_role": "corrected_successor_fixed_point_4096_1024",
+        "compiler_artifact_id": "sha256:ff48f05aaa3bde8e457dfdf532da7a68306b0f5da6668c5b32778fc13a9edc4f",
+        "compiler_artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+        "sources": [
+          {
+            "source_id": "00_application.mncs",
+            "workspace_relative_path": "mncs-stdlib/library/std/application.mncs",
+            "bytes": 1711,
+            "pages_1024": 2,
+            "sha256": "5669f67e921e71c0f54742325f06fddfe3b11692c1fe3d27ee515f8a3fd30c7e"
+          },
+          {
+            "source_id": "01_outcome.mncs",
+            "workspace_relative_path": "mncs-cli/src/cli/outcome.mncs",
+            "bytes": 4364,
+            "pages_1024": 5,
+            "sha256": "607c374fb85c6bbccb03cb0ef7c6da317bc904c588400c0e72fe8fb9e16ba477"
+          }
+        ],
+        "locked_stage0_oracle": {
+          "project_oracle": {
+            "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+            "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+            "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+            "mode": "project_oracle"
+          },
+          "execution_oracle": {
+            "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+            "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+            "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+            "mode": "Stage0ModuleOracle"
+          },
+          "valid": true,
+          "diagnostics": []
+        },
+        "phases": {
+          "source_resolution": "passed",
+          "compiler_proof_or_lowering": "passed",
+          "vm_admission": "passed",
+          "vm_execution": "passed"
+        },
+        "compiler_run": {
+          "vm_crashed": false,
+          "crash_error": null,
+          "vm_outcome": "completed",
+          "steps": 9968421,
+          "max_memory_cells": 63810,
+          "peak_rss_bytes": 487358464,
+          "elapsed_seconds": 15.5977,
+          "emitted_ok": true,
+          "function_count": 1,
+          "record_type_count": 0,
+          "finite_type_count": 1,
+          "block_count": 15,
+          "instruction_count": 12
+        },
+        "generated_application": {
+          "artifact_id": "sha256:f8d29d9ce51fd61a12757d088b0c839fe1c72030ea3f21ce0f4865406d4fe6c2",
+          "artifact_sha256": "364524223f5598a762509ee3e199864970b673eea3aecaea9e959efa1bfa4ac1",
+          "artifact_bytes": 14507,
+          "declaring_modules": [
+            "mncs.cli.outcome.v1"
+          ]
+        },
+        "vm_execution": {
+          "cases_passed": 6,
+          "total_cases": 6,
+          "expected_cases": 6,
+          "all_6_exit_class_variants_matched_locked_stage0": true,
+          "vm_peak_rss_bytes": 28188672,
+          "vm_elapsed_seconds": 0.083,
+          "variants": [
+            {
+              "variant": "Success",
+              "discriminant": 0,
+              "returned": 0,
+              "expected": 0,
+              "type_identity": {
+                "bits": 64,
+                "signed": true
+              },
+              "matches_locked_stage0": true,
+              "steps": 7,
+              "max_memory_cells": 4
+            },
+            {
+              "variant": "SemanticFail",
+              "discriminant": 1,
+              "returned": 1,
+              "expected": 1,
+              "type_identity": {
+                "bits": 64,
+                "signed": true
+              },
+              "matches_locked_stage0": true,
+              "steps": 10,
+              "max_memory_cells": 4
+            },
+            {
+              "variant": "Incomplete",
+              "discriminant": 2,
+              "returned": 2,
+              "expected": 2,
+              "type_identity": {
+                "bits": 64,
+                "signed": true
+              },
+              "matches_locked_stage0": true,
+              "steps": 13,
+              "max_memory_cells": 4
+            },
+            {
+              "variant": "Usage",
+              "discriminant": 3,
+              "returned": 64,
+              "expected": 64,
+              "type_identity": {
+                "bits": 64,
+                "signed": true
+              },
+              "matches_locked_stage0": true,
+              "steps": 16,
+              "max_memory_cells": 4
+            },
+            {
+              "variant": "Unavailable",
+              "discriminant": 4,
+              "returned": 69,
+              "expected": 69,
+              "type_identity": {
+                "bits": 64,
+                "signed": true
+              },
+              "matches_locked_stage0": true,
+              "steps": 19,
+              "max_memory_cells": 4
+            },
+            {
+              "variant": "Internal",
+              "discriminant": 5,
+              "returned": 70,
+              "expected": 70,
+              "type_identity": {
+                "bits": 64,
+                "signed": true
+              },
+              "matches_locked_stage0": true,
+              "steps": 22,
+              "max_memory_cells": 4
+            }
+          ]
+        },
+        "verdict": "COMPILER_PASS_MATCHES_STAGE0",
+        "verdict_detail": {
+          "stage0_valid": true,
+          "app_admitted": true,
+          "expected_exec_cases": 6,
+          "executed_exec_cases": 6
+        }
+      },
+      "lang-cre1-combine": {
+        "slice_name": "lang-cre1-combine",
+        "repository": "mncs-language",
+        "classification": "unmodified-real-source",
+        "target_callable": "mncs:0.2:function:examples.cre1::candidate",
+        "compiler_role": "corrected_successor_fixed_point_4096_1024",
+        "compiler_artifact_id": "sha256:ff48f05aaa3bde8e457dfdf532da7a68306b0f5da6668c5b32778fc13a9edc4f",
+        "compiler_artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+        "sources": [
+          {
+            "source_id": "00_cre1_combine.mncs",
+            "workspace_relative_path": "mncs-language/examples/source/cre1-evidence-combine.mncs",
+            "bytes": 708,
+            "pages_1024": 1,
+            "sha256": "1b34edd6b204ba21dbfd4058971a28bc65846e6a1125f27fbbc18af0643fc507"
+          }
+        ],
+        "locked_stage0_oracle": {
+          "project_oracle": {
+            "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+            "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+            "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+            "mode": "project_oracle"
+          },
+          "execution_oracle": {
+            "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs",
+            "sha256": "bb117503a5036007961a8b6f735909f0fe5896aabeb12786594061440a15ebf6",
+            "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+            "mode": "mncs call"
+          },
+          "valid": true,
+          "diagnostics": []
+        },
+        "phases": {
+          "source_resolution": "passed",
+          "compiler_proof_or_lowering": "passed",
+          "vm_admission": "passed",
+          "vm_execution": "passed"
+        },
+        "compiler_run": {
+          "vm_crashed": false,
+          "crash_error": null,
+          "vm_outcome": "completed",
+          "steps": 1523490,
+          "max_memory_cells": 19931,
+          "peak_rss_bytes": 487546880,
+          "elapsed_seconds": 3.7492,
+          "emitted_ok": true,
+          "function_count": 2,
+          "record_type_count": 0,
+          "finite_type_count": 1,
+          "block_count": 18,
+          "instruction_count": 11
+        },
+        "generated_application": {
+          "artifact_id": "sha256:ad5dcb490a2b461d940e4f800af91e8d16070f2f100e79d3bc9101065543fdaf",
+          "artifact_sha256": "61f1eb661bd59287cb133333e0dacf4ff746642c59f327624b948ace7b23ad87",
+          "artifact_bytes": 15175,
+          "declaring_modules": [
+            "examples.cre1"
+          ]
+        },
+        "vm_execution": {
+          "cases_passed": 9,
+          "total_cases": 9,
+          "expected_cases": 9,
+          "all_9_combinations_matched_locked_stage0": true,
+          "vm_peak_rss_bytes": 28409856,
+          "vm_elapsed_seconds": 0.0991,
+          "combinations": [
+            {
+              "left": "PASS",
+              "right": "PASS",
+              "returned_discriminant": 0,
+              "returned_variant": "PASS",
+              "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+              "matches_locked_stage0": true,
+              "steps": 9,
+              "max_memory_cells": 6
+            },
+            {
+              "left": "PASS",
+              "right": "FAIL",
+              "returned_discriminant": 1,
+              "returned_variant": "FAIL",
+              "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+              "matches_locked_stage0": true,
+              "steps": 9,
+              "max_memory_cells": 6
+            },
+            {
+              "left": "PASS",
+              "right": "UNKNOWN",
+              "returned_discriminant": 2,
+              "returned_variant": "UNKNOWN",
+              "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+              "matches_locked_stage0": true,
+              "steps": 9,
+              "max_memory_cells": 6
+            },
+            {
+              "left": "FAIL",
+              "right": "PASS",
+              "returned_discriminant": 1,
+              "returned_variant": "FAIL",
+              "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+              "matches_locked_stage0": true,
+              "steps": 13,
+              "max_memory_cells": 6
+            },
+            {
+              "left": "FAIL",
+              "right": "FAIL",
+              "returned_discriminant": 1,
+              "returned_variant": "FAIL",
+              "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+              "matches_locked_stage0": true,
+              "steps": 13,
+              "max_memory_cells": 6
+            },
+            {
+              "left": "FAIL",
+              "right": "UNKNOWN",
+              "returned_discriminant": 1,
+              "returned_variant": "FAIL",
+              "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+              "matches_locked_stage0": true,
+              "steps": 13,
+              "max_memory_cells": 6
+            },
+            {
+              "left": "UNKNOWN",
+              "right": "PASS",
+              "returned_discriminant": 2,
+              "returned_variant": "UNKNOWN",
+              "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+              "matches_locked_stage0": true,
+              "steps": 21,
+              "max_memory_cells": 6
+            },
+            {
+              "left": "UNKNOWN",
+              "right": "FAIL",
+              "returned_discriminant": 1,
+              "returned_variant": "FAIL",
+              "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+              "matches_locked_stage0": true,
+              "steps": 24,
+              "max_memory_cells": 6
+            },
+            {
+              "left": "UNKNOWN",
+              "right": "UNKNOWN",
+              "returned_discriminant": 2,
+              "returned_variant": "UNKNOWN",
+              "type_identity": "mncs:0.2:finite-type:examples.cre1::Evidence",
+              "matches_locked_stage0": true,
+              "steps": 27,
+              "max_memory_cells": 6
+            }
+          ]
+        },
+        "verdict": "COMPILER_PASS_MATCHES_STAGE0",
+        "verdict_detail": {
+          "stage0_valid": true,
+          "app_admitted": true,
+          "expected_exec_cases": 9,
+          "executed_exec_cases": 9
+        }
+      },
+      "lang-cre1-non-exhaustive": {
+        "slice_name": "lang-cre1-non-exhaustive",
+        "repository": "mncs-language",
+        "classification": "unmodified-real-source",
+        "target_callable": "mncs:0.2:function:examples.cre1_non_exhaustive::candidate",
+        "compiler_role": "corrected_successor_fixed_point_4096_1024",
+        "compiler_artifact_id": "sha256:ff48f05aaa3bde8e457dfdf532da7a68306b0f5da6668c5b32778fc13a9edc4f",
+        "compiler_artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+        "sources": [
+          {
+            "source_id": "00_cre1_non_exhaustive.mncs",
+            "workspace_relative_path": "mncs-language/examples/source/cre1-non-exhaustive.mncs",
+            "bytes": 293,
+            "pages_1024": 1,
+            "sha256": "dbcde3de9a3b29326cb64cf403e407bbcf59822fb5393fba589b704a77405d41"
+          }
+        ],
+        "locked_stage0_oracle": {
+          "project_oracle": {
+            "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+            "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+            "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+            "mode": "project_oracle"
+          },
+          "execution_oracle": null,
+          "valid": false,
+          "diagnostics": [
+            {
+              "code": "MNE140",
+              "expected": [],
+              "found": null,
+              "message": "non-exhaustive match; missing variants: UNKNOWN",
+              "severity": "error",
+              "span": {
+                "column": 12,
+                "end": 290,
+                "line": 9,
+                "start": 208
+              },
+              "stage": "elaboration"
+            }
+          ]
+        },
+        "phases": {
+          "source_resolution": "passed",
+          "compiler_proof_or_lowering": "refused",
+          "vm_admission": "not_run",
+          "vm_execution": "not_run"
+        },
+        "compiler_run": {
+          "vm_crashed": false,
+          "crash_error": null,
+          "vm_outcome": "completed",
+          "steps": 143547,
+          "max_memory_cells": 5981,
+          "peak_rss_bytes": 487571456,
+          "elapsed_seconds": 2.3557,
+          "emitted_ok": false,
+          "emitted_detail": {
+            "ok": false,
+            "error_code": 1,
+            "error_function": 0,
+            "error_block": 0,
+            "error_instruction": 0,
+            "callable": "mncs:0.2:function:examples.cre1_non_exhaustive::candidate",
+            "phase": 1,
+            "ssa_kind": 0,
+            "expected_type_kind": 0,
+            "observed_type_kind": 0,
+            "observed_nominal": null,
+            "source_start": 0,
+            "source_end": 0
+          }
+        },
+        "compiler_project_diagnostic": {
+          "vm_outcome": "completed",
+          "valid": false,
+          "value_ssa_valid": false,
+          "diagnostics": [
+            {
+              "kind": "ProofFailed",
+              "source_index": 0,
+              "source_id": "00_cre1_non_exhaustive.mncs",
+              "start": 208,
+              "end": 290,
+              "snippet": "match value {\n        PASS => Evidence.PASS,\n        FAIL => Evidence.FAIL,\n    };"
+            }
+          ]
+        },
+        "verdict": "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE",
+        "verdict_detail": {
+          "expected": {
+            "kind": "ProofFailed",
+            "source_id": "00_cre1_non_exhaustive.mncs",
+            "start": 208,
+            "end": 290,
+            "stage0_code": "MNE140"
+          },
+          "observed": [
+            {
+              "kind": "ProofFailed",
+              "source_index": 0,
+              "source_id": "00_cre1_non_exhaustive.mncs",
+              "start": 208,
+              "end": 290,
+              "snippet": "match value {\n        PASS => Evidence.PASS,\n        FAIL => Evidence.FAIL,\n    };"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "verified_successor_vm_production_targets": {
+    "summary": {
+      "total_cases": 2,
+      "positive_pass_matches_stage0": [
+        "vm-batch-summary"
+      ],
+      "negative_refusal_matches_stage0": [],
+      "discrepancies": [
+        "vm-request-policy"
+      ]
+    },
+    "cases": {
+      "vm-batch-summary": {
+        "slice_name": "vm-batch-summary",
+        "repository": "mncs-vm",
+        "classification": "unmodified-real-source",
+        "target_callable": "mncs:0.2:function:mncs.vm.batch_summary.v1::summarize_chunk",
+        "compiler_role": "corrected_successor_fixed_point_4096_1024",
+        "compiler_artifact_id": "sha256:ff48f05aaa3bde8e457dfdf532da7a68306b0f5da6668c5b32778fc13a9edc4f",
+        "compiler_artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+        "sources": [
+          {
+            "source_id": "00_batch_summary.mncs",
+            "workspace_relative_path": "mncs-vm/native/mncs/vm/batch_summary.mncs",
+            "bytes": 7394,
+            "pages_1024": 8,
+            "sha256": "9ba7929e0428c459d327341466a42eb3f438ccd3a52debf6632c62544b8dcfb9"
+          }
+        ],
+        "locked_stage0_oracle": {
+          "project_oracle": {
+            "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+            "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+            "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+            "mode": "project_oracle"
+          },
+          "execution_oracle": {
+            "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+            "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+            "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+            "mode": "project_oracle"
+          },
+          "valid": true,
+          "diagnostics": []
+        },
+        "phases": {
+          "source_resolution": "passed",
+          "compiler_proof_or_lowering": "passed",
+          "vm_admission": "passed",
+          "vm_execution": "passed"
+        },
+        "compiler_run": {
+          "vm_crashed": false,
+          "crash_error": null,
+          "vm_outcome": "completed",
+          "steps": 57537037,
+          "max_memory_cells": 108184,
+          "peak_rss_bytes": 487088128,
+          "elapsed_seconds": 42.8213,
+          "emitted_ok": true,
+          "function_count": 5,
+          "record_type_count": 1,
+          "finite_type_count": 0,
+          "block_count": 97,
+          "instruction_count": 572
+        },
+        "generated_application": {
+          "artifact_id": "sha256:c01328f7baffc7ba5333d2e5da1005dba2d322537c63fde7645abf8494d4dc04",
+          "artifact_sha256": "4611d35c8876100154d1c706797d9e9b2e81995e3d14b436b87046dac5a937de",
+          "artifact_bytes": 287663,
+          "declaring_modules": [
+            "mncs.vm.batch_summary.v1"
+          ],
+          "tampered_refused": true
+        },
+        "vm_execution": {
+          "all_cases_passed": true,
+          "cases_passed": 12,
+          "total_cases": 12,
+          "expected_cases": 12,
+          "locked_stage0_oracle": {
+            "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+            "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+            "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+            "mode": "Stage0ModuleOracle"
+          },
+          "embedded_vm_artifact": {
+            "path": "/home/epi13/Documents/Projects/mncs-vm/native/mncs/vm/batch_summary.artifact.json",
+            "sha256": "e20108cd99e66961c9eaf41550ea9b0ed4e5d40dfe128316fb77a3493661eb96",
+            "artifact_id": "sha256:f4c5e58661ab9213d5f7bc15f2a5473ef02f3ad575209452a8fc747843655714"
+          },
+          "vm_peak_rss_bytes": 29528064,
+          "vm_elapsed_seconds": 0.4975,
+          "cases": [
+            {
+              "case": "empty_batch",
+              "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+              "matches_locked_stage0": true,
+              "matches_embedded_artifact": true,
+              "steps": 29,
+              "max_memory_cells": 83,
+              "value": {
+                "budget_exhausted": 0,
+                "call_depth_max": 0,
+                "calls": 0,
+                "capability_denied": 0,
+                "completed": 0,
+                "effects_total": 0,
+                "host_failure": 0,
+                "invalid_request": 0,
+                "memory_cells_max": 0,
+                "overflowed": false,
+                "program_failure": 0,
+                "provider_failure": 0,
+                "steps_max": 0,
+                "steps_total": 0,
+                "terminated": 0,
+                "trap": 0,
+                "unrecognized_outcomes": 0,
+                "unsupported": 0,
+                "valid": true
+              },
+              "stage0_mismatch": null,
+              "embedded_mismatch": null
+            },
+            {
+              "case": "all_outcomes_and_unknown_tag",
+              "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+              "matches_locked_stage0": true,
+              "matches_embedded_artifact": true,
+              "steps": 5376,
+              "max_memory_cells": 329,
+              "value": {
+                "budget_exhausted": 1,
+                "call_depth_max": 7,
+                "calls": 11,
+                "capability_denied": 1,
+                "completed": 1,
+                "effects_total": 55,
+                "host_failure": 1,
+                "invalid_request": 1,
+                "memory_cells_max": 22,
+                "overflowed": false,
+                "program_failure": 1,
+                "provider_failure": 1,
+                "steps_max": 11,
+                "steps_total": 66,
+                "terminated": 1,
+                "trap": 1,
+                "unrecognized_outcomes": 1,
+                "unsupported": 1,
+                "valid": true
+              },
+              "stage0_mismatch": null,
+              "embedded_mismatch": null
+            },
+            {
+              "case": "unknown_tags_edge_cases",
+              "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+              "matches_locked_stage0": true,
+              "matches_embedded_artifact": true,
+              "steps": 1958,
+              "max_memory_cells": 204,
+              "value": {
+                "budget_exhausted": 0,
+                "call_depth_max": 8,
+                "calls": 4,
+                "capability_denied": 0,
+                "completed": 0,
+                "effects_total": 6,
+                "host_failure": 0,
+                "invalid_request": 0,
+                "memory_cells_max": 200,
+                "overflowed": false,
+                "program_failure": 0,
+                "provider_failure": 0,
+                "steps_max": 40,
+                "steps_total": 100,
+                "terminated": 0,
+                "trap": 0,
+                "unrecognized_outcomes": 4,
+                "unsupported": 0,
+                "valid": true
+              },
+              "stage0_mismatch": null,
+              "embedded_mismatch": null
+            },
+            {
+              "case": "multi_chunk_accumulation",
+              "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+              "matches_locked_stage0": true,
+              "matches_embedded_artifact": true,
+              "steps": 1073,
+              "max_memory_cells": 179,
+              "value": {
+                "budget_exhausted": 1,
+                "call_depth_max": 12,
+                "calls": 14,
+                "capability_denied": 1,
+                "completed": 6,
+                "effects_total": 25,
+                "host_failure": 1,
+                "invalid_request": 1,
+                "memory_cells_max": 4000,
+                "overflowed": false,
+                "program_failure": 1,
+                "provider_failure": 0,
+                "steps_max": 900,
+                "steps_total": 2700,
+                "terminated": 0,
+                "trap": 3,
+                "unrecognized_outcomes": 0,
+                "unsupported": 0,
+                "valid": true
+              },
+              "stage0_mismatch": null,
+              "embedded_mismatch": null
+            },
+            {
+              "case": "max_chunk_length_64",
+              "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+              "matches_locked_stage0": true,
+              "matches_embedded_artifact": true,
+              "steps": 30942,
+              "max_memory_cells": 1265,
+              "value": {
+                "budget_exhausted": 6,
+                "call_depth_max": 16,
+                "calls": 64,
+                "capability_denied": 6,
+                "completed": 6,
+                "effects_total": 126,
+                "host_failure": 6,
+                "invalid_request": 6,
+                "memory_cells_max": 100,
+                "overflowed": false,
+                "program_failure": 6,
+                "provider_failure": 6,
+                "steps_max": 64,
+                "steps_total": 2080,
+                "terminated": 5,
+                "trap": 6,
+                "unrecognized_outcomes": 5,
+                "unsupported": 6,
+                "valid": true
+              },
+              "stage0_mismatch": null,
+              "embedded_mismatch": null
+            },
+            {
+              "case": "mismatch_steps_len",
+              "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+              "matches_locked_stage0": true,
+              "matches_embedded_artifact": true,
+              "steps": 40,
+              "max_memory_cells": 96,
+              "value": {
+                "budget_exhausted": 0,
+                "call_depth_max": 0,
+                "calls": 0,
+                "capability_denied": 0,
+                "completed": 0,
+                "effects_total": 0,
+                "host_failure": 0,
+                "invalid_request": 0,
+                "memory_cells_max": 0,
+                "overflowed": false,
+                "program_failure": 0,
+                "provider_failure": 0,
+                "steps_max": 0,
+                "steps_total": 0,
+                "terminated": 0,
+                "trap": 0,
+                "unrecognized_outcomes": 0,
+                "unsupported": 0,
+                "valid": false
+              },
+              "stage0_mismatch": null,
+              "embedded_mismatch": null
+            },
+            {
+              "case": "mismatch_memory_cells_len",
+              "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+              "matches_locked_stage0": true,
+              "matches_embedded_artifact": true,
+              "steps": 40,
+              "max_memory_cells": 105,
+              "value": {
+                "budget_exhausted": 0,
+                "call_depth_max": 0,
+                "calls": 0,
+                "capability_denied": 0,
+                "completed": 0,
+                "effects_total": 0,
+                "host_failure": 0,
+                "invalid_request": 0,
+                "memory_cells_max": 0,
+                "overflowed": false,
+                "program_failure": 0,
+                "provider_failure": 0,
+                "steps_max": 0,
+                "steps_total": 0,
+                "terminated": 0,
+                "trap": 0,
+                "unrecognized_outcomes": 0,
+                "unsupported": 0,
+                "valid": false
+              },
+              "stage0_mismatch": null,
+              "embedded_mismatch": null
+            },
+            {
+              "case": "mismatch_effects_len",
+              "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+              "matches_locked_stage0": true,
+              "matches_embedded_artifact": true,
+              "steps": 40,
+              "max_memory_cells": 98,
+              "value": {
+                "budget_exhausted": 0,
+                "call_depth_max": 0,
+                "calls": 0,
+                "capability_denied": 0,
+                "completed": 0,
+                "effects_total": 0,
+                "host_failure": 0,
+                "invalid_request": 0,
+                "memory_cells_max": 0,
+                "overflowed": false,
+                "program_failure": 0,
+                "provider_failure": 0,
+                "steps_max": 0,
+                "steps_total": 0,
+                "terminated": 0,
+                "trap": 0,
+                "unrecognized_outcomes": 0,
+                "unsupported": 0,
+                "valid": false
+              },
+              "stage0_mismatch": null,
+              "embedded_mismatch": null
+            },
+            {
+              "case": "mismatch_call_depths_len",
+              "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+              "matches_locked_stage0": true,
+              "matches_embedded_artifact": true,
+              "steps": 40,
+              "max_memory_cells": 96,
+              "value": {
+                "budget_exhausted": 0,
+                "call_depth_max": 0,
+                "calls": 0,
+                "capability_denied": 0,
+                "completed": 0,
+                "effects_total": 0,
+                "host_failure": 0,
+                "invalid_request": 0,
+                "memory_cells_max": 0,
+                "overflowed": false,
+                "program_failure": 0,
+                "provider_failure": 0,
+                "steps_max": 0,
+                "steps_total": 0,
+                "terminated": 0,
+                "trap": 0,
+                "unrecognized_outcomes": 0,
+                "unsupported": 0,
+                "valid": false
+              },
+              "stage0_mismatch": null,
+              "embedded_mismatch": null
+            },
+            {
+              "case": "overflow_calls_completed_steps",
+              "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+              "matches_locked_stage0": true,
+              "matches_embedded_artifact": true,
+              "steps": 282,
+              "max_memory_cells": 130,
+              "value": {
+                "budget_exhausted": 0,
+                "call_depth_max": 0,
+                "calls": 0,
+                "capability_denied": 0,
+                "completed": 0,
+                "effects_total": 0,
+                "host_failure": 0,
+                "invalid_request": 0,
+                "memory_cells_max": 0,
+                "overflowed": true,
+                "program_failure": 0,
+                "provider_failure": 0,
+                "steps_max": 1,
+                "steps_total": 0,
+                "terminated": 0,
+                "trap": 0,
+                "unrecognized_outcomes": 0,
+                "unsupported": 0,
+                "valid": true
+              },
+              "stage0_mismatch": null,
+              "embedded_mismatch": null
+            },
+            {
+              "case": "overflow_effects_and_unrecognized",
+              "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+              "matches_locked_stage0": true,
+              "matches_embedded_artifact": true,
+              "steps": 481,
+              "max_memory_cells": 129,
+              "value": {
+                "budget_exhausted": 0,
+                "call_depth_max": 1,
+                "calls": 1,
+                "capability_denied": 0,
+                "completed": 0,
+                "effects_total": 0,
+                "host_failure": 0,
+                "invalid_request": 0,
+                "memory_cells_max": 10,
+                "overflowed": true,
+                "program_failure": 0,
+                "provider_failure": 0,
+                "steps_max": 5,
+                "steps_total": 5,
+                "terminated": 0,
+                "trap": 0,
+                "unrecognized_outcomes": 0,
+                "unsupported": 0,
+                "valid": true
+              },
+              "stage0_mismatch": null,
+              "embedded_mismatch": null
+            },
+            {
+              "case": "overflow_prior_sticky",
+              "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+              "matches_locked_stage0": true,
+              "matches_embedded_artifact": true,
+              "steps": 282,
+              "max_memory_cells": 130,
+              "value": {
+                "budget_exhausted": 0,
+                "call_depth_max": 1,
+                "calls": 1,
+                "capability_denied": 0,
+                "completed": 1,
+                "effects_total": 1,
+                "host_failure": 0,
+                "invalid_request": 0,
+                "memory_cells_max": 1,
+                "overflowed": true,
+                "program_failure": 0,
+                "provider_failure": 0,
+                "steps_max": 1,
+                "steps_total": 1,
+                "terminated": 0,
+                "trap": 0,
+                "unrecognized_outcomes": 0,
+                "unsupported": 0,
+                "valid": true
+              },
+              "stage0_mismatch": null,
+              "embedded_mismatch": null
+            }
+          ]
+        },
+        "verdict": "COMPILER_PASS_MATCHES_STAGE0",
+        "verdict_detail": {
+          "stage0_valid": true,
+          "app_admitted": true,
+          "expected_exec_cases": 12,
+          "executed_exec_cases": 12
+        }
+      },
+      "vm-request-policy": {
+        "slice_name": "vm-request-policy",
+        "repository": "mncs-vm",
+        "classification": "unmodified-real-source",
+        "target_callable": "mncs:0.2:function:mncs.vm.request_policy.v1::resolve_request_policy_for_workload",
+        "compiler_role": "corrected_successor_fixed_point_4096_1024",
+        "compiler_artifact_id": "sha256:ff48f05aaa3bde8e457dfdf532da7a68306b0f5da6668c5b32778fc13a9edc4f",
+        "compiler_artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+        "sources": [
+          {
+            "source_id": "00_bytes.mncs",
+            "workspace_relative_path": "mncs-stdlib/library/core/bytes.mncs",
+            "bytes": 4837,
+            "pages_1024": 5,
+            "sha256": "02a87c9fe7c8c5f8eee9e177c5090bd57614ad6a05b84a339ebab5b90f61f337"
+          },
+          {
+            "source_id": "01_text_scan.mncs",
+            "workspace_relative_path": "mncs-stdlib/library/std/text_scan.mncs",
+            "bytes": 10611,
+            "pages_1024": 11,
+            "sha256": "9d09428028957c4f1002bc86024e6c2b672ec895241484a3e0a46183f3f865a9"
+          },
+          {
+            "source_id": "02_request_policy.mncs",
+            "workspace_relative_path": "mncs-vm/native/mncs/vm/request_policy.mncs",
+            "bytes": 20074,
+            "pages_1024": 20,
+            "sha256": "4693c1afa6d09b3146132dd1a7701cf90a2b2e581b0f725d10d44b24f51763c3"
+          }
+        ],
+        "locked_stage0_oracle": {
+          "project_oracle": {
+            "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+            "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+            "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+            "mode": "project_oracle"
+          },
+          "execution_oracle": {
+            "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+            "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+            "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+            "mode": "project_oracle"
+          },
+          "valid": true,
+          "diagnostics": []
+        },
+        "phases": {
+          "source_resolution": "passed",
+          "compiler_proof_or_lowering": "refused",
+          "vm_admission": "not_run",
+          "vm_execution": "not_run"
+        },
+        "compiler_run": {
+          "vm_crashed": false,
+          "crash_error": null,
+          "vm_outcome": "completed",
+          "steps": 103519373,
+          "max_memory_cells": 227795,
+          "peak_rss_bytes": 487546880,
+          "elapsed_seconds": 87.0771,
+          "emitted_ok": false,
+          "emitted_detail": {
+            "ok": false,
+            "error_code": 1,
+            "error_function": 1,
+            "error_block": 0,
+            "error_instruction": 0,
+            "callable": "mncs:0.2:function:mncs.std.text_scan.v1::equals",
+            "phase": 12,
+            "ssa_kind": 0,
+            "expected_type_kind": 0,
+            "observed_type_kind": 0,
+            "observed_nominal": null,
+            "source_start": 4960,
+            "source_end": 4966
+          }
+        },
+        "compiler_project_diagnostic": {
+          "vm_outcome": "budget_exhausted",
+          "valid": false,
+          "value_ssa_valid": false,
+          "diagnostics": []
+        },
+        "verdict": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "verdict_detail": {
+          "stage0_valid": true
+        }
+      }
+    },
+    "batch_summary_full_parity_and_determinism": {
+      "target": "vm-batch-summary",
+      "module": "mncs.vm.batch_summary.v1",
+      "callable": "mncs:0.2:function:mncs.vm.batch_summary.v1::summarize_chunk",
+      "source_path": "/home/epi13/Documents/Projects/mncs-vm/native/mncs/vm/batch_summary.mncs",
+      "source_sha256": "9ba7929e0428c459d327341466a42eb3f438ccd3a52debf6632c62544b8dcfb9",
+      "compiler_run": {
+        "vm_outcome": "completed",
+        "steps": 57537037,
+        "max_memory_cells": 108184,
+        "peak_rss_bytes": 487624704,
+        "elapsed_seconds": 47.2171,
+        "wire_sha256": "e519ea04474ef6bc37b0249ca4b64a28bcb1eafa83e93dbf4b0c6daf98423941",
+        "function_count": 5,
+        "record_type_count": 1,
+        "block_count": 97,
+        "instruction_count": 572
+      },
+      "generated_artifact": {
+        "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/phase3-vm-production-parity-20261212/successor-707a6f582027/vm_batch_summary_summarize_chunk.artifact.json",
+        "artifact_id": "sha256:c01328f7baffc7ba5333d2e5da1005dba2d322537c63fde7645abf8494d4dc04",
+        "artifact_sha256": "4611d35c8876100154d1c706797d9e9b2e81995e3d14b436b87046dac5a937de",
+        "artifact_bytes": 287663,
+        "admitted": true,
+        "tampered_refused": true
+      },
+      "determinism": {
+        "wire_equal": true,
+        "sealed_bytes_equal": true,
+        "run1_wire_sha256": "e519ea04474ef6bc37b0249ca4b64a28bcb1eafa83e93dbf4b0c6daf98423941",
+        "run2_wire_sha256": "e519ea04474ef6bc37b0249ca4b64a28bcb1eafa83e93dbf4b0c6daf98423941",
+        "run1_sealed_sha256": "4611d35c8876100154d1c706797d9e9b2e81995e3d14b436b87046dac5a937de",
+        "run2_sealed_sha256": "4611d35c8876100154d1c706797d9e9b2e81995e3d14b436b87046dac5a937de",
+        "run2_steps": 57537037,
+        "run2_max_memory_cells": 108184,
+        "run2_peak_rss_bytes": 487587840,
+        "run2_elapsed_seconds": 45.1668
+      },
+      "differential": {
+        "all_cases_passed": true,
+        "cases_passed": 12,
+        "total_cases": 12,
+        "expected_cases": 12,
+        "locked_stage0_oracle": {
+          "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+          "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+          "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+          "mode": "Stage0ModuleOracle"
+        },
+        "embedded_vm_artifact": {
+          "path": "/home/epi13/Documents/Projects/mncs-vm/native/mncs/vm/batch_summary.artifact.json",
+          "sha256": "e20108cd99e66961c9eaf41550ea9b0ed4e5d40dfe128316fb77a3493661eb96",
+          "artifact_id": "sha256:f4c5e58661ab9213d5f7bc15f2a5473ef02f3ad575209452a8fc747843655714"
+        },
+        "vm_peak_rss_bytes": 29659136,
+        "vm_elapsed_seconds": 0.5475,
+        "cases": [
+          {
+            "case": "empty_batch",
+            "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+            "matches_locked_stage0": true,
+            "matches_embedded_artifact": true,
+            "steps": 29,
+            "max_memory_cells": 83,
+            "value": {
+              "budget_exhausted": 0,
+              "call_depth_max": 0,
+              "calls": 0,
+              "capability_denied": 0,
+              "completed": 0,
+              "effects_total": 0,
+              "host_failure": 0,
+              "invalid_request": 0,
+              "memory_cells_max": 0,
+              "overflowed": false,
+              "program_failure": 0,
+              "provider_failure": 0,
+              "steps_max": 0,
+              "steps_total": 0,
+              "terminated": 0,
+              "trap": 0,
+              "unrecognized_outcomes": 0,
+              "unsupported": 0,
+              "valid": true
+            },
+            "stage0_mismatch": null,
+            "embedded_mismatch": null
+          },
+          {
+            "case": "all_outcomes_and_unknown_tag",
+            "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+            "matches_locked_stage0": true,
+            "matches_embedded_artifact": true,
+            "steps": 5376,
+            "max_memory_cells": 329,
+            "value": {
+              "budget_exhausted": 1,
+              "call_depth_max": 7,
+              "calls": 11,
+              "capability_denied": 1,
+              "completed": 1,
+              "effects_total": 55,
+              "host_failure": 1,
+              "invalid_request": 1,
+              "memory_cells_max": 22,
+              "overflowed": false,
+              "program_failure": 1,
+              "provider_failure": 1,
+              "steps_max": 11,
+              "steps_total": 66,
+              "terminated": 1,
+              "trap": 1,
+              "unrecognized_outcomes": 1,
+              "unsupported": 1,
+              "valid": true
+            },
+            "stage0_mismatch": null,
+            "embedded_mismatch": null
+          },
+          {
+            "case": "unknown_tags_edge_cases",
+            "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+            "matches_locked_stage0": true,
+            "matches_embedded_artifact": true,
+            "steps": 1958,
+            "max_memory_cells": 204,
+            "value": {
+              "budget_exhausted": 0,
+              "call_depth_max": 8,
+              "calls": 4,
+              "capability_denied": 0,
+              "completed": 0,
+              "effects_total": 6,
+              "host_failure": 0,
+              "invalid_request": 0,
+              "memory_cells_max": 200,
+              "overflowed": false,
+              "program_failure": 0,
+              "provider_failure": 0,
+              "steps_max": 40,
+              "steps_total": 100,
+              "terminated": 0,
+              "trap": 0,
+              "unrecognized_outcomes": 4,
+              "unsupported": 0,
+              "valid": true
+            },
+            "stage0_mismatch": null,
+            "embedded_mismatch": null
+          },
+          {
+            "case": "multi_chunk_accumulation",
+            "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+            "matches_locked_stage0": true,
+            "matches_embedded_artifact": true,
+            "steps": 1073,
+            "max_memory_cells": 179,
+            "value": {
+              "budget_exhausted": 1,
+              "call_depth_max": 12,
+              "calls": 14,
+              "capability_denied": 1,
+              "completed": 6,
+              "effects_total": 25,
+              "host_failure": 1,
+              "invalid_request": 1,
+              "memory_cells_max": 4000,
+              "overflowed": false,
+              "program_failure": 1,
+              "provider_failure": 0,
+              "steps_max": 900,
+              "steps_total": 2700,
+              "terminated": 0,
+              "trap": 3,
+              "unrecognized_outcomes": 0,
+              "unsupported": 0,
+              "valid": true
+            },
+            "stage0_mismatch": null,
+            "embedded_mismatch": null
+          },
+          {
+            "case": "max_chunk_length_64",
+            "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+            "matches_locked_stage0": true,
+            "matches_embedded_artifact": true,
+            "steps": 30942,
+            "max_memory_cells": 1265,
+            "value": {
+              "budget_exhausted": 6,
+              "call_depth_max": 16,
+              "calls": 64,
+              "capability_denied": 6,
+              "completed": 6,
+              "effects_total": 126,
+              "host_failure": 6,
+              "invalid_request": 6,
+              "memory_cells_max": 100,
+              "overflowed": false,
+              "program_failure": 6,
+              "provider_failure": 6,
+              "steps_max": 64,
+              "steps_total": 2080,
+              "terminated": 5,
+              "trap": 6,
+              "unrecognized_outcomes": 5,
+              "unsupported": 6,
+              "valid": true
+            },
+            "stage0_mismatch": null,
+            "embedded_mismatch": null
+          },
+          {
+            "case": "mismatch_steps_len",
+            "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+            "matches_locked_stage0": true,
+            "matches_embedded_artifact": true,
+            "steps": 40,
+            "max_memory_cells": 96,
+            "value": {
+              "budget_exhausted": 0,
+              "call_depth_max": 0,
+              "calls": 0,
+              "capability_denied": 0,
+              "completed": 0,
+              "effects_total": 0,
+              "host_failure": 0,
+              "invalid_request": 0,
+              "memory_cells_max": 0,
+              "overflowed": false,
+              "program_failure": 0,
+              "provider_failure": 0,
+              "steps_max": 0,
+              "steps_total": 0,
+              "terminated": 0,
+              "trap": 0,
+              "unrecognized_outcomes": 0,
+              "unsupported": 0,
+              "valid": false
+            },
+            "stage0_mismatch": null,
+            "embedded_mismatch": null
+          },
+          {
+            "case": "mismatch_memory_cells_len",
+            "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+            "matches_locked_stage0": true,
+            "matches_embedded_artifact": true,
+            "steps": 40,
+            "max_memory_cells": 105,
+            "value": {
+              "budget_exhausted": 0,
+              "call_depth_max": 0,
+              "calls": 0,
+              "capability_denied": 0,
+              "completed": 0,
+              "effects_total": 0,
+              "host_failure": 0,
+              "invalid_request": 0,
+              "memory_cells_max": 0,
+              "overflowed": false,
+              "program_failure": 0,
+              "provider_failure": 0,
+              "steps_max": 0,
+              "steps_total": 0,
+              "terminated": 0,
+              "trap": 0,
+              "unrecognized_outcomes": 0,
+              "unsupported": 0,
+              "valid": false
+            },
+            "stage0_mismatch": null,
+            "embedded_mismatch": null
+          },
+          {
+            "case": "mismatch_effects_len",
+            "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+            "matches_locked_stage0": true,
+            "matches_embedded_artifact": true,
+            "steps": 40,
+            "max_memory_cells": 98,
+            "value": {
+              "budget_exhausted": 0,
+              "call_depth_max": 0,
+              "calls": 0,
+              "capability_denied": 0,
+              "completed": 0,
+              "effects_total": 0,
+              "host_failure": 0,
+              "invalid_request": 0,
+              "memory_cells_max": 0,
+              "overflowed": false,
+              "program_failure": 0,
+              "provider_failure": 0,
+              "steps_max": 0,
+              "steps_total": 0,
+              "terminated": 0,
+              "trap": 0,
+              "unrecognized_outcomes": 0,
+              "unsupported": 0,
+              "valid": false
+            },
+            "stage0_mismatch": null,
+            "embedded_mismatch": null
+          },
+          {
+            "case": "mismatch_call_depths_len",
+            "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+            "matches_locked_stage0": true,
+            "matches_embedded_artifact": true,
+            "steps": 40,
+            "max_memory_cells": 96,
+            "value": {
+              "budget_exhausted": 0,
+              "call_depth_max": 0,
+              "calls": 0,
+              "capability_denied": 0,
+              "completed": 0,
+              "effects_total": 0,
+              "host_failure": 0,
+              "invalid_request": 0,
+              "memory_cells_max": 0,
+              "overflowed": false,
+              "program_failure": 0,
+              "provider_failure": 0,
+              "steps_max": 0,
+              "steps_total": 0,
+              "terminated": 0,
+              "trap": 0,
+              "unrecognized_outcomes": 0,
+              "unsupported": 0,
+              "valid": false
+            },
+            "stage0_mismatch": null,
+            "embedded_mismatch": null
+          },
+          {
+            "case": "overflow_calls_completed_steps",
+            "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+            "matches_locked_stage0": true,
+            "matches_embedded_artifact": true,
+            "steps": 282,
+            "max_memory_cells": 130,
+            "value": {
+              "budget_exhausted": 0,
+              "call_depth_max": 0,
+              "calls": 0,
+              "capability_denied": 0,
+              "completed": 0,
+              "effects_total": 0,
+              "host_failure": 0,
+              "invalid_request": 0,
+              "memory_cells_max": 0,
+              "overflowed": true,
+              "program_failure": 0,
+              "provider_failure": 0,
+              "steps_max": 1,
+              "steps_total": 0,
+              "terminated": 0,
+              "trap": 0,
+              "unrecognized_outcomes": 0,
+              "unsupported": 0,
+              "valid": true
+            },
+            "stage0_mismatch": null,
+            "embedded_mismatch": null
+          },
+          {
+            "case": "overflow_effects_and_unrecognized",
+            "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+            "matches_locked_stage0": true,
+            "matches_embedded_artifact": true,
+            "steps": 481,
+            "max_memory_cells": 129,
+            "value": {
+              "budget_exhausted": 0,
+              "call_depth_max": 1,
+              "calls": 1,
+              "capability_denied": 0,
+              "completed": 0,
+              "effects_total": 0,
+              "host_failure": 0,
+              "invalid_request": 0,
+              "memory_cells_max": 10,
+              "overflowed": true,
+              "program_failure": 0,
+              "provider_failure": 0,
+              "steps_max": 5,
+              "steps_total": 5,
+              "terminated": 0,
+              "trap": 0,
+              "unrecognized_outcomes": 0,
+              "unsupported": 0,
+              "valid": true
+            },
+            "stage0_mismatch": null,
+            "embedded_mismatch": null
+          },
+          {
+            "case": "overflow_prior_sticky",
+            "type_identity": "mncs:0.2:record-type:mncs.vm.batch_summary.v1::BatchSummary::budget_exhausted%3Au64%3Bcall_depth_max%3Au64%3Bcalls%3Au64%3Bcapability_denied%3Au64%3Bcompleted%3Au64%3Beffects_total%3Au64%3Bhost_failure%3Au64%3Binvalid_request%3Au64%3Bmemory_cells_max%3Au64%3Boverflowed%3Abool%3Bprogram_failure%3Au64%3Bprovider_failure%3Au64%3Bsteps_max%3Au64%3Bsteps_total%3Au64%3Bterminated%3Au64%3Btrap%3Au64%3Bunrecognized_outcomes%3Au64%3Bunsupported%3Au64%3Bvalid%3Abool%3B",
+            "matches_locked_stage0": true,
+            "matches_embedded_artifact": true,
+            "steps": 282,
+            "max_memory_cells": 130,
+            "value": {
+              "budget_exhausted": 0,
+              "call_depth_max": 1,
+              "calls": 1,
+              "capability_denied": 0,
+              "completed": 1,
+              "effects_total": 1,
+              "host_failure": 0,
+              "invalid_request": 0,
+              "memory_cells_max": 1,
+              "overflowed": true,
+              "program_failure": 0,
+              "provider_failure": 0,
+              "steps_max": 1,
+              "steps_total": 1,
+              "terminated": 0,
+              "trap": 0,
+              "unrecognized_outcomes": 0,
+              "unsupported": 0,
+              "valid": true
+            },
+            "stage0_mismatch": null,
+            "embedded_mismatch": null
+          }
+        ]
+      }
+    }
+  },
+  "demonstrated_compiler_gap_and_candidate_fix": {
+    "target": "vm-request-policy",
+    "callable": "mncs:0.2:function:mncs.vm.request_policy.v1::resolve_request_policy_for_workload",
+    "earliest_failing_layer": "declaration_proof",
+    "surfaced_at_phase": "phase 12 (provider_materialization)",
+    "failing_provider_callable": "mncs:0.2:function:mncs.std.text_scan.v1::equals",
+    "failing_source_span": {
+      "source": "mncs-stdlib/library/std/text_scan.mncs",
+      "start": 4960,
+      "end": 4966,
+      "snippet": "target"
+    },
+    "root_cause": "src/compiler/decl.mncs::iterate_generic_bound checked view_generic_bound_index(length) > 0 for [T; up_to N] but omitted exact_generic_bound_index(length) > 0 for fixed-length generic sequence parameters [T; N], causing validate_iterate_sequence to reject iterate-over on target: [byte; N] in mncs.std.text_scan.v1::equals<N: Nat>.",
+    "owning_repository": "mncs-compiler",
+    "owning_file": "src/compiler/decl.mncs",
+    "owning_function": "mncs:0.2:function:mncs.compiler.decl.v1::iterate_generic_bound",
+    "native_regression_suite": "tests/decl_iterate_generic_exact_bound_suite.mncs",
+    "native_regression_obligation": "mncs-compiler.decl-iterate-generic-exact-bound-native",
+    "native_regression_verdict": "PASS (2/2)",
+    "candidate_attribution": "corrected_source_candidate_emitter_not_verified_successor",
+    "requires_successor_rebuild_for_self_hosted_pass": true,
+    "candidate_parity_report": {
+      "target": "vm-request-policy",
+      "compiler_role": "corrected_source_candidate_emitter_not_verified_successor",
+      "decl_source_sha256": "6aab044af2fe1739520d7c645cc1a40f1b06c7c818ff9b9b04596a062a067e4c",
+      "emitter_source_sha256": "4e9dc85bcf11587df28c26be675b6f0f033fc2d77795ab2f89b41fc3a9ccaec2",
+      "sources": [
+        {
+          "source_id": "00_bytes.mncs",
+          "path": "/home/epi13/Documents/Projects/mncs-stdlib/library/core/bytes.mncs",
+          "sha256": "02a87c9fe7c8c5f8eee9e177c5090bd57614ad6a05b84a339ebab5b90f61f337",
+          "bytes": 4837
+        },
+        {
+          "source_id": "01_text_scan.mncs",
+          "path": "/home/epi13/Documents/Projects/mncs-stdlib/library/std/text_scan.mncs",
+          "sha256": "9d09428028957c4f1002bc86024e6c2b672ec895241484a3e0a46183f3f865a9",
+          "bytes": 10611
+        },
+        {
+          "source_id": "02_request_policy.mncs",
+          "path": "/home/epi13/Documents/Projects/mncs-vm/native/mncs/vm/request_policy.mncs",
+          "sha256": "4693c1afa6d09b3146132dd1a7701cf90a2b2e581b0f725d10d44b24f51763c3",
+          "bytes": 20074
+        }
+      ],
+      "entrypoints": {
+        "resolve_request_policy_for_workload": {
+          "callable": "mncs:0.2:function:mncs.vm.request_policy.v1::resolve_request_policy_for_workload",
+          "emitted_ok": true,
+          "elapsed_seconds": 100.2249,
+          "function_count": 9,
+          "record_type_count": 1,
+          "block_count": 111,
+          "instruction_count": 457,
+          "generated_artifact": {
+            "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/phase3-vm-production-parity-20261212/candidate-decl-fix/vm_request_policy_resolve_request_policy_for_workload.artifact.json",
+            "artifact_id": "sha256:f9e5050a3de6ad8a5928194a012f1577d060c9572374c036ac9042e1afe6b027",
+            "artifact_sha256": "d0a29ef6c546e8ee2524c1d4a10c89df706849313fb5b5102321e9cc4977aac4",
+            "artifact_bytes": 308484,
+            "admitted": true,
+            "tampered_refused": true
+          },
+          "determinism": {
+            "wire_equal": true,
+            "sealed_bytes_equal": true,
+            "run1_sealed_sha256": "d0a29ef6c546e8ee2524c1d4a10c89df706849313fb5b5102321e9cc4977aac4",
+            "run2_sealed_sha256": "d0a29ef6c546e8ee2524c1d4a10c89df706849313fb5b5102321e9cc4977aac4"
+          },
+          "differential": {
+            "all_cases_passed": true,
+            "cases_passed": 16,
+            "total_cases": 16,
+            "expected_cases": 16,
+            "locked_stage0_oracle": {
+              "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+              "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+              "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+              "mode": "Stage0ModuleOracle"
+            },
+            "embedded_vm_artifact": {
+              "path": "/home/epi13/Documents/Projects/mncs-vm/native/mncs/vm/request_policy.artifact.json",
+              "sha256": "c958ef94e1854499d817d893461de9acce2365a9bb27ec44c5b8a3f7d0ac22aa",
+              "artifact_id": "sha256:d2dd7aa86a79b4485d1860404d058bd110feeffd0d06ee925fb7ea850519c083"
+            },
+            "vm_peak_rss_bytes": 29319168,
+            "vm_elapsed_seconds": 0.6174,
+            "cases": [
+              {
+                "case": "standard_10m_defaults",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::PolicyState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 144,
+                "max_memory_cells": 64,
+                "value": {
+                  "call_depth": 1024,
+                  "effects": 1024,
+                  "iterations": 1000000,
+                  "memory_cells": 10000000,
+                  "seen_call_depth": false,
+                  "seen_effects": false,
+                  "seen_iterations": false,
+                  "seen_memory_cells": false,
+                  "seen_steps": false,
+                  "status": 0,
+                  "steps": 8000000
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "standard_explicit_call_depth",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::PolicyState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 144,
+                "max_memory_cells": 64,
+                "value": {
+                  "call_depth": 7,
+                  "effects": 1024,
+                  "iterations": 1000000,
+                  "memory_cells": 10000000,
+                  "seen_call_depth": false,
+                  "seen_effects": false,
+                  "seen_iterations": false,
+                  "seen_memory_cells": false,
+                  "seen_steps": false,
+                  "status": 0,
+                  "steps": 8000000
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "compiler_30m_defaults",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::PolicyState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 144,
+                "max_memory_cells": 64,
+                "value": {
+                  "call_depth": 1024,
+                  "effects": 1024,
+                  "iterations": 1000000,
+                  "memory_cells": 30000000,
+                  "seen_call_depth": false,
+                  "seen_effects": false,
+                  "seen_iterations": false,
+                  "seen_memory_cells": false,
+                  "seen_steps": false,
+                  "status": 0,
+                  "steps": 100000
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "tightening_all_5_dimensions",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::PolicyState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 3659,
+                "max_memory_cells": 208,
+                "value": {
+                  "call_depth": 9,
+                  "effects": 4,
+                  "iterations": 17,
+                  "memory_cells": 321,
+                  "seen_call_depth": true,
+                  "seen_effects": true,
+                  "seen_iterations": true,
+                  "seen_memory_cells": true,
+                  "seen_steps": true,
+                  "status": 0,
+                  "steps": 23
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "looser_overrides_clamped_standard",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::PolicyState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 3649,
+                "max_memory_cells": 208,
+                "value": {
+                  "call_depth": 1024,
+                  "effects": 1024,
+                  "iterations": 1000000,
+                  "memory_cells": 10000000,
+                  "seen_call_depth": true,
+                  "seen_effects": true,
+                  "seen_iterations": true,
+                  "seen_memory_cells": true,
+                  "seen_steps": true,
+                  "status": 0,
+                  "steps": 80000
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "compiler_30m_looser_clamped",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::PolicyState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 885,
+                "max_memory_cells": 153,
+                "value": {
+                  "call_depth": 1024,
+                  "effects": 1024,
+                  "iterations": 1000000,
+                  "memory_cells": 30000000,
+                  "seen_call_depth": false,
+                  "seen_effects": false,
+                  "seen_iterations": false,
+                  "seen_memory_cells": true,
+                  "seen_steps": false,
+                  "status": 0,
+                  "steps": 100000
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "compiler_30m_tighter_honored",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::PolicyState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 887,
+                "max_memory_cells": 153,
+                "value": {
+                  "call_depth": 1024,
+                  "effects": 1024,
+                  "iterations": 1000000,
+                  "memory_cells": 20000000,
+                  "seen_call_depth": false,
+                  "seen_effects": false,
+                  "seen_iterations": false,
+                  "seen_memory_cells": true,
+                  "seen_steps": false,
+                  "status": 0,
+                  "steps": 100000
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "duplicate_dimension_rejected",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::PolicyState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 596,
+                "max_memory_cells": 165,
+                "value": {
+                  "call_depth": 1024,
+                  "effects": 1024,
+                  "iterations": 1000000,
+                  "memory_cells": 10000000,
+                  "seen_call_depth": false,
+                  "seen_effects": false,
+                  "seen_iterations": false,
+                  "seen_memory_cells": false,
+                  "seen_steps": true,
+                  "status": 3,
+                  "steps": 2
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "unknown_dimension_rejected",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::PolicyState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 1290,
+                "max_memory_cells": 148,
+                "value": {
+                  "call_depth": 1024,
+                  "effects": 1024,
+                  "iterations": 1000000,
+                  "memory_cells": 10000000,
+                  "seen_call_depth": false,
+                  "seen_effects": false,
+                  "seen_iterations": false,
+                  "seen_memory_cells": false,
+                  "seen_steps": false,
+                  "status": 3,
+                  "steps": 100
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "invalid_workload_profile_2",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::PolicyState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 147,
+                "max_memory_cells": 64,
+                "value": {
+                  "call_depth": 1024,
+                  "effects": 1024,
+                  "iterations": 1000000,
+                  "memory_cells": 10000000,
+                  "seen_call_depth": false,
+                  "seen_effects": false,
+                  "seen_iterations": false,
+                  "seen_memory_cells": false,
+                  "seen_steps": false,
+                  "status": 3,
+                  "steps": 100
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "malformed_override_count_mismatch",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::PolicyState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 147,
+                "max_memory_cells": 72,
+                "value": {
+                  "call_depth": 1024,
+                  "effects": 1024,
+                  "iterations": 1000000,
+                  "memory_cells": 10000000,
+                  "seen_call_depth": false,
+                  "seen_effects": false,
+                  "seen_iterations": false,
+                  "seen_memory_cells": false,
+                  "seen_steps": false,
+                  "status": 3,
+                  "steps": 100
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "malformed_override_values_mismatch",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::PolicyState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 147,
+                "max_memory_cells": 71,
+                "value": {
+                  "call_depth": 1024,
+                  "effects": 1024,
+                  "iterations": 1000000,
+                  "memory_cells": 10000000,
+                  "seen_call_depth": false,
+                  "seen_effects": false,
+                  "seen_iterations": false,
+                  "seen_memory_cells": false,
+                  "seen_steps": false,
+                  "status": 3,
+                  "steps": 100
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "malformed_override_count_gt_5",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::PolicyState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 147,
+                "max_memory_cells": 64,
+                "value": {
+                  "call_depth": 1024,
+                  "effects": 1024,
+                  "iterations": 1000000,
+                  "memory_cells": 10000000,
+                  "seen_call_depth": false,
+                  "seen_effects": false,
+                  "seen_iterations": false,
+                  "seen_memory_cells": false,
+                  "seen_steps": false,
+                  "status": 3,
+                  "steps": 100
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "unsupported_schema_precedence",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::PolicyState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 122,
+                "max_memory_cells": 79,
+                "value": {
+                  "call_depth": 1024,
+                  "effects": 1024,
+                  "iterations": 1000000,
+                  "memory_cells": 10000000,
+                  "seen_call_depth": false,
+                  "seen_effects": false,
+                  "seen_iterations": false,
+                  "seen_memory_cells": false,
+                  "seen_steps": false,
+                  "status": 1,
+                  "steps": 50
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "host_grants_rejected",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::PolicyState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 129,
+                "max_memory_cells": 64,
+                "value": {
+                  "call_depth": 1024,
+                  "effects": 1024,
+                  "iterations": 1000000,
+                  "memory_cells": 10000000,
+                  "seen_call_depth": false,
+                  "seen_effects": false,
+                  "seen_iterations": false,
+                  "seen_memory_cells": false,
+                  "seen_steps": false,
+                  "status": 2,
+                  "steps": 50
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "effect_policy_nonzero_rejected",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::PolicyState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 129,
+                "max_memory_cells": 79,
+                "value": {
+                  "call_depth": 1024,
+                  "effects": 1024,
+                  "iterations": 1000000,
+                  "memory_cells": 10000000,
+                  "seen_call_depth": false,
+                  "seen_effects": false,
+                  "seen_iterations": false,
+                  "seen_memory_cells": false,
+                  "seen_steps": false,
+                  "status": 2,
+                  "steps": 50
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              }
+            ]
+          }
+        },
+        "classify_artifact_schema": {
+          "callable": "mncs:0.2:function:mncs.vm.request_policy.v1::classify_artifact_schema",
+          "emitted_ok": true,
+          "elapsed_seconds": 101.6113,
+          "function_count": 2,
+          "record_type_count": 0,
+          "block_count": 13,
+          "instruction_count": 53,
+          "generated_artifact": {
+            "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/phase3-vm-production-parity-20261212/candidate-decl-fix/vm_request_policy_classify_artifact_schema.artifact.json",
+            "artifact_id": "sha256:1228851f6b6a65c587cc486defa8405a628ed003c5f8261d5995d8283256ef01",
+            "artifact_sha256": "9873d53fe1716cf4de28577b9f99df5104617a8dca3abfa6e7f98d7c2ce07e2e",
+            "artifact_bytes": 36902,
+            "admitted": true,
+            "tampered_refused": true
+          },
+          "determinism": null,
+          "differential": {
+            "all_cases_passed": true,
+            "cases_passed": 3,
+            "total_cases": 3,
+            "expected_cases": 3,
+            "locked_stage0_oracle": {
+              "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+              "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+              "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+              "mode": "Stage0ModuleOracle"
+            },
+            "embedded_vm_artifact": {
+              "path": "/home/epi13/Documents/Projects/mncs-vm/native/mncs/vm/request_policy.artifact.json",
+              "sha256": "c958ef94e1854499d817d893461de9acce2365a9bb27ec44c5b8a3f7d0ac22aa",
+              "artifact_id": "sha256:d2dd7aa86a79b4485d1860404d058bd110feeffd0d06ee925fb7ea850519c083"
+            },
+            "vm_peak_rss_bytes": 28614656,
+            "vm_elapsed_seconds": 0.3177,
+            "cases": [
+              {
+                "case": "valid_artifact_schema",
+                "type_identity": {
+                  "bits": 64,
+                  "signed": false
+                },
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 409,
+                "max_memory_cells": 71,
+                "value": 0,
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "invalid_artifact_schema",
+                "type_identity": {
+                  "bits": 64,
+                  "signed": false
+                },
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 411,
+                "max_memory_cells": 71,
+                "value": 1,
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "short_length_mismatch",
+                "type_identity": {
+                  "bits": 64,
+                  "signed": false
+                },
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 411,
+                "max_memory_cells": 71,
+                "value": 1,
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              }
+            ]
+          }
+        },
+        "classify_vm_contract": {
+          "callable": "mncs:0.2:function:mncs.vm.request_policy.v1::classify_vm_contract",
+          "emitted_ok": true,
+          "elapsed_seconds": 100.8078,
+          "function_count": 2,
+          "record_type_count": 0,
+          "block_count": 13,
+          "instruction_count": 46,
+          "generated_artifact": {
+            "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/phase3-vm-production-parity-20261212/candidate-decl-fix/vm_request_policy_classify_vm_contract.artifact.json",
+            "artifact_id": "sha256:7b420165da499c049f57cc1968e3c8a8c2f3701afb53cb78b8f9ce33fe0fd2ae",
+            "artifact_sha256": "abc0a6501a451c28fe1d38c3f3847fbc20f7eacf81ab817117bf6c20b12787ff",
+            "artifact_bytes": 33984,
+            "admitted": true,
+            "tampered_refused": true
+          },
+          "determinism": null,
+          "differential": {
+            "all_cases_passed": true,
+            "cases_passed": 2,
+            "total_cases": 2,
+            "expected_cases": 2,
+            "locked_stage0_oracle": {
+              "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+              "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+              "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+              "mode": "Stage0ModuleOracle"
+            },
+            "embedded_vm_artifact": {
+              "path": "/home/epi13/Documents/Projects/mncs-vm/native/mncs/vm/request_policy.artifact.json",
+              "sha256": "c958ef94e1854499d817d893461de9acce2365a9bb27ec44c5b8a3f7d0ac22aa",
+              "artifact_id": "sha256:d2dd7aa86a79b4485d1860404d058bd110feeffd0d06ee925fb7ea850519c083"
+            },
+            "vm_peak_rss_bytes": 28848128,
+            "vm_elapsed_seconds": 0.3105,
+            "cases": [
+              {
+                "case": "valid_vm_contract",
+                "type_identity": {
+                  "bits": 64,
+                  "signed": false
+                },
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 262,
+                "max_memory_cells": 57,
+                "value": 0,
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "invalid_vm_contract",
+                "type_identity": {
+                  "bits": 64,
+                  "signed": false
+                },
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 264,
+                "max_memory_cells": 57,
+                "value": 1,
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              }
+            ]
+          }
+        },
+        "classify_ssa_schema": {
+          "callable": "mncs:0.2:function:mncs.vm.request_policy.v1::classify_ssa_schema",
+          "emitted_ok": true,
+          "elapsed_seconds": 101.6888,
+          "function_count": 2,
+          "record_type_count": 0,
+          "block_count": 13,
+          "instruction_count": 45,
+          "generated_artifact": {
+            "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/phase3-vm-production-parity-20261212/candidate-decl-fix/vm_request_policy_classify_ssa_schema.artifact.json",
+            "artifact_id": "sha256:da9b1d260c208d9748328635dc10fe951ebbcacff303761ade09b2fa4ced55ce",
+            "artifact_sha256": "574277194c7349f0db319cda4ce532a3691285b58c2d9bbe16c671942e32f85b",
+            "artifact_bytes": 33790,
+            "admitted": true,
+            "tampered_refused": true
+          },
+          "determinism": null,
+          "differential": {
+            "all_cases_passed": true,
+            "cases_passed": 3,
+            "total_cases": 3,
+            "expected_cases": 3,
+            "locked_stage0_oracle": {
+              "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+              "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+              "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+              "mode": "Stage0ModuleOracle"
+            },
+            "embedded_vm_artifact": {
+              "path": "/home/epi13/Documents/Projects/mncs-vm/native/mncs/vm/request_policy.artifact.json",
+              "sha256": "c958ef94e1854499d817d893461de9acce2365a9bb27ec44c5b8a3f7d0ac22aa",
+              "artifact_id": "sha256:d2dd7aa86a79b4485d1860404d058bd110feeffd0d06ee925fb7ea850519c083"
+            },
+            "vm_peak_rss_bytes": 28348416,
+            "vm_elapsed_seconds": 0.3383,
+            "cases": [
+              {
+                "case": "valid_ssa_05",
+                "type_identity": {
+                  "bits": 64,
+                  "signed": false
+                },
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 185,
+                "max_memory_cells": 46,
+                "value": 0,
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "valid_ssa_06",
+                "type_identity": {
+                  "bits": 64,
+                  "signed": false
+                },
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 185,
+                "max_memory_cells": 46,
+                "value": 0,
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "invalid_ssa_04",
+                "type_identity": {
+                  "bits": 64,
+                  "signed": false
+                },
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 187,
+                "max_memory_cells": 46,
+                "value": 1,
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              }
+            ]
+          }
+        },
+        "classify_bound_dimensions": {
+          "callable": "mncs:0.2:function:mncs.vm.request_policy.v1::classify_bound_dimensions",
+          "emitted_ok": true,
+          "elapsed_seconds": 103.3324,
+          "function_count": 7,
+          "record_type_count": 1,
+          "block_count": 65,
+          "instruction_count": 215,
+          "generated_artifact": {
+            "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/phase3-vm-production-parity-20261212/candidate-decl-fix/vm_request_policy_classify_bound_dimensions.artifact.json",
+            "artifact_id": "sha256:524153150324c25b48911b8463c81fd25ad122093552ba58fd75755482a9eba6",
+            "artifact_sha256": "4983654139ba7cb1d2f5a5f2f19a736c9bc94cbf1f89797accd5fd2c14908abc",
+            "artifact_bytes": 153171,
+            "admitted": true,
+            "tampered_refused": true
+          },
+          "determinism": null,
+          "differential": {
+            "all_cases_passed": true,
+            "cases_passed": 3,
+            "total_cases": 3,
+            "expected_cases": 3,
+            "locked_stage0_oracle": {
+              "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+              "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+              "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+              "mode": "Stage0ModuleOracle"
+            },
+            "embedded_vm_artifact": {
+              "path": "/home/epi13/Documents/Projects/mncs-vm/native/mncs/vm/request_policy.artifact.json",
+              "sha256": "c958ef94e1854499d817d893461de9acce2365a9bb27ec44c5b8a3f7d0ac22aa",
+              "artifact_id": "sha256:d2dd7aa86a79b4485d1860404d058bd110feeffd0d06ee925fb7ea850519c083"
+            },
+            "vm_peak_rss_bytes": 28803072,
+            "vm_elapsed_seconds": 0.3357,
+            "cases": [
+              {
+                "case": "all_valid_5_dims",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::BoundDimensionDecision::index%3Au64%3Bstatus%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 3358,
+                "max_memory_cells": 166,
+                "value": {
+                  "index": 0,
+                  "status": 0
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "unsupported_dim_at_index_1",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::BoundDimensionDecision::index%3Au64%3Bstatus%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 1339,
+                "max_memory_cells": 126,
+                "value": {
+                  "index": 1,
+                  "status": 1
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "inconsistent_count",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::BoundDimensionDecision::index%3Au64%3Bstatus%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 17,
+                "max_memory_cells": 27,
+                "value": {
+                  "index": 0,
+                  "status": 2
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              }
+            ]
+          }
+        },
+        "merge_runtime_envelope": {
+          "callable": "mncs:0.2:function:mncs.vm.request_policy.v1::merge_runtime_envelope",
+          "emitted_ok": true,
+          "elapsed_seconds": 100.0716,
+          "function_count": 9,
+          "record_type_count": 1,
+          "block_count": 135,
+          "instruction_count": 683,
+          "generated_artifact": {
+            "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/phase3-vm-production-parity-20261212/candidate-decl-fix/vm_request_policy_merge_runtime_envelope.artifact.json",
+            "artifact_id": "sha256:261d5c15428cf644fd8cbe2fc05e6c93b60fc4dc549941dcecff569b0f24c8a8",
+            "artifact_sha256": "d6bab50ed1d84c28cc594e3192ee1b8024822b0b4236ca1167b2ede346051fcb",
+            "artifact_bytes": 414925,
+            "admitted": true,
+            "tampered_refused": true
+          },
+          "determinism": null,
+          "differential": {
+            "all_cases_passed": true,
+            "cases_passed": 3,
+            "total_cases": 3,
+            "expected_cases": 3,
+            "locked_stage0_oracle": {
+              "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+              "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+              "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+              "mode": "Stage0ModuleOracle"
+            },
+            "embedded_vm_artifact": {
+              "path": "/home/epi13/Documents/Projects/mncs-vm/native/mncs/vm/request_policy.artifact.json",
+              "sha256": "c958ef94e1854499d817d893461de9acce2365a9bb27ec44c5b8a3f7d0ac22aa",
+              "artifact_id": "sha256:d2dd7aa86a79b4485d1860404d058bd110feeffd0d06ee925fb7ea850519c083"
+            },
+            "vm_peak_rss_bytes": 30138368,
+            "vm_elapsed_seconds": 0.3361,
+            "cases": [
+              {
+                "case": "declared_and_tighter_override",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::EnvelopeMergeState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_override_call_depth%3Abool%3Bseen_override_effects%3Abool%3Bseen_override_iterations%3Abool%3Bseen_override_memory_cells%3Abool%3Bseen_override_steps%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 2187,
+                "max_memory_cells": 205,
+                "value": {
+                  "call_depth": 0,
+                  "effects": 99,
+                  "iterations": 0,
+                  "memory_cells": 5000,
+                  "seen_call_depth": false,
+                  "seen_effects": true,
+                  "seen_iterations": false,
+                  "seen_memory_cells": true,
+                  "seen_override_call_depth": false,
+                  "seen_override_effects": true,
+                  "seen_override_iterations": false,
+                  "seen_override_memory_cells": false,
+                  "seen_override_steps": true,
+                  "seen_steps": true,
+                  "status": 0,
+                  "steps": 400
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "duplicate_declared_rejected",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::EnvelopeMergeState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_override_call_depth%3Abool%3Bseen_override_effects%3Abool%3Bseen_override_iterations%3Abool%3Bseen_override_memory_cells%3Abool%3Bseen_override_steps%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 512,
+                "max_memory_cells": 163,
+                "value": {
+                  "call_depth": 0,
+                  "effects": 0,
+                  "iterations": 0,
+                  "memory_cells": 0,
+                  "seen_call_depth": false,
+                  "seen_effects": false,
+                  "seen_iterations": false,
+                  "seen_memory_cells": false,
+                  "seen_override_call_depth": false,
+                  "seen_override_effects": false,
+                  "seen_override_iterations": false,
+                  "seen_override_memory_cells": false,
+                  "seen_override_steps": false,
+                  "seen_steps": true,
+                  "status": 3,
+                  "steps": 1000
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "unsupported_override_dim",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::EnvelopeMergeState::call_depth%3Au64%3Beffects%3Au64%3Biterations%3Au64%3Bmemory_cells%3Au64%3Bseen_call_depth%3Abool%3Bseen_effects%3Abool%3Bseen_iterations%3Abool%3Bseen_memory_cells%3Abool%3Bseen_override_call_depth%3Abool%3Bseen_override_effects%3Abool%3Bseen_override_iterations%3Abool%3Bseen_override_memory_cells%3Abool%3Bseen_override_steps%3Abool%3Bseen_steps%3Abool%3Bstatus%3Au64%3Bsteps%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 1210,
+                "max_memory_cells": 140,
+                "value": {
+                  "call_depth": 0,
+                  "effects": 0,
+                  "iterations": 0,
+                  "memory_cells": 0,
+                  "seen_call_depth": false,
+                  "seen_effects": false,
+                  "seen_iterations": false,
+                  "seen_memory_cells": false,
+                  "seen_override_call_depth": false,
+                  "seen_override_effects": false,
+                  "seen_override_iterations": false,
+                  "seen_override_memory_cells": false,
+                  "seen_override_steps": false,
+                  "seen_steps": false,
+                  "status": 1,
+                  "steps": 0
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              }
+            ]
+          }
+        },
+        "is_completed_outcome": {
+          "callable": "mncs:0.2:function:mncs.vm.request_policy.v1::is_completed_outcome",
+          "emitted_ok": true,
+          "elapsed_seconds": 99.7816,
+          "function_count": 2,
+          "record_type_count": 0,
+          "block_count": 10,
+          "instruction_count": 42,
+          "generated_artifact": {
+            "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/phase3-vm-production-parity-20261212/candidate-decl-fix/vm_request_policy_is_completed_outcome.artifact.json",
+            "artifact_id": "sha256:8ea83f3de170ab96b27d18deb56cbf51aa2537ccf07bea56ae2a8154d3705e69",
+            "artifact_sha256": "85da57c70dbdee22ef3c5ef434ef50090edf37bf3343f903c27137001898f116",
+            "artifact_bytes": 30613,
+            "admitted": true,
+            "tampered_refused": true
+          },
+          "determinism": null,
+          "differential": {
+            "all_cases_passed": true,
+            "cases_passed": 3,
+            "total_cases": 3,
+            "expected_cases": 3,
+            "locked_stage0_oracle": {
+              "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+              "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+              "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+              "mode": "Stage0ModuleOracle"
+            },
+            "embedded_vm_artifact": {
+              "path": "/home/epi13/Documents/Projects/mncs-vm/native/mncs/vm/request_policy.artifact.json",
+              "sha256": "c958ef94e1854499d817d893461de9acce2365a9bb27ec44c5b8a3f7d0ac22aa",
+              "artifact_id": "sha256:d2dd7aa86a79b4485d1860404d058bd110feeffd0d06ee925fb7ea850519c083"
+            },
+            "vm_peak_rss_bytes": 28655616,
+            "vm_elapsed_seconds": 0.3027,
+            "cases": [
+              {
+                "case": "completed_true",
+                "type_identity": "bool",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 217,
+                "max_memory_cells": 50,
+                "value": true,
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "trap_false",
+                "type_identity": "bool",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 217,
+                "max_memory_cells": 45,
+                "value": false,
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "budget_exhausted_false",
+                "type_identity": "bool",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 217,
+                "max_memory_cells": 57,
+                "value": false,
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              }
+            ]
+          }
+        },
+        "resolve_call_policy": {
+          "callable": "mncs:0.2:function:mncs.vm.request_policy.v1::resolve_call_policy",
+          "emitted_ok": true,
+          "elapsed_seconds": 100.2016,
+          "function_count": 4,
+          "record_type_count": 2,
+          "block_count": 65,
+          "instruction_count": 111,
+          "generated_artifact": {
+            "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/phase3-vm-production-parity-20261212/candidate-decl-fix/vm_request_policy_resolve_call_policy.artifact.json",
+            "artifact_id": "sha256:d1890f9157b08c50f74f41b5cf0551b6d95ae22882fc187dee9df5aabb1d4b0d",
+            "artifact_sha256": "4eecfb753a44264f679fdfb79ab8bc83ba02933a4746ee187299827007e0d4a6",
+            "artifact_bytes": 137628,
+            "admitted": true,
+            "tampered_refused": true
+          },
+          "determinism": null,
+          "differential": {
+            "all_cases_passed": true,
+            "cases_passed": 3,
+            "total_cases": 3,
+            "expected_cases": 3,
+            "locked_stage0_oracle": {
+              "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+              "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+              "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+              "mode": "Stage0ModuleOracle"
+            },
+            "embedded_vm_artifact": {
+              "path": "/home/epi13/Documents/Projects/mncs-vm/native/mncs/vm/request_policy.artifact.json",
+              "sha256": "c958ef94e1854499d817d893461de9acce2365a9bb27ec44c5b8a3f7d0ac22aa",
+              "artifact_id": "sha256:d2dd7aa86a79b4485d1860404d058bd110feeffd0d06ee925fb7ea850519c083"
+            },
+            "vm_peak_rss_bytes": 29274112,
+            "vm_elapsed_seconds": 0.3135,
+            "cases": [
+              {
+                "case": "concrete_by_id_found",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::CallResolutionDecision::index%3Au64%3Bstatus%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 31,
+                "max_memory_cells": 35,
+                "value": {
+                  "index": 3,
+                  "status": 0
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "generic_matching_candidate_1",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::CallResolutionDecision::index%3Au64%3Bstatus%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 329,
+                "max_memory_cells": 71,
+                "value": {
+                  "index": 1,
+                  "status": 1
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              },
+              {
+                "case": "generic_missing_type_args",
+                "type_identity": "mncs:0.2:record-type:mncs.vm.request_policy.v1::CallResolutionDecision::index%3Au64%3Bstatus%3Au64%3B",
+                "matches_locked_stage0": true,
+                "matches_embedded_artifact": true,
+                "steps": 45,
+                "max_memory_cells": 43,
+                "value": {
+                  "index": 0,
+                  "status": 3
+                },
+                "stage0_mismatch": null,
+                "embedded_mismatch": null
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "environment_session_id": "ses_280f37e736b4cdca",
+  "canonical_compiler_promotion_claimed": false
+}

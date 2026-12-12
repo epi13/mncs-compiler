@@ -3046,6 +3046,53 @@
           "invalidation_identity"
         ]
       }
+    },
+    {
+      "identity": "mncs-compiler.decl-iterate-generic-exact-bound-native",
+      "title": "Declaration proof accepts iterate-over on fixed-length generic sequence parameters [T; N] while rejecting oversized concrete bounds",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.decl.v1::iterate_generic_bound",
+        "mncs:0.2:function:mncs.compiler.decl.v1::validate_iterate_sequence"
+      ],
+      "invalidation_dependencies": [
+        "tests/decl_iterate_generic_exact_bound_suite.mncs",
+        "src/compiler/decl.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/decl_iterate_generic_exact_bound_suite.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
     }
   ]
 }

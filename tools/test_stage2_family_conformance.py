@@ -121,6 +121,110 @@ def test_admission_failure_recorded_separately() -> None:
     assert verdict == "GENERATED_APP_ADMISSION_REFUSED", verdict
 
 
+def test_missing_admission_cannot_pass_positive() -> None:
+    verdict, _ = conf.classify_case_outcome(
+        stage0_valid=True,
+        vm_crashed=False,
+        vm_outcome="completed",
+        emitted_ok=True,
+        app_admitted=None,
+        app_exec_passed=True,
+        expected_exec_cases=6,
+        executed_exec_cases=6,
+    )
+    assert verdict == "GENERATED_APP_ADMISSION_MISSING", verdict
+
+
+def test_missing_execution_cannot_pass_positive() -> None:
+    verdict, _ = conf.classify_case_outcome(
+        stage0_valid=True,
+        vm_crashed=False,
+        vm_outcome="completed",
+        emitted_ok=True,
+        app_admitted=True,
+        app_exec_passed=None,
+        expected_exec_cases=6,
+        executed_exec_cases=6,
+    )
+    assert verdict == "GENERATED_APP_EXECUTION_MISSING", verdict
+
+
+def test_empty_corpus_cannot_pass_positive() -> None:
+    for exp, obs in ((0, 0), (6, 0), (None, 0), (6, None)):
+        verdict, _ = conf.classify_case_outcome(
+            stage0_valid=True,
+            vm_crashed=False,
+            vm_outcome="completed",
+            emitted_ok=True,
+            app_admitted=True,
+            app_exec_passed=True,
+            expected_exec_cases=exp,
+            executed_exec_cases=obs,
+        )
+        assert verdict == "GENERATED_APP_EMPTY_CORPUS", (exp, obs, verdict)
+
+
+def test_incomplete_corpus_cannot_pass_positive() -> None:
+    verdict, _ = conf.classify_case_outcome(
+        stage0_valid=True,
+        vm_crashed=False,
+        vm_outcome="completed",
+        emitted_ok=True,
+        app_admitted=True,
+        app_exec_passed=True,
+        expected_exec_cases=9,
+        executed_exec_cases=8,
+    )
+    assert verdict == "GENERATED_APP_INCOMPLETE_CORPUS", verdict
+
+
+def test_execution_mismatch_cannot_pass_positive() -> None:
+    verdict, _ = conf.classify_case_outcome(
+        stage0_valid=True,
+        vm_crashed=False,
+        vm_outcome="completed",
+        emitted_ok=True,
+        app_admitted=True,
+        app_exec_passed=False,
+        expected_exec_cases=6,
+        executed_exec_cases=6,
+    )
+    assert verdict == "GENERATED_APP_EXECUTION_MISMATCH", verdict
+
+
+def test_affirmative_positive_pass_requires_all_evidence() -> None:
+    verdict, detail = conf.classify_case_outcome(
+        stage0_valid=True,
+        vm_crashed=False,
+        vm_outcome="completed",
+        emitted_ok=True,
+        app_admitted=True,
+        app_exec_passed=True,
+        expected_exec_cases=6,
+        executed_exec_cases=6,
+    )
+    assert verdict == "COMPILER_PASS_MATCHES_STAGE0", verdict
+    assert detail["executed_exec_cases"] == 6
+
+
+def test_missing_expected_negative_diagnostic_cannot_pass() -> None:
+    for bad_expected in (None, {}, {"kind": "ProofFailed", "source_id": "a.mncs"}):
+        verdict, _ = conf.classify_case_outcome(
+            stage0_valid=False,
+            vm_crashed=False,
+            vm_outcome="completed",
+            emitted_ok=False,
+            project_diagnostics=[{
+                "kind": "ProofFailed",
+                "source_id": "a.mncs",
+                "start": 10,
+                "end": 20,
+            }],
+            expected_negative=bad_expected,
+        )
+        assert verdict == "COMPILER_NEGATIVE_EXPECTED_DIAGNOSTIC_MISSING", (bad_expected, verdict)
+
+
 def main() -> int:
     test_exact_negative_refusal_passes()
     test_wrong_span_cannot_pass_negative()
@@ -128,7 +232,14 @@ def main() -> int:
     test_budget_exhausted_vm_cannot_pass_negative()
     test_crashed_vm_cannot_pass_negative()
     test_admission_failure_recorded_separately()
-    print("test_stage2_family_conformance: ALL 6 TESTS PASSED")
+    test_missing_admission_cannot_pass_positive()
+    test_missing_execution_cannot_pass_positive()
+    test_empty_corpus_cannot_pass_positive()
+    test_incomplete_corpus_cannot_pass_positive()
+    test_execution_mismatch_cannot_pass_positive()
+    test_affirmative_positive_pass_requires_all_evidence()
+    test_missing_expected_negative_diagnostic_cannot_pass()
+    print("test_stage2_family_conformance: ALL 13 TESTS PASSED")
     return 0
 
 
