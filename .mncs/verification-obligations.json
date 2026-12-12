@@ -3093,6 +3093,197 @@
           "invalidation_identity"
         ]
       }
+    },
+    {
+      "identity": "mncs-compiler.decl-copy-span-intrinsic-native",
+      "title": "Declaration proof accepts copy_span with exact destination and exact/view source while rejecting view destinations",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.decl.v1::seed_copy_span_call",
+        "mncs:0.2:function:mncs.compiler.decl.v1::verify_top_copy_span"
+      ],
+      "invalidation_dependencies": [
+        "tests/decl_copy_span_intrinsic_suite.mncs",
+        "src/compiler/decl.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/decl_copy_span_intrinsic_suite.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.project-aliased-unqualified-unit-enum-native",
+      "title": "Project nominal resolution exposes unqualified unit-enum variants from aliased use imports",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.decl.v1::project_base_nominal_reference",
+        "mncs:0.2:function:mncs.compiler.decl.v1::seed_proj_name"
+      ],
+      "invalidation_dependencies": [
+        "tests/project_aliased_unqualified_unit_enum_suite.mncs",
+        "src/compiler/decl.mncs",
+        "src/compiler/project.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/project_aliased_unqualified_unit_enum_suite.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.decl-exact-to-view-proj-return-native",
+      "title": "Exact-bounded sequence field projections return cleanly into view-bounded sequence return types",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.decl.v1::finish_proj_req",
+        "mncs:0.2:function:mncs.compiler.ssa.v1::verify_return_term",
+        "mncs:0.2:function:mncs.compiler.vm_emit.v1::verify_vm_return_type"
+      ],
+      "invalidation_dependencies": [
+        "tests/decl_exact_to_view_proj_return_suite.mncs",
+        "src/compiler/decl.mncs",
+        "src/compiler/ssa.mncs",
+        "src/compiler/vm_emit.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/decl_exact_to_view_proj_return_suite.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.project-diamond-import-nominal-native",
+      "title": "Diamond imports resolving to the same canonical nominal type deduplicate without false ambiguity",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.project.v1::resolve_nominal_use_one"
+      ],
+      "invalidation_dependencies": [
+        "tests/project_diamond_import_nominal_suite.mncs",
+        "src/compiler/project.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/project_diamond_import_nominal_suite.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
     }
   ]
 }

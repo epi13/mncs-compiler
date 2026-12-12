@@ -32,6 +32,7 @@ import test_native_vm_emit as single_emit  # noqa: E402
 import test_project as project  # noqa: E402
 import test_vm_hosted_vm_emit as hosted  # noqa: E402
 import vm_production_parity as prod  # noqa: E402
+import cli_production_parity as cli_prod  # noqa: E402
 
 SEM = decl_vm.sem
 BATCH = decl_vm.batch
@@ -286,7 +287,11 @@ def _stage0_exec_cli_outcome(
 
 
 def _compiler_project_diagnostic(
-    compiler_path: Path, srcs: list[tuple[str, Path, bytes]], target_idx: int,
+    compiler_path: Path,
+    srcs: list[tuple[str, Path, bytes]],
+    target_idx: int,
+    *,
+    step_budget: int = 500_000_000,
 ) -> dict:
     vm = hosted.VmSessionWithBudget(compiler_path)
     try:
@@ -296,11 +301,20 @@ def _compiler_project_diagnostic(
             "compile_project_target_with_context",
             args,
             type_arguments=[SEM.nat_arg(4096), SEM.nat_arg(1024)],
-            step_budget=50_000_000,
+            step_budget=step_budget,
         )
-        if res["outcome"]["kind"] != "completed":
+        outcome_kind = res["outcome"]["kind"]
+        usage = res.get("record", {}).get("usage", {})
+        if outcome_kind != "completed":
             return {
-                "vm_outcome": res["outcome"]["kind"],
+                "vm_outcome": outcome_kind,
+                "step_budget": step_budget,
+                "usage": usage,
+                "resource_exhaustion": (
+                    {"dimension": res["outcome"].get("dimension"), "usage": usage, "step_budget": step_budget}
+                    if outcome_kind == "budget_exhausted"
+                    else None
+                ),
                 "valid": False,
                 "value_ssa_valid": False,
                 "diagnostics": [],
@@ -323,12 +337,75 @@ def _compiler_project_diagnostic(
             })
         return {
             "vm_outcome": "completed",
+            "step_budget": step_budget,
+            "usage": usage,
+            "resource_exhaustion": None,
             "valid": dec["valid"],
             "value_ssa_valid": dec["value_ssa_valid"],
             "diagnostics": diags,
         }
     finally:
         vm.close()
+
+
+def build_refusal_diagnosis(
+    *,
+    compiler_info: dict,
+    target_callable: str,
+    vm_outcome: str | None,
+    usage: dict,
+    emit_detail: dict | None,
+    proj_diag: dict | None,
+    known_correction: dict | None = None,
+) -> dict:
+    """Structured compiler refusal summary for ambient investigation."""
+    failing_callable = (emit_detail or {}).get("callable") or target_callable
+    declaring_module = None
+    if isinstance(failing_callable, str) and "::" in failing_callable:
+        prefix = failing_callable.split("::", 1)[0]
+        declaring_module = prefix.split(":")[-1] if ":" in prefix else prefix
+    phase_code = (emit_detail or {}).get("phase")
+    phase_label = (
+        compiler_diagnosis.PHASE_LABELS.get(phase_code, f"phase_{phase_code}")
+        if phase_code is not None
+        else None
+    )
+    diags = (proj_diag or {}).get("diagnostics") or []
+    first_diag = diags[0] if diags else None
+    source_loc = None
+    if first_diag is not None:
+        source_loc = {
+            "source_id": first_diag.get("source_id"),
+            "start": first_diag.get("start"),
+            "end": first_diag.get("end"),
+            "snippet": first_diag.get("snippet"),
+            "kind": first_diag.get("kind"),
+        }
+    elif emit_detail and (emit_detail.get("source_start") or emit_detail.get("source_end")):
+        source_loc = {
+            "start": emit_detail.get("source_start"),
+            "end": emit_detail.get("source_end"),
+        }
+    return {
+        "compiler_generation": compiler_info.get("compiler_role"),
+        "compiler_artifact_id": compiler_info.get("artifact_id"),
+        "compiler_artifact_sha256": compiler_info.get("artifact_sha256"),
+        "failing_callable": failing_callable,
+        "declaring_module": declaring_module,
+        "earliest_failing_phase_code": phase_code,
+        "earliest_failing_phase": phase_label,
+        "source_location": source_loc,
+        "ssa_kind": (emit_detail or {}).get("ssa_kind"),
+        "expected_type_kind": (emit_detail or {}).get("expected_type_kind"),
+        "observed_type_kind": (emit_detail or {}).get("observed_type_kind"),
+        "resource_exhaustion": (
+            {"vm_outcome": vm_outcome, "usage": usage}
+            if vm_outcome == "budget_exhausted"
+            else (proj_diag or {}).get("resource_exhaustion")
+        ),
+        "known_development_correction": known_correction,
+        "requires_successor_rebuild": bool(known_correction and known_correction.get("requires_successor_rebuild")),
+    }
 
 
 def _source_manifest_entries(srcs: list[tuple[str, Path, bytes]], ws: Path) -> list[dict]:
@@ -498,6 +575,7 @@ def run_campaign(
         ("01_text_scan.mncs", std_repo / "library/std/text_scan.mncs", (std_repo / "library/std/text_scan.mncs").read_bytes()),
         ("02_request_policy.mncs", vm_repo / "native/mncs/vm/request_policy.mncs", (vm_repo / "native/mncs/vm/request_policy.mncs").read_bytes()),
     ]
+    cli_full_srcs = cli_prod.build_cli_closure_sources(ws)
 
     all_known_targets = [
         "doctor-healthy-pair-bare-use",
@@ -506,6 +584,11 @@ def run_campaign(
         "lang-cre1-non-exhaustive",
         "vm-batch-summary",
         "vm-request-policy",
+        "cli-token",
+        "cli-schema",
+        "cli-parse",
+        "cli-render",
+        "cli-dispatch",
     ]
     if selected_targets:
         wanted = set(selected_targets)
@@ -568,6 +651,29 @@ def run_campaign(
             },
         )
         target_specs.append(("vm-request-policy", "mncs-vm", vm_policy_srcs, 2, "mncs:0.2:function:mncs.vm.request_policy.v1::resolve_request_policy_for_workload", s0_vm_pol, project_oracle_meta))
+    cli_token_tid = ""
+    if any(t in wanted for t in ("cli-token", "cli-schema", "cli-parse", "cli-render", "cli-dispatch")):
+        cli_mods = {
+            "mncs.std.text_view.v1": cli_full_srcs[0][2].decode(),
+            "mncs.std.application.v1": cli_full_srcs[1][2].decode(),
+            "mncs.cli.token.v1": cli_full_srcs[2][2].decode(),
+            "mncs.cli.schema.v1": cli_full_srcs[3][2].decode(),
+            "mncs.cli.parse.v1": cli_full_srcs[4][2].decode(),
+            "mncs.cli.render.v1": cli_full_srcs[5][2].decode(),
+            "mncs.cli.outcome.v1": cli_full_srcs[6][2].decode(),
+        }
+        s0_cli_app = _stage0_project_oracle(cli_full_srcs[7][2].decode(), cli_mods)
+        cli_token_tid = next(r["identity"] for r in s0_cli_app["program"]["record_types"] if r["name"] == "Token")
+        if "cli-token" in wanted:
+            target_specs.append(("cli-token", "mncs-cli", cli_full_srcs[:3], 2, "mncs:0.2:function:mncs.cli.token.v1::from_entry", s0_cli_app, project_oracle_meta))
+        if "cli-schema" in wanted:
+            target_specs.append(("cli-schema", "mncs-cli", cli_full_srcs[:4], 3, "mncs:0.2:function:mncs.cli.schema.v1::find_option", s0_cli_app, project_oracle_meta))
+        if "cli-parse" in wanted:
+            target_specs.append(("cli-parse", "mncs-cli", cli_full_srcs[:5], 4, "mncs:0.2:function:mncs.cli.parse.v1::parse_args", s0_cli_app, project_oracle_meta))
+        if "cli-render" in wanted:
+            target_specs.append(("cli-render", "mncs-cli", [cli_full_srcs[5]], 0, "mncs:0.2:function:mncs.cli.render.v1::finish", s0_cli_app, project_oracle_meta))
+        if "cli-dispatch" in wanted:
+            target_specs.append(("cli-dispatch", "mncs-cli", cli_full_srcs, 7, "mncs:0.2:function:mncs.cli.app.v1::dispatch", s0_cli_app, project_oracle_meta))
 
     case_reports: dict[str, dict] = {}
     for name, repo_name, srcs, target_idx, target_callable, s0_oracle, exec_oracle_meta in target_specs:
@@ -803,13 +909,35 @@ def run_campaign(
                     row["generated_application"]["tampered_refused"] = prod._check_tampered_refusal(app_path)
                     row["phases"]["vm_execution"] = "passed" if app_exec_passed else "failed"
                     row["vm_execution"] = diff
+                elif app_admitted and name == "cli-dispatch":
+                    diff = cli_prod.run_cli_dispatch_differential(
+                        generated_artifact_path=app_path,
+                        cli_repo=cli_repo,
+                        std_repo=std_repo,
+                        token_tid=cli_token_tid,
+                    )
+                    app_exec_passed = bool(diff["all_cases_passed"])
+                    expected_exec_cases = diff["expected_cases"]
+                    executed_exec_cases = diff["total_cases"]
+                    row["generated_application"]["tampered_refused"] = prod._check_tampered_refusal(app_path)
+                    row["phases"]["vm_execution"] = "passed" if app_exec_passed else "failed"
+                    row["vm_execution"] = diff
         else:
             row["phases"]["compiler_proof_or_lowering"] = "refused"
             row["phases"]["vm_admission"] = "not_run"
             row["phases"]["vm_execution"] = "not_run"
-            row["compiler_run"]["emitted_detail"] = BATCH._emit_detail_summary(emitted) if emitted else None
+            emit_detail = BATCH._emit_detail_summary(emitted) if emitted else None
+            row["compiler_run"]["emitted_detail"] = emit_detail
             proj_diag_doc = _compiler_project_diagnostic(active_compiler_path, srcs, target_idx)
             row["compiler_project_diagnostic"] = proj_diag_doc
+            row["refusal_diagnosis"] = build_refusal_diagnosis(
+                compiler_info=compiler_info,
+                target_callable=target_callable,
+                vm_outcome=outcome,
+                usage=usage,
+                emit_detail=emit_detail,
+                proj_diag=proj_diag_doc,
+            )
 
         verdict, verdict_detail = classify_case_outcome(
             stage0_valid=bool(s0_oracle.get("valid")),

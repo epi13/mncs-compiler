@@ -351,6 +351,9 @@ def load_bootstrap_status(checkout: Path) -> dict[str, Any]:
             "selected_compiler_artifact_sha256": pf_ref.get("selected_compiler_artifact_sha256") or pf_entry.get("selected_compiler_artifact_sha256"),
             "coverage": pf_entry.get("coverage", {}) if pf_verified else {},
             "outstanding_discrepancies": pf_entry.get("outstanding_discrepancies", []) if pf_verified else [],
+            "accumulated_compiler_corrections_since_a08ad74": (
+                pf_entry.get("accumulated_compiler_corrections_since_a08ad74", []) if pf_verified else []
+            ),
             "evidence_artifact": pf_path,
             "evidence_sha256": pf_actual,
             "expected_sha256": pf_exp_sha,

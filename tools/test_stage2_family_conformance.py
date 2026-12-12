@@ -225,6 +225,52 @@ def test_missing_expected_negative_diagnostic_cannot_pass() -> None:
         assert verdict == "COMPILER_NEGATIVE_EXPECTED_DIAGNOSTIC_MISSING", (bad_expected, verdict)
 
 
+def test_build_refusal_diagnosis_surfaces_attribution_and_span() -> None:
+    diag = conf.build_refusal_diagnosis(
+        compiler_info={
+            "compiler_role": "corrected_successor",
+            "artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+            "artifact_id": "sha256:ff48f05a",
+        },
+        target_callable="mncs:0.2:function:mncs.cli.app.v1::dispatch",
+        vm_outcome="completed",
+        usage={"steps": 1000, "max_memory_cells": 500},
+        emit_detail={"phase": 1, "error_code": 1},
+        proj_diag={
+            "vm_outcome": "completed",
+            "resource_exhaustion": None,
+            "diagnostics": [
+                {"kind": "ProofFailed", "source_id": "07_app.mncs", "start": 4089, "end": 4099, "snippet": "OptionKind"},
+            ],
+        },
+        known_correction={"id": "unqualified_imported_unit_enum_variant", "requires_successor_rebuild": True},
+    )
+    assert diag["compiler_generation"] == "corrected_successor", diag
+    assert diag["compiler_artifact_sha256"].startswith("707a6f58"), diag
+    assert diag["failing_callable"] == "mncs:0.2:function:mncs.cli.app.v1::dispatch", diag
+    assert diag["declaring_module"] == "mncs.cli.app.v1", diag
+    assert diag["earliest_failing_phase_code"] == 1, diag
+    assert diag["source_location"]["source_id"] == "07_app.mncs", diag
+    assert diag["source_location"]["snippet"] == "OptionKind", diag
+    assert diag["requires_successor_rebuild"] is True, diag
+    assert diag["resource_exhaustion"] is None, diag
+
+    exh = conf.build_refusal_diagnosis(
+        compiler_info={"compiler_role": "corrected_successor", "artifact_sha256": "abc"},
+        target_callable="mncs:0.2:function:mncs.vm.request_policy.v1::resolve_request_policy_for_workload",
+        vm_outcome="completed",
+        usage={"steps": 1000},
+        emit_detail={"phase": 1},
+        proj_diag={
+            "vm_outcome": "budget_exhausted",
+            "resource_exhaustion": {"dimension": "steps", "step_budget": 500_000_000},
+            "diagnostics": [],
+        },
+    )
+    assert exh["resource_exhaustion"] is not None, exh
+    assert exh["resource_exhaustion"]["dimension"] == "steps", exh
+
+
 def main() -> int:
     test_exact_negative_refusal_passes()
     test_wrong_span_cannot_pass_negative()
@@ -239,7 +285,8 @@ def main() -> int:
     test_execution_mismatch_cannot_pass_positive()
     test_affirmative_positive_pass_requires_all_evidence()
     test_missing_expected_negative_diagnostic_cannot_pass()
-    print("test_stage2_family_conformance: ALL 13 TESTS PASSED")
+    test_build_refusal_diagnosis_surfaces_attribution_and_span()
+    print("test_stage2_family_conformance: ALL 14 TESTS PASSED")
     return 0
 
 

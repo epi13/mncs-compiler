@@ -1,0 +1,48 @@
+mncs 0.18;
+module tests.compiler_project_diamond_import_nominal;
+
+use mncs.compiler.project.v1 as project;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+test diamond_import_same_canonical_nominal_resolves() -> (result: TestResult) {
+    let p0: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 10, 109, 111, 100, 117, 108,
+        101, 32, 97, 46, 116, 59, 10, 114, 101, 99, 111, 114, 100, 32, 84, 32,
+        123, 32, 118, 58, 32, 117, 54, 52, 32, 125, 10
+    ];
+    let p1: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 10, 109, 111, 100, 117, 108,
+        101, 32, 97, 46, 115, 59, 10, 117, 115, 101, 32, 97, 46, 116, 32, 97,
+        115, 32, 116, 59, 10, 114, 101, 99, 111, 114, 100, 32, 83, 32, 123, 32,
+        107, 58, 32, 84, 32, 125, 10
+    ];
+    let p2: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 10, 109, 111, 100, 117, 108,
+        101, 32, 97, 46, 112, 59, 10, 117, 115, 101, 32, 97, 46, 116, 32, 97,
+        115, 32, 116, 59, 10, 117, 115, 101, 32, 97, 46, 115, 32, 97, 115, 32,
+        115, 59, 10, 102, 110, 32, 102, 40, 120, 58, 32, 84, 41, 32, 45, 62,
+        32, 40, 114, 58, 32, 84, 41, 32, 123, 32, 114, 101, 116, 117, 114, 110,
+        32, 120, 59, 32, 125, 10
+    ];
+    let id0: [byte; up_to 256] = [
+        48, 48, 95, 116, 46, 109, 110, 99, 115
+    ];
+    let id1: [byte; up_to 256] = [
+        48, 49, 95, 115, 46, 109, 110, 99, 115
+    ];
+    let id2: [byte; up_to 256] = [
+        48, 50, 95, 112, 46, 109, 110, 99, 115
+    ];
+    let fp: [byte; up_to 64] = [100, 109];
+    let srcs: [project.ProjectSource; up_to 64] = [
+        project.ProjectSource { source_id: id0, source_path: id0, page_start: 0, page_count: 1, stride: 256, total: 43 },
+        project.ProjectSource { source_id: id1, source_path: id1, page_start: 1, page_count: 1, stride: 256, total: 55 },
+        project.ProjectSource { source_id: id2, source_path: id2, page_start: 2, page_count: 1, stride: 256, total: 86 }
+    ];
+    let snap: project.ProjectSnapshot = project.ProjectSnapshot { fingerprint: fp, sources: srcs };
+    let flat: [[byte; up_to 256]; up_to 8] = [p0, p1, p2];
+    let res: project.ProjectResult = project.compile_project_target<8, 256>(snap, flat, 2);
+    let ok: bool = res.valid && res.value_ssa_valid;
+    return from_assertion(equals_bool(true, ok, 4903));
+}

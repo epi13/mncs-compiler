@@ -2777,6 +2777,70 @@ fn lower_vm_seq_replace_finish(val_types: VmValueList, inst: ssa.Instruction, re
         }
     };
 }
+fn lower_vm_seq_copy(val_types: VmValueList, inst: ssa.Instruction, res_ty: VmType) -> (result: InstLowerResult) {
+    if inst.kind != 20 { return inst_error(5); }
+    if !(is_seq_vm_type(res_ty)) || res_ty.bound_kind != 1 || res_ty.bound_value == 0 {
+        return inst_error(4);
+    }
+    if inst.operator != 11 || inst.argc != 5 || !(decl.bind_list_empty(inst.params)) || inst.nominal_identity.valid {
+        return inst_error(7);
+    }
+    let elem_ty: VmType = seq_element_vm_type(res_ty);
+    if !(elem_ty.valid) { return inst_error(4); }
+    return match inst.inputs {
+        ssa.IdList.INil => inst_error(7),
+        ssa.IdList.ICons { head: dst_id, tail: rest1 } => lower_vm_seq_copy_dst_at(val_types, inst, res_ty, elem_ty, dst_id.value, rest1)
+    };
+}
+fn lower_vm_seq_copy_dst_at(val_types: VmValueList, inst: ssa.Instruction, res_ty: VmType, elem_ty: VmType, dst_id: u64, rest1: ssa.IdList) -> (result: InstLowerResult) {
+    return match rest1 {
+        ssa.IdList.INil => inst_error(7),
+        ssa.IdList.ICons { head: dst_at_id, tail: rest2 } => lower_vm_seq_copy_src(val_types, inst, res_ty, elem_ty, dst_id, dst_at_id.value, rest2)
+    };
+}
+fn lower_vm_seq_copy_src(val_types: VmValueList, inst: ssa.Instruction, res_ty: VmType, elem_ty: VmType, dst_id: u64, dst_at_id: u64, rest2: ssa.IdList) -> (result: InstLowerResult) {
+    return match rest2 {
+        ssa.IdList.INil => inst_error(7),
+        ssa.IdList.ICons { head: src_id, tail: rest3 } => lower_vm_seq_copy_src_at(val_types, inst, res_ty, elem_ty, dst_id, dst_at_id, src_id.value, rest3)
+    };
+}
+fn lower_vm_seq_copy_src_at(val_types: VmValueList, inst: ssa.Instruction, res_ty: VmType, elem_ty: VmType, dst_id: u64, dst_at_id: u64, src_id: u64, rest3: ssa.IdList) -> (result: InstLowerResult) {
+    return match rest3 {
+        ssa.IdList.INil => inst_error(7),
+        ssa.IdList.ICons { head: src_at_id, tail: rest4 } => lower_vm_seq_copy_len(val_types, inst, res_ty, elem_ty, dst_id, dst_at_id, src_id, src_at_id.value, rest4)
+    };
+}
+fn lower_vm_seq_copy_len(val_types: VmValueList, inst: ssa.Instruction, res_ty: VmType, elem_ty: VmType, dst_id: u64, dst_at_id: u64, src_id: u64, src_at_id: u64, rest4: ssa.IdList) -> (result: InstLowerResult) {
+    return match rest4 {
+        ssa.IdList.INil => inst_error(7),
+        ssa.IdList.ICons { head: len_id, tail: rest5 } => lower_vm_seq_copy_finish(val_types, inst, res_ty, elem_ty, dst_id, dst_at_id, src_id, src_at_id, len_id.value, rest5)
+    };
+}
+fn lower_vm_seq_copy_finish(val_types: VmValueList, inst: ssa.Instruction, res_ty: VmType, elem_ty: VmType, dst_id: u64, dst_at_id: u64, src_id: u64, src_at_id: u64, len_id: u64, rest5: ssa.IdList) -> (result: InstLowerResult) {
+    if !(id_list_empty(rest5)) { return inst_error(7); }
+    let dst_lk: VmValTypeLookup = lookup_vm_value_type(val_types, dst_id);
+    if !(dst_lk.found) || !(vm_type_equal(dst_lk.ty, res_ty)) { return inst_error(7); }
+    let da_lk: VmValTypeLookup = lookup_vm_value_type(val_types, dst_at_id);
+    if !(da_lk.found) || !(vm_type_equal(da_lk.ty, u64_vm_type())) { return inst_error(7); }
+    let src_lk: VmValTypeLookup = lookup_vm_value_type(val_types, src_id);
+    if !(src_lk.found) || !(is_seq_vm_type(src_lk.ty)) { return inst_error(7); }
+    let src_elem: VmType = seq_element_vm_type(src_lk.ty);
+    if !(src_elem.valid) || !(vm_type_equal(src_elem, elem_ty)) { return inst_error(7); }
+    let sa_lk: VmValTypeLookup = lookup_vm_value_type(val_types, src_at_id);
+    if !(sa_lk.found) || !(vm_type_equal(sa_lk.ty, u64_vm_type())) { return inst_error(7); }
+    let len_lk: VmValTypeLookup = lookup_vm_value_type(val_types, len_id);
+    if !(len_lk.found) || !(vm_type_equal(len_lk.ty, u64_vm_type())) { return inst_error(7); }
+    return InstLowerResult {
+        ok: true, error_code: 0,
+        inst: VmInstruction {
+            id: inst.id, result: inst.result, opcode: 24, op_code: 0, intent: 0,
+            imm_u64: res_ty.bound_value, imm_bool: false,
+            ty: res_ty, from_ty: src_lk.ty,
+            inputs: inst.inputs, callee_identity: VmIdentityRef.VINone,
+            callee_nat_args: VmNatArgList.NANil, field_names: VmNameList.VNNil
+        }
+    };
+}
 
 record RecordConstructCheck {
     val_types: VmValueList,
@@ -5429,6 +5493,11 @@ fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
         if !(sp.ok) { return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: sp.error_code, error_inst: inst.id }; }
         return SpecInstListWalk { ..st, rest: rest, acc: VmInstructionList.VICons { head: sp.inst, tail: st.acc }, count: st.count + 1, ok: true, error_code: 0, error_inst: 0 };
     }
+    if inst.kind == 20 {
+        let sc2: InstLowerResult = lower_vm_seq_copy(st.val_types, inst, res_ty);
+        if !(sc2.ok) { return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: sc2.error_code, error_inst: inst.id }; }
+        return SpecInstListWalk { ..st, rest: rest, acc: VmInstructionList.VICons { head: sc2.inst, tail: st.acc }, count: st.count + 1, ok: true, error_code: 0, error_inst: 0 };
+    }
     if inst.kind == 16 {
         if inst.operator == 1 {
             return lower_vm_record_update<P, N>(pages, stride, total, schemas.records, st, inst, rest, res_ty);
@@ -5680,8 +5749,21 @@ fn verify_one_vm_terminator(fn_item: VmFunction, val_types: VmValueList, term: V
         VmFailure => true
     };
 }
+fn vm_type_seq_borrow_ok(actual: VmType, expected: VmType) -> (result: bool) {
+    return is_single_level_seq_vm_type(actual)
+        && actual.kind == expected.kind
+        && actual.bits == expected.bits
+        && actual.signed == expected.signed
+        && actual.bound_kind == 1
+        && expected.bound_kind == 2
+        && actual.bound_value > 0
+        && actual.bound_value <= expected.bound_value
+        && vm_id_ref_equal(actual.nominal_identity, expected.nominal_identity);
+}
 fn verify_vm_return_type(val_types: VmValueList, v: u64, expected: VmType) -> (result: bool) {
-    return vm_val_matches_type(val_types, v, expected);
+    if vm_val_matches_type(val_types, v, expected) { return true; }
+    let lk: VmValTypeLookup = lookup_vm_value_type(val_types, v);
+    return lk.found && vm_type_seq_borrow_ok(lk.ty, expected);
 }
 fn verify_vm_cond_branch(blocks: VmBlockList, val_types: VmValueList, cond: u64, tt: u64, ta: ssa.IdList, et: u64, ea: ssa.IdList) -> (result: bool) {
     if !(vm_val_is_bool(val_types, cond)) { return false; }

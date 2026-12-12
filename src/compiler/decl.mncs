@@ -286,7 +286,7 @@ fn project_base_nominal_reference(base: Expr, path: bool, references: CallSiteLi
     if !(path) { return references; }
     return match base {
         Project { base: nested, field_start: fs, field_end: fe, start: s, end: e, path: nested_path } => CallSiteList.CCons { head: CallSite { start: s, end: e }, tail: references },
-        Name { start: ns, end: ne } => references,
+        Name { start: ns, end: ne } => CallSiteList.CCons { head: CallSite { start: ns, end: ne }, tail: references },
         Integer { start: is, end: ie, value: value, overflow: overflow } => references,
         Boolean { start: bs, end: be, value: value } => references,
         UnaryNot { value: value, start: us, end: ue } => references,
@@ -1700,12 +1700,21 @@ fn op_arity(slot: u64) -> (result: u64) {
     if slot == 8 { return 3; }
     if slot == 9 { return 3; }
     if slot == 10 { return 3; }
+    if slot == 11 { return 5; }
     return 0;
 }
 fn bare_intrinsic_arity_mismatch<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64, ne: u64, argc: u64) -> (result: bool) {
-    if argc == 3 || !(span_is_replace<P, N>(pages, stride, total, ns, ne)) { return false; }
-    let head: parser.Header = header<P, N>(pages, stride, total);
-    return profile_at_least_008<P, N>(pages, stride, total, head.version_start, head.version_end);
+    if span_is_replace<P, N>(pages, stride, total, ns, ne) {
+        if argc == 3 { return false; }
+        let head: parser.Header = header<P, N>(pages, stride, total);
+        return profile_at_least_008<P, N>(pages, stride, total, head.version_start, head.version_end);
+    }
+    if span_is_copy_span<P, N>(pages, stride, total, ns, ne) {
+        if argc == 5 { return false; }
+        let head: parser.Header = header<P, N>(pages, stride, total);
+        return profile_at_least_013<P, N>(pages, stride, total, head.version_start, head.version_end);
+    }
+    return false;
 }
 fn close_call<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprState, tok: lexer.Token, op: Op, rest: OpList) -> (result: ExprState) {
     if st.expect_operand && op.argc != 0 { return expr_fail(st, tok.start, tok.end); }
@@ -4396,7 +4405,7 @@ fn walk_call<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
 fn stage0_intrinsic_known<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
     let head: parser.Header = header<P, N>(pages, stride, total);
     if !(profile_at_least_008<P, N>(pages, stride, total, head.version_start, head.version_end)) { return false; }
-    return span_is_select<P, N>(pages, stride, total, start, end) || span_is_replace<P, N>(pages, stride, total, start, end);
+    return span_is_select<P, N>(pages, stride, total, start, end) || span_is_replace<P, N>(pages, stride, total, start, end) || span_is_copy_span<P, N>(pages, stride, total, start, end);
 }
 record TargSpanCheck { ok: bool, bad_start: u64, bad_end: u64 }
 record TargSpanWalk { rest: TypeArgList, ok: bool, bad_start: u64, bad_end: u64 }
@@ -7990,6 +7999,11 @@ enum SemKont {
     KReplaceSeq { index: Expr, element: Expr, seq_start: u64, seq_end: u64, ns: u64, ne: u64, start: u64, end: u64 },
     KReplaceIndex { base_ty: SemType, element_ty: SemType, index: Expr, element: Expr, idx_start: u64, idx_end: u64, ns: u64, ne: u64, start: u64, end: u64 },
     KReplaceElement { base_ty: SemType, element_ty: SemType, index: Expr, elem_start: u64, elem_end: u64, ns: u64, ne: u64, start: u64, end: u64 },
+    KCopySpanDst { dst_at: Expr, src: Expr, src_at: Expr, len: Expr, dst_start: u64, dst_end: u64, ns: u64, ne: u64, start: u64, end: u64 },
+    KCopySpanDstAt { dst_ty: SemType, element_ty: SemType, src: Expr, src_at: Expr, len: Expr, idx_start: u64, idx_end: u64, ns: u64, ne: u64, start: u64, end: u64 },
+    KCopySpanSrc { dst_ty: SemType, element_ty: SemType, src_at: Expr, len: Expr, src_start: u64, src_end: u64, ns: u64, ne: u64, start: u64, end: u64 },
+    KCopySpanSrcAt { dst_ty: SemType, len: Expr, idx_start: u64, idx_end: u64, ns: u64, ne: u64, start: u64, end: u64 },
+    KCopySpanLen { dst_ty: SemType, len_start: u64, len_end: u64, ns: u64, ne: u64, start: u64, end: u64 },
     KSeqElem { remaining: ExprList, element: SemType, result_ty: SemType, count: u64, elem_start: u64, elem_end: u64, start: u64, end: u64 }
 }
 enum KontList { QNil, QCons { head: SemKont, tail: KontList } }
@@ -9059,6 +9073,84 @@ fn apply_replace_element<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
     let top: TOp = TOp.TOp { slot: 10, ty: base_ty, argc: 3, ns: ns, ne: ne, identity: identity, start: start, end: end };
     return sem_emit_top(sem_accept(st1, base_ty), top);
 }
+fn seed_copy_span_call<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, ns: u64, ne: u64, args: ExprList, start: u64, end: u64) -> (result: SemState) {
+    if count_exprs<P, N>(pages, stride, total, args) != 5 { return sem_drain(sem_emit(st, 32, ns, ne, 1)); }
+    return match args {
+        ECons { head: dst, tail: rest } => seed_copy_span_dst_at(st, dst, rest, ns, ne, start, end),
+        ENil => sem_drain(sem_emit(st, 32, ns, ne, 1))
+    };
+}
+fn seed_copy_span_dst_at(st: SemState, dst: Expr, args: ExprList, ns: u64, ne: u64, start: u64, end: u64) -> (result: SemState) {
+    return match args {
+        ECons { head: dst_at, tail: rest } => seed_copy_span_src(st, dst, dst_at, rest, ns, ne, start, end),
+        ENil => sem_drain(sem_emit(st, 32, ns, ne, 1))
+    };
+}
+fn seed_copy_span_src(st: SemState, dst: Expr, dst_at: Expr, args: ExprList, ns: u64, ne: u64, start: u64, end: u64) -> (result: SemState) {
+    return match args {
+        ECons { head: src, tail: rest } => seed_copy_span_src_at(st, dst, dst_at, src, rest, ns, ne, start, end),
+        ENil => sem_drain(sem_emit(st, 32, ns, ne, 1))
+    };
+}
+fn seed_copy_span_src_at(st: SemState, dst: Expr, dst_at: Expr, src: Expr, args: ExprList, ns: u64, ne: u64, start: u64, end: u64) -> (result: SemState) {
+    return match args {
+        ECons { head: src_at, tail: rest } => seed_copy_span_len(st, dst, dst_at, src, src_at, rest, ns, ne, start, end),
+        ENil => sem_drain(sem_emit(st, 32, ns, ne, 1))
+    };
+}
+fn seed_copy_span_len(st: SemState, dst: Expr, dst_at: Expr, src: Expr, src_at: Expr, args: ExprList, ns: u64, ne: u64, start: u64, end: u64) -> (result: SemState) {
+    return match args {
+        ECons { head: len, tail: rest } => push_copy_span_dst(st, dst, dst_at, src, src_at, len, ns, ne, start, end),
+        ENil => sem_drain(sem_emit(st, 32, ns, ne, 1))
+    };
+}
+fn push_copy_span_dst(st: SemState, dst: Expr, dst_at: Expr, src: Expr, src_at: Expr, len: Expr, ns: u64, ne: u64, start: u64, end: u64) -> (result: SemState) {
+    let span: ExprSpan = expr_span(dst);
+    let job: SemJob = SemJob { e: dst, exp: ExpTy.XNone };
+    let kont: SemKont = SemKont.KCopySpanDst { dst_at: dst_at, src: src, src_at: src_at, len: len, dst_start: span.start, dst_end: span.end, ns: ns, ne: ne, start: start, end: end };
+    return SemState { ..st, jobs: JobList.JCons { head: job, tail: st.jobs }, konts: KontList.QCons { head: kont, tail: st.konts } };
+}
+fn apply_copy_span_dst(st: SemState, dst_at: Expr, src: Expr, src_at: Expr, len: Expr, dst_start: u64, dst_end: u64, ns: u64, ne: u64, start: u64, end: u64) -> (result: SemState) {
+    let dst_ty: SemType = st.last_ty;
+    if !(is_sequence_sem(dst_ty)) { return sem_drain(sem_emit(st, 104, dst_start, dst_end, 1)); }
+    if !(sequence_is_exact_bound(dst_ty)) { return sem_drain(sem_emit(st, 105, start, end, 1)); }
+    let element_ty: SemType = sequence_sem_element(dst_ty);
+    if is_poison(element_ty) { return sem_drain(sem_emit(st, 104, dst_start, dst_end, 1)); }
+    let idx_span: ExprSpan = expr_span(dst_at);
+    let job: SemJob = SemJob { e: dst_at, exp: ExpTy.XSome { ty: SemType.TInt { width: 64, signed: false } } };
+    let kont: SemKont = SemKont.KCopySpanDstAt { dst_ty: dst_ty, element_ty: element_ty, src: src, src_at: src_at, len: len, idx_start: idx_span.start, idx_end: idx_span.end, ns: ns, ne: ne, start: start, end: end };
+    return SemState { ..st, jobs: JobList.JCons { head: job, tail: st.jobs }, konts: KontList.QCons { head: kont, tail: st.konts } };
+}
+fn apply_copy_span_dst_at(st: SemState, dst_ty: SemType, element_ty: SemType, src: Expr, src_at: Expr, len: Expr, idx_start: u64, idx_end: u64, ns: u64, ne: u64, start: u64, end: u64) -> (result: SemState) {
+    if !(is_u64_ty(st.last_ty)) { return sem_drain(sem_emit(st, 106, idx_start, idx_end, 1)); }
+    let src_span: ExprSpan = expr_span(src);
+    let job: SemJob = SemJob { e: src, exp: ExpTy.XNone };
+    let kont: SemKont = SemKont.KCopySpanSrc { dst_ty: dst_ty, element_ty: element_ty, src_at: src_at, len: len, src_start: src_span.start, src_end: src_span.end, ns: ns, ne: ne, start: start, end: end };
+    return SemState { ..st, jobs: JobList.JCons { head: job, tail: st.jobs }, konts: KontList.QCons { head: kont, tail: st.konts } };
+}
+fn apply_copy_span_src<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, dst_ty: SemType, element_ty: SemType, src_at: Expr, len: Expr, src_start: u64, src_end: u64, ns: u64, ne: u64, start: u64, end: u64) -> (result: SemState) {
+    let src_ty: SemType = st.last_ty;
+    if !(is_sequence_sem(src_ty)) { return sem_drain(sem_emit(st, 104, src_start, src_end, 1)); }
+    let src_elem: SemType = sequence_sem_element(src_ty);
+    if is_poison(src_elem) || !(sem_eq<P, N>(pages, stride, total, src_elem, element_ty)) { return sem_drain(sem_emit(st, 107, src_start, src_end, 1)); }
+    let idx_span: ExprSpan = expr_span(src_at);
+    let job: SemJob = SemJob { e: src_at, exp: ExpTy.XSome { ty: SemType.TInt { width: 64, signed: false } } };
+    let kont: SemKont = SemKont.KCopySpanSrcAt { dst_ty: dst_ty, len: len, idx_start: idx_span.start, idx_end: idx_span.end, ns: ns, ne: ne, start: start, end: end };
+    return SemState { ..st, jobs: JobList.JCons { head: job, tail: st.jobs }, konts: KontList.QCons { head: kont, tail: st.konts } };
+}
+fn apply_copy_span_src_at(st: SemState, dst_ty: SemType, len: Expr, idx_start: u64, idx_end: u64, ns: u64, ne: u64, start: u64, end: u64) -> (result: SemState) {
+    if !(is_u64_ty(st.last_ty)) { return sem_drain(sem_emit(st, 106, idx_start, idx_end, 1)); }
+    let len_span: ExprSpan = expr_span(len);
+    let job: SemJob = SemJob { e: len, exp: ExpTy.XSome { ty: SemType.TInt { width: 64, signed: false } } };
+    let kont: SemKont = SemKont.KCopySpanLen { dst_ty: dst_ty, len_start: len_span.start, len_end: len_span.end, ns: ns, ne: ne, start: start, end: end };
+    return SemState { ..st, jobs: JobList.JCons { head: job, tail: st.jobs }, konts: KontList.QCons { head: kont, tail: st.konts } };
+}
+fn apply_copy_span_len<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, dst_ty: SemType, len_start: u64, len_end: u64, ns: u64, ne: u64, start: u64, end: u64) -> (result: SemState) {
+    if !(is_u64_ty(st.last_ty)) { return sem_drain(sem_emit(st, 106, len_start, len_end, 1)); }
+    let identity: SemanticIdentity = canonical_operation_identity<P, N>(pages, stride, total, ns, ne);
+    let top: TOp = TOp.TOp { slot: 11, ty: dst_ty, argc: 5, ns: ns, ne: ne, identity: identity, start: start, end: end };
+    return sem_emit_top(sem_accept(st, dst_ty), top);
+}
 fn seed_enum_construct<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, ts: u64, te: u64, vs: u64, ve: u64, fields: ConstructFieldList, start: u64, end: u64, exp: ExpTy) -> (result: SemState) {
     let found: EnumFind = enum_lookup<P, N>(pages, stride, total, st.ctx.enumtab, ts, te);
     if found.found { return seed_local_enum_construct<P, N>(pages, stride, total, st, found.decl, ts, te, vs, ve, fields, start, end, exp); }
@@ -9567,6 +9659,11 @@ fn apply_kont<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
         KReplaceSeq { index: ix, element: el, seq_start: ss, seq_end: se, ns: ns, ne: ne, start: s, end: e } => apply_replace_seq(st, ix, el, ss, se, ns, ne, s, e),
         KReplaceIndex { base_ty: bt, element_ty: et, index: ix, element: el, idx_start: xs, idx_end: xe, ns: ns, ne: ne, start: s, end: e } => apply_replace_index(st, bt, et, ix, el, xs, xe, ns, ne, s, e),
         KReplaceElement { base_ty: bt, element_ty: et, index: ix, elem_start: es, elem_end: ee, ns: ns, ne: ne, start: s, end: e } => apply_replace_element<P, N>(pages, stride, total, st, bt, et, ix, es, ee, ns, ne, s, e),
+        KCopySpanDst { dst_at: da, src: sr, src_at: sa, len: ln, dst_start: ds, dst_end: de, ns: ns, ne: ne, start: s, end: e } => apply_copy_span_dst(st, da, sr, sa, ln, ds, de, ns, ne, s, e),
+        KCopySpanDstAt { dst_ty: dt, element_ty: et, src: sr, src_at: sa, len: ln, idx_start: xs, idx_end: xe, ns: ns, ne: ne, start: s, end: e } => apply_copy_span_dst_at(st, dt, et, sr, sa, ln, xs, xe, ns, ne, s, e),
+        KCopySpanSrc { dst_ty: dt, element_ty: et, src_at: sa, len: ln, src_start: ss, src_end: se, ns: ns, ne: ne, start: s, end: e } => apply_copy_span_src<P, N>(pages, stride, total, st, dt, et, sa, ln, ss, se, ns, ne, s, e),
+        KCopySpanSrcAt { dst_ty: dt, len: ln, idx_start: xs, idx_end: xe, ns: ns, ne: ne, start: s, end: e } => apply_copy_span_src_at(st, dt, ln, xs, xe, ns, ne, s, e),
+        KCopySpanLen { dst_ty: dt, len_start: ls, len_end: le, ns: ns, ne: ne, start: s, end: e } => apply_copy_span_len<P, N>(pages, stride, total, st, dt, ls, le, ns, ne, s, e),
         KSeqElem { remaining: remaining, element: element, result_ty: result_ty, count: count, elem_start: es, elem_end: ee, start: s, end: e } => apply_seq_elem<P, N>(pages, stride, total, st, remaining, element, result_ty, count, es, ee, s, e)
     };
 }
@@ -10174,7 +10271,7 @@ fn canonical_operation_identity_matches<P: Nat, N: Nat>(pages: [[byte; up_to N];
 // re-deriving the authorization proof; unlike calls, the operation node is
 // source-anchored by re-parsing, mirroring construction verification.
 fn verify_top_op<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, slot: u64, ty: SemType, argc: u64, ns: u64, ne: u64, identity: SemanticIdentity, start: u64, end: u64) -> (result: TDepth) {
-    if slot > 10 || argc != op_arity(slot) || is_poison(ty) || !(identity.valid) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
+    if slot > 11 || argc != op_arity(slot) || is_poison(ty) || !(identity.valid) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
     if !(op_verify_result_ok(slot, ty)) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
     if !(canonical_operation_identity_matches<P, N>(pages, stride, total, identity, ns, ne)) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
     if !(op_source_valid<P, N>(pages, stride, total, slot, ty, ns, ne, argc, start, end)) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
@@ -10191,6 +10288,7 @@ fn verify_top_special_op<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
     if slot == 8 { return verify_top_select<P, N>(pages, stride, total, st, t, ty); }
     if slot == 9 { return verify_top_sequence_view<P, N>(pages, stride, total, st, t, ty); }
     if slot == 10 { return verify_top_replace<P, N>(pages, stride, total, st, t, ty); }
+    if slot == 11 { return verify_top_copy_span<P, N>(pages, stride, total, st, t, ty); }
     return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false };
 }
 fn verify_top_sequence_index<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, ty: SemType) -> (result: TDepth) {
@@ -10290,12 +10388,48 @@ fn verify_top_replace_types<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], s
     if !(sequence_is_exact_bound(base_ty)) || is_poison(expected_elem) || !(is_u64_ty(index_ty)) || !(sem_eq<P, N>(pages, stride, total, elem_ty, expected_elem)) || !(sem_eq<P, N>(pages, stride, total, ty, base_ty)) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
     return TDepth { rest: t, stack: TyStack.WCons { head: ty, tail: rest }, depth: st.depth - 2, ok: true };
 }
+fn verify_top_copy_span<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, ty: SemType) -> (result: TDepth) {
+    return match st.stack {
+        WCons { head: len_ty, tail: after_len } => verify_top_copy_span_src_at<P, N>(pages, stride, total, st, t, ty, len_ty, after_len),
+        WNil => TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }
+    };
+}
+fn verify_top_copy_span_src_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, ty: SemType, len_ty: SemType, stack: TyStack) -> (result: TDepth) {
+    return match stack {
+        WCons { head: src_at_ty, tail: after_sa } => verify_top_copy_span_src<P, N>(pages, stride, total, st, t, ty, len_ty, src_at_ty, after_sa),
+        WNil => TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }
+    };
+}
+fn verify_top_copy_span_src<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, ty: SemType, len_ty: SemType, src_at_ty: SemType, stack: TyStack) -> (result: TDepth) {
+    return match stack {
+        WCons { head: src_ty, tail: after_src } => verify_top_copy_span_dst_at<P, N>(pages, stride, total, st, t, ty, len_ty, src_at_ty, src_ty, after_src),
+        WNil => TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }
+    };
+}
+fn verify_top_copy_span_dst_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, ty: SemType, len_ty: SemType, src_at_ty: SemType, src_ty: SemType, stack: TyStack) -> (result: TDepth) {
+    return match stack {
+        WCons { head: dst_at_ty, tail: after_da } => verify_top_copy_span_dst<P, N>(pages, stride, total, st, t, ty, len_ty, src_at_ty, src_ty, dst_at_ty, after_da),
+        WNil => TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }
+    };
+}
+fn verify_top_copy_span_dst<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, ty: SemType, len_ty: SemType, src_at_ty: SemType, src_ty: SemType, dst_at_ty: SemType, stack: TyStack) -> (result: TDepth) {
+    return match stack {
+        WCons { head: dst_ty, tail: rest } => verify_top_copy_span_types<P, N>(pages, stride, total, st, t, ty, dst_ty, dst_at_ty, src_ty, src_at_ty, len_ty, rest),
+        WNil => TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }
+    };
+}
+fn verify_top_copy_span_types<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, ty: SemType, dst_ty: SemType, dst_at_ty: SemType, src_ty: SemType, src_at_ty: SemType, len_ty: SemType, rest: TyStack) -> (result: TDepth) {
+    let dst_elem: SemType = sequence_sem_element(dst_ty);
+    let src_elem: SemType = sequence_sem_element(src_ty);
+    if !(sequence_is_exact_bound(dst_ty)) || !(is_sequence_sem(src_ty)) || is_poison(dst_elem) || is_poison(src_elem) || !(is_u64_ty(dst_at_ty)) || !(is_u64_ty(src_at_ty)) || !(is_u64_ty(len_ty)) || !(sem_eq<P, N>(pages, stride, total, src_elem, dst_elem)) || !(sem_eq<P, N>(pages, stride, total, ty, dst_ty)) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
+    return TDepth { rest: t, stack: TyStack.WCons { head: ty, tail: rest }, depth: st.depth - 4, ok: true };
+}
 fn op_verify_result_ok(slot: u64, ty: SemType) -> (result: bool) {
     if slot == 1 || slot == 8 { return !(is_poison(ty)); }
     if slot == 6 { return !(is_poison(ty)); }
     if slot == 7 { return cast_target_ok(ty); }
     if slot == 9 { return is_sequence_sem(ty); }
-    if slot == 10 { return sequence_is_exact_bound(ty); }
+    if slot == 10 || slot == 11 { return sequence_is_exact_bound(ty); }
     return is_u64_ty(ty);
 }
 fn op_source_valid<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, slot: u64, ty: SemType, ns: u64, ne: u64, argc: u64, start: u64, end: u64) -> (result: bool) {
@@ -10314,7 +10448,7 @@ fn op_source_valid<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
         SequenceLiteral { elements: xs, start: s, end: e } => false,
         ScalarMatch { subject: subject, arms: arms, start: s, end: e } => false,
         Binary { op: o, left: l, right: r, start: s, end: e } => false,
-        Call { name_start: cns, name_end: cne, args: a, targs: tg, start: s, end: e } => s == start && e == end && cns == ns && cne == ne && targ_list_empty(tg) && count_exprs<P, N>(pages, stride, total, a) == argc && ((slot == 8 && span_is_select<P, N>(pages, stride, total, cns, cne)) || (slot == 10 && span_is_replace<P, N>(pages, stride, total, cns, cne))),
+        Call { name_start: cns, name_end: cne, args: a, targs: tg, start: s, end: e } => s == start && e == end && cns == ns && cne == ne && targ_list_empty(tg) && count_exprs<P, N>(pages, stride, total, a) == argc && ((slot == 8 && span_is_select<P, N>(pages, stride, total, cns, cne)) || (slot == 10 && span_is_replace<P, N>(pages, stride, total, cns, cne)) || (slot == 11 && span_is_copy_span<P, N>(pages, stride, total, cns, cne))),
         Project { base: b, field_start: fs, field_end: fe, start: s, end: e, path: p } => false,
         FiniteMatch { subject: subject, arms: arms, start: s, end: e } => false,
         EnumConstruct { type_start: ts, type_end: te, variant_start: vs, variant_end: ve, fields: f, start: s, end: e } => false,
@@ -10331,6 +10465,10 @@ fn span_is_select<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
 fn span_is_replace<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
     if end <= start || end - start != 7 { return false; }
     return segment.byte_at_global<P, N>(pages, stride, total, start) == 114 && segment.byte_at_global<P, N>(pages, stride, total, start + 1) == 101 && segment.byte_at_global<P, N>(pages, stride, total, start + 2) == 112 && segment.byte_at_global<P, N>(pages, stride, total, start + 3) == 108 && segment.byte_at_global<P, N>(pages, stride, total, start + 4) == 97 && segment.byte_at_global<P, N>(pages, stride, total, start + 5) == 99 && segment.byte_at_global<P, N>(pages, stride, total, start + 6) == 101;
+}
+fn span_is_copy_span<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
+    if end <= start || end - start != 9 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, start) == 99 && segment.byte_at_global<P, N>(pages, stride, total, start + 1) == 111 && segment.byte_at_global<P, N>(pages, stride, total, start + 2) == 112 && segment.byte_at_global<P, N>(pages, stride, total, start + 3) == 121 && segment.byte_at_global<P, N>(pages, stride, total, start + 4) == 95 && segment.byte_at_global<P, N>(pages, stride, total, start + 5) == 115 && segment.byte_at_global<P, N>(pages, stride, total, start + 6) == 112 && segment.byte_at_global<P, N>(pages, stride, total, start + 7) == 97 && segment.byte_at_global<P, N>(pages, stride, total, start + 8) == 110;
 }
 fn cast_target_span_matches<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, type_kind: u64, type_start: u64, type_end: u64, ty: SemType) -> (result: bool) {
     let target: TyRes = resolve_type<P, N>(pages, stride, total, type_kind, type_start, type_end, RecordList.RNil, EnumList.GNil, NominalTypeIdentityList.NINil);
@@ -10803,6 +10941,7 @@ fn seed_call<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
     if !(got.found) {
         if stage0_intrinsic_known<P, N>(pages, stride, total, ns, ne) && targ_list_empty(tg) {
             if span_is_replace<P, N>(pages, stride, total, ns, ne) { return seed_replace_call<P, N>(pages, stride, total, st, ns, ne, args, start, end); }
+            if span_is_copy_span<P, N>(pages, stride, total, ns, ne) { return seed_copy_span_call<P, N>(pages, stride, total, st, ns, ne, args, start, end); }
             return seed_select_call<P, N>(pages, stride, total, st, ns, ne, args, start, end, exp);
         }
         return sem_drain(sem_emit(st, 32, ns, ne, 1));
@@ -11082,9 +11221,14 @@ fn seed_proj_name<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
     let found: EnumFind = enum_lookup<P, N>(pages, stride, total, st.ctx.enumtab, ns, ne);
     if found.found { return seed_variant_select<P, N>(pages, stride, total, st, found.decl, ns, ne, fs, fe, s, e, exp); }
     let bound: LookupRes = env_lookup<P, N>(pages, stride, total, st.env, ns, ne);
-    if !(bound.found) { return sem_drain(sem_emit(st, 42, ns, ne, 1)); }
-    let base: Expr = Expr.Name { start: ns, end: ne };
-    return seed_proj_base(st, base, fs, fe, s, e, exp);
+    if bound.found {
+        let base: Expr = Expr.Name { start: ns, end: ne };
+        return seed_proj_base(st, base, fs, fe, s, e, exp);
+    }
+    let nominal: NominalLookup = nominal_identity_at<P, N>(pages, stride, total, st.ctx.nominals, ns, ne);
+    let schema: ImportedEnumLookup = imported_enum_lookup(st.ctx.imported_enums, nominal.identity);
+    if nominal.found && schema.found { return seed_imported_unit_variant<P, N>(pages, stride, total, st, schema.schema, ns, ne, fs, fe, s, e, exp); }
+    return sem_drain(sem_emit(st, 42, ns, ne, 1));
 }
 fn seed_variant_select<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, decl: EnumDecl, ns: u64, ne: u64, fs: u64, fe: u64, s: u64, e: u64, exp: ExpTy) -> (result: SemState) {
     let variant: VariantScan = variant_scan<P, N>(pages, stride, total, decl.variants, fs, fe);
@@ -11508,7 +11652,7 @@ fn finish_proj_exp<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
     };
 }
 fn finish_proj_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, fty: SemType, top: TOp, r: SemType, start: u64, end: u64) -> (result: SemState) {
-    if sem_eq<P, N>(pages, stride, total, fty, r) { return sem_accept_top(st, fty, top); }
+    if sem_eq<P, N>(pages, stride, total, fty, r) || seq_borrow_ok<P, N>(pages, stride, total, fty, r) { return sem_accept_top(st, fty, top); }
     return sem_emit_top(sem_accept(sem_emit(st, 35, start, end, 1), fty), top);
 }
 // Function bodies: statement proving over the expression machine (F12).

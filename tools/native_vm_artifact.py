@@ -433,6 +433,23 @@ def _vm_inst_kind(
                 "evidence": {"runtime_checked": {"failure": "isolated"}},
             }
         }
+    if opcode == 24:
+        dst_ty = _body_type(inst["ty"], record_names, finite_names, rec_by_index, fin_by_index)
+        src_ty = _body_type(inst["from_ty"], record_names, finite_names, rec_by_index, fin_by_index)
+        assert isinstance(dst_ty, dict) and "sequence" in dst_ty and "exact" in dst_ty["sequence"]["bound"], (
+            f"SequenceCopy must produce exact destination sequence type: {dst_ty}"
+        )
+        assert isinstance(src_ty, dict) and "sequence" in src_ty, (
+            f"SequenceCopy source must be sequence type: {src_ty}"
+        )
+        return {
+            "SequenceCopy": {
+                "element_type": dst_ty["sequence"]["element"],
+                "dst_bound": dst_ty["sequence"]["bound"],
+                "src_bound": src_ty["sequence"]["bound"],
+                "evidence": {"runtime_checked": {"failure": "isolated"}},
+            }
+        }
     raise ValueError(f"unsupported VmInstruction opcode: {opcode}")
 
 

@@ -1,0 +1,780 @@
+{
+  "schema_version": 1,
+  "kind": "phase3-cli-production-parity",
+  "observed_at": "2026-12-12T18:55:54Z",
+  "environment_session_id": "ses_e7768efb29118519",
+  "baseline": {
+    "mncs_compiler_base": "24e0d60",
+    "mncs_vm": "3564465",
+    "mncs_cli": "428e2e4",
+    "locked_stage0": "6a3f6907",
+    "verified_successor_generation": "corrected_successor_a08ad74",
+    "verified_successor_artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+    "verified_successor_artifact_id": "sha256:ff48f05aaa3bde8e457dfdf532da7a68306b0f5da6668c5b32778fc13a9edc4f",
+    "verified_successor_fixed_point_receipt": "evidence/stage2-successor-fixed-point-20261212.json",
+    "prior_vm_production_parity_receipt": "evidence/phase3-vm-production-parity-20261212.json"
+  },
+  "compiler_source_hashes": {
+    "src/compiler/decl.mncs": "10192542852546239c47fb09390dadf051047c081a5ee4ebf4e38dc6df613f96",
+    "src/compiler/project.mncs": "c58ed5429f58354e3be5eff07932eb5476e8f01d30c713b8e80c6d04369f61b6",
+    "src/compiler/ssa.mncs": "79c14a3aadc02ecf4609d07f812eb9374411ff9a9ab080b333d95eab67563670",
+    "src/compiler/vm_emit.mncs": "1dd981fe618d182a94d48ec44f17894321be8643ec69cfebfb0dea74f1191338"
+  },
+  "cli_production_closure": {
+    "module_count": 8,
+    "total_pages_1024": 70,
+    "token_canonical_type_identity": "mncs:0.2:record-type:mncs.cli.token.v1::Token::bytes%3A%5Bbyte%3B%2064%5D%3Blen%3Au64%3Btruncated%3Abool%3B",
+    "sources": [
+      {
+        "source_id": "00_text_view.mncs",
+        "workspace_relative_path": "mncs-stdlib/library/std/text_view.mncs",
+        "sha256": "dec9ee39f224b0064a593bbdc536d798d20d5248c3cb8cca37ef33dd7dc3735f",
+        "bytes": 2400,
+        "pages_1024": 3
+      },
+      {
+        "source_id": "01_application.mncs",
+        "workspace_relative_path": "mncs-stdlib/library/std/application.mncs",
+        "sha256": "5669f67e921e71c0f54742325f06fddfe3b11692c1fe3d27ee515f8a3fd30c7e",
+        "bytes": 1711,
+        "pages_1024": 2
+      },
+      {
+        "source_id": "02_token.mncs",
+        "workspace_relative_path": "mncs-cli/src/cli/token.mncs",
+        "sha256": "773a22708ca80f752b0d3d9253f658c3ba036b585b6ccd04b818bba5d6cc35d8",
+        "bytes": 5777,
+        "pages_1024": 6
+      },
+      {
+        "source_id": "03_schema.mncs",
+        "workspace_relative_path": "mncs-cli/src/cli/schema.mncs",
+        "sha256": "db778bada68a636a5d268e1b93dec91859a09bed7215d4d5b982e91a6d9becc6",
+        "bytes": 5922,
+        "pages_1024": 6
+      },
+      {
+        "source_id": "04_parse.mncs",
+        "workspace_relative_path": "mncs-cli/src/cli/parse.mncs",
+        "sha256": "a1bdefbc5b09889be757676f9f099d7a0ef6b750ace82af43f94cadd677e1d21",
+        "bytes": 9570,
+        "pages_1024": 10
+      },
+      {
+        "source_id": "05_render.mncs",
+        "workspace_relative_path": "mncs-cli/src/cli/render.mncs",
+        "sha256": "214811a84a2a349bbd0d37de9f3e932869f4a1441a75d485c42a31834ecb4ba5",
+        "bytes": 4597,
+        "pages_1024": 5
+      },
+      {
+        "source_id": "06_outcome.mncs",
+        "workspace_relative_path": "mncs-cli/src/cli/outcome.mncs",
+        "sha256": "607c374fb85c6bbccb03cb0ef7c6da317bc904c588400c0e72fe8fb9e16ba477",
+        "bytes": 4364,
+        "pages_1024": 5
+      },
+      {
+        "source_id": "07_app.mncs",
+        "workspace_relative_path": "mncs-cli/src/cli/app.mncs",
+        "sha256": "a3a5788ba7367dce19a6ea60c95810217aaf1b1b56f1201a20677f019f9ad0c5",
+        "bytes": 33219,
+        "pages_1024": 33
+      }
+    ]
+  },
+  "verified_successor_before_cases": {
+    "vm-request-policy": {
+      "verdict": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+      "compiler_project_diagnostic_steps": 94454430,
+      "compiler_project_diagnostic_outcome": "completed",
+      "refusal_diagnosis": {
+        "compiler_generation": "corrected_successor_fixed_point_4096_1024",
+        "compiler_artifact_id": "sha256:ff48f05aaa3bde8e457dfdf532da7a68306b0f5da6668c5b32778fc13a9edc4f",
+        "compiler_artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+        "failing_callable": "mncs:0.2:function:mncs.std.text_scan.v1::equals",
+        "declaring_module": "mncs.std.text_scan.v1",
+        "earliest_failing_phase_code": 12,
+        "earliest_failing_phase": "provider_materialization",
+        "source_location": {
+          "start": 4960,
+          "end": 4966
+        },
+        "ssa_kind": 0,
+        "expected_type_kind": 0,
+        "observed_type_kind": 0,
+        "resource_exhaustion": null,
+        "known_development_correction": null,
+        "requires_successor_rebuild": false
+      }
+    },
+    "cli-dispatch": {
+      "verdict": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+      "compiler_project_diagnostic_steps": 65012404,
+      "compiler_project_diagnostic_outcome": "completed",
+      "refusal_diagnosis": {
+        "compiler_generation": "corrected_successor_fixed_point_4096_1024",
+        "compiler_artifact_id": "sha256:ff48f05aaa3bde8e457dfdf532da7a68306b0f5da6668c5b32778fc13a9edc4f",
+        "compiler_artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+        "failing_callable": "mncs:0.2:function:mncs.cli.app.v1::dispatch",
+        "declaring_module": "mncs.cli.app.v1",
+        "earliest_failing_phase_code": 1,
+        "earliest_failing_phase": "project_proof_or_ssa",
+        "source_location": {
+          "source_id": "07_app.mncs",
+          "start": 4089,
+          "end": 4099,
+          "snippet": "OptionKind",
+          "kind": "ProofFailed"
+        },
+        "ssa_kind": 0,
+        "expected_type_kind": 0,
+        "observed_type_kind": 0,
+        "resource_exhaustion": null,
+        "known_development_correction": null,
+        "requires_successor_rebuild": false
+      }
+    }
+  },
+  "corrected_development_candidate_attribution": {
+    "compiler_role": "corrected_source_candidate_emitter_not_verified_successor",
+    "emitter_specialization": "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_callable<128,1024>",
+    "successor_rebuild_deferred": true,
+    "cli_targets": {
+      "cli-token": {
+        "callable": "mncs:0.2:function:mncs.cli.token.v1::from_entry",
+        "generated_artifact": {
+          "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/phase3-cli-production-parity-20261212/candidate-accumulated/cli-token.artifact.json",
+          "artifact_id": "sha256:6e621bf4245a7d52e745c802b29b5e9260f9cf1930b61162cdc05d55e2d9190b",
+          "artifact_sha256": "65b2066a35f40c505c6a5380b9372aa1b308927262d39751bf3875212ea90a00",
+          "artifact_bytes": 10704,
+          "admitted": true,
+          "tampered_refused": true
+        }
+      },
+      "cli-schema": {
+        "callable": "mncs:0.2:function:mncs.cli.schema.v1::find_option",
+        "generated_artifact": {
+          "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/phase3-cli-production-parity-20261212/candidate-accumulated/cli-schema.artifact.json",
+          "artifact_id": "sha256:6d36c6329695246ae8f8efdfa164399d032b511a104f398b1ce269e0183a8bb9",
+          "artifact_sha256": "60bb26b9cfc6457bb1ee585b6e7493399d10e103da61218dfd43ecb3237e97ca",
+          "artifact_bytes": 40899,
+          "admitted": true,
+          "tampered_refused": true
+        }
+      },
+      "cli-parse": {
+        "callable": "mncs:0.2:function:mncs.cli.parse.v1::parse_args",
+        "generated_artifact": {
+          "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/phase3-cli-production-parity-20261212/candidate-accumulated/cli-parse.artifact.json",
+          "artifact_id": "sha256:81ae0e3f63a5d7e57817a0ae2b3bce2e53385f0016443dfb57eb052bfa8fed74",
+          "artifact_sha256": "5aa6927406b5c0a358d4acc1d0600b6d4c8ba0bb17972d0311ad1247aa3f1d1e",
+          "artifact_bytes": 283288,
+          "admitted": true,
+          "tampered_refused": true
+        }
+      },
+      "cli-render": {
+        "callable": "mncs:0.2:function:mncs.cli.render.v1::finish",
+        "generated_artifact": {
+          "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/phase3-cli-production-parity-20261212/candidate-accumulated/cli-render.artifact.json",
+          "artifact_id": "sha256:ec069d463124c3f92d2a100b9d4b71f778047f7b9d538f0c2b3c267bf87b39b9",
+          "artifact_sha256": "9b1635e0c7fe65202e4b77b8ca119bb4a81df608870977bc424560bf4ba2b81f",
+          "artifact_bytes": 5154,
+          "admitted": true,
+          "tampered_refused": true
+        }
+      },
+      "cli-dispatch": {
+        "callable": "mncs:0.2:function:mncs.cli.app.v1::dispatch",
+        "generated_artifact": {
+          "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/phase3-cli-production-parity-20261212/candidate-accumulated/cli-dispatch.artifact.json",
+          "artifact_id": "sha256:8c6c288574ae1a4428b01cad1783a45db9c3f0dab13b1f21ef573e52605c6334",
+          "artifact_sha256": "b722b6c711ac70865cc07822fbf8219f29d50943626eaa046099e55485d9751e",
+          "artifact_bytes": 1277961,
+          "admitted": true,
+          "tampered_refused": true
+        },
+        "determinism": {
+          "wire_equal": true,
+          "sealed_bytes_equal": true
+        },
+        "differential": {
+          "all_cases_passed": true,
+          "cases_passed": 22,
+          "total_cases": 22,
+          "expected_cases": 22,
+          "locked_stage0_oracle": {
+            "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+            "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+            "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+            "mode": "Stage0ModuleOracle"
+          },
+          "vm_elapsed_seconds": 1.8481,
+          "vm_peak_rss_bytes": 31633408,
+          "cases": [
+            {
+              "case": "bare_invocation_lists_commands",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 3570,
+              "max_memory_cells": 8268,
+              "summary": {
+                "has_outcome": true,
+                "outcome_disc": 0,
+                "class_disc": 0,
+                "exit_code": 0,
+                "stdout_len": 292,
+                "stdout_preview": "mncs - command index\n  help - show command help\n  schema - emit command schema\n ",
+                "stderr_len": 0,
+                "stderr_preview": ""
+              },
+              "mismatch": null
+            },
+            {
+              "case": "prog_only_lists_commands",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 3570,
+              "max_memory_cells": 8268,
+              "summary": {
+                "has_outcome": true,
+                "outcome_disc": 0,
+                "class_disc": 0,
+                "exit_code": 0,
+                "stdout_len": 292,
+                "stdout_preview": "mncs - command index\n  help - show command help\n  schema - emit command schema\n ",
+                "stderr_len": 0,
+                "stderr_preview": ""
+              },
+              "mismatch": null
+            },
+            {
+              "case": "unknown_command_is_usage",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 3470,
+              "max_memory_cells": 2839,
+              "summary": {
+                "has_outcome": false,
+                "outcome_disc": 2,
+                "class_disc": 3,
+                "exit_code": 64,
+                "stdout_len": 0,
+                "stdout_preview": "",
+                "stderr_len": 23,
+                "stderr_preview": "unknown command: bogus\n"
+              },
+              "mismatch": null
+            },
+            {
+              "case": "truncated_command_is_usage",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 2098,
+              "max_memory_cells": 2839,
+              "summary": {
+                "has_outcome": false,
+                "outcome_disc": 2,
+                "class_disc": 3,
+                "exit_code": 64,
+                "stdout_len": 0,
+                "stdout_preview": "",
+                "stderr_len": 15,
+                "stderr_preview": "token too long\n"
+              },
+              "mismatch": null
+            },
+            {
+              "case": "help_for_command",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 11062,
+              "max_memory_cells": 17754,
+              "summary": {
+                "has_outcome": true,
+                "outcome_disc": 0,
+                "class_disc": 0,
+                "exit_code": 0,
+                "stdout_len": 105,
+                "stdout_preview": "mncs verdict - map outcome to exit\nusage: mncs verdict [options]\noptions:\n  --ou",
+                "stderr_len": 0,
+                "stderr_preview": ""
+              },
+              "mismatch": null
+            },
+            {
+              "case": "help_unknown_command",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 6944,
+              "max_memory_cells": 3060,
+              "summary": {
+                "has_outcome": false,
+                "outcome_disc": 2,
+                "class_disc": 3,
+                "exit_code": 64,
+                "stdout_len": 0,
+                "stdout_preview": "",
+                "stderr_len": 21,
+                "stderr_preview": "unknown command: zzz\n"
+              },
+              "mismatch": null
+            },
+            {
+              "case": "commands_lists_index",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 5343,
+              "max_memory_cells": 8268,
+              "summary": {
+                "has_outcome": true,
+                "outcome_disc": 0,
+                "class_disc": 0,
+                "exit_code": 0,
+                "stdout_len": 292,
+                "stdout_preview": "mncs - command index\n  help - show command help\n  schema - emit command schema\n ",
+                "stderr_len": 0,
+                "stderr_preview": ""
+              },
+              "mismatch": null
+            },
+            {
+              "case": "version_contract",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 8737,
+              "max_memory_cells": 3131,
+              "summary": {
+                "has_outcome": true,
+                "outcome_disc": 0,
+                "class_disc": 0,
+                "exit_code": 0,
+                "stdout_len": 50,
+                "stdout_preview": "{\"name\":\"mncs-cli\",\"version\":[0,1,0],\"profile\":18}",
+                "stderr_len": 0,
+                "stderr_preview": ""
+              },
+              "mismatch": null
+            },
+            {
+              "case": "schema_for_version",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 15058,
+              "max_memory_cells": 20828,
+              "summary": {
+                "has_outcome": true,
+                "outcome_disc": 0,
+                "class_disc": 0,
+                "exit_code": 0,
+                "stdout_len": 95,
+                "stdout_preview": "{\"command\":\"version\",\"summary\":\"show cli version\",\"routing\":\"local\",\"owner\":\"cli",
+                "stderr_len": 0,
+                "stderr_preview": ""
+              },
+              "mismatch": null
+            },
+            {
+              "case": "schema_missing_command",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 4184,
+              "max_memory_cells": 2993,
+              "summary": {
+                "has_outcome": false,
+                "outcome_disc": 2,
+                "class_disc": 3,
+                "exit_code": 64,
+                "stdout_len": 0,
+                "stdout_preview": "",
+                "stderr_len": 26,
+                "stderr_preview": "missing required: command\n"
+              },
+              "mismatch": null
+            },
+            {
+              "case": "verdict_pass_maps_zero",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 8706,
+              "max_memory_cells": 3060,
+              "summary": {
+                "has_outcome": true,
+                "outcome_disc": 0,
+                "class_disc": 0,
+                "exit_code": 0,
+                "stdout_len": 47,
+                "stdout_preview": "{\"command\":\"verdict\",\"outcome\":\"pass\",\"exit\":0}",
+                "stderr_len": 0,
+                "stderr_preview": ""
+              },
+              "mismatch": null
+            },
+            {
+              "case": "verdict_fail_maps_one",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 9281,
+              "max_memory_cells": 3060,
+              "summary": {
+                "has_outcome": true,
+                "outcome_disc": 1,
+                "class_disc": 1,
+                "exit_code": 1,
+                "stdout_len": 47,
+                "stdout_preview": "{\"command\":\"verdict\",\"outcome\":\"fail\",\"exit\":1}",
+                "stderr_len": 0,
+                "stderr_preview": ""
+              },
+              "mismatch": null
+            },
+            {
+              "case": "verdict_unknown_maps_two",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 8842,
+              "max_memory_cells": 3060,
+              "summary": {
+                "has_outcome": true,
+                "outcome_disc": 2,
+                "class_disc": 2,
+                "exit_code": 2,
+                "stdout_len": 50,
+                "stdout_preview": "{\"command\":\"verdict\",\"outcome\":\"unknown\",\"exit\":2}",
+                "stderr_len": 0,
+                "stderr_preview": ""
+              },
+              "mismatch": null
+            },
+            {
+              "case": "verdict_bad_word_is_usage",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 6847,
+              "max_memory_cells": 3060,
+              "summary": {
+                "has_outcome": false,
+                "outcome_disc": 2,
+                "class_disc": 3,
+                "exit_code": 64,
+                "stdout_len": 0,
+                "stdout_preview": "",
+                "stderr_len": 23,
+                "stderr_preview": "unknown outcome: bogus\n"
+              },
+              "mismatch": null
+            },
+            {
+              "case": "verdict_missing_outcome",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 4184,
+              "max_memory_cells": 2993,
+              "summary": {
+                "has_outcome": false,
+                "outcome_disc": 2,
+                "class_disc": 3,
+                "exit_code": 64,
+                "stdout_len": 0,
+                "stdout_preview": "",
+                "stderr_len": 26,
+                "stderr_preview": "missing required: outcome\n"
+              },
+              "mismatch": null
+            },
+            {
+              "case": "forge_delegates_unknown",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 11471,
+              "max_memory_cells": 3518,
+              "summary": {
+                "has_outcome": true,
+                "outcome_disc": 2,
+                "class_disc": 2,
+                "exit_code": 2,
+                "stdout_len": 127,
+                "stdout_preview": "{\"command\":\"forge\",\"routing\":\"delegate\",\"owner\":\"forge\",\"action\":\"start\",\"target",
+                "stderr_len": 18,
+                "stderr_preview": "delegate to forge\n"
+              },
+              "mismatch": null
+            },
+            {
+              "case": "forge_missing_action",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 4184,
+              "max_memory_cells": 2993,
+              "summary": {
+                "has_outcome": false,
+                "outcome_disc": 2,
+                "class_disc": 3,
+                "exit_code": 64,
+                "stdout_len": 0,
+                "stdout_preview": "",
+                "stderr_len": 25,
+                "stderr_preview": "missing required: action\n"
+              },
+              "mismatch": null
+            },
+            {
+              "case": "test_delegates",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 8856,
+              "max_memory_cells": 3518,
+              "summary": {
+                "has_outcome": true,
+                "outcome_disc": 2,
+                "class_disc": 2,
+                "exit_code": 2,
+                "stdout_len": 120,
+                "stdout_preview": "{\"command\":\"test\",\"routing\":\"delegate\",\"owner\":\"test\",\"action\":\"run\",\"target\":nu",
+                "stderr_len": 17,
+                "stderr_preview": "delegate to test\n"
+              },
+              "mismatch": null
+            },
+            {
+              "case": "debug_delegates",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 8863,
+              "max_memory_cells": 3518,
+              "summary": {
+                "has_outcome": true,
+                "outcome_disc": 2,
+                "class_disc": 2,
+                "exit_code": 2,
+                "stdout_len": 125,
+                "stdout_preview": "{\"command\":\"debug\",\"routing\":\"delegate\",\"owner\":\"debug\",\"action\":\"show\",\"target\"",
+                "stderr_len": 18,
+                "stderr_preview": "delegate to debug\n"
+              },
+              "mismatch": null
+            },
+            {
+              "case": "doctor_delegates",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 8870,
+              "max_memory_cells": 3518,
+              "summary": {
+                "has_outcome": true,
+                "outcome_disc": 2,
+                "class_disc": 2,
+                "exit_code": 2,
+                "stdout_len": 130,
+                "stdout_preview": "{\"command\":\"doctor\",\"routing\":\"delegate\",\"owner\":\"doctor\",\"action\":\"check\",\"targ",
+                "stderr_len": 19,
+                "stderr_preview": "delegate to doctor\n"
+              },
+              "mismatch": null
+            },
+            {
+              "case": "version_rejects_unknown_option",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 5243,
+              "max_memory_cells": 2972,
+              "summary": {
+                "has_outcome": false,
+                "outcome_disc": 2,
+                "class_disc": 3,
+                "exit_code": 64,
+                "stdout_len": 0,
+                "stdout_preview": "",
+                "stderr_len": 24,
+                "stderr_preview": "unknown option: --bogus\n"
+              },
+              "mismatch": null
+            },
+            {
+              "case": "argv_count_exceeds_capacity_8",
+              "type_identity": "mncs:0.2:record-type:mncs.cli.outcome.v1::CommandExit::class%3AExitClass%3Bexit%3AApplicationExit%3Bhas_outcome%3Abool%3Boutcome%3AOutcome%3B",
+              "matches_locked_stage0": true,
+              "steps": 2085,
+              "max_memory_cells": 2839,
+              "summary": {
+                "has_outcome": false,
+                "outcome_disc": 2,
+                "class_disc": 3,
+                "exit_code": 64,
+                "stdout_len": 0,
+                "stdout_preview": "",
+                "stderr_len": 12,
+                "stderr_preview": "bad command\n"
+              },
+              "mismatch": null
+            }
+          ]
+        }
+      }
+    },
+    "affected_production_parity_rerun": {
+      "vm-request-policy": {
+        "entrypoints_passed": 8,
+        "cases_passed": 36,
+        "total_cases": 36,
+        "entrypoints": {
+          "resolve_request_policy_for_workload": {
+            "artifact_id": "sha256:0333649018316f27dcf535a2896ec9ed1a36880425b7972055d363758293fced",
+            "cases_passed": 16,
+            "total_cases": 16
+          },
+          "classify_artifact_schema": {
+            "artifact_id": "sha256:b361319bce42bd53710ed37a72c17cc3a20d156468a6fac19b89e01b445df1ad",
+            "cases_passed": 3,
+            "total_cases": 3
+          },
+          "classify_vm_contract": {
+            "artifact_id": "sha256:2ab1473cc653a1c5c553a9355fb91843de055192166dfef0df8825a20c19ba8e",
+            "cases_passed": 2,
+            "total_cases": 2
+          },
+          "classify_ssa_schema": {
+            "artifact_id": "sha256:e752a8d867c718f515b67ebf227da3425f444ed4ff3cf32e8a8591456e26d53b",
+            "cases_passed": 3,
+            "total_cases": 3
+          },
+          "classify_bound_dimensions": {
+            "artifact_id": "sha256:b029ac0c73b4cf19fff7a144ae701997f3fb8b893135f274882b150fb89b6fd4",
+            "cases_passed": 3,
+            "total_cases": 3
+          },
+          "merge_runtime_envelope": {
+            "artifact_id": "sha256:22c9c24b5f31a83eaeb7d0bf042b5fcd859e079c8ac706d629a767e04c457ed9",
+            "cases_passed": 3,
+            "total_cases": 3
+          },
+          "is_completed_outcome": {
+            "artifact_id": "sha256:fb4dfbd2bd63807fff63af64c9ce77a2957a3cb6f7b4862d41a1c8759e2324d1",
+            "cases_passed": 3,
+            "total_cases": 3
+          },
+          "resolve_call_policy": {
+            "artifact_id": "sha256:c0575b2e4c8671073a2e0e77b6d3bbd16509ddcdcc0b1043fc8e0395427977b0",
+            "cases_passed": 3,
+            "total_cases": 3
+          }
+        }
+      },
+      "vm-batch-summary": {
+        "artifact_id": "sha256:0245984d9477a640e970867ef8914ea56fe2186984473a257d3762b1ec95b7f4",
+        "cases_passed": 12,
+        "total_cases": 12
+      },
+      "cli-outcome": {
+        "artifact_id": "sha256:51c1e81997d4e9b24d168dc80264c77cee291ff5288f814a481965db6beaeee8",
+        "cases_passed": 6,
+        "total_cases": 6
+      }
+    }
+  },
+  "accumulated_compiler_corrections_since_a08ad74": [
+    {
+      "id": "decl_iterate_generic_exact_bound",
+      "original_verified_successor_failure": "vm-request-policy (mncs.std.text_scan.v1::equals, phase 12 provider_materialization, 4960..4966)",
+      "reduced_reproducer": "tests/decl_iterate_generic_exact_bound_suite.mncs",
+      "owning_files": [
+        "src/compiler/decl.mncs"
+      ],
+      "owning_functions": [
+        "mncs:0.2:function:mncs.compiler.decl.v1::iterate_generic_bound"
+      ],
+      "native_regression_obligation": "mncs-compiler.decl-iterate-generic-exact-bound-native",
+      "candidate_differential_result": "vm-request-policy 8/8 entrypoints (36/36 cases) PASS",
+      "affected_production_targets": [
+        "vm-request-policy"
+      ],
+      "requires_successor_rebuild": true
+    },
+    {
+      "id": "copy_span_intrinsic",
+      "original_verified_successor_failure": "cli-token (2039..2048), cli-schema (1973..1982), cli-render (1681..1690) ProofFailed at copy_span",
+      "reduced_reproducer": "tests/decl_copy_span_intrinsic_suite.mncs",
+      "owning_files": [
+        "src/compiler/decl.mncs",
+        "src/compiler/ssa.mncs",
+        "src/compiler/vm_emit.mncs",
+        "tools/native_vm_artifact.py"
+      ],
+      "owning_functions": [
+        "mncs:0.2:function:mncs.compiler.decl.v1::seed_copy_span_call",
+        "mncs:0.2:function:mncs.compiler.decl.v1::verify_top_copy_span",
+        "mncs:0.2:function:mncs.compiler.ssa.v1::lower_value_ssa",
+        "mncs:0.2:function:mncs.compiler.vm_emit.v1::emit_vm_inst"
+      ],
+      "native_regression_obligation": "mncs-compiler.decl-copy-span-intrinsic-native",
+      "candidate_differential_result": "cli-token, cli-schema, cli-render, cli-dispatch (22/22) PASS",
+      "affected_production_targets": [
+        "cli-token",
+        "cli-schema",
+        "cli-render",
+        "cli-dispatch"
+      ],
+      "requires_successor_rebuild": true
+    },
+    {
+      "id": "unqualified_imported_unit_enum_variant",
+      "original_verified_successor_failure": "cli-dispatch (07_app.mncs 4089..4099 ProofFailed at OptionKind)",
+      "reduced_reproducer": "tests/project_aliased_unqualified_unit_enum_suite.mncs",
+      "owning_files": [
+        "src/compiler/decl.mncs"
+      ],
+      "owning_functions": [
+        "mncs:0.2:function:mncs.compiler.decl.v1::project_base_nominal_reference",
+        "mncs:0.2:function:mncs.compiler.decl.v1::seed_proj_name"
+      ],
+      "native_regression_obligation": "mncs-compiler.project-aliased-unqualified-unit-enum-native",
+      "candidate_differential_result": "cli-dispatch 22/22 cases PASS",
+      "affected_production_targets": [
+        "cli-dispatch"
+      ],
+      "requires_successor_rebuild": true
+    },
+    {
+      "id": "exact_to_view_projection_return",
+      "original_verified_successor_failure": "cli-render (render.mncs::finish returning [byte; 1024] field projection into [byte; up_to 1024] return type)",
+      "reduced_reproducer": "tests/decl_exact_to_view_proj_return_suite.mncs",
+      "owning_files": [
+        "src/compiler/decl.mncs",
+        "src/compiler/ssa.mncs",
+        "src/compiler/vm_emit.mncs"
+      ],
+      "owning_functions": [
+        "mncs:0.2:function:mncs.compiler.decl.v1::finish_proj_req",
+        "mncs:0.2:function:mncs.compiler.ssa.v1::verify_return_term",
+        "mncs:0.2:function:mncs.compiler.vm_emit.v1::verify_vm_return_type"
+      ],
+      "native_regression_obligation": "mncs-compiler.decl-exact-to-view-proj-return-native",
+      "candidate_differential_result": "cli-render and cli-dispatch (22/22) PASS",
+      "affected_production_targets": [
+        "cli-render",
+        "cli-dispatch"
+      ],
+      "requires_successor_rebuild": true
+    },
+    {
+      "id": "project_diamond_import_nominal_dedup",
+      "original_verified_successor_failure": "cli-parse and cli-dispatch (parse.mncs importing token and schema -> token caused duplicate nominal count)",
+      "reduced_reproducer": "tests/project_diamond_import_nominal_suite.mncs",
+      "owning_files": [
+        "src/compiler/project.mncs"
+      ],
+      "owning_functions": [
+        "mncs:0.2:function:mncs.compiler.project.v1::resolve_nominal_use_one"
+      ],
+      "native_regression_obligation": "mncs-compiler.project-diamond-import-nominal-native",
+      "candidate_differential_result": "cli-parse and cli-dispatch (22/22) PASS",
+      "affected_production_targets": [
+        "cli-parse",
+        "cli-dispatch"
+      ],
+      "requires_successor_rebuild": true
+    }
+  ],
+  "canonical_compiler_promotion_claimed": false
+}

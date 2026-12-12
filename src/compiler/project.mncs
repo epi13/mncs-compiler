@@ -1456,7 +1456,8 @@ fn resolve_nominal_use_one<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], f
     let same: bool = first || decl.semantic_identity_equal(st.identity, identity);
     let previous_identity: decl.SemanticIdentity = select_semantic_identity(first, identity, st.identity);
     if first { return NominalUseWalk { ..st, uses: rest, found: true, count: st.count + 1, identity: previous_identity }; }
-    return NominalUseWalk { ..st, uses: rest, found: st.found && same, count: st.count + 1, identity: previous_identity };
+    if same { return NominalUseWalk { ..st, uses: rest, found: st.found, count: st.count, identity: previous_identity }; }
+    return NominalUseWalk { ..st, uses: rest, found: false, count: st.count + 1, identity: previous_identity };
 }
 fn nominal_span_matches_use<N: Nat>(pages: [[byte; up_to N]; up_to 1024], stride: u64, total: u64, span: decl.NominalTypeSpan, usage: decl.UseDecl) -> (result: bool) {
     if span.end <= span.start { return false; }

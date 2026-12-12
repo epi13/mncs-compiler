@@ -2233,6 +2233,7 @@ fn lower_top_op<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
     if slot == 8 { return lower_select_op<P, N>(pages, stride, total, st, rest, ty, argc, popped.arguments, popped.stack, ns, ne, identity, start, end); }
     if slot == 9 { return lower_sequence_view_op<P, N>(pages, stride, total, st, rest, ty, argc, popped.arguments, popped.stack, ns, ne, identity, start, end); }
     if slot == 10 { return lower_sequence_replace_op<P, N>(pages, stride, total, st, rest, ty, argc, popped.arguments, popped.stack, ns, ne, identity, start, end); }
+    if slot == 11 { return lower_sequence_copy_op<P, N>(pages, stride, total, st, rest, ty, argc, popped.arguments, popped.stack, ns, ne, identity, start, end); }
     if slot > 4 { return ExprBuild { ..st, rest: rest, ok: false }; }
     let value: Value = Value { id: st.next_value, ty: ty, owner_block: st.block, kind: 2, index: st.sequence };
     let inst: Instruction = Instruction { id: st.next_instruction, sequence: st.sequence, kind: 9, operator: slot, result: value.id, ty: ty, inputs: popped.arguments, argc: argc, params: decl.BindList.BNil, identity: identity, nominal_identity: st.empty_id, variant_start: 0, variant_end: 0, binding_start: ns, binding_end: ne, effects: decl.EffectIdentityList.EINil, capabilities: decl.CapabilityIdentityList.CINil, start: start, end: end };
@@ -2305,6 +2306,56 @@ fn sequence_replace_values_match<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
     let elem_value: LookupValue = find_value<P, N>(pages, stride, total, values, element.value);
     let element_ty: decl.SemType = decl.sequence_sem_element(base_value.value.ty);
     return id_list_empty(trailing) && base_value.found && index_value.found && elem_value.found && sequence_value_type(base_value.value.ty) && decl.sequence_is_exact_bound(base_value.value.ty) && !(decl.is_poison(element_ty)) && decl.is_u64_ty(index_value.value.ty) && decl.sem_eq<P, N>(pages, stride, total, elem_value.value.ty, element_ty) && decl.sem_eq<P, N>(pages, stride, total, base_value.value.ty, result_type) && supported_value_type<P, N>(pages, stride, total, base_value.value.ty, nominals) && supported_value_type<P, N>(pages, stride, total, result_type, nominals);
+}
+fn lower_sequence_copy_op<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprBuild, rest: decl.TOpList, ty: decl.SemType, argc: u64, arguments: IdList, remaining: ValueStack, ns: u64, ne: u64, identity: decl.SemanticIdentity, start: u64, end: u64) -> (result: ExprBuild) {
+    let valid: bool = sequence_copy_contract_ok<P, N>(pages, stride, total, st.values, st.nominals, arguments, ty, argc, ns, ne, identity, decl.EffectIdentityList.EINil, decl.CapabilityIdentityList.CINil, start, end);
+    let value: Value = Value { id: st.next_value, ty: ty, owner_block: st.block, kind: 2, index: st.sequence };
+    let inst: Instruction = Instruction { id: st.next_instruction, sequence: st.sequence, kind: 20, operator: 11, result: value.id, ty: ty, inputs: arguments, argc: 5, params: decl.BindList.BNil, identity: identity, nominal_identity: st.empty_id, variant_start: 0, variant_end: 0, binding_start: ns, binding_end: ne, effects: decl.EffectIdentityList.EINil, capabilities: decl.CapabilityIdentityList.CINil, start: start, end: end };
+    return ExprBuild { rest: rest, env: st.env, stack: ValueStack.WCons { head: value, tail: remaining }, instructions: InstructionList.QCons { head: inst, tail: st.instructions }, values: ValueList.VCons { head: value, tail: st.values }, next_value: st.next_value + 1, next_instruction: st.next_instruction + 1, sequence: st.sequence + 1, block: st.block, parameters: st.parameters, generated_blocks: st.generated_blocks, next_block_id: st.next_block_id, nominals: st.nominals, empty_id: st.empty_id, ok: st.ok && valid, failure_op: select(st.failure_op > 0, st.failure_op, select(valid, 0, 3)) };
+}
+fn sequence_copy_contract_ok<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, values: ValueList, nominals: decl.NominalTypeIdentityList, arguments: IdList, ty: decl.SemType, argc: u64, ns: u64, ne: u64, identity: decl.SemanticIdentity, effects: decl.EffectIdentityList, capabilities: decl.CapabilityIdentityList, start: u64, end: u64) -> (result: bool) {
+    let source_ok: bool = ns < ne && decl.op_source_valid<P, N>(pages, stride, total, 11, ty, ns, ne, argc, start, end);
+    return argc == 5 && decl.sequence_is_exact_bound(ty) && identity.valid && decl.canonical_operation_identity_matches<P, N>(pages, stride, total, identity, ns, ne) && source_ok && sequence_copy_inputs_valid<P, N>(pages, stride, total, values, arguments, ty, nominals) && effect_identities_empty(effects) && capability_identities_empty(capabilities) && decl.signature_identity_valid<P, N>(pages, stride, total, effects, capabilities);
+}
+fn sequence_copy_inputs_valid<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, values: ValueList, arguments: IdList, result_type: decl.SemType, nominals: decl.NominalTypeIdentityList) -> (result: bool) {
+    return match arguments {
+        IdList.INil => false,
+        IdList.ICons { head: dst, tail: rest } => sequence_copy_dst_at_input<P, N>(pages, stride, total, values, dst, rest, result_type, nominals)
+    };
+}
+fn sequence_copy_dst_at_input<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, values: ValueList, dst: Id, rest: IdList, result_type: decl.SemType, nominals: decl.NominalTypeIdentityList) -> (result: bool) {
+    return match rest {
+        IdList.INil => false,
+        IdList.ICons { head: dst_at, tail: after_da } => sequence_copy_src_input<P, N>(pages, stride, total, values, dst, dst_at, after_da, result_type, nominals)
+    };
+}
+fn sequence_copy_src_input<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, values: ValueList, dst: Id, dst_at: Id, rest: IdList, result_type: decl.SemType, nominals: decl.NominalTypeIdentityList) -> (result: bool) {
+    return match rest {
+        IdList.INil => false,
+        IdList.ICons { head: src, tail: after_src } => sequence_copy_src_at_input<P, N>(pages, stride, total, values, dst, dst_at, src, after_src, result_type, nominals)
+    };
+}
+fn sequence_copy_src_at_input<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, values: ValueList, dst: Id, dst_at: Id, src: Id, rest: IdList, result_type: decl.SemType, nominals: decl.NominalTypeIdentityList) -> (result: bool) {
+    return match rest {
+        IdList.INil => false,
+        IdList.ICons { head: src_at, tail: after_sa } => sequence_copy_len_input<P, N>(pages, stride, total, values, dst, dst_at, src, src_at, after_sa, result_type, nominals)
+    };
+}
+fn sequence_copy_len_input<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, values: ValueList, dst: Id, dst_at: Id, src: Id, src_at: Id, rest: IdList, result_type: decl.SemType, nominals: decl.NominalTypeIdentityList) -> (result: bool) {
+    return match rest {
+        IdList.INil => false,
+        IdList.ICons { head: len, tail: trailing } => sequence_copy_values_match<P, N>(pages, stride, total, values, dst, dst_at, src, src_at, len, trailing, result_type, nominals)
+    };
+}
+fn sequence_copy_values_match<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, values: ValueList, dst: Id, dst_at: Id, src: Id, src_at: Id, len: Id, trailing: IdList, result_type: decl.SemType, nominals: decl.NominalTypeIdentityList) -> (result: bool) {
+    let dst_value: LookupValue = find_value<P, N>(pages, stride, total, values, dst.value);
+    let dst_at_value: LookupValue = find_value<P, N>(pages, stride, total, values, dst_at.value);
+    let src_value: LookupValue = find_value<P, N>(pages, stride, total, values, src.value);
+    let src_at_value: LookupValue = find_value<P, N>(pages, stride, total, values, src_at.value);
+    let len_value: LookupValue = find_value<P, N>(pages, stride, total, values, len.value);
+    let dst_elem: decl.SemType = decl.sequence_sem_element(dst_value.value.ty);
+    let src_elem: decl.SemType = decl.sequence_sem_element(src_value.value.ty);
+    return id_list_empty(trailing) && dst_value.found && dst_at_value.found && src_value.found && src_at_value.found && len_value.found && sequence_value_type(dst_value.value.ty) && decl.sequence_is_exact_bound(dst_value.value.ty) && sequence_value_type(src_value.value.ty) && !(decl.is_poison(dst_elem)) && !(decl.is_poison(src_elem)) && decl.sem_eq<P, N>(pages, stride, total, src_elem, dst_elem) && decl.is_u64_ty(dst_at_value.value.ty) && decl.is_u64_ty(src_at_value.value.ty) && decl.is_u64_ty(len_value.value.ty) && decl.sem_eq<P, N>(pages, stride, total, dst_value.value.ty, result_type) && supported_value_type<P, N>(pages, stride, total, dst_value.value.ty, nominals) && supported_value_type<P, N>(pages, stride, total, src_value.value.ty, nominals) && supported_value_type<P, N>(pages, stride, total, result_type, nominals);
 }
 fn lower_sequence_view_op<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprBuild, rest: decl.TOpList, ty: decl.SemType, argc: u64, arguments: IdList, remaining: ValueStack, ns: u64, ne: u64, identity: decl.SemanticIdentity, start: u64, end: u64) -> (result: ExprBuild) {
     return match arguments {
@@ -3190,10 +3241,14 @@ fn verify_instruction<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
     if inst.kind == 17 { return verify_sequence_view_instruction<P, N>(pages, stride, total, function, inst); }
     if inst.kind == 18 { return verify_sequence_construct_instruction<P, N>(pages, stride, total, function, inst); }
     if inst.kind == 19 { return verify_sequence_replace_instruction<P, N>(pages, stride, total, function, inst); }
+    if inst.kind == 20 { return verify_sequence_copy_instruction<P, N>(pages, stride, total, function, inst); }
     return false;
 }
 fn verify_sequence_replace_instruction<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, inst: Instruction) -> (result: bool) {
     return inst.kind == 19 && inst.operator == 10 && decl.bind_list_empty(inst.params) && !(inst.nominal_identity.valid) && inst.variant_start == 0 && inst.variant_end == 0 && sequence_replace_contract_ok<P, N>(pages, stride, total, function.values, function.nominals, inst.inputs, inst.ty, inst.argc, inst.binding_start, inst.binding_end, inst.identity, inst.effects, inst.capabilities, inst.start, inst.end);
+}
+fn verify_sequence_copy_instruction<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, inst: Instruction) -> (result: bool) {
+    return inst.kind == 20 && inst.operator == 11 && decl.bind_list_empty(inst.params) && !(inst.nominal_identity.valid) && inst.variant_start == 0 && inst.variant_end == 0 && sequence_copy_contract_ok<P, N>(pages, stride, total, function.values, function.nominals, inst.inputs, inst.ty, inst.argc, inst.binding_start, inst.binding_end, inst.identity, inst.effects, inst.capabilities, inst.start, inst.end);
 }
 fn verify_sequence_construct_instruction<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, inst: Instruction) -> (result: bool) {
     if inst.kind != 18 || inst.operator != inst.argc || inst.argc > 1024 { return false; }
@@ -4352,7 +4407,7 @@ fn verify_branch_term<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
 }
 fn verify_return_term<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, block: u64, value: u64, before: u64) -> (result: bool) {
     let found: LookupValue = find_value<P, N>(pages, stride, total, function.values, value);
-    return found.found && decl.sem_eq<P, N>(pages, stride, total, found.value.ty, function.result_type) && value_available<P, N>(pages, stride, total, function.values, value, block, before);
+    return found.found && (decl.sem_eq<P, N>(pages, stride, total, found.value.ty, function.result_type) || decl.seq_borrow_ok<P, N>(pages, stride, total, found.value.ty, function.result_type)) && value_available<P, N>(pages, stride, total, function.values, value, block, before);
 }
 fn value_available<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, values: ValueList, id: u64, block: u64, before: u64) -> (result: bool) {
     let found: LookupValue = find_value<P, N>(pages, stride, total, values, id);

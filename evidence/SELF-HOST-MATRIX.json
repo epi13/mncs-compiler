@@ -30597,11 +30597,11 @@
     "evidence_sha256": "d351015d1ebc83d247c150092f7000f1f0b771c00046558d11d3b2ce19b38b1c"
   },
   "production_family_parity": {
-    "campaign_key": "phase3_vm_production_parity_20261212",
+    "campaign_key": "phase3_cli_production_parity_20261212",
     "selected_conformance_generation": "corrected_successor_a08ad74",
     "selected_compiler_artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
-    "evidence_artifact": "evidence/phase3-vm-production-parity-20261212.json",
-    "evidence_sha256": "3aea58ab02492e5c1e14660963f9fb5b94c39d8f6e07c8c40f7a7d8100847021"
+    "evidence_artifact": "evidence/phase3-cli-production-parity-20261212.json",
+    "evidence_sha256": "8ab86876ae7e0d0ed0c0e00bc7e28605eef46b3368f87a6c2ad62c3d9a5cf7a0"
   },
   "phase3_vm_production_parity_20261212": {
     "kind": "phase3-vm-production-parity",
@@ -30721,5 +30721,221 @@
     "canonical_compiler_promotion_claimed": false,
     "evidence_artifact": "evidence/phase3-vm-production-parity-20261212.json",
     "evidence_sha256": "3aea58ab02492e5c1e14660963f9fb5b94c39d8f6e07c8c40f7a7d8100847021"
+  },
+  "phase3_cli_production_parity_20261212": {
+    "kind": "phase3-cli-production-parity",
+    "status": "passed_cli_dispatcher_22_of_22_and_vm_parity_rerun_on_accumulated_candidate_successor_rebuild_ready",
+    "observed_at": "2026-12-12T18:55:54Z",
+    "selected_conformance_generation": "corrected_successor_a08ad74",
+    "selected_compiler_artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+    "selected_compiler_artifact_id": "sha256:ff48f05aaa3bde8e457dfdf532da7a68306b0f5da6668c5b32778fc13a9edc4f",
+    "coverage": {
+      "cli-outcome": "COMPILER_PASS_MATCHES_STAGE0 (6/6 on verified successor and accumulated candidate)",
+      "lang-cre1-combine": "COMPILER_PASS_MATCHES_STAGE0 (9/9 on verified successor)",
+      "lang-cre1-non-exhaustive": "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE",
+      "doctor-healthy-pair-bare-use": "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE",
+      "vm-batch-summary": "COMPILER_PASS_MATCHES_STAGE0 (12/12 on verified successor and accumulated candidate)",
+      "vm-request-policy": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on verified successor (500M-step diagnostic completed in 94.5M steps); 8/8 entrypoints (36/36 cases) PASS on accumulated candidate",
+      "cli-token": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on verified successor; compiled, admitted, tamper-refused on accumulated candidate",
+      "cli-schema": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on verified successor; compiled, admitted, tamper-refused on accumulated candidate",
+      "cli-parse": "compiled, admitted, tamper-refused on accumulated candidate",
+      "cli-render": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on verified successor; compiled, admitted, tamper-refused on accumulated candidate",
+      "cli-dispatch": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on verified successor (65.0M-step diagnostic: 07_app.mncs 4089..4099 OptionKind); 22/22 CommandExit cases PASS vs locked Stage-0 on accumulated candidate (deterministic, tamper-refused)"
+    },
+    "outstanding_discrepancies": [
+      {
+        "target": "vm-request-policy",
+        "callable": "mncs:0.2:function:mncs.vm.request_policy.v1::resolve_request_policy_for_workload",
+        "owning_layer": "declaration_proof",
+        "candidate_fix_verified": true,
+        "requires_successor_rebuild": true
+      },
+      {
+        "target": "cli-dispatch",
+        "callable": "mncs:0.2:function:mncs.cli.app.v1::dispatch",
+        "owning_layer": "declaration_proof_and_project_nominal_and_vm_emit",
+        "candidate_fix_verified": true,
+        "candidate_cases_passed": "22/22 CommandExit cases",
+        "requires_successor_rebuild": true
+      }
+    ],
+    "accumulated_compiler_corrections_since_a08ad74": [
+      {
+        "id": "decl_iterate_generic_exact_bound",
+        "original_verified_successor_failure": "vm-request-policy (mncs.std.text_scan.v1::equals, phase 12 provider_materialization, 4960..4966)",
+        "reduced_reproducer": "tests/decl_iterate_generic_exact_bound_suite.mncs",
+        "owning_files": [
+          "src/compiler/decl.mncs"
+        ],
+        "owning_functions": [
+          "mncs:0.2:function:mncs.compiler.decl.v1::iterate_generic_bound"
+        ],
+        "native_regression_obligation": "mncs-compiler.decl-iterate-generic-exact-bound-native",
+        "candidate_differential_result": "vm-request-policy 8/8 entrypoints (36/36 cases) PASS",
+        "affected_production_targets": [
+          "vm-request-policy"
+        ],
+        "requires_successor_rebuild": true
+      },
+      {
+        "id": "copy_span_intrinsic",
+        "original_verified_successor_failure": "cli-token (2039..2048), cli-schema (1973..1982), cli-render (1681..1690) ProofFailed at copy_span",
+        "reduced_reproducer": "tests/decl_copy_span_intrinsic_suite.mncs",
+        "owning_files": [
+          "src/compiler/decl.mncs",
+          "src/compiler/ssa.mncs",
+          "src/compiler/vm_emit.mncs",
+          "tools/native_vm_artifact.py"
+        ],
+        "owning_functions": [
+          "mncs:0.2:function:mncs.compiler.decl.v1::seed_copy_span_call",
+          "mncs:0.2:function:mncs.compiler.decl.v1::verify_top_copy_span",
+          "mncs:0.2:function:mncs.compiler.ssa.v1::lower_value_ssa",
+          "mncs:0.2:function:mncs.compiler.vm_emit.v1::emit_vm_inst"
+        ],
+        "native_regression_obligation": "mncs-compiler.decl-copy-span-intrinsic-native",
+        "candidate_differential_result": "cli-token, cli-schema, cli-render, cli-dispatch (22/22) PASS",
+        "affected_production_targets": [
+          "cli-token",
+          "cli-schema",
+          "cli-render",
+          "cli-dispatch"
+        ],
+        "requires_successor_rebuild": true
+      },
+      {
+        "id": "unqualified_imported_unit_enum_variant",
+        "original_verified_successor_failure": "cli-dispatch (07_app.mncs 4089..4099 ProofFailed at OptionKind)",
+        "reduced_reproducer": "tests/project_aliased_unqualified_unit_enum_suite.mncs",
+        "owning_files": [
+          "src/compiler/decl.mncs"
+        ],
+        "owning_functions": [
+          "mncs:0.2:function:mncs.compiler.decl.v1::project_base_nominal_reference",
+          "mncs:0.2:function:mncs.compiler.decl.v1::seed_proj_name"
+        ],
+        "native_regression_obligation": "mncs-compiler.project-aliased-unqualified-unit-enum-native",
+        "candidate_differential_result": "cli-dispatch 22/22 cases PASS",
+        "affected_production_targets": [
+          "cli-dispatch"
+        ],
+        "requires_successor_rebuild": true
+      },
+      {
+        "id": "exact_to_view_projection_return",
+        "original_verified_successor_failure": "cli-render (render.mncs::finish returning [byte; 1024] field projection into [byte; up_to 1024] return type)",
+        "reduced_reproducer": "tests/decl_exact_to_view_proj_return_suite.mncs",
+        "owning_files": [
+          "src/compiler/decl.mncs",
+          "src/compiler/ssa.mncs",
+          "src/compiler/vm_emit.mncs"
+        ],
+        "owning_functions": [
+          "mncs:0.2:function:mncs.compiler.decl.v1::finish_proj_req",
+          "mncs:0.2:function:mncs.compiler.ssa.v1::verify_return_term",
+          "mncs:0.2:function:mncs.compiler.vm_emit.v1::verify_vm_return_type"
+        ],
+        "native_regression_obligation": "mncs-compiler.decl-exact-to-view-proj-return-native",
+        "candidate_differential_result": "cli-render and cli-dispatch (22/22) PASS",
+        "affected_production_targets": [
+          "cli-render",
+          "cli-dispatch"
+        ],
+        "requires_successor_rebuild": true
+      },
+      {
+        "id": "project_diamond_import_nominal_dedup",
+        "original_verified_successor_failure": "cli-parse and cli-dispatch (parse.mncs importing token and schema -> token caused duplicate nominal count)",
+        "reduced_reproducer": "tests/project_diamond_import_nominal_suite.mncs",
+        "owning_files": [
+          "src/compiler/project.mncs"
+        ],
+        "owning_functions": [
+          "mncs:0.2:function:mncs.compiler.project.v1::resolve_nominal_use_one"
+        ],
+        "native_regression_obligation": "mncs-compiler.project-diamond-import-nominal-native",
+        "candidate_differential_result": "cli-parse and cli-dispatch (22/22) PASS",
+        "affected_production_targets": [
+          "cli-parse",
+          "cli-dispatch"
+        ],
+        "requires_successor_rebuild": true
+      }
+    ],
+    "cli_dispatch_generated_artifact": {
+      "path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/phase3-cli-production-parity-20261212/candidate-accumulated/cli-dispatch.artifact.json",
+      "artifact_id": "sha256:8c6c288574ae1a4428b01cad1783a45db9c3f0dab13b1f21ef573e52605c6334",
+      "artifact_sha256": "b722b6c711ac70865cc07822fbf8219f29d50943626eaa046099e55485d9751e",
+      "artifact_bytes": 1277961,
+      "admitted": true,
+      "tampered_refused": true
+    },
+    "cli_dispatch_determinism": {
+      "wire_equal": true,
+      "sealed_bytes_equal": true
+    },
+    "affected_production_parity_rerun": {
+      "vm-request-policy": {
+        "entrypoints_passed": 8,
+        "cases_passed": 36,
+        "total_cases": 36,
+        "entrypoints": {
+          "resolve_request_policy_for_workload": {
+            "artifact_id": "sha256:0333649018316f27dcf535a2896ec9ed1a36880425b7972055d363758293fced",
+            "cases_passed": 16,
+            "total_cases": 16
+          },
+          "classify_artifact_schema": {
+            "artifact_id": "sha256:b361319bce42bd53710ed37a72c17cc3a20d156468a6fac19b89e01b445df1ad",
+            "cases_passed": 3,
+            "total_cases": 3
+          },
+          "classify_vm_contract": {
+            "artifact_id": "sha256:2ab1473cc653a1c5c553a9355fb91843de055192166dfef0df8825a20c19ba8e",
+            "cases_passed": 2,
+            "total_cases": 2
+          },
+          "classify_ssa_schema": {
+            "artifact_id": "sha256:e752a8d867c718f515b67ebf227da3425f444ed4ff3cf32e8a8591456e26d53b",
+            "cases_passed": 3,
+            "total_cases": 3
+          },
+          "classify_bound_dimensions": {
+            "artifact_id": "sha256:b029ac0c73b4cf19fff7a144ae701997f3fb8b893135f274882b150fb89b6fd4",
+            "cases_passed": 3,
+            "total_cases": 3
+          },
+          "merge_runtime_envelope": {
+            "artifact_id": "sha256:22c9c24b5f31a83eaeb7d0bf042b5fcd859e079c8ac706d629a767e04c457ed9",
+            "cases_passed": 3,
+            "total_cases": 3
+          },
+          "is_completed_outcome": {
+            "artifact_id": "sha256:fb4dfbd2bd63807fff63af64c9ce77a2957a3cb6f7b4862d41a1c8759e2324d1",
+            "cases_passed": 3,
+            "total_cases": 3
+          },
+          "resolve_call_policy": {
+            "artifact_id": "sha256:c0575b2e4c8671073a2e0e77b6d3bbd16509ddcdcc0b1043fc8e0395427977b0",
+            "cases_passed": 3,
+            "total_cases": 3
+          }
+        }
+      },
+      "vm-batch-summary": {
+        "artifact_id": "sha256:0245984d9477a640e970867ef8914ea56fe2186984473a257d3762b1ec95b7f4",
+        "cases_passed": 12,
+        "total_cases": 12
+      },
+      "cli-outcome": {
+        "artifact_id": "sha256:51c1e81997d4e9b24d168dc80264c77cee291ff5288f814a481965db6beaeee8",
+        "cases_passed": 6,
+        "total_cases": 6
+      }
+    },
+    "environment_session_id": "ses_e7768efb29118519",
+    "canonical_compiler_promotion_claimed": false,
+    "evidence_artifact": "evidence/phase3-cli-production-parity-20261212.json",
+    "evidence_sha256": "8ab86876ae7e0d0ed0c0e00bc7e28605eef46b3368f87a6c2ad62c3d9a5cf7a0"
   }
 }
