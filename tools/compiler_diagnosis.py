@@ -297,6 +297,43 @@ def load_bootstrap_status(checkout: Path) -> dict[str, Any]:
         result["hosted_callable"] = latest.get("hosted_callable")
     if latest.get("scope") is not None:
         result["scope"] = latest.get("scope")
+
+    fp_gens = data.get("verified_fixed_point_generations")
+    if isinstance(fp_gens, list) and fp_gens:
+        verified_list = []
+        for ref in fp_gens:
+            if not isinstance(ref, dict):
+                continue
+            ck = ref.get("campaign_key")
+            c_entry = data.get(ck, {}) if isinstance(ck, str) else {}
+            r_path = ref.get("evidence_artifact") or c_entry.get("evidence_artifact")
+            r_exp_sha = ref.get("evidence_sha256") or c_entry.get("evidence_sha256")
+            r_full = (checkout / r_path) if isinstance(r_path, str) and r_path else None
+            r_present = bool(r_full and r_full.is_file())
+            r_actual = file_sha256(r_full) if r_present and r_full else ""
+            r_verified = bool(r_present and isinstance(r_exp_sha, str) and r_exp_sha and r_actual == r_exp_sha)
+            verified_list.append({
+                "generation": ref.get("generation"),
+                "campaign_key": ck,
+                "manifest_sha256": ref.get("manifest_sha256"),
+                "artifact_id": ref.get("artifact_id"),
+                "artifact_sha256": ref.get("artifact_sha256"),
+                "stage1_to_stage2_rebuild": (
+                    str(c_entry.get("stage1_to_stage2_rebuild") or "UNKNOWN")
+                    if r_verified else (
+                        "UNVERIFIED_RECEIPT_MISSING" if not r_present else "UNVERIFIED_RECEIPT_DIGEST_MISMATCH"
+                    )
+                ),
+                "evidence_artifact": r_path,
+                "evidence_sha256": r_actual,
+                "expected_sha256": r_exp_sha,
+                "present": r_present,
+                "digest_verified": r_verified,
+                "canonical_compiler_promotion_claimed": bool(
+                    c_entry.get("canonical_compiler_promotion_claimed", False)
+                ),
+            })
+        result["verified_fixed_point_generations"] = verified_list
     return result
 
 

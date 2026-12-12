@@ -40,6 +40,15 @@ def test_live_checkout_reports_verified_fixed_point() -> None:
     assert status["supporting_evidence"]["digest_verified"] is True, status
     assert status["supporting_evidence"]["status"] == "verified", status
     assert status["missing_rebuild_evidence"] == [], status
+    gens = status.get("verified_fixed_point_generations", [])
+    assert len(gens) == 2, gens
+    assert gens[0]["campaign_key"] == "vm_hosted_vm_emit_4096_stage1_and_stage2_fixed_point"
+    assert gens[0]["stage1_to_stage2_rebuild"] == "PASS_BYTE_IDENTICAL_FIXED_POINT"
+    assert gens[0]["digest_verified"] is True
+    assert gens[1]["campaign_key"] == "vm_hosted_vm_emit_4096_corrected_successor_fixed_point"
+    assert gens[1]["stage1_to_stage2_rebuild"] == "PASS_BYTE_IDENTICAL_FIXED_POINT"
+    assert gens[1]["digest_verified"] is True
+    assert gens[1]["canonical_compiler_promotion_claimed"] is False
 
 
 def test_missing_receipt_degrades_safely() -> None:
