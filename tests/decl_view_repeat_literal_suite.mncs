@@ -1,0 +1,49 @@
+mncs 0.18;
+module tests.compiler_decl_view_repeat_literal;
+
+use mncs.compiler.decl.v1 as decl;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+test view_repeat_zero_length_proves() -> (result: TestResult) {
+    let p0: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 10, 109, 111, 100, 117, 108,
+        101, 32, 100, 101, 109, 111, 46, 114, 101, 112, 101, 97, 116, 95, 122, 101,
+        114, 111, 59, 10, 102, 110, 32, 114, 117, 110, 40, 41, 32, 45, 62, 32,
+        40, 114, 101, 115, 117, 108, 116, 58, 32, 91, 98, 121, 116, 101, 59, 32,
+        117, 112, 95, 116, 111, 32, 49, 48, 50, 52, 93, 41, 32, 123, 10, 32,
+        32, 32, 32, 114, 101, 116, 117, 114, 110, 32, 91, 48, 59, 32, 48, 93,
+        59, 10, 125, 10
+    ];
+    let pages: [[byte; up_to 256]; up_to 2] = [p0];
+    let res: decl.UnitProve = decl.prove_unit<2, 256>(pages, 256, 100);
+    return from_assertion(equals_bool(true, res.ok, 4901));
+}
+
+test view_repeat_within_bound_proves() -> (result: TestResult) {
+    let p0: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 10, 109, 111, 100, 117, 108,
+        101, 32, 100, 101, 109, 111, 46, 114, 101, 112, 101, 97, 116, 95, 111, 107,
+        59, 10, 102, 110, 32, 114, 117, 110, 40, 41, 32, 45, 62, 32, 40, 114,
+        101, 115, 117, 108, 116, 58, 32, 91, 98, 121, 116, 101, 59, 32, 117, 112,
+        95, 116, 111, 32, 49, 54, 93, 41, 32, 123, 10, 32, 32, 32, 32, 114,
+        101, 116, 117, 114, 110, 32, 91, 55, 59, 32, 51, 93, 59, 10, 125, 10
+    ];
+    let pages: [[byte; up_to 256]; up_to 2] = [p0];
+    let res: decl.UnitProve = decl.prove_unit<2, 256>(pages, 256, 96);
+    return from_assertion(equals_bool(true, res.ok, 4902));
+}
+
+test view_repeat_exceeds_bound_rejected() -> (result: TestResult) {
+    let p0: [byte; up_to 256] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 10, 109, 111, 100, 117, 108,
+        101, 32, 100, 101, 109, 111, 46, 114, 101, 112, 101, 97, 116, 95, 98, 97,
+        100, 59, 10, 102, 110, 32, 114, 117, 110, 40, 41, 32, 45, 62, 32, 40,
+        114, 101, 115, 117, 108, 116, 58, 32, 91, 98, 121, 116, 101, 59, 32, 117,
+        112, 95, 116, 111, 32, 52, 93, 41, 32, 123, 10, 32, 32, 32, 32, 114,
+        101, 116, 117, 114, 110, 32, 91, 48, 59, 32, 53, 93, 59, 10, 125, 10
+    ];
+    let pages: [[byte; up_to 256]; up_to 2] = [p0];
+    let res: decl.UnitProve = decl.prove_unit<2, 256>(pages, 256, 96);
+    return from_assertion(equals_bool(false, res.ok, 4903));
+}

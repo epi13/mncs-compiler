@@ -4,6 +4,7 @@ use mncs.compiler.source.v1 as source;
 use mncs.compiler.lexer.v1 as lexer;
 use mncs.compiler.segment.v1 as segment;
 use mncs.compiler.parser.v1 as parser;
+use mncs.compiler.decl_lex.v1 as dlex;
 
 // Bounded declaration-scale syntax facts over one exact source byte
 // sequence. The caller chooses its capacity; every offset below is absolute.
@@ -441,20 +442,6 @@ fn prec(kind: u64) -> (result: u64) {
     };
 }
 
-fn is_operand_start(kind: u64) -> (result: bool) {
-    return match kind {
-        5 => true,
-        4 => true,
-        25 => true,
-        38 => true,
-        39 => true,
-        _ => false
-    };
-}
-
-// One directed action per fuel step: shift exactly one token, reduce exactly
-// one operator, or stop/fail. Every action either consumes input, shrinks a
-// stack, or terminates, so byte-count fuel always suffices.
 fn parse_expr<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64, profile_013: bool) -> (result: ExprParse) {
     let seed: ExprState = ExprState { ok: true, err_start: 0, err_end: 0, cursor: cursor, operands: ExprList.ENil, operators: OpList.ONil, depth: 0, done: false, expect_operand: true, profile_013: profile_013, allow_construct: true, allow_index: true, allow_cast: true };
     // CP-0003: conditional chunk chain. Total fuel is unchanged (2080),
@@ -578,7 +565,7 @@ fn expr_step_base<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
     if st.expect_operand && tok.kind == 34 && st.profile_013 && construct_field_name_expected(st.operators) {
         return shift_operand<P, N>(pages, stride, total, st, tok);
     }
-    if is_operand_start(tok.kind) {
+    if dlex.is_operand_start(tok.kind) {
         if !(st.expect_operand) { return close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end); }
         return shift_operand<P, N>(pages, stride, total, st, tok);
     }
@@ -650,13 +637,9 @@ fn prefix_match<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
         let after_bool: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, first.end);
         if after_bool.diagnostic == 0 && after_bool.kind == 61 { return expr_fail(st, after_bool.start, after_bool.end); }
     }
-    if finite_pattern_start<P, N>(pages, stride, total, first) { return prefix_finite_match<P, N>(pages, stride, total, st, match_token, subject.node, open); }
+    if dlex.finite_pattern_start<P, N>(pages, stride, total, first) { return prefix_finite_match<P, N>(pages, stride, total, st, match_token, subject.node, open); }
     if !(st.profile_013) { return expr_fail(st, first.start, first.end); }
     return prefix_scalar_match<P, N>(pages, stride, total, st, match_token, subject.node, open);
-}
-fn finite_pattern_start<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, token: lexer.Token) -> (result: bool) {
-    if token.kind != 4 { return false; }
-    return !(scalar_match_underscore<P, N>(pages, stride, total, token.start, token.end));
 }
 fn finish_prefix_scalar_match<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprState, match_token: lexer.Token, subject: Expr, d: MatchScan) -> (result: ExprState) {
     if !(d.ok) || !(d.done) { return expr_fail(st, d.err_start, d.err_end); }
@@ -779,7 +762,7 @@ fn payload_binding_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
     if field_token.diagnostic != 0 { return PayloadScan { ..st, ok: false, err_start: field_token.start, err_end: field_token.end }; }
     if field_token.kind == 68 { return PayloadScan { ..st, done: true, cursor: field_token.end, end: field_token.end }; }
     if field_token.kind == 90 { return payload_ignore_wildcard<P, N>(pages, stride, total, st, field_token); }
-    if !(contextual_field_name(field_token.kind, st.profile_013)) { return PayloadScan { ..st, ok: false, err_start: field_token.start, err_end: field_token.end }; }
+    if !(dlex.contextual_field_name(field_token.kind, st.profile_013)) { return PayloadScan { ..st, ok: false, err_start: field_token.start, err_end: field_token.end }; }
     let colon: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, field_token.end);
     if colon.diagnostic != 0 { return PayloadScan { ..st, ok: false, err_start: colon.start, err_end: colon.end }; }
     if colon.kind == 62 { return payload_binding_named<P, N>(pages, stride, total, st, field_token, colon); }
@@ -804,7 +787,7 @@ record PayloadName { ok: bool, cursor: u64, err_start: u64, err_end: u64, bindin
 fn payload_binding_after_colon<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, profile_013: bool, colon: lexer.Token, field: lexer.Token) -> (result: PayloadName) {
     let name_token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, colon.end);
     let binding: PayloadBinding = PayloadBinding { field_start: field.start, field_end: field.end, name_start: name_token.start, name_end: name_token.end };
-    if name_token.diagnostic != 0 || !(contextual_field_name(name_token.kind, profile_013)) { return PayloadName { ok: false, cursor: name_token.start, err_start: name_token.start, err_end: name_token.end, binding: binding }; }
+    if name_token.diagnostic != 0 || !(dlex.contextual_field_name(name_token.kind, profile_013)) { return PayloadName { ok: false, cursor: name_token.start, err_start: name_token.start, err_end: name_token.end, binding: binding }; }
     return PayloadName { ok: true, cursor: name_token.end, err_start: 0, err_end: 0, binding: binding };
 }
 fn payload_ignore_wildcard<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: PayloadScan, dots: lexer.Token) -> (result: PayloadScan) {
@@ -874,13 +857,10 @@ fn scalar_match_pattern<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
         let parsed: IntVal = int_value<P, N>(pages, stride, total, literal.start, literal.end);
         return MatchPattern { ok: true, is_default: false, negative: true, value: parsed.value, overflow: parsed.overflow, start: token.start, end: literal.end, cursor: literal.end };
     }
-    if token.kind == 4 && scalar_match_underscore<P, N>(pages, stride, total, token.start, token.end) {
+    if token.kind == 4 && dlex.scalar_match_underscore<P, N>(pages, stride, total, token.start, token.end) {
         return MatchPattern { ok: true, is_default: true, negative: false, value: 0, overflow: false, start: token.start, end: token.end, cursor: token.end };
     }
     return MatchPattern { ok: false, is_default: false, negative: false, value: 0, overflow: false, start: token.start, end: token.end, cursor: token.end };
-}
-fn scalar_match_underscore<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
-    return end == start + 1 && segment.byte_at_global<P, N>(pages, stride, total, start) == 95;
 }
 fn scalar_match_value<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64, profile_013: bool) -> (result: ExprParse) {
     return parse_nest_expr_value<P, N>(pages, stride, total, cursor, profile_013);
@@ -918,7 +898,7 @@ fn match_open_nested<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: 
         let after_bool: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, first.end);
         if after_bool.diagnostic == 0 && after_bool.kind == 61 { return MatchOpen { ok: false, err_start: after_bool.start, err_end: after_bool.end, subject: subject.node, open_end: open.end, is_finite: false, profile_006: profiles.profile_006, profile_009: profiles.profile_009 }; }
     }
-    if finite_pattern_start<P, N>(pages, stride, total, first) { return MatchOpen { ok: true, err_start: 0, err_end: 0, subject: subject.node, open_end: open.end, is_finite: true, profile_006: profiles.profile_006, profile_009: profiles.profile_009 }; }
+    if dlex.finite_pattern_start<P, N>(pages, stride, total, first) { return MatchOpen { ok: true, err_start: 0, err_end: 0, subject: subject.node, open_end: open.end, is_finite: true, profile_006: profiles.profile_006, profile_009: profiles.profile_009 }; }
     if !(profile_013) { return MatchOpen { ok: false, err_start: first.start, err_end: first.end, subject: subject.node, open_end: open.end, is_finite: false, profile_006: profiles.profile_006, profile_009: profiles.profile_009 }; }
     return MatchOpen { ok: true, err_start: 0, err_end: 0, subject: subject.node, open_end: open.end, is_finite: false, profile_006: profiles.profile_006, profile_009: profiles.profile_009 };
 }
@@ -1226,7 +1206,7 @@ fn pattern_seen<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
 fn scalar_pattern_valid(ty: SemType, negative: bool, value: u64, overflow: bool) -> (result: bool) {
     if overflow { return false; }
     return match ty {
-        TInt { width: width, signed: signed } => scalar_pattern_valid_int(width, signed, negative, value),
+        TInt { width: width, signed: signed } => dlex.scalar_pattern_valid_int(width, signed, negative, value),
         TBool => false,
         TByte => false,
         TNamed { start: s, end: e } => false,
@@ -1234,15 +1214,6 @@ fn scalar_pattern_valid(ty: SemType, negative: bool, value: u64, overflow: bool)
         TSeqExact { element: element, length: length, length_valid: valid } => false,
         TPoison => false
     };
-}
-fn scalar_pattern_valid_int(width: u64, signed: bool, negative: bool, value: u64) -> (result: bool) {
-    if width != 64 { return false; }
-    if negative {
-        if !(signed) { return false; }
-        return value <= 9223372036854775808;
-    }
-    if signed { return value <= 9223372036854775807; }
-    return true;
 }
 fn scalar_match_pattern_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: PatternCheck) -> (result: PatternCheck) {
     if !(st.ok) || st.default_seen { return st; }
@@ -1345,7 +1316,7 @@ fn finish_repeat_element<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
 // the delimiter, mirroring the Stage-0 MNP155 spans.
 fn index_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprState, tok: lexer.Token) -> (result: ExprState) {
     if !(st.allow_index) { return close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end); }
-    let head: parser.Header = header<P, N>(pages, stride, total);
+    let head: parser.Header = dlex.header<P, N>(pages, stride, total);
     if !(profile_at_least_minor<P, N>(pages, stride, total, head.version_start, head.version_end, 7)) { return expr_fail(st, tok.start, tok.end); }
     return match st.operands {
         ENil => close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end),
@@ -1405,7 +1376,7 @@ fn slice_range_top<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
     return expr_fail(st, tok.start, tok.end);
 }
 fn slice_range_open<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprState, tok: lexer.Token, op: Op, rest: OpList) -> (result: ExprState) {
-    let head: parser.Header = header<P, N>(pages, stride, total);
+    let head: parser.Header = dlex.header<P, N>(pages, stride, total);
     if !(profile_at_least_minor<P, N>(pages, stride, total, head.version_start, head.version_end, 7)) { return expr_fail(st, op.name_start, op.name_end); }
     if st.expect_operand { return expr_fail(st, tok.start, tok.end); }
     return ExprState { ok: true, err_start: 0, err_end: 0, cursor: tok.end, operands: st.operands, operators: OpList.OCons { head: Op { ..op, kind: 1008 }, tail: rest }, depth: st.depth, done: false, expect_operand: true, profile_013: st.profile_013, allow_construct: st.allow_construct, allow_index: true, allow_cast: true };
@@ -1575,122 +1546,6 @@ fn close_paren_top<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
 // belong to the proof. Slots: 0 fs_entry_kind_at, 1 structured_read, 2
 // structured_write, 3 fs_entry_size_at, 4 fs_entry_mtime_at; slot 5 means
 // "not an operation".
-fn op_slot_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64, ne: u64) -> (result: u64) {
-    if ne < ns { return 5; }
-    if ne - ns == 15 { return op_slot_len15<P, N>(pages, stride, total, ns); }
-    if ne - ns == 16 { return op_slot_len16<P, N>(pages, stride, total, ns); }
-    if ne - ns == 17 { return op_slot_len17<P, N>(pages, stride, total, ns); }
-    return 5;
-}
-fn op_slot_len15<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64) -> (result: u64) {
-    if span_is_structured_read<P, N>(pages, stride, total, ns) { return 1; }
-    return 5;
-}
-fn op_slot_len16<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64) -> (result: u64) {
-    if span_is_fs_entry_kind_at<P, N>(pages, stride, total, ns) { return 0; }
-    if span_is_structured_write<P, N>(pages, stride, total, ns) { return 2; }
-    if span_is_fs_entry_size_at<P, N>(pages, stride, total, ns) { return 3; }
-    return 5;
-}
-fn op_slot_len17<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64) -> (result: u64) {
-    if span_is_fs_entry_mtime_at<P, N>(pages, stride, total, ns) { return 4; }
-    return 5;
-}
-fn span_is_fs_entry_kind_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
-    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 95 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 101 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 110 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 116 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 114 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 121 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 95 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 107 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 105 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 11) != 110 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 12) != 100 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 13) != 95 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 14) != 97 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 15) != 116 { return false; }
-    return true;
-}
-fn span_is_structured_read<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
-    if segment.byte_at_global<P, N>(pages, stride, total, a) != 115 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 116 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 114 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 117 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 99 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 116 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 117 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 114 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 101 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 100 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 95 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 11) != 114 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 12) != 101 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 13) != 97 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 14) != 100 { return false; }
-    return true;
-}
-fn span_is_structured_write<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
-    if segment.byte_at_global<P, N>(pages, stride, total, a) != 115 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 116 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 114 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 117 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 99 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 116 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 117 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 114 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 101 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 100 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 95 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 11) != 119 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 12) != 114 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 13) != 105 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 14) != 116 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 15) != 101 { return false; }
-    return true;
-}
-fn span_is_fs_entry_size_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
-    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 95 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 101 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 110 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 116 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 114 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 121 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 95 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 115 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 105 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 11) != 122 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 12) != 101 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 13) != 95 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 14) != 97 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 15) != 116 { return false; }
-    return true;
-}
-fn span_is_fs_entry_mtime_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
-    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 95 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 101 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 110 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 116 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 114 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 121 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 95 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 109 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 116 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 11) != 105 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 12) != 109 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 13) != 101 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 14) != 95 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 15) != 97 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 16) != 116 { return false; }
-    return true;
-}
 fn op_arity(slot: u64) -> (result: u64) {
     if slot == 1 { return 2; }
     if slot == 2 { return 3; }
@@ -1704,14 +1559,14 @@ fn op_arity(slot: u64) -> (result: u64) {
     return 0;
 }
 fn bare_intrinsic_arity_mismatch<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64, ne: u64, argc: u64) -> (result: bool) {
-    if span_is_replace<P, N>(pages, stride, total, ns, ne) {
+    if dlex.span_is_replace<P, N>(pages, stride, total, ns, ne) {
         if argc == 3 { return false; }
-        let head: parser.Header = header<P, N>(pages, stride, total);
+        let head: parser.Header = dlex.header<P, N>(pages, stride, total);
         return profile_at_least_008<P, N>(pages, stride, total, head.version_start, head.version_end);
     }
-    if span_is_copy_span<P, N>(pages, stride, total, ns, ne) {
+    if dlex.span_is_copy_span<P, N>(pages, stride, total, ns, ne) {
         if argc == 5 { return false; }
-        let head: parser.Header = header<P, N>(pages, stride, total);
+        let head: parser.Header = dlex.header<P, N>(pages, stride, total);
         return profile_at_least_013<P, N>(pages, stride, total, head.version_start, head.version_end);
     }
     return false;
@@ -1719,7 +1574,7 @@ fn bare_intrinsic_arity_mismatch<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
 fn close_call<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprState, tok: lexer.Token, op: Op, rest: OpList) -> (result: ExprState) {
     if st.expect_operand && op.argc != 0 { return expr_fail(st, tok.start, tok.end); }
     if st.expect_operand {
-        let empty_slot: u64 = op_slot_at<P, N>(pages, stride, total, op.name_start, op.name_end);
+        let empty_slot: u64 = dlex.op_slot_at<P, N>(pages, stride, total, op.name_start, op.name_end);
         if empty_slot != 5 && targ_list_empty(op.targs) { return expr_fail(st, tok.start, tok.end); }
         if targ_list_empty(op.targs) && bare_intrinsic_arity_mismatch<P, N>(pages, stride, total, op.name_start, op.name_end, 0) { return expr_fail(st, tok.start, tok.end); }
         let node: Expr = Expr.Call { name_start: op.name_start, name_end: op.name_end, args: ExprList.ENil, targs: op.targs, start: op.name_start, end: tok.end };
@@ -1735,7 +1590,7 @@ fn close_call<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
 }
 fn close_call_args<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprState, tok: lexer.Token, op: Op, rest: OpList, last: Expr, before: ExprList) -> (result: ExprState) {
     let args: ExprList = reverse_exprs<P, N>(pages, stride, total, ExprList.ECons { head: last, tail: op.args });
-    let slot: u64 = op_slot_at<P, N>(pages, stride, total, op.name_start, op.name_end);
+    let slot: u64 = dlex.op_slot_at<P, N>(pages, stride, total, op.name_start, op.name_end);
     // Operation names take no type arguments: `structured_read<N>(...)`
     // parses as a plain generic call (Stage-0 agrees at parse), and the
     // proof rejects the unknown callee. Only bare operation calls reserve.
@@ -1972,8 +1827,8 @@ fn construct_named_project<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], st
     // A single qualified projection (`left.len`) has the same postfix shape
     // as a two-part finite constructor (`F.V`). Look inside the brace before
     // choosing the constructor interpretation, just as for longer paths.
-    if at_record_update<P, N>(pages, stride, total, tok.end) { return record_push_type(st, tok, start, variant_end, start, before); }
-    if !(at_finite_payload<P, N>(pages, stride, total, tok.end, st.profile_013)) { return close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end); }
+    if dlex.at_record_update<P, N>(pages, stride, total, tok.end) { return record_push_type(st, tok, start, variant_end, start, before); }
+    if !(dlex.at_finite_payload<P, N>(pages, stride, total, tok.end, st.profile_013)) { return close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end); }
     return construct_push(st, tok, type_start, type_end, variant_start, variant_end, start, before);
 }
 // The final field is the variant; the preceding explicit path identifies
@@ -1982,26 +1837,14 @@ fn construct_named_project<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], st
 // type span so semantic resolution can bind the import and finite identity.
 fn construct_qualified_project<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprState, tok: lexer.Token, base: Expr, type_end: u64, variant_start: u64, variant_end: u64, start: u64, before: ExprList, path: bool) -> (result: ExprState) {
     if !(st.profile_013) || !(path) || !(base_is_path(base)) { return expr_fail(st, tok.start, tok.end); }
-    if at_record_update<P, N>(pages, stride, total, tok.end) { return record_push_type(st, tok, start, variant_end, start, before); }
+    if dlex.at_record_update<P, N>(pages, stride, total, tok.end) { return record_push_type(st, tok, start, variant_end, start, before); }
     // A qualified projection can also be the final value in a header whose
     // body starts with `{` (for example `left.len == right.len {`). Stage-0
     // disambiguates payload construction by looking inside the brace: an
     // empty payload or a field label followed by `:` starts a constructor;
     // otherwise the brace belongs to the enclosing block.
-    if !(at_finite_payload<P, N>(pages, stride, total, tok.end, st.profile_013)) { return close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end); }
+    if !(dlex.at_finite_payload<P, N>(pages, stride, total, tok.end, st.profile_013)) { return close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end); }
     return construct_push(st, tok, expr_start(base), type_end, variant_start, variant_end, start, before);
-}
-fn at_finite_payload<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64, profile_013: bool) -> (result: bool) {
-    let first: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
-    if first.diagnostic != 0 { return false; }
-    if first.kind == 68 { return true; }
-    if !(contextual_field_name(first.kind, profile_013)) { return false; }
-    let colon: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, first.end);
-    return colon.diagnostic == 0 && colon.kind == 62;
-}
-fn at_record_update<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: bool) {
-    let first: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
-    return first.diagnostic == 0 && first.kind == 90;
 }
 fn construct_push(st: ExprState, tok: lexer.Token, ns: u64, ne: u64, fs: u64, fe: u64, s: u64, before: ExprList) -> (result: ExprState) {
     let node: Expr = Expr.EnumConstruct { type_start: ns, type_end: ne, variant_start: fs, variant_end: fe, fields: ConstructFieldList.CNil, start: s, end: 0 };
@@ -2012,29 +1855,14 @@ fn construct_push(st: ExprState, tok: lexer.Token, ns: u64, ne: u64, fs: u64, fe
 // empty brace, a block body, or any other token still closes the
 // expression, so `if x {` and `R {}` keep their historical spans.
 fn record_or_close<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprState, tok: lexer.Token, s: u64, e: u64, before: ExprList) -> (result: ExprState) {
-    if at_record_literal<P, N>(pages, stride, total, tok.end, st.profile_013) { return record_push(st, tok, s, e, before); }
+    if dlex.at_record_literal<P, N>(pages, stride, total, tok.end, st.profile_013) { return record_push(st, tok, s, e, before); }
     return close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end);
-}
-fn at_record_literal<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64, profile_013: bool) -> (result: bool) {
-    let first: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
-    if first.diagnostic != 0 { return false; }
-    if first.kind == 90 { return true; }
-    if contextual_field_name(first.kind, profile_013) { return at_record_field<P, N>(pages, stride, total, first.end); }
-    return false;
-}
-fn contextual_field_name(kind: u64, profile_013: bool) -> (result: bool) {
-    return kind == 4 || (profile_013 && kind == 34);
 }
 fn construct_field_name_expected(operators: OpList) -> (result: bool) {
     return match operators {
         ONil => false,
         OCons { head: op, tail: rest } => (op.kind == 1004 || op.kind == 1005) && op.argc == 0
     };
-}
-fn at_record_field<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: bool) {
-    let second: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
-    if second.diagnostic != 0 { return false; }
-    return second.kind == 62;
 }
 fn record_push(st: ExprState, tok: lexer.Token, s: u64, e: u64, before: ExprList) -> (result: ExprState) {
     return record_push_type(st, tok, s, e, s, before);
@@ -2359,50 +2187,6 @@ fn operator_top(st: ExprState, tok: lexer.Token, op: Op, rest: OpList) -> (resul
 // on both sides. Only the profile gate below 0.10 fails at the bracket
 // (Stage-0 MNP189); the native machine has no continue-with-diagnostic
 // state, and the first-error span is what the differential compares.
-record LtScan { cursor: u64, depth: u64, square: u64, steps: u64, found: bool, done: bool }
-fn generic_bracket_scan<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: bool) {
-    // Exactly 32 significant tokens like Stage-0's lookahead window; the
-    // loop bound is the cap, so no step needs its own count check.
-    iterate i up_to 32 carrying d: LtScan = LtScan { cursor: cursor, depth: 1, square: 0, steps: 0, found: false, done: false } {
-        next d = generic_bracket_step<P, N>(pages, stride, total, d);
-    }
-    return d.found;
-}
-fn generic_bracket_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: LtScan) -> (result: LtScan) {
-    if st.done { return st; }
-    let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, st.cursor);
-    if token.diagnostic != 0 || token.kind == 0 { return LtScan { cursor: st.cursor, depth: st.depth, square: st.square, steps: st.steps, found: false, done: true }; }
-    if token.kind == 58 { return LtScan { cursor: token.end, depth: st.depth + 1, square: st.square, steps: st.steps + 1, found: false, done: false }; }
-    if token.kind == 69 { return LtScan { cursor: token.end, depth: st.depth, square: st.square + 1, steps: st.steps + 1, found: false, done: false }; }
-    if token.kind == 70 {
-        let square: u64 = select(st.square == 0, 0, st.square - 1);
-        return LtScan { cursor: token.end, depth: st.depth, square: square, steps: st.steps + 1, found: false, done: false };
-    }
-    if token.kind == 59 {
-        if st.depth == 1 { return generic_bracket_close<P, N>(pages, stride, total, st, token); }
-        return LtScan { cursor: token.end, depth: st.depth - 1, square: st.square, steps: st.steps + 1, found: false, done: false };
-    }
-    if token.kind == 89 {
-        if st.depth <= 2 { return generic_bracket_close<P, N>(pages, stride, total, st, token); }
-        return LtScan { cursor: token.end, depth: st.depth - 2, square: st.square, steps: st.steps + 1, found: false, done: false };
-    }
-    if st.depth == 1 && st.square == 0 && (token.kind == 67 || token.kind == 68 || token.kind == 63) {
-        return LtScan { cursor: st.cursor, depth: st.depth, square: st.square, steps: st.steps, found: false, done: true };
-    }
-    return LtScan { cursor: token.end, depth: st.depth, square: st.square, steps: st.steps + 1, found: false, done: false };
-}
-fn generic_bracket_close<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: LtScan, token: lexer.Token) -> (result: LtScan) {
-    let after: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, token.end);
-    if after.diagnostic == 0 && after.kind == 65 {
-        return LtScan { cursor: st.cursor, depth: st.depth, square: st.square, steps: st.steps, found: true, done: true };
-    }
-    return LtScan { cursor: st.cursor, depth: st.depth, square: st.square, steps: st.steps, found: false, done: true };
-}
-
-// Committed type-argument list `<T, 4, ...>` (Stage-0 generic_args past its
-// lookahead). Each argument is an integer literal or a type spelling;
-// nested `<`/`>>` inside the list is the deferred nested-argument shape
-// and fails explicitly at the bracket.
 record TArgsParse { cursor: u64, ok: bool, err_start: u64, err_end: u64, list: TypeArgList }
 record TArgsState { cursor: u64, ok: bool, err_start: u64, err_end: u64, list: TypeArgList, done: bool }
 fn parse_type_args<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: TArgsParse) {
@@ -2483,7 +2267,7 @@ fn lt_generic_project<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
     return operator_step(st, tok);
 }
 fn try_generic_call<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprState, tok: lexer.Token, start: u64, end: u64, before: ExprList) -> (result: ExprState) {
-    if !(generic_bracket_scan<P, N>(pages, stride, total, tok.end)) {
+    if !(dlex.generic_bracket_scan<P, N>(pages, stride, total, tok.end)) {
         return operator_step(st, tok);
     }
     if !(generics_profile_ok<P, N>(pages, stride, total)) {
@@ -2717,52 +2501,6 @@ fn int_step_missing_byte(st: IntAcc) -> (result: IntAcc) {
 
 // Header fact twin of parser.header over absolute offsets. Identical state
 // machine and error-spans-as-codes policy; codes match parser.Header.
-fn header<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64) -> (result: parser.Header) {
-
-    let seed: parser.Header = parser.Header { code: 0, start: 0, end: 0, version_start: 0, version_end: 0, module_start: 0, module_end: 0, next_offset: 0, state: 0 };
-    // Header tokens are ASCII, but comments elsewhere in the logical source
-    // may contain UTF-8. Let the lexer validate actual tokens instead of
-    // rejecting the whole module because a comment contains a non-ASCII byte.
-    iterate i up_to 1024 carrying d: parser.Header = seed {
-        // header_step is an identity transition after an error or the
-        // completed state, so skip only those terminal no-op iterations.
-        if d.code != 0 || d.state == 8 { return d; }
-        next d = header_step<P, N>(pages, stride, total, d);
-    }
-    return header_finish<P, N>(pages, stride, total, d);
-}
-fn header_finish<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: parser.Header) -> (result: parser.Header) {
-    if st.code != 0 || st.state == 8 { return st; }
-    return header_step<P, N>(pages, stride, total, st);
-}
-fn header_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: parser.Header) -> (result: parser.Header) {
-    if st.code != 0 || st.state == 8 { return st; }
-    let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, st.next_offset);
-    if token.diagnostic != 0 { return parser.Header { ..st, code: 1, start: token.start, end: token.end }; }
-    if st.state == 0 {
-        if token.kind == 10 { return parser.Header { ..st, state: 1, next_offset: token.end }; }
-        return parser.Header { ..st, code: 2, start: token.start, end: token.end };
-    }
-    if st.state == 1 {
-        if token.kind == 6 { return parser.Header { ..st, state: 2, next_offset: token.end, version_start: token.start, version_end: token.end }; }
-        return parser.Header { ..st, code: 3, start: token.start, end: token.end };
-    }
-    if st.state == 2 {
-        if token.kind == 63 { return parser.Header { ..st, state: 3, next_offset: token.end }; }
-        return parser.Header { ..st, code: 4, start: token.start, end: token.end };
-    }
-    if st.state == 3 {
-        if token.kind == 11 { return parser.Header { ..st, state: 4, next_offset: token.end }; }
-        return parser.Header { ..st, code: 5, start: token.start, end: token.end };
-    }
-    if st.state == 4 || st.state == 6 {
-        if token.kind == 4 || token.kind == 10 { return parser.Header { ..st, state: 5, next_offset: token.end, module_start: select(st.state == 4, token.start, st.module_start), module_end: token.end }; }
-        return parser.Header { ..st, code: 6, start: token.start, end: token.end };
-    }
-    if token.kind == 61 { return parser.Header { ..st, state: 6, next_offset: token.end }; }
-    if token.kind == 63 { return parser.Header { ..st, state: 8, next_offset: token.end }; }
-    return parser.Header { ..st, code: 7, start: token.start, end: token.end };
-}
 fn profile_at_least_minor<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64, target: u64) -> (result: bool) {
     if end <= start || end > total { return false; }
     let major_first: u64 = segment.byte_at_global<P, N>(pages, stride, total, start) as u64;
@@ -2778,7 +2516,7 @@ fn profile_at_least_008<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
 fn profile_at_least_013<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) { return profile_at_least_minor<P, N>(pages, stride, total, start, end, 13); }
 record PatternProfiles { profile_006: bool, profile_009: bool }
 fn pattern_profiles<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64) -> (result: PatternProfiles) {
-    let head: parser.Header = header<P, N>(pages, stride, total);
+    let head: parser.Header = dlex.header<P, N>(pages, stride, total);
     return PatternProfiles { profile_006: profile_at_least_006<P, N>(pages, stride, total, head.version_start, head.version_end), profile_009: profile_at_least_009<P, N>(pages, stride, total, head.version_start, head.version_end) };
 }
 
@@ -2894,44 +2632,12 @@ fn parse_seq_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
     if !(bound.ok) { return TypeParse { cursor: cursor, ok: false, err_start: bound.err_start, err_end: bound.err_end, node: bad, done: true }; }
     let close: Expect = expect<P, N>(pages, stride, total, bound.cursor, 70);
     if !(close.ok) { return TypeParse { cursor: cursor, ok: false, err_start: close.err_start, err_end: close.err_end, node: bad, done: true }; }
-    let viewed: bool = is_up_to_bound<P, N>(pages, stride, total, bound.start, bound.end);
+    let viewed: bool = dlex.is_up_to_bound<P, N>(pages, stride, total, bound.start, bound.end);
     return TypeParse { cursor: close.cursor, ok: true, err_start: 0, err_end: 0, node: TypeRef { kind: select(viewed, 8, 7), start: bracket, end: close.cursor }, done: true };
 }
 // A viewed bound starts with the `up_to` keyword plus a space. A bare Nat
 // identifier can never equal the keyword (it lexes as kind 32), and a longer
 // identifier starting with those bytes has a non-space sixth byte.
-fn is_up_to_bound<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
-    if end - start < 6 { return false; }
-    // Common `up_to` bounds stay in one page. Read that prefix directly from
-    // the already-selected page; retain the total global reader at page edges
-    // and for malformed views.
-    if stride > 0 && start < total {
-        let page: u64 = start / stride;
-        let intra: u64 = start % stride;
-        if page < pages.len {
-            let view: [byte; up_to N] = pages[page];
-            if intra < view.len && total - start >= 4 && stride - intra >= 4 && view.len - intra >= 4 {
-                if view[intra + 0] as u64 != 117 || view[intra + 1] as u64 != 112 || view[intra + 2] as u64 != 95 || view[intra + 3] as u64 != 116 { return false; }
-                if segment.byte_at_global<P, N>(pages, stride, total, start + 4) != 111 { return false; }
-                let after_bound: u64 = segment.byte_at_global<P, N>(pages, stride, total, start + 5);
-                if !(after_bound == 32 || (after_bound >= 9 && after_bound <= 13)) { return false; }
-                return true;
-            }
-        }
-    }
-    if segment.byte_at_global<P, N>(pages, stride, total, start) != 117 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, start + 1) != 112 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, start + 2) != 95 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, start + 3) != 116 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, start + 4) != 111 { return false; }
-    let after_bound: u64 = segment.byte_at_global<P, N>(pages, stride, total, start + 5);
-    if !(after_bound == 32 || (after_bound >= 9 && after_bound <= 13)) { return false; }
-    return true;
-}
-
-// A sequence bound is `up_to` plus a literal/identifier, or a bare literal
-// or Nat identifier. Returns the bound span; viewed-ness is re-derived by
-// the caller from the leading byte ('u' == 117).
 fn seq_bound<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: NameParse) {
     let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
     if token.diagnostic != 0 { return NameParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, start: token.start, end: token.end }; }
@@ -3035,7 +2741,7 @@ fn parse_seq_nested<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u
     if !(bound.ok) { return TypeParse { cursor: cursor, ok: false, err_start: bound.err_start, err_end: bound.err_end, node: bad, done: true }; }
     let close: Expect = expect<P, N>(pages, stride, total, bound.cursor, 70);
     if !(close.ok) { return TypeParse { cursor: cursor, ok: false, err_start: close.err_start, err_end: close.err_end, node: bad, done: true }; }
-    let viewed: bool = is_up_to_bound<P, N>(pages, stride, total, bound.start, bound.end);
+    let viewed: bool = dlex.is_up_to_bound<P, N>(pages, stride, total, bound.start, bound.end);
     return TypeParse { cursor: close.cursor, ok: true, err_start: 0, err_end: 0, node: TypeRef { kind: select(viewed, 8, 7), start: bracket, end: close.cursor }, done: true };
 }
 // Reversal by fuel loop (parser recursion is unavailable): each step pops
@@ -3696,19 +3402,10 @@ fn generics_constraint<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
         if !(second.ok) { return GenericsState { cursor: st.cursor, ok: false, err_start: second.err_start, err_end: second.err_end, list: st.list, seen: st.seen, done: true }; }
         return generics_after<P, N>(pages, stride, total, st, name, GenericParam { name_start: name.start, name_end: name.end, bound_start: first.start, bound_end: second.end, has_bound: true }, second.cursor);
     }
-    if !(constraint_is_type_or_nat<P, N>(pages, stride, total, first.start, first.end)) {
+    if !(dlex.constraint_is_type_or_nat<P, N>(pages, stride, total, first.start, first.end)) {
         return GenericsState { cursor: st.cursor, ok: false, err_start: arrow.start, err_end: arrow.end, list: st.list, seen: st.seen, done: true };
     }
     return generics_after<P, N>(pages, stride, total, st, name, GenericParam { name_start: name.start, name_end: name.end, bound_start: first.start, bound_end: first.end, has_bound: true }, first.cursor);
-}
-fn constraint_is_type_or_nat<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
-    if end - start == 4 {
-        if segment.byte_at_global<P, N>(pages, stride, total, start) == 84 && segment.byte_at_global<P, N>(pages, stride, total, start + 1) == 121 && segment.byte_at_global<P, N>(pages, stride, total, start + 2) == 112 && segment.byte_at_global<P, N>(pages, stride, total, start + 3) == 101 { return true; }
-    }
-    if end - start == 3 {
-        if segment.byte_at_global<P, N>(pages, stride, total, start) == 78 && segment.byte_at_global<P, N>(pages, stride, total, start + 1) == 97 && segment.byte_at_global<P, N>(pages, stride, total, start + 2) == 116 { return true; }
-    }
-    return false;
 }
 fn generics_after<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: GenericsState, name: NameParse, param: GenericParam, cursor: u64) -> (result: GenericsState) {
     let seen: NameList = NameList.NCons { head: NameSpan { start: name.start, end: name.end }, tail: st.seen };
@@ -3823,7 +3520,7 @@ fn parse_unit_mode<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
     // non-canonical page composition fails closed here (span [0, 0]) before
     // any cursor work; downstream project-chained calls trust this gate.
     if source.validate_pages<P, N>(pages, stride, total) != 0 { return bad; }
-    let head: parser.Header = header<P, N>(pages, stride, total);
+    let head: parser.Header = dlex.header<P, N>(pages, stride, total);
     if head.code != 0 { return Unit { ..bad, header: head, err_start: head.start, err_end: head.end, cursor: head.next_offset }; }
     let uses: UsesParse = parse_uses<P, N>(pages, stride, total, head.next_offset);
     if !(uses.ok) { return Unit { ..bad, header: head, err_start: uses.err_start, err_end: uses.err_end, cursor: uses.cursor }; }
@@ -4058,49 +3755,6 @@ fn name_known_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
 // Bounded FNV-style 256-bucket span index so large-module duplicate checks and
 // signature resolution run in O(N) instead of O(N^2) linked-list walks while
 // exact byte-span comparisons continue to prevent any collision aliasing.
-record SpanHashWalk { cursor: u64, end: u64, intra: u64, hash: u64 }
-fn span_hash64_long<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64, init_h: u64) -> (result: u64) {
-    iterate i up_to 256 carrying st: SpanHashWalk = SpanHashWalk { cursor: start, end: end, intra: 0, hash: init_h % 1099511627689 } {
-        if st.cursor >= st.end { return st.hash; }
-        let ch: u64 = segment.byte_at_global<P, N>(pages, stride, total, st.cursor) as u64;
-        next st = SpanHashWalk { cursor: st.cursor + 1, end: st.end, intra: 0, hash: (st.hash * 131 + ch) % 1099511627689 };
-    }
-    return st.hash;
-}
-fn span_hash64<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: u64) {
-    if stride == 0 || end <= start || end > total { return 0; }
-    let len: u64 = end - start;
-    let init_h: u64 = (len * 17) % 1099511627689;
-    let p0: u64 = start / stride;
-    let p1: u64 = (end - 1) / stride;
-    if p0 == p1 && p0 < pages.len {
-        let view: [byte; up_to N] = pages[p0];
-        let intra0: u64 = start % stride;
-        let intra1: u64 = (end - 1) % stride;
-        if intra1 < view.len {
-            if len == 2 {
-                return (init_h * 131 + (view[intra0] as u64)) * 131 + (view[intra0 + 1] as u64);
-            }
-            if len == 3 {
-                return ((init_h * 131 + (view[intra0] as u64)) * 131 + (view[intra0 + 1] as u64)) * 131 + (view[intra0 + 2] as u64);
-            }
-            if len == 4 {
-                return (((init_h * 131 + (view[intra0] as u64)) * 131 + (view[intra0 + 1] as u64)) * 131 + (view[intra0 + 2] as u64)) * 131 + (view[intra0 + 3] as u64);
-            }
-            if len == 1 { return init_h * 131 + (view[intra0] as u64); }
-            iterate i up_to 256 carrying st: SpanHashWalk = SpanHashWalk { cursor: 0, end: len, intra: intra0, hash: init_h } {
-                if st.cursor >= st.end { return st.hash; }
-                let ch: u64 = view[st.intra] as u64;
-                next st = SpanHashWalk { cursor: st.cursor + 1, end: st.end, intra: st.intra + 1, hash: (st.hash * 131 + ch) % 1099511627689 };
-            }
-            return st.hash;
-        }
-    }
-    return span_hash64_long<P, N>(pages, stride, total, start, end, init_h);
-}
-fn span_hash256<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: u64) {
-    return span_hash64<P, N>(pages, stride, total, start, end) % 256;
-}
 record HNameSpan { start: u64, end: u64, hash: u64 }
 enum HNameList { HNNil, HNCons { head: HNameSpan, tail: HNameList } }
 record HNameStep { empty: bool, start: u64, end: u64, hash: u64, tail: HNameList }
@@ -4119,35 +3773,6 @@ fn hname_known<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, t
     }
     return false;
 }
-fn span_hash64_flat<N: Nat>(view: [byte; up_to N], total: u64, start: u64, end: u64) -> (result: u64) {
-    if end <= start || end > total { return 0; }
-    let len: u64 = end - start;
-    let init_h: u64 = (len * 17) % 1099511627689;
-    if len == 2 {
-        return (init_h * 131 + (view[start] as u64)) * 131 + (view[start + 1] as u64);
-    }
-    if len == 3 {
-        return ((init_h * 131 + (view[start] as u64)) * 131 + (view[start + 1] as u64)) * 131 + (view[start + 2] as u64);
-    }
-    if len == 4 {
-        return (((init_h * 131 + (view[start] as u64)) * 131 + (view[start + 1] as u64)) * 131 + (view[start + 2] as u64)) * 131 + (view[start + 3] as u64);
-    }
-    if len == 1 { return init_h * 131 + (view[start] as u64); }
-    iterate i up_to 256 carrying st: SpanHashWalk = SpanHashWalk { cursor: 0, end: len, intra: start, hash: init_h } {
-        if st.cursor >= st.end { return st.hash; }
-        let ch: u64 = view[st.intra] as u64;
-        next st = SpanHashWalk { cursor: st.cursor + 1, end: st.end, intra: st.intra + 1, hash: (st.hash * 131 + ch) % 1099511627689 };
-    }
-    return st.hash;
-}
-fn spans_equal_flat<N: Nat>(view: [byte; up_to N], a_start: u64, b_start: u64, len: u64) -> (result: bool) {
-    iterate i up_to 1024 carrying off: u64 = 0 {
-        if off >= len { return true; }
-        if view[a_start + off] != view[b_start + off] { return false; }
-        next off = off + 1;
-    }
-    return true;
-}
 fn hname_known_flat<N: Nat>(view: [byte; up_to N], list: HNameList, start: u64, len: u64, hash: u64) -> (result: bool) {
     iterate chunk up_to 64 carrying outer: HNameList = list {
         iterate i up_to 1024 carrying cur: HNameList = outer {
@@ -4156,7 +3781,7 @@ fn hname_known_flat<N: Nat>(view: [byte; up_to N], list: HNameList, start: u64, 
                 HNCons { head: h, tail: t } => HNameStep { empty: false, start: h.start, end: h.end, hash: h.hash, tail: t }
             };
             if step.empty { return false; }
-            if step.hash == hash && (step.end - step.start) == len && spans_equal_flat<N>(view, step.start, start, len) { return true; }
+            if step.hash == hash && (step.end - step.start) == len && dlex.spans_equal_flat<N>(view, step.start, start, len) { return true; }
             next cur = step.tail;
         }
         next outer = cur;
@@ -4213,13 +3838,13 @@ fn duplicate_fn_names_flat_step<N: Nat>(view: [byte; up_to N], total: u64, st: D
     };
 }
 fn duplicate_fn_names_flat_cons<N: Nat>(view: [byte; up_to N], total: u64, st: DupState, h: NameSpan, t: NameList) -> (result: DupState) {
-    let hash: u64 = span_hash64_flat<N>(view, total, h.start, h.end);
+    let hash: u64 = dlex.span_hash64_flat<N>(view, total, h.start, h.end);
     let hidx: u64 = hash % 512;
     let bucket: HNameList = st.buckets[hidx];
     let len: u64 = h.end - h.start;
     let dup: bool = match bucket {
         HNNil => false,
-        HNCons { head: h0, tail: t0 } => (h0.hash == hash && (h0.end - h0.start) == len && spans_equal_flat<N>(view, h0.start, h.start, len)) || hname_known_flat<N>(view, t0, h.start, len, hash)
+        HNCons { head: h0, tail: t0 } => (h0.hash == hash && (h0.end - h0.start) == len && dlex.spans_equal_flat<N>(view, h0.start, h.start, len)) || hname_known_flat<N>(view, t0, h.start, len, hash)
     };
     if dup {
         return DupState { rest: t, buckets: st.buckets, done: true, found: true, start: h.start, end: h.end };
@@ -4234,7 +3859,7 @@ fn duplicate_fn_names_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], st
     };
 }
 fn duplicate_fn_names_cons<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: DupState, h: NameSpan, t: NameList) -> (result: DupState) {
-    let hash: u64 = span_hash64<P, N>(pages, stride, total, h.start, h.end);
+    let hash: u64 = dlex.span_hash64<P, N>(pages, stride, total, h.start, h.end);
     let hidx: u64 = hash % 512;
     let bucket: HNameList = st.buckets[hidx];
     let len: u64 = h.end - h.start;
@@ -4403,9 +4028,9 @@ fn walk_call<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
 // intrinsics. Call shape and operand contracts belong to proof; this
 // resolve walk admits the names only where the pinned reference exposes them.
 fn stage0_intrinsic_known<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
-    let head: parser.Header = header<P, N>(pages, stride, total);
+    let head: parser.Header = dlex.header<P, N>(pages, stride, total);
     if !(profile_at_least_008<P, N>(pages, stride, total, head.version_start, head.version_end)) { return false; }
-    return span_is_select<P, N>(pages, stride, total, start, end) || span_is_replace<P, N>(pages, stride, total, start, end) || span_is_copy_span<P, N>(pages, stride, total, start, end);
+    return dlex.span_is_select<P, N>(pages, stride, total, start, end) || dlex.span_is_replace<P, N>(pages, stride, total, start, end) || dlex.span_is_copy_span<P, N>(pages, stride, total, start, end);
 }
 record TargSpanCheck { ok: bool, bad_start: u64, bad_end: u64 }
 record TargSpanWalk { rest: TypeArgList, ok: bool, bad_start: u64, bad_end: u64 }
@@ -4928,7 +4553,7 @@ fn expression_nominal_type_span_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up
     };
 }
 fn add_expression_nominal_type_span<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: NominalExpressionSpanWalk, reference: CallSite, rest: CallSiteList) -> (result: NominalExpressionSpanWalk) {
-    let qualified: bool = nominal_pattern_path_has_dot<P, N>(pages, stride, total, reference.start, reference.end);
+    let qualified: bool = dlex.nominal_pattern_path_has_dot<P, N>(pages, stride, total, reference.start, reference.end);
     let kind: u64 = select(qualified, 6, 5);
     let span: NominalTypeSpan = NominalTypeSpan { start: reference.start, end: reference.end, kind: kind };
     return NominalExpressionSpanWalk { rest: rest, acc: NominalTypeSpanList.NSCons { head: span, tail: st.acc } };
@@ -4956,26 +4581,10 @@ fn finite_pattern_nominal_span_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_
     };
 }
 fn add_finite_pattern_nominal_span<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: NominalPatternSpanWalk, qualifier: CallSite, rest: CallSiteList) -> (result: NominalPatternSpanWalk) {
-    let qualified: bool = nominal_pattern_path_has_dot<P, N>(pages, stride, total, qualifier.start, qualifier.end);
+    let qualified: bool = dlex.nominal_pattern_path_has_dot<P, N>(pages, stride, total, qualifier.start, qualifier.end);
     let kind: u64 = select(qualified, 6, 5);
     let span: NominalTypeSpan = NominalTypeSpan { start: qualifier.start, end: qualifier.end, kind: kind };
     return NominalPatternSpanWalk { rest: rest, acc: NominalTypeSpanList.NSCons { head: span, tail: st.acc } };
-}
-record NominalPathScan { cursor: u64, end: u64, has_dot: bool, done: bool }
-fn nominal_pattern_path_has_dot<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
-    let first: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, start);
-    let seed: NominalPathScan = NominalPathScan { cursor: first.end, end: end, has_dot: false, done: first.diagnostic != 0 || first.end >= end };
-    iterate i up_to 128 carrying st: NominalPathScan = seed {
-        if st.done { return st.has_dot; }
-        next st = nominal_pattern_path_dot_step<P, N>(pages, stride, total, st);
-    }
-    return st.has_dot;
-}
-fn nominal_pattern_path_dot_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: NominalPathScan) -> (result: NominalPathScan) {
-    let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, st.cursor);
-    if token.diagnostic != 0 || token.start >= st.end { return NominalPathScan { ..st, done: true }; }
-    let dot: bool = st.has_dot || token.kind == 61;
-    return NominalPathScan { cursor: token.end, end: st.end, has_dot: dot, done: token.end >= st.end };
 }
 record NominalSpanAppend { rest: NominalTypeSpanList, acc: NominalTypeSpanList }
 fn append_nominal_type_spans(add: NominalTypeSpanList, base: NominalTypeSpanList) -> (result: NominalTypeSpanList) {
@@ -5427,7 +5036,7 @@ fn sem_eq_byte(b: SemType) -> (result: bool) {
 }
 fn sem_eq_int(b: SemType, w: u64, s: bool) -> (result: bool) {
     return match b {
-        TInt { width: w2, signed: s2 } => int_eq_extra(w, w2, s, s2),
+        TInt { width: w2, signed: s2 } => dlex.int_eq_extra(w, w2, s, s2),
         TBool => false,
         TByte => false,
         TNamed { start: s3, end: e3 } => false,
@@ -5438,11 +5047,6 @@ fn sem_eq_int(b: SemType, w: u64, s: bool) -> (result: bool) {
 }
 // Boolean conjunction without `==` on booleans (Stage-0 rejects boolean
 // equality, so the compiler itself cannot use it).
-fn int_eq_extra(w: u64, w2: u64, s: bool, s2: bool) -> (result: bool) {
-    if w != w2 { return false; }
-    if s { return s2; }
-    return !(s2);
-}
 fn sem_eq_named<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, b: SemType, start: u64, end: u64) -> (result: bool) {
     return match b {
         TNamed { start: q2, end: g2 } => sem_eq_named_spans<P, N>(pages, stride, total, start, end, q2, g2),
@@ -5478,16 +5082,12 @@ fn sem_eq_seq<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
 }
 // Exact lengths match only exact lengths, and view bounds only view bounds;
 // a view never equals an exact length even when the numbers coincide.
-fn seq_validity_matches(length_valid: bool, other_valid: bool) -> (result: bool) {
-    if length_valid { return other_valid; }
-    return !(other_valid);
-}
 fn sem_eq_seq_exact<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, b: SemType, element: SemType, length: u64, length_valid: bool) -> (result: bool) {
     return sem_eq_seq_exact_shape(b, length, length_valid);
 }
 fn sem_eq_seq_exact_shape(b: SemType, length: u64, length_valid: bool) -> (result: bool) {
     return match b {
-        TSeqExact { element: other_element, length: other_length, length_valid: other_valid } => length == other_length && seq_validity_matches(length_valid, other_valid),
+        TSeqExact { element: other_element, length: other_length, length_valid: other_valid } => length == other_length && dlex.seq_validity_matches(length_valid, other_valid),
         TSeq => false,
         TBool => false,
         TByte => false,
@@ -5538,7 +5138,7 @@ fn view_bound_ceiling(length: u64) -> (result: u64) {
 fn sem_eq_seq_elem_exact<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: SemType, b: SemType) -> (result: bool) {
     return match a {
         TSeqExact { element: ea, length: la, length_valid: va } => match b {
-            TSeqExact { element: eb, length: lb, length_valid: vb } => la == lb && seq_validity_matches(va, vb) && sem_eq<P, N>(pages, stride, total, ea, eb),
+            TSeqExact { element: eb, length: lb, length_valid: vb } => la == lb && dlex.seq_validity_matches(va, vb) && sem_eq<P, N>(pages, stride, total, ea, eb),
             TBool => false,
             TByte => false,
             TInt { width: w, signed: s } => false,
@@ -5658,7 +5258,7 @@ fn scalar_sem<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
     if end - start < 2 || end - start > 3 { return SemType.TNamed { start: start, end: end }; }
     let b0: u64 = segment.byte_at_global<P, N>(pages, stride, total, start);
     if b0 != 117 && b0 != 105 { return SemType.TNamed { start: start, end: end }; }
-    if !(span_digits<P, N>(pages, stride, total, start + 1, end)) { return SemType.TNamed { start: start, end: end }; }
+    if !(dlex.span_digits<P, N>(pages, stride, total, start + 1, end)) { return SemType.TNamed { start: start, end: end }; }
     let val: IntVal = int_value<P, N>(pages, stride, total, start + 1, end);
     if val.overflow { return SemType.TNamed { start: start, end: end }; }
     if val.value == 8 || val.value == 16 || val.value == 32 || val.value == 64 {
@@ -5666,22 +5266,6 @@ fn scalar_sem<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
     }
     return SemType.TNamed { start: start, end: end };
 }
-record DigitCheck { pos: u64, end: u64, ok: bool }
-fn span_digits<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
-    iterate i up_to 1024 carrying d: DigitCheck = DigitCheck { pos: start, end: end, ok: true } {
-        if !(d.ok) || d.pos >= d.end { return d.ok && d.pos >= d.end; }
-        next d = span_digits_step<P, N>(pages, stride, total, d);
-    }
-    return d.ok && d.pos >= d.end;
-}
-fn span_digits_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: DigitCheck) -> (result: DigitCheck) {
-    if !(st.ok) || st.pos >= st.end { return st; }
-    let byte: u64 = segment.byte_at_global<P, N>(pages, stride, total, st.pos);
-    if byte < 48 || byte > 57 { return DigitCheck { pos: st.pos, end: st.end, ok: false }; }
-    return DigitCheck { pos: st.pos + 1, end: st.end, ok: true };
-}
-// Type resolution against scalar spellings, local declarations, and the
-// exact imported nominal reference spans supplied by project resolution.
 record TyRes { ty: SemType, ok: bool }
 fn resolve_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, kind: u64, start: u64, end: u64, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList) -> (result: TyRes) {
     if kind == 3 { return TyRes { ty: SemType.TBool, ok: true }; }
@@ -5754,7 +5338,7 @@ fn finish_signature_sequence<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
     let index: u64 = generic_param_index<P, N>(pages, stride, total, generics, operand.start, operand.end, 0);
     if kind == 8 { return signature_view_bound<P, N>(pages, stride, total, element, bound.start, bound.end, index); }
     if index > 0 { return TyRes { ty: SemType.TSeqExact { element: element, length: 9223372036854775807 - index, length_valid: false }, ok: true }; }
-    let literal_bound: bool = span_digits<P, N>(pages, stride, total, bound.start, bound.end);
+    let literal_bound: bool = dlex.span_digits<P, N>(pages, stride, total, bound.start, bound.end);
     let length: IntVal = int_value<P, N>(pages, stride, total, bound.start, bound.end);
     return TyRes { ty: SemType.TSeqExact { element: element, length: length.value, length_valid: literal_bound && !(length.overflow) }, ok: true };
 }
@@ -5804,7 +5388,7 @@ fn finish_resolved_sequence_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
     let close: Expect = expect<P, N>(pages, stride, total, bound.cursor, 70);
     if !(close.ok) { return TyRes { ty: SemType.TPoison, ok: false }; }
     if kind == 8 { return resolve_view_bound<P, N>(pages, stride, total, element, bound.start, bound.end); }
-    let literal_bound: bool = span_digits<P, N>(pages, stride, total, bound.start, bound.end);
+    let literal_bound: bool = dlex.span_digits<P, N>(pages, stride, total, bound.start, bound.end);
     let length: IntVal = int_value<P, N>(pages, stride, total, bound.start, bound.end);
     return TyRes { ty: SemType.TSeqExact { element: element, length: length.value, length_valid: literal_bound && !(length.overflow) }, ok: true };
 }
@@ -5827,13 +5411,13 @@ fn up_to_digits<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
     iterate i up_to 1024 carrying st: UpToScan = UpToScan { cursor: start + 5, end: end, ok: true, done: false } {
         if st.done || !(st.ok) || !(st.cursor < st.end) {
             if !(st.ok) || !(st.cursor < st.end) { return UpToDigits { ok: false, start: start, end: end }; }
-            if !(span_digits<P, N>(pages, stride, total, st.cursor, st.end)) { return UpToDigits { ok: false, start: start, end: end }; }
+            if !(dlex.span_digits<P, N>(pages, stride, total, st.cursor, st.end)) { return UpToDigits { ok: false, start: start, end: end }; }
             return UpToDigits { ok: true, start: st.cursor, end: st.end };
         }
         next st = up_to_space_step<P, N>(pages, stride, total, st);
     }
     if !(st.ok) || !(st.cursor < st.end) { return UpToDigits { ok: false, start: start, end: end }; }
-    if !(span_digits<P, N>(pages, stride, total, st.cursor, st.end)) { return UpToDigits { ok: false, start: start, end: end }; }
+    if !(dlex.span_digits<P, N>(pages, stride, total, st.cursor, st.end)) { return UpToDigits { ok: false, start: start, end: end }; }
     return UpToDigits { ok: true, start: st.cursor, end: st.end };
 }
 fn up_to_space_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: UpToScan) -> (result: UpToScan) {
@@ -6146,18 +5730,14 @@ fn effects_covered_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
 // Stage-0 semantic identities encode each identity component independently.
 // Record field descriptors form one component and are sorted by field name,
 // matching mncs-model's record_type_id contract.
-fn identity_hex_digit(value: u64) -> (result: byte) {
-    if value < 10 { return (48 + value) as byte; }
-    return (55 + value) as byte;
-}
 fn identity_component_byte(st: SemanticIdentityBuild, value: byte) -> (result: SemanticIdentityBuild) {
     let raw: u64 = value as u64;
     if (raw >= 97 && raw <= 122) || (raw >= 65 && raw <= 90) || (raw >= 48 && raw <= 57) || raw == 95 || raw == 45 || raw == 46 {
         return callable_identity_byte(st, value);
     }
     let pct: SemanticIdentityBuild = callable_identity_byte(st, 37 as byte);
-    let high: SemanticIdentityBuild = callable_identity_byte(pct, identity_hex_digit(raw / 16));
-    return callable_identity_byte(high, identity_hex_digit(raw % 16));
+    let high: SemanticIdentityBuild = callable_identity_byte(pct, dlex.identity_hex_digit(raw / 16));
+    return callable_identity_byte(high, dlex.identity_hex_digit(raw % 16));
 }
 record IdentityComponentSpan { pos: u64, end: u64, build: SemanticIdentityBuild }
 record IdentitySpanFast { intra: u64, end_intra: u64, build: SemanticIdentityBuild }
@@ -6522,8 +6102,8 @@ fn long_identity_component_byte(st: LongIdentityBuild, value: byte) -> (result: 
         return long_identity_byte(st, value);
     }
     let pct: LongIdentityBuild = long_identity_byte(st, 37 as byte);
-    let high: LongIdentityBuild = long_identity_byte(pct, identity_hex_digit(raw / 16));
-    return long_identity_byte(high, identity_hex_digit(raw % 16));
+    let high: LongIdentityBuild = long_identity_byte(pct, dlex.identity_hex_digit(raw / 16));
+    return long_identity_byte(high, dlex.identity_hex_digit(raw % 16));
 }
 record LongSpanChunkWalk { pos: u64, end: u64, build: LongIdentityBuild }
 fn long_identity_component_span_128_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, d: LongSpanChunkWalk) -> (result: LongSpanChunkWalk) {
@@ -7356,7 +6936,7 @@ fn verify_top_repeat<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: 
     };
 }
 fn verify_top_repeat_exact<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, ty: SemType, element: SemType, expected_element: SemType, length: u64, valid: bool, count: u64) -> (result: TDepth) {
-    if !(valid) || length != count || !(sem_eq<P, N>(pages, stride, total, element, expected_element)) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
+    if !(sequence_literal_bound_fits(length, valid, count)) || !(sem_eq<P, N>(pages, stride, total, element, expected_element)) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
     return match st.stack {
         WNil => TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false },
         WCons { head: actual, tail: rest } => verify_top_repeat_value<P, N>(pages, stride, total, st, t, ty, element, actual, rest)
@@ -8847,7 +8427,7 @@ fn finish_slice_expected<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
 }
 fn finish_slice_required<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, base_ty: SemType, result_ty: SemType, required: SemType, start: u64, end: u64) -> (result: SemState) {
     if sem_eq<P, N>(pages, stride, total, result_ty, required) { return finish_slice<P, N>(pages, stride, total, st, base_ty, result_ty, start, end); }
-    let head: parser.Header = header<P, N>(pages, stride, total);
+    let head: parser.Header = dlex.header<P, N>(pages, stride, total);
     if profile_at_least_minor<P, N>(pages, stride, total, head.version_start, head.version_end, 14) && view_narrow_ok<P, N>(pages, stride, total, result_ty, required) {
         return finish_slice<P, N>(pages, stride, total, st, base_ty, required, start, end);
     }
@@ -9372,7 +8952,7 @@ fn seed_repeat_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u
     };
 }
 fn seed_repeat_exact(st: SemState, value: Expr, count: u64, length: u64, valid: bool, element: SemType, start: u64, end: u64, exp: ExpTy) -> (result: SemState) {
-    if !(valid) || length != count { return sem_drain(sem_emit(st, 2, start, end, 1)); }
+    if !(sequence_literal_bound_fits(length, valid, count)) { return sem_drain(sem_emit(st, 2, start, end, 1)); }
     return seed_repeat_job(st, value, count, start, end, exp, ExpTy.XSome { ty: element });
 }
 fn seed_repeat_job(st: SemState, value: Expr, count: u64, start: u64, end: u64, exp: ExpTy, element_exp: ExpTy) -> (result: SemState) {
@@ -9445,13 +9025,6 @@ fn finish_bool_req(st: SemState, value: bool, r: SemType, start: u64, end: u64) 
 fn finish_bool_fail(st: SemState, value: bool, start: u64, end: u64) -> (result: SemState) {
     return sem_emit_top(sem_accept(sem_emit(st, 4, start, end, 1), SemType.TBool), TOp.TBool { value: value, ty: SemType.TBool, start: start, end: end });
 }
-fn is_threaded(op: u64) -> (result: bool) {
-    if op == 50 || op == 51 || op == 52 { return true; }
-    if op == 55 || op == 56 || op == 57 { return true; }
-    if op == 91 || op == 92 || op == 93 { return true; }
-    if op == 94 || op == 95 || op == 96 { return true; }
-    return false;
-}
 fn is_integer_literal(e: Expr) -> (result: bool) {
     return match e {
         Name { start: s, end: e2 } => false,
@@ -9474,7 +9047,7 @@ fn is_integer_literal(e: Expr) -> (result: bool) {
     };
 }
 fn bin_left_exp(op: u64, exp: ExpTy, left: Expr) -> (result: ExpTy) {
-    if is_threaded(op) {
+    if dlex.is_threaded(op) {
         if exp_is_poison(exp) && is_integer_literal(left) { return ExpTy.XNone; }
         return exp;
     }
@@ -9487,7 +9060,7 @@ fn exp_is_poison(exp: ExpTy) -> (result: bool) {
     };
 }
 fn seed_binop<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, op: u64, left: Expr, right: Expr, start: u64, end: u64, exp: ExpTy) -> (result: SemState) {
-    if is_threaded(op) && is_integer_literal(left) {
+    if dlex.is_threaded(op) && is_integer_literal(left) {
         let rexp: ExpTy = bin_left_exp(op, exp, right);
         let prior_tops: u64 = count_tops<P, N>(pages, stride, total, st.tops);
         let job: SemJob = SemJob { e: right, exp: rexp };
@@ -9544,7 +9117,7 @@ fn apply_bin_lit_r<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
 }
 fn nonzero_lit(e: Expr) -> (result: bool) {
     return match e {
-        Integer { start: s, end: e2, value: v, overflow: o } => nonzero_val(v),
+        Integer { start: s, end: e2, value: v, overflow: o } => dlex.nonzero_val(v),
         Name { start: s, end: e2 } => false,
         Boolean { start: s, end: e2, value: v } => false,
         UnaryNot { value: value, start: s, end: e2 } => false,
@@ -9563,10 +9136,6 @@ fn nonzero_lit(e: Expr) -> (result: bool) {
         OpCall { slot: slot, name_start: ns, name_end: ne, args: a, start: s, end: e2 } => false
     };
 }
-fn nonzero_val(v: u64) -> (result: bool) {
-    if v == 0 { return false; }
-    return true;
-}
 fn apply_repeat<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, count: u64, start: u64, end: u64, exp: ExpTy) -> (result: SemState) {
     let element: SemType = st.last_ty;
     if is_poison(element) { return sem_drain(st); }
@@ -9581,6 +9150,7 @@ fn apply_repeat_expected<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
 }
 fn apply_repeat_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, count: u64, start: u64, end: u64, element: SemType, result_ty: SemType, expected: SemType) -> (result: SemState) {
     if sem_eq<P, N>(pages, stride, total, result_ty, expected) { return sem_accept_top(st, result_ty, TOp.TRepeat { ty: result_ty, element: element, count: count, start: start, end: end }); }
+    if seq_borrow_ok<P, N>(pages, stride, total, result_ty, expected) { return sem_accept_top(st, expected, TOp.TRepeat { ty: expected, element: element, count: count, start: start, end: end }); }
     return sem_emit_top(sem_accept(sem_emit(st, 2, start, end, 1), result_ty), TOp.TRepeat { ty: result_ty, element: element, count: count, start: start, end: end });
 }
 fn seed_sequence_literal<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, elements: ExprList, start: u64, end: u64, exp: ExpTy) -> (result: SemState) {
@@ -9931,12 +9501,12 @@ fn sig_buckets_build_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], str
     };
 }
 fn sig_buckets_build_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, sig: Sig, rest: SigTab, buckets: SB256) -> (result: SigBucketBuild) {
-    let hidx: u64 = span_hash256<P, N>(pages, stride, total, sig.start, sig.end);
+    let hidx: u64 = dlex.span_hash256<P, N>(pages, stride, total, sig.start, sig.end);
     let bucket: SigTab = sb256_get(buckets, hidx);
     return SigBucketBuild { rest: rest, buckets: sb256_set(buckets, hidx, SigTab.HCons { head: sig, tail: bucket }) };
 }
 fn sig_buckets_lookup<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, buckets: SB256, start: u64, end: u64) -> (result: SigRes) {
-    let hidx: u64 = span_hash256<P, N>(pages, stride, total, start, end);
+    let hidx: u64 = dlex.span_hash256<P, N>(pages, stride, total, start, end);
     return sig_lookup<P, N>(pages, stride, total, sb256_get(buckets, hidx), start, end);
 }
 fn sig_lookup_fast<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, sigs: SigTab, sig_index: SB256, has_index: bool, start: u64, end: u64) -> (result: SigRes) {
@@ -10081,10 +9651,10 @@ fn op_nominal_resolved<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
 // violation kind, or 0 when the call is authorized.
 fn op_auth_kind<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, slot: u64, fx: EffectList, caps: CapList) -> (result: u64) {
     let found: OpEffectScan = op_effect_scan<P, N>(pages, stride, total, slot, fx);
-    if found.count == 0 { return op_auth_missing_kind(slot); }
-    if found.count != 1 { return op_auth_double_kind(slot); }
+    if found.count == 0 { return dlex.op_auth_missing_kind(slot); }
+    if found.count != 1 { return dlex.op_auth_double_kind(slot); }
     if cap_list_known<P, N>(pages, stride, total, caps, found.cap_start, found.cap_end) { return 0; }
-    return op_auth_missing_kind(slot);
+    return dlex.op_auth_missing_kind(slot);
 }
 record OpEffectScan { count: u64, cap_start: u64, cap_end: u64 }
 record OpEffectWalk { rest: EffectList, count: u64, cap_start: u64, cap_end: u64, slot: u64 }
@@ -10102,38 +9672,10 @@ fn op_effect_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
     };
 }
 fn op_effect_cons<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: OpEffectWalk, h: Effect, t: EffectList) -> (result: OpEffectWalk) {
-    if op_effect_matches<P, N>(pages, stride, total, st.slot, h.kind_start, h.kind_end) {
+    if dlex.op_effect_matches<P, N>(pages, stride, total, st.slot, h.kind_start, h.kind_end) {
         return OpEffectWalk { rest: t, count: st.count + 1, cap_start: h.cap_start, cap_end: h.cap_end, slot: st.slot };
     }
     return OpEffectWalk { rest: t, count: st.count, cap_start: st.cap_start, cap_end: st.cap_end, slot: st.slot };
-}
-fn op_effect_matches<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, slot: u64, ks: u64, ke: u64) -> (result: bool) {
-    if ke < ks { return false; }
-    if slot == 0 || slot == 3 || slot == 4 { return op_span_is_fs_list<P, N>(pages, stride, total, ks, ke); }
-    if slot == 1 { return ke - ks == 15 && span_is_structured_read<P, N>(pages, stride, total, ks); }
-    if slot == 2 { return ke - ks == 16 && span_is_structured_write<P, N>(pages, stride, total, ks); }
-    return false;
-}
-fn op_span_is_fs_list<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ks: u64, ke: u64) -> (result: bool) {
-    if ke - ks != 7 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, ks) != 102 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, ks + 1) != 115 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, ks + 2) != 95 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, ks + 3) != 108 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, ks + 4) != 105 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, ks + 5) != 115 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, ks + 6) != 116 { return false; }
-    return true;
-}
-fn op_auth_missing_kind(slot: u64) -> (result: u64) {
-    if slot == 1 { return 58; }
-    if slot == 2 { return 63; }
-    return 53;
-}
-fn op_auth_double_kind(slot: u64) -> (result: u64) {
-    if slot == 1 { return 59; }
-    if slot == 2 { return 64; }
-    return 54;
 }
 record CapKnownWalk { rest: CapList, start: u64, end: u64, found: bool }
 fn cap_list_known<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, caps: CapList, start: u64, end: u64) -> (result: bool) {
@@ -10172,15 +9714,8 @@ fn seed_op_u64<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, t
 }
 fn seed_op_u64_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, slot: u64, ns: u64, ne: u64, args: ExprList, start: u64, end: u64, exp: ExpTy, r: SemType) -> (result: SemState) {
     if is_u64_ty(r) { return seed_op_auth<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
-    return sem_drain(sem_emit(st, op_expected_kind(slot), start, end, 1));
+    return sem_drain(sem_emit(st, dlex.op_expected_kind(slot), start, end, 1));
 }
-fn op_expected_kind(slot: u64) -> (result: u64) {
-    if slot == 2 { return 62; }
-    return 55;
-}
-// Structured reads produce their required type, which must be present and
-// resolved: a nominal the unit declares or imports, or bounded concrete
-// (Stage-0 MNE287 at the operation span).
 fn seed_op_read<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, ns: u64, ne: u64, args: ExprList, start: u64, end: u64, exp: ExpTy) -> (result: SemState) {
     return match exp {
         XNone => sem_drain(sem_emit(st, 57, start, end, 1)),
@@ -10448,7 +9983,7 @@ fn op_source_valid<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
         SequenceLiteral { elements: xs, start: s, end: e } => false,
         ScalarMatch { subject: subject, arms: arms, start: s, end: e } => false,
         Binary { op: o, left: l, right: r, start: s, end: e } => false,
-        Call { name_start: cns, name_end: cne, args: a, targs: tg, start: s, end: e } => s == start && e == end && cns == ns && cne == ne && targ_list_empty(tg) && count_exprs<P, N>(pages, stride, total, a) == argc && ((slot == 8 && span_is_select<P, N>(pages, stride, total, cns, cne)) || (slot == 10 && span_is_replace<P, N>(pages, stride, total, cns, cne)) || (slot == 11 && span_is_copy_span<P, N>(pages, stride, total, cns, cne))),
+        Call { name_start: cns, name_end: cne, args: a, targs: tg, start: s, end: e } => s == start && e == end && cns == ns && cne == ne && targ_list_empty(tg) && count_exprs<P, N>(pages, stride, total, a) == argc && ((slot == 8 && dlex.span_is_select<P, N>(pages, stride, total, cns, cne)) || (slot == 10 && dlex.span_is_replace<P, N>(pages, stride, total, cns, cne)) || (slot == 11 && dlex.span_is_copy_span<P, N>(pages, stride, total, cns, cne))),
         Project { base: b, field_start: fs, field_end: fe, start: s, end: e, path: p } => false,
         FiniteMatch { subject: subject, arms: arms, start: s, end: e } => false,
         EnumConstruct { type_start: ts, type_end: te, variant_start: vs, variant_end: ve, fields: f, start: s, end: e } => false,
@@ -10457,18 +9992,6 @@ fn op_source_valid<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
         Cast { value: cv, type_start: cts, type_end: cte, type_kind: ctk, start: cs, end: ce } => slot == 7 && cs == start && ce == end && ns == start && ne == end && argc == 1 && cast_target_span_matches<P, N>(pages, stride, total, ctk, cts, cte, ty),
         RecordConstruct { type_start: ts, type_end: te, base: b, has_base: hb, fields: f, start: s, end: e } => false
     };
-}
-fn span_is_select<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
-    if end <= start || end - start != 6 { return false; }
-    return segment.byte_at_global<P, N>(pages, stride, total, start) == 115 && segment.byte_at_global<P, N>(pages, stride, total, start + 1) == 101 && segment.byte_at_global<P, N>(pages, stride, total, start + 2) == 108 && segment.byte_at_global<P, N>(pages, stride, total, start + 3) == 101 && segment.byte_at_global<P, N>(pages, stride, total, start + 4) == 99 && segment.byte_at_global<P, N>(pages, stride, total, start + 5) == 116;
-}
-fn span_is_replace<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
-    if end <= start || end - start != 7 { return false; }
-    return segment.byte_at_global<P, N>(pages, stride, total, start) == 114 && segment.byte_at_global<P, N>(pages, stride, total, start + 1) == 101 && segment.byte_at_global<P, N>(pages, stride, total, start + 2) == 112 && segment.byte_at_global<P, N>(pages, stride, total, start + 3) == 108 && segment.byte_at_global<P, N>(pages, stride, total, start + 4) == 97 && segment.byte_at_global<P, N>(pages, stride, total, start + 5) == 99 && segment.byte_at_global<P, N>(pages, stride, total, start + 6) == 101;
-}
-fn span_is_copy_span<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
-    if end <= start || end - start != 9 { return false; }
-    return segment.byte_at_global<P, N>(pages, stride, total, start) == 99 && segment.byte_at_global<P, N>(pages, stride, total, start + 1) == 111 && segment.byte_at_global<P, N>(pages, stride, total, start + 2) == 112 && segment.byte_at_global<P, N>(pages, stride, total, start + 3) == 121 && segment.byte_at_global<P, N>(pages, stride, total, start + 4) == 95 && segment.byte_at_global<P, N>(pages, stride, total, start + 5) == 115 && segment.byte_at_global<P, N>(pages, stride, total, start + 6) == 112 && segment.byte_at_global<P, N>(pages, stride, total, start + 7) == 97 && segment.byte_at_global<P, N>(pages, stride, total, start + 8) == 110;
 }
 fn cast_target_span_matches<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, type_kind: u64, type_start: u64, type_end: u64, ty: SemType) -> (result: bool) {
     let target: TyRes = resolve_type<P, N>(pages, stride, total, type_kind, type_start, type_end, RecordList.RNil, EnumList.GNil, NominalTypeIdentityList.NINil);
@@ -10940,8 +10463,8 @@ fn seed_call<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
     let got: SigRes = sig_lookup_fast<P, N>(pages, stride, total, st.ctx.sigs, st.ctx.sig_index, st.ctx.has_sig_index, ns, ne);
     if !(got.found) {
         if stage0_intrinsic_known<P, N>(pages, stride, total, ns, ne) && targ_list_empty(tg) {
-            if span_is_replace<P, N>(pages, stride, total, ns, ne) { return seed_replace_call<P, N>(pages, stride, total, st, ns, ne, args, start, end); }
-            if span_is_copy_span<P, N>(pages, stride, total, ns, ne) { return seed_copy_span_call<P, N>(pages, stride, total, st, ns, ne, args, start, end); }
+            if dlex.span_is_replace<P, N>(pages, stride, total, ns, ne) { return seed_replace_call<P, N>(pages, stride, total, st, ns, ne, args, start, end); }
+            if dlex.span_is_copy_span<P, N>(pages, stride, total, ns, ne) { return seed_copy_span_call<P, N>(pages, stride, total, st, ns, ne, args, start, end); }
             return seed_select_call<P, N>(pages, stride, total, st, ns, ne, args, start, end, exp);
         }
         return sem_drain(sem_emit(st, 32, ns, ne, 1));
@@ -11674,46 +11197,6 @@ fn stmt_span(h: Stmt) -> (result: StmtSpan) {
 }
 // Failure modes are raw name bytes matched exactly: isolated, atomic,
 // fatal. Anything else records FAIL_MODE and behaves as a terminator.
-fn fail_mode_ok<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64, b: u64) -> (result: bool) {
-    if b < a { return false; }
-    if b - a == 8 { return fail_is_isolated<P, N>(pages, stride, total, a); }
-    if b - a == 6 { return fail_is_atomic<P, N>(pages, stride, total, a); }
-    if b - a == 5 { return fail_is_fatal<P, N>(pages, stride, total, a); }
-    return false;
-}
-fn fail_is_isolated<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
-    if segment.byte_at_global<P, N>(pages, stride, total, a) != 105 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 111 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 108 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 97 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 116 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 101 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 100 { return false; }
-    return true;
-}
-fn fail_is_atomic<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
-    if segment.byte_at_global<P, N>(pages, stride, total, a) != 97 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 116 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 111 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 109 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 105 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 99 { return false; }
-    return true;
-}
-fn fail_is_fatal<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
-    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 97 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 116 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 97 { return false; }
-    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 108 { return false; }
-    return true;
-}
-// The type-stack verifier only guards clean lowerings: poison in the
-// established or required type means a FAIL obligation already covers
-// this proof, and poisoned IR is never verified. Statement sites verify
-// shape only (XNone): the required-type comparison belongs to the match
-// obligations, which stay non-fatal.
 fn want_poison(w: ExpTy) -> (result: bool) {
     return match w { XNone => false, XSome { ty: t } => is_poison(t) };
 }
@@ -11791,11 +11274,6 @@ fn unwind_frame<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
         return StmtWalk { ..st, rest: f.else_b, frames: StmtFrames.BrCons { head: frame, tail: t }, env: push_scope(f.saved_env), closed: false };
     }
     return StmtWalk { ..st, rest: f.next, frames: t, env: f.saved_env, closed: false };
-}
-fn close_and(a: bool, b: bool) -> (result: bool) {
-    if !(a) { return false; }
-    if !(b) { return false; }
-    return true;
 }
 fn prove_one_stmt<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: StmtWalk, h: Stmt, t: StmtList) -> (result: StmtWalk) {
     return match h {
@@ -11884,7 +11362,7 @@ fn iterate_sequence_ceiling(ty: SemType) -> (result: u64) {
 fn prepare_iterate<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: StmtWalk, rest: StmtList, info: IterateInfo, active: ActiveLoops, bound: u64) -> (result: StmtWalk) {
     if active.duplicate || (!(st.profile_013) && name_known<P, N>(pages, stride, total, st.iteration_names, info.index_start, info.index_end)) { return reject_iterate<P, N>(pages, stride, total, st, rest, 84, info.index_start, info.index_end); }
     let product: u64 = active.product * bound;
-    let maximum_product: u64 = iterate_product_ceiling(st.profile_011, st.profile_013);
+    let maximum_product: u64 = dlex.iterate_product_ceiling(st.profile_011, st.profile_013);
     if product > maximum_product { return reject_iterate<P, N>(pages, stride, total, st, rest, 90, info.start, info.end); }
     let field: Field = Field { name_start: info.state_start, name_end: info.state_end, type_start: info.type_start, type_end: info.type_end, type_kind: info.type_kind };
     let state: TyRes = resolve_signature_type<P, N>(pages, stride, total, info.type_kind, info.type_start, info.type_end, st.ctx.rectab, st.ctx.enumtab, st.ctx.nominals, st.ctx.gparams);
@@ -11930,11 +11408,6 @@ fn loop_duplicate_obl<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
 }
 fn reject_iterate<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: StmtWalk, rest: StmtList, kind: u64, start: u64, end: u64) -> (result: StmtWalk) {
     return StmtWalk { ..st, rest: rest, obls: OblList.LCons { head: Obligation { kind: kind, start: start, end: end, status: 1 }, tail: st.obls } };
-}
-fn iterate_product_ceiling(profile_011: bool, profile_013: bool) -> (result: u64) {
-    if profile_013 { return 1048576; }
-    if profile_011 { return 4096; }
-    return 64;
 }
 fn unwind_loop_frame<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: StmtWalk, frame: StmtFrame, rest_frames: StmtFrames) -> (result: StmtWalk) {
     if st.closed {
@@ -12038,7 +11511,7 @@ fn prove_if_reject<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
     return StmtWalk { ..st, rest: t, obls: OblList.LCons { head: Obligation { kind: 24, start: csp.start, end: csp.end, status: 1 }, tail: obls1 }, tops: tops1 };
 }
 fn prove_fail<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: StmtWalk, t: StmtList, a: u64, b: u64, s: u64, e: u64) -> (result: StmtWalk) {
-    if fail_mode_ok<P, N>(pages, stride, total, a, b) {
+    if dlex.fail_mode_ok<P, N>(pages, stride, total, a, b) {
         return StmtWalk { ..st, rest: t, closed: true };
     }
     return StmtWalk { ..st, rest: t, closed: true, obls: OblList.LCons { head: Obligation { kind: 21, start: s, end: e, status: 1 }, tail: st.obls } };
@@ -12219,11 +11692,6 @@ fn collect_one_sig<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
 // Signature obligations split across elaboration passes: declaration type
 // validity (TYPE_VALID/QUALIFIED) resolves for every function first; scope,
 // count, authorization, and contract obligations stay per-function.
-fn is_type_obl_kind(k: u64) -> (result: bool) {
-    if k == 19 { return true; }
-    if k == 31 { return true; }
-    return false;
-}
 record OblKeep { rest: OblList, acc: OblList, keep: bool }
 fn obl_filter_types<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, obls: OblList, keep: bool) -> (result: OblList) {
     iterate chunk up_to 64 carrying d: OblKeep = OblKeep { rest: obls, acc: OblList.LNil, keep: keep } {
@@ -12246,7 +11714,7 @@ fn obl_filter_step(st: OblKeep) -> (result: OblKeep) {
     };
 }
 fn obl_filter_cons(st: OblKeep, h: Obligation, t: OblList) -> (result: OblKeep) {
-    if is_type_obl_kind(h.kind) {
+    if dlex.is_type_obl_kind(h.kind) {
         if st.keep { return OblKeep { rest: t, acc: OblList.LCons { head: h, tail: st.acc }, keep: st.keep }; }
         return OblKeep { rest: t, acc: st.acc, keep: st.keep };
     }
@@ -12301,7 +11769,7 @@ fn prove_one_body_indexed<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], str
     let rest: OblList = sig_rest_obls<P, N>(pages, stride, total, st, h);
     let rep: FnProve = prove_fn_indexed<P, N>(pages, stride, total, h, callable.sig, st.tab, bw.sig_index, true, st.rectab, st.enumtab, st.nominals, st.imported_records, st.imported_enums, st.profile_011, st.profile_013);
     let obls1: OblList = prepend_obls_reversed(rest, st.obls);
-    let next_walk: BodyWalk = BodyWalk { ..st, rest: t, obls: prepend_obls_reversed(rep.obls, obls1), tops: prepend_topslist_reversed(rep.tops, st.tops), ok: close_and(st.ok, rep.ok), n: st.n + 1 };
+    let next_walk: BodyWalk = BodyWalk { ..st, rest: t, obls: prepend_obls_reversed(rep.obls, obls1), tops: prepend_topslist_reversed(rep.tops, st.tops), ok: dlex.close_and(st.ok, rep.ok), n: st.n + 1 };
     return BodyIndexedWalk { ..bw, walk: next_walk };
 }
 fn prove_bodies_walk<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, initial: BodyWalk) -> (result: BodyWalk) {
@@ -12334,7 +11802,7 @@ fn prove_one_body<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
     let rest: OblList = sig_rest_obls<P, N>(pages, stride, total, st, h);
     let rep: FnProve = prove_fn_with_imported_schemas<P, N>(pages, stride, total, h, callable.sig, st.tab, st.rectab, st.enumtab, st.nominals, st.imported_records, st.imported_enums, st.profile_011, st.profile_013);
     let obls1: OblList = append_obls<P, N>(pages, stride, total, st.obls, rest);
-    return BodyWalk { ..st, rest: t, obls: append_obls<P, N>(pages, stride, total, obls1, rep.obls), tops: append_topslist<P, N>(pages, stride, total, st.tops, rep.tops), ok: close_and(st.ok, rep.ok), n: st.n + 1 };
+    return BodyWalk { ..st, rest: t, obls: append_obls<P, N>(pages, stride, total, obls1, rep.obls), tops: append_topslist<P, N>(pages, stride, total, st.tops, rep.tops), ok: dlex.close_and(st.ok, rep.ok), n: st.n + 1 };
 }
 // A result list without exactly one output ends the function after a
 // single RESULT_ONE obligation: no clause, scope, or body work follows.
@@ -12495,8 +11963,8 @@ fn prove_parsed_unit_with_imported_schemas<P: Nat, N: Nat>(pages: [[byte; up_to 
     let profile_011: bool = profile_at_least_minor<P, N>(pages, stride, total, u.header.version_start, u.header.version_end, 11);
     let profile_013: bool = profile_at_least_minor<P, N>(pages, stride, total, u.header.version_start, u.header.version_end, 13);
     let done: BodyWalk = prove_bodies<P, N>(pages, stride, total, BodyWalk { rest: u.fns, tab: all_sigs, rectab: u.records, enumtab: u.enums, nominals: all_nominals, imported_records: imported_records, imported_enums: imported_enums, total: total, profile_011: profile_011, profile_013: profile_013, obls: sigs.obls, tops: TopsList.TLNil, ok: true, n: 0 });
-    let bodies_complete: bool = close_and(declared_fn_list_empty(done.rest), done.ok);
-    let ok: bool = close_and(bodies_complete, !(obl_has_fail<P, N>(pages, stride, total, done.obls)));
+    let bodies_complete: bool = dlex.close_and(declared_fn_list_empty(done.rest), done.ok);
+    let ok: bool = dlex.close_and(bodies_complete, !(obl_has_fail<P, N>(pages, stride, total, done.obls)));
     let err: ExprSpan = first_fail_span<P, N>(pages, stride, total, done.obls);
     return UnitProve { ok: ok, err_start: select(ok, 0, err.start), err_end: select(ok, 0, err.end), unit: u, obls: done.obls, tops: done.tops, fn_count: done.n };
 }
@@ -12540,20 +12008,10 @@ fn check_field_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u
     if kind == 6 {
         let found: NominalLookup = nominal_identity_at<P, N>(pages, stride, total, nominals, start, end);
         if found.found { return OblList.LNil; }
-        return ctx_field_obl(kind_ctx_qualified(ctx), start, end);
+        return ctx_field_obl(dlex.kind_ctx_qualified(ctx), start, end);
     }
     if kind == 7 || kind == 8 { return check_seq_field_type<P, N>(pages, stride, total, start, end, rectab, enumtab, ctx, nominals); }
-    return ctx_field_obl(kind_ctx_other(ctx), start, end);
-}
-fn kind_ctx_qualified(ctx: u64) -> (result: u64) {
-    if ctx == 1 { return 29; }
-    if ctx == 2 { return 30; }
-    return 31;
-}
-fn kind_ctx_other(ctx: u64) -> (result: u64) {
-    if ctx == 1 { return 29; }
-    if ctx == 2 { return 30; }
-    return 19;
+    return ctx_field_obl(dlex.kind_ctx_other(ctx), start, end);
 }
 fn ctx_field_obl(kind: u64, start: u64, end: u64) -> (result: OblList) {
     return OblList.LCons { head: Obligation { kind: kind, start: start, end: end, status: 1 }, tail: OblList.LNil };
@@ -12573,13 +12031,13 @@ fn check_named_field_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], str
 fn check_declared_field_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64, rectab: RecordList, enumtab: EnumList, ctx: u64) -> (result: OblList) {
     if record_declared<P, N>(pages, stride, total, rectab, start, end) { return OblList.LNil; }
     if enum_declared<P, N>(pages, stride, total, enumtab, start, end) { return OblList.LNil; }
-    return ctx_field_obl(kind_ctx_other(ctx), start, end);
+    return ctx_field_obl(dlex.kind_ctx_other(ctx), start, end);
 }
 fn check_seq_field_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64, rectab: RecordList, enumtab: EnumList, ctx: u64, nominals: NominalTypeIdentityList) -> (result: OblList) {
     if ctx == 2 { return ctx_field_obl(30, start, end); }
     let inner: TyRes = resolve_seq_type<P, N>(pages, stride, total, 7, start, end, rectab, enumtab, nominals);
     if inner.ok { return OblList.LNil; }
-    return ctx_field_obl(kind_ctx_other(ctx), start, end);
+    return ctx_field_obl(dlex.kind_ctx_other(ctx), start, end);
 }
 record RecCheckState { rest: RecordList, obls: OblList }
 fn check_records<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, recs: RecordList, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList) -> (result: OblList) {

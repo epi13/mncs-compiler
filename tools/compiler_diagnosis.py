@@ -298,42 +298,11 @@ def load_bootstrap_status(checkout: Path) -> dict[str, Any]:
     if latest.get("scope") is not None:
         result["scope"] = latest.get("scope")
 
-    fp_gens = data.get("verified_fixed_point_generations")
-    if isinstance(fp_gens, list) and fp_gens:
-        verified_list = []
-        for ref in fp_gens:
-            if not isinstance(ref, dict):
-                continue
-            ck = ref.get("campaign_key")
-            c_entry = data.get(ck, {}) if isinstance(ck, str) else {}
-            r_path = ref.get("evidence_artifact") or c_entry.get("evidence_artifact")
-            r_exp_sha = ref.get("evidence_sha256") or c_entry.get("evidence_sha256")
-            r_full = (checkout / r_path) if isinstance(r_path, str) and r_path else None
-            r_present = bool(r_full and r_full.is_file())
-            r_actual = file_sha256(r_full) if r_present and r_full else ""
-            r_verified = bool(r_present and isinstance(r_exp_sha, str) and r_exp_sha and r_actual == r_exp_sha)
-            verified_list.append({
-                "generation": ref.get("generation"),
-                "campaign_key": ck,
-                "manifest_sha256": ref.get("manifest_sha256"),
-                "artifact_id": ref.get("artifact_id"),
-                "artifact_sha256": ref.get("artifact_sha256"),
-                "stage1_to_stage2_rebuild": (
-                    str(c_entry.get("stage1_to_stage2_rebuild") or "UNKNOWN")
-                    if r_verified else (
-                        "UNVERIFIED_RECEIPT_MISSING" if not r_present else "UNVERIFIED_RECEIPT_DIGEST_MISMATCH"
-                    )
-                ),
-                "evidence_artifact": r_path,
-                "evidence_sha256": r_actual,
-                "expected_sha256": r_exp_sha,
-                "present": r_present,
-                "digest_verified": r_verified,
-                "corrections_incorporated": ref.get("corrections_incorporated", []),
-                "canonical_compiler_promotion_claimed": bool(
-                    c_entry.get("canonical_compiler_promotion_claimed", False)
-                ),
-            })
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import compiler_generations as _cg
+
+    verified_list = _cg.load_verified_generation_catalog(checkout)
+    if verified_list:
         result["verified_fixed_point_generations"] = verified_list
         verified_ok = [g for g in verified_list if g.get("digest_verified")]
         if verified_ok:
@@ -388,6 +357,12 @@ def load_bootstrap_status(checkout: Path) -> dict[str, Any]:
         "explicit_canonical_promotion_decision_and_policy_signoff",
     ]
 
+    try:
+        import self_hosted_build_comparison as _shc
+        result["self_hosted_comparison"] = _shc.summarize_comparison_cache(checkout)
+    except Exception:
+        result["self_hosted_comparison"] = {"present": False, "total_comparisons": 0}
+
     pf_ref = data.get("production_family_parity")
     if isinstance(pf_ref, dict):
         pf_key = pf_ref.get("campaign_key")
@@ -404,8 +379,17 @@ def load_bootstrap_status(checkout: Path) -> dict[str, Any]:
             "selected_compiler_artifact_sha256": pf_ref.get("selected_compiler_artifact_sha256") or pf_entry.get("selected_compiler_artifact_sha256"),
             "coverage": pf_entry.get("coverage", {}) if pf_verified else {},
             "outstanding_discrepancies": pf_entry.get("outstanding_discrepancies", []) if pf_verified else [],
+            "accumulated_compiler_corrections_since_latest_generation": (
+                pf_entry.get("accumulated_compiler_corrections_since_gen3_17e820c")
+                or pf_entry.get("accumulated_compiler_corrections_since_latest_generation")
+                or pf_entry.get("accumulated_compiler_corrections_since_a08ad74", [])
+                if pf_verified else []
+            ),
             "accumulated_compiler_corrections_since_a08ad74": (
                 pf_entry.get("accumulated_compiler_corrections_since_a08ad74", []) if pf_verified else []
+            ),
+            "production_module_coverage": (
+                pf_entry.get("production_module_coverage") if pf_verified else None
             ),
             "evidence_artifact": pf_path,
             "evidence_sha256": pf_actual,

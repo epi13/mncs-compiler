@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 import compiler_diagnosis  # noqa: E402
+import compiler_generations  # noqa: E402
 import native_vm_artifact  # noqa: E402
 import test_native_decl_vm_emit as decl_vm  # noqa: E402
 import test_native_source_ascii_loop_vm_emit as source_ascii_emit  # noqa: E402
@@ -141,89 +142,40 @@ def compute_module_capacity_pressure(
 
 def resolve_parent_generation(
     *,
-    parent_generation: str = "corrected_successor_a08ad74",
+    parent_generation: str = "latest",
     parent_artifact: Path | None = None,
     parent_receipt: Path | None = None,
     expected_parent_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Resolve and cryptographically verify the executing parent compiler."""
-    main_root = BATCH.single_emit.MAIN_ROOT
-    matrix_path = ROOT / "evidence/SELF-HOST-MATRIX.json"
-    matrix = json.loads(matrix_path.read_text(encoding="utf-8")) if matrix_path.is_file() else {}
-
-    if parent_artifact is None:
-        if parent_generation in KNOWN_PARENT_ARTIFACTS:
-            spec = KNOWN_PARENT_ARTIFACTS[parent_generation]
-            parent_artifact = (main_root / spec["artifact_rel"]).resolve()
-            if parent_receipt is None:
-                parent_receipt = (ROOT / spec["receipt_rel"]).resolve()
-            if expected_parent_sha256 is None:
-                expected_parent_sha256 = spec["expected_sha256"]
-        else:
-            # Look up in SELF-HOST-MATRIX verified_fixed_point_generations
-            matched = None
-            for ref in matrix.get("verified_fixed_point_generations", []):
-                if ref.get("generation") == parent_generation:
-                    matched = ref
-                    break
-            if matched is None:
-                raise ValueError(f"Unknown parent generation: {parent_generation!r}")
-            if parent_receipt is None and matched.get("evidence_artifact"):
-                parent_receipt = (ROOT / matched["evidence_artifact"]).resolve()
-            if expected_parent_sha256 is None:
-                expected_parent_sha256 = matched.get("artifact_sha256")
-            if parent_receipt is not None and parent_receipt.is_file():
-                rec = json.loads(parent_receipt.read_text(encoding="utf-8"))
-                for key in ("existing_successor", "successor_compiler", "stage2_compiler_artifact"):
-                    if isinstance(rec.get(key), dict) and rec[key].get("artifact_path"):
-                        parent_artifact = Path(rec[key]["artifact_path"]).resolve()
-                        break
-            if parent_artifact is None:
-                raise ValueError(f"Could not resolve artifact_path for parent generation {parent_generation!r}")
-
-    parent_artifact = parent_artifact.resolve()
-    assert parent_artifact.is_file(), f"Parent artifact missing: {parent_artifact}"
-    actual_sha256 = compiler_diagnosis.file_sha256(parent_artifact)
-    if expected_parent_sha256 is not None:
-        assert actual_sha256 == expected_parent_sha256, (
-            f"Parent artifact SHA-256 mismatch: actual={actual_sha256} expected={expected_parent_sha256}"
-        )
-
-    receipt_sha256 = None
-    receipt_artifact_id = None
+    info = compiler_generations.resolve_compiler_generation(
+        generation=parent_generation,
+        checkout=ROOT,
+        custody_root=BATCH.single_emit.MAIN_ROOT,
+        compiler_artifact_path=parent_artifact,
+        expected_artifact_sha256=expected_parent_sha256,
+        verify_vm_admission=True,
+    )
+    receipt_info = info.get("fixed_point_receipt") or {}
     if parent_receipt is not None:
-        parent_receipt = parent_receipt.resolve()
-        assert parent_receipt.is_file(), f"Parent receipt missing: {parent_receipt}"
-        receipt_bytes = parent_receipt.read_bytes()
-        receipt_sha256 = hashlib.sha256(receipt_bytes).hexdigest()
-        rec = json.loads(receipt_bytes)
-        # Verify parent SHA-256 against the receipt's recorded artifact hash
-        rec_shas = set()
-        for key in ("existing_successor", "successor_compiler", "stage2_compiler_artifact", "rebuilt_successor"):
-            sub = rec.get(key)
-            if isinstance(sub, dict) and sub.get("artifact_sha256"):
-                rec_shas.add(sub["artifact_sha256"])
-                if sub["artifact_sha256"] == actual_sha256 and sub.get("artifact_id"):
-                    receipt_artifact_id = sub["artifact_id"]
-        if rec_shas:
-            assert actual_sha256 in rec_shas, (
-                f"Parent SHA-256 {actual_sha256} not recorded in parent receipt {parent_receipt}"
+        resolved_req = parent_receipt.resolve()
+        actual_rec = (ROOT / receipt_info["path"]).resolve() if receipt_info.get("path") else None
+        if actual_rec is not None and resolved_req != actual_rec:
+            raise compiler_generations.GenerationVerificationError(
+                f"parent_receipt {resolved_req} disagrees with verified receipt {actual_rec}"
             )
-
-    admit = BATCH._admit_artifact(parent_artifact)
-    assert admit["ok"], f"Parent artifact failed canonical VM admission: {admit}"
-    artifact_id = admit["output"]["artifact_id"]
-    if receipt_artifact_id is not None:
-        assert artifact_id == receipt_artifact_id, (artifact_id, receipt_artifact_id)
-
     return {
-        "generation": parent_generation,
-        "artifact_path": str(parent_artifact),
-        "artifact_sha256": actual_sha256,
-        "artifact_id": artifact_id,
-        "receipt_path": str(parent_receipt) if parent_receipt is not None else None,
-        "receipt_sha256": receipt_sha256,
-        "admitted": True,
+        "generation": info["generation"],
+        "generation_kind": info["generation_kind"],
+        "artifact_path": info["artifact_path"],
+        "provenance_path": info["provenance_path"],
+        "provenance_verified": info["provenance_verified"],
+        "artifact_sha256": info["artifact_sha256"],
+        "artifact_id": info["artifact_id"],
+        "origin_manifest_sha256": info["origin_manifest_sha256"],
+        "receipt_path": str((ROOT / receipt_info["path"]).resolve()) if receipt_info.get("path") else None,
+        "receipt_sha256": receipt_info.get("sha256"),
+        "admitted": info["canonical_vm_admission"] == "PASS",
     }
 
 
@@ -356,7 +308,7 @@ def _run_or_resume_compiler_build(
     batch_out_path = custody_dir / "batch_out.checkpoint.json"
     batch_meta_path = custody_dir / "batch_meta.checkpoint.json"
     out_artifact_path = custody_dir / artifact_filename
-    out_provenance_path = out_artifact_path.with_suffix(".artifact.provenance.json")
+    out_provenance_path = compiler_generations.provenance_sidecar_path(out_artifact_path)
     peak_report_path = custody_dir / "cell_peak_report.json"
 
     checkpoint_key = build_checkpoint_key(
@@ -669,9 +621,12 @@ def run_fixed_point_verification(
     started = time.monotonic()
     decl_vm.guard_host_memory()
     child_artifact = child_artifact.resolve()
-    child_provenance = (child_provenance or child_artifact.with_suffix(".artifact.provenance.json")).resolve()
+    resolved_prov = compiler_generations.resolve_provenance_path(child_artifact, child_provenance)
     assert child_artifact.is_file(), child_artifact
-    assert child_provenance.is_file(), child_provenance
+    assert resolved_prov is not None and resolved_prov.is_file(), (
+        f"child provenance missing for {child_artifact}"
+    )
+    child_provenance = resolved_prov
 
     child_prov = json.loads(child_provenance.read_text(encoding="utf-8"))
     child_sha256 = compiler_diagnosis.file_sha256(child_artifact)

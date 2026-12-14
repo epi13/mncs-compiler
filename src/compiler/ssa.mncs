@@ -2067,7 +2067,7 @@ fn lower_repeat<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
 }
 fn emit_repeat<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprBuild, rest: decl.TOpList, ty: decl.SemType, element_ty: decl.SemType, count: u64, start: u64, end: u64, element: Value, remaining: ValueStack) -> (result: ExprBuild) {
     let type_ok: bool = match ty {
-        TSeqExact { element: result_element, length: length, length_valid: valid } => valid && length == count && decl.sem_eq<P, N>(pages, stride, total, result_element, element_ty),
+        TSeqExact { element: result_element, length: length, length_valid: valid } => decl.sequence_literal_bound_fits(length, valid, count) && decl.sem_eq<P, N>(pages, stride, total, result_element, element_ty),
         TBool => false,
         TByte => false,
         TInt { width: width, signed: signed } => false,
@@ -3373,7 +3373,7 @@ fn verify_repeat_instruction<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
 fn verify_repeat_operand<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, inst: Instruction, element: Id, rest: IdList) -> (result: bool) {
     let found: LookupValue = find_value<P, N>(pages, stride, total, function.values, element.value);
     let shape_ok: bool = match inst.ty {
-        TSeqExact { element: result_element, length: length, length_valid: valid } => valid && length == inst.operator && decl.sem_eq<P, N>(pages, stride, total, result_element, found.value.ty),
+        TSeqExact { element: result_element, length: length, length_valid: valid } => decl.sequence_literal_bound_fits(length, valid, inst.operator) && decl.sem_eq<P, N>(pages, stride, total, result_element, found.value.ty),
         TBool => false,
         TByte => false,
         TInt { width: width, signed: signed } => false,

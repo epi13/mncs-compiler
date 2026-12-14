@@ -157,19 +157,20 @@ def clear_previous_response() -> None:
         raise ProviderError("Environment output-artifact directory is unavailable") from error
     if not directory.is_dir():
         raise ProviderError("Environment output-artifact target is not a directory")
-    output = directory / "native-application-build.json"
-    try:
-        mode = output.lstat().st_mode
-    except FileNotFoundError:
-        return
-    except OSError as error:
-        raise ProviderError("Environment prior application-build result is unavailable") from error
-    if not stat.S_ISREG(mode):
-        raise ProviderError("Environment prior application-build result is not a regular file")
-    try:
-        output.unlink()
-    except OSError as error:
-        raise ProviderError("Environment prior application-build result could not be cleared") from error
+    for fname in ("native-application-build.json", "self-hosted-comparison.json"):
+        output = directory / fname
+        try:
+            mode = output.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            raise ProviderError(f"Environment prior {fname} is unavailable") from error
+        if not stat.S_ISREG(mode):
+            raise ProviderError(f"Environment prior {fname} is not a regular file")
+        try:
+            output.unlink()
+        except OSError as error:
+            raise ProviderError(f"Environment prior {fname} could not be cleared") from error
 
 
 def selected_probe() -> Path:
@@ -263,7 +264,7 @@ def run_build(request_bytes: bytes, *, cache: Path, timeout: float) -> dict:
     return response
 
 
-def publish_response(response: dict) -> str | None:
+def publish_named_artifact(filename: str, payload: dict) -> str | None:
     raw_directory = os.environ.get(OUTPUT_ARTIFACT_DIR_ENV, "")
     if not raw_directory:
         return None
@@ -276,8 +277,8 @@ def publish_response(response: dict) -> str | None:
         raise ProviderError("Environment output-artifact directory is unavailable") from error
     if not directory.is_dir():
         raise ProviderError("Environment output-artifact target is not a directory")
-    output = directory / "native-application-build.json"
-    data = json_bytes(response)
+    output = directory / filename
+    data = json_bytes(payload)
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     try:
         descriptor = os.open(output, flags, 0o600)
@@ -287,8 +288,27 @@ def publish_response(response: dict) -> str | None:
             os.fsync(stream.fileno())
         os.chmod(output, 0o400, follow_symlinks=False)
     except OSError as error:
-        raise ProviderError("Environment application-build result could not be published") from error
+        raise ProviderError(f"Environment artifact {filename} could not be published") from error
     return output.name
+
+
+def publish_response(response: dict) -> str | None:
+    return publish_named_artifact("native-application-build.json", response)
+
+
+def _compact_comparison_summary(comparison: dict, sidecar_name: str | None) -> dict:
+    gen_info = comparison.get("compiler_generation_info") or {}
+    return {
+        "schema_version": comparison.get("schema_version"),
+        "status": comparison.get("status"),
+        "verdict": comparison.get("verdict"),
+        "reused": bool(comparison.get("reused")),
+        "generation": gen_info.get("generation") or comparison.get("compiler_generation_requested"),
+        "provenance_verified": gen_info.get("provenance_verified"),
+        "target_callable": comparison.get("target_callable"),
+        "reason": comparison.get("reason"),
+        "comparison_file": sidecar_name,
+    }
 
 
 def summary(response: dict, output_name: str | None) -> dict:
@@ -396,6 +416,22 @@ def main(argv: list[str] | None = None) -> int:
     source.add_argument("--request-artifact")
     build.add_argument("--cache-dir")
     build.add_argument("--timeout-seconds", type=float, default=120.0)
+    build.add_argument(
+        "--self-hosted-comparison",
+        action="store_true",
+        default=os.environ.get("MNCS_SELF_HOSTED_COMPARISON", "").strip().lower() in ("1", "true", "yes"),
+        help="Opt-in demand-driven comparison against a verified self-hosted compiler generation.",
+    )
+    build.add_argument(
+        "--self-hosted-generation",
+        default=os.environ.get("MNCS_SELF_HOSTED_GENERATION", "latest"),
+        help="Verified compiler generation for opt-in comparison (default: latest).",
+    )
+    build.add_argument(
+        "--self-hosted-cache",
+        default=os.environ.get("MNCS_SELF_HOSTED_COMPARISON_CACHE"),
+        help="Optional path to incremental self-hosted comparison cache JSON.",
+    )
     args = parser.parse_args(argv)
     try:
         clear_previous_response()
@@ -408,6 +444,43 @@ def main(argv: list[str] | None = None) -> int:
         response = run_build(raw, cache=cache, timeout=args.timeout_seconds)
         output_name = publish_response(response)
         value = summary(response, output_name) if output_name else response
+
+        if args.self_hosted_comparison:
+            comp_sidecar_name: str | None = None
+            try:
+                sys.path.insert(0, str(ROOT / "tools"))
+                import self_hosted_build_comparison as shc
+
+                req_obj = json.loads(raw)
+                comp_cache = Path(args.self_hosted_cache) if args.self_hosted_cache else None
+                comparison = shc.compare_application_build(
+                    request=req_obj,
+                    authoritative_response=response,
+                    generation=args.self_hosted_generation,
+                    checkout=ROOT,
+                    cache_path=comp_cache,
+                )
+            except Exception as exc:
+                comparison = {
+                    "schema_version": "mncs.compiler.self-hosted-build-comparison/1",
+                    "status": "provider_failure",
+                    "verdict": "ERROR",
+                    "reused": False,
+                    "compiler_generation_requested": args.self_hosted_generation,
+                    "reason": f"comparison provider error: {exc}",
+                }
+            try:
+                comp_sidecar_name = publish_named_artifact("self-hosted-comparison.json", comparison)
+            except ProviderError:
+                comp_sidecar_name = None
+            if output_name:
+                compact_comp = _compact_comparison_summary(comparison, comp_sidecar_name)
+                candidate = {**value, "self_hosted_comparison": compact_comp}
+                if len(json_bytes(candidate)) + 1 <= MAX_SUMMARY_BYTES:
+                    value = candidate
+            else:
+                value = {**value, "self_hosted_comparison": comparison}
+
         sys.stdout.buffer.write(json_bytes(value) + b"\n")
         return 0
     except (ProviderError, OSError, ValueError) as error:

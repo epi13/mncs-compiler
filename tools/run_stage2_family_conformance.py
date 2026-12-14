@@ -425,120 +425,27 @@ def _source_manifest_entries(srcs: list[tuple[str, Path, bytes]], ws: Path) -> l
     return out
 
 
-GEN3_ARTIFACT_REL = ".build/artifact-custody/compiler-succession/gen-1f63ce432553-from-707a6f582027/vm_emit_4096_1024_gen_1f63ce432553.artifact.json"
-GEN3_FIXED_POINT_RECEIPT_REL = "evidence/stage2-gen3-17e820c-fixed-point-and-parity-20261214.json"
-
-
 def _verify_compiler_artifact(
     compiler_artifact_path: Path | None,
     compiler_provenance_path: Path | None,
     expected_artifact_sha256: str | None,
-    compiler_role: str,
-    compiler_generation: str = "gen3_17e820c",
+    compiler_role: str | None,
+    compiler_generation: str = "latest",
+    *,
+    development_candidate: bool = False,
 ) -> dict:
-    if compiler_artifact_path is None:
-        if compiler_generation in ("gen3_17e820c", "latest"):
-            fp_receipt_path = (ROOT / GEN3_FIXED_POINT_RECEIPT_REL).resolve()
-            assert fp_receipt_path.is_file(), fp_receipt_path
-            fp_receipt_bytes = fp_receipt_path.read_bytes()
-            fp_receipt_sha256 = hashlib.sha256(fp_receipt_bytes).hexdigest()
-            fp_receipt = json.loads(fp_receipt_bytes)
-            compiler_artifact_path = (BATCH.single_emit.MAIN_ROOT / GEN3_ARTIFACT_REL).resolve()
-            compiler_provenance_path = compiler_artifact_path.with_suffix(".artifact.provenance.json")
-            expected_sha = expected_artifact_sha256 or fp_receipt["existing_generation"]["artifact_sha256"]
-            expected_id = fp_receipt["existing_generation"]["artifact_id"]
-            origin_rev = fp_receipt["sealing_compiler_revision"]
-            origin_manifest_sha = fp_receipt["frozen_compiler_input"]["manifest_sha256"]
-            emitter_sha = compiler_diagnosis.file_sha256(ROOT / "src/compiler/vm_emit.mncs")
-            if compiler_role == "frozen_stage2_4096_1024":
-                compiler_role = "gen3_17e820c_fixed_point_4096_1024"
-            receipt_ref = {
-                "path": GEN3_FIXED_POINT_RECEIPT_REL,
-                "sha256": fp_receipt_sha256,
-            }
-        elif compiler_generation == "corrected_successor":
-            fp_receipt_path = (ROOT / SUCCESSOR_FIXED_POINT_RECEIPT_REL).resolve()
-            assert fp_receipt_path.is_file(), fp_receipt_path
-            fp_receipt_bytes = fp_receipt_path.read_bytes()
-            fp_receipt_sha256 = hashlib.sha256(fp_receipt_bytes).hexdigest()
-            fp_receipt = json.loads(fp_receipt_bytes)
-            compiler_artifact_path = (BATCH.single_emit.MAIN_ROOT / SUCCESSOR_ARTIFACT_REL).resolve()
-            compiler_provenance_path = compiler_artifact_path.with_suffix(".artifact.provenance.json")
-            expected_sha = expected_artifact_sha256 or fp_receipt["rebuilt_successor_artifact"]["artifact_sha256"]
-            expected_id = fp_receipt["rebuilt_successor_artifact"]["artifact_id"]
-            origin_rev = fp_receipt["sealing_compiler_revision"]
-            origin_manifest_sha = fp_receipt["frozen_manifest"]["compiler_source_manifest_sha256"]
-            emitter_sha = fp_receipt["frozen_manifest"]["emitter_source_sha256"]
-            if compiler_role == "frozen_stage2_4096_1024":
-                compiler_role = "corrected_successor_fixed_point_4096_1024"
-            receipt_ref = {
-                "path": SUCCESSOR_FIXED_POINT_RECEIPT_REL,
-                "sha256": fp_receipt_sha256,
-            }
-        else:
-            fp_receipt_path = (ROOT / FIXED_POINT_RECEIPT_REL).resolve()
-            assert fp_receipt_path.is_file(), fp_receipt_path
-            fp_receipt_bytes = fp_receipt_path.read_bytes()
-            fp_receipt_sha256 = hashlib.sha256(fp_receipt_bytes).hexdigest()
-            fp_receipt = json.loads(fp_receipt_bytes)
-            compiler_artifact_path = (BATCH.single_emit.MAIN_ROOT / STAGE2_ARTIFACT_REL).resolve()
-            compiler_provenance_path = compiler_artifact_path.with_suffix(".artifact.provenance.json")
-            expected_sha = expected_artifact_sha256 or fp_receipt["stage2_compiler_artifact"]["artifact_sha256"]
-            expected_id = fp_receipt["stage2_compiler_artifact"]["artifact_id"]
-            origin_rev = fp_receipt["compiler_revision"]
-            origin_manifest_sha = fp_receipt["frozen_rebuild_input"]["compiler_source_manifest_sha256"]
-            emitter_sha = fp_receipt["emitter_source_sha256"]
-            receipt_ref = {
-                "path": FIXED_POINT_RECEIPT_REL,
-                "sha256": fp_receipt_sha256,
-            }
-    else:
-        compiler_artifact_path = compiler_artifact_path.resolve()
-        if compiler_provenance_path is None:
-            cand = compiler_artifact_path.with_suffix(".artifact.provenance.json")
-            if cand.is_file():
-                compiler_provenance_path = cand
-        expected_sha = expected_artifact_sha256
-        expected_id = None
-        origin_rev = None
-        origin_manifest_sha = None
-        emitter_sha = compiler_diagnosis.file_sha256(ROOT / "src/compiler/vm_emit.mncs")
-        receipt_ref = None
-
-    assert compiler_artifact_path.is_file(), f"missing compiler artifact: {compiler_artifact_path}"
-    actual_sha = compiler_diagnosis.file_sha256(compiler_artifact_path)
-    if expected_sha is not None:
-        assert actual_sha == expected_sha, (actual_sha, expected_sha)
-
-    prov_data = None
-    if compiler_provenance_path is not None and compiler_provenance_path.is_file():
-        prov_data = json.loads(compiler_provenance_path.read_text(encoding="utf-8"))
-        assert prov_data.get("artifact_sha256") == actual_sha, (
-            prov_data.get("artifact_sha256"), actual_sha
-        )
-        expected_id = expected_id or prov_data.get("artifact_id")
-        origin_rev = origin_rev or prov_data.get("compiler_revision")
-        origin_manifest_sha = origin_manifest_sha or prov_data.get("compiler_source_manifest_sha256")
-
-    admit = BATCH._admit_artifact(compiler_artifact_path)
-    assert admit["ok"], admit
-    artifact_id = admit["output"]["artifact_id"]
-    if expected_id is not None:
-        assert artifact_id == expected_id, (artifact_id, expected_id)
-
-    return {
-        "compiler_role": compiler_role,
-        "artifact_path": str(compiler_artifact_path),
-        "provenance_path": str(compiler_provenance_path) if compiler_provenance_path else None,
-        "provenance_verified": prov_data is not None,
-        "artifact_id": artifact_id,
-        "artifact_sha256": actual_sha,
-        "origin_compiler_revision": origin_rev or BATCH.single_emit._git_head(ROOT),
-        "origin_manifest_sha256": origin_manifest_sha,
-        "emitter_source_sha256": emitter_sha,
-        "fixed_point_receipt": receipt_ref,
-        "canonical_vm_admission": "PASS",
-    }
+    import compiler_generations as cg
+    return cg.resolve_compiler_generation(
+        generation=compiler_generation,
+        checkout=ROOT,
+        custody_root=BATCH.single_emit.MAIN_ROOT,
+        compiler_artifact_path=compiler_artifact_path,
+        compiler_provenance_path=compiler_provenance_path,
+        expected_artifact_sha256=expected_artifact_sha256,
+        compiler_role=compiler_role,
+        development_candidate=development_candidate,
+        verify_vm_admission=True,
+    )
 
 
 def run_campaign(
@@ -546,8 +453,9 @@ def run_campaign(
     compiler_artifact_path: Path | None = None,
     compiler_provenance_path: Path | None = None,
     expected_artifact_sha256: str | None = None,
-    compiler_role: str = "frozen_stage2_4096_1024",
-    compiler_generation: str = "frozen_stage2",
+    compiler_role: str | None = None,
+    compiler_generation: str = "latest",
+    development_candidate: bool = False,
     selected_targets: list[str] | None = None,
     output_path: Path | None = None,
 ) -> dict:
@@ -558,6 +466,10 @@ def run_campaign(
     lang_repo = fam.resolve_workspace_repository(ws, "mncs-language")
     std_repo = fam.resolve_workspace_repository(ws, "mncs-stdlib")
     vm_repo = fam.resolve_workspace_repository(ws, "mncs-vm")
+    env_repo = fam.resolve_workspace_repository(ws, "mncs-environment")
+    test_repo = fam.resolve_workspace_repository(ws, "mncs-test")
+    debug_repo = fam.resolve_workspace_repository(ws, "mncs-debug")
+    ls_repo = fam.resolve_workspace_repository(ws, "mncs-language-service")
 
     compiler_info = _verify_compiler_artifact(
         compiler_artifact_path,
@@ -565,6 +477,7 @@ def run_campaign(
         expected_artifact_sha256,
         compiler_role,
         compiler_generation=compiler_generation,
+        development_candidate=development_candidate,
     )
     active_compiler_path = Path(compiler_info["artifact_path"])
 
@@ -612,6 +525,10 @@ def run_campaign(
         "cli-parse",
         "cli-render",
         "cli-dispatch",
+        "env-doctor-unavailable",
+        "test-compile-verdict",
+        "ls-status-query",
+        "debug-diagnostic-coherence",
     ]
     if selected_targets:
         wanted = set(selected_targets)
@@ -697,6 +614,34 @@ def run_campaign(
             target_specs.append(("cli-render", "mncs-cli", [cli_full_srcs[5]], 0, "mncs:0.2:function:mncs.cli.render.v1::finish", s0_cli_app, project_oracle_meta))
         if "cli-dispatch" in wanted:
             target_specs.append(("cli-dispatch", "mncs-cli", cli_full_srcs, 7, "mncs:0.2:function:mncs.cli.app.v1::dispatch", s0_cli_app, project_oracle_meta))
+    if "env-doctor-unavailable" in wanted:
+        env_srcs = [
+            ("00_application.mncs", std_repo / "library/std/application.mncs", (std_repo / "library/std/application.mncs").read_bytes()),
+            ("01_doctor_unavailable_classification_v1.mncs", env_repo / "native/mncs/environment/doctor_unavailable_classification_v1.mncs", (env_repo / "native/mncs/environment/doctor_unavailable_classification_v1.mncs").read_bytes()),
+        ]
+        s0_env = _stage0_project_oracle(env_srcs[1][2].decode(), {"mncs.std.application.v1": env_srcs[0][2].decode()})
+        target_specs.append(("env-doctor-unavailable", "mncs-environment", env_srcs, 1, "mncs:0.2:function:mncs.environment.doctor_unavailable_classification_v1::classify_binding", s0_env, project_oracle_meta))
+    if "test-compile-verdict" in wanted:
+        test_srcs = [
+            ("00_application.mncs", std_repo / "library/std/application.mncs", (std_repo / "library/std/application.mncs").read_bytes()),
+            ("01_compile_verdict_v1.mncs", test_repo / "native/mncs/test/compile_verdict_v1.mncs", (test_repo / "native/mncs/test/compile_verdict_v1.mncs").read_bytes()),
+        ]
+        s0_test = _stage0_project_oracle(test_srcs[1][2].decode(), {"mncs.std.application.v1": test_srcs[0][2].decode()})
+        target_specs.append(("test-compile-verdict", "mncs-test", test_srcs, 1, "mncs:0.2:function:mncs.test.compile_verdict_v1::evaluate", s0_test, project_oracle_meta))
+    if "ls-status-query" in wanted:
+        ls_srcs = [
+            ("00_status.mncs", std_repo / "library/core/status.mncs", (std_repo / "library/core/status.mncs").read_bytes()),
+            ("01_status_query.mncs", ls_repo / "mncs/status_query.mncs", (ls_repo / "mncs/status_query.mncs").read_bytes()),
+        ]
+        s0_ls = _stage0_project_oracle(ls_srcs[1][2].decode(), {"mncs.core.status.v1": ls_srcs[0][2].decode()})
+        target_specs.append(("ls-status-query", "mncs-language-service", ls_srcs, 1, "mncs:0.2:function:mncs.language_service.status_query.v1::summarize_obligations", s0_ls, project_oracle_meta))
+    if "debug-diagnostic-coherence" in wanted:
+        dbg_srcs = [
+            ("00_application.mncs", std_repo / "library/std/application.mncs", (std_repo / "library/std/application.mncs").read_bytes()),
+            ("01_diagnostic_coherence.mncs", debug_repo / "native/mncs/debug/diagnostic_coherence.mncs", (debug_repo / "native/mncs/debug/diagnostic_coherence.mncs").read_bytes()),
+        ]
+        s0_dbg = _stage0_project_oracle(dbg_srcs[1][2].decode(), {"mncs.std.application.v1": dbg_srcs[0][2].decode()})
+        target_specs.append(("debug-diagnostic-coherence", "mncs-debug", dbg_srcs, 1, "mncs:0.2:function:mncs.debug.diagnostic_coherence::evaluate_failure", s0_dbg, project_oracle_meta))
 
     case_reports: dict[str, dict] = {}
     for name, repo_name, srcs, target_idx, target_callable, s0_oracle, exec_oracle_meta in target_specs:
@@ -1060,6 +1005,30 @@ def run_campaign(
                     row["generated_application"]["tampered_refused"] = prod._check_tampered_refusal(app_path)
                     row["phases"]["vm_execution"] = "passed" if app_exec_passed else "failed"
                     row["vm_execution"] = diff
+                elif app_admitted and name in ("env-doctor-unavailable", "test-compile-verdict", "ls-status-query", "debug-diagnostic-coherence"):
+                    import family_production_parity as fam_prod
+                    if name == "env-doctor-unavailable":
+                        diff = fam_prod.run_env_doctor_unavailable_differential(
+                            generated_artifact_path=app_path, env_repo=env_repo, std_repo=std_repo,
+                        )
+                    elif name == "test-compile-verdict":
+                        diff = fam_prod.run_test_compile_verdict_differential(
+                            generated_artifact_path=app_path, test_repo=test_repo, std_repo=std_repo,
+                        )
+                    elif name == "ls-status-query":
+                        diff = fam_prod.run_ls_status_query_differential(
+                            generated_artifact_path=app_path, ls_repo=ls_repo, std_repo=std_repo,
+                        )
+                    else:
+                        diff = fam_prod.run_debug_diagnostic_coherence_differential(
+                            generated_artifact_path=app_path, debug_repo=debug_repo, std_repo=std_repo,
+                        )
+                    app_exec_passed = bool(diff["all_cases_passed"])
+                    expected_exec_cases = diff["expected_cases"]
+                    executed_exec_cases = diff["total_cases"]
+                    row["generated_application"]["tampered_refused"] = prod._check_tampered_refusal(app_path)
+                    row["phases"]["vm_execution"] = "passed" if app_exec_passed else "failed"
+                    row["vm_execution"] = diff
         else:
             row["phases"]["compiler_proof_or_lowering"] = "refused"
             row["phases"]["vm_admission"] = "not_run"
@@ -1143,11 +1112,17 @@ def main() -> int:
     ap.add_argument("--compiler-artifact", type=Path, default=None)
     ap.add_argument("--compiler-provenance", type=Path, default=None)
     ap.add_argument("--expected-artifact-sha256", type=str, default=None)
-    ap.add_argument("--compiler-role", type=str, default="frozen_stage2_4096_1024")
+    ap.add_argument("--compiler-role", type=str, default=None)
     ap.add_argument(
         "--compiler-generation",
-        choices=("frozen_stage2", "corrected_successor", "gen3_17e820c", "latest"),
-        default="gen3_17e820c",
+        type=str,
+        default="latest",
+        help="Verified generation name (e.g. latest, gen3_17e820c, corrected_successor_a08ad74, frozen_stage1_stage2_821d913).",
+    )
+    ap.add_argument(
+        "--development-candidate",
+        action="store_true",
+        help="Explicitly mark --compiler-artifact as an unverified development candidate.",
     )
     ap.add_argument(
         "--target",
@@ -1164,6 +1139,7 @@ def main() -> int:
         expected_artifact_sha256=args.expected_artifact_sha256,
         compiler_role=args.compiler_role,
         compiler_generation=args.compiler_generation,
+        development_candidate=args.development_candidate,
         selected_targets=args.targets,
         output_path=args.output,
     )

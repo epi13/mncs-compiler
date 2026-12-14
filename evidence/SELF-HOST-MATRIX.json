@@ -30616,11 +30616,11 @@
     "evidence_sha256": "d351015d1ebc83d247c150092f7000f1f0b771c00046558d11d3b2ce19b38b1c"
   },
   "production_family_parity": {
-    "campaign_key": "stage2_gen3_17e820c_fixed_point_and_parity_20261214",
+    "campaign_key": "phase3_operational_gen3_20261214",
     "selected_conformance_generation": "gen3_17e820c",
     "selected_compiler_artifact_sha256": "7d7492686966b12d6a5e0b27a7e11bf816effd43e1cd29618de1d2caf911a73b",
-    "evidence_artifact": "evidence/stage2-gen3-17e820c-fixed-point-and-parity-20261214.json",
-    "evidence_sha256": "96b36a56c326a02e948fb724cf3ca2509aa02000cb58e697d064a9a1a3dbf641"
+    "evidence_artifact": "evidence/phase3-operational-gen3-conformance-and-integration-20261214.json",
+    "evidence_sha256": "a9757139c083d9e952b9183bfb71e037ea36709060fb3147a1b782b1390d57a4"
   },
   "phase3_vm_production_parity_20261212": {
     "kind": "phase3-vm-production-parity",
@@ -31029,5 +31029,90 @@
     "canonical_compiler_promotion_claimed": false,
     "evidence_artifact": "evidence/stage2-gen3-17e820c-fixed-point-and-parity-20261214.json",
     "evidence_sha256": "96b36a56c326a02e948fb724cf3ca2509aa02000cb58e697d064a9a1a3dbf641"
+  },
+  "phase3_operational_gen3_20261214": {
+    "kind": "phase3-operational-gen3-conformance-and-integration",
+    "generation": "gen3_17e820c",
+    "status": "passed_14_of_15_gen3_targets_and_11_of_11_env_comparison_scenarios_with_1_candidate_verified_fix",
+    "observed_at": "2026-12-14T17:02:26Z",
+    "selected_conformance_generation": "gen3_17e820c",
+    "selected_compiler_artifact_sha256": "7d7492686966b12d6a5e0b27a7e11bf816effd43e1cd29618de1d2caf911a73b",
+    "selected_compiler_artifact_id": "sha256:cb8b4f34335303b4a28ca078c14f80246e77ae1fcfe8d2a0abb4d0815e4cb1e8",
+    "provenance_verified": true,
+    "origin_manifest_sha256": "1f63ce43255352ff348a7b2fec2e24ca2cc0cadecaaa6feab455c6717a4adf5b",
+    "fixed_point_receipt": "evidence/stage2-gen3-17e820c-fixed-point-and-parity-20261214.json",
+    "coverage": {
+      "cli-outcome": "COMPILER_PASS_MATCHES_STAGE0 (6/6 on verified gen3_17e820c, provenance_verified=true)",
+      "lang-cre1-combine": "COMPILER_PASS_MATCHES_STAGE0 (9/9 on verified gen3_17e820c, provenance_verified=true)",
+      "lang-cre1-non-exhaustive": "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE (verified gen3_17e820c)",
+      "doctor-healthy-pair-bare-use": "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE (verified gen3_17e820c)",
+      "vm-batch-summary": "COMPILER_PASS_MATCHES_STAGE0 (12/12 vs Stage-0 & embedded VM; tamper-refused; verified gen3_17e820c)",
+      "vm-request-policy": "COMPILER_PASS_MATCHES_STAGE0 (8/8 entrypoints, 36/36 cases vs Stage-0 & embedded VM; tamper-refused; verified gen3_17e820c)",
+      "cli-token": "COMPILER_PASS_MATCHES_STAGE0 (7/7 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "cli-schema": "COMPILER_PASS_MATCHES_STAGE0 (5/5 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "cli-parse": "COMPILER_PASS_MATCHES_STAGE0 (7/7 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "cli-render": "COMPILER_PASS_MATCHES_STAGE0 (4/4 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "cli-dispatch": "COMPILER_PASS_MATCHES_STAGE0 (22/22 CommandExit cases vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "env-doctor-unavailable": "COMPILER_PASS_MATCHES_STAGE0 (6/6 vs Stage-0; tamper-refused; verified gen3_17e820c; NEW repo mncs-environment)",
+      "test-compile-verdict": "COMPILER_PASS_MATCHES_STAGE0 (6/6 vs Stage-0; tamper-refused; verified gen3_17e820c; NEW repo mncs-test)",
+      "ls-status-query": "COMPILER_PASS_MATCHES_STAGE0 (6/6 vs Stage-0; tamper-refused; verified gen3_17e820c; NEW repo mncs-language-service)",
+      "debug-diagnostic-coherence": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on verified gen3_17e820c ([0; 0] view-repeat); DEVELOPMENT_CANDIDATE_PASS_6_OF_6 (artifact_id sha256:afc01205...; deferred to Gen 4 rebuild)"
+    },
+    "production_module_coverage": {
+      "workspace_total_production_modules": 120,
+      "repositories_inventoried": 8,
+      "repositories_with_gen3_verified_parity": 6,
+      "repositories_with_candidate_verified_parity": 7,
+      "total_conformance_targets": 15,
+      "gen3_positive_passed": 12,
+      "gen3_negative_passed": 2,
+      "gen3_discrepancies": 1,
+      "covered_verified_gen3_modules": 16,
+      "attempted_discrepancy_modules": 1
+    },
+    "environment_application_build_comparison": {
+      "scenarios_passed": 11,
+      "total_scenarios": 11,
+      "all_scenarios_passed": true,
+      "mncs_environment_revision": "c45175f"
+    },
+    "decl_capacity_pressure_after": {
+      "module_file": "src/compiler/decl.mncs",
+      "bytes": 975228,
+      "pages_1024": 953,
+      "per_module_ceiling": 1024,
+      "headroom_pages": 71,
+      "utilization_pct": 93.07,
+      "pressure_level": "warning",
+      "extracted_module": {
+        "module_name": "mncs.compiler.decl_lex.v1",
+        "module_file": "src/compiler/decl_lex.mncs",
+        "bytes": 36354,
+        "pages_1024": 36,
+        "declarations_extracted": 61
+      },
+      "public_nominal_identities_changed": 0,
+      "total_compiler_closure_pages": 2475,
+      "preflight_manifest_sha256": "eca1e237b5b15894cdca1a3f52188da1fec493d7a7ce8cc5f919de7e2720b306"
+    },
+    "outstanding_discrepancies": [
+      {
+        "target": "debug-diagnostic-coherence",
+        "owning_layer": "decl+ssa+vm_emit (view-bounded sequence repeat literal [0; 0])",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "development_source_fix_verified": true,
+        "candidate_differential_result": "6/6 PASS vs locked Stage-0",
+        "successor_rebuild_required": true
+      }
+    ],
+    "accumulated_compiler_corrections_since_gen3_17e820c": [
+      "view_bounded_sequence_repeat_literal",
+      "decl_lex_module_extraction"
+    ],
+    "accumulated_compiler_corrections_since_a08ad74": [],
+    "environment_session_id": "ses_1f7bc9a9c9b2e37c",
+    "canonical_compiler_promotion_claimed": false,
+    "evidence_artifact": "evidence/phase3-operational-gen3-conformance-and-integration-20261214.json",
+    "evidence_sha256": "a9757139c083d9e952b9183bfb71e037ea36709060fb3147a1b782b1390d57a4"
   }
 }

@@ -544,11 +544,11 @@ def select_sources(case):
     target, wrapper = DECLARATION_CASES[case]
     sources = batch._segment_sources(batch._lexer_sources())
     extra_mods = (
-        ((4, "parser"), (5, "decl"), (6, "flow"), (7, "ssa"))
+        ((4, "parser"), (4, "decl_lex"), (5, "decl"), (6, "flow"), (7, "ssa"))
         if case == "ssa_lower_flow_unit"
-        else ((4, "parser"), (5, "decl"), (6, "flow"))
+        else ((4, "parser"), (4, "decl_lex"), (5, "decl"), (6, "flow"))
         if case == "flow_lower_unit"
-        else ((4, "parser"), (5, "decl"))
+        else ((4, "parser"), (4, "decl_lex"), (5, "decl"))
     )
     for number, name in extra_mods:
         path = ROOT / "src" / "compiler" / f"{name}.mncs"

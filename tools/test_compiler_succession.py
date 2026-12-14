@@ -57,15 +57,16 @@ def test_checkpoint_key_binds_all_inputs() -> None:
 
 
 def test_resolve_parent_rejects_wrong_sha() -> None:
+    import compiler_generations as cg
     try:
         succ.resolve_parent_generation(
             parent_generation="corrected_successor_a08ad74",
             expected_parent_sha256="0" * 64,
         )
-    except AssertionError as exc:
-        assert "mismatch" in str(exc), str(exc)
+    except (AssertionError, cg.GenerationVerificationError) as exc:
+        assert "disagrees" in str(exc) or "mismatch" in str(exc), str(exc)
     else:
-        raise AssertionError("expected SHA-256 mismatch to raise AssertionError")
+        raise AssertionError("expected SHA-256 mismatch to raise GenerationVerificationError")
 
 
 def test_ambient_bootstrap_status_surfaces_capacity_and_latest_gen() -> None:
@@ -75,8 +76,8 @@ def test_ambient_bootstrap_status_surfaces_capacity_and_latest_gen() -> None:
     assert "module_capacity_pressure" in bs, bs.keys()
     mp = bs["module_capacity_pressure"]
     assert mp["highest_pressure_module"]["module_file"] == "src/compiler/decl.mncs", mp
-    assert mp["highest_pressure_module"]["pressure_level"] == "critical", mp
-    assert mp["highest_pressure_module"]["headroom_pages"] < 50, mp
+    assert mp["highest_pressure_module"]["pressure_level"] == "warning", mp
+    assert 60 <= mp["highest_pressure_module"]["headroom_pages"] < 128, mp
     assert "current_development_source_identity" in bs
     assert "remaining_canonical_promotion_requirements" in bs
     assert len(bs["remaining_canonical_promotion_requirements"]) >= 3

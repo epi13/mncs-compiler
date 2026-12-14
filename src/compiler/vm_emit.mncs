@@ -2701,10 +2701,12 @@ fn build_repeated_id_list(value_id: u64, count: u64) -> (result: ssa.IdList) {
 }
 fn lower_vm_seq_repeat(val_types: VmValueList, inst: ssa.Instruction, res_ty: VmType) -> (result: InstLowerResult) {
     if inst.kind != 7 { return inst_error(5); }
-    if !(is_single_level_seq_vm_type(res_ty)) || res_ty.bound_kind != 1 || res_ty.bound_value == 0 || res_ty.bound_value > 1024 {
+    let exact_ok: bool = res_ty.bound_kind == 1 && res_ty.bound_value > 0 && res_ty.bound_value <= 1024 && inst.operator == res_ty.bound_value;
+    let view_ok: bool = res_ty.bound_kind == 2 && res_ty.bound_value > 0 && res_ty.bound_value <= 1024 && inst.operator <= res_ty.bound_value;
+    if !(is_single_level_seq_vm_type(res_ty)) || (!(exact_ok) && !(view_ok)) {
         return inst_error(4);
     }
-    if inst.argc != 1 || inst.operator != res_ty.bound_value || !(decl.bind_list_empty(inst.params)) || inst.nominal_identity.valid {
+    if inst.argc != 1 || !(decl.bind_list_empty(inst.params)) || inst.nominal_identity.valid {
         return inst_error(7);
     }
     let elem_ty: VmType = seq_element_vm_type(res_ty);
@@ -2718,12 +2720,12 @@ fn lower_vm_seq_repeat_one(val_types: VmValueList, inst: ssa.Instruction, res_ty
     if !(id_list_empty(rest)) { return inst_error(7); }
     let arg_lk: VmValTypeLookup = lookup_vm_value_type(val_types, arg_id);
     if !(arg_lk.found) || !(vm_type_equal(arg_lk.ty, elem_ty)) { return inst_error(7); }
-    let repeated: ssa.IdList = build_repeated_id_list(arg_id, res_ty.bound_value);
+    let repeated: ssa.IdList = build_repeated_id_list(arg_id, inst.operator);
     return InstLowerResult {
         ok: true, error_code: 0,
         inst: VmInstruction {
             id: inst.id, result: inst.result, opcode: 19, op_code: 0, intent: 0,
-            imm_u64: res_ty.bound_value, imm_bool: false,
+            imm_u64: inst.operator, imm_bool: false,
             ty: res_ty, from_ty: elem_ty,
             inputs: repeated, callee_identity: VmIdentityRef.VINone,
             callee_nat_args: VmNatArgList.NANil, field_names: VmNameList.VNNil
