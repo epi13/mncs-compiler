@@ -30616,11 +30616,11 @@
     "evidence_sha256": "d351015d1ebc83d247c150092f7000f1f0b771c00046558d11d3b2ce19b38b1c"
   },
   "production_family_parity": {
-    "campaign_key": "phase3_operational_gen3_20261214",
+    "campaign_key": "phase3_gen4_readiness_20261214",
     "selected_conformance_generation": "gen3_17e820c",
     "selected_compiler_artifact_sha256": "7d7492686966b12d6a5e0b27a7e11bf816effd43e1cd29618de1d2caf911a73b",
-    "evidence_artifact": "evidence/phase3-operational-gen3-conformance-and-integration-20261214.json",
-    "evidence_sha256": "a9757139c083d9e952b9183bfb71e037ea36709060fb3147a1b782b1390d57a4"
+    "evidence_artifact": "evidence/phase3-gen4-readiness-and-family-expansion-20261214.json",
+    "evidence_sha256": "92fe06d950920ee0e6f602c85d5eb030d86e9706de08f1337876d88e09958bf6"
   },
   "phase3_vm_production_parity_20261212": {
     "kind": "phase3-vm-production-parity",
@@ -31114,5 +31114,340 @@
     "canonical_compiler_promotion_claimed": false,
     "evidence_artifact": "evidence/phase3-operational-gen3-conformance-and-integration-20261214.json",
     "evidence_sha256": "a9757139c083d9e952b9183bfb71e037ea36709060fb3147a1b782b1390d57a4"
+  },
+  "phase3_gen4_readiness_20261214": {
+    "kind": "phase3-gen4-readiness-and-family-expansion",
+    "generation": "gen3_17e820c",
+    "status": "verified_52_of_120_production_modules_on_gen3_and_7_of_10_discrepancies_candidate_verified_for_gen4",
+    "observed_at": "2026-12-14T21:12:32Z",
+    "selected_conformance_generation": "gen3_17e820c",
+    "selected_compiler_artifact_sha256": "7d7492686966b12d6a5e0b27a7e11bf816effd43e1cd29618de1d2caf911a73b",
+    "selected_compiler_artifact_id": "sha256:cb8b4f34335303b4a28ca078c14f80246e77ae1fcfe8d2a0abb4d0815e4cb1e8",
+    "provenance_verified": true,
+    "origin_manifest_sha256": "1f63ce43255352ff348a7b2fec2e24ca2cc0cadecaaa6feab455c6717a4adf5b",
+    "fixed_point_receipt": {
+      "path": "evidence/stage2-gen3-17e820c-fixed-point-and-parity-20261214.json",
+      "sha256": "96b36a56c326a02e948fb724cf3ca2509aa02000cb58e697d064a9a1a3dbf641"
+    },
+    "coverage": {
+      "cli-outcome": "COMPILER_PASS_MATCHES_STAGE0 (6/6 on verified gen3_17e820c, provenance_verified=true)",
+      "lang-cre1-combine": "COMPILER_PASS_MATCHES_STAGE0 (9/9 on verified gen3_17e820c, provenance_verified=true)",
+      "lang-cre1-non-exhaustive": "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE (verified gen3_17e820c)",
+      "doctor-healthy-pair-bare-use": "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE (verified gen3_17e820c)",
+      "vm-batch-summary": "COMPILER_PASS_MATCHES_STAGE0 (12/12 vs Stage-0 & embedded VM; tamper-refused; verified gen3_17e820c)",
+      "vm-request-policy": "COMPILER_PASS_MATCHES_STAGE0 (8/8 entrypoints, 36/36 cases vs Stage-0 & embedded VM; tamper-refused; verified gen3_17e820c)",
+      "cli-token": "COMPILER_PASS_MATCHES_STAGE0 (7/7 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "cli-schema": "COMPILER_PASS_MATCHES_STAGE0 (5/5 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "cli-parse": "COMPILER_PASS_MATCHES_STAGE0 (7/7 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "cli-render": "COMPILER_PASS_MATCHES_STAGE0 (4/4 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "cli-dispatch": "COMPILER_PASS_MATCHES_STAGE0 (22/22 CommandExit cases vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "env-doctor-unavailable": "COMPILER_PASS_MATCHES_STAGE0 (6/6 vs Stage-0; tamper-refused; verified gen3_17e820c; NEW repo mncs-environment)",
+      "test-compile-verdict": "COMPILER_PASS_MATCHES_STAGE0 (6/6 vs Stage-0; tamper-refused; verified gen3_17e820c; NEW repo mncs-test)",
+      "ls-status-query": "COMPILER_PASS_MATCHES_STAGE0 (6/6 vs Stage-0; tamper-refused; verified gen3_17e820c; NEW repo mncs-language-service)",
+      "debug-diagnostic-coherence": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on verified gen3_17e820c; DEVELOPMENT_CANDIDATE_PASS (6/6 vs Stage-0; deferred to Gen 4)",
+      "stdlib-core-bounds": "COMPILER_PASS_MATCHES_STAGE0 (4/4 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-core-bytes": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on verified gen3_17e820c; DEVELOPMENT_CANDIDATE_PASS (4/4 vs Stage-0; deferred to Gen 4)",
+      "stdlib-core-contracts": "COMPILER_PASS_MATCHES_STAGE0 (4/4 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-core-identity": "COMPILER_PASS_MATCHES_STAGE0 (3/3 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-core-logic": "COMPILER_PASS_MATCHES_STAGE0 (4/4 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-core-ordering": "COMPILER_PASS_MATCHES_STAGE0 (4/4 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-core-partition": "COMPILER_PASS_MATCHES_STAGE0 (3/3 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-core-proof-term": "COMPILER_PASS_MATCHES_STAGE0 (5/5 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-core-random": "COMPILER_PASS_MATCHES_STAGE0 (4/4 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-core-result": "COMPILER_PASS_MATCHES_STAGE0 (3/3 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-core-sequences": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on verified gen3_17e820c; DEVELOPMENT_CANDIDATE_PASS (3/3 vs Stage-0; deferred to Gen 4)",
+      "stdlib-core-version": "COMPILER_PASS_MATCHES_STAGE0 (3/3 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-family-rfc-status": "COMPILER_PASS_MATCHES_STAGE0 (6/6 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-std-application": "COMPILER_PASS_MATCHES_STAGE0 (3/3 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-std-budget": "COMPILER_PASS_MATCHES_STAGE0 (3/3 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-std-clock": "COMPILER_PASS_MATCHES_STAGE0 (3/3 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-std-encoding": "COMPILER_PASS_MATCHES_STAGE0 (4/4 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-std-fixed": "COMPILER_PASS_MATCHES_STAGE0 (4/4 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-std-fnv1a": "COMPILER_PASS_MATCHES_STAGE0 (3/3 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-std-json": "COMPILER_PASS_MATCHES_STAGE0 (6/6 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-std-json-emit": "COMPILER_PASS_MATCHES_STAGE0 (1/1 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-std-sort": "COMPILER_PASS_MATCHES_STAGE0 (3/3 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-std-task": "COMPILER_PASS_MATCHES_STAGE0 (3/3 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-std-token-set": "COMPILER_PASS_MATCHES_STAGE0 (4/4 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "stdlib-std-utf8-primitives": "COMPILER_PASS_MATCHES_STAGE0 (5/5 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "test-assertions": "COMPILER_PASS_MATCHES_STAGE0 (3/3 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "test-suite": "COMPILER_PASS_MATCHES_STAGE0 (3/3 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "test-generative": "COMPILER_PASS_MATCHES_STAGE0 (4/4 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "test-snapshot": "COMPILER_PASS_MATCHES_STAGE0 (3/3 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "test-runner": "COMPILER_PASS_MATCHES_STAGE0 (3/3 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "test-identity-sort": "COMPILER_PASS_MATCHES_STAGE0 (4/4 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "test-verification-selection": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on verified gen3_17e820c; DEVELOPMENT_CANDIDATE_PASS (3/3 vs Stage-0; deferred to Gen 4)",
+      "test-digest": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on verified gen3_17e820c; DEVELOPMENT_CANDIDATE_PASS (3/3 vs Stage-0; deferred to Gen 4)",
+      "test-process-transport-adjudication": "COMPILER_PASS_MATCHES_STAGE0 (1/1 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "test-inventory-filter": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on verified gen3_17e820c",
+      "test-result-summary": "COMPILER_PASS_MATCHES_STAGE0 (1/1 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "test-json-token-cursor": "COMPILER_PASS_MATCHES_STAGE0 (1/1 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "env-demand-correlation": "COMPILER_PASS_MATCHES_STAGE0 (4/4 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "env-context-budget-plan": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on verified gen3_17e820c",
+      "env-doctor-repair-delta": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on verified gen3_17e820c; DEVELOPMENT_CANDIDATE_PASS (1/1 vs Stage-0; deferred to Gen 4)",
+      "env-readiness-summary": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on verified gen3_17e820c; DEVELOPMENT_CANDIDATE_PASS (1/1 vs Stage-0; deferred to Gen 4)",
+      "env-readiness-tokens": "COMPILER_PASS_MATCHES_STAGE0 (1/1 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "env-update-capsule-classification": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0 on verified gen3_17e820c",
+      "ls-call-relation-summary": "COMPILER_PASS_MATCHES_STAGE0 (3/3 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "ls-coordinate-map": "COMPILER_PASS_MATCHES_STAGE0 (4/4 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "ls-filter-query": "COMPILER_PASS_MATCHES_STAGE0 (3/3 vs Stage-0; tamper-refused; verified gen3_17e820c)",
+      "ls-semantic-capsule": "COMPILER_PASS_MATCHES_STAGE0 (5/5 vs Stage-0; tamper-refused; verified gen3_17e820c)"
+    },
+    "production_module_coverage": {
+      "workspace_total_production_modules": 120,
+      "repositories_inventoried": 8,
+      "repositories_with_gen3_verified_parity": 6,
+      "repositories_with_candidate_verified_parity": 7,
+      "campaign_targets_attempted": 53,
+      "campaign_targets_behaviorally_verified": 38,
+      "cumulative_behaviorally_verified_modules": 52,
+      "behaviorally_verified_by_repository": {
+        "mncs-cli": 6,
+        "mncs-environment": 3,
+        "mncs-language-service": 5,
+        "mncs-stdlib": 26,
+        "mncs-test": 10,
+        "mncs-vm": 2
+      },
+      "reachable_only_compiled_dependency_modules": 1,
+      "genuine_compiler_discrepancies": 10,
+      "unsupported_language_features": 4,
+      "resource_and_infrastructure_failures": 1,
+      "candidate_verified_additional_modules": 7,
+      "projected_gen4_behaviorally_verified_modules": 59
+    },
+    "environment_application_build_comparison": {
+      "schema_version": "mncs.compiler.self-hosted-build-comparison/2",
+      "unit_regressions_passed": 7,
+      "live_e2e_scenarios_passed": 8,
+      "all_passed": false,
+      "mncs_environment_revision": "a0f89165336276eee78f02c4f288d1c38cea35e2"
+    },
+    "decl_capacity_pressure_after": {
+      "module_file": "src/compiler/decl.mncs",
+      "bytes": 965648,
+      "pages_1024": 944,
+      "per_module_ceiling": 1024,
+      "headroom_pages": 80,
+      "utilization_pct": 92.19,
+      "pressure_level": "warning",
+      "extracted_module": {
+        "module_name": "mncs.compiler.decl_lex.v1",
+        "module_file": "src/compiler/decl_lex.mncs",
+        "bytes": 47543,
+        "pages_1024": 47,
+        "declarations_extracted": 95
+      },
+      "public_nominal_identities_changed": 0,
+      "total_compiler_closure_pages": 2477,
+      "preflight_manifest_sha256": "01845d7e6d818b69c0c1a45873a6d6a1fb0d695a9430578a604d380c83494014"
+    },
+    "gen4_readiness": {
+      "status": "READY_FOR_DEDICATED_GEN4_SUCCESSION_CAMPAIGN",
+      "manifest_sha256": "01845d7e6d818b69c0c1a45873a6d6a1fb0d695a9430578a604d380c83494014",
+      "module_count": 14,
+      "total_pages": 2477,
+      "decl_pages": 944,
+      "decl_headroom_pages": 80,
+      "pending_corrections": [
+        "view_bounded_sequence_repeat_literal",
+        "byte_bitwise_and_u64_shift_count",
+        "decl_lex_module_decomposition_stage1_and_stage2"
+      ],
+      "candidate_targets_verified": "8/8 (27/27 cases)",
+      "rebuild_deferred": true
+    },
+    "outstanding_discrepancies": [
+      {
+        "target": "stdlib-core-bytes",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.bytes.v1",
+        "target_callable": "mncs:0.2:function:mncs.core.bytes.v1::xor",
+        "root_cause": "byte_bitwise_and_u64_shift_count",
+        "owning_layer": "decl+ssa+vm_emit",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ProofFailed",
+        "diagnostic_source": "00_bytes.mncs",
+        "diagnostic_span": [
+          1024,
+          1036
+        ],
+        "development_source_fix_verified": true,
+        "candidate_differential_result": "CANDIDATE_PASS (4/4 vs Stage-0; tamper-refused)",
+        "successor_rebuild_required": true
+      },
+      {
+        "target": "stdlib-core-sequences",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.sequences.v1",
+        "target_callable": "mncs:0.2:function:mncs.core.sequences.v1::make_found",
+        "root_cause": "view_bounded_sequence_repeat_literal",
+        "owning_layer": "decl+ssa+vm_emit",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ProofFailed",
+        "diagnostic_source": "00_sequences.mncs",
+        "diagnostic_span": [
+          5370,
+          5376
+        ],
+        "development_source_fix_verified": true,
+        "candidate_differential_result": "CANDIDATE_PASS (3/3 vs Stage-0; tamper-refused)",
+        "successor_rebuild_required": true
+      },
+      {
+        "target": "test-verification-selection",
+        "repository": "mncs-test",
+        "module": "mncs.test.verification_selection_v1",
+        "target_callable": "mncs:0.2:function:mncs.test.verification_selection_v1::work_inventory",
+        "root_cause": "view_bounded_sequence_repeat_literal",
+        "owning_layer": "decl+ssa+vm_emit",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ProofFailed",
+        "diagnostic_source": "02_verification_selection_v1.mncs",
+        "diagnostic_span": [
+          6933,
+          6939
+        ],
+        "development_source_fix_verified": true,
+        "candidate_differential_result": "CANDIDATE_PASS (3/3 vs Stage-0; tamper-refused)",
+        "successor_rebuild_required": true
+      },
+      {
+        "target": "test-digest",
+        "repository": "mncs-test",
+        "module": "mncs.test.digest",
+        "target_callable": "mncs:0.2:function:mncs.test.digest::clamp_cap",
+        "root_cause": "view_bounded_sequence_repeat_literal",
+        "owning_layer": "decl+ssa+vm_emit",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ProofFailed",
+        "diagnostic_source": "04_digest.mncs",
+        "diagnostic_span": [
+          9130,
+          9136
+        ],
+        "development_source_fix_verified": true,
+        "candidate_differential_result": "CANDIDATE_PASS (3/3 vs Stage-0; tamper-refused)",
+        "successor_rebuild_required": true
+      },
+      {
+        "target": "test-inventory-filter",
+        "repository": "mncs-test",
+        "module": "mncs.test.inventory_filter_v2",
+        "target_callable": "mncs:0.2:function:mncs.test.inventory_filter_v2::request_schema",
+        "root_cause": "profile_018_iterate_sequence_bound_4096",
+        "owning_layer": "decl",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ProofFailed",
+        "diagnostic_source": "01_inventory_filter_v2.mncs",
+        "diagnostic_span": [
+          5874,
+          5884
+        ],
+        "development_source_fix_verified": false,
+        "candidate_differential_result": "DEFERRED_OPEN_DISCREPANCY",
+        "successor_rebuild_required": false
+      },
+      {
+        "target": "env-context-budget-plan",
+        "repository": "mncs-environment",
+        "module": "mncs.environment.context_budget_plan_v1",
+        "target_callable": "mncs:0.2:function:mncs.environment.context_budget_plan_v1::selected_size",
+        "root_cause": "boolean_match_patterns",
+        "owning_layer": "decl",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ParseFailed",
+        "diagnostic_source": "01_context_budget_plan_v1.mncs",
+        "diagnostic_span": [
+          2774,
+          2778
+        ],
+        "development_source_fix_verified": false,
+        "candidate_differential_result": "DEFERRED_OPEN_DISCREPANCY",
+        "successor_rebuild_required": false
+      },
+      {
+        "target": "env-doctor-repair-delta",
+        "repository": "mncs-environment",
+        "module": "mncs.environment.doctor_repair_delta_v1",
+        "target_callable": "mncs:0.2:function:mncs.environment.doctor_repair_delta_v1::request_schema",
+        "root_cause": "view_bounded_sequence_repeat_literal",
+        "owning_layer": "decl+ssa+vm_emit",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ProofFailed",
+        "diagnostic_source": "01_doctor_repair_delta_v1.mncs",
+        "diagnostic_span": [
+          1471,
+          1477
+        ],
+        "development_source_fix_verified": true,
+        "candidate_differential_result": "CANDIDATE_PASS (1/1 vs Stage-0; tamper-refused)",
+        "successor_rebuild_required": true
+      },
+      {
+        "target": "env-readiness-summary",
+        "repository": "mncs-environment",
+        "module": "mncs.environment.readiness_summary_v1",
+        "target_callable": "mncs:0.2:function:mncs.environment.readiness_summary_v1::request_schema",
+        "root_cause": "view_bounded_sequence_repeat_literal",
+        "owning_layer": "decl+ssa+vm_emit",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ProofFailed",
+        "diagnostic_source": "01_readiness_summary_v1.mncs",
+        "diagnostic_span": [
+          4234,
+          4240
+        ],
+        "development_source_fix_verified": true,
+        "candidate_differential_result": "CANDIDATE_PASS (1/1 vs Stage-0; tamper-refused)",
+        "successor_rebuild_required": true
+      },
+      {
+        "target": "env-update-capsule-classification",
+        "repository": "mncs-environment",
+        "module": "mncs.environment.update_capsule_classification_v1",
+        "target_callable": "mncs:0.2:function:mncs.environment.update_capsule_classification_v1::request_schema",
+        "root_cause": "boolean_match_patterns",
+        "owning_layer": "decl",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ParseFailed",
+        "diagnostic_source": "01_update_capsule_classification_v1.mncs",
+        "diagnostic_span": [
+          11045,
+          11049
+        ],
+        "development_source_fix_verified": false,
+        "candidate_differential_result": "DEFERRED_OPEN_DISCREPANCY",
+        "successor_rebuild_required": false
+      },
+      {
+        "target": "debug-diagnostic-coherence",
+        "repository": "mncs-debug",
+        "module": "mncs.debug.diagnostic_coherence",
+        "target_callable": "mncs:0.2:function:mncs.debug.diagnostic_coherence::evaluate_failure",
+        "root_cause": "view_bounded_sequence_repeat_literal",
+        "owning_layer": "decl+ssa+vm_emit",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ProofFailed",
+        "diagnostic_source": "01_diagnostic_coherence.mncs",
+        "diagnostic_span": [
+          7430,
+          7436
+        ],
+        "development_source_fix_verified": true,
+        "candidate_differential_result": "CANDIDATE_PASS (6/6 vs Stage-0; tamper-refused)",
+        "successor_rebuild_required": true
+      }
+    ],
+    "accumulated_compiler_corrections_since_gen3_17e820c": [
+      "view_bounded_sequence_repeat_literal",
+      "byte_bitwise_and_u64_shift_count",
+      "decl_lex_module_decomposition_stage1_and_stage2"
+    ],
+    "accumulated_compiler_corrections_since_a08ad74": [],
+    "environment_session_id": "ses_bd64bdc3cc614177",
+    "canonical_compiler_promotion_claimed": false,
+    "evidence_artifact": "evidence/phase3-gen4-readiness-and-family-expansion-20261214.json",
+    "evidence_sha256": "92fe06d950920ee0e6f602c85d5eb030d86e9706de08f1337876d88e09958bf6"
   }
 }

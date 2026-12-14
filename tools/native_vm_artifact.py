@@ -249,7 +249,12 @@ def _vm_inst_kind(
 ):
     opcode = inst["opcode"]
     if opcode == 1:
-        return {"Constant": {"value": inst["imm_u64"], "ty": _body_type(inst["ty"], record_names, finite_names, rec_by_index, fin_by_index)}}
+        ty = _body_type(inst["ty"], record_names, finite_names, rec_by_index, fin_by_index)
+        val = int(inst["imm_u64"])
+        if isinstance(ty, dict) and "integer" in ty and ty["integer"].get("signed"):
+            if val >= (1 << 63):
+                val -= (1 << 64)
+        return {"Constant": {"value": val, "ty": ty}}
     if opcode == 2:
         return {"Constant": {"value": 1 if inst["imm_bool"] else 0, "ty": "bool"}}
     if opcode == 3:

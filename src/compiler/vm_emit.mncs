@@ -3351,8 +3351,10 @@ fn lower_vm_binary_pair(val_types: VmValueList, inst: ssa.Instruction, res_ty: V
     if !(id_list_empty(trailing)) { return inst_error(7); }
     let lhs: VmValTypeLookup = lookup_vm_value_type(val_types, left.value);
     let rhs: VmValTypeLookup = lookup_vm_value_type(val_types, right.value);
-    if !(lhs.found) || !(rhs.found) || !(vm_type_equal(lhs.ty, rhs.ty)) { return inst_error(7); }
     let op: u64 = inst.operator;
+    let is_shift: bool = op == 88 || op == 89;
+    let rhs_ok: bool = select(is_shift, rhs.ty.valid && rhs.ty.kind == 3 && rhs.ty.bits == 64 && !(rhs.ty.signed), vm_type_equal(lhs.ty, rhs.ty));
+    if !(lhs.found) || !(rhs.found) || !(rhs_ok) { return inst_error(7); }
     if lhs.ty.kind == 1 {
         if op == 82 || op == 83 {
             let code: u64 = select(op == 82, 11, 12);

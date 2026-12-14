@@ -552,3 +552,158 @@ fn kind_ctx_other(ctx: u64) -> (result: u64) {
     if ctx == 2 { return 30; }
     return 19;
 }
+
+// --- Extracted private scan/name/copy helpers (Phase 3 Gen-4 prep) ---
+record TypeRef { kind: u64, start: u64, end: u64 }
+record TypeParse { cursor: u64, ok: bool, err_start: u64, err_end: u64, node: TypeRef, done: bool }
+
+// Shared name:type pair shape for parameters, results, record fields, and
+// enum payload fields. Source order is preserved (reversed during the
+// fuel-loop accumulation, then restored).
+record Clause { kind_start: u64, kind_end: u64, name_start: u64, name_end: u64 }
+record Cap { start: u64, end: u64 }
+record MatchPattern { ok: bool, is_default: bool, negative: bool, value: u64, overflow: bool, start: u64, end: u64, cursor: u64 }
+record FiniteQualifierScan { ok: bool, cursor: u64, qualifier_end: u64, variant_start: u64, variant_end: u64, err_start: u64, err_end: u64, done: bool }
+fn finite_qualifier_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: FiniteQualifierScan, profile_009: bool) -> (result: FiniteQualifierScan) {
+    if !(st.ok) || st.done || !(profile_009) { return FiniteQualifierScan { ..st, done: true }; }
+    let dot: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, st.cursor);
+    if dot.diagnostic != 0 || dot.kind != 61 { return FiniteQualifierScan { ..st, done: true }; }
+    let following: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, dot.end);
+    if following.diagnostic != 0 || following.kind != 4 { return FiniteQualifierScan { ..st, ok: false, err_start: following.start, err_end: following.end, cursor: following.start }; }
+    return FiniteQualifierScan { ..st, cursor: following.end, qualifier_end: st.variant_end, variant_start: following.start, variant_end: following.end };
+}
+record GenericLookup { found: bool, kind: u64 }
+record IntAcc { value: u64, overflow: bool }
+fn int_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64, st: IntAcc, pos: u64) -> (result: IntAcc) {
+    if pos < start || pos >= end { return st; }
+    if stride == 0 || pos >= total { return int_step_missing_byte(st); }
+    let page_index: u64 = pos / stride;
+    let intra: u64 = pos % stride;
+    if page_index >= pages.len { return int_step_missing_byte(st); }
+    let page: [byte; up_to N] = pages[page_index];
+    if intra >= page.len { return int_step_missing_byte(st); }
+    let digit: u64 = (page[intra] as u64) - 48;
+    if st.value > 1844674407370955161 { return IntAcc { value: st.value, overflow: true }; }
+    if st.value == 1844674407370955161 && digit > 5 { return IntAcc { value: st.value, overflow: true }; }
+    return IntAcc { value: st.value * 10 + digit, overflow: st.overflow };
+}
+fn int_step_missing_byte(st: IntAcc) -> (result: IntAcc) {
+    let digit: u64 = 256 - 48;
+    if st.value > 1844674407370955161 { return IntAcc { value: st.value, overflow: true }; }
+    if st.value == 1844674407370955161 && digit > 5 { return IntAcc { value: st.value, overflow: true }; }
+    return IntAcc { value: st.value * 10 + digit, overflow: st.overflow };
+}
+
+// Header fact twin of parser.header over absolute offsets. Identical state
+// machine and error-spans-as-codes policy; codes match parser.Header.
+record PatternProfiles { profile_006: bool, profile_009: bool }
+record NameParse { cursor: u64, ok: bool, err_start: u64, err_end: u64, start: u64, end: u64 }
+fn parse_name<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64, mode: u64) -> (result: NameParse) {
+    let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
+    return parse_name_token(cursor, token, mode);
+}
+fn parse_name_token(cursor: u64, token: lexer.Token, mode: u64) -> (result: NameParse) {
+    if token.diagnostic != 0 { return NameParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, start: token.start, end: token.end }; }
+    if token.kind == 4 || (mode == 1 && token.kind == 25) || (mode == 2 && token.kind == 34) {
+        return NameParse { cursor: token.end, ok: true, err_start: 0, err_end: 0, start: token.start, end: token.end };
+    }
+    return NameParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, start: token.start, end: token.end };
+}
+
+// Type spelling. Sequences nest via the same function for the element type;
+// the returned span covers the whole spelling for later text comparison.
+fn qualified_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TypeParse) -> (result: TypeParse) {
+    if !(st.ok) || st.done { return st; }
+    let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, st.cursor);
+    if token.diagnostic != 0 || token.kind != 61 { return TypeParse { ..st, done: true }; }
+    let name: NameParse = parse_name<P, N>(pages, stride, total, token.end, 0);
+    if !(name.ok) { return TypeParse { cursor: st.cursor, ok: false, err_start: name.err_start, err_end: name.err_end, node: st.node, done: true }; }
+    return TypeParse { cursor: name.cursor, ok: true, err_start: 0, err_end: 0, node: TypeRef { kind: 6, start: st.node.start, end: name.end }, done: false };
+}
+fn parse_module_path<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: NameParse) {
+    let first: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
+    if first.diagnostic != 0 || (first.kind != 4 && first.kind != 10) {
+        return NameParse { cursor: cursor, ok: false, err_start: first.start, err_end: first.end, start: cursor, end: cursor };
+    }
+    iterate i up_to 1024 carrying d: NameParse = NameParse { cursor: first.end, ok: true, err_start: 0, err_end: 0, start: first.start, end: first.end } {
+        // A module path ends at its first non-separator. Return immediately
+        // instead of rescanning that same terminal token for the unused tail
+        // of the defensive segment bound.
+        let separator: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, d.cursor);
+        if separator.diagnostic != 0 || separator.kind != 61 { return d; }
+        let seg: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, separator.end);
+        if seg.diagnostic != 0 || (seg.kind != 4 && seg.kind != 10) {
+            return NameParse { cursor: d.cursor, ok: false, err_start: seg.start, err_end: seg.end, start: d.start, end: d.end };
+        }
+        next d = NameParse { cursor: seg.end, ok: true, err_start: 0, err_end: 0, start: d.start, end: seg.end };
+    }
+    return d;
+}
+fn parse_use_alias<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: NameParse) {
+    let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
+    if token.diagnostic != 0 || token.kind != 36 {
+        return NameParse { cursor: cursor, ok: true, err_start: 0, err_end: 0, start: cursor, end: cursor };
+    }
+    return parse_name<P, N>(pages, stride, total, token.end, 0);
+}
+
+// `record Name { fields }`. At least one field is required.
+record EqState { a_start: u64, len: u64, b_start: u64, off: u64, eq: bool }
+fn span_eq_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: EqState) -> (result: EqState) {
+    if st.off >= st.len { return st; }
+    let same: bool = segment.byte_at_global<P, N>(pages, stride, total, st.a_start + st.off) == segment.byte_at_global<P, N>(pages, stride, total, st.b_start + st.off);
+    return EqState { a_start: st.a_start, len: st.len, b_start: st.b_start, off: st.off + 1, eq: st.eq && same };
+}
+
+// Declared function names in source order (reversed during accumulation,
+// then restored like every other list here).
+record HNameSpan { start: u64, end: u64, hash: u64 }
+record TargSpanCheck { ok: bool, bad_start: u64, bad_end: u64 }
+record IrReport { ok: bool, count: u64 }
+fn sequence_bound_operand<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, kind: u64, start: u64, end: u64) -> (result: NameParse) {
+    if kind != 8 { return NameParse { cursor: end, ok: true, err_start: 0, err_end: 0, start: start, end: end }; }
+    let prefix: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, start);
+    if prefix.kind != 32 { return NameParse { cursor: end, ok: true, err_start: 0, err_end: 0, start: start, end: end }; }
+    let operand: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, prefix.end);
+    return NameParse { cursor: end, ok: operand.kind == 5, err_start: operand.start, err_end: operand.end, start: operand.start, end: operand.end };
+}
+record UpToDigits { ok: bool, start: u64, end: u64 }
+record UpToScan { cursor: u64, end: u64, ok: bool, done: bool }
+fn up_to_digits<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: UpToDigits) {
+    if end < start + 6 { return UpToDigits { ok: false, start: start, end: end }; }
+    iterate i up_to 1024 carrying st: UpToScan = UpToScan { cursor: start + 5, end: end, ok: true, done: false } {
+        if st.done || !(st.ok) || !(st.cursor < st.end) {
+            if !(st.ok) || !(st.cursor < st.end) { return UpToDigits { ok: false, start: start, end: end }; }
+            if !(span_digits<P, N>(pages, stride, total, st.cursor, st.end)) { return UpToDigits { ok: false, start: start, end: end }; }
+            return UpToDigits { ok: true, start: st.cursor, end: st.end };
+        }
+        next st = up_to_space_step<P, N>(pages, stride, total, st);
+    }
+    if !(st.ok) || !(st.cursor < st.end) { return UpToDigits { ok: false, start: start, end: end }; }
+    if !(span_digits<P, N>(pages, stride, total, st.cursor, st.end)) { return UpToDigits { ok: false, start: start, end: end }; }
+    return UpToDigits { ok: true, start: st.cursor, end: st.end };
+}
+fn up_to_space_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: UpToScan) -> (result: UpToScan) {
+    if st.done || !(st.ok) || !(st.cursor < st.end) { return st; }
+    let byte: u64 = segment.byte_at_global<P, N>(pages, stride, total, st.cursor);
+    if byte == 32 || (byte >= 9 && byte <= 13) { return UpToScan { cursor: st.cursor + 1, end: st.end, ok: true, done: false }; }
+    return UpToScan { cursor: st.cursor, end: st.end, ok: true, done: true };
+}
+record Copy512Res { bytes: [byte; 512], cur_len: u64, next_pos: u64 }
+fn copy_into_512_step(cur_bytes: [byte; 512], cur_len: u64, src: [byte; 512], src_pos: u64, src_len: u64) -> (result: Copy512Res) {
+    iterate i up_to 512 carrying st: Copy512Res = Copy512Res { bytes: cur_bytes, cur_len: cur_len, next_pos: src_pos } {
+        if st.cur_len >= 512 || st.next_pos >= src_len || st.next_pos >= src.len {
+            return st;
+        }
+        next st = Copy512Res {
+            bytes: replace(st.bytes, st.cur_len, src[st.next_pos]),
+            cur_len: st.cur_len + 1,
+            next_pos: st.next_pos + 1
+        };
+    }
+    return st;
+}
+record IndexBound { exact: bool, length: u64 }
+record OpEffectScan { count: u64, cap_start: u64, cap_end: u64 }
+record TargCheck { kind: u64, start: u64, end: u64, extra: u64 }
+record StmtSpan { start: u64, end: u64 }

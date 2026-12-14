@@ -1,0 +1,1813 @@
+{
+  "schema_version": "mncs.compiler.phase3-gen4-readiness-and-family-expansion/1",
+  "observed_at": "2026-12-14T21:12:32Z",
+  "environment_session_id": "ses_bd64bdc3cc614177",
+  "baselines": {
+    "mncs_compiler_base": "88d5944965261e00198729979eae85141fc65675",
+    "mncs_environment_base": "c45175f",
+    "mncs_environment_delivered_main": "a0f89165336276eee78f02c4f288d1c38cea35e2",
+    "canonical_vm_revision": "3564465cf9d4c14d60b2bcb21e1e9897e2c3ed4d",
+    "canonical_vm_sha256": "1117c1b5ae0bbefea1c1292d380eace41ac1f1b14848ba46bddf07019adb3d60",
+    "locked_stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+    "locked_stage0_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26"
+  },
+  "verified_compiler_under_test": {
+    "generation": "gen3_17e820c",
+    "generation_kind": "verified_fixed_point_generation",
+    "artifact_sha256": "7d7492686966b12d6a5e0b27a7e11bf816effd43e1cd29618de1d2caf911a73b",
+    "artifact_id": "sha256:cb8b4f34335303b4a28ca078c14f80246e77ae1fcfe8d2a0abb4d0815e4cb1e8",
+    "provenance_verified": true,
+    "origin_manifest_sha256": "1f63ce43255352ff348a7b2fec2e24ca2cc0cadecaaa6feab455c6717a4adf5b",
+    "fixed_point_receipt": {
+      "path": "evidence/stage2-gen3-17e820c-fixed-point-and-parity-20261214.json",
+      "sha256": "96b36a56c326a02e948fb724cf3ca2509aa02000cb58e697d064a9a1a3dbf641"
+    }
+  },
+  "historical_fixed_point_generations_preserved": 3,
+  "canonical_compiler_promotion_claimed": false,
+  "pillar1_and_2_operational_comparison_and_native_test_bridge": {
+    "schema_version": "mncs.compiler.self-hosted-build-comparison/2",
+    "false_positive_paths_closed": [
+      "emission_without_behavioral_execution_classified_structural_only",
+      "missing_authoritative_vm_artifact_classified_unavailable_evidence",
+      "two_unsuccessful_vm_outcomes_classified_resource_exhaustion_or_provider_failure",
+      "negative_refusals_require_exact_category_source_and_span_parity",
+      "complete_multi_return_value_and_type_identity_comparison",
+      "execution_budget_bound_cache_keys",
+      "current_by_target_cache_hygiene_and_on_disk_staleness_detection"
+    ],
+    "unit_regressions_passed": 7,
+    "live_e2e_scenarios_passed": 8,
+    "all_passed": false,
+    "native_test_bridge_module": "tools/native_test_comparison_bridge.py",
+    "demonstrated_workflows": {
+      "production_native_test_suite": "mncs-test/tests/closure_suite.mncs (2/2 behavioral_matched + 0-VM-call cache reuse)",
+      "caller_supplied_multi_module_project": "PASS -> cache reuse -> controlled semantic_disagreement -> restored PASS -> dependency invalidation -> unrelated edit preservation"
+    },
+    "scenarios": {
+      "missing_authoritative_artifact_rejected": {
+        "status": "unavailable_evidence",
+        "verdict": "UNAVAILABLE",
+        "reason": "authoritative response claimed verified but provided no executable VM artifact"
+      },
+      "cli_outcome_structural_vs_behavioral": {
+        "without_calls_status": "structural_matched",
+        "without_calls_depth": "structural_only",
+        "with_calls_status": "behavioral_matched",
+        "with_calls_depth": "behavioral_verified",
+        "behavioral_cases_passed": 6
+      },
+      "cli_outcome_behavioral_reused": {
+        "status": "behavioral_matched",
+        "reused": true,
+        "vm_invocations": 0
+      },
+      "production_native_test_bridge": {
+        "target_module": "mncs.test.assertions",
+        "matched_suites": 2,
+        "closure_suite_behavioral_matched": 2,
+        "total_tests_behavioral_matched": 2,
+        "total_tests_executed": 9,
+        "second_run_reused": 9,
+        "second_run_vm_invocations": 0
+      },
+      "caller_multimodule_native_test_lifecycle": {
+        "initial_pass": 2,
+        "unchanged_reused": 2,
+        "controlled_failure_status": "semantic_disagreement",
+        "restored_status": "behavioral_matched",
+        "relevant_edit_reused": 0,
+        "unrelated_preserved_reused": true
+      },
+      "strict_negative_diagnostic_parity": {
+        "type_mismatch": "matched_negative",
+        "missing_import": "matched_negative",
+        "wrong_span_rejected": "semantic_disagreement",
+        "wrong_category_rejected": "semantic_disagreement",
+        "missing_diag_rejected": "unavailable_evidence",
+        "exhausted_diag_budget_rejected": "resource_exhaustion"
+      },
+      "budget_cache_isolation": {
+        "compile_exhausted": "resource_exhaustion",
+        "normal_after_exhausted": "behavioral_matched",
+        "call_budget_exhausted": "resource_exhaustion"
+      },
+      "unsupported_and_unavailable_isolation": {
+        "unsupported": "unsupported_capability",
+        "unavailable_gen_authoritative": "verified",
+        "unavailable_gen_comparison": "unavailable_evidence"
+      }
+    }
+  },
+  "pillar3_verified_gen3_production_expansion": {
+    "driver": "tools/family_production_expansion.py",
+    "runtime_transport_fix": {
+      "file": "tools/native_vm_artifact.py",
+      "summary": "64-bit signed two's-complement decoding for Constant imm_u64 (unblocked negative literals such as -1 in mncs.test.identity_sort_v1::compare; zero impact on compiler fixed-point hashes)"
+    },
+    "workspace_production_denominator": 120,
+    "workspace_inventory_by_repository": {
+      "mncs-vm": {
+        "total_modules": 2,
+        "covered_verified_gen3": 2,
+        "attempted_discrepancies": 0,
+        "covered_module_names": [
+          "mncs.vm.batch_summary.v1",
+          "mncs.vm.request_policy.v1"
+        ],
+        "discrepancy_module_names": []
+      },
+      "mncs-cli": {
+        "total_modules": 6,
+        "covered_verified_gen3": 6,
+        "attempted_discrepancies": 0,
+        "covered_module_names": [
+          "mncs.cli.app.v1",
+          "mncs.cli.outcome.v1",
+          "mncs.cli.parse.v1",
+          "mncs.cli.render.v1",
+          "mncs.cli.schema.v1",
+          "mncs.cli.token.v1"
+        ],
+        "discrepancy_module_names": []
+      },
+      "mncs-environment": {
+        "total_modules": 7,
+        "covered_verified_gen3": 1,
+        "attempted_discrepancies": 0,
+        "covered_module_names": [
+          "mncs.environment.doctor_unavailable_classification_v1"
+        ],
+        "discrepancy_module_names": []
+      },
+      "mncs-test": {
+        "total_modules": 44,
+        "covered_verified_gen3": 1,
+        "attempted_discrepancies": 0,
+        "covered_module_names": [
+          "mncs.test.compile_verdict_v1"
+        ],
+        "discrepancy_module_names": []
+      },
+      "mncs-debug": {
+        "total_modules": 2,
+        "covered_verified_gen3": 0,
+        "attempted_discrepancies": 1,
+        "covered_module_names": [],
+        "discrepancy_module_names": [
+          "mncs.debug.diagnostic_coherence"
+        ]
+      },
+      "mncs-doctor": {
+        "total_modules": 0,
+        "covered_verified_gen3": 0,
+        "attempted_discrepancies": 0,
+        "covered_module_names": [],
+        "discrepancy_module_names": []
+      },
+      "mncs-language-service": {
+        "total_modules": 5,
+        "covered_verified_gen3": 1,
+        "attempted_discrepancies": 0,
+        "covered_module_names": [
+          "mncs.language_service.status_query.v1"
+        ],
+        "discrepancy_module_names": []
+      },
+      "mncs-stdlib": {
+        "total_modules": 54,
+        "covered_verified_gen3": 5,
+        "attempted_discrepancies": 0,
+        "covered_module_names": [
+          "mncs.core.bytes.v1",
+          "mncs.core.status.v1",
+          "mncs.std.application.v1",
+          "mncs.std.text_scan.v1",
+          "mncs.std.text_view.v1"
+        ],
+        "discrepancy_module_names": []
+      }
+    },
+    "summary": {
+      "targets_attempted_in_campaign": 53,
+      "targets_behaviorally_verified_in_campaign": 38,
+      "distinct_behaviorally_verified_modules_in_campaign": 38,
+      "cumulative_behaviorally_verified_modules": 52,
+      "cumulative_behaviorally_verified_by_repository": {
+        "mncs-cli": 6,
+        "mncs-environment": 3,
+        "mncs-language-service": 5,
+        "mncs-stdlib": 26,
+        "mncs-test": 10,
+        "mncs-vm": 2
+      },
+      "reachable_only_compiled_dependency_modules": 1,
+      "genuine_compiler_discrepancies": 10,
+      "unsupported_language_features": 4,
+      "resource_and_infrastructure_failures": 1,
+      "total_wall_seconds": 1170.54
+    },
+    "behaviorally_verified_modules_by_repository": {
+      "mncs-cli": [
+        "mncs.cli.app.v1",
+        "mncs.cli.outcome.v1",
+        "mncs.cli.parse.v1",
+        "mncs.cli.render.v1",
+        "mncs.cli.schema.v1",
+        "mncs.cli.token.v1"
+      ],
+      "mncs-stdlib": [
+        "mncs.core.bounds.v1",
+        "mncs.core.contracts.v1",
+        "mncs.core.identity.v1",
+        "mncs.core.logic.v1",
+        "mncs.core.ordering.v1",
+        "mncs.core.partition.v1",
+        "mncs.core.proof_term.v1",
+        "mncs.core.random.v1",
+        "mncs.core.result.v1",
+        "mncs.core.status.v1",
+        "mncs.core.version.v1",
+        "mncs.family.rfc_status.v1",
+        "mncs.std.application.v1",
+        "mncs.std.budget.v1",
+        "mncs.std.clock.v1",
+        "mncs.std.encoding.v1",
+        "mncs.std.fixed.v1",
+        "mncs.std.fnv1a.v1",
+        "mncs.std.json.v1",
+        "mncs.std.json_emit.v1",
+        "mncs.std.sort.v1",
+        "mncs.std.task.v1",
+        "mncs.std.text_scan.v1",
+        "mncs.std.text_view.v1",
+        "mncs.std.token_set.v1",
+        "mncs.std.utf8_primitives.v1"
+      ],
+      "mncs-environment": [
+        "mncs.environment.demand_correlation_v1",
+        "mncs.environment.doctor_unavailable_classification_v1",
+        "mncs.environment.readiness_tokens_v1"
+      ],
+      "mncs-language-service": [
+        "mncs.language_service.call_relation_summary.v1",
+        "mncs.language_service.coordinate_map.v1",
+        "mncs.language_service.filter_query.v1",
+        "mncs.language_service.semantic_capsule.v1",
+        "mncs.language_service.status_query.v1"
+      ],
+      "mncs-test": [
+        "mncs.test.assertions",
+        "mncs.test.compile_verdict_v1",
+        "mncs.test.generative",
+        "mncs.test.identity_sort_v1",
+        "mncs.test.json_token_cursor_v1",
+        "mncs.test.process_transport_adjudication_v1",
+        "mncs.test.result_summary_v1",
+        "mncs.test.runner",
+        "mncs.test.snapshot",
+        "mncs.test.suite"
+      ],
+      "mncs-vm": [
+        "mncs.vm.batch_summary.v1",
+        "mncs.vm.request_policy.v1"
+      ]
+    },
+    "reachable_only_compiled_dependency_modules": [
+      "mncs.core.sequences.v1"
+    ],
+    "genuine_compiler_discrepancies": [
+      {
+        "target": "stdlib-core-bytes",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.bytes.v1",
+        "target_callable": "mncs:0.2:function:mncs.core.bytes.v1::xor",
+        "root_cause": "byte_bitwise_and_u64_shift_count",
+        "owning_layer": "decl+ssa+vm_emit",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ProofFailed",
+        "diagnostic_source": "00_bytes.mncs",
+        "diagnostic_span": [
+          1024,
+          1036
+        ],
+        "development_source_fix_verified": true,
+        "candidate_differential_result": "CANDIDATE_PASS (4/4 vs Stage-0; tamper-refused)",
+        "successor_rebuild_required": true
+      },
+      {
+        "target": "stdlib-core-sequences",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.sequences.v1",
+        "target_callable": "mncs:0.2:function:mncs.core.sequences.v1::make_found",
+        "root_cause": "view_bounded_sequence_repeat_literal",
+        "owning_layer": "decl+ssa+vm_emit",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ProofFailed",
+        "diagnostic_source": "00_sequences.mncs",
+        "diagnostic_span": [
+          5370,
+          5376
+        ],
+        "development_source_fix_verified": true,
+        "candidate_differential_result": "CANDIDATE_PASS (3/3 vs Stage-0; tamper-refused)",
+        "successor_rebuild_required": true
+      },
+      {
+        "target": "test-verification-selection",
+        "repository": "mncs-test",
+        "module": "mncs.test.verification_selection_v1",
+        "target_callable": "mncs:0.2:function:mncs.test.verification_selection_v1::work_inventory",
+        "root_cause": "view_bounded_sequence_repeat_literal",
+        "owning_layer": "decl+ssa+vm_emit",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ProofFailed",
+        "diagnostic_source": "02_verification_selection_v1.mncs",
+        "diagnostic_span": [
+          6933,
+          6939
+        ],
+        "development_source_fix_verified": true,
+        "candidate_differential_result": "CANDIDATE_PASS (3/3 vs Stage-0; tamper-refused)",
+        "successor_rebuild_required": true
+      },
+      {
+        "target": "test-digest",
+        "repository": "mncs-test",
+        "module": "mncs.test.digest",
+        "target_callable": "mncs:0.2:function:mncs.test.digest::clamp_cap",
+        "root_cause": "view_bounded_sequence_repeat_literal",
+        "owning_layer": "decl+ssa+vm_emit",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ProofFailed",
+        "diagnostic_source": "04_digest.mncs",
+        "diagnostic_span": [
+          9130,
+          9136
+        ],
+        "development_source_fix_verified": true,
+        "candidate_differential_result": "CANDIDATE_PASS (3/3 vs Stage-0; tamper-refused)",
+        "successor_rebuild_required": true
+      },
+      {
+        "target": "test-inventory-filter",
+        "repository": "mncs-test",
+        "module": "mncs.test.inventory_filter_v2",
+        "target_callable": "mncs:0.2:function:mncs.test.inventory_filter_v2::request_schema",
+        "root_cause": "profile_018_iterate_sequence_bound_4096",
+        "owning_layer": "decl",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ProofFailed",
+        "diagnostic_source": "01_inventory_filter_v2.mncs",
+        "diagnostic_span": [
+          5874,
+          5884
+        ],
+        "development_source_fix_verified": false,
+        "candidate_differential_result": "DEFERRED_OPEN_DISCREPANCY",
+        "successor_rebuild_required": false
+      },
+      {
+        "target": "env-context-budget-plan",
+        "repository": "mncs-environment",
+        "module": "mncs.environment.context_budget_plan_v1",
+        "target_callable": "mncs:0.2:function:mncs.environment.context_budget_plan_v1::selected_size",
+        "root_cause": "boolean_match_patterns",
+        "owning_layer": "decl",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ParseFailed",
+        "diagnostic_source": "01_context_budget_plan_v1.mncs",
+        "diagnostic_span": [
+          2774,
+          2778
+        ],
+        "development_source_fix_verified": false,
+        "candidate_differential_result": "DEFERRED_OPEN_DISCREPANCY",
+        "successor_rebuild_required": false
+      },
+      {
+        "target": "env-doctor-repair-delta",
+        "repository": "mncs-environment",
+        "module": "mncs.environment.doctor_repair_delta_v1",
+        "target_callable": "mncs:0.2:function:mncs.environment.doctor_repair_delta_v1::request_schema",
+        "root_cause": "view_bounded_sequence_repeat_literal",
+        "owning_layer": "decl+ssa+vm_emit",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ProofFailed",
+        "diagnostic_source": "01_doctor_repair_delta_v1.mncs",
+        "diagnostic_span": [
+          1471,
+          1477
+        ],
+        "development_source_fix_verified": true,
+        "candidate_differential_result": "CANDIDATE_PASS (1/1 vs Stage-0; tamper-refused)",
+        "successor_rebuild_required": true
+      },
+      {
+        "target": "env-readiness-summary",
+        "repository": "mncs-environment",
+        "module": "mncs.environment.readiness_summary_v1",
+        "target_callable": "mncs:0.2:function:mncs.environment.readiness_summary_v1::request_schema",
+        "root_cause": "view_bounded_sequence_repeat_literal",
+        "owning_layer": "decl+ssa+vm_emit",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ProofFailed",
+        "diagnostic_source": "01_readiness_summary_v1.mncs",
+        "diagnostic_span": [
+          4234,
+          4240
+        ],
+        "development_source_fix_verified": true,
+        "candidate_differential_result": "CANDIDATE_PASS (1/1 vs Stage-0; tamper-refused)",
+        "successor_rebuild_required": true
+      },
+      {
+        "target": "env-update-capsule-classification",
+        "repository": "mncs-environment",
+        "module": "mncs.environment.update_capsule_classification_v1",
+        "target_callable": "mncs:0.2:function:mncs.environment.update_capsule_classification_v1::request_schema",
+        "root_cause": "boolean_match_patterns",
+        "owning_layer": "decl",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ParseFailed",
+        "diagnostic_source": "01_update_capsule_classification_v1.mncs",
+        "diagnostic_span": [
+          11045,
+          11049
+        ],
+        "development_source_fix_verified": false,
+        "candidate_differential_result": "DEFERRED_OPEN_DISCREPANCY",
+        "successor_rebuild_required": false
+      },
+      {
+        "target": "debug-diagnostic-coherence",
+        "repository": "mncs-debug",
+        "module": "mncs.debug.diagnostic_coherence",
+        "target_callable": "mncs:0.2:function:mncs.debug.diagnostic_coherence::evaluate_failure",
+        "root_cause": "view_bounded_sequence_repeat_literal",
+        "owning_layer": "decl+ssa+vm_emit",
+        "verified_gen3_status": "COMPILER_DISCREPANCY_REFUSED_VALID_STAGE0",
+        "earliest_diagnostic_kind": "ProofFailed",
+        "diagnostic_source": "01_diagnostic_coherence.mncs",
+        "diagnostic_span": [
+          7430,
+          7436
+        ],
+        "development_source_fix_verified": true,
+        "candidate_differential_result": "CANDIDATE_PASS (6/6 vs Stage-0; tamper-refused)",
+        "successor_rebuild_required": true
+      }
+    ],
+    "unsupported_language_features": [
+      {
+        "id": "stdlib-core-numeric",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.numeric.v1",
+        "reason": "simd_vec_type"
+      },
+      {
+        "id": "test-obligation-selection",
+        "repository": "mncs-test",
+        "module": "mncs.test.obligation_selection",
+        "reason": "Stage-0 compile_application status=rejected"
+      },
+      {
+        "id": "test-verification-recall",
+        "repository": "mncs-test",
+        "module": "mncs.test.verification_recall_v1",
+        "reason": "Stage-0 compile_application status=rejected"
+      },
+      {
+        "id": "test-execution-adjudication",
+        "repository": "mncs-test",
+        "module": "mncs.test.execution_adjudication_v1",
+        "reason": "Stage-0 compile_application status=unsupported"
+      }
+    ],
+    "resource_and_infrastructure_failures": [
+      {
+        "id": "stdlib-std-sha256",
+        "repository": "mncs-stdlib",
+        "module": "mncs.std.sha256.v1",
+        "vm_outcome": "program_failure",
+        "steps": 6377184,
+        "max_memory_cells": 28250
+      }
+    ],
+    "target_outcomes": [
+      {
+        "id": "stdlib-core-bounds",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.bounds.v1",
+        "function": "clamp_i64",
+        "status": "behaviorally_verified",
+        "total_pages": 1,
+        "steps": 342046,
+        "max_memory_cells": 8359,
+        "artifact_id": "sha256:c15806e27fbe348f73b868d00fa2d0669ea1954db8a5ded03896e6ac2e5a4a2d",
+        "artifact_sha256": "648c761acaa75f6225c180c277337edcb4eabdd1df57ba9f77b93918db24c9fc",
+        "cases_passed": 4,
+        "total_cases": 4,
+        "elapsed_seconds": 0.7875
+      },
+      {
+        "id": "stdlib-core-bytes",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.bytes.v1",
+        "function": "xor",
+        "status": "genuine_compiler_discrepancy",
+        "total_pages": 5,
+        "steps": 3432368,
+        "max_memory_cells": 34982,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "cases_passed": null,
+        "total_cases": null,
+        "elapsed_seconds": 10.421
+      },
+      {
+        "id": "stdlib-core-contracts",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.contracts.v1",
+        "function": "implies",
+        "status": "behaviorally_verified",
+        "total_pages": 5,
+        "steps": 1573168,
+        "max_memory_cells": 27235,
+        "artifact_id": "sha256:a3b4742381e4f10cdc3fd2adf4eb214380842a4cc624552cac4546f6825e7ed4",
+        "artifact_sha256": "f2da704c833270b6e8b4199226e2ecd2ed12cce3a0a725ac656d3dc557c71cc0",
+        "cases_passed": 4,
+        "total_cases": 4,
+        "elapsed_seconds": 2.2395
+      },
+      {
+        "id": "stdlib-core-identity",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.identity.v1",
+        "function": "make",
+        "status": "behaviorally_verified",
+        "total_pages": 3,
+        "steps": 8193227,
+        "max_memory_cells": 30673,
+        "artifact_id": "sha256:f112fabe413e670152f7e3e9c9263b802e7be102d6a264a5849402961564ae69",
+        "artifact_sha256": "9286f0b8ae94224d03c1489b262da54ed7a2299368887327f3f75829a1435d52",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 9.6468
+      },
+      {
+        "id": "stdlib-core-logic",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.logic.v1",
+        "function": "bool_and",
+        "status": "behaviorally_verified",
+        "total_pages": 1,
+        "steps": 359603,
+        "max_memory_cells": 12835,
+        "artifact_id": "sha256:e646b4b048df6c0b969123cc36e2daaa4bb0554cf703babfa031decf94e18b2c",
+        "artifact_sha256": "90faa10658ed61ae6790f8ca8df0ec67973280a06646cd067ba4c8bf8c5c1527",
+        "cases_passed": 4,
+        "total_cases": 4,
+        "elapsed_seconds": 0.8478
+      },
+      {
+        "id": "stdlib-core-ordering",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.ordering.v1",
+        "function": "min_i64",
+        "status": "behaviorally_verified",
+        "total_pages": 2,
+        "steps": 1053243,
+        "max_memory_cells": 17724,
+        "artifact_id": "sha256:60515820cd57457b58fc1a8c454abea0d8714716d69f4c25dcde0c7ffef286ac",
+        "artifact_sha256": "41b687bec422ff21e77cf0bab69f2fcca3f18bc4155d31c45d991dad5914257b",
+        "cases_passed": 4,
+        "total_cases": 4,
+        "elapsed_seconds": 1.548
+      },
+      {
+        "id": "stdlib-core-partition",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.partition.v1",
+        "function": "partition_nonnegative",
+        "status": "behaviorally_verified",
+        "total_pages": 9,
+        "steps": 24413318,
+        "max_memory_cells": 92580,
+        "artifact_id": "sha256:56dde2c404df83f0cfa71c55f58dca57c709b3401d9a55734e026019a48f3f29",
+        "artifact_sha256": "47d893f813578c6033e7ddd4d45a7aa2aa2b9cba9f30879efe230edfed6e8aff",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 25.06
+      },
+      {
+        "id": "stdlib-core-proof-term",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.proof_term.v1",
+        "function": "is_binder_code",
+        "status": "behaviorally_verified",
+        "total_pages": 2,
+        "steps": 2330750,
+        "max_memory_cells": 50462,
+        "artifact_id": "sha256:d135fdb2e5da6bc0c81a666286d5614347ed2d6e7ef9117807a6100ede23fc29",
+        "artifact_sha256": "49178a2075db5602c6bc8d51b058abf5815f69790da06032a87c2943a8cbe35a",
+        "cases_passed": 5,
+        "total_cases": 5,
+        "elapsed_seconds": 2.8515
+      },
+      {
+        "id": "stdlib-core-random",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.random.v1",
+        "function": "lcg_next",
+        "status": "behaviorally_verified",
+        "total_pages": 4,
+        "steps": 3002434,
+        "max_memory_cells": 33742,
+        "artifact_id": "sha256:e3f14335dd2504a4efd87343190da299b7de2cd7e1c1c18f095de32111e1230b",
+        "artifact_sha256": "e19850a2afa63531f280cc01072daed12e87663f30edc7c1e794d5bfd3af3d86",
+        "cases_passed": 4,
+        "total_cases": 4,
+        "elapsed_seconds": 3.9112
+      },
+      {
+        "id": "stdlib-core-result",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.result.v1",
+        "function": "divide",
+        "status": "behaviorally_verified",
+        "total_pages": 2,
+        "steps": 1731713,
+        "max_memory_cells": 23762,
+        "artifact_id": "sha256:c6218b728f7cbd58e11f2651b6e6578678cb3db9cd997d347b486b30437be791",
+        "artifact_sha256": "da7ce74f9c2468761909419b1b3e09874094ba780636b67d27f1bc842cbe9d98",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 2.4376
+      },
+      {
+        "id": "stdlib-core-sequences",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.sequences.v1",
+        "function": "make_found",
+        "status": "genuine_compiler_discrepancy",
+        "total_pages": 15,
+        "steps": 27128783,
+        "max_memory_cells": 104414,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "cases_passed": null,
+        "total_cases": null,
+        "elapsed_seconds": 66.7168
+      },
+      {
+        "id": "stdlib-core-version",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.version.v1",
+        "function": "make",
+        "status": "behaviorally_verified",
+        "total_pages": 4,
+        "steps": 6201377,
+        "max_memory_cells": 43327,
+        "artifact_id": "sha256:0262e96b64a4ff662a92c2605cc85fd20c3d995afa0ee53d1e9e0dd939655724",
+        "artifact_sha256": "3157a0e0636c371d337f9f44b2917ed6d8b8eb9627f149f13e800aa861783107",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 6.2782
+      },
+      {
+        "id": "stdlib-core-numeric",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.numeric.v1",
+        "function": "sum4_wrap",
+        "status": "unsupported_language_feature",
+        "total_pages": 5,
+        "steps": 838693,
+        "max_memory_cells": 6209,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "cases_passed": null,
+        "total_cases": null,
+        "elapsed_seconds": 4.4539
+      },
+      {
+        "id": "stdlib-family-rfc-status",
+        "repository": "mncs-stdlib",
+        "module": "mncs.family.rfc_status.v1",
+        "function": "rank",
+        "status": "behaviorally_verified",
+        "total_pages": 12,
+        "steps": 8716565,
+        "max_memory_cells": 76390,
+        "artifact_id": "sha256:55f370a24c1e4037ae288fa164ba94790a74505904d04626247f2bfd259a1ee9",
+        "artifact_sha256": "19392f8bb2bd3afa2fc31e6d7ea4dfe1192cbc580429edb06dfe8960e5e8b771",
+        "cases_passed": 6,
+        "total_cases": 6,
+        "elapsed_seconds": 9.7588
+      },
+      {
+        "id": "stdlib-std-application",
+        "repository": "mncs-stdlib",
+        "module": "mncs.std.application.v1",
+        "function": "failure",
+        "status": "behaviorally_verified",
+        "total_pages": 2,
+        "steps": 2154760,
+        "max_memory_cells": 26666,
+        "artifact_id": "sha256:856feaad2729dda6016aa45cb3dc9fde75fc9b2d99000612670021907b5c8ba8",
+        "artifact_sha256": "fe70b7ec335aee61bb9a0c8ac8aee3068e093f0b5d3db110b7903ec84995fcae",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 2.9946
+      },
+      {
+        "id": "stdlib-std-budget",
+        "repository": "mncs-stdlib",
+        "module": "mncs.std.budget.v1",
+        "function": "start",
+        "status": "behaviorally_verified",
+        "total_pages": 2,
+        "steps": 3233184,
+        "max_memory_cells": 23565,
+        "artifact_id": "sha256:b220c4bc609c98a82f9e46c82536bc2068c126b7e1960e10effdfba95e04517f",
+        "artifact_sha256": "873a0b2f4d611d649276168ec65eadf930edabde5d1d06b92cad8c3e6afb4630",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 3.9453
+      },
+      {
+        "id": "stdlib-std-clock",
+        "repository": "mncs-stdlib",
+        "module": "mncs.std.clock.v1",
+        "function": "elapsed",
+        "status": "behaviorally_verified",
+        "total_pages": 2,
+        "steps": 588248,
+        "max_memory_cells": 11766,
+        "artifact_id": "sha256:ddeca089f5173e04baa9daf6e64d01ead221b66d840eb25043c11ec77c1ba9be",
+        "artifact_sha256": "61becfc4c2ba243e656c2133edb51ab44c58989b9357d06d07a5dbb02d40a6f3",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 1.1453
+      },
+      {
+        "id": "stdlib-std-encoding",
+        "repository": "mncs-stdlib",
+        "module": "mncs.std.encoding.v1",
+        "function": "encode_u32",
+        "status": "behaviorally_verified",
+        "total_pages": 8,
+        "steps": 30224218,
+        "max_memory_cells": 94517,
+        "artifact_id": "sha256:ed10c6c0c163d2fdd7e142e596e144616d90be62c30357f19f63365be3013455",
+        "artifact_sha256": "dc79f432ff58abf015f1c60ae93607957311b816f7fd9763c79edca2e0112023",
+        "cases_passed": 4,
+        "total_cases": 4,
+        "elapsed_seconds": 35.0554
+      },
+      {
+        "id": "stdlib-std-fixed",
+        "repository": "mncs-stdlib",
+        "module": "mncs.std.fixed.v1",
+        "function": "score",
+        "status": "behaviorally_verified",
+        "total_pages": 4,
+        "steps": 2161753,
+        "max_memory_cells": 25843,
+        "artifact_id": "sha256:d04da130f6e5aa809790f4f6c7ab07547d48963d57c01c9dbcb072f20383a28c",
+        "artifact_sha256": "aa89ca3a36d01728da9964ca588cec6dd11215e1bee74ea7adf7019c5e084cd8",
+        "cases_passed": 4,
+        "total_cases": 4,
+        "elapsed_seconds": 2.7616
+      },
+      {
+        "id": "stdlib-std-fnv1a",
+        "repository": "mncs-stdlib",
+        "module": "mncs.std.fnv1a.v1",
+        "function": "step",
+        "status": "behaviorally_verified",
+        "total_pages": 1,
+        "steps": 1616274,
+        "max_memory_cells": 12992,
+        "artifact_id": "sha256:e209aeaed0fb43ec0805f9989883ec2a6af5945ba1fec55abc66e2430df6a1eb",
+        "artifact_sha256": "b3d772efbd9cdd7b19a1afdd904c14ad93e1ede440fb577d75b39fea4a5277da",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 2.2973
+      },
+      {
+        "id": "stdlib-std-json",
+        "repository": "mncs-stdlib",
+        "module": "mncs.std.json.v1",
+        "function": "is_hex",
+        "status": "behaviorally_verified",
+        "total_pages": 13,
+        "steps": 55243659,
+        "max_memory_cells": 155613,
+        "artifact_id": "sha256:555b9ac4eea74fcca0e55346170df23a0f1a575743161d89a5e3223741354207",
+        "artifact_sha256": "1126cb02f04e6271c5c9ea9d945b27ce1464142148b8117579f579672d4fd7c9",
+        "cases_passed": 6,
+        "total_cases": 6,
+        "elapsed_seconds": 47.6279
+      },
+      {
+        "id": "stdlib-std-json-emit",
+        "repository": "mncs-stdlib",
+        "module": "mncs.std.json_emit.v1",
+        "function": "open",
+        "status": "behaviorally_verified",
+        "total_pages": 12,
+        "steps": 22068482,
+        "max_memory_cells": 109388,
+        "artifact_id": "sha256:016234c6878bce3a10befec9d12ae90717183709f2c975854f7149438125463c",
+        "artifact_sha256": "9364fdff237ee3d71e0c0916b57b01a41d349a7c6411ce19545aa8b233e0a36a",
+        "cases_passed": 1,
+        "total_cases": 1,
+        "elapsed_seconds": 24.4509
+      },
+      {
+        "id": "stdlib-std-sha256",
+        "repository": "mncs-stdlib",
+        "module": "mncs.std.sha256.v1",
+        "function": "rotr",
+        "status": "resource_or_infra_failure",
+        "total_pages": 22,
+        "steps": 6377184,
+        "max_memory_cells": 28250,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "cases_passed": null,
+        "total_cases": null,
+        "elapsed_seconds": 8.2824
+      },
+      {
+        "id": "stdlib-std-sort",
+        "repository": "mncs-stdlib",
+        "module": "mncs.std.sort.v1",
+        "function": "candidate_sort_dedup",
+        "status": "behaviorally_verified",
+        "total_pages": 7,
+        "steps": 30075350,
+        "max_memory_cells": 72962,
+        "artifact_id": "sha256:98530ebdf623e6925afd5a6b2bc8225d3859cc9e8da53c8a1b27e98b19898d89",
+        "artifact_sha256": "fbee62d3127fbb21e11691343bcb25066f87ff1821c1fd449933e2e61d0c52e4",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 34.6413
+      },
+      {
+        "id": "stdlib-std-task",
+        "repository": "mncs-stdlib",
+        "module": "mncs.std.task.v1",
+        "function": "spawn",
+        "status": "behaviorally_verified",
+        "total_pages": 7,
+        "steps": 12134047,
+        "max_memory_cells": 54926,
+        "artifact_id": "sha256:ea2c9f0c0ea8f3b1d699b0ad497d3508af66950fec58c52d090e21d5d7f803ce",
+        "artifact_sha256": "c6af4a37aadcb04509af43cdf5ac6867c5b9396ccb49ec2263023ae0378ad47c",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 13.9102
+      },
+      {
+        "id": "stdlib-std-token-set",
+        "repository": "mncs-stdlib",
+        "module": "mncs.std.token_set.v1",
+        "function": "candidate_contains",
+        "status": "behaviorally_verified",
+        "total_pages": 7,
+        "steps": 16501181,
+        "max_memory_cells": 60121,
+        "artifact_id": "sha256:4bfc8608a14eaee1d58d180c4ff0f6a45b7a03852990b3a28793ff7d60462a8f",
+        "artifact_sha256": "3e9bbc85534de440ea9bb1df7b8991a5061dc29714c8585f7bd730e142f38e2d",
+        "cases_passed": 4,
+        "total_cases": 4,
+        "elapsed_seconds": 19.2093
+      },
+      {
+        "id": "stdlib-std-utf8-primitives",
+        "repository": "mncs-stdlib",
+        "module": "mncs.std.utf8_primitives.v1",
+        "function": "is_utf8_continuation",
+        "status": "behaviorally_verified",
+        "total_pages": 2,
+        "steps": 1446594,
+        "max_memory_cells": 15962,
+        "artifact_id": "sha256:234f6f4e7036f67872b01b03fd682d3991d64d6a85b2fc0c83800a8e0f9a51f4",
+        "artifact_sha256": "c17cbcd50a3dbbeecf0a8e23fdc18cc66459a0ba809a7b9e60d6c1972c629163",
+        "cases_passed": 5,
+        "total_cases": 5,
+        "elapsed_seconds": 1.8589
+      },
+      {
+        "id": "test-assertions",
+        "repository": "mncs-test",
+        "module": "mncs.test.assertions",
+        "function": "equals_i64",
+        "status": "behaviorally_verified",
+        "total_pages": 6,
+        "steps": 15279106,
+        "max_memory_cells": 87686,
+        "artifact_id": "sha256:ab0210cdba1c45a691824b50649fb61cb3c238c06f50324e1694b88929acc151",
+        "artifact_sha256": "e78d9716bec0c6c92f0d8285fa46c87522e99460e8a755ec494afb2dd81b723a",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 18.8196
+      },
+      {
+        "id": "test-suite",
+        "repository": "mncs-test",
+        "module": "mncs.test.suite",
+        "function": "verdict_for",
+        "status": "behaviorally_verified",
+        "total_pages": 12,
+        "steps": 21147912,
+        "max_memory_cells": 126718,
+        "artifact_id": "sha256:5045a0daeb6c690d66e5bcbd7c574683c28c2967ed51f3b60355a7a5543c7908",
+        "artifact_sha256": "3eb408780e76fe1de10ad60ea283672bb0fbbb2623938bb513b370e0b1fca08a",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 22.6851
+      },
+      {
+        "id": "test-generative",
+        "repository": "mncs-test",
+        "module": "mncs.test.generative",
+        "function": "replay",
+        "status": "behaviorally_verified",
+        "total_pages": 2,
+        "steps": 1198972,
+        "max_memory_cells": 23067,
+        "artifact_id": "sha256:4d53f825e81887eadd25413193cedf3c72aa2e87af4469f2db78809b25551956",
+        "artifact_sha256": "03134d56d9dc4978da89042295a293178ccc7ca17088695a1b8b03dd069736f0",
+        "cases_passed": 4,
+        "total_cases": 4,
+        "elapsed_seconds": 1.7968
+      },
+      {
+        "id": "test-snapshot",
+        "repository": "mncs-test",
+        "module": "mncs.test.snapshot",
+        "function": "bytes",
+        "status": "behaviorally_verified",
+        "total_pages": 1,
+        "steps": 2292315,
+        "max_memory_cells": 15992,
+        "artifact_id": "sha256:9c180314b59dfbaf08e11e239262d89b1de1711a1f2cd4a1bd48e34ea5a1cdc5",
+        "artifact_sha256": "5ec366e7a8fc3598500076ab000d4409d8f26994b6b46dfaa113d570991acc74",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 3.0499
+      },
+      {
+        "id": "test-runner",
+        "repository": "mncs-test",
+        "module": "mncs.test.runner",
+        "function": "is_native",
+        "status": "behaviorally_verified",
+        "total_pages": 15,
+        "steps": 27212538,
+        "max_memory_cells": 172613,
+        "artifact_id": "sha256:368c0113772de41bf911ef5a1dc413358f56885cb5f77e97a9211f9961168d0a",
+        "artifact_sha256": "8e732762bfb0737d560a45ba3bf319cfac4eecb4b7f76e39c9d394a5aba7a687",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 28.9207
+      },
+      {
+        "id": "test-identity-sort",
+        "repository": "mncs-test",
+        "module": "mncs.test.identity_sort_v1",
+        "function": "compare",
+        "status": "behaviorally_verified",
+        "total_pages": 5,
+        "steps": 16767848,
+        "max_memory_cells": 79564,
+        "artifact_id": "sha256:e908d9082ae6c28c7ebb7ab2b6fb047445271ec4f91758ecefdb4b8955fac45d",
+        "artifact_sha256": "c9812fa28dcbed455eb6783496b378fd88afe774354d762b3e63f8ae94ae8de3",
+        "cases_passed": 4,
+        "total_cases": 4,
+        "elapsed_seconds": 17.4633
+      },
+      {
+        "id": "test-obligation-selection",
+        "repository": "mncs-test",
+        "module": "mncs.test.obligation_selection",
+        "function": "identity_builder_empty",
+        "status": "unsupported_language_feature",
+        "total_pages": null,
+        "steps": null,
+        "max_memory_cells": null,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "cases_passed": null,
+        "total_cases": null,
+        "elapsed_seconds": null
+      },
+      {
+        "id": "test-verification-recall",
+        "repository": "mncs-test",
+        "module": "mncs.test.verification_recall_v1",
+        "function": "empty_decision",
+        "status": "unsupported_language_feature",
+        "total_pages": null,
+        "steps": null,
+        "max_memory_cells": null,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "cases_passed": null,
+        "total_cases": null,
+        "elapsed_seconds": null
+      },
+      {
+        "id": "test-verification-selection",
+        "repository": "mncs-test",
+        "module": "mncs.test.verification_selection_v1",
+        "function": "work_inventory",
+        "status": "genuine_compiler_discrepancy",
+        "total_pages": 23,
+        "steps": 27304454,
+        "max_memory_cells": 164669,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "cases_passed": null,
+        "total_cases": null,
+        "elapsed_seconds": 67.304
+      },
+      {
+        "id": "test-digest",
+        "repository": "mncs-test",
+        "module": "mncs.test.digest",
+        "function": "clamp_cap",
+        "status": "genuine_compiler_discrepancy",
+        "total_pages": 42,
+        "steps": 32891972,
+        "max_memory_cells": 168959,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "cases_passed": null,
+        "total_cases": null,
+        "elapsed_seconds": 79.3044
+      },
+      {
+        "id": "test-process-transport-adjudication",
+        "repository": "mncs-test",
+        "module": "mncs.test.process_transport_adjudication_v1",
+        "function": "request_schema",
+        "status": "behaviorally_verified",
+        "total_pages": 24,
+        "steps": 34167894,
+        "max_memory_cells": 136055,
+        "artifact_id": "sha256:b9a80e4548744f5f691682219cbe32c770b71b5542de2818906ed58b7606294e",
+        "artifact_sha256": "01ae8ab3fb19be3732454623c89492a787c8c45416f66cf6dee8d377b650ca0b",
+        "cases_passed": 1,
+        "total_cases": 1,
+        "elapsed_seconds": 38.5557
+      },
+      {
+        "id": "test-execution-adjudication",
+        "repository": "mncs-test",
+        "module": "mncs.test.execution_adjudication_v1",
+        "function": "request_schema",
+        "status": "unsupported_language_feature",
+        "total_pages": null,
+        "steps": null,
+        "max_memory_cells": null,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "cases_passed": null,
+        "total_cases": null,
+        "elapsed_seconds": null
+      },
+      {
+        "id": "test-inventory-filter",
+        "repository": "mncs-test",
+        "module": "mncs.test.inventory_filter_v2",
+        "function": "request_schema",
+        "status": "genuine_compiler_discrepancy",
+        "total_pages": 13,
+        "steps": 12432040,
+        "max_memory_cells": 84426,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "cases_passed": null,
+        "total_cases": null,
+        "elapsed_seconds": 31.605
+      },
+      {
+        "id": "test-result-summary",
+        "repository": "mncs-test",
+        "module": "mncs.test.result_summary_v1",
+        "function": "request_schema",
+        "status": "behaviorally_verified",
+        "total_pages": 25,
+        "steps": 47938740,
+        "max_memory_cells": 237389,
+        "artifact_id": "sha256:82c121bbf3b2a119dfbc22e68fddf3d79f80532c037ddc14513b871d71598e64",
+        "artifact_sha256": "fb01ac699a3aa040fed9085bc8e3034395e6a44c610356fa651371999f13c417",
+        "cases_passed": 1,
+        "total_cases": 1,
+        "elapsed_seconds": 48.8164
+      },
+      {
+        "id": "test-json-token-cursor",
+        "repository": "mncs-test",
+        "module": "mncs.test.json_token_cursor_v1",
+        "function": "json_scan_initial_v1",
+        "status": "behaviorally_verified",
+        "total_pages": 48,
+        "steps": 65201914,
+        "max_memory_cells": 277576,
+        "artifact_id": "sha256:064560ac414941f866f90d35f5381f0da990771685f0d6f75c3ae2721574a893",
+        "artifact_sha256": "482f97c8c2d4ff43ffbc1afba7d36c85d2ca83b9eecda2978d275e135645c408",
+        "cases_passed": 1,
+        "total_cases": 1,
+        "elapsed_seconds": 71.5007
+      },
+      {
+        "id": "env-demand-correlation",
+        "repository": "mncs-environment",
+        "module": "mncs.environment.demand_correlation_v1",
+        "function": "same",
+        "status": "behaviorally_verified",
+        "total_pages": 7,
+        "steps": 16605996,
+        "max_memory_cells": 97977,
+        "artifact_id": "sha256:0238e44a543a7e6cb67e716a0020f5afb996425ca43ea7af3271656115b087a8",
+        "artifact_sha256": "7168bceeb7277cfdc7c7ad866d5a43d4afbfc1cc71580a31bf33e7ade6cb47b8",
+        "cases_passed": 4,
+        "total_cases": 4,
+        "elapsed_seconds": 16.2907
+      },
+      {
+        "id": "env-context-budget-plan",
+        "repository": "mncs-environment",
+        "module": "mncs.environment.context_budget_plan_v1",
+        "function": "selected_size",
+        "status": "genuine_compiler_discrepancy",
+        "total_pages": 8,
+        "steps": 1698693,
+        "max_memory_cells": 18327,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "cases_passed": null,
+        "total_cases": null,
+        "elapsed_seconds": 6.6098
+      },
+      {
+        "id": "env-doctor-repair-delta",
+        "repository": "mncs-environment",
+        "module": "mncs.environment.doctor_repair_delta_v1",
+        "function": "request_schema",
+        "status": "genuine_compiler_discrepancy",
+        "total_pages": 8,
+        "steps": 7396636,
+        "max_memory_cells": 55514,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "cases_passed": null,
+        "total_cases": null,
+        "elapsed_seconds": 19.5102
+      },
+      {
+        "id": "env-readiness-summary",
+        "repository": "mncs-environment",
+        "module": "mncs.environment.readiness_summary_v1",
+        "function": "request_schema",
+        "status": "genuine_compiler_discrepancy",
+        "total_pages": 18,
+        "steps": 21485181,
+        "max_memory_cells": 112710,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "cases_passed": null,
+        "total_cases": null,
+        "elapsed_seconds": 53.2775
+      },
+      {
+        "id": "env-readiness-tokens",
+        "repository": "mncs-environment",
+        "module": "mncs.environment.readiness_tokens_v1",
+        "function": "request_schema",
+        "status": "behaviorally_verified",
+        "total_pages": 52,
+        "steps": 87851078,
+        "max_memory_cells": 281055,
+        "artifact_id": "sha256:84a4a5f1ee91872c19474c67c6a5315fa338bddc844165ddd0a21cff37eaf715",
+        "artifact_sha256": "83552083a28619d00adb424cc0bb29014a9b3b94167f87ba1b122a81254834d5",
+        "cases_passed": 1,
+        "total_cases": 1,
+        "elapsed_seconds": 94.4897
+      },
+      {
+        "id": "env-update-capsule-classification",
+        "repository": "mncs-environment",
+        "module": "mncs.environment.update_capsule_classification_v1",
+        "function": "request_schema",
+        "status": "genuine_compiler_discrepancy",
+        "total_pages": 19,
+        "steps": 6117330,
+        "max_memory_cells": 29421,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "cases_passed": null,
+        "total_cases": null,
+        "elapsed_seconds": 18.7855
+      },
+      {
+        "id": "ls-call-relation-summary",
+        "repository": "mncs-language-service",
+        "module": "mncs.language_service.call_relation_summary.v1",
+        "function": "summarize_neighbors",
+        "status": "behaviorally_verified",
+        "total_pages": 15,
+        "steps": 20088686,
+        "max_memory_cells": 82053,
+        "artifact_id": "sha256:c1b4c4c0acd68ae4a1035fab144866f75c2b32d8c944b37bed73c9727d76f792",
+        "artifact_sha256": "8cb13e18e037524f41ece3a7b6aefba1c9053158728f584f2ea64ce6f6c64e89",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 23.891
+      },
+      {
+        "id": "ls-coordinate-map",
+        "repository": "mncs-language-service",
+        "module": "mncs.language_service.coordinate_map.v1",
+        "function": "scalar_width",
+        "status": "behaviorally_verified",
+        "total_pages": 12,
+        "steps": 27146618,
+        "max_memory_cells": 84506,
+        "artifact_id": "sha256:bdf9856ff3fd67c5e64cda5f2ffae441a6438f99dc85a8a787483b4d2e20df29",
+        "artifact_sha256": "43dcd36879b341991be42c00dc27b5ff2d2acf683313444017003c75b4310fc1",
+        "cases_passed": 4,
+        "total_cases": 4,
+        "elapsed_seconds": 30.7721
+      },
+      {
+        "id": "ls-filter-query",
+        "repository": "mncs-language-service",
+        "module": "mncs.language_service.filter_query.v1",
+        "function": "count_matching",
+        "status": "behaviorally_verified",
+        "total_pages": 33,
+        "steps": 26576628,
+        "max_memory_cells": 95980,
+        "artifact_id": "sha256:b8d1263b577afb287fdda7a488761a1d09d67a0abf2033a7766ded33a3cac4b6",
+        "artifact_sha256": "c8d52e9f335d56529dcdab03360d3e362e2f63b62c1e79dea75e29f5057d6813",
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 32.6108
+      },
+      {
+        "id": "ls-semantic-capsule",
+        "repository": "mncs-language-service",
+        "module": "mncs.language_service.semantic_capsule.v1",
+        "function": "severity_band",
+        "status": "behaviorally_verified",
+        "total_pages": 15,
+        "steps": 45857160,
+        "max_memory_cells": 107279,
+        "artifact_id": "sha256:a31ee89a28e685eb9b375d73cf13207a1b7be8cb898927387785643c5bb07ec2",
+        "artifact_sha256": "4306e813a34d938cccdcecbc7a9c71b44a69384b6502b3d57e3d5d916d79f98d",
+        "cases_passed": 5,
+        "total_cases": 5,
+        "elapsed_seconds": 46.023
+      },
+      {
+        "id": "debug-diagnostic-coherence",
+        "repository": "mncs-debug",
+        "module": "mncs.debug.diagnostic_coherence",
+        "function": "evaluate_failure",
+        "status": "genuine_compiler_discrepancy",
+        "total_pages": 18,
+        "steps": 20581596,
+        "max_memory_cells": 119217,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "cases_passed": null,
+        "total_cases": null,
+        "elapsed_seconds": 48.4562
+      }
+    ]
+  },
+  "pillar4_development_candidate_corrections_separate_from_gen3": {
+    "compiler_role": "development_candidate_cranelift_emitter_not_verified_generation",
+    "verified_generation_claimed": false,
+    "compiler_source_identity": {
+      "base_revision": "88d5944965261e00198729979eae85141fc65675",
+      "vm_emit_mncs_sha256": "113ef8aa3b055d666fc52a4af0017c05e7c09737d40c64b31e74642d6a0429f1",
+      "decl_mncs_sha256": "edee2fb344095c6e21c621f93f583d69bd0527a5cfac888eab91a9e14d9a9c4c",
+      "decl_lex_mncs_sha256": "2d046fb6b6acf3c0bd7f57d3d77365ded876dd38ffff1e59d67a2692608dfb04",
+      "specialization": "compile_and_emit_project_vm_callable<64,1024>"
+    },
+    "summary": {
+      "targets_attempted": 8,
+      "targets_passed": 8,
+      "total_cases_passed": 27,
+      "total_cases": 27,
+      "all_passed": true,
+      "total_wall_seconds": 905.22
+    },
+    "projected_gen4_behaviorally_verified_modules": 59,
+    "projected_gen4_repositories_covered": 7,
+    "accumulated_corrections_since_gen3_17e820c": [
+      {
+        "id": "view_bounded_sequence_repeat_literal",
+        "owning_layers": [
+          "src/compiler/decl.mncs",
+          "src/compiler/ssa.mncs",
+          "src/compiler/vm_emit.mncs"
+        ],
+        "native_regression": "tests/decl_view_repeat_literal_suite.mncs (3/3 PASS; obligation mncs-compiler.decl-view-repeat-literal-native)",
+        "unblocked_production_targets": [
+          "stdlib-core-sequences (3/3 PASS)",
+          "test-verification-selection (3/3 PASS)",
+          "test-digest (3/3 PASS)",
+          "env-doctor-repair-delta (1/1 PASS)",
+          "env-readiness-summary (1/1 PASS)",
+          "debug-diagnostic-coherence (6/6 PASS)"
+        ],
+        "successor_rebuild_required": true
+      },
+      {
+        "id": "byte_bitwise_and_u64_shift_count",
+        "owning_layers": [
+          "src/compiler/decl.mncs",
+          "src/compiler/ssa.mncs",
+          "src/compiler/vm_emit.mncs"
+        ],
+        "native_regression": "tests/decl_byte_bitwise_ops_suite.mncs (4/4 PASS; obligation mncs-compiler.decl-byte-bitwise-ops-native)",
+        "unblocked_production_targets": [
+          "stdlib-core-bytes (4/4 PASS)"
+        ],
+        "successor_rebuild_required": true
+      },
+      {
+        "id": "decl_lex_module_decomposition_stage1_and_stage2",
+        "owning_layers": [
+          "src/compiler/decl.mncs",
+          "src/compiler/decl_lex.mncs"
+        ],
+        "native_regression": "All 5 native compiler suites + cli-outcome (6/6 PASS end-to-end through 14-module closure)",
+        "capacity_impact": "decl.mncs reduced 987 -> 953 -> 944/1024 pages (headroom 37 -> 71 -> 80 pages; pressure downgraded critical -> warning)",
+        "successor_rebuild_required": true
+      }
+    ],
+    "candidate_results": [
+      {
+        "id": "stdlib-core-bytes",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.bytes.v1",
+        "function": "xor",
+        "status": "candidate_behaviorally_verified",
+        "artifact_id": "sha256:67f7dc0bb194f71ac7b2fe1582dd832a26b3b2e04c7ec6e9a21d00d85c6ffb0a",
+        "artifact_sha256": "eb5e2e1ad5f47f861926927e3d94bb89a0f6bbb79e55010b96270915997c8ebb",
+        "admitted": true,
+        "tampered_refused": true,
+        "cases_passed": 4,
+        "total_cases": 4,
+        "elapsed_seconds": 892.3434
+      },
+      {
+        "id": "stdlib-core-sequences",
+        "repository": "mncs-stdlib",
+        "module": "mncs.core.sequences.v1",
+        "function": "make_found",
+        "status": "candidate_behaviorally_verified",
+        "artifact_id": "sha256:89ed0ddf2850e6e999c0f5021729aa41de71e5ad42d1c086c15cc39daf31e4f4",
+        "artifact_sha256": "0b9fe69c551fe1b4005a440d8403925dc94d3204fee1d58e2441aa7ba69b826b",
+        "admitted": true,
+        "tampered_refused": true,
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 1.4794
+      },
+      {
+        "id": "test-verification-selection",
+        "repository": "mncs-test",
+        "module": "mncs.test.verification_selection_v1",
+        "function": "work_inventory",
+        "status": "candidate_behaviorally_verified",
+        "artifact_id": "sha256:da742cc168e65d6709ec6e8ab6d4f43e783ade464d119d05b2e8e0bcab270c34",
+        "artifact_sha256": "aad94e5a7091bd0aa366b91119b3bb9c06f1d899dcd3b9d00a203672e97e92f6",
+        "admitted": true,
+        "tampered_refused": true,
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 2.2558
+      },
+      {
+        "id": "test-digest",
+        "repository": "mncs-test",
+        "module": "mncs.test.digest",
+        "function": "clamp_cap",
+        "status": "candidate_behaviorally_verified",
+        "artifact_id": "sha256:989907cb1e85a024e194ad34901e5597ff95aa2639754ea94a45994a764eed14",
+        "artifact_sha256": "4924297470eb8b437a526e4ef44a7232dd859c723fa4a5f9235699f00a70d6e2",
+        "admitted": true,
+        "tampered_refused": true,
+        "cases_passed": 3,
+        "total_cases": 3,
+        "elapsed_seconds": 1.9623
+      },
+      {
+        "id": "env-doctor-repair-delta",
+        "repository": "mncs-environment",
+        "module": "mncs.environment.doctor_repair_delta_v1",
+        "function": "request_schema",
+        "status": "candidate_behaviorally_verified",
+        "artifact_id": "sha256:4088817e0ca25aa01e568f86d9aa922f369b8edf375b4fce0026b5945b270860",
+        "artifact_sha256": "19ff10be97e831d5fe710c62e68ce339f8c40e06c1ea6a894bd3d5753aafaba9",
+        "admitted": true,
+        "tampered_refused": true,
+        "cases_passed": 1,
+        "total_cases": 1,
+        "elapsed_seconds": 1.0255
+      },
+      {
+        "id": "env-readiness-summary",
+        "repository": "mncs-environment",
+        "module": "mncs.environment.readiness_summary_v1",
+        "function": "request_schema",
+        "status": "candidate_behaviorally_verified",
+        "artifact_id": "sha256:9910ba8e79d80f01e8c6e7005c21e6c71c6b1c5da76ff06ad959a28b3429f058",
+        "artifact_sha256": "0cff0473f6fba962c35babac8a7aa9b03c33fc8e98f9fcdcbacfeccae4d60ded",
+        "admitted": true,
+        "tampered_refused": true,
+        "cases_passed": 1,
+        "total_cases": 1,
+        "elapsed_seconds": 2.1491
+      },
+      {
+        "id": "debug-diagnostic-coherence",
+        "repository": "mncs-debug",
+        "module": "mncs.debug.diagnostic_coherence",
+        "function": "evaluate_failure",
+        "status": "candidate_behaviorally_verified",
+        "artifact_id": "sha256:ed79a2c2c056693a229d2e923aa5c00a16889714452c4e34e994ae45e56fee7c",
+        "artifact_sha256": "96fe6bcab242e99dc3daa42d725997adf41ca470593de6df471897ddd622bc04",
+        "admitted": true,
+        "tampered_refused": true,
+        "cases_passed": 6,
+        "total_cases": 6,
+        "elapsed_seconds": 2.3714
+      },
+      {
+        "id": "cli-outcome",
+        "repository": "mncs-cli",
+        "module": "mncs.cli.outcome.v1",
+        "function": "exit_code",
+        "status": "candidate_behaviorally_verified",
+        "artifact_id": "sha256:1fdb8a4c0fe0e59545f8b9814d0dd6dcff493c9db66ed5b68ceef0be0393034b",
+        "artifact_sha256": "e7ff931055ed4097a47bfc41a0caa5cc454c5c8dc1661ca1dcbd1fb029de93da",
+        "admitted": true,
+        "tampered_refused": true,
+        "cases_passed": 6,
+        "total_cases": 6,
+        "elapsed_seconds": 0.7798
+      }
+    ]
+  },
+  "pillar5_decl_decomposition_validation": {
+    "before_campaign_decl_pages": 953,
+    "original_gen3_decl_pages": 987,
+    "after_decl_pages": 944,
+    "after_decl_bytes": 965648,
+    "per_module_ceiling": 1024,
+    "headroom_pages": 80,
+    "utilization_pct": 92.19,
+    "pressure_level": "warning",
+    "decl_lex_module": {
+      "module_name": "mncs.compiler.decl_lex.v1",
+      "module_file": "src/compiler/decl_lex.mncs",
+      "bytes": 47543,
+      "pages_1024": 47,
+      "total_declarations_extracted": 95,
+      "stage2_declarations_extracted": 34,
+      "public_nominal_identities_changed": 0
+    },
+    "end_to_end_validation": {
+      "compiler_modules_elaborated_cleanly": 6,
+      "native_mncs_suites_passed": [
+        "tests/decl_byte_bitwise_ops_suite.mncs (4/4)",
+        "tests/decl_view_repeat_literal_suite.mncs (3/3)",
+        "tests/decl_copy_span_intrinsic_suite.mncs (2/2)",
+        "tests/decl_exact_to_view_proj_return_suite.mncs (2/2)",
+        "tests/project_diamond_import_nominal_suite.mncs (1/1)"
+      ],
+      "candidate_vm_emit_control": "cli-outcome (6/6 PASS vs locked Stage-0 through 14-module closure)"
+    },
+    "prove_unit_cluster_analysis": {
+      "total_declarations": 1071,
+      "total_kib": 522,
+      "externally_referenced_public_decls": 120,
+      "externally_referenced_kib": 61,
+      "private_helper_decls": 951,
+      "private_helper_kib": 460,
+      "finding": "Splitting prove_unit further without breaking canonical nominal type identities requires either canonical-identity-preserving pub-use re-export or a planned versioned module boundary (e.g. mncs.compiler.decl_proof.v1); deferred cleanly because 80 pages headroom provides ample margin for Gen 4."
+    }
+  },
+  "pillar6_environment_delivery_and_reliability": {
+    "mncs_environment_commit": "a0f89165336276eee78f02c4f288d1c38cea35e2",
+    "changes": [
+      "Added workspace-scoped shared verification-state cache in mncs_env/verification.py so new sessions hydrate validated receipts instead of re-running unchanged native suites (~424.5s overhead eliminated while preserving full coherence invalidation)",
+      "Extended mncs_env/diagnostics.py::_compact_compiler_investigation and tools/compiler_diagnosis.py to project production_coverage_by_repo, verified_modules/total_modules, comparison_behavioral vs comparison_structural vs comparison_negative vs comparison_stale, candidate_corrections_pending, capacity_pressure, and gen4_readiness"
+    ],
+    "unit_tests": "42/42 PASS in mncs-environment"
+  },
+  "pillar7_generation4_readiness_manifest": {
+    "status": "READY_FOR_DEDICATED_GEN4_SUCCESSION_CAMPAIGN",
+    "rebuild_deferred_by_design": true,
+    "parent_compiler": {
+      "generation": "gen3_17e820c",
+      "generation_kind": "verified_fixed_point_generation",
+      "artifact_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/compiler-succession/gen-1f63ce432553-from-707a6f582027/vm_emit_4096_1024_gen_1f63ce432553.artifact.json",
+      "provenance_path": "/home/epi13/Documents/Projects/mncs-compiler/.build/artifact-custody/compiler-succession/gen-1f63ce432553-from-707a6f582027/vm_emit_4096_1024_gen_1f63ce432553.artifact.provenance.json",
+      "provenance_verified": true,
+      "artifact_sha256": "7d7492686966b12d6a5e0b27a7e11bf816effd43e1cd29618de1d2caf911a73b",
+      "artifact_id": "sha256:cb8b4f34335303b4a28ca078c14f80246e77ae1fcfe8d2a0abb4d0815e4cb1e8",
+      "origin_manifest_sha256": "1f63ce43255352ff348a7b2fec2e24ca2cc0cadecaaa6feab455c6717a4adf5b",
+      "receipt_path": "/home/epi13/Documents/Projects/.worktrees/phase3-gen4-prep-20261214/mncs-compiler/evidence/stage2-gen3-17e820c-fixed-point-and-parity-20261214.json",
+      "receipt_sha256": "96b36a56c326a02e948fb724cf3ca2509aa02000cb58e697d064a9a1a3dbf641",
+      "admitted": true
+    },
+    "frozen_compiler_input": {
+      "module_count": 14,
+      "total_pages": 2477,
+      "min_bound": 4096,
+      "selected_source_index": 13,
+      "manifest_sha256": "01845d7e6d818b69c0c1a45873a6d6a1fb0d695a9430578a604d380c83494014",
+      "wrapper_sha256": "01e58fa769fa1a24107e8684671368261c76f19541b8fb7e67bb3a8aab6d1ff2",
+      "target_callable": "mncs:0.2:function:mncs.test.vm_emit_4096_compiler_caller.v1::call_compile_and_emit_project_callable_4096_1024",
+      "specialization": "<4096,1024>",
+      "sealing_compiler_revision": "88d5944965261e00198729979eae85141fc65675",
+      "driver_compiler_revision": "88d5944965261e00198729979eae85141fc65675",
+      "locked_stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+      "locked_stage0_sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+      "canonical_vm_revision": "3564465cf9d4c14d60b2bcb21e1e9897e2c3ed4d",
+      "canonical_vm_sha256": "1117c1b5ae0bbefea1c1292d380eace41ac1f1b14848ba46bddf07019adb3d60",
+      "capacity_pressure": {
+        "per_module_page_ceiling": 1024,
+        "total_page_ceiling": 4096,
+        "total_pages": 2477,
+        "total_headroom_pages": 1619,
+        "total_utilization_pct": 60.47,
+        "total_pressure_level": "ok",
+        "highest_pressure_module": {
+          "source_id": "05_decl.mncs",
+          "bytes": 965648,
+          "pages": 944,
+          "per_module_ceiling": 1024,
+          "headroom_pages": 80,
+          "utilization_pct": 92.19,
+          "pressure_level": "warning"
+        },
+        "warnings": [
+          {
+            "scope": "per_module_page_ceiling",
+            "source_id": "05_decl.mncs",
+            "pages": 944,
+            "ceiling": 1024,
+            "headroom_pages": 80,
+            "utilization_pct": 92.19,
+            "pressure_level": "warning"
+          }
+        ],
+        "modules": [
+          {
+            "source_id": "00_utf8_primitives.mncs",
+            "bytes": 1084,
+            "pages": 2,
+            "per_module_ceiling": 1024,
+            "headroom_pages": 1022,
+            "utilization_pct": 0.2,
+            "pressure_level": "ok"
+          },
+          {
+            "source_id": "01_utf8_scalar.mncs",
+            "bytes": 3808,
+            "pages": 4,
+            "per_module_ceiling": 1024,
+            "headroom_pages": 1020,
+            "utilization_pct": 0.39,
+            "pressure_level": "ok"
+          },
+          {
+            "source_id": "02_text_utf8.mncs",
+            "bytes": 57577,
+            "pages": 57,
+            "per_module_ceiling": 1024,
+            "headroom_pages": 967,
+            "utilization_pct": 5.57,
+            "pressure_level": "ok"
+          },
+          {
+            "source_id": "03_source.mncs",
+            "bytes": 64483,
+            "pages": 63,
+            "per_module_ceiling": 1024,
+            "headroom_pages": 961,
+            "utilization_pct": 6.15,
+            "pressure_level": "ok"
+          },
+          {
+            "source_id": "04_decl_lex.mncs",
+            "bytes": 47543,
+            "pages": 47,
+            "per_module_ceiling": 1024,
+            "headroom_pages": 977,
+            "utilization_pct": 4.59,
+            "pressure_level": "ok"
+          },
+          {
+            "source_id": "04_lexer.mncs",
+            "bytes": 63237,
+            "pages": 62,
+            "per_module_ceiling": 1024,
+            "headroom_pages": 962,
+            "utilization_pct": 6.05,
+            "pressure_level": "ok"
+          },
+          {
+            "source_id": "04_parser.mncs",
+            "bytes": 8038,
+            "pages": 8,
+            "per_module_ceiling": 1024,
+            "headroom_pages": 1016,
+            "utilization_pct": 0.78,
+            "pressure_level": "ok"
+          },
+          {
+            "source_id": "05_decl.mncs",
+            "bytes": 965648,
+            "pages": 944,
+            "per_module_ceiling": 1024,
+            "headroom_pages": 80,
+            "utilization_pct": 92.19,
+            "pressure_level": "warning"
+          },
+          {
+            "source_id": "05_segment.mncs",
+            "bytes": 2430,
+            "pages": 3,
+            "per_module_ceiling": 1024,
+            "headroom_pages": 1021,
+            "utilization_pct": 0.29,
+            "pressure_level": "ok"
+          },
+          {
+            "source_id": "06_flow.mncs",
+            "bytes": 42078,
+            "pages": 42,
+            "per_module_ceiling": 1024,
+            "headroom_pages": 982,
+            "utilization_pct": 4.1,
+            "pressure_level": "ok"
+          },
+          {
+            "source_id": "07_ssa.mncs",
+            "bytes": 434803,
+            "pages": 425,
+            "per_module_ceiling": 1024,
+            "headroom_pages": 599,
+            "utilization_pct": 41.5,
+            "pressure_level": "ok"
+          },
+          {
+            "source_id": "08_project.mncs",
+            "bytes": 320263,
+            "pages": 313,
+            "per_module_ceiling": 1024,
+            "headroom_pages": 711,
+            "utilization_pct": 30.57,
+            "pressure_level": "ok"
+          },
+          {
+            "source_id": "09_vm_emit.mncs",
+            "bytes": 517523,
+            "pages": 506,
+            "per_module_ceiling": 1024,
+            "headroom_pages": 518,
+            "utilization_pct": 49.41,
+            "pressure_level": "ok"
+          },
+          {
+            "source_id": "10_vm_emit_4096_compiler_caller.mncs",
+            "bytes": 581,
+            "pages": 1,
+            "per_module_ceiling": 1024,
+            "headroom_pages": 1023,
+            "utilization_pct": 0.1,
+            "pressure_level": "ok"
+          }
+        ]
+      },
+      "closure_sources": [
+        {
+          "source_id": "00_utf8_primitives.mncs",
+          "bytes": 1084,
+          "pages": 2,
+          "sha256": "6f6cf43073cbd7d0e2fe22977845b38311dc3a61e2b8806607b4c4ab8c267a45"
+        },
+        {
+          "source_id": "01_utf8_scalar.mncs",
+          "bytes": 3808,
+          "pages": 4,
+          "sha256": "43821c9e71cd5ac64d49baed55501ceacbfe4290c54bf3068f23474c4abae28c"
+        },
+        {
+          "source_id": "02_text_utf8.mncs",
+          "bytes": 57577,
+          "pages": 57,
+          "sha256": "e1be1e5c4fc75571e82276d2343ff38ece1df20df326f63c6d821abfa19a67c3"
+        },
+        {
+          "source_id": "03_source.mncs",
+          "bytes": 64483,
+          "pages": 63,
+          "sha256": "a616f236c1520912917aab72bf5d94499f986277c208895fb551716e3b836d52"
+        },
+        {
+          "source_id": "04_decl_lex.mncs",
+          "bytes": 47543,
+          "pages": 47,
+          "sha256": "2d046fb6b6acf3c0bd7f57d3d77365ded876dd38ffff1e59d67a2692608dfb04"
+        },
+        {
+          "source_id": "04_lexer.mncs",
+          "bytes": 63237,
+          "pages": 62,
+          "sha256": "52080ce2a54fb9ab628d4611a6a8ef1fbebf62a48b6e53148deb22d225a672d5"
+        },
+        {
+          "source_id": "04_parser.mncs",
+          "bytes": 8038,
+          "pages": 8,
+          "sha256": "4c29394be5c5fed1ca257464a1fc5dd9d138006ea3aa718932b60aafb51e9745"
+        },
+        {
+          "source_id": "05_decl.mncs",
+          "bytes": 965648,
+          "pages": 944,
+          "sha256": "edee2fb344095c6e21c621f93f583d69bd0527a5cfac888eab91a9e14d9a9c4c"
+        },
+        {
+          "source_id": "05_segment.mncs",
+          "bytes": 2430,
+          "pages": 3,
+          "sha256": "c7c9c17135bc358405504bf72d5aa2b0b9d7bc0666d48e2863c4f0ba91df28a5"
+        },
+        {
+          "source_id": "06_flow.mncs",
+          "bytes": 42078,
+          "pages": 42,
+          "sha256": "a8fc74e9ff1df0cfd3cce4ba43b9c3a742534f4af98421546eb9a0f339981ef1"
+        },
+        {
+          "source_id": "07_ssa.mncs",
+          "bytes": 434803,
+          "pages": 425,
+          "sha256": "aa95df06b0dd40880b045d166962bb3af524e85546f392190ed64a3ce79cc9ef"
+        },
+        {
+          "source_id": "08_project.mncs",
+          "bytes": 320263,
+          "pages": 313,
+          "sha256": "c58ed5429f58354e3be5eff07932eb5476e8f01d30c713b8e80c6d04369f61b6"
+        },
+        {
+          "source_id": "09_vm_emit.mncs",
+          "bytes": 517523,
+          "pages": 506,
+          "sha256": "113ef8aa3b055d666fc52a4af0017c05e7c09737d40c64b31e74642d6a0429f1"
+        },
+        {
+          "source_id": "10_vm_emit_4096_compiler_caller.mncs",
+          "bytes": 581,
+          "pages": 1,
+          "sha256": "01e58fa769fa1a24107e8684671368261c76f19541b8fb7e67bb3a8aab6d1ff2"
+        }
+      ]
+    },
+    "resource_envelope": {
+      "workload_profile": "compiler",
+      "max_memory_cells": 30000000,
+      "step_budget": 100000000000,
+      "host_address_space_guard_bytes": 8589934592
+    },
+    "estimated_gen4_rebuild_resources": {
+      "estimated_steps_per_build": "86B-89B (within 100B ceiling)",
+      "estimated_peak_memory_cells": "~22.3M-23.0M (within 30M compiler workload profile)",
+      "estimated_rss_gib": "~3.2 GiB (within 8 GiB address-space guard)",
+      "estimated_wall_hours_per_build": "~17-18 hours (2 sequential builds for child + fixed-point self-rebuild)"
+    },
+    "remaining_known_incompatibilities": [
+      "boolean_match_patterns (2 env targets: env-context-budget-plan, env-update-capsule-classification)",
+      "profile_018_iterate_sequence_bound_4096 (1 test target: test-inventory-filter)",
+      "simd_vec_type_syntax (1 stdlib target: stdlib-core-numeric)",
+      "sha256_vm_program_failure (1 stdlib target: stdlib-std-sha256)"
+    ]
+  }
+}

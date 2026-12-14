@@ -291,6 +291,8 @@ def build_sources() -> list[tuple[str, Path, bytes]]:
 def scalar_type_identity(wire_value: dict):
     if "boolean" in wire_value:
         return wire_value["boolean"].get("type_identity") or "bool"
+    if "byte" in wire_value:
+        return wire_value["byte"].get("type_identity") or "byte"
     if "integer" in wire_value:
         return wire_value["integer"].get("type_identity") or wire_value["integer"]["type"]
     if "record" in wire_value:

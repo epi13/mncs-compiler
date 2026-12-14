@@ -302,6 +302,8 @@ def _compact_comparison_summary(comparison: dict, sidecar_name: str | None) -> d
         "schema_version": comparison.get("schema_version"),
         "status": comparison.get("status"),
         "verdict": comparison.get("verdict"),
+        "verification_depth": comparison.get("verification_depth"),
+        "evidence_levels": comparison.get("evidence_levels"),
         "reused": bool(comparison.get("reused")),
         "generation": gen_info.get("generation") or comparison.get("compiler_generation_requested"),
         "provenance_verified": gen_info.get("provenance_verified"),
@@ -432,6 +434,17 @@ def main(argv: list[str] | None = None) -> int:
         default=os.environ.get("MNCS_SELF_HOSTED_COMPARISON_CACHE"),
         help="Optional path to incremental self-hosted comparison cache JSON.",
     )
+    build.add_argument(
+        "--self-hosted-verification-calls",
+        default=os.environ.get("MNCS_SELF_HOSTED_VERIFICATION_CALLS"),
+        help="Optional JSON file providing wire call argument lists for behavioral parity.",
+    )
+    build.add_argument(
+        "--self-hosted-native-tests",
+        action="store_true",
+        default=os.environ.get("MNCS_SELF_HOSTED_NATIVE_TESTS", "").strip().lower() in ("1", "true", "yes"),
+        help="Opt-in automatic discovery and execution of applicable native MNCS test cases.",
+    )
     args = parser.parse_args(argv)
     try:
         clear_previous_response()
@@ -453,18 +466,38 @@ def main(argv: list[str] | None = None) -> int:
 
                 req_obj = json.loads(raw)
                 comp_cache = Path(args.self_hosted_cache) if args.self_hosted_cache else None
+                ver_calls = None
+                if args.self_hosted_verification_calls:
+                    ver_calls = json.loads(Path(args.self_hosted_verification_calls).read_text(encoding="utf-8"))
                 comparison = shc.compare_application_build(
                     request=req_obj,
                     authoritative_response=response,
                     generation=args.self_hosted_generation,
                     checkout=ROOT,
                     cache_path=comp_cache,
+                    verification_calls=ver_calls,
                 )
+                if args.self_hosted_native_tests and response.get("status") == "verified":
+                    try:
+                        import native_test_comparison_bridge as nt_bridge
+                        nt_summary = nt_bridge.run_discovered_native_tests_for_request(
+                            request=req_obj,
+                            generation=args.self_hosted_generation,
+                            checkout=ROOT,
+                            cache_path=comp_cache,
+                        )
+                        comparison["native_test_comparison"] = nt_summary
+                    except Exception as nt_exc:
+                        comparison["native_test_comparison"] = {
+                            "status": "provider_failure",
+                            "reason": f"native test bridge error: {nt_exc}",
+                        }
             except Exception as exc:
                 comparison = {
-                    "schema_version": "mncs.compiler.self-hosted-build-comparison/1",
+                    "schema_version": "mncs.compiler.self-hosted-build-comparison/2",
                     "status": "provider_failure",
                     "verdict": "ERROR",
+                    "verification_depth": "provider_failure",
                     "reused": False,
                     "compiler_generation_requested": args.self_hosted_generation,
                     "reason": f"comparison provider error: {exc}",

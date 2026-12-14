@@ -2218,7 +2218,7 @@ fn emit_binary<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, t
     let value: Value = Value { id: st.next_value, ty: ty, owner_block: st.block, kind: 2, index: st.sequence };
     let args: IdList = IdList.ICons { head: Id { value: left.id }, tail: IdList.ICons { head: Id { value: right.id }, tail: IdList.INil } };
     let inst: Instruction = Instruction { id: st.next_instruction, sequence: st.sequence, kind: 2, operator: op, result: value.id, ty: ty, inputs: args, argc: 2, params: decl.BindList.BNil, identity: st.empty_id, nominal_identity: st.empty_id, variant_start: 0, variant_end: 0, binding_start: 0, binding_end: 0, effects: decl.EffectIdentityList.EINil, capabilities: decl.CapabilityIdentityList.CINil, start: start, end: end };
-    return ExprBuild { rest: rest, env: st.env, stack: ValueStack.WCons { head: value, tail: tail }, instructions: InstructionList.QCons { head: inst, tail: st.instructions }, values: ValueList.VCons { head: value, tail: st.values }, next_value: st.next_value + 1, next_instruction: st.next_instruction + 1, sequence: st.sequence + 1, block: st.block, parameters: st.parameters, generated_blocks: st.generated_blocks, next_block_id: st.next_block_id, nominals: st.nominals, empty_id: st.empty_id, ok: st.ok && scalar_type(left.ty) && decl.sem_eq<P, N>(pages, stride, total, left.ty, right.ty) && scalar_type(ty), failure_op: st.failure_op };
+    return ExprBuild { rest: rest, env: st.env, stack: ValueStack.WCons { head: value, tail: tail }, instructions: InstructionList.QCons { head: inst, tail: st.instructions }, values: ValueList.VCons { head: value, tail: st.values }, next_value: st.next_value + 1, next_instruction: st.next_instruction + 1, sequence: st.sequence + 1, block: st.block, parameters: st.parameters, generated_blocks: st.generated_blocks, next_block_id: st.next_block_id, nominals: st.nominals, empty_id: st.empty_id, ok: st.ok && scalar_type(left.ty) && decl.sem_eq<P, N>(pages, stride, total, decl.bin_right_expected(op, left.ty), right.ty) && scalar_type(ty), failure_op: st.failure_op };
 }
 
 // Compiler operations lower to kind-9 instructions carrying the operation
@@ -3896,7 +3896,7 @@ fn verify_binary_instruction<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
 fn verify_binary_pair<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, values: ValueList, left: Id, right: Id, rest: IdList, operator: u64, result_type: decl.SemType) -> (result: bool) {
     let a: LookupValue = find_value<P, N>(pages, stride, total, values, left.value);
     let b: LookupValue = find_value<P, N>(pages, stride, total, values, right.value);
-    if !(a.found) || !(b.found) || !(id_list_empty(rest)) || !(decl.sem_eq<P, N>(pages, stride, total, a.value.ty, b.value.ty)) || !(scalar_type(result_type)) || decl.prec(operator) == 0 { return false; }
+    if !(a.found) || !(b.found) || !(id_list_empty(rest)) || !(decl.sem_eq<P, N>(pages, stride, total, decl.bin_right_expected(operator, a.value.ty), b.value.ty)) || !(scalar_type(result_type)) || decl.prec(operator) == 0 { return false; }
     let class: u64 = decl.op_class(operator);
     if class == 2 || class == 3 { return decl.sem_eq<P, N>(pages, stride, total, result_type, decl.SemType.TBool) && binary_operands_match_class<P, N>(pages, stride, total, class, operator, a.value.ty); }
     return decl.sem_eq<P, N>(pages, stride, total, result_type, a.value.ty) && binary_operands_match_class<P, N>(pages, stride, total, class, operator, a.value.ty);

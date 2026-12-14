@@ -391,6 +391,9 @@ def load_bootstrap_status(checkout: Path) -> dict[str, Any]:
             "production_module_coverage": (
                 pf_entry.get("production_module_coverage") if pf_verified else None
             ),
+            "gen4_readiness": (
+                pf_entry.get("gen4_readiness") if pf_verified else None
+            ),
             "evidence_artifact": pf_path,
             "evidence_sha256": pf_actual,
             "expected_sha256": pf_exp_sha,

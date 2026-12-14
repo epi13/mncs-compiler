@@ -61,12 +61,6 @@ use mncs.compiler.decl_lex.v1 as dlex;
 
 // Type spelling classification. kind: 1 u64, 2 i64, 3 bool, 4 byte,
 // 5 named, 6 qualified, 7 exact sequence, 8 viewed sequence, 9 other.
-record TypeRef { kind: u64, start: u64, end: u64 }
-record TypeParse { cursor: u64, ok: bool, err_start: u64, err_end: u64, node: TypeRef, done: bool }
-
-// Shared name:type pair shape for parameters, results, record fields, and
-// enum payload fields. Source order is preserved (reversed during the
-// fuel-loop accumulation, then restored).
 record Field { name_start: u64, name_end: u64, type_start: u64, type_end: u64, type_kind: u64 }
 enum FieldList { FNil, FCons { head: Field, tail: FieldList } }
 
@@ -93,12 +87,10 @@ enum Stmt {
 enum StmtList { SNil, SCons { head: Stmt, tail: StmtList } }
 record StmtParse { cursor: u64, ok: bool, err_start: u64, err_end: u64, node: Stmt }
 
-record Clause { kind_start: u64, kind_end: u64, name_start: u64, name_end: u64 }
-enum ClauseList { CNil, CCons { head: Clause, tail: ClauseList } }
+enum ClauseList { CNil, CCons { head: dlex.Clause, tail: ClauseList } }
 record Effect { kind_start: u64, kind_end: u64, cap_start: u64, cap_end: u64 }
 enum EffectList { XNil, XCons { head: Effect, tail: EffectList } }
-record Cap { start: u64, end: u64 }
-enum CapList { ANil, ACons { head: Cap, tail: CapList } }
+enum CapList { ANil, ACons { head: dlex.Cap, tail: CapList } }
 
 record FnSig { name_start: u64, name_end: u64, generics: GenericParamList, params: FieldList, results: FieldList, contracts: ClauseList, effects: EffectList, capabilities: CapList }
 record FnBody { body: StmtList, ret: Expr, has_ret: bool }
@@ -363,8 +355,6 @@ enum OpList { ONil, OCons { head: Op, tail: OpList } }
 // calls, projects, indexes, and repeats reopen both chains.
 record ExprState { ok: bool, err_start: u64, err_end: u64, cursor: u64, operands: ExprList, operators: OpList, depth: u64, done: bool, expect_operand: bool, profile_013: bool, allow_construct: bool, allow_index: bool, allow_cast: bool }
 record MatchScan { ok: bool, done: bool, err_start: u64, err_end: u64, cursor: u64, start: u64, end: u64, profile_013: bool, arms: ScalarMatchArmList }
-record MatchPattern { ok: bool, is_default: bool, negative: bool, value: u64, overflow: bool, start: u64, end: u64, cursor: u64 }
-
 fn expr_start(node: Expr) -> (result: u64) {
     return match node {
         Name { start: s, end: e } => s,
@@ -674,7 +664,7 @@ fn finish_prefix_finite_match<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P],
     return ExprState { ok: true, err_start: 0, err_end: 0, cursor: d.cursor, operands: ExprList.ECons { head: node, tail: st.operands }, operators: st.operators, depth: st.depth, done: false, expect_operand: false, profile_013: st.profile_013, allow_construct: st.allow_construct, allow_index: false, allow_cast: true };
 }
 fn prefix_finite_match<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprState, match_token: lexer.Token, subject: Expr, open: lexer.Token) -> (result: ExprState) {
-    let profiles: PatternProfiles = pattern_profiles<P, N>(pages, stride, total);
+    let profiles: dlex.PatternProfiles = pattern_profiles<P, N>(pages, stride, total);
     let seed: FiniteMatchScan = FiniteMatchScan { ok: true, done: false, err_start: 0, err_end: 0, cursor: open.end, start: match_token.start, end: open.end, profile_013: st.profile_013, profile_006: profiles.profile_006, profile_009: profiles.profile_009, arms: FiniteMatchArmList.ANil };
     iterate i up_to 1024 carrying d: FiniteMatchScan = seed {
         if !(d.ok) || d.done { return finish_prefix_finite_match<P, N>(pages, stride, total, st, match_token, subject, d); }
@@ -710,8 +700,7 @@ fn finite_match_pattern<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
     if profile_006 && after_first.kind == 61 { return finite_match_qualified<P, N>(pages, stride, total, token, after_first, profile_009, profile_013); }
     return finite_match_variant<P, N>(pages, stride, total, empty, token.end, profile_006, profile_013);
 }
-record FiniteQualifierScan { ok: bool, cursor: u64, qualifier_end: u64, variant_start: u64, variant_end: u64, err_start: u64, err_end: u64, done: bool }
-fn finish_finite_match_qualified<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, first: lexer.Token, empty: FinitePattern, profile_013: bool, d: FiniteQualifierScan) -> (result: FiniteMatchPattern) {
+fn finish_finite_match_qualified<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, first: lexer.Token, empty: FinitePattern, profile_013: bool, d: dlex.FiniteQualifierScan) -> (result: FiniteMatchPattern) {
     if !(d.ok) { return FiniteMatchPattern { ok: false, pattern: empty, start: d.err_start, end: d.err_end, cursor: d.cursor }; }
     let pattern: FinitePattern = FinitePattern { has_qualifier: true, qualifier_start: first.start, qualifier_end: d.qualifier_end, variant_start: d.variant_start, variant_end: d.variant_end, has_payload: false, ignore_payload: false, bindings: PayloadBindingList.YNil, start: first.start, end: d.variant_end };
     return finite_match_variant<P, N>(pages, stride, total, pattern, d.cursor, true, profile_013);
@@ -720,20 +709,12 @@ fn finite_match_qualified<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], str
     let variant: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, dot.end);
     let empty: FinitePattern = FinitePattern { has_qualifier: true, qualifier_start: first.start, qualifier_end: first.end, variant_start: variant.start, variant_end: variant.end, has_payload: false, ignore_payload: false, bindings: PayloadBindingList.YNil, start: first.start, end: variant.end };
     if variant.diagnostic != 0 || variant.kind != 4 { return FiniteMatchPattern { ok: false, pattern: empty, start: variant.start, end: variant.end, cursor: variant.start }; }
-    let seed: FiniteQualifierScan = FiniteQualifierScan { ok: true, cursor: variant.end, qualifier_end: first.end, variant_start: variant.start, variant_end: variant.end, err_start: 0, err_end: 0, done: false };
-    iterate i up_to 1024 carrying d: FiniteQualifierScan = seed {
+    let seed: dlex.FiniteQualifierScan = dlex.FiniteQualifierScan { ok: true, cursor: variant.end, qualifier_end: first.end, variant_start: variant.start, variant_end: variant.end, err_start: 0, err_end: 0, done: false };
+    iterate i up_to 1024 carrying d: dlex.FiniteQualifierScan = seed {
         if !(d.ok) || d.done || !(profile_009) { return finish_finite_match_qualified<P, N>(pages, stride, total, first, empty, profile_013, d); }
-        next d = finite_qualifier_step<P, N>(pages, stride, total, d, profile_009);
+        next d = dlex.finite_qualifier_step<P, N>(pages, stride, total, d, profile_009);
     }
     return finish_finite_match_qualified<P, N>(pages, stride, total, first, empty, profile_013, d);
-}
-fn finite_qualifier_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: FiniteQualifierScan, profile_009: bool) -> (result: FiniteQualifierScan) {
-    if !(st.ok) || st.done || !(profile_009) { return FiniteQualifierScan { ..st, done: true }; }
-    let dot: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, st.cursor);
-    if dot.diagnostic != 0 || dot.kind != 61 { return FiniteQualifierScan { ..st, done: true }; }
-    let following: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, dot.end);
-    if following.diagnostic != 0 || following.kind != 4 { return FiniteQualifierScan { ..st, ok: false, err_start: following.start, err_end: following.end, cursor: following.start }; }
-    return FiniteQualifierScan { ..st, cursor: following.end, qualifier_end: st.variant_end, variant_start: following.start, variant_end: following.end };
 }
 fn finite_match_variant<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, pattern: FinitePattern, cursor: u64, profile_006: bool, profile_013: bool) -> (result: FiniteMatchPattern) {
     let brace: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
@@ -834,7 +815,7 @@ fn scalar_match_arm_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
     let pattern_token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, st.cursor);
     if pattern_token.diagnostic != 0 { return MatchScan { ..st, ok: false, err_start: pattern_token.start, err_end: pattern_token.end }; }
     if pattern_token.kind == 68 { return MatchScan { ..st, done: true, cursor: pattern_token.end, end: pattern_token.end }; }
-    let pattern: MatchPattern = scalar_match_pattern<P, N>(pages, stride, total, pattern_token);
+    let pattern: dlex.MatchPattern = scalar_match_pattern<P, N>(pages, stride, total, pattern_token);
     if !(pattern.ok) { return MatchScan { ..st, ok: false, err_start: pattern.start, err_end: pattern.end }; }
     let arrow: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, pattern.cursor);
     if arrow.diagnostic != 0 || arrow.kind != 81 { return MatchScan { ..st, ok: false, err_start: arrow.start, err_end: arrow.end }; }
@@ -846,21 +827,21 @@ fn scalar_match_arm_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
     let next_cursor: u64 = select(delimiter.kind == 64, delimiter.end, value.cursor);
     return MatchScan { ..st, cursor: next_cursor, end: delimiter.start, arms: ScalarMatchArmList.MCons { head: arm, tail: st.arms } };
 }
-fn scalar_match_pattern<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, token: lexer.Token) -> (result: MatchPattern) {
+fn scalar_match_pattern<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, token: lexer.Token) -> (result: dlex.MatchPattern) {
     if token.kind == 5 {
         let parsed: IntVal = int_value<P, N>(pages, stride, total, token.start, token.end);
-        return MatchPattern { ok: true, is_default: false, negative: false, value: parsed.value, overflow: parsed.overflow, start: token.start, end: token.end, cursor: token.end };
+        return dlex.MatchPattern { ok: true, is_default: false, negative: false, value: parsed.value, overflow: parsed.overflow, start: token.start, end: token.end, cursor: token.end };
     }
     if token.kind == 51 {
         let literal: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, token.end);
-        if literal.diagnostic != 0 || literal.kind != 5 { return MatchPattern { ok: false, is_default: false, negative: false, value: 0, overflow: false, start: token.start, end: literal.end, cursor: literal.end }; }
+        if literal.diagnostic != 0 || literal.kind != 5 { return dlex.MatchPattern { ok: false, is_default: false, negative: false, value: 0, overflow: false, start: token.start, end: literal.end, cursor: literal.end }; }
         let parsed: IntVal = int_value<P, N>(pages, stride, total, literal.start, literal.end);
-        return MatchPattern { ok: true, is_default: false, negative: true, value: parsed.value, overflow: parsed.overflow, start: token.start, end: literal.end, cursor: literal.end };
+        return dlex.MatchPattern { ok: true, is_default: false, negative: true, value: parsed.value, overflow: parsed.overflow, start: token.start, end: literal.end, cursor: literal.end };
     }
     if token.kind == 4 && dlex.scalar_match_underscore<P, N>(pages, stride, total, token.start, token.end) {
-        return MatchPattern { ok: true, is_default: true, negative: false, value: 0, overflow: false, start: token.start, end: token.end, cursor: token.end };
+        return dlex.MatchPattern { ok: true, is_default: true, negative: false, value: 0, overflow: false, start: token.start, end: token.end, cursor: token.end };
     }
-    return MatchPattern { ok: false, is_default: false, negative: false, value: 0, overflow: false, start: token.start, end: token.end, cursor: token.end };
+    return dlex.MatchPattern { ok: false, is_default: false, negative: false, value: 0, overflow: false, start: token.start, end: token.end, cursor: token.end };
 }
 fn scalar_match_value<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64, profile_013: bool) -> (result: ExprParse) {
     return parse_nest_expr_value<P, N>(pages, stride, total, cursor, profile_013);
@@ -887,7 +868,7 @@ enum MatchNestTop { FiniteTop { scan: FiniteMatchScan, subject: Expr, match_star
 record MatchNestParse { top: MatchNestTop, stack: MatchNestStack, ok: bool, done: bool, err_start: u64, err_end: u64, node: Expr, node_ok: bool, cursor: u64 }
 record MatchOpen { ok: bool, err_start: u64, err_end: u64, subject: Expr, open_end: u64, is_finite: bool, profile_006: bool, profile_009: bool }
 fn match_open_nested<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, match_token: lexer.Token, profile_013: bool) -> (result: MatchOpen) {
-    let profiles: PatternProfiles = pattern_profiles<P, N>(pages, stride, total);
+    let profiles: dlex.PatternProfiles = pattern_profiles<P, N>(pages, stride, total);
     let subject: ExprParse = parse_expr_base_noconstruct<P, N>(pages, stride, total, match_token.end, profile_013);
     if !(subject.ok) { return MatchOpen { ok: false, err_start: subject.err_start, err_end: subject.err_end, subject: Expr.Name { start: 0, end: 0 }, open_end: match_token.end, is_finite: false, profile_006: profiles.profile_006, profile_009: profiles.profile_009 }; }
     let open: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, subject.cursor);
@@ -1020,7 +1001,7 @@ fn scalar_nest_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u
     let pattern_token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, scan.cursor);
     if pattern_token.diagnostic != 0 { return MatchNestParse { ..st, ok: false, err_start: pattern_token.start, err_end: pattern_token.end }; }
     if pattern_token.kind == 68 { return scalar_nest_close<P, N>(pages, stride, total, st, scan, subject, match_start, pattern_token); }
-    let pattern: MatchPattern = scalar_match_pattern<P, N>(pages, stride, total, pattern_token);
+    let pattern: dlex.MatchPattern = scalar_match_pattern<P, N>(pages, stride, total, pattern_token);
     if !(pattern.ok) { return MatchNestParse { ..st, ok: false, err_start: pattern.start, err_end: pattern.end }; }
     let arrow: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, pattern.cursor);
     if arrow.diagnostic != 0 || arrow.kind != 81 { return MatchNestParse { ..st, ok: false, err_start: arrow.start, err_end: arrow.end }; }
@@ -1421,7 +1402,7 @@ fn cast_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
     };
 }
 fn cast_build<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprState, tok: lexer.Token, value: Expr, before: ExprList) -> (result: ExprState) {
-    let target: TypeParse = parse_type<P, N>(pages, stride, total, tok.end);
+    let target: dlex.TypeParse = parse_type<P, N>(pages, stride, total, tok.end);
     if !(target.ok) { return expr_fail(st, target.err_start, target.err_end); }
     let node: Expr = Expr.Cast { value: value, type_start: target.node.start, type_end: target.node.end, type_kind: target.node.kind, start: expr_start(value), end: target.node.end };
     return ExprState { ok: true, err_start: 0, err_end: 0, cursor: target.cursor, operands: ExprList.ECons { head: node, tail: before }, operators: st.operators, depth: st.depth, done: false, expect_operand: false, profile_013: st.profile_013, allow_construct: st.allow_construct, allow_index: false, allow_cast: false };
@@ -2213,7 +2194,7 @@ fn type_args_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
     if token.diagnostic == 0 && token.kind == 5 {
         return type_args_after<P, N>(pages, stride, total, st, TypeArg { start: token.start, end: token.end, kind: 10 }, token.end);
     }
-    let parsed: TypeParse = parse_type<P, N>(pages, stride, total, st.cursor);
+    let parsed: dlex.TypeParse = parse_type<P, N>(pages, stride, total, st.cursor);
     if !(parsed.ok) { return TArgsState { cursor: st.cursor, ok: false, err_start: parsed.err_start, err_end: parsed.err_end, list: st.list, done: true }; }
     return type_args_after<P, N>(pages, stride, total, st, TypeArg { start: parsed.node.start, end: parsed.node.end, kind: parsed.node.kind }, parsed.cursor);
 }
@@ -2439,14 +2420,13 @@ fn count_targs_step(st: TargCount) -> (result: TargCount) {
     };
 }
 // Look up a type-argument name in the caller's generic parameters.
-record GenericLookup { found: bool, kind: u64 }
 record GenericScan { rest: GenericParamList, start: u64, end: u64, found: bool, kind: u64 }
-fn generic_param_lookup<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, list: GenericParamList, start: u64, end: u64) -> (result: GenericLookup) {
+fn generic_param_lookup<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, list: GenericParamList, start: u64, end: u64) -> (result: dlex.GenericLookup) {
     iterate i up_to 1024 carrying d: GenericScan = GenericScan { rest: list, start: start, end: end, found: false, kind: 0 } {
-        if d.found || generic_param_list_empty_local(d.rest) { return GenericLookup { found: d.found, kind: d.kind }; }
+        if d.found || generic_param_list_empty_local(d.rest) { return dlex.GenericLookup { found: d.found, kind: d.kind }; }
         next d = generic_param_lookup_step<P, N>(pages, stride, total, d);
     }
-    return GenericLookup { found: d.found, kind: d.kind };
+    return dlex.GenericLookup { found: d.found, kind: d.kind };
 }
 fn generic_param_lookup_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: GenericScan) -> (result: GenericScan) {
     if st.found { return GenericScan { rest: GenericParamList.GNil, start: st.start, end: st.end, found: true, kind: st.kind }; }
@@ -2465,9 +2445,8 @@ fn generic_param_lookup_cons<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
 // Decimal literal accumulation with a pre-checked bound so checked
 // arithmetic never traps: values at or beyond 2^64 set overflow instead.
 record IntVal { value: u64, overflow: bool }
-record IntAcc { value: u64, overflow: bool }
 fn int_value<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: IntVal) {
-    iterate i up_to 1024 carrying d: IntAcc = IntAcc { value: 0, overflow: false } {
+    iterate i up_to 1024 carrying d: dlex.IntAcc = dlex.IntAcc { value: 0, overflow: false } {
         let pos: u64 = start + i;
         // Positions outside the exact token are identity steps in int_step;
         // keep the 1024-byte bound but stop once the token span is exhausted.
@@ -2475,32 +2454,10 @@ fn int_value<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
         // Decimal literals are common in compiler source. Keep the same total
         // page checks as byte_at_global here, but combine access and digit
         // accumulation in one frame for each byte of a literal.
-        next d = int_step<P, N>(pages, stride, total, start, end, d, pos);
+        next d = dlex.int_step<P, N>(pages, stride, total, start, end, d, pos);
     }
     return IntVal { value: d.value, overflow: d.overflow };
 }
-fn int_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64, st: IntAcc, pos: u64) -> (result: IntAcc) {
-    if pos < start || pos >= end { return st; }
-    if stride == 0 || pos >= total { return int_step_missing_byte(st); }
-    let page_index: u64 = pos / stride;
-    let intra: u64 = pos % stride;
-    if page_index >= pages.len { return int_step_missing_byte(st); }
-    let page: [byte; up_to N] = pages[page_index];
-    if intra >= page.len { return int_step_missing_byte(st); }
-    let digit: u64 = (page[intra] as u64) - 48;
-    if st.value > 1844674407370955161 { return IntAcc { value: st.value, overflow: true }; }
-    if st.value == 1844674407370955161 && digit > 5 { return IntAcc { value: st.value, overflow: true }; }
-    return IntAcc { value: st.value * 10 + digit, overflow: st.overflow };
-}
-fn int_step_missing_byte(st: IntAcc) -> (result: IntAcc) {
-    let digit: u64 = 256 - 48;
-    if st.value > 1844674407370955161 { return IntAcc { value: st.value, overflow: true }; }
-    if st.value == 1844674407370955161 && digit > 5 { return IntAcc { value: st.value, overflow: true }; }
-    return IntAcc { value: st.value * 10 + digit, overflow: st.overflow };
-}
-
-// Header fact twin of parser.header over absolute offsets. Identical state
-// machine and error-spans-as-codes policy; codes match parser.Header.
 fn profile_at_least_minor<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64, target: u64) -> (result: bool) {
     if end <= start || end > total { return false; }
     let major_first: u64 = segment.byte_at_global<P, N>(pages, stride, total, start) as u64;
@@ -2514,10 +2471,9 @@ fn profile_at_least_006<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
 fn profile_at_least_009<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) { return profile_at_least_minor<P, N>(pages, stride, total, start, end, 9); }
 fn profile_at_least_008<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) { return profile_at_least_minor<P, N>(pages, stride, total, start, end, 8); }
 fn profile_at_least_013<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) { return profile_at_least_minor<P, N>(pages, stride, total, start, end, 13); }
-record PatternProfiles { profile_006: bool, profile_009: bool }
-fn pattern_profiles<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64) -> (result: PatternProfiles) {
+fn pattern_profiles<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64) -> (result: dlex.PatternProfiles) {
     let head: parser.Header = dlex.header<P, N>(pages, stride, total);
-    return PatternProfiles { profile_006: profile_at_least_006<P, N>(pages, stride, total, head.version_start, head.version_end), profile_009: profile_at_least_009<P, N>(pages, stride, total, head.version_start, head.version_end) };
+    return dlex.PatternProfiles { profile_006: profile_at_least_006<P, N>(pages, stride, total, head.version_start, head.version_end), profile_009: profile_at_least_009<P, N>(pages, stride, total, head.version_start, head.version_end) };
 }
 
 // Expect the significant token at cursor to have the wanted kind. Returns
@@ -2534,31 +2490,16 @@ fn expect<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total:
 // Parse one name token. mode 0 requires an identifier; mode 1 also accepts
 // the capability keyword in value positions; mode 2 accepts the contextual
 // `next` field spelling after the caller has checked Profile 0.13+.
-record NameParse { cursor: u64, ok: bool, err_start: u64, err_end: u64, start: u64, end: u64 }
-fn parse_name<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64, mode: u64) -> (result: NameParse) {
+fn parse_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: dlex.TypeParse) {
     let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
-    return parse_name_token(cursor, token, mode);
-}
-fn parse_name_token(cursor: u64, token: lexer.Token, mode: u64) -> (result: NameParse) {
-    if token.diagnostic != 0 { return NameParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, start: token.start, end: token.end }; }
-    if token.kind == 4 || (mode == 1 && token.kind == 25) || (mode == 2 && token.kind == 34) {
-        return NameParse { cursor: token.end, ok: true, err_start: 0, err_end: 0, start: token.start, end: token.end };
-    }
-    return NameParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, start: token.start, end: token.end };
-}
-
-// Type spelling. Sequences nest via the same function for the element type;
-// the returned span covers the whole spelling for later text comparison.
-fn parse_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: TypeParse) {
-    let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
-    if token.diagnostic != 0 { return TypeParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, node: TypeRef { kind: 0, start: cursor, end: cursor }, done: true }; }
+    if token.diagnostic != 0 { return dlex.TypeParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, node: dlex.TypeRef { kind: 0, start: cursor, end: cursor }, done: true }; }
     if token.kind == 69 {
         return parse_seq_type<P, N>(pages, stride, total, token.start, token.end);
     }
     if token.kind == 4 {
         return parse_flat_type<P, N>(pages, stride, total, token.start, token.end);
     }
-    return TypeParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, node: TypeRef { kind: 0, start: cursor, end: cursor }, done: true };
+    return dlex.TypeParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, node: dlex.TypeRef { kind: 0, start: cursor, end: cursor }, done: true };
 }
 
 fn scalar_kind<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: u64) {
@@ -2584,75 +2525,67 @@ fn scalar_kind<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, t
 // elements nest one further level through parse_seq_nested; only the third
 // level stays deferred (explicit local error at the inner `[`), because
 // mutual parser recursion is unavailable. See parse_seq_type.
-fn parse_flat_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, cursor: u64) -> (result: TypeParse) {
+fn parse_flat_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, cursor: u64) -> (result: dlex.TypeParse) {
     // CP-0003: conditional chunk chain (16 + 1008 = 1024, unchanged
     // fuel). Qualified paths are short; the first chunk almost always
     // finishes, skipping ~1000 re-scans of the terminating token.
-    iterate i up_to 16 carrying d0: TypeParse = TypeParse { cursor: cursor, ok: true, err_start: 0, err_end: 0, node: TypeRef { kind: 0, start: start, end: cursor }, done: false } {
-        let next_step: TypeParse = qualified_step<P, N>(pages, stride, total, d0);
+    iterate i up_to 16 carrying d0: dlex.TypeParse = dlex.TypeParse { cursor: cursor, ok: true, err_start: 0, err_end: 0, node: dlex.TypeRef { kind: 0, start: start, end: cursor }, done: false } {
+        let next_step: dlex.TypeParse = dlex.qualified_step<P, N>(pages, stride, total, d0);
         if next_step.done || !(next_step.ok) { return finish_named_type<P, N>(pages, stride, total, start, next_step); }
         next d0 = next_step;
     }
     if d0.done || !(d0.ok) { return finish_named_type<P, N>(pages, stride, total, start, d0); }
-    iterate i up_to 1008 carrying d: TypeParse = d0 {
+    iterate i up_to 1008 carrying d: dlex.TypeParse = d0 {
         if d.done || !(d.ok) { return finish_named_type<P, N>(pages, stride, total, start, d); }
-        next d = qualified_step<P, N>(pages, stride, total, d);
+        next d = dlex.qualified_step<P, N>(pages, stride, total, d);
     }
     return finish_named_type<P, N>(pages, stride, total, start, d);
 }
-fn qualified_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TypeParse) -> (result: TypeParse) {
-    if !(st.ok) || st.done { return st; }
-    let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, st.cursor);
-    if token.diagnostic != 0 || token.kind != 61 { return TypeParse { ..st, done: true }; }
-    let name: NameParse = parse_name<P, N>(pages, stride, total, token.end, 0);
-    if !(name.ok) { return TypeParse { cursor: st.cursor, ok: false, err_start: name.err_start, err_end: name.err_end, node: st.node, done: true }; }
-    return TypeParse { cursor: name.cursor, ok: true, err_start: 0, err_end: 0, node: TypeRef { kind: 6, start: st.node.start, end: name.end }, done: false };
-}
-fn finish_named_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, st: TypeParse) -> (result: TypeParse) {
+fn finish_named_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, st: dlex.TypeParse) -> (result: dlex.TypeParse) {
     if !(st.ok) {
-        return TypeParse { cursor: st.cursor, ok: false, err_start: st.err_start, err_end: st.err_end, node: TypeRef { kind: 0, start: start, end: start }, done: true };
+        return dlex.TypeParse { cursor: st.cursor, ok: false, err_start: st.err_start, err_end: st.err_end, node: dlex.TypeRef { kind: 0, start: start, end: start }, done: true };
     }
     if st.node.kind == 6 {
-        return TypeParse { cursor: st.cursor, ok: true, err_start: 0, err_end: 0, node: TypeRef { kind: 6, start: start, end: st.node.end }, done: true };
+        return dlex.TypeParse { cursor: st.cursor, ok: true, err_start: 0, err_end: 0, node: dlex.TypeRef { kind: 6, start: start, end: st.node.end }, done: true };
     }
     let kind: u64 = scalar_kind<P, N>(pages, stride, total, start, st.node.end);
-    return TypeParse { cursor: st.cursor, ok: true, err_start: 0, err_end: 0, node: TypeRef { kind: kind, start: start, end: st.node.end }, done: true };
+    return dlex.TypeParse { cursor: st.cursor, ok: true, err_start: 0, err_end: 0, node: dlex.TypeRef { kind: kind, start: start, end: st.node.end }, done: true };
 }
 
 // Exact `[T; N]` and viewed `[T; up_to N]` spellings. Bounds may be integer
 // literals or Nat identifiers in profile 0.10; only the span is retained
 // because index/select expressions are deferred.
-fn parse_seq_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, bracket: u64, cursor: u64) -> (result: TypeParse) {
-    let bad: TypeRef = TypeRef { kind: 0, start: cursor, end: cursor };
-    let elem: TypeParse = parse_seq_elem<P, N>(pages, stride, total, cursor);
-    if !(elem.ok) { return TypeParse { cursor: cursor, ok: false, err_start: elem.err_start, err_end: elem.err_end, node: bad, done: true }; }
+fn parse_seq_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, bracket: u64, cursor: u64) -> (result: dlex.TypeParse) {
+    let bad: dlex.TypeRef = dlex.TypeRef { kind: 0, start: cursor, end: cursor };
+    let elem: dlex.TypeParse = parse_seq_elem<P, N>(pages, stride, total, cursor);
+    if !(elem.ok) { return dlex.TypeParse { cursor: cursor, ok: false, err_start: elem.err_start, err_end: elem.err_end, node: bad, done: true }; }
     let semi: Expect = expect<P, N>(pages, stride, total, elem.cursor, 63);
-    if !(semi.ok) { return TypeParse { cursor: cursor, ok: false, err_start: semi.err_start, err_end: semi.err_end, node: bad, done: true }; }
-    let bound: NameParse = seq_bound<P, N>(pages, stride, total, semi.cursor);
-    if !(bound.ok) { return TypeParse { cursor: cursor, ok: false, err_start: bound.err_start, err_end: bound.err_end, node: bad, done: true }; }
+    if !(semi.ok) { return dlex.TypeParse { cursor: cursor, ok: false, err_start: semi.err_start, err_end: semi.err_end, node: bad, done: true }; }
+    let bound: dlex.NameParse = seq_bound<P, N>(pages, stride, total, semi.cursor);
+    if !(bound.ok) { return dlex.TypeParse { cursor: cursor, ok: false, err_start: bound.err_start, err_end: bound.err_end, node: bad, done: true }; }
     let close: Expect = expect<P, N>(pages, stride, total, bound.cursor, 70);
-    if !(close.ok) { return TypeParse { cursor: cursor, ok: false, err_start: close.err_start, err_end: close.err_end, node: bad, done: true }; }
+    if !(close.ok) { return dlex.TypeParse { cursor: cursor, ok: false, err_start: close.err_start, err_end: close.err_end, node: bad, done: true }; }
     let viewed: bool = dlex.is_up_to_bound<P, N>(pages, stride, total, bound.start, bound.end);
-    return TypeParse { cursor: close.cursor, ok: true, err_start: 0, err_end: 0, node: TypeRef { kind: select(viewed, 8, 7), start: bracket, end: close.cursor }, done: true };
+    return dlex.TypeParse { cursor: close.cursor, ok: true, err_start: 0, err_end: 0, node: dlex.TypeRef { kind: select(viewed, 8, 7), start: bracket, end: close.cursor }, done: true };
 }
 // A viewed bound starts with the `up_to` keyword plus a space. A bare Nat
 // identifier can never equal the keyword (it lexes as kind 32), and a longer
 // identifier starting with those bytes has a non-space sixth byte.
-fn seq_bound<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: NameParse) {
+fn seq_bound<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: dlex.NameParse) {
     let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
-    if token.diagnostic != 0 { return NameParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, start: token.start, end: token.end }; }
+    if token.diagnostic != 0 { return dlex.NameParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, start: token.start, end: token.end }; }
     if token.kind == 32 {
         let cap: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, token.end);
-        if cap.diagnostic != 0 { return NameParse { cursor: cursor, ok: false, err_start: cap.start, err_end: cap.end, start: cap.start, end: cap.end }; }
+        if cap.diagnostic != 0 { return dlex.NameParse { cursor: cursor, ok: false, err_start: cap.start, err_end: cap.end, start: cap.start, end: cap.end }; }
         if cap.kind == 5 || cap.kind == 4 {
-            return NameParse { cursor: cap.end, ok: true, err_start: 0, err_end: 0, start: token.start, end: cap.end };
+            return dlex.NameParse { cursor: cap.end, ok: true, err_start: 0, err_end: 0, start: token.start, end: cap.end };
         }
-        return NameParse { cursor: cursor, ok: false, err_start: cap.start, err_end: cap.end, start: cap.start, end: cap.end };
+        return dlex.NameParse { cursor: cursor, ok: false, err_start: cap.start, err_end: cap.end, start: cap.start, end: cap.end };
     }
     if token.kind == 5 || token.kind == 4 {
-        return NameParse { cursor: token.end, ok: true, err_start: 0, err_end: 0, start: token.start, end: token.end };
+        return dlex.NameParse { cursor: token.end, ok: true, err_start: 0, err_end: 0, start: token.start, end: token.end };
     }
-    return NameParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, start: token.start, end: token.end };
+    return dlex.NameParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, start: token.start, end: token.end };
 }
 
 // Shared name:type list for parameters, results, record fields, and payload
@@ -2681,11 +2614,11 @@ fn fields_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, t
     let next_field: bool = name_mode == 2 && token.kind == 34 && profile_013;
     let accepted_name: bool = token.kind == 4 || (name_mode == 1 && token.kind == 25) || next_field;
     if token.diagnostic != 0 || token.kind == closer || !(accepted_name) { return FieldsParse { ..st, done: true }; }
-    let name: NameParse = parse_name_token(st.cursor, token, name_mode);
+    let name: dlex.NameParse = dlex.parse_name_token(st.cursor, token, name_mode);
     if !(name.ok) { return FieldsParse { cursor: st.cursor, ok: false, err_start: name.err_start, err_end: name.err_end, list: st.list, done: true }; }
     let colon: Expect = expect<P, N>(pages, stride, total, name.cursor, 62);
     if !(colon.ok) { return FieldsParse { cursor: st.cursor, ok: false, err_start: colon.err_start, err_end: colon.err_end, list: st.list, done: true }; }
-    let ftype: TypeParse = parse_type<P, N>(pages, stride, total, colon.cursor);
+    let ftype: dlex.TypeParse = parse_type<P, N>(pages, stride, total, colon.cursor);
     if !(ftype.ok) { return FieldsParse { cursor: st.cursor, ok: false, err_start: ftype.err_start, err_end: ftype.err_end, list: st.list, done: true }; }
     let field: Field = Field { name_start: name.start, name_end: name.end, type_start: ftype.node.start, type_end: ftype.node.end, type_kind: ftype.node.kind };
     let comma: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, ftype.cursor);
@@ -2706,7 +2639,7 @@ fn fields_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, t
 // inner `[`. The nested parser is a separate non-recursive function, so
 // the type parser stays acyclic. Two levels cover every real compiler
 // module (`[[byte; up_to N]; up_to P]`); deeper nesting stays deferred.
-fn parse_seq_elem<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: TypeParse) {
+fn parse_seq_elem<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: dlex.TypeParse) {
     let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
     if token.diagnostic == 0 && token.kind == 69 {
         return parse_seq_nested<P, N>(pages, stride, total, token.start, token.end);
@@ -2715,34 +2648,34 @@ fn parse_seq_elem<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
         return parse_flat_type<P, N>(pages, stride, total, token.start, token.end);
     }
     if token.diagnostic != 0 {
-        return TypeParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, node: TypeRef { kind: 0, start: cursor, end: cursor }, done: true };
+        return dlex.TypeParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, node: dlex.TypeRef { kind: 0, start: cursor, end: cursor }, done: true };
     }
-    return TypeParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, node: TypeRef { kind: 0, start: cursor, end: cursor }, done: true };
+    return dlex.TypeParse { cursor: cursor, ok: false, err_start: token.start, err_end: token.end, node: dlex.TypeRef { kind: 0, start: cursor, end: cursor }, done: true };
 }
 fn finish_fields<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: FieldsParse) -> (result: FieldsParse) {
     return FieldsParse { cursor: st.cursor, ok: st.ok, err_start: st.err_start, err_end: st.err_end, list: reverse_fields<P, N>(pages, stride, total, st.list), done: st.done };
 }
 // One nested sequence element: `[` flat `;` bound `]`. The element must be
 // flat; a further `[` is the deferred third level and fails explicitly.
-fn parse_seq_nested<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, bracket: u64, cursor: u64) -> (result: TypeParse) {
-    let bad: TypeRef = TypeRef { kind: 0, start: cursor, end: cursor };
+fn parse_seq_nested<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, bracket: u64, cursor: u64) -> (result: dlex.TypeParse) {
+    let bad: dlex.TypeRef = dlex.TypeRef { kind: 0, start: cursor, end: cursor };
     let first: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
     if first.diagnostic == 0 && first.kind == 69 {
-        return TypeParse { cursor: cursor, ok: false, err_start: first.start, err_end: first.end, node: bad, done: true };
+        return dlex.TypeParse { cursor: cursor, ok: false, err_start: first.start, err_end: first.end, node: bad, done: true };
     }
     if first.diagnostic != 0 || first.kind != 4 {
-        return TypeParse { cursor: cursor, ok: false, err_start: first.start, err_end: first.end, node: bad, done: true };
+        return dlex.TypeParse { cursor: cursor, ok: false, err_start: first.start, err_end: first.end, node: bad, done: true };
     }
-    let elem: TypeParse = parse_flat_type<P, N>(pages, stride, total, first.start, first.end);
-    if !(elem.ok) { return TypeParse { cursor: cursor, ok: false, err_start: elem.err_start, err_end: elem.err_end, node: bad, done: true }; }
+    let elem: dlex.TypeParse = parse_flat_type<P, N>(pages, stride, total, first.start, first.end);
+    if !(elem.ok) { return dlex.TypeParse { cursor: cursor, ok: false, err_start: elem.err_start, err_end: elem.err_end, node: bad, done: true }; }
     let semi: Expect = expect<P, N>(pages, stride, total, elem.cursor, 63);
-    if !(semi.ok) { return TypeParse { cursor: cursor, ok: false, err_start: semi.err_start, err_end: semi.err_end, node: bad, done: true }; }
-    let bound: NameParse = seq_bound<P, N>(pages, stride, total, semi.cursor);
-    if !(bound.ok) { return TypeParse { cursor: cursor, ok: false, err_start: bound.err_start, err_end: bound.err_end, node: bad, done: true }; }
+    if !(semi.ok) { return dlex.TypeParse { cursor: cursor, ok: false, err_start: semi.err_start, err_end: semi.err_end, node: bad, done: true }; }
+    let bound: dlex.NameParse = seq_bound<P, N>(pages, stride, total, semi.cursor);
+    if !(bound.ok) { return dlex.TypeParse { cursor: cursor, ok: false, err_start: bound.err_start, err_end: bound.err_end, node: bad, done: true }; }
     let close: Expect = expect<P, N>(pages, stride, total, bound.cursor, 70);
-    if !(close.ok) { return TypeParse { cursor: cursor, ok: false, err_start: close.err_start, err_end: close.err_end, node: bad, done: true }; }
+    if !(close.ok) { return dlex.TypeParse { cursor: cursor, ok: false, err_start: close.err_start, err_end: close.err_end, node: bad, done: true }; }
     let viewed: bool = dlex.is_up_to_bound<P, N>(pages, stride, total, bound.start, bound.end);
-    return TypeParse { cursor: close.cursor, ok: true, err_start: 0, err_end: 0, node: TypeRef { kind: select(viewed, 8, 7), start: bracket, end: close.cursor }, done: true };
+    return dlex.TypeParse { cursor: close.cursor, ok: true, err_start: 0, err_end: 0, node: dlex.TypeRef { kind: select(viewed, 8, 7), start: bracket, end: close.cursor }, done: true };
 }
 // Reversal by fuel loop (parser recursion is unavailable): each step pops
 // one cell. The source-length traversal bound is sufficient for this parser
@@ -2763,45 +2696,17 @@ fn reverse_fields_step(st: FieldRev) -> (result: FieldRev) {
 // keyword so standard paths keep parsing; alias requires an identifier.
 fn parse_use<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: UseDecl) {
     let bad: UseDecl = UseDecl { ok: false, err_start: cursor, err_end: cursor, module_start: cursor, module_end: cursor, alias_start: 0, alias_end: 0, has_alias: false, cursor: cursor };
-    let path: NameParse = parse_module_path<P, N>(pages, stride, total, cursor);
+    let path: dlex.NameParse = dlex.parse_module_path<P, N>(pages, stride, total, cursor);
     if !(path.ok) { return UseDecl { ..bad, err_start: path.err_start, err_end: path.err_end }; }
-    let alias: NameParse = parse_use_alias<P, N>(pages, stride, total, path.cursor);
+    let alias: dlex.NameParse = dlex.parse_use_alias<P, N>(pages, stride, total, path.cursor);
     if !(alias.ok) { return UseDecl { ..bad, module_start: path.start, module_end: path.end, err_start: alias.err_start, err_end: alias.err_end }; }
     let semi: Expect = expect<P, N>(pages, stride, total, alias.cursor, 63);
     if !(semi.ok) { return UseDecl { ..bad, module_start: path.start, module_end: path.end, err_start: semi.err_start, err_end: semi.err_end }; }
     return UseDecl { ok: true, err_start: 0, err_end: 0, module_start: path.start, module_end: path.end, alias_start: alias.start, alias_end: alias.end, has_alias: alias.start != alias.end, cursor: semi.cursor };
 }
-fn parse_module_path<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: NameParse) {
-    let first: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
-    if first.diagnostic != 0 || (first.kind != 4 && first.kind != 10) {
-        return NameParse { cursor: cursor, ok: false, err_start: first.start, err_end: first.end, start: cursor, end: cursor };
-    }
-    iterate i up_to 1024 carrying d: NameParse = NameParse { cursor: first.end, ok: true, err_start: 0, err_end: 0, start: first.start, end: first.end } {
-        // A module path ends at its first non-separator. Return immediately
-        // instead of rescanning that same terminal token for the unused tail
-        // of the defensive segment bound.
-        let separator: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, d.cursor);
-        if separator.diagnostic != 0 || separator.kind != 61 { return d; }
-        let seg: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, separator.end);
-        if seg.diagnostic != 0 || (seg.kind != 4 && seg.kind != 10) {
-            return NameParse { cursor: d.cursor, ok: false, err_start: seg.start, err_end: seg.end, start: d.start, end: d.end };
-        }
-        next d = NameParse { cursor: seg.end, ok: true, err_start: 0, err_end: 0, start: d.start, end: seg.end };
-    }
-    return d;
-}
-fn parse_use_alias<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: NameParse) {
-    let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
-    if token.diagnostic != 0 || token.kind != 36 {
-        return NameParse { cursor: cursor, ok: true, err_start: 0, err_end: 0, start: cursor, end: cursor };
-    }
-    return parse_name<P, N>(pages, stride, total, token.end, 0);
-}
-
-// `record Name { fields }`. At least one field is required.
 fn parse_record<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64, start: u64, profile_013: bool) -> (result: RecordDecl) {
     let bad: RecordDecl = RecordDecl { ok: false, err_start: cursor, err_end: cursor, name_start: cursor, name_end: cursor, fields: FieldList.FNil, decl_start: start, decl_end: cursor, cursor: cursor };
-    let name: NameParse = parse_name<P, N>(pages, stride, total, cursor, 0);
+    let name: dlex.NameParse = dlex.parse_name<P, N>(pages, stride, total, cursor, 0);
     if !(name.ok) { return RecordDecl { ..bad, err_start: name.err_start, err_end: name.err_end }; }
     let open: Expect = expect<P, N>(pages, stride, total, name.cursor, 67);
     if !(open.ok) { return RecordDecl { ..bad, name_start: name.start, name_end: name.end, err_start: open.err_start, err_end: open.err_end }; }
@@ -2824,7 +2729,7 @@ fn parse_record<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
 // At least one variant is required; variant names are strict identifiers.
 fn parse_enum<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64, start: u64, profile_013: bool) -> (result: EnumDecl) {
     let bad: EnumDecl = EnumDecl { ok: false, err_start: cursor, err_end: cursor, name_start: cursor, name_end: cursor, variants: VariantList.VNil, decl_start: start, decl_end: cursor, cursor: cursor };
-    let name: NameParse = parse_name<P, N>(pages, stride, total, cursor, 0);
+    let name: dlex.NameParse = dlex.parse_name<P, N>(pages, stride, total, cursor, 0);
     if !(name.ok) { return EnumDecl { ..bad, err_start: name.err_start, err_end: name.err_end }; }
     let open: Expect = expect<P, N>(pages, stride, total, name.cursor, 67);
     if !(open.ok) { return EnumDecl { ..bad, name_start: name.start, name_end: name.end, err_start: open.err_start, err_end: open.err_end }; }
@@ -2856,7 +2761,7 @@ fn variants_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64,
     if !(st.ok) || st.done { return st; }
     let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, st.cursor);
     if token.diagnostic != 0 || token.kind != 4 { return VariantsState { cursor: st.cursor, ok: true, err_start: 0, err_end: 0, list: st.list, done: true }; }
-    let name: NameParse = parse_name_token(st.cursor, token, 0);
+    let name: dlex.NameParse = dlex.parse_name_token(st.cursor, token, 0);
     if !(name.ok) { return VariantsState { cursor: st.cursor, ok: false, err_start: name.err_start, err_end: name.err_end, list: st.list, done: true }; }
     let payload: FieldsParse = parse_variant_payload<P, N>(pages, stride, total, name.cursor, profile_013);
     if !(payload.ok) { return VariantsState { cursor: st.cursor, ok: false, err_start: payload.err_start, err_end: payload.err_end, list: st.list, done: true }; }
@@ -2924,11 +2829,11 @@ fn parse_stmt<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
 }
 fn parse_let<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64, profile_013: bool) -> (result: StmtParse) {
     let bad: Stmt = Stmt.Fail { mode_start: cursor, mode_end: cursor, start: cursor, end: cursor };
-    let name: NameParse = parse_name<P, N>(pages, stride, total, cursor, 1);
+    let name: dlex.NameParse = dlex.parse_name<P, N>(pages, stride, total, cursor, 1);
     if !(name.ok) { return StmtParse { cursor: cursor, ok: false, err_start: name.err_start, err_end: name.err_end, node: bad }; }
     let colon: Expect = expect<P, N>(pages, stride, total, name.cursor, 62);
     if !(colon.ok) { return StmtParse { cursor: cursor, ok: false, err_start: colon.err_start, err_end: colon.err_end, node: bad }; }
-    let ftype: TypeParse = parse_type<P, N>(pages, stride, total, colon.cursor);
+    let ftype: dlex.TypeParse = parse_type<P, N>(pages, stride, total, colon.cursor);
     if !(ftype.ok) { return StmtParse { cursor: cursor, ok: false, err_start: ftype.err_start, err_end: ftype.err_end, node: bad }; }
     let eq: Expect = expect<P, N>(pages, stride, total, ftype.cursor, 60);
     if !(eq.ok) { return StmtParse { cursor: cursor, ok: false, err_start: eq.err_start, err_end: eq.err_end, node: bad }; }
@@ -2941,7 +2846,7 @@ fn parse_let<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
 }
 fn parse_fail_stmt<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64) -> (result: StmtParse) {
     let bad: Stmt = Stmt.Fail { mode_start: cursor, mode_end: cursor, start: cursor, end: cursor };
-    let mode: NameParse = parse_name<P, N>(pages, stride, total, cursor, 0);
+    let mode: dlex.NameParse = dlex.parse_name<P, N>(pages, stride, total, cursor, 0);
     if !(mode.ok) { return StmtParse { cursor: cursor, ok: false, err_start: mode.err_start, err_end: mode.err_end, node: bad }; }
     let semi: Expect = expect<P, N>(pages, stride, total, mode.cursor, 63);
     if !(semi.ok) { return StmtParse { cursor: cursor, ok: false, err_start: semi.err_start, err_end: semi.err_end, node: bad }; }
@@ -3130,7 +3035,7 @@ fn iter_header_fail(cursor: u64, start: u64, end: u64) -> (result: IterHeader) {
     return IterHeader { ok: false, err_start: start, err_end: end, cursor: cursor, name_start: start, name_end: end, over_source: Expr.Name { start: 0, end: 0 }, has_over_source: false, bound_start: 0, bound_end: 0, state_start: start, state_end: end, type_start: start, type_end: end, type_kind: 9, initial: Expr.Name { start: 0, end: 0 } };
 }
 fn parse_iter_header<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64, profile_013: bool) -> (result: IterHeader) {
-    let name: NameParse = parse_name<P, N>(pages, stride, total, cursor, 1);
+    let name: dlex.NameParse = dlex.parse_name<P, N>(pages, stride, total, cursor, 1);
     if !(name.ok) { return iter_header_fail(cursor, name.err_start, name.err_end); }
     let tok: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, name.cursor);
     if tok.diagnostic != 0 { return iter_header_fail(cursor, tok.start, tok.end); }
@@ -3152,11 +3057,11 @@ fn parse_iter_bound<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u
 fn parse_iter_carrying<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64, after_bound: u64, profile_013: bool, ns: u64, ne: u64, over_source: Expr, has_over_source: bool, bs: u64, be: u64) -> (result: IterHeader) {
     let carry: Expect = expect<P, N>(pages, stride, total, after_bound, 33);
     if !(carry.ok) { return iter_header_fail(cursor, carry.err_start, carry.err_end); }
-    let state: NameParse = parse_name<P, N>(pages, stride, total, carry.cursor, 1);
+    let state: dlex.NameParse = dlex.parse_name<P, N>(pages, stride, total, carry.cursor, 1);
     if !(state.ok) { return iter_header_fail(cursor, state.err_start, state.err_end); }
     let colon: Expect = expect<P, N>(pages, stride, total, state.cursor, 62);
     if !(colon.ok) { return iter_header_fail(cursor, colon.err_start, colon.err_end); }
-    let ftype: TypeParse = parse_type<P, N>(pages, stride, total, colon.cursor);
+    let ftype: dlex.TypeParse = parse_type<P, N>(pages, stride, total, colon.cursor);
     if !(ftype.ok) { return iter_header_fail(cursor, ftype.err_start, ftype.err_end); }
     let eq: Expect = expect<P, N>(pages, stride, total, ftype.cursor, 60);
     if !(eq.ok) { return iter_header_fail(cursor, eq.err_start, eq.err_end); }
@@ -3189,7 +3094,7 @@ fn block_next_frame_if<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
     return block_fail(st, token.start, token.end);
 }
 fn block_next_close<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: BlockState, token: lexer.Token, ns: u64, ne: u64, o: Expr, ho: bool, bs: u64, be: u64, ss: u64, se: u64, ts: u64, te: u64, tk: u64, init: Expr, p: StmtList, s: u64, fl: FrameList) -> (result: BlockState) {
-    let nm: NameParse = parse_name<P, N>(pages, stride, total, token.end, 1);
+    let nm: dlex.NameParse = dlex.parse_name<P, N>(pages, stride, total, token.end, 1);
     if !(nm.ok) { return block_fail(st, nm.err_start, nm.err_end); }
     let eq: Expect = expect<P, N>(pages, stride, total, nm.cursor, 60);
     if !(eq.ok) { return block_fail(st, eq.err_start, eq.err_end); }
@@ -3277,24 +3182,24 @@ fn clauses_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
     return ClausesState { cursor: st.cursor, ok: true, err_start: 0, err_end: 0, contracts: st.contracts, effects: st.effects, capabilities: st.capabilities, done: true };
 }
 fn clause_contract<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ClausesState, token: lexer.Token) -> (result: ClausesState) {
-    let name: NameParse = parse_name<P, N>(pages, stride, total, token.end, 0);
+    let name: dlex.NameParse = dlex.parse_name<P, N>(pages, stride, total, token.end, 0);
     if !(name.ok) { return ClausesState { cursor: st.cursor, ok: false, err_start: name.err_start, err_end: name.err_end, contracts: st.contracts, effects: st.effects, capabilities: st.capabilities, done: true }; }
-    let clause: Clause = Clause { kind_start: token.start, kind_end: token.end, name_start: name.start, name_end: name.end };
+    let clause: dlex.Clause = dlex.Clause { kind_start: token.start, kind_end: token.end, name_start: name.start, name_end: name.end };
     return ClausesState { cursor: name.cursor, ok: true, err_start: 0, err_end: 0, contracts: ClauseList.CCons { head: clause, tail: st.contracts }, effects: st.effects, capabilities: st.capabilities, done: false };
 }
 fn clause_capability<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ClausesState, token: lexer.Token) -> (result: ClausesState) {
-    let name: NameParse = parse_name<P, N>(pages, stride, total, token.end, 0);
+    let name: dlex.NameParse = dlex.parse_name<P, N>(pages, stride, total, token.end, 0);
     if !(name.ok) { return ClausesState { cursor: st.cursor, ok: false, err_start: name.err_start, err_end: name.err_end, contracts: st.contracts, effects: st.effects, capabilities: st.capabilities, done: true }; }
-    let cap: Cap = Cap { start: name.start, end: name.end };
+    let cap: dlex.Cap = dlex.Cap { start: name.start, end: name.end };
     return ClausesState { cursor: name.cursor, ok: true, err_start: 0, err_end: 0, contracts: st.contracts, effects: st.effects, capabilities: CapList.ACons { head: cap, tail: st.capabilities }, done: false };
 }
 fn clause_effect<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ClausesState, token: lexer.Token) -> (result: ClausesState) {
     let bad: ClausesState = ClausesState { cursor: st.cursor, ok: false, err_start: token.start, err_end: token.end, contracts: st.contracts, effects: st.effects, capabilities: st.capabilities, done: true };
-    let kind: NameParse = parse_name<P, N>(pages, stride, total, token.end, 0);
+    let kind: dlex.NameParse = dlex.parse_name<P, N>(pages, stride, total, token.end, 0);
     if !(kind.ok) { return ClausesState { cursor: bad.cursor, ok: false, err_start: kind.err_start, err_end: kind.err_end, contracts: st.contracts, effects: st.effects, capabilities: st.capabilities, done: true }; }
     let auth: Expect = expect<P, N>(pages, stride, total, kind.cursor, 26);
     if !(auth.ok) { return ClausesState { cursor: bad.cursor, ok: false, err_start: auth.err_start, err_end: auth.err_end, contracts: st.contracts, effects: st.effects, capabilities: st.capabilities, done: true }; }
-    let cap: NameParse = parse_name<P, N>(pages, stride, total, auth.cursor, 0);
+    let cap: dlex.NameParse = dlex.parse_name<P, N>(pages, stride, total, auth.cursor, 0);
     if !(cap.ok) { return ClausesState { cursor: bad.cursor, ok: false, err_start: cap.err_start, err_end: cap.err_end, contracts: st.contracts, effects: st.effects, capabilities: st.capabilities, done: true }; }
     let eff: Effect = Effect { kind_start: kind.start, kind_end: kind.end, cap_start: cap.start, cap_end: cap.end };
     return ClausesState { cursor: cap.cursor, ok: true, err_start: 0, err_end: 0, contracts: st.contracts, effects: EffectList.XCons { head: eff, tail: st.effects }, capabilities: st.capabilities, done: false };
@@ -3378,7 +3283,7 @@ fn generics_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64,
     if !(st.ok) || st.done { return st; }
     let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, st.cursor);
     if token.diagnostic == 0 && token.kind == 59 { return GenericsState { cursor: token.end, ok: true, err_start: 0, err_end: 0, list: st.list, seen: st.seen, done: true }; }
-    let name: NameParse = parse_name_token(st.cursor, token, 0);
+    let name: dlex.NameParse = dlex.parse_name_token(st.cursor, token, 0);
     if !(name.ok) { return GenericsState { cursor: st.cursor, ok: false, err_start: name.err_start, err_end: name.err_end, list: st.list, seen: st.seen, done: true }; }
     if name_known<P, N>(pages, stride, total, st.seen, name.start, name.end) {
         let after: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, name.cursor);
@@ -3386,19 +3291,19 @@ fn generics_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64,
     }
     return generics_bound<P, N>(pages, stride, total, st, name);
 }
-fn generics_bound<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: GenericsState, name: NameParse) -> (result: GenericsState) {
+fn generics_bound<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: GenericsState, name: dlex.NameParse) -> (result: GenericsState) {
     let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, name.cursor);
     if token.diagnostic == 0 && token.kind == 62 {
         return generics_constraint<P, N>(pages, stride, total, st, name, token.end);
     }
     return generics_after<P, N>(pages, stride, total, st, name, GenericParam { name_start: name.start, name_end: name.end, bound_start: 0, bound_end: 0, has_bound: false }, name.cursor);
 }
-fn generics_constraint<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: GenericsState, name: NameParse, cursor: u64) -> (result: GenericsState) {
-    let first: NameParse = parse_name<P, N>(pages, stride, total, cursor, 0);
+fn generics_constraint<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: GenericsState, name: dlex.NameParse, cursor: u64) -> (result: GenericsState) {
+    let first: dlex.NameParse = dlex.parse_name<P, N>(pages, stride, total, cursor, 0);
     if !(first.ok) { return GenericsState { cursor: st.cursor, ok: false, err_start: first.err_start, err_end: first.err_end, list: st.list, seen: st.seen, done: true }; }
     let arrow: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, first.cursor);
     if arrow.diagnostic == 0 && arrow.kind == 80 {
-        let second: NameParse = parse_name<P, N>(pages, stride, total, arrow.end, 0);
+        let second: dlex.NameParse = dlex.parse_name<P, N>(pages, stride, total, arrow.end, 0);
         if !(second.ok) { return GenericsState { cursor: st.cursor, ok: false, err_start: second.err_start, err_end: second.err_end, list: st.list, seen: st.seen, done: true }; }
         return generics_after<P, N>(pages, stride, total, st, name, GenericParam { name_start: name.start, name_end: name.end, bound_start: first.start, bound_end: second.end, has_bound: true }, second.cursor);
     }
@@ -3407,7 +3312,7 @@ fn generics_constraint<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
     }
     return generics_after<P, N>(pages, stride, total, st, name, GenericParam { name_start: name.start, name_end: name.end, bound_start: first.start, bound_end: first.end, has_bound: true }, first.cursor);
 }
-fn generics_after<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: GenericsState, name: NameParse, param: GenericParam, cursor: u64) -> (result: GenericsState) {
+fn generics_after<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: GenericsState, name: dlex.NameParse, param: GenericParam, cursor: u64) -> (result: GenericsState) {
     let seen: NameList = NameList.NCons { head: NameSpan { start: name.start, end: name.end }, tail: st.seen };
     let list: GenericParamList = GenericParamList.GCons { head: param, tail: st.list };
     let token: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, cursor);
@@ -3446,7 +3351,7 @@ fn validate_fn_body_syntax<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], st
 }
 fn parse_fn<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, cursor: u64, start: u64, profile_013: bool, retain_body: bool) -> (result: FnDecl) {
     let bad: FnDecl = FnDecl { ok: false, err_start: cursor, err_end: cursor, sig: FnSig { name_start: cursor, name_end: cursor, generics: GenericParamList.GNil, params: FieldList.FNil, results: FieldList.FNil, contracts: ClauseList.CNil, effects: EffectList.XNil, capabilities: CapList.ANil }, body: FnBody { body: StmtList.SNil, ret: Expr.Name { start: cursor, end: cursor }, has_ret: false }, fn_start: start, fn_end: cursor, cursor: cursor };
-    let name: NameParse = parse_name<P, N>(pages, stride, total, cursor, 1);
+    let name: dlex.NameParse = dlex.parse_name<P, N>(pages, stride, total, cursor, 1);
     if !(name.ok) { return FnDecl { ..bad, err_start: name.err_start, err_end: name.err_end }; }
     let peek: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, name.cursor);
     let generics: GenericsParse = parse_fn_generics<P, N>(pages, stride, total, name.cursor, peek);
@@ -3676,24 +3581,15 @@ enum NameList { NNil, NCons { head: NameSpan, tail: NameList } }
 
 // Exact byte equality of two spans. Lengths compare without fuel; only
 // equal-length spans burn byte fuel, one position per step.
-record EqState { a_start: u64, len: u64, b_start: u64, off: u64, eq: bool }
 fn spans_equal<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a_start: u64, a_end: u64, b_start: u64, b_end: u64) -> (result: bool) {
     if a_end < a_start || b_end < b_start { return false; }
     if a_end - a_start != b_end - b_start { return false; }
-    iterate i up_to 1024 carrying d: EqState = EqState { a_start: a_start, len: a_end - a_start, b_start: b_start, off: 0, eq: true } {
+    iterate i up_to 1024 carrying d: dlex.EqState = dlex.EqState { a_start: a_start, len: a_end - a_start, b_start: b_start, off: 0, eq: true } {
         if !(d.eq) || d.off >= d.len { return d.eq; }
-        next d = span_eq_step<P, N>(pages, stride, total, d);
+        next d = dlex.span_eq_step<P, N>(pages, stride, total, d);
     }
     return d.eq;
 }
-fn span_eq_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: EqState) -> (result: EqState) {
-    if st.off >= st.len { return st; }
-    let same: bool = segment.byte_at_global<P, N>(pages, stride, total, st.a_start + st.off) == segment.byte_at_global<P, N>(pages, stride, total, st.b_start + st.off);
-    return EqState { a_start: st.a_start, len: st.len, b_start: st.b_start, off: st.off + 1, eq: st.eq && same };
-}
-
-// Declared function names in source order (reversed during accumulation,
-// then restored like every other list here).
 record FnNameAcc { rest: FnList, acc: NameList }
 fn collect_fn_names<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, fns: FnList) -> (result: NameList) {
     iterate chunk up_to 64 carrying outer: FnNameAcc = FnNameAcc { rest: fns, acc: NameList.NNil } {
@@ -3755,8 +3651,7 @@ fn name_known_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
 // Bounded FNV-style 256-bucket span index so large-module duplicate checks and
 // signature resolution run in O(N) instead of O(N^2) linked-list walks while
 // exact byte-span comparisons continue to prevent any collision aliasing.
-record HNameSpan { start: u64, end: u64, hash: u64 }
-enum HNameList { HNNil, HNCons { head: HNameSpan, tail: HNameList } }
+enum HNameList { HNNil, HNCons { head: dlex.HNameSpan, tail: HNameList } }
 record HNameStep { empty: bool, start: u64, end: u64, hash: u64, tail: HNameList }
 fn hname_known<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, list: HNameList, start: u64, end: u64, len: u64, hash: u64) -> (result: bool) {
     iterate chunk up_to 64 carrying outer: HNameList = list {
@@ -3849,7 +3744,7 @@ fn duplicate_fn_names_flat_cons<N: Nat>(view: [byte; up_to N], total: u64, st: D
     if dup {
         return DupState { rest: t, buckets: st.buckets, done: true, found: true, start: h.start, end: h.end };
     }
-    let next_bucket: HNameList = HNameList.HNCons { head: HNameSpan { start: h.start, end: h.end, hash: hash }, tail: bucket };
+    let next_bucket: HNameList = HNameList.HNCons { head: dlex.HNameSpan { start: h.start, end: h.end, hash: hash }, tail: bucket };
     return DupState { rest: t, buckets: replace(st.buckets, hidx, next_bucket), done: false, found: false, start: 0, end: 0 };
 }
 fn duplicate_fn_names_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: DupState) -> (result: DupState) {
@@ -3866,7 +3761,7 @@ fn duplicate_fn_names_cons<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], st
     if hname_bucket_ins<P, N>(pages, stride, total, bucket, h.start, h.end, len, hash) {
         return DupState { rest: t, buckets: st.buckets, done: true, found: true, start: h.start, end: h.end };
     }
-    let next_bucket: HNameList = HNameList.HNCons { head: HNameSpan { start: h.start, end: h.end, hash: hash }, tail: bucket };
+    let next_bucket: HNameList = HNameList.HNCons { head: dlex.HNameSpan { start: h.start, end: h.end, hash: hash }, tail: bucket };
     return DupState { rest: t, buckets: replace(st.buckets, hidx, next_bucket), done: false, found: false, start: 0, end: 0 };
 }
 
@@ -4018,7 +3913,7 @@ fn walk_call<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
     if !(name_known<P, N>(pages, stride, total, st.names, ns, ne) || stage0_intrinsic_known<P, N>(pages, stride, total, ns, ne)) {
         return WalkState { swords: StmtList.SNil, work: ExprList.ENil, acc: acc, names: st.names, total: st.total, ok: false, bad_start: ns, bad_end: ne };
     }
-    let checked: TargSpanCheck = check_targ_spans(tg, st.total);
+    let checked: dlex.TargSpanCheck = check_targ_spans(tg, st.total);
     if !(checked.ok) {
         return WalkState { swords: StmtList.SNil, work: ExprList.ENil, acc: acc, names: st.names, total: st.total, ok: false, bad_start: checked.bad_start, bad_end: checked.bad_end };
     }
@@ -4032,14 +3927,13 @@ fn stage0_intrinsic_known<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], str
     if !(profile_at_least_008<P, N>(pages, stride, total, head.version_start, head.version_end)) { return false; }
     return dlex.span_is_select<P, N>(pages, stride, total, start, end) || dlex.span_is_replace<P, N>(pages, stride, total, start, end) || dlex.span_is_copy_span<P, N>(pages, stride, total, start, end);
 }
-record TargSpanCheck { ok: bool, bad_start: u64, bad_end: u64 }
 record TargSpanWalk { rest: TypeArgList, ok: bool, bad_start: u64, bad_end: u64 }
-fn check_targ_spans(list: TypeArgList, total: u64) -> (result: TargSpanCheck) {
+fn check_targ_spans(list: TypeArgList, total: u64) -> (result: dlex.TargSpanCheck) {
     iterate i up_to 1024 carrying d: TargSpanWalk = TargSpanWalk { rest: list, ok: true, bad_start: 0, bad_end: 0 } {
-        if !(d.ok) || type_arg_list_empty_local(d.rest) { return TargSpanCheck { ok: d.ok, bad_start: d.bad_start, bad_end: d.bad_end }; }
+        if !(d.ok) || type_arg_list_empty_local(d.rest) { return dlex.TargSpanCheck { ok: d.ok, bad_start: d.bad_start, bad_end: d.bad_end }; }
         next d = check_targ_spans_step(d, total);
     }
-    return TargSpanCheck { ok: d.ok, bad_start: d.bad_start, bad_end: d.bad_end };
+    return dlex.TargSpanCheck { ok: d.ok, bad_start: d.bad_start, bad_end: d.bad_end };
 }
 fn check_targ_spans_step(st: TargSpanWalk, total: u64) -> (result: TargSpanWalk) {
     if !(st.ok) { return TargSpanWalk { rest: TypeArgList.TNil, ok: false, bad_start: st.bad_start, bad_end: st.bad_end }; }
@@ -4285,7 +4179,6 @@ fn flat_proj(st: DepthState, t: FlatList) -> (result: DepthState) {
 record FnsState { rest: FnList, names: NameList, total: u64, ok: bool, bad_start: u64, bad_end: u64, fn_count: u64, exprs: ExprList }
 record FnsReport { ok: bool, bad_start: u64, bad_end: u64, fn_count: u64, exprs: ExprList }
 record IrState { rest: ExprList, ok: bool, count: u64 }
-record IrReport { ok: bool, count: u64 }
 record UnitCheck { ok: bool, err_start: u64, err_end: u64, stage: u64, fn_count: u64, expr_count: u64, ir_ok: bool }
 fn check_unit<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64) -> (result: UnitCheck) {
 
@@ -4296,7 +4189,7 @@ fn check_unit<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
     if dup.found { return UnitCheck { ok: false, err_start: dup.start, err_end: dup.end, stage: 1, fn_count: 0, expr_count: 0, ir_ok: false }; }
     let fns: FnsReport = check_all_fns<P, N>(pages, stride, total, u.fns, names);
     if !(fns.ok) { return UnitCheck { ok: false, err_start: fns.bad_start, err_end: fns.bad_end, stage: 2, fn_count: 0, expr_count: 0, ir_ok: false }; }
-    let ir: IrReport = verify_ir_exprs<P, N>(pages, stride, total, fns.exprs);
+    let ir: dlex.IrReport = verify_ir_exprs<P, N>(pages, stride, total, fns.exprs);
     if !(ir.ok) { return UnitCheck { ok: false, err_start: total, err_end: total, stage: 3, fn_count: fns.fn_count, expr_count: ir.count, ir_ok: false }; }
     return UnitCheck { ok: true, err_start: 0, err_end: 0, stage: 4, fn_count: fns.fn_count, expr_count: ir.count, ir_ok: true };
 }
@@ -4328,17 +4221,17 @@ fn check_one_fn<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
     if !(rep.ok) { return FnsState { rest: FnList.DNil, names: st.names, total: st.total, ok: false, bad_start: rep.bad_start, bad_end: rep.bad_end, fn_count: st.fn_count, exprs: st.exprs }; }
     return FnsState { rest: t, names: st.names, total: st.total, ok: true, bad_start: 0, bad_end: 0, fn_count: st.fn_count + 1, exprs: append_exprs<P, N>(pages, stride, total, rep.exprs, st.exprs) };
 }
-fn verify_ir_exprs<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, exprs: ExprList) -> (result: IrReport) {
+fn verify_ir_exprs<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, exprs: ExprList) -> (result: dlex.IrReport) {
     iterate chunk up_to 64 carrying outer: IrState = IrState { rest: exprs, ok: true, count: 0 } {
         iterate i up_to 1024 carrying inner: IrState = outer {
-            if !(inner.ok) || expr_list_empty(inner.rest) { return IrReport { ok: inner.ok, count: inner.count }; }
+            if !(inner.ok) || expr_list_empty(inner.rest) { return dlex.IrReport { ok: inner.ok, count: inner.count }; }
             next inner = verify_ir_step<P, N>(pages, stride, total, inner);
         }
-        if !(inner.ok) || expr_list_empty(inner.rest) { return IrReport { ok: inner.ok, count: inner.count }; }
+        if !(inner.ok) || expr_list_empty(inner.rest) { return dlex.IrReport { ok: inner.ok, count: inner.count }; }
         next outer = inner;
     }
-    if !(outer.ok) || !(expr_list_empty(outer.rest)) { return IrReport { ok: false, count: outer.count }; }
-    return IrReport { ok: true, count: outer.count };
+    if !(outer.ok) || !(expr_list_empty(outer.rest)) { return dlex.IrReport { ok: false, count: outer.count }; }
+    return dlex.IrReport { ok: true, count: outer.count };
 }
 fn verify_ir_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: IrState) -> (result: IrState) {
     if !(st.ok) { return IrState { rest: ExprList.ENil, ok: false, count: st.count }; }
@@ -4677,7 +4570,7 @@ fn collect_iterate_nominal_span<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P
 fn collect_let_nominal_span<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: NominalStmtWalk, rest: StmtList, kind: u64, start: u64, end: u64) -> (result: NominalStmtWalk) {
     if kind == 5 || kind == 6 { return NominalStmtWalk { rest: rest, acc: NominalTypeSpanList.NSCons { head: NominalTypeSpan { start: start, end: end, kind: kind }, tail: st.acc } }; }
     if kind == 7 || kind == 8 {
-        let element: TypeParse = parse_type<P, N>(pages, stride, total, start + 1);
+        let element: dlex.TypeParse = parse_type<P, N>(pages, stride, total, start + 1);
         if element.ok && (element.node.kind == 5 || element.node.kind == 6) {
             return NominalStmtWalk { rest: rest, acc: NominalTypeSpanList.NSCons { head: NominalTypeSpan { start: element.node.start, end: element.node.end, kind: element.node.kind }, tail: st.acc } };
         }
@@ -4761,7 +4654,7 @@ fn collect_one_field_nominal_span<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to
     return NominalFieldWalk { fields: rest, acc: st.acc };
 }
 fn collect_sequence_field_nominal_span<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: NominalFieldWalk, field: Field, rest: FieldList) -> (result: NominalFieldWalk) {
-    let element: TypeParse = parse_type<P, N>(pages, stride, total, field.type_start + 1);
+    let element: dlex.TypeParse = parse_type<P, N>(pages, stride, total, field.type_start + 1);
     if element.ok && (element.node.kind == 5 || element.node.kind == 6) {
         return NominalFieldWalk { fields: rest, acc: NominalTypeSpanList.NSCons { head: NominalTypeSpan { start: element.node.start, end: element.node.end, kind: element.node.kind }, tail: st.acc } };
     }
@@ -5298,29 +5191,29 @@ fn resolve_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
 // named-type spans. The encodings stay opaque to ordinary type operations
 // and are substituted when a call is checked.
 fn resolve_signature_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, kind: u64, start: u64, end: u64, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList, generics: GenericParamList) -> (result: TyRes) {
-    if kind == 5 { return resolve_signature_element<P, N>(pages, stride, total, TypeRef { kind: kind, start: start, end: end }, rectab, enumtab, nominals, generics); }
+    if kind == 5 { return resolve_signature_element<P, N>(pages, stride, total, dlex.TypeRef { kind: kind, start: start, end: end }, rectab, enumtab, nominals, generics); }
     if kind == 7 || kind == 8 { return resolve_signature_sequence<P, N>(pages, stride, total, kind, start, end, rectab, enumtab, nominals, generics); }
     return resolve_type<P, N>(pages, stride, total, kind, start, end, rectab, enumtab, nominals);
 }
 fn resolve_signature_sequence<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, kind: u64, start: u64, end: u64, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList, generics: GenericParamList) -> (result: TyRes) {
-    let elem: TypeParse = parse_type<P, N>(pages, stride, total, start + 1);
+    let elem: dlex.TypeParse = parse_type<P, N>(pages, stride, total, start + 1);
     if !(elem.ok) { return TyRes { ty: SemType.TPoison, ok: false }; }
     let element: TyRes = resolve_signature_sequence_child<P, N>(pages, stride, total, elem.node, rectab, enumtab, nominals, generics);
     if !(element.ok) { return element; }
     return finish_signature_sequence<P, N>(pages, stride, total, kind, elem.cursor, element.ty, generics);
 }
-fn resolve_signature_sequence_child<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, child: TypeRef, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList, generics: GenericParamList) -> (result: TyRes) {
+fn resolve_signature_sequence_child<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, child: dlex.TypeRef, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList, generics: GenericParamList) -> (result: TyRes) {
     if child.kind == 7 || child.kind == 8 { return resolve_signature_shallow_sequence<P, N>(pages, stride, total, child.kind, child.start, child.end, rectab, enumtab, nominals, generics); }
     return resolve_signature_element<P, N>(pages, stride, total, child, rectab, enumtab, nominals, generics);
 }
 fn resolve_signature_shallow_sequence<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, kind: u64, start: u64, end: u64, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList, generics: GenericParamList) -> (result: TyRes) {
-    let elem: TypeParse = parse_type<P, N>(pages, stride, total, start + 1);
+    let elem: dlex.TypeParse = parse_type<P, N>(pages, stride, total, start + 1);
     if !(elem.ok) || elem.node.kind == 7 || elem.node.kind == 8 { return TyRes { ty: SemType.TPoison, ok: false }; }
     let element: TyRes = resolve_signature_element<P, N>(pages, stride, total, elem.node, rectab, enumtab, nominals, generics);
     if !(element.ok) { return element; }
     return finish_signature_sequence<P, N>(pages, stride, total, kind, elem.cursor, element.ty, generics);
 }
-fn resolve_signature_element<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, element: TypeRef, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList, generics: GenericParamList) -> (result: TyRes) {
+fn resolve_signature_element<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, element: dlex.TypeRef, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList, generics: GenericParamList) -> (result: TyRes) {
     if element.kind == 5 {
         let index: u64 = generic_param_index<P, N>(pages, stride, total, generics, element.start, element.end, 1);
         if index > 0 { return TyRes { ty: SemType.TNamed { start: 18446744073709551615 - index, end: 18446744073709551615 }, ok: true }; }
@@ -5330,11 +5223,11 @@ fn resolve_signature_element<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
 fn finish_signature_sequence<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, kind: u64, elem_cursor: u64, element: SemType, generics: GenericParamList) -> (result: TyRes) {
     let semi: Expect = expect<P, N>(pages, stride, total, elem_cursor, 63);
     if !(semi.ok) { return TyRes { ty: SemType.TPoison, ok: false }; }
-    let bound: NameParse = seq_bound<P, N>(pages, stride, total, semi.cursor);
+    let bound: dlex.NameParse = seq_bound<P, N>(pages, stride, total, semi.cursor);
     if !(bound.ok) { return TyRes { ty: SemType.TPoison, ok: false }; }
     let close: Expect = expect<P, N>(pages, stride, total, bound.cursor, 70);
     if !(close.ok) { return TyRes { ty: SemType.TPoison, ok: false }; }
-    let operand: NameParse = sequence_bound_operand<P, N>(pages, stride, total, kind, bound.start, bound.end);
+    let operand: dlex.NameParse = dlex.sequence_bound_operand<P, N>(pages, stride, total, kind, bound.start, bound.end);
     let index: u64 = generic_param_index<P, N>(pages, stride, total, generics, operand.start, operand.end, 0);
     if kind == 8 { return signature_view_bound<P, N>(pages, stride, total, element, bound.start, bound.end, index); }
     if index > 0 { return TyRes { ty: SemType.TSeqExact { element: element, length: 9223372036854775807 - index, length_valid: false }, ok: true }; }
@@ -5342,19 +5235,12 @@ fn finish_signature_sequence<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
     let length: IntVal = int_value<P, N>(pages, stride, total, bound.start, bound.end);
     return TyRes { ty: SemType.TSeqExact { element: element, length: length.value, length_valid: literal_bound && !(length.overflow) }, ok: true };
 }
-fn sequence_bound_operand<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, kind: u64, start: u64, end: u64) -> (result: NameParse) {
-    if kind != 8 { return NameParse { cursor: end, ok: true, err_start: 0, err_end: 0, start: start, end: end }; }
-    let prefix: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, start);
-    if prefix.kind != 32 { return NameParse { cursor: end, ok: true, err_start: 0, err_end: 0, start: start, end: end }; }
-    let operand: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, prefix.end);
-    return NameParse { cursor: end, ok: operand.kind == 5, err_start: operand.start, err_end: operand.end, start: operand.start, end: operand.end };
-}
 fn signature_view_bound<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, element: SemType, start: u64, end: u64, index: u64) -> (result: TyRes) {
     if index > 0 { return TyRes { ty: SemType.TSeqExact { element: element, length: 18446744073709551615 - index, length_valid: false }, ok: true }; }
     return resolve_view_bound<P, N>(pages, stride, total, element, start, end);
 }
 fn resolve_seq_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, kind: u64, start: u64, end: u64, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList) -> (result: TyRes) {
-    let elem: TypeParse = parse_type<P, N>(pages, stride, total, start + 1);
+    let elem: dlex.TypeParse = parse_type<P, N>(pages, stride, total, start + 1);
     if !(elem.ok) { return TyRes { ty: SemType.TPoison, ok: false }; }
     // Resolve the parser's supported nested sequence form through a separate
     // shallow resolver. This keeps the call graph acyclic: the child resolver
@@ -5364,7 +5250,7 @@ fn resolve_seq_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u
     if !(element.ok) { return element; }
     return finish_resolved_sequence_type<P, N>(pages, stride, total, kind, elem.cursor, element.ty);
 }
-fn resolve_sequence_child<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, child: TypeRef, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList) -> (result: TyRes) {
+fn resolve_sequence_child<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, child: dlex.TypeRef, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList) -> (result: TyRes) {
     if child.kind == 7 || child.kind == 8 {
         return resolve_shallow_sequence_type<P, N>(pages, stride, total, child.kind, child.start, child.end, rectab, enumtab, nominals);
     }
@@ -5374,7 +5260,7 @@ fn resolve_sequence_child<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], str
 // intentionally shallow, so type-resolution calls remain acyclic while the
 // SemType retains the nested sequence shape for checking and proof.
 fn resolve_shallow_sequence_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, kind: u64, start: u64, end: u64, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList) -> (result: TyRes) {
-    let elem: TypeParse = parse_type<P, N>(pages, stride, total, start + 1);
+    let elem: dlex.TypeParse = parse_type<P, N>(pages, stride, total, start + 1);
     if !(elem.ok) || elem.node.kind == 7 || elem.node.kind == 8 { return TyRes { ty: SemType.TPoison, ok: false }; }
     let element: TyRes = resolve_sequence_element<P, N>(pages, stride, total, elem.node, rectab, enumtab, nominals);
     if !(element.ok) { return element; }
@@ -5383,7 +5269,7 @@ fn resolve_shallow_sequence_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
 fn finish_resolved_sequence_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, kind: u64, elem_cursor: u64, element: SemType) -> (result: TyRes) {
     let semi: Expect = expect<P, N>(pages, stride, total, elem_cursor, 63);
     if !(semi.ok) { return TyRes { ty: SemType.TPoison, ok: false }; }
-    let bound: NameParse = seq_bound<P, N>(pages, stride, total, semi.cursor);
+    let bound: dlex.NameParse = seq_bound<P, N>(pages, stride, total, semi.cursor);
     if !(bound.ok) { return TyRes { ty: SemType.TPoison, ok: false }; }
     let close: Expect = expect<P, N>(pages, stride, total, bound.cursor, 70);
     if !(close.ok) { return TyRes { ty: SemType.TPoison, ok: false }; }
@@ -5398,35 +5284,13 @@ fn finish_resolved_sequence_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
 // element and require a runtime bounds check, while bounded host operations
 // conservatively reject the unproven ceiling.
 fn resolve_view_bound<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, element: SemType, start: u64, end: u64) -> (result: TyRes) {
-    let digits: UpToDigits = up_to_digits<P, N>(pages, stride, total, start, end);
+    let digits: dlex.UpToDigits = dlex.up_to_digits<P, N>(pages, stride, total, start, end);
     if !(digits.ok) { return TyRes { ty: SemType.TSeqExact { element: element, length: 18446744073709551615, length_valid: false }, ok: true }; }
     let length: IntVal = int_value<P, N>(pages, stride, total, digits.start, digits.end);
     if length.overflow { return TyRes { ty: SemType.TSeqExact { element: element, length: 18446744073709551615, length_valid: false }, ok: true }; }
     return TyRes { ty: SemType.TSeqExact { element: element, length: length.value, length_valid: false }, ok: true };
 }
-record UpToDigits { ok: bool, start: u64, end: u64 }
-record UpToScan { cursor: u64, end: u64, ok: bool, done: bool }
-fn up_to_digits<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: UpToDigits) {
-    if end < start + 6 { return UpToDigits { ok: false, start: start, end: end }; }
-    iterate i up_to 1024 carrying st: UpToScan = UpToScan { cursor: start + 5, end: end, ok: true, done: false } {
-        if st.done || !(st.ok) || !(st.cursor < st.end) {
-            if !(st.ok) || !(st.cursor < st.end) { return UpToDigits { ok: false, start: start, end: end }; }
-            if !(dlex.span_digits<P, N>(pages, stride, total, st.cursor, st.end)) { return UpToDigits { ok: false, start: start, end: end }; }
-            return UpToDigits { ok: true, start: st.cursor, end: st.end };
-        }
-        next st = up_to_space_step<P, N>(pages, stride, total, st);
-    }
-    if !(st.ok) || !(st.cursor < st.end) { return UpToDigits { ok: false, start: start, end: end }; }
-    if !(dlex.span_digits<P, N>(pages, stride, total, st.cursor, st.end)) { return UpToDigits { ok: false, start: start, end: end }; }
-    return UpToDigits { ok: true, start: st.cursor, end: st.end };
-}
-fn up_to_space_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: UpToScan) -> (result: UpToScan) {
-    if st.done || !(st.ok) || !(st.cursor < st.end) { return st; }
-    let byte: u64 = segment.byte_at_global<P, N>(pages, stride, total, st.cursor);
-    if byte == 32 || (byte >= 9 && byte <= 13) { return UpToScan { cursor: st.cursor + 1, end: st.end, ok: true, done: false }; }
-    return UpToScan { cursor: st.cursor, end: st.end, ok: true, done: true };
-}
-fn resolve_sequence_element<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, element: TypeRef, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList) -> (result: TyRes) {
+fn resolve_sequence_element<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, element: dlex.TypeRef, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList) -> (result: TyRes) {
     if element.kind == 1 { return TyRes { ty: SemType.TInt { width: 64, signed: false }, ok: true }; }
     if element.kind == 2 { return TyRes { ty: SemType.TInt { width: 64, signed: true }, ok: true }; }
     if element.kind == 3 { return TyRes { ty: SemType.TBool, ok: true }; }
@@ -5653,7 +5517,7 @@ fn canonical_capability_identities<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_t
 fn canonical_capability_identity_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: CapabilityIdentityBuild) -> (result: CapabilityIdentityBuild) {
     return match st.rest { ANil => st, ACons { head: cap, tail: rest } => canonical_capability_identity_one<P, N>(pages, stride, total, st, cap, rest) };
 }
-fn canonical_capability_identity_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: CapabilityIdentityBuild, cap: Cap, rest: CapList) -> (result: CapabilityIdentityBuild) {
+fn canonical_capability_identity_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: CapabilityIdentityBuild, cap: dlex.Cap, rest: CapList) -> (result: CapabilityIdentityBuild) {
     let item: CapabilityIdentity = CapabilityIdentity { identity: canonical_capability_identity<P, N>(pages, stride, total, st.module_start, st.module_end, cap.start, cap.end), key: signature_name_key<P, N>(pages, stride, total, cap.start, cap.end) };
     return CapabilityIdentityBuild { ..st, rest: rest, acc: CapabilityIdentityList.CICons { head: item, tail: st.acc } };
 }
@@ -6015,20 +5879,6 @@ fn canonical_record_ref_key<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], s
     let name_part: SemanticIdentityBuild = identity_component_span<P, N>(pages, stride, total, sep2, name_start, name_end);
     return SemanticIdentity { bytes: name_part.bytes, len: name_part.len, valid: name_part.valid && module_end > module_start && name_end > name_start };
 }
-record Copy512Res { bytes: [byte; 512], cur_len: u64, next_pos: u64 }
-fn copy_into_512_step(cur_bytes: [byte; 512], cur_len: u64, src: [byte; 512], src_pos: u64, src_len: u64) -> (result: Copy512Res) {
-    iterate i up_to 512 carrying st: Copy512Res = Copy512Res { bytes: cur_bytes, cur_len: cur_len, next_pos: src_pos } {
-        if st.cur_len >= 512 || st.next_pos >= src_len || st.next_pos >= src.len {
-            return st;
-        }
-        next st = Copy512Res {
-            bytes: replace(st.bytes, st.cur_len, src[st.next_pos]),
-            cur_len: st.cur_len + 1,
-            next_pos: st.next_pos + 1
-        };
-    }
-    return st;
-}
 record LongFlushWalk { build: LongIdentityBuild, pos: u64 }
 fn long_identity_flush_step(w: LongFlushWalk, src: [byte; 512], clamped_len: u64) -> (result: LongFlushWalk) {
     if !(w.build.valid) || w.pos >= clamped_len { return w; }
@@ -6045,7 +5895,7 @@ fn long_identity_flush_step(w: LongFlushWalk, src: [byte; 512], clamped_len: u64
         };
         return LongFlushWalk { build: reset_build, pos: w.pos };
     }
-    let cp: Copy512Res = copy_into_512_step(w.build.cur_bytes, w.build.cur_len, src, w.pos, clamped_len);
+    let cp: dlex.Copy512Res = dlex.copy_into_512_step(w.build.cur_bytes, w.build.cur_len, src, w.pos, clamped_len);
     let copied: u64 = cp.next_pos - w.pos;
     let next_build: LongIdentityBuild = LongIdentityBuild {
         ..w.build,
@@ -6625,7 +6475,7 @@ fn check_caps_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
         ACons { head: h, tail: t } => check_one_cap<P, N>(pages, stride, total, st, h, t)
     };
 }
-fn check_one_cap<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: CapState, h: Cap, t: CapList) -> (result: CapState) {
+fn check_one_cap<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: CapState, h: dlex.Cap, t: CapList) -> (result: CapState) {
     if name_known<P, N>(pages, stride, total, st.caps, h.start, h.end) {
         let obl: Obligation = Obligation { kind: 5, start: h.start, end: h.end, status: 1 };
         return CapState { rest: t, caps: st.caps, obls: OblList.LCons { head: obl, tail: st.obls } };
@@ -6917,7 +6767,7 @@ fn verify_top_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
         TFiniteMatch { ty: ty, subject_ty: subject_ty, arms: arms, arm_count: arm_count, start: s, end: e } => verify_top_finite_match<P, N>(pages, stride, total, st, t, ty, subject_ty, arms, arm_count),
         TEnumConstruct { ty: ty, variant_start: vs, variant_end: ve, field_count: f, params: params, start: s, end: e } => verify_top_enum_construct<P, N>(pages, stride, total, st, t, ty, f, params, vs, ve, s, e),
         TRecordConstruct { ty: ty, type_start: ts, type_end: te, has_base: has_base, field_count: f, params: params, start: s, end: e } => verify_top_record_construct<P, N>(pages, stride, total, st, t, ty, has_base, f, params, ts, te, s, e),
-        TBin { op: o, ty: ty, start: s, end: e } => verify_top_bin<P, N>(pages, stride, total, st, t, ty),
+        TBin { op: o, ty: ty, start: s, end: e } => verify_top_bin<P, N>(pages, stride, total, st, t, o, ty),
         TCall { ty: ty, argc: c, params: params, start: s, end: e, ns: ns, ne: ne, identity: id, effects: effects, capabilities: capabilities } => verify_top_call<P, N>(pages, stride, total, st, t, ty, c, effects, capabilities),
         TProj { ty: ty, fstart: fs, fend: fe, field_index: index, start: s, end: e } => verify_top_proj<P, N>(pages, stride, total, st, t, ty, index, fs, fe, s, e),
         TOp { slot: slot, ty: ty, argc: argc, ns: ns, ne: ne, identity: id, start: s, end: e } => verify_top_op<P, N>(pages, stride, total, st, t, slot, ty, argc, ns, ne, id, s, e)
@@ -7368,21 +7218,22 @@ fn verify_top_push(st: TDepth, t: TOpList, ty: SemType) -> (result: TDepth) {
     if is_poison(ty) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
     return TDepth { rest: t, stack: TyStack.WCons { head: ty, tail: st.stack }, depth: st.depth + 1, ok: true };
 }
-fn verify_top_bin<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, ty: SemType) -> (result: TDepth) {
+fn verify_top_bin<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, op: u64, ty: SemType) -> (result: TDepth) {
     if is_poison(ty) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
     return match st.stack {
         WNil => TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false },
-        WCons { head: h1, tail: t1 } => verify_top_bin_inner<P, N>(pages, stride, total, st, t, ty, h1, t1)
+        WCons { head: h1, tail: t1 } => verify_top_bin_inner<P, N>(pages, stride, total, st, t, op, ty, h1, t1)
     };
 }
-fn verify_top_bin_inner<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, ty: SemType, h1: SemType, t1: TyStack) -> (result: TDepth) {
+fn verify_top_bin_inner<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, op: u64, ty: SemType, h1: SemType, t1: TyStack) -> (result: TDepth) {
     return match t1 {
         WNil => TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false },
-        WCons { head: h2, tail: t2 } => verify_top_bin_eq<P, N>(pages, stride, total, st, t, ty, h1, h2, t2)
+        WCons { head: h2, tail: t2 } => verify_top_bin_eq<P, N>(pages, stride, total, st, t, op, ty, h1, h2, t2)
     };
 }
-fn verify_top_bin_eq<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, ty: SemType, h1: SemType, h2: SemType, t2: TyStack) -> (result: TDepth) {
-    if !(sem_eq<P, N>(pages, stride, total, h1, h2)) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
+fn verify_top_bin_eq<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, op: u64, ty: SemType, h1: SemType, h2: SemType, t2: TyStack) -> (result: TDepth) {
+    let expected_rhs: SemType = bin_right_expected(op, h2);
+    if !(sem_eq<P, N>(pages, stride, total, h1, expected_rhs)) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
     return TDepth { rest: t, stack: TyStack.WCons { head: ty, tail: t2 }, depth: st.depth - 1, ok: true };
 }
 record PopN { rest: TyStack, n: u64, ok: bool }
@@ -8367,7 +8218,7 @@ fn apply_index_value<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: 
     return index_bounds<P, N>(pages, stride, total, st, base_ty, index, start, end);
 }
 fn index_bounds<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, base_ty: SemType, index: Expr, start: u64, end: u64) -> (result: SemState) {
-    let bound: IndexBound = index_bound(base_ty);
+    let bound: dlex.IndexBound = index_bound(base_ty);
     if bound.exact && is_index_outside(index, bound.length) {
         let sp: ExprSpan = expr_span(index);
         return sem_drain(sem_emit(st, 77, sp.start, sp.end, 1));
@@ -8378,16 +8229,15 @@ fn index_bounds<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
     let top: TOp = TOp.TOp { slot: 6, ty: result_ty, argc: 2, ns: start, ne: end, identity: identity, start: start, end: end };
     return sem_emit_top(sem_accept(st1, result_ty), top);
 }
-record IndexBound { exact: bool, length: u64 }
-fn index_bound(ty: SemType) -> (result: IndexBound) {
+fn index_bound(ty: SemType) -> (result: dlex.IndexBound) {
     return match ty {
-        TSeqExact { element: element, length: length, length_valid: valid } => IndexBound { exact: valid, length: length },
-        TSeq => IndexBound { exact: false, length: 0 },
-        TBool => IndexBound { exact: false, length: 0 },
-        TByte => IndexBound { exact: false, length: 0 },
-        TInt { width: width, signed: signed } => IndexBound { exact: false, length: 0 },
-        TNamed { start: start, end: end } => IndexBound { exact: false, length: 0 },
-        TPoison => IndexBound { exact: false, length: 0 }
+        TSeqExact { element: element, length: length, length_valid: valid } => dlex.IndexBound { exact: valid, length: length },
+        TSeq => dlex.IndexBound { exact: false, length: 0 },
+        TBool => dlex.IndexBound { exact: false, length: 0 },
+        TByte => dlex.IndexBound { exact: false, length: 0 },
+        TInt { width: width, signed: signed } => dlex.IndexBound { exact: false, length: 0 },
+        TNamed { start: start, end: end } => dlex.IndexBound { exact: false, length: 0 },
+        TPoison => dlex.IndexBound { exact: false, length: 0 }
     };
 }
 fn sequence_view_type(ty: SemType) -> (result: SemType) {
@@ -8460,7 +8310,7 @@ fn is_index_outside(index: Expr, length: u64) -> (result: bool) {
         OpCall { slot: slot, name_start: ns, name_end: ne, args: args, start: start, end: end } => false
     };
 }
-fn add_index_runtime_obligation(st: SemState, bound: IndexBound, index: Expr) -> (result: SemState) {
+fn add_index_runtime_obligation(st: SemState, bound: dlex.IndexBound, index: Expr) -> (result: SemState) {
     if bound.exact && is_integer_literal(index) { return st; }
     let sp: ExprSpan = expr_span(index);
     return sem_emit(st, 79, sp.start, sp.end, 2);
@@ -8643,7 +8493,7 @@ fn apply_replace_index(st: SemState, base_ty: SemType, element_ty: SemType, inde
 }
 fn apply_replace_element<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, base_ty: SemType, element_ty: SemType, index: Expr, elem_start: u64, elem_end: u64, ns: u64, ne: u64, start: u64, end: u64) -> (result: SemState) {
     if !(sem_eq<P, N>(pages, stride, total, st.last_ty, element_ty)) { return sem_drain(sem_emit(st, 107, elem_start, elem_end, 1)); }
-    let bound: IndexBound = index_bound(base_ty);
+    let bound: dlex.IndexBound = index_bound(base_ty);
     if bound.exact && is_index_outside(index, bound.length) {
         let sp: ExprSpan = expr_span(index);
         return sem_drain(sem_emit(st, 77, sp.start, sp.end, 1));
@@ -9257,15 +9107,21 @@ fn finish_not_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
     if sem_eq<P, N>(pages, stride, total, want, SemType.TBool) { return sem_accept_top(st, SemType.TBool, top); }
     return sem_emit_top(sem_accept(sem_emit(st, 4, start, end, 1), SemType.TBool), top);
 }
+fn bin_right_expected(op: u64, lty: SemType) -> (result: SemType) {
+    if op == 88 || op == 89 { return SemType.TInt { width: 64, signed: false }; }
+    return lty;
+}
 fn apply_bin_l(st: SemState, op: u64, right: Expr, start: u64, end: u64, exp: ExpTy) -> (result: SemState) {
     let lty: SemType = st.last_ty;
-    let job: SemJob = SemJob { e: right, exp: ExpTy.XSome { ty: lty } };
+    let rexp: SemType = bin_right_expected(op, lty);
+    let job: SemJob = SemJob { e: right, exp: ExpTy.XSome { ty: rexp } };
     let kont: SemKont = SemKont.KBinR { op: op, lty: lty, start: start, end: end, rlit: nonzero_lit(right), exp: exp };
     return SemState { ..st, jobs: JobList.JCons { head: job, tail: st.jobs }, konts: KontList.QCons { head: kont, tail: st.konts } };
 }
 fn apply_bin_r<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, op: u64, lty: SemType, start: u64, end: u64, rlit: bool, exp: ExpTy) -> (result: SemState) {
     let rty: SemType = st.last_ty;
-    if !(sem_eq<P, N>(pages, stride, total, lty, rty)) {
+    let expected_rty: SemType = bin_right_expected(op, lty);
+    if !(sem_eq<P, N>(pages, stride, total, expected_rty, rty)) {
         if exp_is_poison(exp) { return recover_poisoned_binop(st, op, lty, start, end); }
         return sem_drain(sem_emit(st, 7, start, end, 1));
     }
@@ -9277,13 +9133,14 @@ fn recover_poisoned_binop(st: SemState, op: u64, ty: SemType, start: u64, end: u
     // declared result. The enclosing proof remains failed by its obligation.
     return sem_accept_top(st, ty, TOp.TBin { op: op, ty: ty, start: start, end: end });
 }
-// Operator classes: 0 total arithmetic (checked, wrapping, saturating,
-// bitwise), 1 division/modulo, 2 comparisons, 3 boolean connectives,
-// 4 shifts. Anything else is unreachable from the parser and defended
+// Operator classes: 0 total arithmetic (checked, wrapping, saturating),
+// 1 division/modulo, 2 comparisons, 3 boolean connectives,
+// 4 bitwise (&, |, ^) and shifts (<<, >>) valid on integer and byte.
+// Anything else is unreachable from the parser and defended
 // as an integer-arithmetic failure.
 fn op_class(op: u64) -> (result: u64) {
     if op == 50 || op == 51 || op == 52 { return 0; }
-    if op == 55 || op == 56 || op == 57 { return 0; }
+    if op == 55 || op == 56 || op == 57 { return 4; }
     if op == 91 || op == 92 || op == 93 { return 0; }
     if op == 94 || op == 95 || op == 96 { return 0; }
     if op == 53 || op == 54 { return 1; }
@@ -9650,20 +9507,19 @@ fn op_nominal_resolved<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
 // authorizing capability must be a declared capability. Returns the
 // violation kind, or 0 when the call is authorized.
 fn op_auth_kind<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, slot: u64, fx: EffectList, caps: CapList) -> (result: u64) {
-    let found: OpEffectScan = op_effect_scan<P, N>(pages, stride, total, slot, fx);
+    let found: dlex.OpEffectScan = op_effect_scan<P, N>(pages, stride, total, slot, fx);
     if found.count == 0 { return dlex.op_auth_missing_kind(slot); }
     if found.count != 1 { return dlex.op_auth_double_kind(slot); }
     if cap_list_known<P, N>(pages, stride, total, caps, found.cap_start, found.cap_end) { return 0; }
     return dlex.op_auth_missing_kind(slot);
 }
-record OpEffectScan { count: u64, cap_start: u64, cap_end: u64 }
 record OpEffectWalk { rest: EffectList, count: u64, cap_start: u64, cap_end: u64, slot: u64 }
-fn op_effect_scan<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, slot: u64, fx: EffectList) -> (result: OpEffectScan) {
+fn op_effect_scan<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, slot: u64, fx: EffectList) -> (result: dlex.OpEffectScan) {
     iterate i up_to 1024 carrying st: OpEffectWalk = OpEffectWalk { rest: fx, count: 0, cap_start: 0, cap_end: 0, slot: slot } {
-        if effect_list_empty(st.rest) { return OpEffectScan { count: st.count, cap_start: st.cap_start, cap_end: st.cap_end }; }
+        if effect_list_empty(st.rest) { return dlex.OpEffectScan { count: st.count, cap_start: st.cap_start, cap_end: st.cap_end }; }
         next st = op_effect_step<P, N>(pages, stride, total, st);
     }
-    return OpEffectScan { count: st.count, cap_start: st.cap_start, cap_end: st.cap_end };
+    return dlex.OpEffectScan { count: st.count, cap_start: st.cap_start, cap_end: st.cap_end };
 }
 fn op_effect_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: OpEffectWalk) -> (result: OpEffectWalk) {
     return match st.rest {
@@ -9692,7 +9548,7 @@ fn cap_known_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
         ACons { head: h, tail: t } => cap_known_cons<P, N>(pages, stride, total, st, h, t)
     };
 }
-fn cap_known_cons<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: CapKnownWalk, h: Cap, t: CapList) -> (result: CapKnownWalk) {
+fn cap_known_cons<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: CapKnownWalk, h: dlex.Cap, t: CapList) -> (result: CapKnownWalk) {
     if spans_equal<P, N>(pages, stride, total, h.start, h.end, st.start, st.end) { return CapKnownWalk { rest: CapList.ANil, start: st.start, end: st.end, found: true }; }
     return CapKnownWalk { rest: t, start: st.start, end: st.end, found: false };
 }
@@ -10067,7 +9923,7 @@ fn specialize_call_named<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
 }
 fn specialize_type_argument<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, arg: TypeArg) -> (result: SemType) {
     if arg.kind == 5 {
-        let caller: GenericLookup = generic_param_lookup<P, N>(pages, stride, total, st.ctx.gparams, arg.start, arg.end);
+        let caller: dlex.GenericLookup = generic_param_lookup<P, N>(pages, stride, total, st.ctx.gparams, arg.start, arg.end);
         if caller.found && caller.kind == 1 {
             let index: u64 = generic_param_index<P, N>(pages, stride, total, st.ctx.gparams, arg.start, arg.end, 1);
             return SemType.TNamed { start: 18446744073709551615 - index, end: 18446744073709551615 };
@@ -10136,7 +9992,7 @@ fn specialize_call_nat_bound<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
         return SemType.TSeqExact { element: element, length: value.value, length_valid: !(is_view) };
     }
     if found.arg.kind == 5 {
-        let caller: GenericLookup = generic_param_lookup<P, N>(pages, stride, total, st.ctx.gparams, found.arg.start, found.arg.end);
+        let caller: dlex.GenericLookup = generic_param_lookup<P, N>(pages, stride, total, st.ctx.gparams, found.arg.start, found.arg.end);
         if caller.found && caller.kind == 0 {
             let caller_index: u64 = generic_param_index<P, N>(pages, stride, total, st.ctx.gparams, found.arg.start, found.arg.end, 0);
             if is_view { return SemType.TSeqExact { element: element, length: 18446744073709551615 - caller_index, length_valid: false }; }
@@ -10488,7 +10344,6 @@ fn seed_call<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
 // non-generic callee, and count mismatches fail at the callee span
 // (MNE220/MNE222/MNE221); per-argument kind failures carry the argument
 // span. A valid application is then substituted into the callee signature.
-record TargCheck { kind: u64, start: u64, end: u64, extra: u64 }
 record TargWalk { bounds: GenericBoundList, args: TypeArgList, kind: u64, start: u64, end: u64, extra: u64, done: bool }
 fn check_generic_apply<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, sig: Sig, tg: TypeArgList, ns: u64, ne: u64, start: u64, end: u64) -> (result: SemState) {
     let ng: u64 = count_bounds(sig.generic_bounds);
@@ -10497,22 +10352,22 @@ fn check_generic_apply<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
     if nt == 0 { return sem_drain(sem_emit(st, 68, ns, ne, 1)); }
     if ng == 0 { return sem_drain(sem_emit(st, 70, ns, ne, 1)); }
     if nt != ng { return sem_drain(sem_emit(st, 69, ns, ne, 1)); }
-    let checked: TargCheck = check_targ_kinds<P, N>(pages, stride, total, st, sig.generic_bounds, tg);
+    let checked: dlex.TargCheck = check_targ_kinds<P, N>(pages, stride, total, st, sig.generic_bounds, tg);
     if checked.kind != 0 { return check_targ_fail<P, N>(pages, stride, total, st, checked); }
     return st;
 }
-fn check_targ_fail<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, checked: TargCheck) -> (result: SemState) {
+fn check_targ_fail<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, checked: dlex.TargCheck) -> (result: SemState) {
     if checked.extra != 0 {
         return sem_drain(sem_emit(sem_emit(st, checked.extra, checked.start, checked.end, 1), checked.kind, checked.start, checked.end, 1));
     }
     return sem_drain(sem_emit(st, checked.kind, checked.start, checked.end, 1));
 }
-fn check_targ_kinds<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, bounds: GenericBoundList, args: TypeArgList) -> (result: TargCheck) {
+fn check_targ_kinds<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, bounds: GenericBoundList, args: TypeArgList) -> (result: dlex.TargCheck) {
     iterate i up_to 1024 carrying d: TargWalk = TargWalk { bounds: bounds, args: args, kind: 0, start: 0, end: 0, extra: 0, done: false } {
-        if d.done || d.kind != 0 { return TargCheck { kind: d.kind, start: d.start, end: d.end, extra: d.extra }; }
+        if d.done || d.kind != 0 { return dlex.TargCheck { kind: d.kind, start: d.start, end: d.end, extra: d.extra }; }
         next d = check_targ_kinds_step<P, N>(pages, stride, total, st, d);
     }
-    return TargCheck { kind: d.kind, start: d.start, end: d.end, extra: d.extra };
+    return dlex.TargCheck { kind: d.kind, start: d.start, end: d.end, extra: d.extra };
 }
 fn check_targ_kinds_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, w: TargWalk) -> (result: TargWalk) {
     if w.done || w.kind != 0 { return TargWalk { bounds: GenericBoundList.KNil, args: TypeArgList.TNil, kind: w.kind, start: w.start, end: w.end, extra: w.extra, done: true }; }
@@ -10532,46 +10387,46 @@ fn check_one_targ_kind<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
     // already fail at the definition site; failing here too keeps
     // project-level consumption of such signatures sound.
     if bound == 2 { return TargWalk { bounds: GenericBoundList.KNil, args: TypeArgList.TNil, kind: 73, start: arg.start, end: arg.end, extra: 0, done: true }; }
-    let verdict: TargCheck = targ_kind_verdict<P, N>(pages, stride, total, st, bound, arg);
+    let verdict: dlex.TargCheck = targ_kind_verdict<P, N>(pages, stride, total, st, bound, arg);
     if verdict.kind != 0 { return TargWalk { bounds: GenericBoundList.KNil, args: TypeArgList.TNil, kind: verdict.kind, start: verdict.start, end: verdict.end, extra: verdict.extra, done: true }; }
     return TargWalk { bounds: rest, args: more, kind: 0, start: 0, end: 0, extra: 0, done: false };
 }
 // One type argument against its parameter bound kind. Integer literals
 // are Nat values; scalar/sequence/qualified spellings are types; names
 // resolve through the caller's generic parameters, then nominals.
-fn targ_kind_verdict<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, bound: u64, arg: TypeArg) -> (result: TargCheck) {
+fn targ_kind_verdict<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, bound: u64, arg: TypeArg) -> (result: dlex.TargCheck) {
     if bound == 0 {
         return targ_nat_verdict<P, N>(pages, stride, total, st, arg);
     }
     return targ_type_verdict<P, N>(pages, stride, total, st, arg);
 }
-fn targ_nat_verdict<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, arg: TypeArg) -> (result: TargCheck) {
-    if arg.kind == 10 { return TargCheck { kind: 0, start: 0, end: 0, extra: 0 }; }
+fn targ_nat_verdict<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, arg: TypeArg) -> (result: dlex.TargCheck) {
+    if arg.kind == 10 { return dlex.TargCheck { kind: 0, start: 0, end: 0, extra: 0 }; }
     if arg.kind == 5 { return targ_nat_name_verdict<P, N>(pages, stride, total, st, arg); }
-    return TargCheck { kind: 70, start: arg.start, end: arg.end, extra: 0 };
+    return dlex.TargCheck { kind: 70, start: arg.start, end: arg.end, extra: 0 };
 }
-fn targ_nat_name_verdict<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, arg: TypeArg) -> (result: TargCheck) {
-    let found: GenericLookup = generic_param_lookup<P, N>(pages, stride, total, st.ctx.gparams, arg.start, arg.end);
-    if found.found && found.kind == 0 { return TargCheck { kind: 0, start: 0, end: 0, extra: 0 }; }
-    if found.found { return TargCheck { kind: 70, start: arg.start, end: arg.end, extra: 0 }; }
+fn targ_nat_name_verdict<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, arg: TypeArg) -> (result: dlex.TargCheck) {
+    let found: dlex.GenericLookup = generic_param_lookup<P, N>(pages, stride, total, st.ctx.gparams, arg.start, arg.end);
+    if found.found && found.kind == 0 { return dlex.TargCheck { kind: 0, start: 0, end: 0, extra: 0 }; }
+    if found.found { return dlex.TargCheck { kind: 70, start: arg.start, end: arg.end, extra: 0 }; }
     if op_nominal_resolved<P, N>(pages, stride, total, st.ctx.nominals, st.ctx.rectab, st.ctx.enumtab, arg.start, arg.end) {
-        return TargCheck { kind: 70, start: arg.start, end: arg.end, extra: 0 };
+        return dlex.TargCheck { kind: 70, start: arg.start, end: arg.end, extra: 0 };
     }
-    return TargCheck { kind: 74, start: arg.start, end: arg.end, extra: 0 };
+    return dlex.TargCheck { kind: 74, start: arg.start, end: arg.end, extra: 0 };
 }
-fn targ_type_verdict<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, arg: TypeArg) -> (result: TargCheck) {
-    if arg.kind == 10 { return TargCheck { kind: 70, start: arg.start, end: arg.end, extra: 19 }; }
+fn targ_type_verdict<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, arg: TypeArg) -> (result: dlex.TargCheck) {
+    if arg.kind == 10 { return dlex.TargCheck { kind: 70, start: arg.start, end: arg.end, extra: 19 }; }
     if arg.kind == 5 { return targ_type_name_verdict<P, N>(pages, stride, total, st, arg); }
-    return TargCheck { kind: 0, start: 0, end: 0, extra: 0 };
+    return dlex.TargCheck { kind: 0, start: 0, end: 0, extra: 0 };
 }
-fn targ_type_name_verdict<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, arg: TypeArg) -> (result: TargCheck) {
-    let found: GenericLookup = generic_param_lookup<P, N>(pages, stride, total, st.ctx.gparams, arg.start, arg.end);
-    if found.found && found.kind == 0 { return TargCheck { kind: 72, start: arg.start, end: arg.end, extra: 0 }; }
-    if found.found { return TargCheck { kind: 0, start: 0, end: 0, extra: 0 }; }
+fn targ_type_name_verdict<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, arg: TypeArg) -> (result: dlex.TargCheck) {
+    let found: dlex.GenericLookup = generic_param_lookup<P, N>(pages, stride, total, st.ctx.gparams, arg.start, arg.end);
+    if found.found && found.kind == 0 { return dlex.TargCheck { kind: 72, start: arg.start, end: arg.end, extra: 0 }; }
+    if found.found { return dlex.TargCheck { kind: 0, start: 0, end: 0, extra: 0 }; }
     if op_nominal_resolved<P, N>(pages, stride, total, st.ctx.nominals, st.ctx.rectab, st.ctx.enumtab, arg.start, arg.end) {
-        return TargCheck { kind: 0, start: 0, end: 0, extra: 0 };
+        return dlex.TargCheck { kind: 0, start: 0, end: 0, extra: 0 };
     }
-    return TargCheck { kind: 19, start: arg.start, end: arg.end, extra: 0 };
+    return dlex.TargCheck { kind: 19, start: arg.start, end: arg.end, extra: 0 };
 }
 fn seed_call_args<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, sig: Sig, args: ExprList, start: u64, end: u64, exp: ExpTy) -> (result: SemState) {
     return match args {
@@ -11185,14 +11040,13 @@ fn finish_proj_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
 // twice, while scope duplicates stay signature-side. A body whose result
 // list does not hold exactly one output is skipped after its signature:
 // with no single output there is no expectation to prove against.
-record StmtSpan { start: u64, end: u64 }
-fn stmt_span(h: Stmt) -> (result: StmtSpan) {
+fn stmt_span(h: Stmt) -> (result: dlex.StmtSpan) {
     return match h {
-        Let { name_start: a, name_end: b, type_start: c, type_end: d, type_kind: k, value: v, start: s, end: e } => StmtSpan { start: s, end: e },
-        If { cond: c, then_b: tb, else_b: eb, start: s, end: e } => StmtSpan { start: s, end: e },
-        Fail { mode_start: a, mode_end: b, start: s, end: e } => StmtSpan { start: s, end: e },
-        Return { value: v, start: s, end: e } => StmtSpan { start: s, end: e },
-        Iterate { name_start: ns, name_end: ne, over_source: o, has_over_source: ho, bound_start: bs, bound_end: be, state_start: ss, state_end: se, type_start: ts, type_end: te, type_kind: tk, initial: init, body: b, next_start: xs, next_end: xe, next_value: nv, start: s, end: e } => StmtSpan { start: s, end: e }
+        Let { name_start: a, name_end: b, type_start: c, type_end: d, type_kind: k, value: v, start: s, end: e } => dlex.StmtSpan { start: s, end: e },
+        If { cond: c, then_b: tb, else_b: eb, start: s, end: e } => dlex.StmtSpan { start: s, end: e },
+        Fail { mode_start: a, mode_end: b, start: s, end: e } => dlex.StmtSpan { start: s, end: e },
+        Return { value: v, start: s, end: e } => dlex.StmtSpan { start: s, end: e },
+        Iterate { name_start: ns, name_end: ne, over_source: o, has_over_source: ho, bound_start: bs, bound_end: be, state_start: ss, state_end: se, type_start: ts, type_end: te, type_kind: tk, initial: init, body: b, next_start: xs, next_end: xe, next_value: nv, start: s, end: e } => dlex.StmtSpan { start: s, end: e }
     };
 }
 // Failure modes are raw name bytes matched exactly: isolated, atomic,
@@ -11256,7 +11110,7 @@ fn prove_stmt_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
 }
 fn prove_stmt_cons<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: StmtWalk, h: Stmt, t: StmtList) -> (result: StmtWalk) {
     if st.closed {
-        let sp: StmtSpan = stmt_span(h);
+        let sp: dlex.StmtSpan = stmt_span(h);
         return StmtWalk { ..st, rest: StmtList.SNil, obls: OblList.LCons { head: Obligation { kind: 20, start: sp.start, end: sp.end, status: 1 }, tail: st.obls } };
     }
     return prove_one_stmt<P, N>(pages, stride, total, st, h, t);

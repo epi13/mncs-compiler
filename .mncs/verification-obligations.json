@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 56,
+  "revision": 57,
   "obligations": [
     {
       "identity": "mncs-compiler.frontend-differential",
@@ -3312,6 +3312,56 @@
         "entrypoint": "mncs-test run",
         "source_paths": [
           "tests/decl_view_repeat_literal_suite.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.decl-byte-bitwise-ops-native",
+      "title": "Bitwise &, |, ^ on byte and u64-count byte shifts prove cleanly while byte arithmetic and bool xor remain rejected",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.decl.v1::op_class",
+        "mncs:0.2:function:mncs.compiler.decl.v1::finish_bin_shift",
+        "mncs:0.2:function:mncs.compiler.decl.v1::apply_bin_r",
+        "mncs:0.2:function:mncs.compiler.decl.v1::verify_top_bin_eq"
+      ],
+      "invalidation_dependencies": [
+        "tests/decl_byte_bitwise_ops_suite.mncs",
+        "src/compiler/decl_lex.mncs",
+        "src/compiler/decl.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/decl_byte_bitwise_ops_suite.mncs"
         ],
         "library_paths": [
           "src"
