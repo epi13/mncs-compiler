@@ -30473,7 +30473,26 @@
       "artifact_id": "sha256:ff48f05aaa3bde8e457dfdf532da7a68306b0f5da6668c5b32778fc13a9edc4f",
       "artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
       "evidence_artifact": "evidence/stage2-successor-fixed-point-20261212.json",
-      "evidence_sha256": "d351015d1ebc83d247c150092f7000f1f0b771c00046558d11d3b2ce19b38b1c"
+      "evidence_sha256": "d351015d1ebc83d247c150092f7000f1f0b771c00046558d11d3b2ce19b38b1c",
+      "corrections_incorporated": [
+        "project_aliased_unqualified_nominal_resolution"
+      ]
+    },
+    {
+      "generation": "gen3_17e820c",
+      "campaign_key": "stage2_gen3_17e820c_fixed_point_and_parity_20261214",
+      "manifest_sha256": "1f63ce43255352ff348a7b2fec2e24ca2cc0cadecaaa6feab455c6717a4adf5b",
+      "artifact_id": "sha256:cb8b4f34335303b4a28ca078c14f80246e77ae1fcfe8d2a0abb4d0815e4cb1e8",
+      "artifact_sha256": "7d7492686966b12d6a5e0b27a7e11bf816effd43e1cd29618de1d2caf911a73b",
+      "evidence_artifact": "evidence/stage2-gen3-17e820c-fixed-point-and-parity-20261214.json",
+      "evidence_sha256": "96b36a56c326a02e948fb724cf3ca2509aa02000cb58e697d064a9a1a3dbf641",
+      "corrections_incorporated": [
+        "decl_iterate_generic_exact_bound",
+        "copy_span_intrinsic",
+        "unqualified_imported_unit_enum_variant",
+        "exact_to_view_projection_return",
+        "project_diamond_import_nominal_dedup"
+      ]
     }
   ],
   "vm_hosted_vm_emit_4096_corrected_successor_fixed_point": {
@@ -30597,11 +30616,11 @@
     "evidence_sha256": "d351015d1ebc83d247c150092f7000f1f0b771c00046558d11d3b2ce19b38b1c"
   },
   "production_family_parity": {
-    "campaign_key": "phase3_cli_production_parity_20261212",
-    "selected_conformance_generation": "corrected_successor_a08ad74",
-    "selected_compiler_artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
-    "evidence_artifact": "evidence/phase3-cli-production-parity-20261212.json",
-    "evidence_sha256": "8ab86876ae7e0d0ed0c0e00bc7e28605eef46b3368f87a6c2ad62c3d9a5cf7a0"
+    "campaign_key": "stage2_gen3_17e820c_fixed_point_and_parity_20261214",
+    "selected_conformance_generation": "gen3_17e820c",
+    "selected_compiler_artifact_sha256": "7d7492686966b12d6a5e0b27a7e11bf816effd43e1cd29618de1d2caf911a73b",
+    "evidence_artifact": "evidence/stage2-gen3-17e820c-fixed-point-and-parity-20261214.json",
+    "evidence_sha256": "96b36a56c326a02e948fb724cf3ca2509aa02000cb58e697d064a9a1a3dbf641"
   },
   "phase3_vm_production_parity_20261212": {
     "kind": "phase3-vm-production-parity",
@@ -30937,5 +30956,78 @@
     "canonical_compiler_promotion_claimed": false,
     "evidence_artifact": "evidence/phase3-cli-production-parity-20261212.json",
     "evidence_sha256": "8ab86876ae7e0d0ed0c0e00bc7e28605eef46b3368f87a6c2ad62c3d9a5cf7a0"
+  },
+  "stage2_gen3_17e820c_fixed_point_and_parity_20261214": {
+    "kind": "stage2-gen3-fixed-point-and-production-parity",
+    "generation": "gen3_17e820c",
+    "status": "passed_byte_identical_fixed_point_and_11_of_11_production_parity",
+    "observed_at": "2026-12-14T11:30:23Z",
+    "selected_conformance_generation": "gen3_17e820c",
+    "selected_compiler_artifact_sha256": "7d7492686966b12d6a5e0b27a7e11bf816effd43e1cd29618de1d2caf911a73b",
+    "selected_compiler_artifact_id": "sha256:cb8b4f34335303b4a28ca078c14f80246e77ae1fcfe8d2a0abb4d0815e4cb1e8",
+    "parent_compiler_artifact_sha256": "707a6f58202719d8246727551623217a468128cd25153053598d79b5d4fdfbae",
+    "manifest_sha256": "1f63ce43255352ff348a7b2fec2e24ca2cc0cadecaaa6feab455c6717a4adf5b",
+    "total_pages": 2473,
+    "highest_pressure_module": {
+      "source_id": "05_decl.mncs",
+      "bytes": 1010496,
+      "pages": 987,
+      "per_module_ceiling": 1024,
+      "headroom_pages": 37,
+      "utilization_pct": 96.39,
+      "pressure_level": "critical"
+    },
+    "build_vm": {
+      "steps": 86139557506,
+      "max_memory_cells": 22297975,
+      "peak_rss_bytes": 3169644544,
+      "execution_wall_seconds": 61117.9139
+    },
+    "fixed_point_rebuild_vm": {
+      "steps": 88748803541,
+      "max_memory_cells": 22297975,
+      "peak_rss_bytes": 3172515840,
+      "execution_wall_seconds": 64348.0088
+    },
+    "layer_comparison": {
+      "wire_results_equal": true,
+      "return_digest_equal": true,
+      "artifact_id_equal": true,
+      "sealed_length_equal": true,
+      "sealed_bytes_equal": true,
+      "inventory_equal": true,
+      "fixed_point_reached": true,
+      "first_differing_layer": null,
+      "first_difference": null
+    },
+    "coverage": {
+      "cli-outcome": "COMPILER_PASS_MATCHES_STAGE0 (6/6 on gen3_17e820c)",
+      "lang-cre1-combine": "COMPILER_PASS_MATCHES_STAGE0 (9/9 on gen3_17e820c)",
+      "lang-cre1-non-exhaustive": "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE (gen3_17e820c)",
+      "doctor-healthy-pair-bare-use": "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE (gen3_17e820c)",
+      "vm-batch-summary": "COMPILER_PASS_MATCHES_STAGE0 (12/12 vs Stage-0 and embedded VM artifact; tamper-refused; gen3_17e820c)",
+      "vm-request-policy": "COMPILER_PASS_MATCHES_STAGE0 (8/8 entrypoints, 36/36 cases vs Stage-0 and embedded VM artifact; tamper-refused; gen3_17e820c)",
+      "cli-token": "COMPILER_PASS_MATCHES_STAGE0 (7/7 vs Stage-0; tamper-refused; gen3_17e820c)",
+      "cli-schema": "COMPILER_PASS_MATCHES_STAGE0 (5/5 vs Stage-0; tamper-refused; gen3_17e820c)",
+      "cli-parse": "COMPILER_PASS_MATCHES_STAGE0 (7/7 vs Stage-0; tamper-refused; gen3_17e820c)",
+      "cli-render": "COMPILER_PASS_MATCHES_STAGE0 (4/4 vs Stage-0; tamper-refused; gen3_17e820c)",
+      "cli-dispatch": "COMPILER_PASS_MATCHES_STAGE0 (22/22 CommandExit cases vs Stage-0; tamper-refused; gen3_17e820c)"
+    },
+    "outstanding_discrepancies": [],
+    "accumulated_compiler_corrections_since_a08ad74": [],
+    "incorporated_corrections": [
+      "decl_iterate_generic_exact_bound",
+      "copy_span_intrinsic",
+      "unqualified_imported_unit_enum_variant",
+      "exact_to_view_projection_return",
+      "project_diamond_import_nominal_dedup"
+    ],
+    "environment_session_id": "ses_3b32a15515e8e7fb",
+    "stage1_claimed": true,
+    "stage2_claimed": true,
+    "stage1_to_stage2_rebuild": "PASS_BYTE_IDENTICAL_FIXED_POINT",
+    "canonical_compiler_promotion_claimed": false,
+    "evidence_artifact": "evidence/stage2-gen3-17e820c-fixed-point-and-parity-20261214.json",
+    "evidence_sha256": "96b36a56c326a02e948fb724cf3ca2509aa02000cb58e697d064a9a1a3dbf641"
   }
 }

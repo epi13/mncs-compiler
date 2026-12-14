@@ -425,15 +425,38 @@ def _source_manifest_entries(srcs: list[tuple[str, Path, bytes]], ws: Path) -> l
     return out
 
 
+GEN3_ARTIFACT_REL = ".build/artifact-custody/compiler-succession/gen-1f63ce432553-from-707a6f582027/vm_emit_4096_1024_gen_1f63ce432553.artifact.json"
+GEN3_FIXED_POINT_RECEIPT_REL = "evidence/stage2-gen3-17e820c-fixed-point-and-parity-20261214.json"
+
+
 def _verify_compiler_artifact(
     compiler_artifact_path: Path | None,
     compiler_provenance_path: Path | None,
     expected_artifact_sha256: str | None,
     compiler_role: str,
-    compiler_generation: str = "frozen_stage2",
+    compiler_generation: str = "gen3_17e820c",
 ) -> dict:
     if compiler_artifact_path is None:
-        if compiler_generation == "corrected_successor":
+        if compiler_generation in ("gen3_17e820c", "latest"):
+            fp_receipt_path = (ROOT / GEN3_FIXED_POINT_RECEIPT_REL).resolve()
+            assert fp_receipt_path.is_file(), fp_receipt_path
+            fp_receipt_bytes = fp_receipt_path.read_bytes()
+            fp_receipt_sha256 = hashlib.sha256(fp_receipt_bytes).hexdigest()
+            fp_receipt = json.loads(fp_receipt_bytes)
+            compiler_artifact_path = (BATCH.single_emit.MAIN_ROOT / GEN3_ARTIFACT_REL).resolve()
+            compiler_provenance_path = compiler_artifact_path.with_suffix(".artifact.provenance.json")
+            expected_sha = expected_artifact_sha256 or fp_receipt["existing_generation"]["artifact_sha256"]
+            expected_id = fp_receipt["existing_generation"]["artifact_id"]
+            origin_rev = fp_receipt["sealing_compiler_revision"]
+            origin_manifest_sha = fp_receipt["frozen_compiler_input"]["manifest_sha256"]
+            emitter_sha = compiler_diagnosis.file_sha256(ROOT / "src/compiler/vm_emit.mncs")
+            if compiler_role == "frozen_stage2_4096_1024":
+                compiler_role = "gen3_17e820c_fixed_point_4096_1024"
+            receipt_ref = {
+                "path": GEN3_FIXED_POINT_RECEIPT_REL,
+                "sha256": fp_receipt_sha256,
+            }
+        elif compiler_generation == "corrected_successor":
             fp_receipt_path = (ROOT / SUCCESSOR_FIXED_POINT_RECEIPT_REL).resolve()
             assert fp_receipt_path.is_file(), fp_receipt_path
             fp_receipt_bytes = fp_receipt_path.read_bytes()
@@ -894,7 +917,7 @@ def run_campaign(
                     row["vm_execution"] = diff
                 elif app_admitted and name == "vm-request-policy":
                     cases = prod.build_request_policy_cases()
-                    diff = prod.run_differential_corpus(
+                    primary_diff = prod.run_differential_corpus(
                         module_name="mncs.vm.request_policy.v1",
                         function_name="resolve_request_policy_for_workload",
                         cases=cases,
@@ -903,18 +926,133 @@ def run_campaign(
                         stage0_library_paths=[vm_repo / "native/mncs", std_repo / "library"],
                         toolchain_identity_root=vm_repo,
                     )
-                    app_exec_passed = bool(diff["all_cases_passed"])
-                    expected_exec_cases = diff["expected_cases"]
-                    executed_exec_cases = diff["total_cases"]
-                    row["generated_application"]["tampered_refused"] = prod._check_tampered_refusal(app_path)
+                    primary_tamper = prod._check_tampered_refusal(app_path)
+                    extra_entrypoints = prod.build_extra_policy_entrypoint_cases()
+                    ep_results: dict[str, dict] = {
+                        "resolve_request_policy_for_workload": {
+                            "artifact_id": app_art["artifact_id"],
+                            "artifact_sha256": hashlib.sha256(app_bytes).hexdigest(),
+                            "admitted": True,
+                            "tampered_refused": primary_tamper,
+                            "differential": primary_diff,
+                        }
+                    }
+                    total_ep_passed = primary_diff["cases_passed"]
+                    total_ep_cases = primary_diff["total_cases"]
+                    total_ep_expected = primary_diff["expected_cases"]
+                    all_ep_ok = bool(primary_diff["all_cases_passed"]) and bool(primary_tamper)
+                    for extra_fn, extra_cases in extra_entrypoints.items():
+                        extra_target = f"mncs:0.2:function:mncs.vm.request_policy.v1::{extra_fn}"
+                        ex_args = hosted._build_project_args(srcs, target_idx, stride=1024) + [
+                            hosted._semantic_id_wire_value(extra_target),
+                        ]
+                        ex_vm = hosted.VmSessionWithBudget(active_compiler_path)
+                        try:
+                            ex_res = ex_vm.call_with_budget(
+                                hosted.VM_EMIT_4096_CALLER_MODULE,
+                                hosted.VM_EMIT_4096_CALLER_FN,
+                                ex_args,
+                                step_budget=2_000_000_000,
+                            )
+                        finally:
+                            ex_vm.close()
+                        if ex_res["outcome"]["kind"] != "completed":
+                            all_ep_ok = False
+                            ep_results[extra_fn] = {"outcome": ex_res["outcome"], "admitted": False}
+                            total_ep_expected += len(extra_cases)
+                            continue
+                        ex_emitted = SEM.decode(ex_res["execution"]["returned"][0])
+                        if not ex_emitted.get("ok"):
+                            all_ep_ok = False
+                            ep_results[extra_fn] = {
+                                "outcome": "refused",
+                                "emitted_detail": BATCH._emit_detail_summary(ex_emitted),
+                                "admitted": False,
+                            }
+                            total_ep_expected += len(extra_cases)
+                            continue
+                        ex_art = native_vm_artifact.package_native_vm_artifact(
+                            ex_emitted,
+                            srcs[target_idx][2],
+                            allow_multi_module=True,
+                            closure_source_digests=digests,
+                            producer_entry=f"{decl_vm.EMITTER}::compile_and_emit_project_vm_callable<4096,1024>",
+                            ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context",
+                            emitter_source_sha256=compiler_info["emitter_source_sha256"],
+                            compiler_revision=compiler_info["origin_compiler_revision"],
+                            stage0_revision=stage0_revision,
+                        )
+                        ex_path = Path(td) / f"rp_{extra_fn}.artifact.json"
+                        ex_bytes = json.dumps(ex_art, sort_keys=True, separators=(",", ":")).encode()
+                        ex_path.write_bytes(ex_bytes)
+                        ex_admit = BATCH._admit_artifact(ex_path)
+                        ex_tamper = prod._check_tampered_refusal(ex_path) if ex_admit["ok"] else False
+                        if not ex_admit["ok"]:
+                            all_ep_ok = False
+                            ep_results[extra_fn] = {"admitted": False, "artifact_id": ex_art["artifact_id"]}
+                            total_ep_expected += len(extra_cases)
+                            continue
+                        ex_diff = prod.run_differential_corpus(
+                            module_name="mncs.vm.request_policy.v1",
+                            function_name=extra_fn,
+                            cases=extra_cases,
+                            generated_artifact_path=ex_path,
+                            embedded_artifact_path=vm_repo / "native/mncs/vm/request_policy.artifact.json",
+                            stage0_library_paths=[vm_repo / "native/mncs", std_repo / "library"],
+                            toolchain_identity_root=vm_repo,
+                        )
+                        all_ep_ok = all_ep_ok and bool(ex_diff["all_cases_passed"]) and bool(ex_tamper)
+                        total_ep_passed += ex_diff["cases_passed"]
+                        total_ep_cases += ex_diff["total_cases"]
+                        total_ep_expected += ex_diff["expected_cases"]
+                        ep_results[extra_fn] = {
+                            "artifact_id": ex_art["artifact_id"],
+                            "artifact_sha256": hashlib.sha256(ex_bytes).hexdigest(),
+                            "admitted": True,
+                            "tampered_refused": ex_tamper,
+                            "differential": ex_diff,
+                        }
+                    app_exec_passed = all_ep_ok
+                    expected_exec_cases = total_ep_expected
+                    executed_exec_cases = total_ep_cases
+                    row["generated_application"]["tampered_refused"] = primary_tamper
                     row["phases"]["vm_execution"] = "passed" if app_exec_passed else "failed"
-                    row["vm_execution"] = diff
+                    row["vm_execution"] = {
+                        "all_cases_passed": all_ep_ok,
+                        "entrypoints_passed": sum(
+                            1 for ep in ep_results.values()
+                            if ep.get("admitted") and (ep.get("differential") or {}).get("all_cases_passed")
+                        ),
+                        "total_entrypoints": len(ep_results),
+                        "cases_passed": total_ep_passed,
+                        "total_cases": total_ep_cases,
+                        "expected_cases": total_ep_expected,
+                        "entrypoints": ep_results,
+                    }
                 elif app_admitted and name == "cli-dispatch":
                     diff = cli_prod.run_cli_dispatch_differential(
                         generated_artifact_path=app_path,
                         cli_repo=cli_repo,
                         std_repo=std_repo,
                         token_tid=cli_token_tid,
+                    )
+                    app_exec_passed = bool(diff["all_cases_passed"])
+                    expected_exec_cases = diff["expected_cases"]
+                    executed_exec_cases = diff["total_cases"]
+                    row["generated_application"]["tampered_refused"] = prod._check_tampered_refusal(app_path)
+                    row["phases"]["vm_execution"] = "passed" if app_exec_passed else "failed"
+                    row["vm_execution"] = diff
+                elif app_admitted and name in ("cli-token", "cli-schema", "cli-parse", "cli-render"):
+                    fn_map = {
+                        "cli-token": cli_prod.run_cli_token_differential,
+                        "cli-schema": cli_prod.run_cli_schema_differential,
+                        "cli-parse": cli_prod.run_cli_parse_differential,
+                        "cli-render": cli_prod.run_cli_render_differential,
+                    }
+                    diff = fn_map[name](
+                        generated_artifact_path=app_path,
+                        cli_repo=cli_repo,
+                        std_repo=std_repo,
                     )
                     app_exec_passed = bool(diff["all_cases_passed"])
                     expected_exec_cases = diff["expected_cases"]
@@ -1008,8 +1146,8 @@ def main() -> int:
     ap.add_argument("--compiler-role", type=str, default="frozen_stage2_4096_1024")
     ap.add_argument(
         "--compiler-generation",
-        choices=("frozen_stage2", "corrected_successor"),
-        default="frozen_stage2",
+        choices=("frozen_stage2", "corrected_successor", "gen3_17e820c", "latest"),
+        default="gen3_17e820c",
     )
     ap.add_argument(
         "--target",

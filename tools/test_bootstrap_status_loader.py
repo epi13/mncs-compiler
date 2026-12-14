@@ -41,7 +41,7 @@ def test_live_checkout_reports_verified_fixed_point() -> None:
     assert status["supporting_evidence"]["status"] == "verified", status
     assert status["missing_rebuild_evidence"] == [], status
     gens = status.get("verified_fixed_point_generations", [])
-    assert len(gens) == 2, gens
+    assert len(gens) == 3, gens
     assert gens[0]["campaign_key"] == "vm_hosted_vm_emit_4096_stage1_and_stage2_fixed_point"
     assert gens[0]["stage1_to_stage2_rebuild"] == "PASS_BYTE_IDENTICAL_FIXED_POINT"
     assert gens[0]["digest_verified"] is True
@@ -49,10 +49,15 @@ def test_live_checkout_reports_verified_fixed_point() -> None:
     assert gens[1]["stage1_to_stage2_rebuild"] == "PASS_BYTE_IDENTICAL_FIXED_POINT"
     assert gens[1]["digest_verified"] is True
     assert gens[1]["canonical_compiler_promotion_claimed"] is False
+    assert gens[2]["campaign_key"] == "stage2_gen3_17e820c_fixed_point_and_parity_20261214"
+    assert gens[2]["stage1_to_stage2_rebuild"] == "PASS_BYTE_IDENTICAL_FIXED_POINT"
+    assert gens[2]["digest_verified"] is True
+    assert gens[2]["canonical_compiler_promotion_claimed"] is False
+    assert len(gens[2]["corrections_incorporated"]) == 5
     pf = status.get("production_family_parity")
     assert isinstance(pf, dict), status
     assert pf["digest_verified"] is True, pf
-    assert pf["selected_conformance_generation"] == "corrected_successor_a08ad74", pf
+    assert pf["selected_conformance_generation"] == "gen3_17e820c", pf
     assert pf["canonical_compiler_promotion_claimed"] is False, pf
     assert "vm-batch-summary" in pf["coverage"], pf
     assert "vm-request-policy" in pf["coverage"], pf

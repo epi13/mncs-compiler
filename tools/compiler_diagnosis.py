@@ -329,11 +329,64 @@ def load_bootstrap_status(checkout: Path) -> dict[str, Any]:
                 "expected_sha256": r_exp_sha,
                 "present": r_present,
                 "digest_verified": r_verified,
+                "corrections_incorporated": ref.get("corrections_incorporated", []),
                 "canonical_compiler_promotion_claimed": bool(
                     c_entry.get("canonical_compiler_promotion_claimed", False)
                 ),
             })
         result["verified_fixed_point_generations"] = verified_list
+        verified_ok = [g for g in verified_list if g.get("digest_verified")]
+        if verified_ok:
+            result["latest_verified_self_hosted_generation"] = verified_ok[-1]
+
+    # Compute lightweight per-module page capacity pressure (0 compiles)
+    compiler_src_dir = checkout / "src" / "compiler"
+    if compiler_src_dir.is_dir():
+        mod_rows: list[dict[str, Any]] = []
+        warnings: list[dict[str, Any]] = []
+        highest: dict[str, Any] | None = None
+        src_hashes: dict[str, str] = {}
+        for p in sorted(compiler_src_dir.glob("*.mncs")):
+            size = p.stat().st_size
+            pages = max(1, (size + 1023) // 1024)
+            headroom = 1024 - pages
+            pct = round((pages / 1024.0) * 100.0, 2)
+            level = (
+                "exceeded" if pages > 1024
+                else ("critical" if pct >= 95.0 else ("warning" if pct >= 85.0 else "ok"))
+            )
+            row = {
+                "module_file": f"src/compiler/{p.name}",
+                "bytes": size,
+                "pages_1024": pages,
+                "per_module_ceiling": 1024,
+                "headroom_pages": headroom,
+                "utilization_pct": pct,
+                "pressure_level": level,
+            }
+            mod_rows.append(row)
+            src_hashes[f"src/compiler/{p.name}"] = file_sha256(p)
+            if highest is None or pages > highest["pages_1024"]:
+                highest = row
+            if level != "ok":
+                warnings.append(row)
+        result["current_development_source_identity"] = {
+            "compiler_revision": git_head(checkout),
+            "compiler_module_sha256": src_hashes,
+        }
+        result["module_capacity_pressure"] = {
+            "per_module_page_ceiling": 1024,
+            "total_compiler_src_pages": sum(r["pages_1024"] for r in mod_rows),
+            "highest_pressure_module": highest,
+            "warnings": warnings,
+        }
+
+    result["remaining_canonical_promotion_requirements"] = [
+        "whole_family_production_conformance_across_remaining_repositories",
+        "backend_and_diagnostic_parity_closure",
+        "recovery_and_module_capacity_ceiling_headroom_for_decl_mncs",
+        "explicit_canonical_promotion_decision_and_policy_signoff",
+    ]
 
     pf_ref = data.get("production_family_parity")
     if isinstance(pf_ref, dict):

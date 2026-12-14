@@ -461,5 +461,275 @@ def run_cli_candidate_parity(
     }
 
 
+def _padded_bytes_wire(raw: bytes, width: int) -> dict:
+    take = min(len(raw), width)
+    padded = list(raw[:take]) + [0] * (width - take)
+    return vm_prod._seq_wire([vm_prod._byte_wire(b) for b in padded])
+
+
+def _option_spec_wire(
+    opt_tid: str,
+    kind_tid: str,
+    kind_vids: dict[int, str],
+    name: bytes,
+    kind_disc: int,
+    required: bool,
+) -> dict:
+    return {
+        "record": {
+            "type_identity": opt_tid,
+            "name": "OptionSpec",
+            "fields": [
+                ["name", _padded_bytes_wire(name, 32)],
+                ["name_len", vm_prod._u64_wire(min(len(name), 32))],
+                ["kind", {"finite": {"type_identity": kind_tid, "variant_identity": kind_vids[kind_disc], "discriminant": kind_disc}}],
+                ["required", vm_prod._bool_wire(required)],
+            ],
+        }
+    }
+
+
+def _parse_spec_wire(spec_tid: str, opt_tid: str, kind_tid: str, kind_vids: dict[int, str]) -> dict:
+    """Reference CommandSpec matching mncs-cli/tests/native/cliparse.mncs::parse_spec()."""
+    empty_opt = _option_spec_wire(opt_tid, kind_tid, kind_vids, b"", 0, False)
+    opts = [
+        _option_spec_wire(opt_tid, kind_tid, kind_vids, b"format", 1, False),
+        _option_spec_wire(opt_tid, kind_tid, kind_vids, b"verbose", 0, False),
+        _option_spec_wire(opt_tid, kind_tid, kind_vids, b"mode", 1, True),
+        empty_opt,
+        empty_opt,
+        empty_opt,
+        empty_opt,
+        empty_opt,
+    ]
+    return {
+        "record": {
+            "type_identity": spec_tid,
+            "name": "CommandSpec",
+            "fields": [
+                ["code", {"integer": {"type": {"signed": True, "bits": 64}, "value": 42}}],
+                ["name", _padded_bytes_wire(b"t", 32)],
+                ["name_len", vm_prod._u64_wire(1)],
+                ["summary", _padded_bytes_wire(b"test", 64)],
+                ["summary_len", vm_prod._u64_wire(4)],
+                ["options", vm_prod._seq_wire(opts)],
+                ["option_count", vm_prod._u64_wire(3)],
+                ["delegated", vm_prod._bool_wire(False)],
+                ["owner", _padded_bytes_wire(b"cli", 32)],
+                ["owner_len", vm_prod._u64_wire(3)],
+            ],
+        }
+    }
+
+
+def _outbuf_wire(outbuf_tid: str, raw: bytes, *, ok: bool = True) -> dict:
+    take = min(len(raw), 1024)
+    return {
+        "record": {
+            "type_identity": outbuf_tid,
+            "name": "OutBuf",
+            "fields": [
+                ["bytes", _padded_bytes_wire(raw, 1024)],
+                ["len", vm_prod._u64_wire(take)],
+                ["ok", vm_prod._bool_wire(ok)],
+            ],
+        }
+    }
+
+
+def _run_cli_module_differential(
+    *,
+    module_name: str,
+    function_name: str,
+    cases: list[tuple[str, list[dict]]],
+    generated_artifact_path: Path,
+    cli_repo: Path,
+    std_repo: Path,
+) -> dict:
+    """Compare generated CLI module artifact in fresh VM against locked Stage-0."""
+    probe_bin = decl_vm.LOCKED_ORACLE_PROBE.resolve()
+    probe_sha = compiler_diagnosis.file_sha256(probe_bin)
+    rev_file = BATCH.single_emit.MAIN_ROOT / ".bootstrap/revision"
+    probe_rev = rev_file.read_text(encoding="utf-8").strip() if rev_file.is_file() else ""
+
+    oracle = single_emit.Stage0ModuleOracle(
+        module_name,
+        [cli_repo / "src", std_repo / "library"],
+        probe_bin=probe_bin,
+        toolchain_identity_root=cli_repo,
+    )
+    vm = hosted.VmSessionWithBudget(generated_artifact_path)
+    t0 = time.monotonic()
+    case_results: list[dict] = []
+    passed = 0
+    try:
+        for name, args in cases:
+            s0_reply = oracle.call(function_name, args)
+            assert s0_reply.get("status") == "returned", (module_name, function_name, name, s0_reply)
+            s0_sig = _deep_wire_signature(s0_reply["returned"][0])
+
+            vm_res = vm.call_with_budget(module_name, function_name, args, step_budget=2_000_000)
+            assert vm_res["outcome"]["kind"] == "completed", (module_name, function_name, name, vm_res["outcome"])
+            vm_wire = vm_res["execution"]["returned"][0]
+            vm_sig = _deep_wire_signature(vm_wire)
+            ok = vm_sig == s0_sig
+            if ok:
+                passed += 1
+            usage = vm_res.get("record", {}).get("usage", {})
+            case_results.append({
+                "case": name,
+                "matches_locked_stage0": ok,
+                "steps": usage.get("steps"),
+                "max_memory_cells": usage.get("max_memory_cells"),
+                "mismatch": None if ok else {"vm": vm_sig, "stage0": s0_sig},
+            })
+    finally:
+        oracle.close()
+        vm.close()
+
+    return {
+        "module": module_name,
+        "function": function_name,
+        "all_cases_passed": passed == len(cases) and len(cases) > 0,
+        "cases_passed": passed,
+        "total_cases": len(cases),
+        "expected_cases": len(cases),
+        "locked_stage0_oracle": {
+            "executable": str(probe_bin),
+            "sha256": probe_sha,
+            "revision": probe_rev,
+            "mode": "Stage0ModuleOracle",
+        },
+        "vm_elapsed_seconds": round(time.monotonic() - t0, 4),
+        "cases": case_results,
+    }
+
+
+def _artifact_type_identities(artifact_path: Path) -> tuple[dict[str, str], dict[str, tuple[str, dict[int, str]]]]:
+    """Extract canonical record and finite type identities directly from an admitted artifact."""
+    import test_native_source_ascii_loop_vm_emit as source_ascii_emit
+    doc = json.loads(artifact_path.read_text(encoding="utf-8"))
+    mod = source_ascii_emit._extract_dag_module(doc)
+    rec_ids: dict[str, str] = {}
+    fin_ids: dict[str, tuple[str, dict[int, str]]] = {}
+    for rt in mod.get("record_types", []):
+        if isinstance(rt, dict) and rt.get("name"):
+            tid = rt.get("identity") or rt.get("type_identity")
+            if tid:
+                rec_ids[rt["name"]] = tid
+    for ft in mod.get("finite_types", []):
+        if isinstance(ft, dict) and ft.get("name"):
+            tid = ft.get("identity") or ft.get("type_identity")
+            if tid:
+                vids = {
+                    int(v["discriminant"]): (v.get("identity") or v.get("variant_identity"))
+                    for v in ft.get("variants", [])
+                    if isinstance(v, dict) and "discriminant" in v and (v.get("identity") or v.get("variant_identity"))
+                }
+                fin_ids[ft["name"]] = (tid, vids)
+    return rec_ids, fin_ids
+
+
+def run_cli_token_differential(
+    *, generated_artifact_path: Path, cli_repo: Path, std_repo: Path,
+) -> dict:
+    raw_cases = [
+        ("empty_entry", b"", 0),
+        ("normal_word", b"version", 7),
+        ("long_flag", b"--format", 8),
+        ("assignment", b"--f=json", 8),
+        ("exact_64_bytes", b"a" * 64, 64),
+        ("truncated_70_bytes", b"b" * 70, 70),
+        ("len_clamped_to_slice", b"abc", 10),
+    ]
+    cases = [
+        (name, [vm_prod._seq_wire([vm_prod._byte_wire(b) for b in raw]), vm_prod._u64_wire(ln)])
+        for name, raw, ln in raw_cases
+    ]
+    return _run_cli_module_differential(
+        module_name="mncs.cli.token.v1",
+        function_name="from_entry",
+        cases=cases,
+        generated_artifact_path=generated_artifact_path,
+        cli_repo=cli_repo,
+        std_repo=std_repo,
+    )
+
+
+def run_cli_schema_differential(
+    *, generated_artifact_path: Path, cli_repo: Path, std_repo: Path,
+) -> dict:
+    rec_ids, fin_ids = _artifact_type_identities(generated_artifact_path)
+    kind_tid, kind_vids = fin_ids["OptionKind"]
+    spec = _parse_spec_wire(rec_ids["CommandSpec"], rec_ids["OptionSpec"], kind_tid, kind_vids)
+    tok_tid = rec_ids["Token"]
+    cases = [
+        ("hit_format", [spec, _token_wire(tok_tid, b"format")]),
+        ("hit_verbose", [spec, _token_wire(tok_tid, b"verbose")]),
+        ("hit_mode", [spec, _token_wire(tok_tid, b"mode")]),
+        ("miss_unknown", [spec, _token_wire(tok_tid, b"bogus")]),
+        ("miss_empty", [spec, _token_wire(tok_tid, b"")]),
+    ]
+    return _run_cli_module_differential(
+        module_name="mncs.cli.schema.v1",
+        function_name="find_option",
+        cases=cases,
+        generated_artifact_path=generated_artifact_path,
+        cli_repo=cli_repo,
+        std_repo=std_repo,
+    )
+
+
+def run_cli_parse_differential(
+    *, generated_artifact_path: Path, cli_repo: Path, std_repo: Path,
+) -> dict:
+    rec_ids, fin_ids = _artifact_type_identities(generated_artifact_path)
+    kind_tid, kind_vids = fin_ids["OptionKind"]
+    spec = _parse_spec_wire(rec_ids["CommandSpec"], rec_ids["OptionSpec"], kind_tid, kind_vids)
+    tok_tid = rec_ids["Token"]
+    raw_cases: list[tuple[str, list[bytes]]] = [
+        ("valid_separated_and_flag", [b"--mode", b"fast", b"--verbose", b"--format", b"json"]),
+        ("valid_attached_assignments", [b"--mode=strict", b"--format=yaml"]),
+        ("missing_required_option", [b"--verbose"]),
+        ("unknown_option", [b"--mode", b"fast", b"--bogus"]),
+        ("missing_option_value", [b"--mode"]),
+        ("unexpected_positional", [b"--mode", b"fast", b"extra"]),
+        ("truncated_token_rejected", [b"x" * 70]),
+    ]
+    cases = [
+        (name, [spec] + _argv_wire(tok_tid, words))
+        for name, words in raw_cases
+    ]
+    return _run_cli_module_differential(
+        module_name="mncs.cli.parse.v1",
+        function_name="parse_args",
+        cases=cases,
+        generated_artifact_path=generated_artifact_path,
+        cli_repo=cli_repo,
+        std_repo=std_repo,
+    )
+
+
+def run_cli_render_differential(
+    *, generated_artifact_path: Path, cli_repo: Path, std_repo: Path,
+) -> dict:
+    rec_ids, _ = _artifact_type_identities(generated_artifact_path)
+    outbuf_tid = rec_ids["OutBuf"]
+    cases = [
+        ("empty_outbuf", [_outbuf_wire(outbuf_tid, b"", ok=True)]),
+        ("hello_world", [_outbuf_wire(outbuf_tid, b"hello world\n", ok=True)]),
+        ("sixty_four_bytes", [_outbuf_wire(outbuf_tid, (b"mncs-cli" * 8), ok=True)]),
+        ("full_capacity_poisoned", [_outbuf_wire(outbuf_tid, b"Z" * 1024, ok=False)]),
+    ]
+    return _run_cli_module_differential(
+        module_name="mncs.cli.render.v1",
+        function_name="finish",
+        cases=cases,
+        generated_artifact_path=generated_artifact_path,
+        cli_repo=cli_repo,
+        std_repo=std_repo,
+    )
+
+
 if __name__ == "__main__":
     print("cli_production_parity loaded; dispatch cases:", len(build_cli_dispatch_cases("dummy")))
