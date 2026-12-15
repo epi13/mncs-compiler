@@ -1556,9 +1556,11 @@ fn lower_finite_match<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
     };
 }
 fn lower_finite_match_subject<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprBuild, rest: decl.TOpList, result_ty: decl.SemType, subject_ty: decl.SemType, arms: decl.TypedFiniteMatchArmList, arm_count: u64, start: u64, end: u64, subject: Value, base_stack: ValueStack) -> (result: ExprBuild) {
+    let is_bool_subj: bool = decl.is_bool_ty(subject_ty);
     let nominal: decl.SemanticIdentity = nominal_identity_for_type<P, N>(pages, stride, total, st.nominals, subject_ty);
     let actual_count: u64 = decl.typed_finite_match_count<P, N>(pages, stride, total, arms);
-    let basic_ok: bool = nominal.valid && actual_count == arm_count && arm_count > 0 && decl.sem_eq<P, N>(pages, stride, total, subject.ty, subject_ty) && supported_value_type<P, N>(pages, stride, total, result_ty, st.nominals);
+    let subj_ok: bool = select(is_bool_subj, actual_count == 2, nominal.valid);
+    let basic_ok: bool = subj_ok && actual_count == arm_count && arm_count > 0 && decl.sem_eq<P, N>(pages, stride, total, subject.ty, subject_ty) && supported_value_type<P, N>(pages, stride, total, result_ty, st.nominals);
     if !(basic_ok) { return ExprBuild { ..st, rest: rest, ok: false, failure_op: select(st.failure_op > 0, st.failure_op, 4) }; }
     let join_id: u64 = st.next_block_id + arm_count;
     let join_context: MatchContextBuild = match_context_parameters<P, N>(pages, stride, total, st.env, base_stack, join_id, st.next_value, st.values, st.nominals);
@@ -1743,9 +1745,11 @@ fn nest_finite_setup<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: 
     };
 }
 fn nest_finite_setup_subject<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: NestDriver, rest: decl.TOpList, result_ty: decl.SemType, subject_ty: decl.SemType, arms: decl.TypedFiniteMatchArmList, arm_count: u64, start: u64, end: u64, subject: Value, base_stack: ValueStack) -> (result: NestDriver) {
+    let is_bool_subject: bool = decl.is_bool_ty(subject_ty);
     let nominal: decl.SemanticIdentity = nominal_identity_for_type<P, N>(pages, stride, total, st.build.nominals, subject_ty);
     let actual_count: u64 = decl.typed_finite_match_count<P, N>(pages, stride, total, arms);
-    let basic_ok: bool = nominal.valid && actual_count == arm_count && arm_count > 0 && decl.sem_eq<P, N>(pages, stride, total, subject.ty, subject_ty) && supported_value_type<P, N>(pages, stride, total, result_ty, st.build.nominals);
+    let subject_ok: bool = (is_bool_subject && arm_count == 2) || nominal.valid;
+    let basic_ok: bool = subject_ok && actual_count == arm_count && arm_count > 0 && decl.sem_eq<P, N>(pages, stride, total, subject.ty, subject_ty) && supported_value_type<P, N>(pages, stride, total, result_ty, st.build.nominals);
     if !(basic_ok) { return NestDriver { build: ExprBuild { ..st.build, ok: false, failure_op: select(st.build.failure_op > 0, st.build.failure_op, 4) }, frames: st.frames, done: false }; }
     let join_id: u64 = st.build.next_block_id + arm_count;
     let join_context: MatchContextBuild = match_context_parameters<P, N>(pages, stride, total, st.build.env, base_stack, join_id, st.build.next_value, st.build.values, st.build.nominals);
@@ -2186,7 +2190,10 @@ fn emit_project<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
 }
 fn lower_name<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprBuild, rest: decl.TOpList, ty: decl.SemType, start: u64, end: u64) -> (result: ExprBuild) {
     let found: BindingLookup = lookup_binding<P, N>(pages, stride, total, st.env, start, end);
-    if !(found.found) || !(decl.sem_eq<P, N>(pages, stride, total, found.binding.ty, ty)) { return ExprBuild { ..st, rest: rest, ok: false }; }
+    let ty_ok: bool = decl.sem_eq<P, N>(pages, stride, total, found.binding.ty, ty)
+        || decl.seq_borrow_ok<P, N>(pages, stride, total, found.binding.ty, ty)
+        || decl.view_widen_ok_profile<P, N>(pages, stride, total, found.binding.ty, ty);
+    if !(found.found) || !(ty_ok) { return ExprBuild { ..st, rest: rest, ok: false }; }
     return ExprBuild { rest: rest, env: st.env, stack: ValueStack.WCons { head: Value { id: found.binding.value, ty: found.binding.ty, owner_block: 0, kind: 3, index: 0 }, tail: st.stack }, instructions: st.instructions, values: st.values, next_value: st.next_value, next_instruction: st.next_instruction, sequence: st.sequence, block: st.block, parameters: st.parameters, generated_blocks: st.generated_blocks, next_block_id: st.next_block_id, nominals: st.nominals, empty_id: st.empty_id, ok: st.ok, failure_op: st.failure_op };
 }
 record BindingLookup { found: bool, binding: Binding }
@@ -4005,7 +4012,10 @@ fn call_argument_parameter<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], st
 }
 fn call_argument_value_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: CallTypeCheck, argument: Id, arguments: IdList, parameter: decl.Bind, params: decl.BindList) -> (result: CallTypeCheck) {
     let found: LookupValue = find_value<P, N>(pages, stride, total, st.values, argument.value);
-    return CallTypeCheck { arguments: arguments, params: params, values: st.values, ok: found.found && decl.sem_eq<P, N>(pages, stride, total, found.value.ty, parameter.ty) };
+    let ty_ok: bool = decl.sem_eq<P, N>(pages, stride, total, found.value.ty, parameter.ty)
+        || decl.seq_borrow_ok<P, N>(pages, stride, total, found.value.ty, parameter.ty)
+        || decl.view_widen_ok_profile<P, N>(pages, stride, total, found.value.ty, parameter.ty);
+    return CallTypeCheck { arguments: arguments, params: params, values: st.values, ok: found.found && ty_ok };
 }
 record LookupValue { found: bool, value: Value }
 record ValueScan { rest: ValueList, id: u64, found: bool, value: Value }
@@ -4085,7 +4095,9 @@ fn verify_finite_switch<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
     let join_block: BlockLookup = find_block<P, N>(pages, stride, total, function.blocks, join);
     let source_ok: bool = finite_match_source_cases_valid<P, N>(pages, stride, total, start, end, cases, arm_count);
     let cases_ok: bool = verify_finite_switch_cases<P, N>(pages, stride, total, function, block.id, join, result_ty, cases, before);
-    return subject_value.found && value_available<P, N>(pages, stride, total, function.values, subject, block.id, before) && is_named_type(subject_ty) && decl.sem_eq<P, N>(pages, stride, total, subject_value.value.ty, subject_ty) && expected_nominal.valid && decl.semantic_identity_equal(expected_nominal, nominal) && supported_value_type<P, N>(pages, stride, total, result_ty, function.nominals) && arm_count > 0 && finite_case_count<P, N>(pages, stride, total, cases) == arm_count && source_ok && cases_ok && join_block.found && match_join_result_type<P, N>(pages, stride, total, join_block.block.parameters, result_ty);
+    let is_bool_subj: bool = decl.is_bool_ty(subject_ty);
+    let subj_id_ok: bool = select(is_bool_subj, !(nominal.valid) && arm_count == 2, is_named_type(subject_ty) && expected_nominal.valid && decl.semantic_identity_equal(expected_nominal, nominal));
+    return subject_value.found && value_available<P, N>(pages, stride, total, function.values, subject, block.id, before) && subj_id_ok && decl.sem_eq<P, N>(pages, stride, total, subject_value.value.ty, subject_ty) && supported_value_type<P, N>(pages, stride, total, result_ty, function.nominals) && arm_count > 0 && finite_case_count<P, N>(pages, stride, total, cases) == arm_count && source_ok && cases_ok && join_block.found && match_join_result_type<P, N>(pages, stride, total, join_block.block.parameters, result_ty);
 }
 fn is_named_type(ty: decl.SemType) -> (result: bool) {
     return match ty { TNamed { start: start, end: end } => true, TBool => false, TByte => false, TInt { width: width, signed: signed } => false, TSeq => false, TSeqExact { element: element, length: length, length_valid: valid } => false, TPoison => false };
@@ -4407,7 +4419,7 @@ fn verify_branch_term<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
 }
 fn verify_return_term<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, block: u64, value: u64, before: u64) -> (result: bool) {
     let found: LookupValue = find_value<P, N>(pages, stride, total, function.values, value);
-    return found.found && (decl.sem_eq<P, N>(pages, stride, total, found.value.ty, function.result_type) || decl.seq_borrow_ok<P, N>(pages, stride, total, found.value.ty, function.result_type)) && value_available<P, N>(pages, stride, total, function.values, value, block, before);
+    return found.found && (decl.sem_eq<P, N>(pages, stride, total, found.value.ty, function.result_type) || decl.seq_borrow_ok<P, N>(pages, stride, total, found.value.ty, function.result_type) || decl.view_widen_ok_profile<P, N>(pages, stride, total, found.value.ty, function.result_type)) && value_available<P, N>(pages, stride, total, function.values, value, block, before);
 }
 fn value_available<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, values: ValueList, id: u64, block: u64, before: u64) -> (result: bool) {
     let found: LookupValue = find_value<P, N>(pages, stride, total, values, id);

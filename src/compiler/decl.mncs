@@ -690,10 +690,15 @@ fn finite_match_arm_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
     return FiniteMatchScan { ..st, cursor: next_cursor, end: delimiter.start, arms: FiniteMatchArmList.ACons { head: arm, tail: st.arms } };
 }
 fn finite_match_pattern<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, profile_006: bool, profile_009: bool, profile_013: bool, token: lexer.Token) -> (result: FiniteMatchPattern) {
-    // Any identifier parses as a variant spelling, including `_`: proof
-    // reports unknown spellings as MNE138 exactly like Stage-0 instead of
-    // failing the parse with no elaboration comparison.
+    // Any identifier or boolean literal (`true`/`false`) parses as a variant
+    // spelling, including `_`: proof reports unknown spellings as MNE138
+    // exactly like Stage-0 instead of failing the parse with no elaboration.
     let empty: FinitePattern = FinitePattern { has_qualifier: false, qualifier_start: token.start, qualifier_end: token.start, variant_start: token.start, variant_end: token.end, has_payload: false, ignore_payload: false, bindings: PayloadBindingList.YNil, start: token.start, end: token.end };
+    if token.kind == 38 || token.kind == 39 {
+        let after_bool: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, token.end);
+        if after_bool.diagnostic != 0 || after_bool.kind == 61 { return FiniteMatchPattern { ok: false, pattern: empty, start: after_bool.start, end: after_bool.end, cursor: after_bool.end }; }
+        return finite_match_variant<P, N>(pages, stride, total, empty, token.end, profile_006, profile_013);
+    }
     if token.kind != 4 { return FiniteMatchPattern { ok: false, pattern: empty, start: token.start, end: token.end, cursor: token.end }; }
     let after_first: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, token.end);
     if after_first.diagnostic != 0 { return FiniteMatchPattern { ok: false, pattern: empty, start: after_first.start, end: after_first.end, cursor: after_first.end }; }
@@ -5079,6 +5084,40 @@ fn view_narrow_expected<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
         TPoison => false
     };
 }
+// Profile 0.15+ static view-capacity widening (Stage-0 view_widen_dimensions):
+// a concrete `[E; up_to M]` view satisfies `[E; up_to N]` when `M <= N` and
+// both element types match (no copy and no runtime check).
+fn view_widen_ok<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, actual: SemType, expected: SemType) -> (result: bool) {
+    return match actual {
+        TSeqExact { element: actual_elem, length: actual_len, length_valid: actual_valid } =>
+            view_widen_expected<P, N>(pages, stride, total, expected, actual_elem, actual_len, actual_valid),
+        TBool => false,
+        TByte => false,
+        TInt { width: w, signed: s } => false,
+        TNamed { start: s, end: e } => false,
+        TSeq => false,
+        TPoison => false
+    };
+}
+fn view_widen_expected<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, expected: SemType, actual_elem: SemType, actual_len: u64, actual_valid: bool) -> (result: bool) {
+    if actual_valid || !(view_bound_is_concrete(actual_len)) { return false; }
+    return match expected {
+        TSeqExact { element: expected_elem, length: target_cap, length_valid: expected_valid } =>
+            !(expected_valid) && view_bound_is_concrete(target_cap) && !(actual_len > target_cap)
+                && sem_eq_element<P, N>(pages, stride, total, actual_elem, expected_elem),
+        TBool => false,
+        TByte => false,
+        TInt { width: w, signed: s } => false,
+        TNamed { start: s, end: e } => false,
+        TSeq => false,
+        TPoison => false
+    };
+}
+fn view_widen_ok_profile<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, actual: SemType, expected: SemType) -> (result: bool) {
+    if !(view_widen_ok<P, N>(pages, stride, total, actual, expected)) { return false; }
+    let head: parser.Header = dlex.header<P, N>(pages, stride, total);
+    return profile_at_least_minor<P, N>(pages, stride, total, head.version_start, head.version_end, 15);
+}
 fn is_int_ty(ty: SemType) -> (result: bool) {
     return match ty { TInt { width: w, signed: s } => true, TBool => false, TByte => false, TNamed { start: s, end: e } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false, TPoison => false };
 }
@@ -6909,9 +6948,9 @@ fn typed_finite_match_count<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], s
 fn typed_finite_match_count_step(st: TypedFiniteMatchCount) -> (result: TypedFiniteMatchCount) {
     return match st.rest { TFNil => st, TFCons { head: arm, tail: rest } => TypedFiniteMatchCount { rest: rest, count: st.count + 1 } };
 }
-record TypedFiniteArmValidity { rest: TypedFiniteMatchArmList, ok: bool }
-fn typed_finite_match_arms_valid<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, arms: TypedFiniteMatchArmList) -> (result: bool) {
-    iterate i up_to 1024 carrying st: TypedFiniteArmValidity = TypedFiniteArmValidity { rest: arms, ok: true } {
+record TypedFiniteArmValidity { rest: TypedFiniteMatchArmList, is_bool: bool, ok: bool }
+fn typed_finite_match_arms_valid<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, arms: TypedFiniteMatchArmList, is_bool: bool) -> (result: bool) {
+    iterate i up_to 1024 carrying st: TypedFiniteArmValidity = TypedFiniteArmValidity { rest: arms, is_bool: is_bool, ok: true } {
         if !(st.ok) || decl_typed_finite_arms_empty(st.rest) { return st.ok; }
         next st = typed_finite_arm_valid_step<P, N>(pages, stride, total, st);
     }
@@ -6921,15 +6960,16 @@ fn typed_finite_arm_valid_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
     if !(st.ok) { return st; }
     return match st.rest {
         TFNil => st,
-        TFCons { head: arm, tail: rest } => typed_finite_arm_valid_one<P, N>(pages, stride, total, arm, rest)
+        TFCons { head: arm, tail: rest } => typed_finite_arm_valid_one<P, N>(pages, stride, total, arm, rest, st.is_bool)
     };
 }
-fn typed_finite_arm_valid_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, arm: TypedFiniteMatchArm, rest: TypedFiniteMatchArmList) -> (result: TypedFiniteArmValidity) {
+fn typed_finite_arm_valid_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, arm: TypedFiniteMatchArm, rest: TypedFiniteMatchArmList, is_bool: bool) -> (result: TypedFiniteArmValidity) {
     let op_count: u64 = count_tops<P, N>(pages, stride, total, arm.ops);
     let bind_count_actual: u64 = payload_binding_count<P, N>(pages, stride, total, arm.pattern.bindings);
     let fields_count: u64 = bind_count<P, N>(pages, stride, total, arm.payload_fields);
+    let id_ok: bool = select(is_bool, !(arm.type_identity.valid) && !(arm.pattern.has_payload) && !(arm.pattern.ignore_payload) && fields_count == 0, arm.type_identity.valid);
     let shape: bool = select(arm.pattern.ignore_payload, true, select(arm.pattern.has_payload, bind_count_actual == fields_count, bind_count_actual == 0));
-    return TypedFiniteArmValidity { rest: rest, ok: op_count > 0 && arm.op_count == op_count && arm.type_identity.valid && shape && payload_bindings_match<P, N>(pages, stride, total, arm.pattern.bindings, arm.payload_fields) };
+    return TypedFiniteArmValidity { rest: rest, is_bool: is_bool, ok: op_count > 0 && arm.op_count == op_count && id_ok && shape && payload_bindings_match<P, N>(pages, stride, total, arm.pattern.bindings, arm.payload_fields) };
 }
 record TypedScalarMatchCount { rest: TypedScalarMatchArmList, n: u64, defaults: u64 }
 fn typed_scalar_match_count<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, arms: TypedScalarMatchArmList) -> (result: TypedScalarMatchCount) {
@@ -6965,17 +7005,25 @@ fn typed_scalar_arm_valid_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P],
     return TypedScalarArmValidity { rest: rest, ok: op_count > 0 && arm.op_count == op_count };
 }
 fn verify_top_finite_match<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, ty: SemType, subject_ty: SemType, arms: TypedFiniteMatchArmList, arm_count: u64) -> (result: TDepth) {
+    let is_bool: bool = is_bool_ty(subject_ty);
     let count: u64 = typed_finite_match_count<P, N>(pages, stride, total, arms);
-    if is_poison(ty) || is_poison(subject_ty) || count != arm_count || arm_count == 0 || !(typed_finite_match_arms_valid<P, N>(pages, stride, total, arms)) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
-    if !(is_named_ty(subject_ty)) || st.depth == 0 { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
+    let count_ok: bool = select(is_bool, arm_count == 2, arm_count > 0);
+    if is_poison(ty) || is_poison(subject_ty) || count != arm_count || !(count_ok) || !(typed_finite_match_arms_valid<P, N>(pages, stride, total, arms, is_bool)) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
+    if (!(is_named_ty(subject_ty)) && !(is_bool)) || st.depth == 0 { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
     return match st.stack {
         WNil => TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false },
         WCons { head: actual_subject, tail: remaining } => verify_top_finite_subject<P, N>(pages, stride, total, st, t, ty, subject_ty, actual_subject, remaining)
     };
 }
 fn verify_top_finite_subject<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: TDepth, t: TOpList, ty: SemType, subject_ty: SemType, actual: SemType, remaining: TyStack) -> (result: TDepth) {
-    if !(is_named_ty(actual)) || !(sem_eq<P, N>(pages, stride, total, actual, subject_ty)) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
+    if (!(is_named_ty(actual)) && !(is_bool_ty(actual))) || !(sem_eq<P, N>(pages, stride, total, actual, subject_ty)) { return TDepth { rest: TOpList.PNil, stack: TyStack.WNil, depth: 0, ok: false }; }
     return TDepth { rest: t, stack: TyStack.WCons { head: ty, tail: remaining }, depth: st.depth, ok: true };
+}
+fn span_is_bool_true<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
+    return dlex.span_is_true<P, N>(pages, stride, total, start, end);
+}
+fn span_is_bool_false<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
+    return dlex.span_is_false<P, N>(pages, stride, total, start, end);
 }
 fn is_named_ty(ty: SemType) -> (result: bool) {
     return match ty { TNamed { start: s, end: e } => true, TBool => false, TByte => false, TInt { width: w, signed: g } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false, TPoison => false };
@@ -7589,7 +7637,7 @@ fn push_scalar_match_job<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
 fn continue_scalar_match_arm<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, remaining: ScalarMatchArmList, current: ScalarMatchArm, completed: TypedScalarMatchArmList, prior_tops: u64, subject_ty: SemType, result_ty: SemType, arm_count: u64, default_count: u64, rs: u64, re: u64, start: u64, end: u64) -> (result: SemState) {
     let checked: SemState = arm_result_check<P, N>(pages, stride, total, st, result_ty, rs, re);
     let total_tops: u64 = count_tops<P, N>(pages, stride, total, checked.tops);
-    let delta: u64 = select(total_tops >= prior_tops, total_tops - prior_tops, 0);
+    let delta: u64 = dlex.safe_sub(total_tops, prior_tops);
     let split: TopsPrefixSplit = split_tops_prefix<P, N>(pages, stride, total, checked.tops, delta);
     let arm_ops: TOpList = split.taken;
     let typed_arm: TypedScalarMatchArm = TypedScalarMatchArm { is_default: current.is_default, negative: current.negative, value: current.value, overflow: current.overflow, pattern_start: current.pattern_start, pattern_end: current.pattern_end, ops: arm_ops, op_count: count_tops<P, N>(pages, stride, total, arm_ops) };
@@ -7634,7 +7682,7 @@ fn apply_finite_subject<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
     return match sty {
         TNamed { start: ns, end: ne } => apply_finite_named<P, N>(pages, stride, total, st, arms, result_ty, sty, ns, ne, ss, se, start, end),
         TInt { width: w, signed: g } => sem_drain(sem_emit(st, 51, ss, se, 1)),
-        TBool => sem_drain(sem_emit_finite_arm_mismatch<P, N>(pages, stride, total, st, arms, start, end)),
+        TBool => check_bool_arms<P, N>(pages, stride, total, st, arms, result_ty, sty, start, end),
         TByte => sem_drain(sem_emit(st, 51, ss, se, 1)),
         TSeq => sem_drain(sem_emit(st, 51, ss, se, 1)),
         TSeqExact { element: element, length: length, length_valid: valid } => sem_drain(sem_emit(st, 51, ss, se, 1)),
@@ -7660,6 +7708,52 @@ fn sem_emit_finite_arm_mismatch<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P
         next d = finite_mismatch_step(d);
     }
     return SemState { ..st, obls: OblList.LCons { head: Obligation { kind: 40, start: start, end: end, status: 1 }, tail: d.obls } };
+}
+record BoolArmCheck { rest: FiniteMatchArmList, has_true: bool, has_false: bool, obls: OblList, failed: bool }
+fn check_bool_arms<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, arms: FiniteMatchArmList, result_ty: SemType, subject_ty: SemType, start: u64, end: u64) -> (result: SemState) {
+    iterate i up_to 1024 carrying d: BoolArmCheck = BoolArmCheck { rest: arms, has_true: false, has_false: false, obls: st.obls, failed: false } {
+        if finite_match_arms_empty(d.rest) { return finish_bool_arm_check<P, N>(pages, stride, total, st, d, arms, result_ty, subject_ty, start, end); }
+        next d = check_bool_arm_step<P, N>(pages, stride, total, d);
+    }
+    return finish_bool_arm_check<P, N>(pages, stride, total, st, d, arms, result_ty, subject_ty, start, end);
+}
+fn check_bool_arm_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: BoolArmCheck) -> (result: BoolArmCheck) {
+    return match st.rest {
+        ANil => st,
+        ACons { head: arm, tail: rest } => check_one_bool_arm<P, N>(pages, stride, total, st, arm, rest)
+    };
+}
+fn check_one_bool_arm<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: BoolArmCheck, arm: FiniteMatchArm, rest: FiniteMatchArmList) -> (result: BoolArmCheck) {
+    let is_t: bool = !(arm.pattern.has_qualifier) && dlex.span_is_true<P, N>(pages, stride, total, arm.pattern.variant_start, arm.pattern.variant_end);
+    let is_f: bool = !(arm.pattern.has_qualifier) && dlex.span_is_false<P, N>(pages, stride, total, arm.pattern.variant_start, arm.pattern.variant_end);
+    if !(is_t) && !(is_f) {
+        return BoolArmCheck { ..st, rest: rest, obls: OblList.LCons { head: Obligation { kind: 38, start: arm.pattern.variant_start, end: arm.pattern.variant_end, status: 1 }, tail: st.obls }, failed: true };
+    }
+    if arm.pattern.has_payload || arm.pattern.ignore_payload {
+        return BoolArmCheck { ..st, rest: rest, obls: OblList.LCons { head: Obligation { kind: 44, start: arm.pattern.variant_start, end: arm.pattern.variant_end, status: 1 }, tail: st.obls }, failed: true };
+    }
+    if (is_t && st.has_true) || (is_f && st.has_false) {
+        return BoolArmCheck { ..st, rest: rest, obls: OblList.LCons { head: Obligation { kind: 39, start: arm.pattern.variant_start, end: arm.pattern.variant_end, status: 1 }, tail: st.obls }, failed: true };
+    }
+    return BoolArmCheck { rest: rest, has_true: st.has_true || is_t, has_false: st.has_false || is_f, obls: st.obls, failed: st.failed };
+}
+fn finish_bool_arm_check<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, d: BoolArmCheck, arms: FiniteMatchArmList, result_ty: SemType, subject_ty: SemType, start: u64, end: u64) -> (result: SemState) {
+    let missing: bool = !(d.has_true) || !(d.has_false);
+    let obls: OblList = select(missing, OblList.LCons { head: Obligation { kind: 40, start: start, end: end, status: 1 }, tail: d.obls }, d.obls);
+    let st1: SemState = SemState { ..st, obls: obls };
+    if d.failed || missing { return sem_drain(st1); }
+    return match arms {
+        ANil => sem_drain(sem_emit(st1, 40, start, end, 1)),
+        ACons { head: arm, tail: rest } => push_bool_match_job<P, N>(pages, stride, total, st1, arm, rest, arms, TypedFiniteMatchArmList.TFNil, subject_ty, result_ty, 2, start, end)
+    };
+}
+fn push_bool_match_job<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, arm: FiniteMatchArm, remaining: FiniteMatchArmList, all: FiniteMatchArmList, completed: TypedFiniteMatchArmList, subject_ty: SemType, result_ty: SemType, arm_count: u64, start: u64, end: u64) -> (result: SemState) {
+    let vsp: ExprSpan = expr_span(arm.result);
+    let scoped: ScopeStack = push_scope(st.env);
+    let prior_tops: u64 = count_tops<P, N>(pages, stride, total, st.tops);
+    let job: SemJob = SemJob { e: arm.result, exp: ExpTy.XSome { ty: result_ty } };
+    let kont: SemKont = SemKont.KFiniteArm { remaining: remaining, all: all, current: arm, completed: completed, payload_fields: BindList.BNil, type_identity: invalid_semantic_identity(), prior_tops: prior_tops, subject_ty: subject_ty, es: 0, ee: 0, result_ty: result_ty, arm_count: arm_count, env: st.env, rs: vsp.start, re: vsp.end, start: start, end: end };
+    return SemState { ..st, env: scoped, jobs: JobList.JCons { head: job, tail: st.jobs }, konts: KontList.QCons { head: kont, tail: st.konts } };
 }
 fn finite_mismatch_step(st: FiniteMismatchScan) -> (result: FiniteMismatchScan) {
     return match st.rest {
@@ -7983,7 +8077,7 @@ fn push_imported_finite_match_job<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to
 fn continue_finite_match_arm<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, remaining: FiniteMatchArmList, all: FiniteMatchArmList, current: FiniteMatchArm, completed: TypedFiniteMatchArmList, payload_fields: BindList, type_identity: SemanticIdentity, prior_tops: u64, subject_ty: SemType, es: u64, ee: u64, result_ty: SemType, arm_count: u64, env: ScopeStack, rs: u64, re: u64, start: u64, end: u64) -> (result: SemState) {
     let checked: SemState = arm_result_check<P, N>(pages, stride, total, st, result_ty, rs, re);
     let total_tops: u64 = count_tops<P, N>(pages, stride, total, checked.tops);
-    let delta: u64 = select(total_tops >= prior_tops, total_tops - prior_tops, 0);
+    let delta: u64 = dlex.safe_sub(total_tops, prior_tops);
     let split: TopsPrefixSplit = split_tops_prefix<P, N>(pages, stride, total, checked.tops, delta);
     // split_tops_prefix prepends each consumed operation, converting the
     // semantic accumulator's reverse order back to executable postfix order.
@@ -7997,6 +8091,7 @@ fn continue_finite_match_arm<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
     };
 }
 fn push_finite_match_next<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, arm: FiniteMatchArm, remaining: FiniteMatchArmList, all: FiniteMatchArmList, completed: TypedFiniteMatchArmList, es: u64, ee: u64, subject_ty: SemType, result_ty: SemType, arm_count: u64, start: u64, end: u64) -> (result: SemState) {
+    if is_bool_ty(subject_ty) { return push_bool_match_job<P, N>(pages, stride, total, st, arm, remaining, all, completed, subject_ty, result_ty, arm_count, start, end); }
     let found: EnumFind = enum_lookup<P, N>(pages, stride, total, st.ctx.enumtab, es, ee);
     if found.found { return push_finite_match_job<P, N>(pages, stride, total, st, arm, remaining, all, completed, found.decl, subject_ty, es, ee, result_ty, arm_count, start, end); }
     let nominal: NominalLookup = nominal_identity_at<P, N>(pages, stride, total, st.ctx.nominals, es, ee);
@@ -8279,6 +8374,9 @@ fn finish_slice_required<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
     if sem_eq<P, N>(pages, stride, total, result_ty, required) { return finish_slice<P, N>(pages, stride, total, st, base_ty, result_ty, start, end); }
     let head: parser.Header = dlex.header<P, N>(pages, stride, total);
     if profile_at_least_minor<P, N>(pages, stride, total, head.version_start, head.version_end, 14) && view_narrow_ok<P, N>(pages, stride, total, result_ty, required) {
+        return finish_slice<P, N>(pages, stride, total, st, base_ty, required, start, end);
+    }
+    if profile_at_least_minor<P, N>(pages, stride, total, head.version_start, head.version_end, 15) && view_widen_ok<P, N>(pages, stride, total, result_ty, required) {
         return finish_slice<P, N>(pages, stride, total, st, base_ty, required, start, end);
     }
     let mismatch: SemState = sem_emit(st, 100, start, end, 1);
@@ -8823,7 +8921,7 @@ fn finish_name_exp<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
 }
 fn finish_name_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, ty: SemType, r: SemType, start: u64, end: u64) -> (result: SemState) {
     if sem_eq<P, N>(pages, stride, total, ty, r) { return sem_accept_top(st, ty, TOp.TName { ty: ty, start: start, end: end }); }
-    if seq_borrow_ok<P, N>(pages, stride, total, ty, r) { return sem_accept_top(st, r, TOp.TName { ty: r, start: start, end: end }); }
+    if seq_borrow_ok<P, N>(pages, stride, total, ty, r) || view_widen_ok_profile<P, N>(pages, stride, total, ty, r) { return sem_accept_top(st, r, TOp.TName { ty: r, start: start, end: end }); }
     return sem_emit_top(sem_accept(sem_emit(st, 2, start, end, 1), ty), TOp.TName { ty: ty, start: start, end: end });
 }
 fn finish_int(st: SemState, value: u64, start: u64, end: u64, exp: ExpTy) -> (result: SemState) {
@@ -8958,7 +9056,7 @@ fn finish_int_expr(st: SemState, left: Expr, exp: ExpTy) -> (result: SemState) {
 fn apply_bin_lit_r<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, op: u64, left: Expr, prior_tops: u64, start: u64, end: u64, rlit: bool, exp: ExpTy) -> (result: SemState) {
     let rty: SemType = st.last_ty;
     let total_tops: u64 = count_tops<P, N>(pages, stride, total, st.tops);
-    let delta: u64 = select(total_tops >= prior_tops, total_tops - prior_tops, 0);
+    let delta: u64 = dlex.safe_sub(total_tops, prior_tops);
     let split: TopsPrefixSplit = split_tops_prefix<P, N>(pages, stride, total, st.tops, delta);
     let left_st: SemState = finish_int_expr(SemState { ..st, tops: split.rest }, left, ExpTy.XSome { ty: rty });
     let merged_tops: TOpList = concat_tops_rev<P, N>(pages, stride, total, split.taken, left_st.tops);
@@ -10512,7 +10610,7 @@ fn check_arg_cons<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
 }
 fn check_arg_ty<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, actual: SemType, p: SemType, astart: u64, aend: u64) -> (result: SemState) {
     if sem_eq<P, N>(pages, stride, total, actual, p) { return st; }
-    if seq_borrow_ok<P, N>(pages, stride, total, actual, p) { return st; }
+    if seq_borrow_ok<P, N>(pages, stride, total, actual, p) || view_widen_ok_profile<P, N>(pages, stride, total, actual, p) { return st; }
     return sem_emit(st, 26, astart, aend, 1);
 }
 fn advance_call_arg<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, sig: Sig, t: ExprList, q: TyList, nh: Expr, start: u64, end: u64, exp: ExpTy) -> (result: SemState) {
@@ -10546,7 +10644,7 @@ fn finish_call_res<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
     };
 }
 fn finish_call_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, sig: Sig, top: TOp, r: SemType, start: u64, end: u64) -> (result: SemState) {
-    if sem_eq<P, N>(pages, stride, total, sig.result, r) { return sem_accept_top(st, sig.result, top); }
+    if sem_eq<P, N>(pages, stride, total, sig.result, r) || seq_borrow_ok<P, N>(pages, stride, total, sig.result, r) || view_widen_ok_profile<P, N>(pages, stride, total, sig.result, r) { return sem_accept_top(st, sig.result, top); }
     return sem_emit_top(sem_accept(sem_emit(st, 25, start, end, 1), sig.result), top);
 }
 // Projection seeds its base with no requirement; the record type is
@@ -11030,7 +11128,7 @@ fn finish_proj_exp<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
     };
 }
 fn finish_proj_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: SemState, fty: SemType, top: TOp, r: SemType, start: u64, end: u64) -> (result: SemState) {
-    if sem_eq<P, N>(pages, stride, total, fty, r) || seq_borrow_ok<P, N>(pages, stride, total, fty, r) { return sem_accept_top(st, fty, top); }
+    if sem_eq<P, N>(pages, stride, total, fty, r) || seq_borrow_ok<P, N>(pages, stride, total, fty, r) || view_widen_ok_profile<P, N>(pages, stride, total, fty, r) { return sem_accept_top(st, fty, top); }
     return sem_emit_top(sem_accept(sem_emit(st, 35, start, end, 1), fty), top);
 }
 // Function bodies: statement proving over the expression machine (F12).
@@ -11185,7 +11283,9 @@ fn validate_iterate_sequence<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
     let element: SemType = sequence_sem_element(source_ty);
     if !(st.profile_013) && is_u64_ty(element) { return reject_iterate<P, N>(pages, stride, total, st, rest, 91, expr_span(info.over_source).start, expr_span(info.over_source).end); }
     let ceiling: u64 = iterate_sequence_ceiling(source_ty);
-    let max_sequence: u64 = select(st.profile_013, 1024, 64);
+    let head: parser.Header = dlex.header<P, N>(pages, stride, total);
+    let profile_019: bool = profile_at_least_minor<P, N>(pages, stride, total, head.version_start, head.version_end, 19);
+    let max_sequence: u64 = select(profile_019, 4096, select(st.profile_013, 1024, 64));
     if is_poison(element) { return reject_iterate<P, N>(pages, stride, total, st, rest, 88, expr_span(info.over_source).start, expr_span(info.over_source).end); }
     if ceiling > max_sequence && !(iterate_generic_bound(source_ty)) { return reject_iterate<P, N>(pages, stride, total, st, rest, 89, expr_span(info.over_source).start, expr_span(info.over_source).end); }
     let work_bound: u64 = select(iterate_generic_bound(source_ty), max_sequence, ceiling);
@@ -11237,7 +11337,7 @@ fn prove_iterate_initial<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
     return open_iterate<P, N>(pages, stride, total, with_initial, rest, info, bound, state_ty);
 }
 fn loop_type_matches<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, actual: SemType, expected: SemType) -> (result: bool) {
-    return sem_eq<P, N>(pages, stride, total, actual, expected) || seq_borrow_ok<P, N>(pages, stride, total, actual, expected);
+    return sem_eq<P, N>(pages, stride, total, actual, expected) || seq_borrow_ok<P, N>(pages, stride, total, actual, expected) || view_widen_ok_profile<P, N>(pages, stride, total, actual, expected);
 }
 fn open_iterate<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: StmtWalk, rest: StmtList, info: IterateInfo, bound: u64, state_ty: SemType) -> (result: StmtWalk) {
     let inner0: ScopeStack = push_scope(st.env);
@@ -11333,7 +11433,7 @@ fn finish_let<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
 }
 fn match_obl<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: StmtWalk, actual: SemType, want_ty: SemType, obls: OblList, kind: u64, s: u64, e: u64) -> (result: OblList) {
     if sem_eq<P, N>(pages, stride, total, actual, want_ty) { return obls; }
-    if seq_borrow_ok<P, N>(pages, stride, total, actual, want_ty) { return obls; }
+    if seq_borrow_ok<P, N>(pages, stride, total, actual, want_ty) || view_widen_ok_profile<P, N>(pages, stride, total, actual, want_ty) { return obls; }
     return OblList.LCons { head: Obligation { kind: kind, start: s, end: e, status: 1 }, tail: obls };
 }
 fn dup_obl<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: StmtWalk, bind: BindRes, obls: OblList, a: u64, b: u64) -> (result: OblList) {

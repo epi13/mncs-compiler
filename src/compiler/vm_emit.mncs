@@ -3547,7 +3547,7 @@ fn verify_scalar_switch_arm_target(all_blocks: ssa.SsaBlockList, target: u64, jo
         ssa.Terminator.Jump { target: tgt, arguments: args } => tgt == join_target,
         ssa.Terminator.Branch { condition: c, yes: y, no: n, yes_args: ya, no_args: na } => true,
         ssa.Terminator.ScalarSwitch { subject: s, subject_ty: st, result_type: rt, source_start: ss, source_end: se, arm_count: ac, default_target: dt, join_target: inner_jt, cases: cs } => verify_nested_scalar_join(all_blocks, inner_jt, join_target),
-        ssa.Terminator.FiniteSwitch { subject: s, subject_ty: st, nominal_identity: ni, result_type: rt, source_start: ss, source_end: se, arm_count: ac, join_target: inner_jt, cases: cs } => false,
+        ssa.Terminator.FiniteSwitch { subject: s, subject_ty: st, nominal_identity: ni, result_type: rt, source_start: ss, source_end: se, arm_count: ac, join_target: inner_jt, cases: cs } => verify_nested_scalar_join(all_blocks, inner_jt, join_target),
         ssa.Terminator.Return { value: v } => false,
         ssa.Terminator.Fail => false
     };
@@ -4017,6 +4017,93 @@ fn emit_finite_dispatch_one(subject: u64, subj_ty: VmType, fail_blk_id: u64, st:
     };
 }
 
+record BoolSwitchScan {
+    rest: ssa.FiniteMatchCaseList,
+    has_true: bool,
+    true_target: u64,
+    true_args: ssa.IdList,
+    has_false: bool,
+    false_target: u64,
+    false_args: ssa.IdList,
+    count: u64,
+    ok: bool
+}
+fn scan_bool_switch_cases<P: Nat, N: Nat>(
+    pages: [[byte; up_to N]; up_to P], stride: u64, total: u64,
+    all_blocks: ssa.SsaBlockList, blk_id: u64, cases: ssa.FiniteMatchCaseList
+) -> (result: BoolSwitchScan) {
+    let initial: BoolSwitchScan = BoolSwitchScan {
+        rest: cases, has_true: false, true_target: 0, true_args: ssa.IdList.INil,
+        has_false: false, false_target: 0, false_args: ssa.IdList.INil, count: 0, ok: true
+    };
+    iterate i up_to 8 carrying st: BoolSwitchScan = initial {
+        if !(st.ok) || finite_cases_empty(st.rest) { return st; }
+        next st = scan_bool_switch_case_step<P, N>(pages, stride, total, all_blocks, blk_id, st);
+    }
+    return st;
+}
+fn scan_bool_switch_case_step<P: Nat, N: Nat>(
+    pages: [[byte; up_to N]; up_to P], stride: u64, total: u64,
+    all_blocks: ssa.SsaBlockList, blk_id: u64, st: BoolSwitchScan
+) -> (result: BoolSwitchScan) {
+    return match st.rest {
+        ssa.FiniteMatchCaseList.MCNil => st,
+        ssa.FiniteMatchCaseList.MCCons { head: cs, tail: rest } => scan_bool_switch_case_one<P, N>(pages, stride, total, all_blocks, blk_id, st, cs, rest)
+    };
+}
+fn scan_bool_switch_case_one<P: Nat, N: Nat>(
+    pages: [[byte; up_to N]; up_to P], stride: u64, total: u64,
+    all_blocks: ssa.SsaBlockList, blk_id: u64, st: BoolSwitchScan,
+    cs: ssa.FiniteMatchCase, rest: ssa.FiniteMatchCaseList
+) -> (result: BoolSwitchScan) {
+    let blk_lk: SsaBlkLookup = find_ssa_block_by_id(all_blocks, cs.target);
+    if !(blk_lk.found) || cs.target == blk_id { return BoolSwitchScan { ..st, rest: rest, ok: false }; }
+    let is_t: bool = decl.span_is_bool_true<P, N>(pages, stride, total, cs.variant_start, cs.variant_end);
+    let is_f: bool = decl.span_is_bool_false<P, N>(pages, stride, total, cs.variant_start, cs.variant_end);
+    if is_t && !(st.has_true) {
+        return BoolSwitchScan { ..st, rest: rest, has_true: true, true_target: cs.target, true_args: cs.arguments, count: st.count + 1 };
+    }
+    if is_f && !(st.has_false) {
+        return BoolSwitchScan { ..st, rest: rest, has_false: true, false_target: cs.target, false_args: cs.arguments, count: st.count + 1 };
+    }
+    return BoolSwitchScan { ..st, rest: rest, ok: false };
+}
+fn lower_bool_switch_block<P: Nat, N: Nat>(
+    pages: [[byte; up_to N]; up_to P], stride: u64, total: u64,
+    all_blocks: ssa.SsaBlockList,
+    blk_id: u64, params: VmValueList, insts: VmInstructionList, blk_inst_count: u64,
+    has_failure_target: bool, failure_target: u64,
+    val_types: VmValueList, blocks_acc: VmBlockList,
+    block_count: u64, inst_count: u64,
+    next_val_id: u64, next_inst_id: u64, next_blk_id: u64,
+    subject: u64, res_vm_ty: VmType, res_is_seq: bool, arm_count: u64, join_target: u64,
+    cases: ssa.FiniteMatchCaseList
+) -> (result: ScalarSwitchLowerResult) {
+    if arm_count != 2 || !(verify_scalar_switch_join_head(all_blocks, val_types, blk_id, join_target, res_vm_ty, res_is_seq)) {
+        return ScalarSwitchLowerResult { ok: false, error_code: 7, val_types: val_types, acc: blocks_acc, block_count: block_count, inst_count: inst_count, next_val_id: next_val_id, next_inst_id: next_inst_id, next_blk_id: next_blk_id };
+    }
+    let sc: BoolSwitchScan = scan_bool_switch_cases<P, N>(pages, stride, total, all_blocks, blk_id, cases);
+    if !(sc.ok) || !(sc.has_true) || !(sc.has_false) || sc.count != 2 || sc.true_target == sc.false_target {
+        return ScalarSwitchLowerResult { ok: false, error_code: 7, val_types: val_types, acc: blocks_acc, block_count: block_count, inst_count: inst_count, next_val_id: next_val_id, next_inst_id: next_inst_id, next_blk_id: next_blk_id };
+    }
+    let blk: VmBlock = VmBlock {
+        id: blk_id, is_error_path: false, parameters: params, instructions: insts,
+        terminator: VmTerminator.VmCondBranch {
+            condition: subject,
+            then_target: sc.true_target, then_arguments: sc.true_args,
+            else_target: sc.false_target, else_arguments: sc.false_args
+        },
+        has_failure_target: has_failure_target, failure_target: failure_target
+    };
+    return ScalarSwitchLowerResult {
+        ok: true, error_code: 0,
+        val_types: val_types,
+        acc: VmBlockList.VBCons { head: blk, tail: blocks_acc },
+        block_count: block_count + 1, inst_count: inst_count + blk_inst_count,
+        next_val_id: next_val_id, next_inst_id: next_inst_id, next_blk_id: next_blk_id
+    };
+}
+
 fn lower_finite_switch_block<P: Nat, N: Nat>(
     pages: [[byte; up_to N]; up_to P], stride: u64, total: u64,
     all_blocks: ssa.SsaBlockList, all_fins: VmFiniteTypeList,
@@ -4030,6 +4117,13 @@ fn lower_finite_switch_block<P: Nat, N: Nat>(
     cases: ssa.FiniteMatchCaseList
 ) -> (result: ScalarSwitchLowerResult) {
     let subj_lk: VmValTypeLookup = lookup_vm_value_type(val_types, subject);
+    if subj_lk.found && subj_lk.ty.valid && subj_lk.ty.kind == 1 {
+        return lower_bool_switch_block<P, N>(
+            pages, stride, total, all_blocks, blk_id, params, insts, blk_inst_count,
+            has_failure_target, failure_target, val_types, blocks_acc, block_count, inst_count,
+            next_val_id, next_inst_id, next_blk_id, subject, res_vm_ty, res_is_seq, arm_count, join_target, cases
+        );
+    }
     if !(subj_lk.found) || !(subj_lk.ty.valid) || subj_lk.ty.kind != 7 {
         return ScalarSwitchLowerResult { ok: false, error_code: 4, val_types: val_types, acc: blocks_acc, block_count: block_count, inst_count: inst_count, next_val_id: next_val_id, next_inst_id: next_inst_id, next_blk_id: next_blk_id };
     }
@@ -5758,7 +5852,7 @@ fn vm_type_seq_borrow_ok(actual: VmType, expected: VmType) -> (result: bool) {
         && actual.kind == expected.kind
         && actual.bits == expected.bits
         && actual.signed == expected.signed
-        && actual.bound_kind == 1
+        && (actual.bound_kind == 1 || actual.bound_kind == 2)
         && expected.bound_kind == 2
         && actual.bound_value > 0
         && actual.bound_value <= expected.bound_value
@@ -6684,7 +6778,7 @@ fn call_args_match_pair(caller: VmFunction, st: CallArgsMatchWalk, arg_val_id: u
 }
 fn call_args_match_check(caller: VmFunction, st: CallArgsMatchWalk, arg_val_id: u64, arg_rest: ssa.IdList, param: VmValue, param_rest: VmValueList) -> (result: CallArgsMatchWalk) {
     let arg_ty: VmType = vm_fn_find_value_type(caller, arg_val_id);
-    if !(vm_type_equal(arg_ty, param.ty)) {
+    if !(vm_type_equal(arg_ty, param.ty)) && !(vm_type_seq_borrow_ok(arg_ty, param.ty)) {
         return CallArgsMatchWalk { ..st, ok: false, done: true };
     }
     return CallArgsMatchWalk { args: arg_rest, params: param_rest, ok: true, done: false };
@@ -6723,7 +6817,7 @@ fn verify_block_call_one(caller: VmFunction, st: CallVerifyInstWalk, inst: VmIns
     if !(callee.found) {
         return CallVerifyInstWalk { ..st, rest: VmInstructionList.VINil, ok: false, error_code: 9, error_inst: inst.id };
     }
-    if !(vm_type_equal(inst.ty, callee.fn_item.result_type)) {
+    if !(vm_type_equal(inst.ty, callee.fn_item.result_type)) && !(vm_type_seq_borrow_ok(callee.fn_item.result_type, inst.ty)) {
         return CallVerifyInstWalk { ..st, rest: VmInstructionList.VINil, ok: false, error_code: 10, error_inst: inst.id };
     }
     if !(call_args_match_callee(caller, inst.inputs, callee.fn_item.inputs)) {
@@ -7535,7 +7629,7 @@ fn lower_target_selected_callable<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to
     if !(found.found) {
         return FnEmitWalk { index: 0, acc: VmFunctionList.VFNil, fn_count: 0, block_count: 0, inst_count: 0, ok: false, error_code: 9, error_function: 0, error_block: 0, error_inst: 0, error_detail: phase_failure_detail(target_callable, 3, 0, 0, 0, decl.invalid_semantic_identity(), 0, 0) };
     }
-    let fn_idx: u64 = select(found.index > 0, found.index - 1, 0);
+    let fn_idx: u64 = found.index -| 1;
     let decl_lk: FnDeclLookup = find_fn_decl_by_id<P, N>(pages, stride, total, unit.header, unit.fns, found.func.identity);
     if !(decl_lk.found) {
         return FnEmitWalk { index: fn_idx, acc: VmFunctionList.VFNil, fn_count: 0, block_count: 0, inst_count: 0, ok: false, error_code: 2, error_function: fn_idx, error_block: 0, error_inst: 0, error_detail: phase_failure_detail(found.func.identity, 3, 0, 0, 0, decl.invalid_semantic_identity(), 0, 0) };

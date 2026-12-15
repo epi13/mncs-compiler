@@ -380,7 +380,10 @@ def _run_or_resume_compiler_build(
             encoding="utf-8",
         )
 
+    t_dec0 = time.monotonic()
     res, wire_type_id, wire_sha = hosted._load_vm_batch_decoded_streaming(batch_out_path)
+    host_decode_seconds = round(time.monotonic() - t_dec0, 4)
+    batch_output_bytes = batch_out_path.stat().st_size if batch_out_path.is_file() else 0
     usage = res.get("record", {}).get("usage", {})
     outcome = res.get("outcome", {}).get("kind")
     generation_vm = {
@@ -397,6 +400,8 @@ def _run_or_resume_compiler_build(
         "max_memory_cells": usage.get("max_memory_cells"),
         "peak_rss_bytes": vm_rss,
         "execution_wall_seconds": round(vm_elapsed, 4),
+        "batch_output_bytes": batch_output_bytes,
+        "host_decode_seconds": host_decode_seconds,
     }
     if outcome != "completed":
         out = {
@@ -424,6 +429,7 @@ def _run_or_resume_compiler_build(
         "emitted_instruction_count": emitted["instruction_count"],
     })
 
+    t_pkg0 = time.monotonic()
     artifact = native_vm_artifact.package_native_vm_artifact(
         emitted,
         frozen["wrapper_bytes"],
@@ -441,17 +447,29 @@ def _run_or_resume_compiler_build(
     source_ascii_emit._assert_no_symbolic_bounds(ssa_mod)
     del ssa_mod
     gc.collect()
+    packaging_seconds = round(time.monotonic() - t_pkg0, 4)
 
+    t_seal0 = time.monotonic()
     art_sha256, art_len = hosted._stream_write_json_sha256(artifact, out_artifact_path)
+    sealing_write_seconds = round(time.monotonic() - t_seal0, 4)
     art_id = artifact["artifact_id"]
     callable_count = len(artifact["callables"])
     generic_count = len(artifact.get("generic_entrypoints", []))
     del artifact
     gc.collect()
 
+    t_adm0 = time.monotonic()
     admit = BATCH._admit_artifact(out_artifact_path)
+    vm_admission_seconds = round(time.monotonic() - t_adm0, 4)
     assert admit["ok"], f"Generated compiler failed fresh canonical VM admission: {admit}"
     assert admit["output"]["artifact_id"] == art_id
+    generation_vm["phase_timings"] = {
+        "vm_execution_and_serialization_seconds": round(vm_elapsed, 4),
+        "host_decode_seconds": host_decode_seconds,
+        "packaging_seconds": packaging_seconds,
+        "sealing_write_seconds": sealing_write_seconds,
+        "vm_admission_seconds": vm_admission_seconds,
+    }
 
     provenance = {
         "schema_version": "mncs.compiler.vm-hosted-artifact-provenance/2",
@@ -496,7 +514,7 @@ def _run_or_resume_compiler_build(
 
 def run_preflight(
     *,
-    parent_generation: str = "corrected_successor_a08ad74",
+    parent_generation: str = "latest",
     parent_artifact: Path | None = None,
     parent_receipt: Path | None = None,
     expected_parent_sha256: str | None = None,
@@ -549,7 +567,7 @@ def run_preflight(
 
 def run_build_generation(
     *,
-    parent_generation: str = "corrected_successor_a08ad74",
+    parent_generation: str = "latest",
     parent_artifact: Path | None = None,
     parent_receipt: Path | None = None,
     expected_parent_sha256: str | None = None,
@@ -773,7 +791,7 @@ def main(argv: list[str] | None = None) -> int:
 
     for name in ("preflight", "build"):
         p = sub.add_parser(name)
-        p.add_argument("--parent-generation", default="corrected_successor_a08ad74")
+        p.add_argument("--parent-generation", default="latest")
         p.add_argument("--parent-artifact", type=Path, default=None)
         p.add_argument("--parent-receipt", type=Path, default=None)
         p.add_argument("--expected-parent-sha256", default=None)

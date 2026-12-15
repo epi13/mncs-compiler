@@ -425,6 +425,29 @@ def _source_manifest_entries(srcs: list[tuple[str, Path, bytes]], ws: Path) -> l
     return out
 
 
+def _declared_module_name(raw: bytes, fallback: str) -> str:
+    for line in raw.decode("utf-8", errors="replace").splitlines():
+        s = line.strip()
+        if s.startswith("module ") and s.endswith(";"):
+            return s[len("module "):-1].strip()
+    return fallback
+
+
+def _source_closure_sha256(srcs: list[tuple[str, Path, bytes]]) -> str:
+    """Canonical SHA-256 binding a source closure by sorted (declared_module, file_sha256)."""
+    pairs = [
+        (_declared_module_name(raw, sid), hashlib.sha256(raw).hexdigest())
+        for sid, _, raw in srcs
+    ]
+    h = hashlib.sha256()
+    for mod, digest in sorted(pairs):
+        h.update(mod.encode("utf-8"))
+        h.update(b"\0")
+        h.update(digest.encode("ascii"))
+        h.update(b"\n")
+    return h.hexdigest()
+
+
 def _verify_compiler_artifact(
     compiler_artifact_path: Path | None,
     compiler_provenance_path: Path | None,
@@ -673,6 +696,7 @@ def run_campaign(
             vm_crashed = True
             crash_error = repr(exc)
 
+        src_entries = _source_manifest_entries(srcs, ws)
         row: dict = {
             "slice_name": name,
             "repository": repo_name,
@@ -681,7 +705,8 @@ def run_campaign(
             "compiler_role": compiler_info["compiler_role"],
             "compiler_artifact_id": compiler_info["artifact_id"],
             "compiler_artifact_sha256": compiler_info["artifact_sha256"],
-            "sources": _source_manifest_entries(srcs, ws),
+            "sources": src_entries,
+            "source_closure_sha256": _source_closure_sha256(srcs),
             "locked_stage0_oracle": {
                 "project_oracle": project_oracle_meta,
                 "execution_oracle": exec_oracle_meta,
@@ -785,6 +810,7 @@ def run_campaign(
                                 })
                     finally:
                         vm_app.close()
+                    row["generated_application"]["tampered_refused"] = prod._check_tampered_refusal(app_path)
                     row["phases"]["vm_execution"] = "passed" if app_exec_passed else "failed"
                     expected_exec_cases = len(EVIDENCE_VARIANTS) * len(EVIDENCE_VARIANTS)
                     executed_exec_cases = len(combos)
@@ -831,6 +857,7 @@ def run_campaign(
                             })
                     finally:
                         vm_app.close()
+                    row["generated_application"]["tampered_refused"] = prod._check_tampered_refusal(app_path)
                     row["phases"]["vm_execution"] = "passed" if app_exec_passed else "failed"
                     expected_exec_cases = len(EXIT_CLASS_VARIANTS)
                     executed_exec_cases = len(variants)

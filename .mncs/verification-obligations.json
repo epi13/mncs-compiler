@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 57,
+  "revision": 58,
   "obligations": [
     {
       "identity": "mncs-compiler.frontend-differential",
@@ -3362,6 +3362,187 @@
         "entrypoint": "mncs-test run",
         "source_paths": [
           "tests/decl_byte_bitwise_ops_suite.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.decl-bool-match-native",
+      "title": "Boolean match patterns prove cleanly across orderings and nesting while rejecting duplicates, non-exhaustive, wildcard, and payloads",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.decl.v1::check_bool_arms",
+        "mncs:0.2:function:mncs.compiler.decl.v1::verify_top_finite_match",
+        "mncs:0.2:function:mncs.compiler.ssa.v1::verify_finite_switch",
+        "mncs:0.2:function:mncs.compiler.vm_emit.v1::lower_bool_switch_block"
+      ],
+      "invalidation_dependencies": [
+        {
+          "kind": "file",
+          "path": "src/compiler/decl_lex.mncs"
+        },
+        {
+          "kind": "file",
+          "path": "src/compiler/decl.mncs"
+        },
+        {
+          "kind": "file",
+          "path": "src/compiler/ssa.mncs"
+        },
+        {
+          "kind": "file",
+          "path": "src/compiler/vm_emit.mncs"
+        },
+        {
+          "kind": "file",
+          "path": "tests/decl_bool_match_suite.mncs"
+        }
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/decl_bool_match_suite.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.decl-profile019-sequence-iterate-native",
+      "title": "Profile 0.19 admits 4096-element sequence iteration while preserving Profile 0.18 1024 ceiling and counted 1024 ceiling",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.decl.v1::validate_iterate_sequence",
+        "mncs:0.2:function:mncs.compiler.decl.v1::iterate_sequence_ceiling"
+      ],
+      "invalidation_dependencies": [
+        {
+          "kind": "file",
+          "path": "src/compiler/decl_lex.mncs"
+        },
+        {
+          "kind": "file",
+          "path": "src/compiler/decl.mncs"
+        },
+        {
+          "kind": "file",
+          "path": "tests/decl_profile019_sequence_iterate_suite.mncs"
+        }
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/decl_profile019_sequence_iterate_suite.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.decl-generic-lookahead-bracket-native",
+      "title": "Generic bracket lookahead avoids u64 subtraction underflow on closing ] when square depth is zero",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.decl_lex.v1::generic_bracket_step",
+        "mncs:0.2:function:mncs.compiler.decl_lex.v1::safe_sub"
+      ],
+      "invalidation_dependencies": [
+        {
+          "kind": "file",
+          "path": "src/compiler/decl_lex.mncs"
+        },
+        {
+          "kind": "file",
+          "path": "src/compiler/decl.mncs"
+        },
+        {
+          "kind": "file",
+          "path": "tests/decl_generic_lookahead_bracket_suite.mncs"
+        }
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/decl_generic_lookahead_bracket_suite.mncs"
         ],
         "library_paths": [
           "src"

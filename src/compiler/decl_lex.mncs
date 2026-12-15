@@ -23,8 +23,28 @@ fn is_operand_start(kind: u64) -> (result: bool) {
 // one operator, or stop/fail. Every action either consumes input, shrinks a
 // stack, or terminates, so byte-count fuel always suffices.
 fn finite_pattern_start<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, token: lexer.Token) -> (result: bool) {
+    if token.kind == 38 || token.kind == 39 { return true; }
     if token.kind != 4 { return false; }
     return !(scalar_match_underscore<P, N>(pages, stride, total, token.start, token.end));
+}
+fn span_is_true<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
+    if end != start + 4 || end > total { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, start) == 116
+        && segment.byte_at_global<P, N>(pages, stride, total, start + 1) == 114
+        && segment.byte_at_global<P, N>(pages, stride, total, start + 2) == 117
+        && segment.byte_at_global<P, N>(pages, stride, total, start + 3) == 101;
+}
+fn span_is_false<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
+    if end != start + 5 || end > total { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, start) == 102
+        && segment.byte_at_global<P, N>(pages, stride, total, start + 1) == 97
+        && segment.byte_at_global<P, N>(pages, stride, total, start + 2) == 108
+        && segment.byte_at_global<P, N>(pages, stride, total, start + 3) == 115
+        && segment.byte_at_global<P, N>(pages, stride, total, start + 4) == 101;
+}
+fn safe_sub(a: u64, b: u64) -> (result: u64) {
+    if a >= b { return a - b; }
+    return 0;
 }
 fn scalar_match_underscore<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: bool) {
     return end == start + 1 && segment.byte_at_global<P, N>(pages, stride, total, start) == 95;
@@ -197,7 +217,7 @@ fn generic_bracket_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
     if token.kind == 58 { return LtScan { cursor: token.end, depth: st.depth + 1, square: st.square, steps: st.steps + 1, found: false, done: false }; }
     if token.kind == 69 { return LtScan { cursor: token.end, depth: st.depth, square: st.square + 1, steps: st.steps + 1, found: false, done: false }; }
     if token.kind == 70 {
-        let square: u64 = select(st.square == 0, 0, st.square - 1);
+        let square: u64 = safe_sub(st.square, 1);
         return LtScan { cursor: token.end, depth: st.depth, square: square, steps: st.steps + 1, found: false, done: false };
     }
     if token.kind == 59 {
