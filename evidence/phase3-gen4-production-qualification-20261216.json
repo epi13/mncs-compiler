@@ -1,0 +1,953 @@
+{
+  "schema_version": "mncs.compiler.phase3-gen4-production-qualification/1",
+  "observed_at": "2026-12-16T14:24:31Z",
+  "environment_session_id": "ses_59cffffb06fbd6d9",
+  "evidence_accounting_policy": "generation_bound_zero_hardcoded_priors",
+  "compiler_under_test": {
+    "generation": "gen4_b5b93b4",
+    "generation_kind": "verified_fixed_point_generation",
+    "artifact_id": "sha256:168c58e3c73ce2d967119e0737eb9d42022efd95c101b1be35832b48f87e2224",
+    "artifact_sha256": "356c921302118eed87c085745e2ce5fc0170c37bdb2e61af0ac52ef704727601",
+    "manifest_sha256": "f9bcac7876f20a8127f2b0dd923bb69b9b0fedba9427e8e0e99b68776799e9db",
+    "sealing_compiler_revision": "b5b93b49518411a92e3be1d51847d9608ef9f66d",
+    "provenance_verified": true,
+    "fixed_point_receipt": "evidence/stage2-gen4-b5b93b4-fixed-point-20261216.json",
+    "stage1_to_stage2_rebuild": "PASS_BYTE_IDENTICAL_FIXED_POINT"
+  },
+  "canonical_vm": {
+    "revision": "3564465cf9d4c14d60b2bcb21e1e9897e2c3ed4d",
+    "bin": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+    "sha256": "1117c1b5ae0bbefea1c1292d380eace41ac1f1b14848ba46bddf07019adb3d60"
+  },
+  "locked_stage0_oracles": {
+    "project_oracle": {
+      "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+      "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+      "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+      "mode": "project_oracle"
+    },
+    "cre1_execution_oracle": {
+      "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs",
+      "sha256": "bb117503a5036007961a8b6f735909f0fe5896aabeb12786594061440a15ebf6",
+      "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+      "mode": "mncs call"
+    },
+    "cli_outcome_execution_oracle": {
+      "executable": "/home/epi13/Documents/Projects/mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+      "sha256": "95e362d0ba6b0dd053edee6452775bd2487e4b3d8b33d119c4668962a3710c26",
+      "revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+      "mode": "Stage0ModuleOracle"
+    }
+  },
+  "gen3_vs_gen4_comparison": {
+    "core_conformance_15_targets": {
+      "gen3_17e820c": "14/15 (debug-diagnostic-coherence refused)",
+      "gen4_b5b93b4": "15/15 (13 positive + 2 negative, 0 discrepancies)"
+    },
+    "behaviorally_verified_production_modules": {
+      "denominator": 120,
+      "gen3_17e820c": 52,
+      "gen3_17e820c_percent": 43.33,
+      "gen4_b5b93b4": 63,
+      "gen4_b5b93b4_percent": 52.5,
+      "net_gain_modules": 11,
+      "gen4_zero_hardcoded_priors": true
+    },
+    "genuine_compiler_discrepancies": {
+      "gen3_17e820c": 10,
+      "gen4_b5b93b4": 0
+    },
+    "hosted_compiler_runtime_traps": {
+      "gen3_17e820c": 1,
+      "gen4_b5b93b4": 0
+    },
+    "repositories_with_verified_parity": {
+      "gen3_17e820c": 6,
+      "gen4_b5b93b4": 7
+    },
+    "decl_mncs_capacity_pressure": {
+      "gen3_17e820c": {
+        "pages_1024": 987,
+        "ceiling": 1024,
+        "headroom_pages": 37,
+        "level": "critical"
+      },
+      "gen4_b5b93b4": {
+        "pages_1024": 952,
+        "ceiling": 1024,
+        "headroom_pages": 72,
+        "level": "warning"
+      }
+    },
+    "build_resources": {
+      "gen3_build_steps": 86139557506,
+      "gen4_build_from_gen3_steps": 89583012178,
+      "gen4_fixed_point_rebuild_steps": 89607293824,
+      "gen3_peak_cells": 22297975,
+      "gen4_peak_cells": 22448883,
+      "gen4_build_phase_timings": {
+        "vm_execution_and_serialization_seconds": 67150.9103,
+        "host_decode_seconds": 16.3878,
+        "packaging_seconds": 17.3039,
+        "sealing_write_seconds": 9.748,
+        "vm_admission_seconds": 1.9985
+      },
+      "gen4_fixed_point_phase_timings": {
+        "vm_execution_and_serialization_seconds": 65938.2113,
+        "host_decode_seconds": 16.8407,
+        "packaging_seconds": 17.9273,
+        "sealing_write_seconds": 10.0118,
+        "vm_admission_seconds": 2.0439
+      }
+    }
+  },
+  "core_conformance_15_targets": {
+    "summary": {
+      "total_cases": 15,
+      "positive_pass_matches_stage0": [
+        "cli-outcome",
+        "lang-cre1-combine",
+        "vm-batch-summary",
+        "vm-request-policy",
+        "cli-token",
+        "cli-schema",
+        "cli-parse",
+        "cli-render",
+        "cli-dispatch",
+        "env-doctor-unavailable",
+        "test-compile-verdict",
+        "ls-status-query",
+        "debug-diagnostic-coherence"
+      ],
+      "negative_refusal_matches_stage0": [
+        "doctor-healthy-pair-bare-use",
+        "lang-cre1-non-exhaustive"
+      ],
+      "discrepancies": []
+    },
+    "total_wall_seconds": 1486.329,
+    "cases": {
+      "cli-dispatch": {
+        "repository": "mncs-cli",
+        "target_callable": "mncs:0.2:function:mncs.cli.app.v1::dispatch",
+        "verdict": "COMPILER_PASS_MATCHES_STAGE0",
+        "source_closure_sha256": "49c42a157b3ac03d7a62eb503aaee4bf7550a7e962906eebbbad241dd252bb3c",
+        "compiler_steps": 274607244,
+        "compiler_max_memory_cells": 698224,
+        "artifact_id": "sha256:23b5d7befc1a6b4f22f4a38a262573d99f3ebf4f7e4d5c4f3c4888fccc246cb6",
+        "artifact_sha256": "90cf00ab1789278011be81841823634e1f4048c2127e025d621d1856e725b4bf",
+        "tampered_refused": true,
+        "cases_passed": 22,
+        "total_cases": 22
+      },
+      "cli-outcome": {
+        "repository": "mncs-cli",
+        "target_callable": "mncs:0.2:function:mncs.cli.outcome.v1::exit_code",
+        "verdict": "COMPILER_PASS_MATCHES_STAGE0",
+        "source_closure_sha256": "63572cc452053df15973c35846e74b7a3c58cb690bb827a771be81cb56851af2",
+        "compiler_steps": 11764190,
+        "compiler_max_memory_cells": 63810,
+        "artifact_id": "sha256:56c23c53e592375b9b7825417d13a1ad0972c26b5b170cd7975cf1b23efb5c74",
+        "artifact_sha256": "b48a9ba8cc4dac78e80039b5f4123388a40ee8c226cd5878126832ff26a1c7e0",
+        "tampered_refused": true,
+        "cases_passed": 6,
+        "total_cases": 6
+      },
+      "cli-parse": {
+        "repository": "mncs-cli",
+        "target_callable": "mncs:0.2:function:mncs.cli.parse.v1::parse_args",
+        "verdict": "COMPILER_PASS_MATCHES_STAGE0",
+        "source_closure_sha256": "2a7755865d5675bd145fdb4594dfaa60be73bf0df142346fef9f75c209645a6a",
+        "compiler_steps": 83618864,
+        "compiler_max_memory_cells": 228650,
+        "artifact_id": "sha256:0c4916f4b89cfd04b461cbc11f6c604bab90ee86df513597946830d0d3e621df",
+        "artifact_sha256": "eb4b1ac33058f066f7c236ae9c5ffe39eed10547e6cd2689e53eec151737136f",
+        "tampered_refused": true,
+        "cases_passed": 7,
+        "total_cases": 7
+      },
+      "cli-render": {
+        "repository": "mncs-cli",
+        "target_callable": "mncs:0.2:function:mncs.cli.render.v1::finish",
+        "verdict": "COMPILER_PASS_MATCHES_STAGE0",
+        "source_closure_sha256": "d8e7d58a17da90492854323cd0d6a038c9d14581356b242e5de2464fbf7fe8f1",
+        "compiler_steps": 11133350,
+        "compiler_max_memory_cells": 50903,
+        "artifact_id": "sha256:e2ec6fc7df74dc2ff45f10c328d1f8a748269bc2695ba87dbf67b69d1372fc2f",
+        "artifact_sha256": "7c659331d19c6efcf0b7975352cbd7a0ff20a2d4d8ea6d776505730a3d90e8ee",
+        "tampered_refused": true,
+        "cases_passed": 4,
+        "total_cases": 4
+      },
+      "cli-schema": {
+        "repository": "mncs-cli",
+        "target_callable": "mncs:0.2:function:mncs.cli.schema.v1::find_option",
+        "verdict": "COMPILER_PASS_MATCHES_STAGE0",
+        "source_closure_sha256": "e8515ad343d6b0cf578eedc00c096dc2d98dee62a7043c52d6a4c51799b8b881",
+        "compiler_steps": 28673175,
+        "compiler_max_memory_cells": 125482,
+        "artifact_id": "sha256:4eab27d28960215261ad8d014a439b41ae0734afd7756f3a1267917800c20c9e",
+        "artifact_sha256": "5453ffef025a02eb9405e072cee8a16a3f17c0bd09ebbec45a7efd3d7125c6fe",
+        "tampered_refused": true,
+        "cases_passed": 5,
+        "total_cases": 5
+      },
+      "cli-token": {
+        "repository": "mncs-cli",
+        "target_callable": "mncs:0.2:function:mncs.cli.token.v1::from_entry",
+        "verdict": "COMPILER_PASS_MATCHES_STAGE0",
+        "source_closure_sha256": "3e6acf14c9cefc44ddd9c9f62fde2b0d2ce1db36a0c5825856c63d5e3de6cd92",
+        "compiler_steps": 18720053,
+        "compiler_max_memory_cells": 68234,
+        "artifact_id": "sha256:2c052187bf5ee80cb9b7e796f2ca2931ec76945a255f869152ee0bc02ba69cbe",
+        "artifact_sha256": "5877b725a6df625015b8c30a93e3e00e3f3b4e3cf2b7b4fc9c1e43741206e7e7",
+        "tampered_refused": true,
+        "cases_passed": 7,
+        "total_cases": 7
+      },
+      "debug-diagnostic-coherence": {
+        "repository": "mncs-debug",
+        "target_callable": "mncs:0.2:function:mncs.debug.diagnostic_coherence::evaluate_failure",
+        "verdict": "COMPILER_PASS_MATCHES_STAGE0",
+        "source_closure_sha256": "5311db1c9ebf82a343ac07bf3853d2a490d1dd1d462e6d8f9ddc99c5c57ab71a",
+        "compiler_steps": 76470002,
+        "compiler_max_memory_cells": 282879,
+        "artifact_id": "sha256:45b3d0d5c187bbdaa2e96773f36e9ca748ccaf783b9220f22c36b39c3e83beb9",
+        "artifact_sha256": "5c61a0f9cf27dc031e1ee8ee86869e22035fa7b91ad68ce387b5059ecc22bbb2",
+        "tampered_refused": true,
+        "cases_passed": 6,
+        "total_cases": 6
+      },
+      "doctor-healthy-pair-bare-use": {
+        "repository": "mncs-doctor",
+        "target_callable": "mncs:0.2:function:healthy.main::run",
+        "verdict": "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE",
+        "source_closure_sha256": "a9fec66022ffea89442285546ab5284aebd87551f894471012934373d9449155",
+        "compiler_steps": 91733,
+        "compiler_max_memory_cells": 3258,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "tampered_refused": null,
+        "cases_passed": null,
+        "total_cases": null
+      },
+      "env-doctor-unavailable": {
+        "repository": "mncs-environment",
+        "target_callable": "mncs:0.2:function:mncs.environment.doctor_unavailable_classification_v1::classify_binding",
+        "verdict": "COMPILER_PASS_MATCHES_STAGE0",
+        "source_closure_sha256": "1ea7d4dba7d7b6f0bb995abc329800c1b10a8dd656617b3f9e23881144bcb51f",
+        "compiler_steps": 17045538,
+        "compiler_max_memory_cells": 94053,
+        "artifact_id": "sha256:c70f036ec60252e46ca00ea1d37c1164485e3de26e5dc6bb637251a6ad896624",
+        "artifact_sha256": "cf0d289d00b4b4e814523d126136e472e214ae651ac9c80c2189c736674cdc57",
+        "tampered_refused": true,
+        "cases_passed": 6,
+        "total_cases": 6
+      },
+      "lang-cre1-combine": {
+        "repository": "mncs-language",
+        "target_callable": "mncs:0.2:function:examples.cre1::candidate",
+        "verdict": "COMPILER_PASS_MATCHES_STAGE0",
+        "source_closure_sha256": "534e0c0d1051cc1c588b3703f7baa6801ad75bb283cd0c571b636b6d9f15849e",
+        "compiler_steps": 1529523,
+        "compiler_max_memory_cells": 19931,
+        "artifact_id": "sha256:e710a8e2baeec86066c8c1d459cbcc1e1a0b6ca555874b8f6baff61ea562c821",
+        "artifact_sha256": "8cf0a8a95e46577d5bc547757e8ceea1eea20e985467d7ac48cda66ceddad0e3",
+        "tampered_refused": true,
+        "cases_passed": 9,
+        "total_cases": 9
+      },
+      "lang-cre1-non-exhaustive": {
+        "repository": "mncs-language",
+        "target_callable": "mncs:0.2:function:examples.cre1_non_exhaustive::candidate",
+        "verdict": "COMPILER_REFUSED_MATCHES_STAGE0_NEGATIVE",
+        "source_closure_sha256": "344059fea264fed981f0ad496ecc7e28291762fb593de4c5956b13599a780fd0",
+        "compiler_steps": 145874,
+        "compiler_max_memory_cells": 5981,
+        "artifact_id": null,
+        "artifact_sha256": null,
+        "tampered_refused": null,
+        "cases_passed": null,
+        "total_cases": null
+      },
+      "ls-status-query": {
+        "repository": "mncs-language-service",
+        "target_callable": "mncs:0.2:function:mncs.language_service.status_query.v1::summarize_obligations",
+        "verdict": "COMPILER_PASS_MATCHES_STAGE0",
+        "source_closure_sha256": "41a37ca72040a8e0358b298b21bb3fedea51309d0555a1765a7c5b3def9ba704",
+        "compiler_steps": 14398393,
+        "compiler_max_memory_cells": 55179,
+        "artifact_id": "sha256:7a20cdce7ebcd2b93c715a0de894f3882a64435ef90cf1407a80d520dc021f7c",
+        "artifact_sha256": "ecdf6f71b086b185c94f66e643ddacb75a7ef9886648792f051d9d2c82482c01",
+        "tampered_refused": true,
+        "cases_passed": 6,
+        "total_cases": 6
+      },
+      "test-compile-verdict": {
+        "repository": "mncs-test",
+        "target_callable": "mncs:0.2:function:mncs.test.compile_verdict_v1::evaluate",
+        "verdict": "COMPILER_PASS_MATCHES_STAGE0",
+        "source_closure_sha256": "f53e9a2abcd4fdddaab2530d1d6b4c5644f7224f2971171831d6ded426d707b2",
+        "compiler_steps": 24686090,
+        "compiler_max_memory_cells": 146389,
+        "artifact_id": "sha256:6bc78f648670b25a523aceb7fb2e858e550313596e7fbc38f8ff531be346d1bd",
+        "artifact_sha256": "9b1f2a175004ae1a625752da77d6a67c66f3614af387b0191c706575767b65d7",
+        "tampered_refused": true,
+        "cases_passed": 6,
+        "total_cases": 6
+      },
+      "vm-batch-summary": {
+        "repository": "mncs-vm",
+        "target_callable": "mncs:0.2:function:mncs.vm.batch_summary.v1::summarize_chunk",
+        "verdict": "COMPILER_PASS_MATCHES_STAGE0",
+        "source_closure_sha256": "ff9d62ed49de51a0a82266edd98179f322f712fde57e626e8453d52e4b904e5c",
+        "compiler_steps": 58579808,
+        "compiler_max_memory_cells": 108184,
+        "artifact_id": "sha256:78a5b58c72ce9cb25ede153d3f91e4f570b54c93e0ad09185df99f881d71b594",
+        "artifact_sha256": "70952fbe656bf6fdddbcd6fb97980b551d2287c7a0dddbda07b38ed196407893",
+        "tampered_refused": true,
+        "cases_passed": 12,
+        "total_cases": 12
+      },
+      "vm-request-policy": {
+        "repository": "mncs-vm",
+        "target_callable": "mncs:0.2:function:mncs.vm.request_policy.v1::resolve_request_policy_for_workload",
+        "verdict": "COMPILER_PASS_MATCHES_STAGE0",
+        "source_closure_sha256": "4945e723d9a379b26645c1b9d2e85ffac622e8098a005e100b4d9578c48e0f49",
+        "compiler_steps": 123770264,
+        "compiler_max_memory_cells": 250051,
+        "artifact_id": "sha256:1b78f27ca92ff66023c00b930c7b5bd17d4ac36187ea02e65955ac8a864ab365",
+        "artifact_sha256": "745763d0127202c47a208644575f8d01c7c3e737cccaf58d4716de56cea9e7b4",
+        "tampered_refused": true,
+        "cases_passed": 36,
+        "total_cases": 36
+      }
+    }
+  },
+  "production_expansion_campaign": {
+    "summary": {
+      "targets_attempted_in_campaign": 57,
+      "targets_behaviorally_verified_in_campaign": 53,
+      "distinct_behaviorally_verified_modules_in_campaign": 52,
+      "accepted_generation_bound_external_modules": 12,
+      "rejected_external_evidence_entries": 1,
+      "cumulative_behaviorally_verified_modules": 63,
+      "cumulative_behaviorally_verified_percent": 52.5,
+      "operationally_representative_verified_modules": 63,
+      "cumulative_behaviorally_verified_by_repository": {
+        "mncs-cli": 6,
+        "mncs-debug": 1,
+        "mncs-environment": 7,
+        "mncs-language-service": 5,
+        "mncs-stdlib": 29,
+        "mncs-test": 13,
+        "mncs-vm": 2
+      },
+      "reachable_only_compiled_dependency_modules": 0,
+      "negative_and_diagnostic_controls_verified": 2,
+      "genuine_compiler_discrepancies": 0,
+      "hosted_compiler_runtime_traps": 0,
+      "unsupported_language_features": 4,
+      "resource_and_infrastructure_failures": 0,
+      "total_wall_seconds": 1749.16
+    },
+    "qualification_accounting": {
+      "source_parsing_and_declaration_proof_modules": 67,
+      "reachable_compiled_dependencies_only_modules": 0,
+      "emitted_and_admitted_executable_entrypoints": 64,
+      "behaviorally_verified_entrypoints": 65,
+      "behaviorally_verified_modules": 63,
+      "operationally_representative_production_modules": 63,
+      "diagnostic_and_recovery_controls_verified": 2,
+      "unsupported_capabilities": 4,
+      "genuine_discrepancies": 0,
+      "hosted_compiler_runtime_traps": 0,
+      "resource_and_infrastructure_failures": 0
+    },
+    "external_evidence_validation": {
+      "receipt_paths": [
+        "/tmp/gen4-core-conformance-15.json"
+      ],
+      "accepted_count": 12,
+      "rejected_count": 1,
+      "accepted_modules": [
+        "mncs.cli.app.v1",
+        "mncs.cli.outcome.v1",
+        "mncs.cli.parse.v1",
+        "mncs.cli.render.v1",
+        "mncs.cli.schema.v1",
+        "mncs.cli.token.v1",
+        "mncs.debug.diagnostic_coherence",
+        "mncs.environment.doctor_unavailable_classification_v1",
+        "mncs.language_service.status_query.v1",
+        "mncs.test.compile_verdict_v1",
+        "mncs.vm.batch_summary.v1",
+        "mncs.vm.request_policy.v1"
+      ],
+      "rejected_entries": [
+        {
+          "id": "lang-cre1-combine",
+          "module": "examples.cre1",
+          "repository": "mncs-language",
+          "reasons": [
+            "module_not_in_workspace"
+          ]
+        }
+      ]
+    },
+    "behaviorally_verified_modules_by_repository": {
+      "mncs-cli": [
+        "mncs.cli.app.v1",
+        "mncs.cli.outcome.v1",
+        "mncs.cli.parse.v1",
+        "mncs.cli.render.v1",
+        "mncs.cli.schema.v1",
+        "mncs.cli.token.v1"
+      ],
+      "mncs-stdlib": [
+        "mncs.core.bounds.v1",
+        "mncs.core.bytes.v1",
+        "mncs.core.contracts.v1",
+        "mncs.core.identity.v1",
+        "mncs.core.logic.v1",
+        "mncs.core.ordering.v1",
+        "mncs.core.partition.v1",
+        "mncs.core.proof_term.v1",
+        "mncs.core.random.v1",
+        "mncs.core.result.v1",
+        "mncs.core.sequences.v1",
+        "mncs.core.status.v1",
+        "mncs.core.version.v1",
+        "mncs.family.rfc_status.v1",
+        "mncs.std.application.v1",
+        "mncs.std.budget.v1",
+        "mncs.std.clock.v1",
+        "mncs.std.encoding.v1",
+        "mncs.std.fixed.v1",
+        "mncs.std.fnv1a.v1",
+        "mncs.std.json.v1",
+        "mncs.std.json_emit.v1",
+        "mncs.std.sha256.v1",
+        "mncs.std.sort.v1",
+        "mncs.std.task.v1",
+        "mncs.std.text_scan.v1",
+        "mncs.std.text_view.v1",
+        "mncs.std.token_set.v1",
+        "mncs.std.utf8_primitives.v1"
+      ],
+      "mncs-debug": [
+        "mncs.debug.diagnostic_coherence"
+      ],
+      "mncs-environment": [
+        "mncs.environment.context_budget_plan_v1",
+        "mncs.environment.demand_correlation_v1",
+        "mncs.environment.doctor_repair_delta_v1",
+        "mncs.environment.doctor_unavailable_classification_v1",
+        "mncs.environment.readiness_summary_v1",
+        "mncs.environment.readiness_tokens_v1",
+        "mncs.environment.update_capsule_classification_v1"
+      ],
+      "mncs-language-service": [
+        "mncs.language_service.call_relation_summary.v1",
+        "mncs.language_service.coordinate_map.v1",
+        "mncs.language_service.filter_query.v1",
+        "mncs.language_service.semantic_capsule.v1",
+        "mncs.language_service.status_query.v1"
+      ],
+      "mncs-test": [
+        "mncs.test.assertions",
+        "mncs.test.compile_verdict_v1",
+        "mncs.test.digest",
+        "mncs.test.generative",
+        "mncs.test.identity_sort_v1",
+        "mncs.test.inventory_filter_v2",
+        "mncs.test.json_token_cursor_v1",
+        "mncs.test.process_transport_adjudication_v1",
+        "mncs.test.result_summary_v1",
+        "mncs.test.runner",
+        "mncs.test.snapshot",
+        "mncs.test.suite",
+        "mncs.test.verification_selection_v1"
+      ],
+      "mncs-vm": [
+        "mncs.vm.batch_summary.v1",
+        "mncs.vm.request_policy.v1"
+      ]
+    },
+    "unsupported_language_features": [
+      {
+        "id": "stdlib-core-numeric",
+        "module": "mncs.core.numeric.v1",
+        "reason": "simd_vec_type"
+      },
+      {
+        "id": "test-obligation-selection",
+        "module": "mncs.test.obligation_selection",
+        "reason": "Stage-0 compile_application status=rejected"
+      },
+      {
+        "id": "test-verification-recall",
+        "module": "mncs.test.verification_recall_v1",
+        "reason": "Stage-0 compile_application status=rejected"
+      },
+      {
+        "id": "test-execution-adjudication",
+        "module": "mncs.test.execution_adjudication_v1",
+        "reason": "Stage-0 compile_application status=unsupported"
+      }
+    ],
+    "directly_exercised_entrypoints": [
+      {
+        "id": "stdlib-core-bounds",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.core.bounds.v1::clamp_i64",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-core-bytes",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.core.bytes.v1::xor",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-core-contracts",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.core.contracts.v1::implies",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-core-identity",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.core.identity.v1::make",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-core-logic",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.core.logic.v1::bool_and",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-core-ordering",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.core.ordering.v1::min_i64",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-core-partition",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.core.partition.v1::partition_nonnegative",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-core-proof-term",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.core.proof_term.v1::is_binder_code",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-core-random",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.core.random.v1::lcg_next",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-core-result",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.core.result.v1::divide",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-core-sequences",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.core.sequences.v1::make_found",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-core-version",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.core.version.v1::make",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-core-numeric",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.core.numeric.v1::sum4_wrap",
+        "qualification_tier": "operational",
+        "status": "unsupported_language_feature"
+      },
+      {
+        "id": "stdlib-family-rfc-status",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.family.rfc_status.v1::rank",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-std-application",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.std.application.v1::failure",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-std-budget",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.std.budget.v1::start",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-std-clock",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.std.clock.v1::elapsed",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-std-encoding",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.std.encoding.v1::encode_u32",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-std-fixed",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.std.fixed.v1::score",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-std-fnv1a",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.std.fnv1a.v1::step",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-std-json",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.std.json.v1::is_hex",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-std-json-emit",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.std.json_emit.v1::open",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-std-sha256",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.std.sha256.v1::rotr",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-std-sha256-digest",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.std.sha256.v1::digest_standard",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-std-sort",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.std.sort.v1::candidate_sort_dedup",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-std-task",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.std.task.v1::spawn",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-std-token-set",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.std.token_set.v1::candidate_contains",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-core-status",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.core.status.v1::dominate",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-std-text-scan",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.std.text_scan.v1::count_words",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-std-text-view",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.std.text_view.v1::matches16",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "stdlib-std-utf8-primitives",
+        "repository": "mncs-stdlib",
+        "target_callable": "mncs:0.2:function:mncs.std.utf8_primitives.v1::is_utf8_continuation",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "test-assertions",
+        "repository": "mncs-test",
+        "target_callable": "mncs:0.2:function:mncs.test.assertions::equals_i64",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "test-suite",
+        "repository": "mncs-test",
+        "target_callable": "mncs:0.2:function:mncs.test.suite::verdict_for",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "test-generative",
+        "repository": "mncs-test",
+        "target_callable": "mncs:0.2:function:mncs.test.generative::replay",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "test-snapshot",
+        "repository": "mncs-test",
+        "target_callable": "mncs:0.2:function:mncs.test.snapshot::bytes",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "test-runner",
+        "repository": "mncs-test",
+        "target_callable": "mncs:0.2:function:mncs.test.runner::is_native",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "test-identity-sort",
+        "repository": "mncs-test",
+        "target_callable": "mncs:0.2:function:mncs.test.identity_sort_v1::compare",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "test-obligation-selection",
+        "repository": "mncs-test",
+        "target_callable": "mncs:0.2:function:mncs.test.obligation_selection::identity_builder_empty",
+        "qualification_tier": "operational",
+        "status": "unsupported_language_feature"
+      },
+      {
+        "id": "test-verification-recall",
+        "repository": "mncs-test",
+        "target_callable": "mncs:0.2:function:mncs.test.verification_recall_v1::empty_decision",
+        "qualification_tier": "operational",
+        "status": "unsupported_language_feature"
+      },
+      {
+        "id": "test-verification-selection",
+        "repository": "mncs-test",
+        "target_callable": "mncs:0.2:function:mncs.test.verification_selection_v1::work_inventory",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "test-digest",
+        "repository": "mncs-test",
+        "target_callable": "mncs:0.2:function:mncs.test.digest::clamp_cap",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "test-process-transport-adjudication",
+        "repository": "mncs-test",
+        "target_callable": "mncs:0.2:function:mncs.test.process_transport_adjudication_v1::is_request_schema",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "test-execution-adjudication",
+        "repository": "mncs-test",
+        "target_callable": "mncs:0.2:function:mncs.test.execution_adjudication_v1::request_schema",
+        "qualification_tier": "accessor_only",
+        "status": "unsupported_language_feature"
+      },
+      {
+        "id": "test-inventory-filter",
+        "repository": "mncs-test",
+        "target_callable": "mncs:0.2:function:mncs.test.inventory_filter_v2::contains_substring",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "test-result-summary",
+        "repository": "mncs-test",
+        "target_callable": "mncs:0.2:function:mncs.test.result_summary_v1::test_verdict",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "test-json-token-cursor",
+        "repository": "mncs-test",
+        "target_callable": "mncs:0.2:function:mncs.test.json_token_cursor_v1::cursor_scalar_start_kind_v1",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "env-demand-correlation",
+        "repository": "mncs-environment",
+        "target_callable": "mncs:0.2:function:mncs.environment.demand_correlation_v1::same",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "env-context-budget-plan",
+        "repository": "mncs-environment",
+        "target_callable": "mncs:0.2:function:mncs.environment.context_budget_plan_v1::selected_size",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "env-doctor-repair-delta",
+        "repository": "mncs-environment",
+        "target_callable": "mncs:0.2:function:mncs.environment.doctor_repair_delta_v1::binding_recovered",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "env-readiness-summary",
+        "repository": "mncs-environment",
+        "target_callable": "mncs:0.2:function:mncs.environment.readiness_summary_v1::same_status",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "env-readiness-tokens",
+        "repository": "mncs-environment",
+        "target_callable": "mncs:0.2:function:mncs.environment.readiness_tokens_v1::parse_path_actual",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "env-update-capsule-classification",
+        "repository": "mncs-environment",
+        "target_callable": "mncs:0.2:function:mncs.environment.update_capsule_classification_v1::key_is_valid",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "ls-call-relation-summary",
+        "repository": "mncs-language-service",
+        "target_callable": "mncs:0.2:function:mncs.language_service.call_relation_summary.v1::summarize_neighbors",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "ls-coordinate-map",
+        "repository": "mncs-language-service",
+        "target_callable": "mncs:0.2:function:mncs.language_service.coordinate_map.v1::scalar_width",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "ls-filter-query",
+        "repository": "mncs-language-service",
+        "target_callable": "mncs:0.2:function:mncs.language_service.filter_query.v1::count_matching",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "ls-semantic-capsule",
+        "repository": "mncs-language-service",
+        "target_callable": "mncs:0.2:function:mncs.language_service.semantic_capsule.v1::severity_band",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      },
+      {
+        "id": "debug-diagnostic-coherence",
+        "repository": "mncs-debug",
+        "target_callable": "mncs:0.2:function:mncs.debug.diagnostic_coherence::evaluate_failure",
+        "qualification_tier": "operational",
+        "status": "behaviorally_verified"
+      }
+    ]
+  },
+  "operational_build_comparison_e2e": {
+    "cli_outcome_gen3": {
+      "status": "behavioral_matched",
+      "verdict": "PASS",
+      "cache_key": "e53ffdbf750758c7f8a63b080986b38a5bbf5b2abbecec534206e0c6405fb69a",
+      "cases": 6
+    },
+    "cli_outcome_gen4_cold": {
+      "status": "behavioral_matched",
+      "verdict": "PASS",
+      "generation": "gen4_b5b93b4",
+      "reused": false,
+      "cache_key": "5aeb9c0257fdacd1837861ce30691ac8fe40cb924ffcb4e24ebbff882e8d64e3",
+      "cases": 6
+    },
+    "cli_outcome_gen4_warm": {
+      "status": "behavioral_matched",
+      "reused": true
+    },
+    "bool_match_multimodule_gen3_vs_gen4": {
+      "gen3_status": "semantic_disagreement",
+      "gen3_verdict": "DISCREPANCY",
+      "gen4_status": "behavioral_matched",
+      "gen4_verdict": "PASS",
+      "gen4_cases_passed": 2
+    },
+    "dependency_invalidation_and_restore": {
+      "edited_reused": false,
+      "edited_status": "behavioral_matched",
+      "restored_reused": true
+    },
+    "negative_bool_match_parity_gen4": {
+      "status": "matched_negative",
+      "verdict": "PASS",
+      "evidence_levels": {
+        "compilation": "refused",
+        "admission": "not_run",
+        "structural": "not_run",
+        "behavioral": "not_run",
+        "diagnostic": "matched"
+      }
+    },
+    "all_passed": true
+  },
+  "preserved_fixed_point_generations_count": 4,
+  "canonical_compiler_promotion_claimed": false,
+  "remaining_canonical_promotion_requirements": [
+    "whole_family_production_conformance_across_remaining_repositories",
+    "backend_and_diagnostic_parity_closure",
+    "recovery_and_module_capacity_ceiling_headroom_for_decl_mncs",
+    "explicit_canonical_promotion_decision_and_policy_signoff"
+  ]
+}

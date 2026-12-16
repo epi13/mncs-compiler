@@ -29,9 +29,9 @@ def test_provenance_sidecar_path_never_doubles_artifact() -> None:
 
 
 def test_live_latest_and_historical_generations_verify_cleanly() -> None:
-    # Verify all 3 historical/current verified generations on live checkout (skipping slow VM call via mock admit matching real IDs)
+    # Verify all 4 historical/current verified generations on live checkout (skipping slow VM call via mock admit matching real IDs)
     catalog = cg.load_verified_generation_catalog(ROOT)
-    assert len(catalog) == 3, catalog
+    assert len(catalog) == 4, catalog
     for entry in catalog:
         assert entry["digest_verified"] is True, entry
         info = cg.resolve_compiler_generation(
@@ -48,17 +48,20 @@ def test_live_latest_and_historical_generations_verify_cleanly() -> None:
         assert info["fixed_point_receipt"]["sha256"] == entry["evidence_sha256"]
         assert info["canonical_vm_admission"] == "PASS"
 
-    # Dynamic `latest` must resolve to newest verified generation (gen3_17e820c)
+    # Dynamic `latest` must resolve to newest verified generation (gen4_b5b93b4)
     latest = cg.resolve_compiler_generation(
         "latest",
         checkout=ROOT,
         verify_vm_admission=False,
     )
-    assert latest["generation"] == "gen3_17e820c", latest
+    assert latest["generation"] == "gen4_b5b93b4", latest
     assert latest["provenance_verified"] is True
-    assert latest["provenance_path"].endswith("vm_emit_4096_1024_gen_1f63ce432553.artifact.provenance.json")
+    assert latest["provenance_path"].endswith("vm_emit_4096_1024_gen_f9bcac7876f2.artifact.provenance.json")
 
-    # Aliases resolve to canonical historical names
+    # Explicit historical selection still resolves gen3 and aliases cleanly
+    gen3 = cg.resolve_compiler_generation("gen3_17e820c", checkout=ROOT, verify_vm_admission=False)
+    assert gen3["generation"] == "gen3_17e820c"
+    assert gen3["provenance_verified"] is True
     alias1 = cg.resolve_compiler_generation("frozen_stage2", checkout=ROOT, verify_vm_admission=False)
     assert alias1["generation"] == "frozen_stage1_stage2_821d913"
     alias2 = cg.resolve_compiler_generation("corrected_successor", checkout=ROOT, verify_vm_admission=False)
