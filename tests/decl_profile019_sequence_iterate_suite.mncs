@@ -2,6 +2,7 @@ mncs 0.18;
 module tests.compiler_decl_profile019_sequence_iterate;
 
 use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.decl_prove.v1 as dprove;
 use mncs.test.assertions;
 use mncs.test.suite;
 
@@ -19,7 +20,7 @@ test profile_019_view_4096_iterate_proves() -> (result: TestResult) {
         101, 116, 117, 114, 110, 32, 110, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 155);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 155);
     return from_assertion(equals_bool(true, res.ok, 5201));
 }
 
@@ -37,7 +38,7 @@ test profile_019_exact_4096_iterate_proves() -> (result: TestResult) {
         110, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 149);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 149);
     return from_assertion(equals_bool(true, res.ok, 5202));
 }
 
@@ -55,7 +56,7 @@ test profile_019_generic_view_iterate_proves() -> (result: TestResult) {
         32, 32, 32, 32, 114, 101, 116, 117, 114, 110, 32, 110, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 160);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 160);
     return from_assertion(equals_bool(true, res.ok, 5203));
 }
 
@@ -73,7 +74,7 @@ test profile_019_view_4097_iterate_rejected() -> (result: TestResult) {
         101, 116, 117, 114, 110, 32, 110, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 155);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 155);
     return from_assertion(equals_bool(false, res.ok, 5204));
 }
 
@@ -91,7 +92,7 @@ test profile_018_view_4096_iterate_rejected() -> (result: TestResult) {
         101, 116, 117, 114, 110, 32, 110, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 155);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 155);
     return from_assertion(equals_bool(false, res.ok, 5205));
 }
 
@@ -108,7 +109,7 @@ test profile_019_counted_up_to_4096_still_rejected() -> (result: TestResult) {
         114, 110, 32, 110, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 136);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 136);
     return from_assertion(equals_bool(false, res.ok, 5206));
 }
 
@@ -126,7 +127,7 @@ test profile_015_static_view_widening_proves() -> (result: TestResult) {
         117, 114, 110, 32, 116, 97, 107, 101, 40, 121, 115, 41, 59, 32, 125, 10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 160);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 160);
     return from_assertion(equals_bool(true, res.ok, 5207));
 }
 
@@ -144,6 +145,6 @@ test profile_014_static_view_widening_rejected() -> (result: TestResult) {
         117, 114, 110, 32, 116, 97, 107, 101, 40, 121, 115, 41, 59, 32, 125, 10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 160);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 160);
     return from_assertion(equals_bool(false, res.ok, 5208));
 }

@@ -26,6 +26,7 @@ fn keyword<N: Nat>(text: [byte; up_to N], start: u64, end: u64) -> (result: u64)
     // Preserve the out-of-range sentinel behavior before using proven-local indices.
     if start > end || end > text.len { return 4; }
     let length: u64 = end - start;
+    if length < 2 || length > 13 { return 4; }
     if length == 2 {
         let b0: u64 = text[start + 0] as u64;
         let b1: u64 = text[start + 1] as u64;
@@ -767,6 +768,92 @@ fn scan_block_comment_scalar_global<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_
     return Scan { ..st, end: scalar.next };
 }
 
+// Page-local ASCII fast scanners for next_token_global. Each returns an offset
+// in [start_off, limit] when the token terminates cleanly within the initial
+// page, or `limit + 1` when a non-ASCII byte, float dot, or page boundary
+// requires the general multi-page / UTF-8 scanner.
+fn scan_local_ascii_ws<N: Nat>(page: [byte; up_to N], start_off: u64, limit: u64) -> (result: u64) {
+    iterate k up_to 1024 carrying off: u64 = start_off {
+        if off >= limit { return limit; }
+        let c: u64 = page[off] as u64;
+        if c >= 128 { return limit + 1; }
+        if c != 32 && (c < 9 || c > 13) { return off; }
+        next off = off + 1;
+    }
+    return limit + 1;
+}
+fn scan_local_ascii_word<N: Nat>(page: [byte; up_to N], start_off: u64, limit: u64) -> (result: u64) {
+    iterate k up_to 256 carrying off: u64 = start_off {
+        if off + 4 > limit {
+            iterate t up_to 4 carrying tail: u64 = off {
+                if tail >= limit { return limit; }
+                let c: u64 = page[tail] as u64;
+                if c >= 128 { return limit + 1; }
+                let f: u64 = c | 32;
+                if !((c >= 48 && c <= 57) || (f >= 97 && f <= 122) || c == 95) { return tail; }
+                next tail = tail + 1;
+            }
+            return limit;
+        }
+        let c0: u64 = page[off] as u64;
+        if c0 >= 128 { return limit + 1; }
+        let f0: u64 = c0 | 32;
+        if !((c0 >= 48 && c0 <= 57) || (f0 >= 97 && f0 <= 122) || c0 == 95) { return off; }
+        let c1: u64 = page[off + 1] as u64;
+        if c1 >= 128 { return limit + 1; }
+        let f1: u64 = c1 | 32;
+        if !((c1 >= 48 && c1 <= 57) || (f1 >= 97 && f1 <= 122) || c1 == 95) { return off + 1; }
+        let c2: u64 = page[off + 2] as u64;
+        if c2 >= 128 { return limit + 1; }
+        let f2: u64 = c2 | 32;
+        if !((c2 >= 48 && c2 <= 57) || (f2 >= 97 && f2 <= 122) || c2 == 95) { return off + 2; }
+        let c3: u64 = page[off + 3] as u64;
+        if c3 >= 128 { return limit + 1; }
+        let f3: u64 = c3 | 32;
+        if !((c3 >= 48 && c3 <= 57) || (f3 >= 97 && f3 <= 122) || c3 == 95) { return off + 3; }
+        next off = off + 4;
+    }
+    return limit + 1;
+}
+fn scan_local_ascii_line_comment<N: Nat>(page: [byte; up_to N], start_off: u64, limit: u64) -> (result: u64) {
+    iterate k up_to 256 carrying off: u64 = start_off {
+        if off + 4 > limit {
+            iterate t up_to 4 carrying tail: u64 = off {
+                if tail >= limit { return limit; }
+                let c: u64 = page[tail] as u64;
+                if c == 10 { return tail; }
+                if c >= 128 { return limit + 1; }
+                next tail = tail + 1;
+            }
+            return limit;
+        }
+        let c0: u64 = page[off] as u64;
+        if c0 == 10 { return off; }
+        if c0 >= 128 { return limit + 1; }
+        let c1: u64 = page[off + 1] as u64;
+        if c1 == 10 { return off + 1; }
+        if c1 >= 128 { return limit + 1; }
+        let c2: u64 = page[off + 2] as u64;
+        if c2 == 10 { return off + 2; }
+        if c2 >= 128 { return limit + 1; }
+        let c3: u64 = page[off + 3] as u64;
+        if c3 == 10 { return off + 3; }
+        if c3 >= 128 { return limit + 1; }
+        next off = off + 4;
+    }
+    return limit + 1;
+}
+fn scan_local_ascii_int<N: Nat>(page: [byte; up_to N], start_off: u64, limit: u64) -> (result: u64) {
+    iterate k up_to 1024 carrying off: u64 = start_off {
+        if off >= limit { return limit; }
+        let c: u64 = page[off] as u64;
+        if c == 46 { return limit + 1; }
+        if c < 48 || c > 57 { return off; }
+        next off = off + 1;
+    }
+    return limit + 1;
+}
+
 fn next_token_global<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64) -> (result: Token) {
     if start > total { return Token { kind: 0, start: total, end: total, diagnostic: 4 }; }
     if start == total { return Token { kind: 0, start: start, end: start, diagnostic: 0 }; }
@@ -786,6 +873,75 @@ fn next_token_global<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: 
     let initial_page: [byte; up_to N] = pages[initial_page_index];
     if initial_page_intra >= initial_page.len {
         return Token { kind: 7, start: start, end: start + 1, diagnostic: 3 };
+    }
+    let first_byte: u64 = initial_page[initial_page_intra] as u64;
+    if first_byte < 128 {
+        let fast_punct: u64 = match first_byte {
+            58 => 62,
+            59 => 63,
+            44 => 64,
+            40 => 65,
+            41 => 66,
+            123 => 67,
+            125 => 68,
+            91 => 69,
+            93 => 70,
+            37 => 54,
+            94 => 57,
+            _ => 0
+        };
+        if fast_punct != 0 {
+            return Token { kind: fast_punct, start: start, end: start + 1, diagnostic: 0 };
+        }
+        let page_avail: u64 = select(stride < initial_page.len, stride, initial_page.len);
+        let rem_total: u64 = total - start;
+        let page_rem: u64 = page_avail - initial_page_intra;
+        let local_rem: u64 = select(rem_total < page_rem, rem_total, page_rem);
+        if local_rem <= 1024 {
+            let local_limit: u64 = initial_page_intra + local_rem;
+            let reaches_eof: bool = rem_total <= page_rem;
+            if first_byte == 32 || (first_byte >= 9 && first_byte <= 13) {
+                if initial_page_intra + 1 < local_limit {
+                    let b1: u64 = initial_page[initial_page_intra + 1] as u64;
+                    if b1 < 128 && b1 != 32 && (b1 < 9 || b1 > 13) {
+                        return Token { kind: 1, start: start, end: start + 1, diagnostic: 0 };
+                    }
+                }
+                let ws_end: u64 = scan_local_ascii_ws<N>(initial_page, initial_page_intra + 1, local_limit);
+                if ws_end < local_limit || (ws_end == local_limit && reaches_eof) {
+                    return Token { kind: 1, start: start, end: start + (ws_end - initial_page_intra), diagnostic: 0 };
+                }
+            }
+            if (first_byte >= 65 && first_byte <= 90) || (first_byte >= 97 && first_byte <= 122) || first_byte == 95 {
+                let word_end: u64 = scan_local_ascii_word<N>(initial_page, initial_page_intra + 1, local_limit);
+                if word_end < local_limit || (word_end == local_limit && reaches_eof) {
+                    let kind: u64 = keyword<N>(initial_page, initial_page_intra, word_end);
+                    return Token { kind: kind, start: start, end: start + (word_end - initial_page_intra), diagnostic: 0 };
+                }
+            }
+            if first_byte >= 48 && first_byte <= 57 {
+                if initial_page_intra + 1 < local_limit {
+                    let b1: u64 = initial_page[initial_page_intra + 1] as u64;
+                    if b1 != 46 && (b1 < 48 || b1 > 57) {
+                        return Token { kind: 5, start: start, end: start + 1, diagnostic: 0 };
+                    }
+                }
+                let int_end: u64 = scan_local_ascii_int<N>(initial_page, initial_page_intra + 1, local_limit);
+                if int_end < local_limit || (int_end == local_limit && reaches_eof) {
+                    return Token { kind: 5, start: start, end: start + (int_end - initial_page_intra), diagnostic: 0 };
+                }
+            }
+            if first_byte == 47 {
+                if initial_page_intra + 1 < local_limit {
+                    if (initial_page[initial_page_intra + 1] as u64) == 47 {
+                        let lc_end: u64 = scan_local_ascii_line_comment<N>(initial_page, initial_page_intra + 2, local_limit);
+                        if lc_end < local_limit || (lc_end == local_limit && reaches_eof) {
+                            return Token { kind: 2, start: start, end: start + (lc_end - initial_page_intra), diagnostic: 0 };
+                        }
+                    }
+                }
+            }
+        }
     }
     let initial_window: source.ByteWindow4 = match select(total - start >= 4 && stride - initial_page_intra >= 4 && initial_page.len - initial_page_intra >= 4, 1, 0) {
         1 => source.ByteWindow4 { b0: initial_page[initial_page_intra + 0] as u64, b1: initial_page[initial_page_intra + 1] as u64, b2: initial_page[initial_page_intra + 2] as u64, b3: initial_page[initial_page_intra + 3] as u64 },

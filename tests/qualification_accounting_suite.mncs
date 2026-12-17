@@ -1,0 +1,132 @@
+mncs 0.18;
+module tests.compiler_qualification_accounting;
+
+use mncs.compiler.qualification_policy.v1 as qp;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+fn base_valid_evidence() -> (ev: qp.EvidenceCheckInput) {
+    return qp.EvidenceCheckInput {
+        generation_matches: true,
+        artifact_sha_matches: true,
+        provenance_verified: true,
+        vm_sha_matches: true,
+        oracle_rev_matches: true,
+        admitted: true,
+        tampered_refused: true,
+        cases_passed: 4,
+        total_cases: 4,
+        corpus_digest_matches: true,
+        corpus_content_bound: true,
+        source_closure_matches: true,
+        durable_evidence_path: true
+    };
+}
+
+test valid_evidence_admitted() -> (result: TestResult) {
+    let code: u64 = qp.evidence_verdict_code(qp.admit_external_evidence(base_valid_evidence()));
+    return from_assertion(equals_bool(true, code == 0, 6101));
+}
+
+test cross_generation_rejected() -> (result: TestResult) {
+    let base: qp.EvidenceCheckInput = base_valid_evidence();
+    let ev: qp.EvidenceCheckInput = qp.EvidenceCheckInput {
+        generation_matches: false,
+        artifact_sha_matches: base.artifact_sha_matches,
+        provenance_verified: base.provenance_verified,
+        vm_sha_matches: base.vm_sha_matches,
+        oracle_rev_matches: base.oracle_rev_matches,
+        admitted: base.admitted,
+        tampered_refused: base.tampered_refused,
+        cases_passed: base.cases_passed,
+        total_cases: base.total_cases,
+        corpus_digest_matches: base.corpus_digest_matches,
+        corpus_content_bound: base.corpus_content_bound,
+        source_closure_matches: base.source_closure_matches,
+        durable_evidence_path: base.durable_evidence_path
+    };
+    let code: u64 = qp.evidence_verdict_code(qp.admit_external_evidence(ev));
+    return from_assertion(equals_bool(true, code == 1, 6102));
+}
+
+test corpus_mismatch_and_ephemeral_path_rejected() -> (result: TestResult) {
+    let base: qp.EvidenceCheckInput = base_valid_evidence();
+    let ev1: qp.EvidenceCheckInput = qp.EvidenceCheckInput {
+        generation_matches: base.generation_matches,
+        artifact_sha_matches: base.artifact_sha_matches,
+        provenance_verified: base.provenance_verified,
+        vm_sha_matches: base.vm_sha_matches,
+        oracle_rev_matches: base.oracle_rev_matches,
+        admitted: base.admitted,
+        tampered_refused: base.tampered_refused,
+        cases_passed: base.cases_passed,
+        total_cases: base.total_cases,
+        corpus_digest_matches: false,
+        corpus_content_bound: true,
+        source_closure_matches: base.source_closure_matches,
+        durable_evidence_path: base.durable_evidence_path
+    };
+    let ev2: qp.EvidenceCheckInput = qp.EvidenceCheckInput {
+        generation_matches: base.generation_matches,
+        artifact_sha_matches: base.artifact_sha_matches,
+        provenance_verified: base.provenance_verified,
+        vm_sha_matches: base.vm_sha_matches,
+        oracle_rev_matches: base.oracle_rev_matches,
+        admitted: base.admitted,
+        tampered_refused: base.tampered_refused,
+        cases_passed: base.cases_passed,
+        total_cases: base.total_cases,
+        corpus_digest_matches: true,
+        corpus_content_bound: true,
+        source_closure_matches: true,
+        durable_evidence_path: false
+    };
+    let ok: bool =
+        qp.evidence_verdict_code(qp.admit_external_evidence(ev1)) == 7
+        && qp.evidence_verdict_code(qp.admit_external_evidence(ev2)) == 9;
+    return from_assertion(equals_bool(true, ok, 6103));
+}
+
+test duplicate_entrypoint_inflation_detected() -> (result: TestResult) {
+    let bad: qp.EntrypointAccounting = qp.EntrypointAccounting {
+        distinct_admitted_entrypoints: 64,
+        distinct_verified_entrypoints: 65,
+        behaviorally_verified_modules: 63,
+        operational_verified_modules: 63,
+        accessor_only_modules: 0,
+        denominator_modules: 477
+    };
+    let good: qp.EntrypointAccounting = qp.EntrypointAccounting {
+        distinct_admitted_entrypoints: 64,
+        distinct_verified_entrypoints: 64,
+        behaviorally_verified_modules: 63,
+        operational_verified_modules: 63,
+        accessor_only_modules: 0,
+        denominator_modules: 477
+    };
+    let ok: bool = !qp.entrypoint_invariant_holds(bad) && qp.entrypoint_invariant_holds(good);
+    return from_assertion(equals_bool(true, ok, 6104));
+}
+
+test promotion_gate_remains_blocked_without_full_criteria() -> (result: TestResult) {
+    let current: qp.PromotionReadinessInput = qp.PromotionReadinessInput {
+        fixed_point_verified: true,
+        verified_generations_count: 4,
+        ecosystem_verified_modules: 66,
+        ecosystem_denominator_modules: 477,
+        min_ecosystem_coverage_bps: 7500,
+        genuine_discrepancies: 0,
+        hosted_runtime_traps: 0,
+        non_vm_backends_qualified: 0,
+        required_non_vm_backends: 1,
+        diagnostic_controls_verified: 3,
+        min_diagnostic_controls: 10,
+        max_module_page_percent: 93,
+        max_allowed_module_page_percent: 85,
+        rollback_verified: true,
+        governance_approved: false
+    };
+    let gate: qp.PromotionGateResult = qp.evaluate_promotion_readiness(current);
+    let ok: bool = !gate.promotion_eligible && gate.blocking_gates == 5 && gate.coverage_bps == 1383;
+    return from_assertion(equals_bool(true, ok, 6105));
+}

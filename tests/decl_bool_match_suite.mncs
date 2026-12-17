@@ -2,6 +2,7 @@ mncs 0.18;
 module tests.compiler_decl_bool_match;
 
 use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.decl_prove.v1 as dprove;
 use mncs.test.assertions;
 use mncs.test.suite;
 
@@ -16,7 +17,7 @@ test bool_match_true_false_proves() -> (result: TestResult) {
         108, 115, 101, 32, 61, 62, 32, 50, 48, 32, 125, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 111);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 111);
     return from_assertion(equals_bool(true, res.ok, 5101));
 }
 
@@ -31,7 +32,7 @@ test bool_match_reversed_arms_proves() -> (result: TestResult) {
         117, 101, 32, 61, 62, 32, 49, 32, 125, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 109);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 109);
     return from_assertion(equals_bool(true, res.ok, 5102));
 }
 
@@ -51,7 +52,7 @@ test bool_match_nested_proves() -> (result: TestResult) {
         32, 125, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 182);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 182);
     return from_assertion(equals_bool(true, res.ok, 5103));
 }
 
@@ -66,7 +67,7 @@ test bool_match_duplicate_arm_rejected() -> (result: TestResult) {
         101, 32, 61, 62, 32, 50, 32, 125, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 108);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 108);
     return from_assertion(equals_bool(false, res.ok, 5104));
 }
 
@@ -81,7 +82,7 @@ test bool_match_non_exhaustive_rejected() -> (result: TestResult) {
         10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 97);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 97);
     return from_assertion(equals_bool(false, res.ok, 5105));
 }
 
@@ -96,7 +97,7 @@ test bool_match_wildcard_default_rejected() -> (result: TestResult) {
         62, 32, 48, 32, 125, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 105);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 105);
     return from_assertion(equals_bool(false, res.ok, 5106));
 }
 
@@ -112,6 +113,6 @@ test bool_match_payload_pattern_rejected() -> (result: TestResult) {
         32, 125, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 118);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 118);
     return from_assertion(equals_bool(false, res.ok, 5107));
 }

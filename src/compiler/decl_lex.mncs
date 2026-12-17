@@ -50,13 +50,28 @@ fn scalar_match_underscore<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], st
     return end == start + 1 && segment.byte_at_global<P, N>(pages, stride, total, start) == 95;
 }
 fn scalar_pattern_valid_int(width: u64, signed: bool, negative: bool, value: u64) -> (result: bool) {
-    if width != 64 { return false; }
-    if negative {
-        if !(signed) { return false; }
-        return value <= 9223372036854775808;
+    if negative && !(signed) { return false; }
+    if width == 8 {
+        if negative { return value <= 128; }
+        if signed { return value <= 127; }
+        return value <= 255;
     }
-    if signed { return value <= 9223372036854775807; }
-    return true;
+    if width == 16 {
+        if negative { return value <= 32768; }
+        if signed { return value <= 32767; }
+        return value <= 65535;
+    }
+    if width == 32 {
+        if negative { return value <= 2147483648; }
+        if signed { return value <= 2147483647; }
+        return value <= 4294967295;
+    }
+    if width == 64 {
+        if negative { return value <= 9223372036854775808; }
+        if signed { return value <= 9223372036854775807; }
+        return true;
+    }
+    return false;
 }
 fn op_slot_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64, ne: u64) -> (result: u64) {
     if ne < ns { return 5; }

@@ -1,10 +1,11 @@
 mncs 0.18;
 module mncs.compiler.flow.v1;
 use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.decl_prove.v1 as dprove;
 
 // Control-flow lowering for the declaration/semantic vertical. Each block
 // retains the typed postfix expression operations produced and verified by
-// decl.prove_unit, alongside explicit branch/jump/return/failure edges. The
+// dprove.prove_unit, alongside explicit branch/jump/return/failure edges. The
 // verifier is limited to statement forms admitted by decl.mncs today.
 
 
@@ -195,7 +196,7 @@ fn make_loop_meta<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
 }
 
 fn lower_unit<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64) -> (result: LoweredUnit) {
-    let proof: decl.UnitProve = decl.prove_unit<P, N>(pages, stride, total);
+    let proof: decl.UnitProve = dprove.prove_unit<P, N>(pages, stride, total);
     return lower_proven_unit<P, N>(pages, stride, total, proof);
 }
 

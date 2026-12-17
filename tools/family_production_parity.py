@@ -24,6 +24,7 @@ if TOOLS_DIR not in sys.path:
 
 import cli_production_parity as cli_prod  # noqa: E402
 import compiler_diagnosis  # noqa: E402
+import ecosystem_inventory  # noqa: E402
 import test_native_decl_vm_emit as decl_vm  # noqa: E402
 import test_vm_hosted_vm_emit as hosted  # noqa: E402
 import vm_production_parity as vm_prod  # noqa: E402
@@ -31,16 +32,10 @@ import vm_production_parity as vm_prod  # noqa: E402
 BATCH = decl_vm.batch
 single_emit = BATCH.single_emit
 
-PRODUCTION_REPO_GLOBS: dict[str, list[str]] = {
-    "mncs-vm": ["native/mncs/vm/*.mncs"],
-    "mncs-cli": ["src/cli/*.mncs"],
-    "mncs-environment": ["native/mncs/environment/*.mncs"],
-    "mncs-test": ["native/mncs/test/*.mncs"],
-    "mncs-debug": ["native/mncs/debug/*.mncs"],
-    "mncs-doctor": ["native/**/*.mncs", "src/**/*.mncs"],
-    "mncs-language-service": ["mncs/*.mncs"],
-    "mncs-stdlib": ["library/core/*.mncs", "library/std/*.mncs"],
-}
+# Preserved historical 8-repository / 120-module cohort globs for direct Generation 4
+# comparison ONLY. The authoritative ecosystem denominator comes from
+# `ecosystem_inventory.discover_ecosystem_inventory(ws)`.
+PRODUCTION_REPO_GLOBS: dict[str, list[str]] = dict(ecosystem_inventory.HISTORICAL_120_REPO_GLOBS)
 
 _MOD_RE = re.compile(r"^module\s+([^;]+);", re.MULTILINE)
 _USE_RE = re.compile(r"^use\s+([^;]+);", re.MULTILINE)
@@ -48,76 +43,60 @@ _FN_RE = re.compile(r"^(?:pub\s+)?fn\s+([A-Za-z0-9_]+)\s*\(", re.MULTILINE)
 
 
 def inventory_family_production_modules(ws: Path) -> dict[str, Any]:
-    """Reproducible denominator of MNCS-authored production modules across the family."""
-    by_repo: dict[str, list[dict[str, Any]]] = {}
-    total = 0
-    for repo, globs in PRODUCTION_REPO_GLOBS.items():
-        rdir = ws / repo
-        seen: set[Path] = set()
-        rows: list[dict[str, Any]] = []
-        if rdir.is_dir():
-            for pat in globs:
-                for p in sorted(rdir.glob(pat)):
-                    if p in seen or not p.is_file():
-                        continue
-                    seen.add(p)
-                    raw = p.read_bytes()
-                    txt = raw.decode("utf-8", errors="replace")
-                    m_mod = _MOD_RE.search(txt)
-                    rows.append({
-                        "path": str(p.relative_to(rdir)),
-                        "module": m_mod.group(1).strip() if m_mod else None,
-                        "bytes": len(raw),
-                        "pages_1024": max(1, (len(raw) + 1023) // 1024),
-                        "sha256": hashlib.sha256(raw).hexdigest(),
-                        "use_count": len(_USE_RE.findall(txt)),
-                        "function_count": len(_FN_RE.findall(txt)),
-                    })
-        by_repo[repo] = rows
-        total += len(rows)
+    """Evidence-backed production module inventory across the MNCS ecosystem.
 
-    covered_modules = {
-        "mncs.vm.batch_summary.v1": "vm-batch-summary",
-        "mncs.vm.request_policy.v1": "vm-request-policy",
-        "mncs.cli.outcome.v1": "cli-outcome",
-        "mncs.cli.token.v1": "cli-token",
-        "mncs.cli.schema.v1": "cli-schema",
-        "mncs.cli.parse.v1": "cli-parse",
-        "mncs.cli.render.v1": "cli-render",
-        "mncs.cli.app.v1": "cli-dispatch",
-        "mncs.environment.doctor_unavailable_classification_v1": "env-doctor-unavailable",
-        "mncs.test.compile_verdict_v1": "test-compile-verdict",
-        "mncs.language_service.status_query.v1": "ls-status-query",
-        "mncs.core.bytes.v1": "vm-request-policy (transitive)",
-        "mncs.core.status.v1": "ls-status-query (transitive)",
-        "mncs.std.application.v1": "cli-outcome / cli-dispatch / env / test (transitive)",
-        "mncs.std.text_scan.v1": "vm-request-policy (transitive)",
-        "mncs.std.text_view.v1": "cli-dispatch (transitive)",
-    }
-    attempted_discrepancy_modules = {
-        "mncs.debug.diagnostic_coherence": "debug-diagnostic-coherence (gen3 refused at [0; 0])",
-    }
+    Returns BOTH the corrected authoritative whole-ecosystem inventory (reconciling
+    MNCS Environment workspace discovery, MNCS-Commons/repositories.json, per-repo
+    `.mncs` manifests, and `git ls-files '*.mncs'`) AND the preserved historical
+    8-repo / 120-module cohort for apples-to-apples historical comparison.
 
-    covered_count = 0
-    per_repo_summary = {}
-    for repo, rows in by_repo.items():
-        cov = [r["module"] for r in rows if r["module"] in covered_modules]
-        disc = [r["module"] for r in rows if r["module"] in attempted_discrepancy_modules]
-        covered_count += len(cov)
-        per_repo_summary[repo] = {
-            "total_modules": len(rows),
-            "covered_verified_gen3": len(cov),
-            "attempted_discrepancies": len(disc),
-            "covered_module_names": cov,
-            "discrepancy_module_names": disc,
+    Contains ZERO hardcoded coverage or discrepancy assumptions — qualification
+    coverage must always be derived from generation-bound verification receipts.
+    """
+    eco = ecosystem_inventory.discover_ecosystem_inventory(ws)
+    hist = eco["historical_120_cohort"]
+    corr = eco["corrected_production_inventory"]
+
+    per_repo_corrected: dict[str, dict[str, Any]] = {}
+    for repo, count in sorted(corr["per_repository_counts"].items()):
+        per_repo_corrected[repo] = {
+            "total_modules": count,
+            "modules": list(corr["modules_by_repository"].get(repo, [])),
+        }
+
+    per_repo_historical: dict[str, dict[str, Any]] = {}
+    for repo, count in sorted(hist["per_repository_counts"].items()):
+        per_repo_historical[repo] = {
+            "total_modules": count,
+            "modules": list(hist["modules_by_repository"].get(repo, [])),
         }
 
     return {
-        "total_production_modules": total,
-        "covered_verified_gen3_modules": covered_count,
-        "attempted_discrepancy_modules": len(attempted_discrepancy_modules),
-        "per_repository": per_repo_summary,
-        "modules_by_repository": by_repo,
+        "schema_version": eco["schema_version"],
+        "inventory_sha256": eco["inventory_sha256"],
+        "authorities_reconciled": eco["authorities_reconciled"],
+        "total_production_modules": corr["distinct_production_modules"],
+        "historical_120_cohort_total_modules": hist["total_modules"],
+        "newly_discovered_beyond_historical_120": eco["summary"]["newly_discovered_production_modules_beyond_120"],
+        "per_repository": per_repo_corrected,
+        "historical_120_cohort": {
+            "total_modules": hist["total_modules"],
+            "per_repository": per_repo_historical,
+            "modules_by_repository": hist["modules_by_repository"],
+        },
+        "corrected_ecosystem_inventory": {
+            "total_distinct_production_modules": corr["distinct_production_modules"],
+            "repositories_with_production_modules": eco["summary"]["repositories_with_production_modules"],
+            "total_ecosystem_repositories_scanned": eco["summary"]["total_ecosystem_repositories_scanned"],
+            "total_tracked_mncs_files": eco["summary"]["total_tracked_mncs_files"],
+            "counts_by_category": eco["summary"]["counts_by_category"],
+            "duplicate_module_identities_count": eco["summary"]["duplicate_module_identities_count"],
+            "unresolved_files_count": eco["summary"]["unresolved_files_count"],
+            "discovery_errors_count": eco["summary"]["discovery_errors_count"],
+            "per_repository": per_repo_corrected,
+        },
+        "reconciliation_findings": eco["reconciliation_findings"],
+        "modules_by_repository": corr["modules_by_repository"],
     }
 
 
@@ -207,6 +186,20 @@ def _run_module_differential(
             vm_s0.close()
             vm_gen.close()
 
+    corpus_payload = json.dumps(
+        {
+            "schema_version": "mncs.compiler.corpus-digest/2",
+            "content_bound": True,
+            "target_callable": f"mncs:0.2:function:{module_name}::{function_name}",
+            "comparison_semantics": "complete_wire_value_and_canonical_type_identity_vs_locked_stage0",
+            "generator_id": f"family_production_parity:{module_name}::{function_name}",
+            "cases": [{"case": name, "args": args} for name, args in cases],
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    corpus_digest = hashlib.sha256(corpus_payload.encode("utf-8")).hexdigest()
+
     return {
         "module": module_name,
         "function": function_name,
@@ -214,6 +207,8 @@ def _run_module_differential(
         "cases_passed": passed,
         "total_cases": len(cases),
         "expected_cases": len(cases),
+        "corpus_digest": corpus_digest,
+        "corpus_digest_version": "mncs.compiler.corpus-digest/2",
         "locked_stage0_oracle": {
             "executable": str(probe_bin),
             "sha256": probe_sha,

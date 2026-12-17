@@ -2,6 +2,7 @@ mncs 0.18;
 module tests.compiler_decl_view_repeat_literal;
 
 use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.decl_prove.v1 as dprove;
 use mncs.test.assertions;
 use mncs.test.suite;
 
@@ -16,7 +17,7 @@ test view_repeat_zero_length_proves() -> (result: TestResult) {
         59, 10, 125, 10
     ];
     let pages: [[byte; up_to 256]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 256>(pages, 256, 100);
+    let res: decl.UnitProve = dprove.prove_unit<2, 256>(pages, 256, 100);
     return from_assertion(equals_bool(true, res.ok, 4901));
 }
 
@@ -30,7 +31,7 @@ test view_repeat_within_bound_proves() -> (result: TestResult) {
         101, 116, 117, 114, 110, 32, 91, 55, 59, 32, 51, 93, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 256]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 256>(pages, 256, 96);
+    let res: decl.UnitProve = dprove.prove_unit<2, 256>(pages, 256, 96);
     return from_assertion(equals_bool(true, res.ok, 4902));
 }
 
@@ -44,6 +45,6 @@ test view_repeat_exceeds_bound_rejected() -> (result: TestResult) {
         101, 116, 117, 114, 110, 32, 91, 48, 59, 32, 53, 93, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 256]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 256>(pages, 256, 96);
+    let res: decl.UnitProve = dprove.prove_unit<2, 256>(pages, 256, 96);
     return from_assertion(equals_bool(false, res.ok, 4903));
 }

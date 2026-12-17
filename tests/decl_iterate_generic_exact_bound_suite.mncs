@@ -2,6 +2,7 @@ mncs 0.18;
 module tests.compiler_decl_iterate_generic_exact_bound;
 
 use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.decl_prove.v1 as dprove;
 use mncs.test.assertions;
 use mncs.test.suite;
 
@@ -22,7 +23,7 @@ test iterate_over_generic_exact_byte_sequence_proves() -> (result: TestResult) {
         32, 114, 101, 116, 117, 114, 110, 32, 97, 99, 99, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 256]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 256>(pages, 256, 207);
+    let res: decl.UnitProve = dprove.prove_unit<2, 256>(pages, 256, 207);
     return from_assertion(equals_bool(true, res.ok, 4701));
 }
 
@@ -42,6 +43,6 @@ test iterate_over_oversized_concrete_sequence_still_rejected() -> (result: TestR
         99, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 256]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 256>(pages, 256, 181);
+    let res: decl.UnitProve = dprove.prove_unit<2, 256>(pages, 256, 181);
     return from_assertion(equals_bool(false, res.ok, 4702));
 }

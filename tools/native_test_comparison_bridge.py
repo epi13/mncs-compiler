@@ -31,6 +31,7 @@ if TOOLS_DIR not in sys.path:
 
 import compiler_diagnosis  # noqa: E402
 import compiler_generations  # noqa: E402
+import ecosystem_inventory  # noqa: E402
 import self_hosted_build_comparison as shc  # noqa: E402
 
 NATIVE_TEST_BRIDGE_SCHEMA = "mncs.compiler.native-test-comparison/1"
@@ -45,15 +46,32 @@ def default_workspace_library_roots(workspace_root: Path) -> list[Path]:
     """Ordered authoritative MNCS module roots across the workspace."""
     candidates = [
         workspace_root / "mncs-stdlib" / "library",
+        workspace_root / "MNCS-Commons" / "src" / "mncs_commons",
         workspace_root / "mncs-test" / "native",
         workspace_root / "mncs-cli" / "src",
         workspace_root / "mncs-environment" / "native",
         workspace_root / "mncs-language-service" / "mncs",
         workspace_root / "mncs-debug" / "native",
+        workspace_root / "mncs-doctor" / "mncs",
+        workspace_root / "mncs-automation" / "native",
+        workspace_root / "mncs-forge" / "src" / "mncs_forge" / "resources" / "native",
         workspace_root / "mncs-vm" / "native",
         workspace_root / "mncs-compiler" / "src",
     ]
     return [p for p in candidates if p.is_dir()]
+
+
+def build_workspace_module_index(workspace_root: Path) -> dict[str, Path]:
+    """Authoritative whole-ecosystem `module <name>;` -> absolute source path index.
+
+    Uses `ecosystem_inventory.build_authoritative_module_index` so every production
+    repository across the workspace resolves deterministically with canonical ownership
+    (excluding Stage-0 bootstrap mirrors, fixtures, tests, and vendored copies).
+    """
+    idx = ecosystem_inventory.build_authoritative_module_index(workspace_root)
+    if idx:
+        return idx
+    return build_module_index(default_workspace_library_roots(workspace_root))
 
 
 def build_module_index(library_roots: list[Path]) -> dict[str, Path]:
@@ -110,6 +128,13 @@ def resolve_transitive_closure(
                 resolved_text[dep] = dep_text
                 tracked_paths[str(p)] = hashlib.sha256(raw).hexdigest()
                 walk(dep, dep_text)
+            elif f"{dep}.v1" in module_index:
+                p = module_index[f"{dep}.v1"]
+                raw = p.read_bytes()
+                dep_text = raw.decode("utf-8")
+                resolved_text[dep] = dep_text
+                tracked_paths[str(p)] = hashlib.sha256(raw).hexdigest()
+                walk(f"{dep}.v1", dep_text)
             elif dep not in missing:
                 missing.append(dep)
 
@@ -134,15 +159,27 @@ def discover_native_test_suites(
     repositories: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Discover native `.mncs` test suites from verification inventories and `tests/`."""
-    repos = repositories or [
-        "mncs-test",
-        "mncs-cli",
-        "mncs-compiler",
-        "mncs-stdlib",
-        "mncs-environment",
-        "mncs-language-service",
-        "mncs-debug",
-    ]
+    if repositories is not None:
+        repos = list(repositories)
+    else:
+        eco_repos = sorted(
+            d.name for d in workspace_root.iterdir()
+            if d.is_dir() and not d.name.startswith(".") and (d / ".git").exists()
+            and ((d / ".mncs" / "verification-obligations.json").is_file() or (d / "tests").is_dir())
+        ) if workspace_root.is_dir() else []
+        repos = eco_repos or [
+            "mncs-test",
+            "mncs-cli",
+            "mncs-compiler",
+            "mncs-stdlib",
+            "mncs-environment",
+            "mncs-language-service",
+            "mncs-debug",
+            "mncs-doctor",
+            "mncs-automation",
+            "mncs-forge",
+            "MNCS-Commons",
+        ]
     seen_paths: set[Path] = set()
     suites: list[dict[str, Any]] = []
 

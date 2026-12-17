@@ -1,0 +1,151 @@
+mncs 0.18;
+
+// Machine-native qualification evidence admission, entrypoint accounting
+// invariants, and canonical compiler promotion readiness gating.
+module mncs.compiler.qualification_policy.v1;
+
+enum EvidenceVerdict {
+    ADMITTED,
+    REJECTED_CROSS_GENERATION,
+    REJECTED_UNVERIFIED_PROVENANCE,
+    REJECTED_IDENTITY_MISMATCH,
+    REJECTED_MISSING_ADMISSION,
+    REJECTED_MISSING_TAMPER_REFUSAL,
+    REJECTED_INCOMPLETE_BEHAVIOR,
+    REJECTED_CORPUS_MISMATCH,
+    REJECTED_STALE_CLOSURE,
+    REJECTED_EPHEMERAL_PATH
+}
+
+record EvidenceCheckInput {
+    generation_matches: bool,
+    artifact_sha_matches: bool,
+    provenance_verified: bool,
+    vm_sha_matches: bool,
+    oracle_rev_matches: bool,
+    admitted: bool,
+    tampered_refused: bool,
+    cases_passed: u64,
+    total_cases: u64,
+    corpus_digest_matches: bool,
+    corpus_content_bound: bool,
+    source_closure_matches: bool,
+    durable_evidence_path: bool
+}
+
+record EntrypointAccounting {
+    distinct_admitted_entrypoints: u64,
+    distinct_verified_entrypoints: u64,
+    behaviorally_verified_modules: u64,
+    operational_verified_modules: u64,
+    accessor_only_modules: u64,
+    denominator_modules: u64
+}
+
+record PromotionReadinessInput {
+    fixed_point_verified: bool,
+    verified_generations_count: u64,
+    ecosystem_verified_modules: u64,
+    ecosystem_denominator_modules: u64,
+    min_ecosystem_coverage_bps: u64,
+    genuine_discrepancies: u64,
+    hosted_runtime_traps: u64,
+    non_vm_backends_qualified: u64,
+    required_non_vm_backends: u64,
+    diagnostic_controls_verified: u64,
+    min_diagnostic_controls: u64,
+    max_module_page_percent: u64,
+    max_allowed_module_page_percent: u64,
+    rollback_verified: bool,
+    governance_approved: bool
+}
+
+record PromotionGateResult {
+    promotion_eligible: bool,
+    blocking_gates: u64,
+    coverage_bps: u64
+}
+
+fn evidence_verdict_code(v: EvidenceVerdict) -> (code: u64) {
+    return match v {
+        EvidenceVerdict.ADMITTED => 0,
+        EvidenceVerdict.REJECTED_CROSS_GENERATION => 1,
+        EvidenceVerdict.REJECTED_UNVERIFIED_PROVENANCE => 2,
+        EvidenceVerdict.REJECTED_IDENTITY_MISMATCH => 3,
+        EvidenceVerdict.REJECTED_MISSING_ADMISSION => 4,
+        EvidenceVerdict.REJECTED_MISSING_TAMPER_REFUSAL => 5,
+        EvidenceVerdict.REJECTED_INCOMPLETE_BEHAVIOR => 6,
+        EvidenceVerdict.REJECTED_CORPUS_MISMATCH => 7,
+        EvidenceVerdict.REJECTED_STALE_CLOSURE => 8,
+        EvidenceVerdict.REJECTED_EPHEMERAL_PATH => 9
+    };
+}
+
+fn admit_external_evidence(input: EvidenceCheckInput) -> (verdict: EvidenceVerdict) {
+    if !input.generation_matches || !input.artifact_sha_matches {
+        return EvidenceVerdict.REJECTED_CROSS_GENERATION;
+    }
+    if !input.provenance_verified {
+        return EvidenceVerdict.REJECTED_UNVERIFIED_PROVENANCE;
+    }
+    if !input.vm_sha_matches || !input.oracle_rev_matches {
+        return EvidenceVerdict.REJECTED_IDENTITY_MISMATCH;
+    }
+    if !input.admitted {
+        return EvidenceVerdict.REJECTED_MISSING_ADMISSION;
+    }
+    if !input.tampered_refused {
+        return EvidenceVerdict.REJECTED_MISSING_TAMPER_REFUSAL;
+    }
+    if input.total_cases == 0 || input.cases_passed != input.total_cases {
+        return EvidenceVerdict.REJECTED_INCOMPLETE_BEHAVIOR;
+    }
+    if !input.corpus_digest_matches || !input.corpus_content_bound {
+        return EvidenceVerdict.REJECTED_CORPUS_MISMATCH;
+    }
+    if !input.source_closure_matches {
+        return EvidenceVerdict.REJECTED_STALE_CLOSURE;
+    }
+    if !input.durable_evidence_path {
+        return EvidenceVerdict.REJECTED_EPHEMERAL_PATH;
+    }
+    return EvidenceVerdict.ADMITTED;
+}
+
+fn entrypoint_invariant_holds(acc: EntrypointAccounting) -> (valid: bool) {
+    if acc.distinct_verified_entrypoints > acc.distinct_admitted_entrypoints {
+        return false;
+    }
+    if acc.operational_verified_modules > acc.behaviorally_verified_modules {
+        return false;
+    }
+    if acc.operational_verified_modules +% acc.accessor_only_modules > acc.behaviorally_verified_modules {
+        return false;
+    }
+    if acc.behaviorally_verified_modules > acc.denominator_modules {
+        return false;
+    }
+    return true;
+}
+
+fn evaluate_promotion_readiness(input: PromotionReadinessInput) -> (result: PromotionGateResult) {
+    let cov_bps: u64 = select(
+        input.ecosystem_denominator_modules > 0,
+        (input.ecosystem_verified_modules *% 10000) / select(input.ecosystem_denominator_modules > 0, input.ecosystem_denominator_modules, 1),
+        0
+    );
+    let b0: u64 = select(!input.fixed_point_verified || input.verified_generations_count < 2, 1, 0);
+    let b1: u64 = select(cov_bps < input.min_ecosystem_coverage_bps, 1, 0);
+    let b2: u64 = select(input.genuine_discrepancies > 0 || input.hosted_runtime_traps > 0, 1, 0);
+    let b3: u64 = select(input.non_vm_backends_qualified < input.required_non_vm_backends, 1, 0);
+    let b4: u64 = select(input.diagnostic_controls_verified < input.min_diagnostic_controls, 1, 0);
+    let b5: u64 = select(input.max_module_page_percent > input.max_allowed_module_page_percent, 1, 0);
+    let b6: u64 = select(!input.rollback_verified, 1, 0);
+    let b7: u64 = select(!input.governance_approved, 1, 0);
+    let blockers: u64 = b0 +% b1 +% b2 +% b3 +% b4 +% b5 +% b6 +% b7;
+    return PromotionGateResult {
+        promotion_eligible: blockers == 0,
+        blocking_gates: blockers,
+        coverage_bps: cov_bps
+    };
+}

@@ -2,6 +2,7 @@ mncs 0.18;
 module tests.compiler_decl_generic_lookahead_bracket;
 
 use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.decl_prove.v1 as dprove;
 use mncs.test.assertions;
 use mncs.test.suite;
 
@@ -17,7 +18,7 @@ test lt_inside_index_select_does_not_trap() -> (result: TestResult) {
         44, 32, 48, 44, 32, 49, 41, 93, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 124);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 124);
     return from_assertion(equals_bool(true, res.ok, 5301));
 }
 
@@ -36,6 +37,6 @@ test lt_before_closing_bracket_and_shift_proves() -> (result: TestResult) {
         50, 32, 45, 32, 110, 41, 41, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 512]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 512>(pages, 512, 171);
+    let res: decl.UnitProve = dprove.prove_unit<2, 512>(pages, 512, 171);
     return from_assertion(equals_bool(true, res.ok, 5302));
 }

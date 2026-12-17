@@ -68,9 +68,10 @@ PROVE_UNIT_CALLER_SRC = """\
 mncs 0.19;
 module mncs.test.prove_unit_caller.v1;
 use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.decl_prove.v1 as dprove;
 
 fn call_prove_unit(pages: [[byte; up_to 32]; up_to 4], stride: u64, total: u64) -> (result: decl.UnitProve) {
-    return decl.prove_unit<4, 32>(pages, stride, total);
+    return dprove.prove_unit<4, 32>(pages, stride, total);
 }
 """
 PROVE_UNIT_CALLER = "mncs:0.2:function:mncs.test.prove_unit_caller.v1::call_prove_unit"
@@ -544,10 +545,12 @@ def select_sources(case):
     target, wrapper = DECLARATION_CASES[case]
     sources = batch._segment_sources(batch._lexer_sources())
     extra_mods = (
-        ((4, "parser"), (4, "decl_lex"), (5, "decl"), (6, "flow"), (7, "ssa"))
+        ((4, "parser"), (4, "decl_lex"), (5, "decl"), (5, "decl_prove"), (6, "flow"), (7, "ssa"))
         if case == "ssa_lower_flow_unit"
-        else ((4, "parser"), (4, "decl_lex"), (5, "decl"), (6, "flow"))
+        else ((4, "parser"), (4, "decl_lex"), (5, "decl"), (5, "decl_prove"), (6, "flow"))
         if case == "flow_lower_unit"
+        else ((4, "parser"), (4, "decl_lex"), (5, "decl"), (5, "decl_prove"))
+        if case == "prove_unit"
         else ((4, "parser"), (4, "decl_lex"), (5, "decl"))
     )
     for number, name in extra_mods:

@@ -2,6 +2,7 @@ mncs 0.18;
 module tests.compiler_decl_vm_emit_view_narrow;
 
 use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.decl_prove.v1 as dprove;
 use mncs.compiler.ssa.v1 as ssa;
 use mncs.compiler.vm_emit.v1 as vm_emit;
 use mncs.test.assertions;
@@ -131,7 +132,7 @@ test decl_accepts_generic_nested_view_narrow_profile_019() -> (result: TestResul
         125, 10, 32, 32, 32, 32, 114, 101, 116, 117, 114, 110, 32, 102, 108, 97,
         116, 91, 115, 46, 46, 101, 93, 59, 10, 125, 10
     ];
-    let res: decl.UnitProve = decl.prove_unit<1, 256>([src], 256, 203);
+    let res: decl.UnitProve = dprove.prove_unit<1, 256>([src], 256, 203);
     let ok: bool = res.ok && !(has_any_fail(res.obls)) && has_obl(res.obls, 79, 2);
     return from_assertion(equals_bool(true, ok, 4401));
 }
@@ -152,7 +153,7 @@ test decl_accepts_concrete_nested_view_narrow_profile_019() -> (result: TestResu
         46, 48, 93, 59, 32, 125, 10, 32, 32, 32, 32, 114, 101, 116, 117, 114,
         110, 32, 102, 108, 97, 116, 91, 115, 46, 46, 101, 93, 59, 10, 125, 10
     ];
-    let res: decl.UnitProve = decl.prove_unit<1, 256>([src], 256, 192);
+    let res: decl.UnitProve = dprove.prove_unit<1, 256>([src], 256, 192);
     let ok: bool = res.ok && !(has_any_fail(res.obls)) && has_obl(res.obls, 79, 2);
     return from_assertion(equals_bool(true, ok, 4402));
 }
@@ -171,7 +172,7 @@ test decl_refuses_view_narrow_before_profile_014() -> (result: TestResult) {
         50, 52, 93, 41, 32, 123, 10, 32, 32, 32, 32, 114, 101, 116, 117, 114,
         110, 32, 102, 108, 97, 116, 91, 115, 46, 46, 101, 93, 59, 10, 125, 10
     ];
-    let res: decl.UnitProve = decl.prove_unit<1, 256>([src], 256, 160);
+    let res: decl.UnitProve = dprove.prove_unit<1, 256>([src], 256, 160);
     let ok: bool = !(res.ok) && has_obl(res.obls, 100, 1);
     return from_assertion(equals_bool(true, ok, 4403));
 }
@@ -229,10 +230,10 @@ test decl_refuses_view_widen_and_dimension_mismatches() -> (result: TestResult) 
         114, 101, 116, 117, 114, 110, 32, 102, 108, 97, 116, 91, 115, 46, 46, 101,
         93, 59, 10, 125, 10
     ];
-    let r1: decl.UnitProve = decl.prove_unit<1, 256>([s_widen], 256, 146);
-    let r2: decl.UnitProve = decl.prove_unit<1, 256>([s_inner], 256, 149);
-    let r3: decl.UnitProve = decl.prove_unit<1, 256>([s_exact], 256, 143);
-    let r4: decl.UnitProve = decl.prove_unit<1, 256>([s_gen], 256, 165);
+    let r1: decl.UnitProve = dprove.prove_unit<1, 256>([s_widen], 256, 146);
+    let r2: decl.UnitProve = dprove.prove_unit<1, 256>([s_inner], 256, 149);
+    let r3: decl.UnitProve = dprove.prove_unit<1, 256>([s_exact], 256, 143);
+    let r4: decl.UnitProve = dprove.prove_unit<1, 256>([s_gen], 256, 165);
     let ok: bool = !(r1.ok) && has_obl(r1.obls, 100, 1)
         && !(r2.ok) && has_obl(r2.obls, 100, 1)
         && !(r3.ok) && has_obl(r3.obls, 100, 1)

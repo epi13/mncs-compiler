@@ -61,6 +61,12 @@ KNOWN_PARENT_ARTIFACTS: dict[str, dict[str, str]] = {
         "receipt_rel": "evidence/stage2-gen3-17e820c-fixed-point-and-parity-20261214.json",
         "expected_sha256": "7d7492686966b12d6a5e0b27a7e11bf816effd43e1cd29618de1d2caf911a73b",
     },
+    "gen4_b5b93b4": {
+        "generation": "gen4_b5b93b4",
+        "artifact_rel": ".build/artifact-custody/compiler-succession/gen-3bb872ef26e4-from-7d7492686966/vm_emit_4096_1024_gen_3bb872ef26e4.artifact.json",
+        "receipt_rel": "evidence/stage2-gen4-b5b93b4-fixed-point-20261216.json",
+        "expected_sha256": "356c921302118eed87c085745e2ce5fc0170c37bdb2e61af0ac52ef704727601",
+    },
 }
 
 

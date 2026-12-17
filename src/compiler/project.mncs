@@ -1,6 +1,7 @@
 mncs 0.19;
 module mncs.compiler.project.v1;
 use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.decl_prove.v1 as dprove;
 use mncs.compiler.flow.v1 as flow;
 use mncs.compiler.ssa.v1 as ssa;
 use mncs.compiler.source.v1 as source;
@@ -1011,9 +1012,37 @@ fn module_names_equal<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_p
     let right: decl.Header = b.unit.header;
     return spans_equal_between<M, N>(sources, flat_pages, a.source_index, left.module_start, left.module_end, b.source_index, right.module_start, right.module_end);
 }
+fn use_span_matches_header<M: Nat, N: Nat>(
+    sources: [ProjectSource; up_to 64],
+    flat_pages: [[byte; up_to N]; up_to M],
+    caller_index: u64,
+    use_start: u64,
+    use_end: u64,
+    target_index: u64,
+    mod_start: u64,
+    mod_end: u64
+) -> (result: bool) {
+    if spans_equal_between<M, N>(sources, flat_pages, caller_index, use_start, use_end, target_index, mod_start, mod_end) {
+        return true;
+    }
+    // Support unversioned `.v1` stem imports (e.g. `use mncs.core.status;` resolving `module mncs.core.status.v1;`).
+    if mod_end >= mod_start + 3 && use_end > use_start {
+        let ulen: u64 = use_end - use_start;
+        let hlen: u64 = mod_end - mod_start;
+        if hlen == ulen + 3 {
+            let b0: u64 = project_source_byte_at<M, N>(sources, flat_pages, target_index, mod_end - 3);
+            let b1: u64 = project_source_byte_at<M, N>(sources, flat_pages, target_index, mod_end - 2);
+            let b2: u64 = project_source_byte_at<M, N>(sources, flat_pages, target_index, mod_end - 1);
+            if b0 == 46 && b1 == 118 && b2 == 49 {
+                return spans_equal_between<M, N>(sources, flat_pages, caller_index, use_start, use_end, target_index, mod_start, mod_end - 3);
+            }
+        }
+    }
+    return false;
+}
 fn use_matches_module<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages: [[byte; up_to N]; up_to M], current: ParsedModule, usage: decl.UseDecl, target: ParsedModule) -> (result: bool) {
     let header: decl.Header = target.unit.header;
-    return spans_equal_between<M, N>(sources, flat_pages, current.source_index, usage.module_start, usage.module_end, target.source_index, header.module_start, header.module_end);
+    return use_span_matches_header<M, N>(sources, flat_pages, current.source_index, usage.module_start, usage.module_end, target.source_index, header.module_start, header.module_end);
 }
 
 // Nominal names are resolved from exact parsed type-reference spans and the
@@ -1230,7 +1259,7 @@ fn module_index_for_use_flat<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64],
         if module_list_empty(rest) { return sources.len; }
         let matched: bool = match rest {
             MNil => false,
-            MCons { head: candidate, tail: t } => spans_equal_flat_sources<M, N>(sources, flat_pages, caller_index, mod_start, mod_end, candidate.source_index, candidate.unit.header.module_start, candidate.unit.header.module_end)
+            MCons { head: candidate, tail: t } => use_span_matches_header<M, N>(sources, flat_pages, caller_index, mod_start, mod_end, candidate.source_index, candidate.unit.header.module_start, candidate.unit.header.module_end)
         };
         if matched {
             return match rest { MNil => sources.len, MCons { head: candidate, tail: t } => candidate.source_index };
@@ -1638,14 +1667,48 @@ fn spans_equal_between<M: Nat, N: Nat>(
     right_end: u64
 ) -> (result: bool) {
     if left_end < left_start || right_end < right_start { return false; }
-    if left_end - left_start != right_end - right_start { return false; }
-    // CP-0021: counted byte fuel replaces the old view-length fuel. The
-    // 1024-byte compared-span ceiling matches the old view ceiling; the
-    // post-check keeps longer spans exact by refusing prefix-equal
-    // verdicts when fuel runs out (fail closed, never trap).
-    // The module slices resolve once here, never per step: page slicing
-    // allocates, and per-step slicing over multi-page modules exhausts
-    // the backend value arena (16 MiB) on real compiler modules.
+    let length: u64 = left_end - left_start;
+    if length != right_end - right_start { return false; }
+    if length == 0 { return true; }
+    if length > 1024 { return false; }
+    if left_index == right_index && left_start == right_start { return true; }
+    // Same-page direct fast path over flat_pages: avoids allocating two
+    // module_pages slices and avoids per-byte helper calls on the common
+    // single-page identifier/module-name comparison path.
+    if left_index < sources.len && right_index < sources.len {
+        let lmeta: ProjectSource = sources[left_index];
+        let rmeta: ProjectSource = sources[right_index];
+        if lmeta.stride > 0 && rmeta.stride > 0 && left_end <= lmeta.total && right_end <= rmeta.total {
+            let lp_rel: u64 = left_start / lmeta.stride;
+            let lp_off: u64 = left_start % lmeta.stride;
+            let rp_rel: u64 = right_start / rmeta.stride;
+            let rp_off: u64 = right_start % rmeta.stride;
+            if lp_rel < lmeta.page_count && rp_rel < rmeta.page_count
+                && length <= lmeta.stride - lp_off && length <= rmeta.stride - rp_off
+                && lmeta.page_start <= flat_pages.len && rmeta.page_start <= flat_pages.len
+            {
+                if lmeta.page_count <= flat_pages.len - lmeta.page_start && rmeta.page_count <= flat_pages.len - rmeta.page_start {
+                    let page_l: [byte; up_to N] = flat_pages[lmeta.page_start + lp_rel];
+                    let page_r: [byte; up_to N] = flat_pages[rmeta.page_start + rp_rel];
+                    if lp_off < page_l.len && rp_off < page_r.len {
+                        if length <= page_l.len - lp_off && length <= page_r.len - rp_off {
+                            if page_l[lp_off] != page_r[rp_off] || page_l[lp_off + length - 1] != page_r[rp_off + length - 1] {
+                                return false;
+                            }
+                            if length <= 2 { return true; }
+                            let inner_end: u64 = length - 1;
+                            iterate i up_to 1024 carrying off: u64 = 1 {
+                                if off >= inner_end { return true; }
+                                if page_l[lp_off + off] != page_r[rp_off + off] { return false; }
+                                next off = off + 1;
+                            }
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
     let left_pages: [[byte; up_to N]; up_to 1024] = module_pages<M, N>(sources, flat_pages, left_index);
     let left_stride: u64 = module_stride(sources, left_index);
     let left_total: u64 = module_total(sources, left_index);
@@ -1653,7 +1716,7 @@ fn spans_equal_between<M: Nat, N: Nat>(
     let right_stride: u64 = module_stride(sources, right_index);
     let right_total: u64 = module_total(sources, right_index);
     iterate i up_to 1024 carrying st: SpanCompare = SpanCompare {
-        length: left_end - left_start,
+        length: length,
         left_index: left_index,
         left_start: left_start,
         right_index: right_index,
@@ -1679,9 +1742,39 @@ fn spans_equal_pages<N: Nat>(
     right_end: u64
 ) -> (result: bool) {
     if left_end < left_start || right_end < right_start { return false; }
-    if left_end - left_start != right_end - right_start { return false; }
+    let length: u64 = left_end - left_start;
+    if length != right_end - right_start { return false; }
+    if length == 0 { return true; }
+    if length > 1024 { return false; }
+    if left_stride > 0 && right_stride > 0 && left_end <= left_total && right_end <= right_total {
+        let lp_idx: u64 = left_start / left_stride;
+        let lp_off: u64 = left_start % left_stride;
+        let rp_idx: u64 = right_start / right_stride;
+        let rp_off: u64 = right_start % right_stride;
+        if lp_idx < left_pages.len && rp_idx < right_pages.len
+            && length <= left_stride - lp_off && length <= right_stride - rp_off
+        {
+            let page_l: [byte; up_to N] = left_pages[lp_idx];
+            let page_r: [byte; up_to N] = right_pages[rp_idx];
+            if lp_off < page_l.len && rp_off < page_r.len {
+                if length <= page_l.len - lp_off && length <= page_r.len - rp_off {
+                    if page_l[lp_off] != page_r[rp_off] || page_l[lp_off + length - 1] != page_r[rp_off + length - 1] {
+                        return false;
+                    }
+                    if length <= 2 { return true; }
+                    let inner_end: u64 = length - 1;
+                    iterate i up_to 1024 carrying off: u64 = 1 {
+                        if off >= inner_end { return true; }
+                        if page_l[lp_off + off] != page_r[rp_off + off] { return false; }
+                        next off = off + 1;
+                    }
+                    return true;
+                }
+            }
+        }
+    }
     iterate i up_to 1024 carrying st: SpanCompare = SpanCompare {
-        length: left_end - left_start,
+        length: length,
         left_index: 0,
         left_start: left_start,
         right_index: 0,
@@ -3743,7 +3836,7 @@ fn lower_one_target_project_module<M: Nat, N: Nat>(sources: [ProjectSource; up_t
     let seed_markers: decl.NominalTypeIdentityList = seed_markers_from_sigtab(all_markers, imported, seeded_from_ast);
     let closure: TargetSchemaState = expand_target_schemas<M, N>(sources, flat_pages, dependency_modules, dependency_nominal_modules, all_markers, seed_markers);
     let nominals: decl.NominalTypeIdentityList = decl.combine_nominal_type_identities<1024, N>(input_pages, input_stride, input_total, closure.wanted_markers, facts.facts.resolved);
-    let proof: decl.UnitProve = decl.prove_parsed_unit_with_imported_schemas<1024, N>(input_pages, input_stride, input_total, parsed.unit, imported, nominals, closure.records, closure.enums);
+    let proof: decl.UnitProve = dprove.prove_parsed_unit_with_imported_schemas<1024, N>(input_pages, input_stride, input_total, parsed.unit, imported, nominals, closure.records, closure.enums);
     let lowered: flow.LoweredUnit = flow.lower_proven_unit<1024, N>(input_pages, input_stride, input_total, proof);
     let value_ssa: ssa.ValueSsaSummary = ssa.lower_value_ssa_with_imported_schemas<1024, N>(input_pages, input_stride, input_total, lowered, nominals, closure.records, closure.enums);
     let built_module: ProjectModule = ProjectModule { source_id: parsed.source_id, source_path: parsed.source_path, source_index: parsed.source_index, flow: lowered, value_ssa: value_ssa };
@@ -3781,7 +3874,7 @@ fn prove_provider_body_with_identity<P: Nat, N: Nat>(pages: [[byte; up_to N]; up
         total: total, profile_011: profile_011, profile_013: profile_013,
         obls: sigs.obls, tops: decl.TopsList.TLNil, ok: true, n: 0
     };
-    let body: decl.BodyWalk = decl.prove_bodies_step<P, N>(pages, stride, total, initial);
+    let body: decl.BodyWalk = dprove.prove_bodies_step<P, N>(pages, stride, total, initial);
     let ok: bool = body.ok && body.n == 1 && decl.declared_fn_list_empty(body.rest)
         && !(decl.obl_has_fail<P, N>(pages, stride, total, body.obls));
     let err: decl.ExprSpan = decl.first_fail_span<P, N>(pages, stride, total, body.obls);
@@ -4069,7 +4162,7 @@ fn lower_one_project_module<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], 
     let facts: NominalModuleLookup = nominal_module_by_index<M, N>(sources, flat_pages, st.nominal_modules, parsed.source_index);
     let nominals: decl.NominalTypeIdentityList = decl.combine_nominal_type_identities<1024, N>(input_pages, input_stride, input_total, st.nominal_markers, facts.facts.resolved);
     let imported: decl.SigTab = imported_signatures<M, N>(sources, flat_pages, parsed, st.all, nominals, st.nominal_modules);
-    let proof: decl.UnitProve = decl.prove_parsed_unit_with_imported_schemas<1024, N>(input_pages, input_stride, input_total, parsed.unit, imported, nominals, st.imported_records, st.imported_enums);
+    let proof: decl.UnitProve = dprove.prove_parsed_unit_with_imported_schemas<1024, N>(input_pages, input_stride, input_total, parsed.unit, imported, nominals, st.imported_records, st.imported_enums);
     let lowered: flow.LoweredUnit = flow.lower_proven_unit<1024, N>(input_pages, input_stride, input_total, proof);
     let value_ssa: ssa.ValueSsaSummary = ssa.lower_value_ssa_with_imported_schemas<1024, N>(input_pages, input_stride, input_total, lowered, nominals, st.imported_records, st.imported_enums);
     return ProjectBuild {

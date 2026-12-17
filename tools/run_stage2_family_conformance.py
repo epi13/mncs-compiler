@@ -1087,6 +1087,45 @@ def run_campaign(
         )
         row["verdict"] = verdict
         row["verdict_detail"] = verdict_detail
+        if verdict == "COMPILER_PASS_MATCHES_STAGE0" and isinstance(row.get("vm_execution"), dict):
+            vm_ex = row["vm_execution"]
+            if vm_ex.get("corpus_digest"):
+                row["corpus_digest"] = vm_ex["corpus_digest"]
+                row["corpus_binding"] = {
+                    "schema_version": vm_ex.get("corpus_digest_version") or "mncs.compiler.corpus-digest/2",
+                    "content_bound": True,
+                    "case_count": executed_exec_cases,
+                    "comparison_semantics": "complete_wire_value_and_canonical_type_identity_vs_locked_stage0",
+                    "generator_id": f"stage2_family_conformance:{name}",
+                }
+            else:
+                case_items = vm_ex.get("cases") or vm_ex.get("results") or []
+                if not case_items and isinstance(vm_ex.get("entrypoints"), dict):
+                    case_items = [
+                        {"entrypoint": ep_fn, "cases": (ep_d.get("differential") or {}).get("cases") or []}
+                        for ep_fn, ep_d in sorted(vm_ex["entrypoints"].items())
+                    ]
+                cb_payload = json.dumps(
+                    {
+                        "schema_version": "mncs.compiler.corpus-digest/2",
+                        "content_bound": True,
+                        "target_callable": target_callable,
+                        "comparison_semantics": "complete_wire_value_and_canonical_type_identity_vs_locked_stage0",
+                        "generator_id": f"stage2_family_conformance:{name}",
+                        "case_count": executed_exec_cases,
+                        "cases": case_items,
+                    },
+                    sort_keys=True,
+                    separators=(",", ":"),
+                )
+                row["corpus_digest"] = hashlib.sha256(cb_payload.encode("utf-8")).hexdigest()
+                row["corpus_binding"] = {
+                    "schema_version": "mncs.compiler.corpus-digest/2",
+                    "content_bound": True,
+                    "case_count": executed_exec_cases,
+                    "comparison_semantics": "complete_wire_value_and_canonical_type_identity_vs_locked_stage0",
+                    "generator_id": f"stage2_family_conformance:{name}",
+                }
         case_reports[name] = row
 
     report = {

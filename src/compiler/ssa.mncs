@@ -1,6 +1,7 @@
 mncs 0.18;
 module mncs.compiler.ssa.v1;
 use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.decl_prove.v1 as dprove;
 use mncs.compiler.flow.v1 as flow;
 use mncs.compiler.parser.v1 as parser;
 use mncs.compiler.source.v1 as source;
@@ -305,7 +306,7 @@ fn lower_flow_unit_value_ssa<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
 // value SSA all consume that same canonical context.
 fn lower_flow_unit_value_ssa_with_imported_schemas<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, imported: decl.SigTab, nominals: decl.NominalTypeIdentityList, imported_records: decl.ImportedRecordList, imported_enums: decl.ImportedEnumList) -> (result: ValueSsaSummary) {
     let unit: decl.Unit = decl.parse_unit<P, N>(pages, stride, total);
-    let proof: decl.UnitProve = decl.prove_parsed_unit_with_imported_schemas<P, N>(pages, stride, total, unit, imported, nominals, imported_records, imported_enums);
+    let proof: decl.UnitProve = dprove.prove_parsed_unit_with_imported_schemas<P, N>(pages, stride, total, unit, imported, nominals, imported_records, imported_enums);
     let lowered: flow.LoweredUnit = flow.lower_proven_unit<P, N>(pages, stride, total, proof);
     return lower_value_ssa_with_imported_schemas<P, N>(pages, stride, total, lowered, nominals, imported_records, imported_enums);
 }
@@ -2766,7 +2767,7 @@ fn source_statement_scan_item(st: SourceStatementScan, statement: decl.Stmt, res
     };
 }
 fn verify_function_source_flow<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, target_index: u64) -> (result: bool) {
-    let proof: decl.UnitProve = decl.prove_unit<P, N>(pages, stride, total);
+    let proof: decl.UnitProve = dprove.prove_unit<P, N>(pages, stride, total);
     if !(proof.ok) || target_index >= proof.fn_count { return false; }
     let lowered: flow.LoweredUnit = flow.lower_proven_unit<P, N>(pages, stride, total, proof);
     if !(lowered.valid) { return false; }
@@ -4023,15 +4024,26 @@ fn find_value<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
     // Values are prepended as their monotonically increasing IDs are allocated,
     // so the canonical list order is descending. Keep lookup aligned with the
     // verifier's admitted 8,192-value envelope and stop as soon as found.
-    iterate chunk up_to 8 carrying st: ValueScan = ValueScan { rest: values, id: id, found: false, value: Value { id: 0, ty: decl.SemType.TPoison, owner_block: 0, kind: 0, index: 0 } } {
-        iterate i up_to 1024 carrying inner: ValueScan = st {
-            if inner.found || value_list_empty(inner.rest) { return LookupValue { found: inner.found, value: inner.value }; }
-            next inner = value_scan_step(inner);
+    iterate chunk up_to 8 carrying cur: ValueList = values {
+        iterate i up_to 1024 carrying rest: ValueList = cur {
+            let status: u64 = match rest {
+                VNil => 0,
+                VCons { head: h, tail: t } => select(h.id == id, 1, 2)
+            };
+            if status != 2 {
+                if status == 1 {
+                    return match rest {
+                        VNil => LookupValue { found: false, value: Value { id: 0, ty: decl.SemType.TPoison, owner_block: 0, kind: 0, index: 0 } },
+                        VCons { head: h, tail: t } => LookupValue { found: true, value: h }
+                    };
+                }
+                return LookupValue { found: false, value: Value { id: 0, ty: decl.SemType.TPoison, owner_block: 0, kind: 0, index: 0 } };
+            }
+            next rest = match rest { VNil => ValueList.VNil, VCons { head: h, tail: t } => t };
         }
-        if inner.found || value_list_empty(inner.rest) { return LookupValue { found: inner.found, value: inner.value }; }
-        next st = inner;
+        next cur = rest;
     }
-    return LookupValue { found: st.found, value: st.value };
+    return LookupValue { found: false, value: Value { id: 0, ty: decl.SemType.TPoison, owner_block: 0, kind: 0, index: 0 } };
 }
 fn value_scan_step(st: ValueScan) -> (result: ValueScan) {
     if st.found { return st; }

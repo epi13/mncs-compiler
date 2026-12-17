@@ -2,6 +2,7 @@ mncs 0.18;
 module tests.compiler_decl_byte_bitwise_ops;
 
 use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.decl_prove.v1 as dprove;
 use mncs.test.assertions;
 use mncs.test.suite;
 
@@ -16,7 +17,7 @@ test byte_bitwise_xor_and_or_prove() -> (result: TestResult) {
         32, 124, 32, 40, 97, 32, 38, 32, 98, 41, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 256]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 256>(pages, 256, 110);
+    let res: decl.UnitProve = dprove.prove_unit<2, 256>(pages, 256, 110);
     return from_assertion(equals_bool(true, res.ok, 4911));
 }
 
@@ -31,7 +32,7 @@ test byte_addition_still_rejected() -> (result: TestResult) {
         32, 98, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 256]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 256>(pages, 256, 102);
+    let res: decl.UnitProve = dprove.prove_unit<2, 256>(pages, 256, 102);
     return from_assertion(equals_bool(false, res.ok, 4912));
 }
 
@@ -46,7 +47,7 @@ test bool_xor_still_rejected() -> (result: TestResult) {
         32, 98, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 256]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 256>(pages, 256, 102);
+    let res: decl.UnitProve = dprove.prove_unit<2, 256>(pages, 256, 102);
     return from_assertion(equals_bool(false, res.ok, 4913));
 }
 
@@ -63,6 +64,6 @@ test byte_shift_with_u64_count_proves() -> (result: TestResult) {
         104, 105, 32, 38, 32, 49, 53, 41, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 256]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 256>(pages, 256, 140);
+    let res: decl.UnitProve = dprove.prove_unit<2, 256>(pages, 256, 140);
     return from_assertion(equals_bool(true, res.ok, 4914));
 }

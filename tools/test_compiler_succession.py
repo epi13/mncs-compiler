@@ -76,8 +76,9 @@ def test_ambient_bootstrap_status_surfaces_capacity_and_latest_gen() -> None:
     assert "module_capacity_pressure" in bs, bs.keys()
     mp = bs["module_capacity_pressure"]
     assert mp["highest_pressure_module"]["module_file"] == "src/compiler/decl.mncs", mp
-    assert mp["highest_pressure_module"]["pressure_level"] == "warning", mp
-    assert 60 <= mp["highest_pressure_module"]["headroom_pages"] < 128, mp
+    assert mp["highest_pressure_module"]["pressure_level"] == "ok", mp
+    assert mp["highest_pressure_module"]["headroom_pages"] >= 200, mp
+    assert mp["warnings"] == [], mp
     assert "current_development_source_identity" in bs
     assert "remaining_canonical_promotion_requirements" in bs
     assert len(bs["remaining_canonical_promotion_requirements"]) >= 3

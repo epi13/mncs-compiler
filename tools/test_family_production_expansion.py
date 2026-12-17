@@ -215,6 +215,87 @@ class FamilyProductionExpansionAccountingTest(unittest.TestCase):
             self.assertEqual(rej, [])
             self.assertIn("mncs.example.v1", acc)
 
+    def test_altered_case_arguments_under_unchanged_case_names_invalidates_corpus_digest(self) -> None:
+        tc = "mncs:0.2:function:mncs.example.v1::run"
+        cases_v1 = [
+            ("case_a", [fpe._i64(1), fpe._i64(2)]),
+            ("case_b", [fpe._bseq(b"alpha")]),
+        ]
+        cases_v2 = [
+            ("case_a", [fpe._i64(1), fpe._i64(999)]),  # Same name, different wire arg!
+            ("case_b", [fpe._bseq(b"alpha")]),
+        ]
+        d1 = fpe.compute_corpus_digest(cases_v1, tc)
+        d2 = fpe.compute_corpus_digest(cases_v2, tc)
+        self.assertNotEqual(d1, d2)
+
+        # Also changing comparison semantics or generator_id must change digest
+        d3 = fpe.compute_corpus_digest(cases_v1, tc, comparison_semantics="structural_only")
+        self.assertNotEqual(d1, d3)
+
+        with tempfile.TemporaryDirectory() as td_s:
+            td = Path(td_s)
+            _, mod_index, closure_sha = self._make_workspace_module(
+                td, "mncs.example.v1", "mncs 0.14;\nmodule mncs.example.v1;\nfn run() -> (r: i64) { return 1; }\n"
+            )
+            entry = self._valid_entry("mncs.example.v1", closure_sha)
+            entry["corpus_digest"] = d1
+            acc, rej = fpe.validate_and_merge_external_evidence(
+                external_entries=[entry],
+                expected_compiler_generation="gen4_test",
+                expected_compiler_artifact_sha256="a" * 64,
+                expected_canonical_vm_sha256="b" * 64,
+                expected_stage0_revision="6a3f6907",
+                module_index=mod_index,
+                workspace_root=td,
+                expected_corpus_digests={tc: d2},
+            )
+            self.assertEqual(acc, {})
+            self.assertEqual(len(rej), 1)
+            self.assertIn("corpus_digest_mismatch", rej[0]["reasons"])
+
+    def test_ephemeral_tmp_evidence_path_rejected_when_durable_required(self) -> None:
+        with tempfile.TemporaryDirectory() as td_s:
+            td = Path(td_s)
+            _, mod_index, closure_sha = self._make_workspace_module(
+                td, "mncs.example.v1", "mncs 0.14;\nmodule mncs.example.v1;\nfn run() -> (r: i64) { return 1; }\n"
+            )
+            entry = self._valid_entry("mncs.example.v1", closure_sha)
+            entry["evidence_source"] = "/tmp/gen4-core-conformance-15.json"
+            acc, rej = fpe.validate_and_merge_external_evidence(
+                external_entries=[entry],
+                expected_compiler_generation="gen4_test",
+                expected_compiler_artifact_sha256="a" * 64,
+                expected_canonical_vm_sha256="b" * 64,
+                expected_stage0_revision="6a3f6907",
+                module_index=mod_index,
+                workspace_root=td,
+                require_durable_evidence_path=True,
+            )
+            self.assertEqual(acc, {})
+            self.assertEqual(len(rej), 1)
+            self.assertIn("ephemeral_evidence_path", rej[0]["reasons"])
+
+            # Durable repo-relative evidence path is accepted
+            entry["evidence_source"] = "evidence/gen4-core-conformance-15-20261216.json"
+            acc2, rej2 = fpe.validate_and_merge_external_evidence(
+                external_entries=[entry],
+                expected_compiler_generation="gen4_test",
+                expected_compiler_artifact_sha256="a" * 64,
+                expected_canonical_vm_sha256="b" * 64,
+                expected_stage0_revision="6a3f6907",
+                module_index=mod_index,
+                workspace_root=td,
+                require_durable_evidence_path=True,
+            )
+            self.assertEqual(rej2, [])
+            self.assertIn("mncs.example.v1", acc2)
+
+    def test_no_hardcoded_covered_modules_in_family_production_parity(self) -> None:
+        src = (ROOT / "tools" / "family_production_parity.py").read_text(encoding="utf-8")
+        self.assertNotIn("covered_modules =", src)
+        self.assertNotIn("attempted_discrepancy_modules =", src)
+
 
 if __name__ == "__main__":
     unittest.main()

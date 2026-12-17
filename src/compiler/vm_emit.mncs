@@ -424,15 +424,33 @@ fn sem_type_to_vm_scalar(ty: decl.SemType) -> (result: VmType) {
 }
 fn semantic_ids_equal(a: decl.SemanticIdentity, b: decl.SemanticIdentity) -> (result: bool) {
     if !(a.valid) || !(b.valid) || a.len != b.len || a.len > 512 { return false; }
-    if a.len > 0 {
-        let last: u64 = a.len - 1;
-        let mid: u64 = a.len / 2;
-        if a.bytes[last] != b.bytes[last] || a.bytes[mid] != b.bytes[mid] { return false; }
-    }
-    iterate i up_to 512 carrying idx: u64 = 0 {
-        if idx >= a.len { return true; }
-        if a.bytes[idx] != b.bytes[idx] { return false; }
-        next idx = idx + 1;
+    let len: u64 = a.len;
+    if len == 0 { return true; }
+    let last: u64 = len - 1;
+    let mid: u64 = len / 2;
+    if a.bytes[last] != b.bytes[last] || a.bytes[mid] != b.bytes[mid] || a.bytes[0] != b.bytes[0] { return false; }
+    if len <= 2 { return true; }
+    iterate i up_to 64 carrying idx: u64 = 0 {
+        if idx + 8 > len {
+            iterate j up_to 8 carrying tail_idx: u64 = idx {
+                if tail_idx >= len { return true; }
+                if a.bytes[tail_idx] != b.bytes[tail_idx] { return false; }
+                next tail_idx = tail_idx + 1;
+            }
+            return true;
+        }
+        if a.bytes[idx] != b.bytes[idx]
+            || a.bytes[idx + 1] != b.bytes[idx + 1]
+            || a.bytes[idx + 2] != b.bytes[idx + 2]
+            || a.bytes[idx + 3] != b.bytes[idx + 3]
+            || a.bytes[idx + 4] != b.bytes[idx + 4]
+            || a.bytes[idx + 5] != b.bytes[idx + 5]
+            || a.bytes[idx + 6] != b.bytes[idx + 6]
+            || a.bytes[idx + 7] != b.bytes[idx + 7]
+        {
+            return false;
+        }
+        next idx = idx + 8;
     }
     return true;
 }
@@ -2388,11 +2406,21 @@ fn vm_val_tail(values: VmValueList) -> (result: VmValueList) {
 }
 fn lookup_vm_value_type(values: VmValueList, wanted: u64) -> (result: VmValTypeLookup) {
     iterate chunk up_to 8 carrying cur: VmValueList = values {
-        if vm_value_list_empty(cur) { return VmValTypeLookup { found: false, ty: invalid_vm_type() }; }
         iterate i up_to 1024 carrying rest: VmValueList = cur {
-            if vm_value_list_empty(rest) { return VmValTypeLookup { found: false, ty: invalid_vm_type() }; }
-            if vm_val_head_id_eq(rest, wanted) { return VmValTypeLookup { found: true, ty: vm_val_head_ty(rest) }; }
-            next rest = vm_val_tail(rest);
+            let status: u64 = match rest {
+                VVNil => 0,
+                VVCons { head: v, tail: t } => select(v.id == wanted, 1, 2)
+            };
+            if status != 2 {
+                if status == 1 {
+                    return match rest {
+                        VVNil => VmValTypeLookup { found: false, ty: invalid_vm_type() },
+                        VVCons { head: v, tail: t } => VmValTypeLookup { found: true, ty: v.ty }
+                    };
+                }
+                return VmValTypeLookup { found: false, ty: invalid_vm_type() };
+            }
+            next rest = match rest { VVNil => VmValueList.VVNil, VVCons { head: v, tail: t } => t };
         }
         next cur = rest;
     }

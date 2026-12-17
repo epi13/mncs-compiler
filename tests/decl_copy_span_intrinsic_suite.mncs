@@ -2,6 +2,7 @@ mncs 0.18;
 module tests.compiler_decl_copy_span_intrinsic;
 
 use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.decl_prove.v1 as dprove;
 use mncs.test.assertions;
 use mncs.test.suite;
 
@@ -19,7 +20,7 @@ test copy_span_exact_dst_view_src_proves() -> (result: TestResult) {
         32, 110, 41, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 256]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 256>(pages, 256, 151);
+    let res: decl.UnitProve = dprove.prove_unit<2, 256>(pages, 256, 151);
     return from_assertion(equals_bool(true, res.ok, 4801));
 }
 
@@ -37,6 +38,6 @@ test copy_span_view_dst_rejected() -> (result: TestResult) {
         32, 52, 41, 59, 10, 125, 10
     ];
     let pages: [[byte; up_to 256]; up_to 2] = [p0];
-    let res: decl.UnitProve = decl.prove_unit<2, 256>(pages, 256, 151);
+    let res: decl.UnitProve = dprove.prove_unit<2, 256>(pages, 256, 151);
     return from_assertion(equals_bool(false, res.ok, 4802));
 }

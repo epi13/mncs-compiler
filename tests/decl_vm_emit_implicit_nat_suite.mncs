@@ -2,6 +2,7 @@ mncs 0.18;
 module tests.compiler_decl_vm_emit_implicit_nat;
 
 use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.decl_prove.v1 as dprove;
 use mncs.compiler.ssa.v1 as ssa;
 use mncs.compiler.vm_emit.v1 as vm_emit;
 use mncs.test.assertions;
@@ -48,7 +49,7 @@ fn has_any_fail(obls: decl.OblList) -> (result: bool) {
 }
 
 fn prove_snippet(src: [byte; up_to 256], total: u64) -> (result: decl.UnitProve) {
-    return decl.prove_unit<1, 256>([src], 256, total);
+    return dprove.prove_unit<1, 256>([src], 256, total);
 }
 
 test decl_infers_forwarded_nat_arg_profile_019() -> (result: TestResult) {
