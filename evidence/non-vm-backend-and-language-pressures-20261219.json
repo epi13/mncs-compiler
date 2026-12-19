@@ -1,0 +1,107 @@
+{
+  "schema_version": "mncs.compiler.non-vm-backend-and-language-pressures/1",
+  "observed_at": "2026-12-19T20:22:15Z",
+  "environment_session_id": "ses_a600642dded36049",
+  "mncs_language_modified": false,
+  "mncs_language_authority_policy": "mncs-compiler development campaigns record upstream language/runtime pressures without editing mncs-language.",
+  "non_vm_backends": {
+    "qualified_count": 0,
+    "required_for_canonical_promotion": 1,
+    "observed_non_vm_surface": {
+      "command": "mncs emit-native-ssa-c11 <normalized-native-ssa.json>",
+      "reference_canary": "tools/test_imported_nominal_ssa.py",
+      "reference_canary_sha256": "748555c7ffbec82e562f999ccd47e592e6c0d9d61e7d7f5de21b7d028c3a7500",
+      "current_scope": "Narrow test-only scalar C11 lowering slice (bool/u64 addition canary); no self-hosted MNCS C11/Cranelift/native-ABI backend emission exists yet.",
+      "qualification_status": "UNQUALIFIED_FOR_PRODUCTION_PARITY"
+    }
+  },
+  "upstream_language_and_stdlib_pressures": [
+    {
+      "id": "pressure-simd-vec-type",
+      "owning_layer": "mncs-language / mncs-compiler (SIMD vector types)",
+      "classification": "unsupported_language_feature",
+      "affected_target": "stdlib-core-numeric (mncs.core.numeric.v1::sum4_wrap)",
+      "syntax_or_construct": "vec<i64, 4> and vector arithmetic/reduction intrinsics",
+      "status": "open_upstream_pressure"
+    },
+    {
+      "id": "pressure-f64-float-literals-and-arithmetic",
+      "owning_layer": "mncs-compiler (decl/flow/ssa/vm_emit IEEE-754 f64 support)",
+      "classification": "unsupported_language_feature",
+      "affected_target": "control-plant (mncs.control.plant.v1)",
+      "syntax_or_construct": "f64 type, floating-point literals (e.g. 1.0), and f64 arithmetic",
+      "status": "open_compiler_feature_gap"
+    },
+    {
+      "id": "pressure-structured-digest-intrinsic",
+      "owning_layer": "mncs-compiler / mncs-vm (effectful structured_digest intrinsic)",
+      "classification": "unsupported_language_feature",
+      "affected_target": "actions-family (mncs.actions.family.v1)",
+      "syntax_or_construct": "structured_digest(...) capability-authorized builtin",
+      "status": "open_compiler_and_vm_capability_gap"
+    },
+    {
+      "id": "pressure-forge-lifecycle-core-lineage",
+      "owning_layer": "tools/native_test_comparison_bridge.py (dependency-map canonicalization of unversioned vs .v1 stem imports)",
+      "classification": "harness_closure_deduplication_gap",
+      "affected_target": "forge-lifecycle (mncs.forge.lifecycle.v1::stage_code)",
+      "syntax_or_construct": "DuplicateModule@01_mncs_core_identity_v1.mncs:522..543 when forge.lifecycle imports mncs.core.identity and mncs.core.lineage imports mncs.core.identity.v1",
+      "status": "diagnosed_harness_dedup_followup"
+    }
+  ],
+  "resolved_in_gen5_c0a09e7": [
+    {
+      "id": "fix-unversioned-v1-stem-imports",
+      "owning_files": [
+        "src/compiler/project.mncs",
+        "tools/native_test_comparison_bridge.py"
+      ],
+      "unlocked_targets": [
+        "crypto-hmac",
+        "forge-identity",
+        "forge-assurance"
+      ],
+      "native_regression": "tests/project_unversioned_v1_and_nested_seq_suite.mncs"
+    },
+    {
+      "id": "fix-sub64-int-match-patterns",
+      "owning_files": [
+        "src/compiler/decl_lex.mncs"
+      ],
+      "unlocked_targets": [
+        "web-status"
+      ],
+      "native_regression": "tests/decl_sub64_int_match_suite.mncs"
+    },
+    {
+      "id": "fix-prove-expr-ctx-4x1024-steps",
+      "owning_files": [
+        "src/compiler/decl_prove.mncs"
+      ],
+      "unlocked_targets": [
+        "web-status"
+      ],
+      "native_regression": "tests/decl_sub64_int_match_suite.mncs"
+    },
+    {
+      "id": "fix-profile013-same-scope-let-shadowing",
+      "owning_files": [
+        "src/compiler/decl_prove.mncs"
+      ],
+      "unlocked_targets": [
+        "doctor-scanner"
+      ],
+      "native_regression": "tests/decl_profile013_let_shadow_suite.mncs"
+    },
+    {
+      "id": "fix-nested-sequence-nominal-span-collection",
+      "owning_files": [
+        "src/compiler/decl.mncs"
+      ],
+      "unlocked_targets": [
+        "data-ops"
+      ],
+      "native_regression": "tests/project_unversioned_v1_and_nested_seq_suite.mncs"
+    }
+  ]
+}

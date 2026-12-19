@@ -1,0 +1,137 @@
+{
+  "schema_version": "mncs.compiler.phase3-production-qualification-superseding/2",
+  "observed_at": "2026-12-19T20:22:50Z",
+  "environment_session_id": "ses_a600642dded36049",
+  "supersedes_historical_receipt": {
+    "evidence_artifact": "evidence/phase3-gen4-production-qualification-20261216.json",
+    "evidence_sha256": "838fba6ed3481c5c6948524c0c49fcab98f514187549bfd7ee7097b774f9151f",
+    "historical_receipt_preserved_unmodified": true,
+    "corrections_applied": [
+      "eliminated_ephemeral_tmp_external_evidence_references",
+      "enforced_content_bound_corpus_digest_v2",
+      "collapsed_duplicate_behavioral_entrypoint_observation_65_to_64_invariant",
+      "removed_hardcoded_covered_modules_and_discrepancy_assumptions",
+      "reclassified_3_harness_missing_import_targets_and_verified_them_on_gen4",
+      "published_dual_denominators_historical_120_cohort_and_corrected_477_ecosystem_inventory"
+    ]
+  },
+  "evidence_accounting_policy": {
+    "corpus_digest_schema_version": "mncs.compiler.corpus-digest/2",
+    "require_durable_evidence_paths": true,
+    "ephemeral_tmp_paths_present": false,
+    "entrypoint_invariant": "distinct_behaviorally_verified_entrypoints <= distinct_admitted_entrypoints",
+    "entrypoint_invariant_holds": true,
+    "duplicate_entrypoint_observations_collapsed": 1,
+    "distinct_admitted_entrypoints": 93,
+    "distinct_behaviorally_verified_entrypoints": 93
+  },
+  "compiler_under_test": {
+    "generation": "gen4_b5b93b4",
+    "generation_kind": "verified_fixed_point_generation",
+    "artifact_id": "sha256:168c58e3c73ce2d967119e0737eb9d42022efd95c101b1be35832b48f87e2224",
+    "artifact_sha256": "356c921302118eed87c085745e2ce5fc0170c37bdb2e61af0ac52ef704727601",
+    "manifest_sha256": "f9bcac7876f20a8127f2b0dd923bb69b9b0fedba9427e8e0e99b68776799e9db",
+    "sealing_compiler_revision": "b5b93b49518411a92e3be1d51847d9608ef9f66d",
+    "provenance_verified": true,
+    "fixed_point_receipt": "evidence/stage2-gen4-b5b93b4-fixed-point-20261216.json",
+    "stage1_to_stage2_rebuild": "PASS_BYTE_IDENTICAL_FIXED_POINT"
+  },
+  "canonical_vm": {
+    "revision": "3564465cf9d4c14d60b2bcb21e1e9897e2c3ed4d",
+    "bin": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+    "sha256": "1117c1b5ae0bbefea1c1292d380eace41ac1f1b14848ba46bddf07019adb3d60"
+  },
+  "ecosystem_inventory": {
+    "evidence_artifact": "evidence/ecosystem-production-inventory-20261216.json",
+    "evidence_sha256": "7314373c510c65373eebfc3576b874fee817c0951113835d9e63efc6ea6f2564",
+    "total_ecosystem_repositories_scanned": 54,
+    "repositories_with_tracked_mncs": 49,
+    "repositories_with_production_modules": 44,
+    "total_tracked_mncs_files": 1168,
+    "distinct_production_modules": 477,
+    "production_files_including_duplicates": 477,
+    "historical_120_cohort_modules": 120,
+    "newly_discovered_production_modules_beyond_120": 357,
+    "counts_by_category": {
+      "executable_production_module": 316,
+      "production_library": 78,
+      "native_application_or_provider": 83,
+      "compiler_implementation": 12,
+      "test_suite": 134,
+      "fixture_or_negative_control": 84,
+      "example_or_demo": 272,
+      "experimental_or_pressure_repro": 119,
+      "generated_or_historical": 70,
+      "unresolved": 0
+    },
+    "duplicate_module_identities_count": 101,
+    "unresolved_files_count": 0,
+    "missing_commons_registered_repositories_count": 0,
+    "unregistered_in_commons_count": 20,
+    "missing_from_env_discovery_count": 0,
+    "discovery_errors_count": 0
+  },
+  "supporting_durable_receipts": [
+    {
+      "role": "historical_gen4_qualification_baseline",
+      "evidence_artifact": "evidence/phase3-gen4-production-qualification-20261216.json",
+      "evidence_sha256": "838fba6ed3481c5c6948524c0c49fcab98f514187549bfd7ee7097b774f9151f"
+    },
+    {
+      "role": "gen4_new_ecosystem_repos_35_target_probe",
+      "evidence_artifact": "evidence/gen4-new-ecosystem-repos-probe-20261216.json",
+      "evidence_sha256": "1410a1d194bd8e17fb64a92f53afaecfb1860e8a2498882af1cff7f13ed9faf6"
+    }
+  ],
+  "dual_denominator_coverage": {
+    "historical_120_cohort": {
+      "denominator_modules": 120,
+      "verified_modules": 66,
+      "verified_percent": 55.0,
+      "note": "63 originally verified + 3 newly verified on gen4_b5b93b4 after fixing missing-import harness misclassification (test-obligation-selection 4/4, test-verification-recall 3/3, test-execution-adjudication 5/5); stdlib-core-numeric remains genuine unsupported_language_feature (simd_vec_type)."
+    },
+    "corrected_ecosystem_inventory": {
+      "denominator_modules": 477,
+      "verified_modules": 92,
+      "verified_percent": 19.29,
+      "repositories_with_verified_modules": 14,
+      "total_repositories_with_production_modules": 44,
+      "verified_by_repository": {
+        "MNCS-Commons": 6,
+        "mncs-automation": 3,
+        "mncs-cli": 6,
+        "mncs-crypto": 1,
+        "mncs-data": 1,
+        "mncs-debug": 1,
+        "mncs-doc": 2,
+        "mncs-doctor": 6,
+        "mncs-environment": 7,
+        "mncs-language-service": 5,
+        "mncs-stdlib": 34,
+        "mncs-test": 16,
+        "mncs-vm": 2,
+        "mncs-web": 2
+      }
+    }
+  },
+  "gen4_discrepancies_and_unsupported_observed_on_expanded_ecosystem": {
+    "hosted_compiler_runtime_traps": 0,
+    "genuine_compiler_discrepancies": [
+      "doctor-scanner (profile >= 0.13 same-scope let shadowing)",
+      "web-status (sub-64-bit integer match patterns + prove_expr_ctx 1024 step ceiling)",
+      "data-ops (nested sequence nominal type span collection)",
+      "actions-family (structured_digest builtin intrinsic)",
+      "control-plant (f64 float literal/type)"
+    ],
+    "unversioned_v1_import_resolution_gaps": [
+      "crypto-hmac",
+      "forge-assurance",
+      "forge-lifecycle",
+      "forge-identity"
+    ],
+    "unsupported_language_features": [
+      "stdlib-core-numeric (simd_vec_type vec<i64, 4>)"
+    ]
+  },
+  "canonical_compiler_promotion_claimed": false
+}

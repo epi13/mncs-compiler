@@ -63,9 +63,15 @@ KNOWN_PARENT_ARTIFACTS: dict[str, dict[str, str]] = {
     },
     "gen4_b5b93b4": {
         "generation": "gen4_b5b93b4",
-        "artifact_rel": ".build/artifact-custody/compiler-succession/gen-3bb872ef26e4-from-7d7492686966/vm_emit_4096_1024_gen_3bb872ef26e4.artifact.json",
+        "artifact_rel": ".build/artifact-custody/compiler-succession/gen-f9bcac7876f2-from-7d7492686966/vm_emit_4096_1024_gen_f9bcac7876f2.artifact.json",
         "receipt_rel": "evidence/stage2-gen4-b5b93b4-fixed-point-20261216.json",
         "expected_sha256": "356c921302118eed87c085745e2ce5fc0170c37bdb2e61af0ac52ef704727601",
+    },
+    "gen5_c0a09e7": {
+        "generation": "gen5_c0a09e7",
+        "artifact_rel": ".build/artifact-custody/compiler-succession/gen-2c8b6671ef3d-from-356c92130211/vm_emit_4096_1024_gen_2c8b6671ef3d.artifact.json",
+        "receipt_rel": "evidence/stage2-gen5-c0a09e7-fixed-point-20261218.json",
+        "expected_sha256": "634906126fa96e6ee1a98783b69abe86bd218948230df2b9c43b1654e7b583dc",
     },
 }
 

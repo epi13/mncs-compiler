@@ -350,12 +350,49 @@ def load_bootstrap_status(checkout: Path) -> dict[str, Any]:
             "warnings": warnings,
         }
 
-    result["remaining_canonical_promotion_requirements"] = [
+    default_promo_reqs = [
         "whole_family_production_conformance_across_remaining_repositories",
         "backend_and_diagnostic_parity_closure",
-        "recovery_and_module_capacity_ceiling_headroom_for_decl_mncs",
         "explicit_canonical_promotion_decision_and_policy_signoff",
     ]
+    if result.get("module_capacity_pressure", {}).get("warnings"):
+        default_promo_reqs.insert(2, "recovery_and_module_capacity_ceiling_headroom_for_decl_mncs")
+    result["remaining_canonical_promotion_requirements"] = default_promo_reqs
+
+    try:
+        import promotion_readiness as _promo
+        _pr = _promo.evaluate_promotion_readiness(checkout=checkout)
+        _gates = _pr.get("gates", [])
+        _blocking = [g["gate"] for g in _gates if not g.get("passed")]
+        result["promotion_readiness"] = {
+            "schema_version": _pr.get("schema_version"),
+            "canonical_compiler_promotion_claimed": bool(_pr.get("canonical_compiler_promotion_claimed", False)),
+            "eligible_for_canonical_promotion": bool(_pr.get("eligible_for_canonical_promotion", False)),
+            "passing_gates": [g["gate"] for g in _gates if g.get("passed")],
+            "blocking_gates": _blocking,
+            "blocking_gate_count": len(_blocking),
+        }
+        if _blocking:
+            result["remaining_canonical_promotion_requirements"] = _blocking
+    except Exception:
+        pass
+
+    inv_path = checkout / "evidence" / "ecosystem-production-inventory-20261216.json"
+    if inv_path.is_file():
+        try:
+            _inv = json.loads(inv_path.read_text(encoding="utf-8"))
+            _isum = _inv.get("summary", {})
+            result["ecosystem_production_inventory"] = {
+                "evidence_artifact": "evidence/ecosystem-production-inventory-20261216.json",
+                "evidence_sha256": file_sha256(inv_path),
+                "repositories_scanned": _isum.get("total_ecosystem_repositories_scanned"),
+                "repositories_with_production_modules": _isum.get("repositories_with_production_modules"),
+                "distinct_production_modules": _isum.get("distinct_production_modules"),
+                "historical_120_cohort_modules": _isum.get("historical_120_cohort_modules"),
+                "newly_discovered_production_modules": _isum.get("newly_discovered_production_modules_beyond_120"),
+            }
+        except Exception:
+            pass
 
     try:
         import self_hosted_build_comparison as _shc
@@ -378,9 +415,12 @@ def load_bootstrap_status(checkout: Path) -> dict[str, Any]:
             "selected_conformance_generation": pf_ref.get("selected_conformance_generation") or pf_entry.get("selected_conformance_generation"),
             "selected_compiler_artifact_sha256": pf_ref.get("selected_compiler_artifact_sha256") or pf_entry.get("selected_compiler_artifact_sha256"),
             "coverage": pf_entry.get("coverage", {}) if pf_verified else {},
+            "dual_denominator_coverage": pf_entry.get("dual_denominator_coverage", {}) if pf_verified else {},
             "outstanding_discrepancies": pf_entry.get("outstanding_discrepancies", []) if pf_verified else [],
             "accumulated_compiler_corrections_since_latest_generation": (
-                pf_entry.get("accumulated_compiler_corrections_since_gen3_17e820c")
+                pf_entry.get("accumulated_compiler_corrections_since_gen5_c0a09e7")
+                or pf_entry.get("accumulated_compiler_corrections_since_gen4_b5b93b4")
+                or pf_entry.get("accumulated_compiler_corrections_since_gen3_17e820c")
                 or pf_entry.get("accumulated_compiler_corrections_since_latest_generation")
                 or pf_entry.get("accumulated_compiler_corrections_since_a08ad74", [])
                 if pf_verified else []
