@@ -262,7 +262,7 @@ def evaluate_promotion_readiness(
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--qualification-receipt", type=Path, default=None)
-    ap.add_argument("--non-vm-backends", type=int, default=0)
+    ap.add_argument("--non-vm-backends", type=int, default=None)
     ap.add_argument("--output", type=Path, default=None)
     args = ap.parse_args()
     doc = evaluate_promotion_readiness(

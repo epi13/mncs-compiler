@@ -110,6 +110,8 @@ def order_request_sources(
                 continue
             if dep in by_mod:
                 visit(dep, by_mod[dep][1])
+            elif f"{dep}.v1" in by_mod:
+                visit(f"{dep}.v1", by_mod[f"{dep}.v1"][1])
             elif dep not in missing_imports:
                 missing_imports.append(dep)
         visiting.discard(mod_name)
@@ -122,9 +124,14 @@ def order_request_sources(
         visit(mod_name, by_mod[mod_name][1])
 
     sources: list[tuple[str, Path, bytes]] = []
-    for idx, mod_name in enumerate(ordered_mods):
+    seen_declared: set[str] = set()
+    for mod_name in ordered_mods:
         fname, src_text = by_mod[mod_name]
-        sid = f"{idx:02d}_{fname}"
+        decl_mod = _extract_module_name(src_text) or mod_name
+        if decl_mod in seen_declared:
+            continue
+        seen_declared.add(decl_mod)
+        sid = f"{len(sources):02d}_{fname}"
         sources.append((sid, Path(sid), src_text.encode("utf-8")))
     target_idx = len(sources)
     root_sid = f"{target_idx:02d}_{Path(root_id).name}"

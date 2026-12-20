@@ -1,0 +1,108 @@
+{
+  "schema_version": "mncs.compiler.canonical-promotion-readiness/1",
+  "observed_at": "2026-12-20T19:54:37Z",
+  "policy_module": "mncs.compiler.qualification_policy.v1::evaluate_promotion_readiness",
+  "canonical_compiler_promotion_claimed": false,
+  "promotion_eligible": false,
+  "blocking_gate_count": 3,
+  "blocking_gates": [
+    "production_ecosystem_coverage",
+    "zero_discrepancies_and_runtime_traps",
+    "explicit_governance_approval"
+  ],
+  "criteria": {
+    "min_verified_fixed_point_generations": 2,
+    "min_ecosystem_coverage_bps": 7500,
+    "max_genuine_discrepancies": 0,
+    "max_hosted_runtime_traps": 0,
+    "required_non_vm_backends_qualified": 1,
+    "min_diagnostic_and_recovery_controls": 10,
+    "max_allowed_module_page_percent": 85.0,
+    "max_allowed_total_page_percent": 85.0,
+    "max_allowed_step_budget_percent": 85.0,
+    "require_safe_opt_in_and_rollback": true,
+    "require_explicit_governance_approval": true
+  },
+  "evaluated_generation": "gen6_35b9065",
+  "qualification_receipt": "evidence/phase3-gen6-production-qualification-20261220.json",
+  "ecosystem_inventory_sha256": "cc152a01896686c3011979006878f920462dc95f86e0ff4bdf76fc3362d21730",
+  "gates": [
+    {
+      "gate": "fixed_point_reproducibility",
+      "required": "byte-identical fixed point verified across >= 2 generations",
+      "observed": {
+        "latest_generation": "gen6_35b9065",
+        "provenance_verified": true,
+        "verified_generations_count": 6
+      },
+      "passed": true
+    },
+    {
+      "gate": "production_ecosystem_coverage",
+      "required": ">= 75.00% (7500 bps) of corrected ecosystem production modules",
+      "observed": {
+        "verified_modules": 294,
+        "ecosystem_denominator": 478,
+        "coverage_bps": 6150,
+        "coverage_pct": 61.5
+      },
+      "passed": false
+    },
+    {
+      "gate": "zero_discrepancies_and_runtime_traps",
+      "required": "0 genuine discrepancies and 0 hosted compiler runtime traps in qualification corpus",
+      "observed": {
+        "qualification_evidence_present": true,
+        "genuine_discrepancies": 20,
+        "hosted_runtime_traps": 0
+      },
+      "passed": false
+    },
+    {
+      "gate": "non_vm_backend_qualification",
+      "required": ">= 1 non-VM backend qualified with parity evidence",
+      "observed": {
+        "non_vm_backends_qualified": 1
+      },
+      "passed": true
+    },
+    {
+      "gate": "diagnostic_and_recovery_coverage",
+      "required": ">= 10 negative/diagnostic/recovery controls with exact span parity",
+      "observed": {
+        "diagnostic_controls_verified": 17
+      },
+      "passed": true
+    },
+    {
+      "gate": "module_capacity_and_resource_headroom",
+      "required": "max module <= 85.0% of 1024 pages, total <= 85.0% of 4096 pages, self-rebuild steps <= 85.0% of 100B",
+      "observed": {
+        "highest_module": "05_decl.mncs",
+        "highest_module_pages": 640,
+        "highest_module_pct": 62.5,
+        "total_pages": 2564,
+        "total_page_pct": 62.6,
+        "latest_self_rebuild_steps": 58580422721,
+        "latest_self_rebuild_step_pct": 58.58
+      },
+      "passed": true
+    },
+    {
+      "gate": "safe_opt_in_and_rollback",
+      "required": "opt-in self-hosted comparison preserves independent Stage-0 authority and clean rollback",
+      "observed": {
+        "rollback_verified": true
+      },
+      "passed": true
+    },
+    {
+      "gate": "explicit_governance_approval",
+      "required": "explicit human/family governance approval for canonical compiler promotion",
+      "observed": {
+        "governance_approved": false
+      },
+      "passed": false
+    }
+  ]
+}

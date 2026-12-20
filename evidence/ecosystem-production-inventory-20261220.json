@@ -1,8 +1,8 @@
 {
   "schema_version": "mncs.compiler.ecosystem-production-inventory/1",
-  "observed_at": "2026-12-20T07:00:50Z",
+  "observed_at": "2026-12-20T19:53:09Z",
   "workspace_root": "/home/epi13/Documents/Projects",
-  "inventory_sha256": "269c24f1381fcd9e1a131d6373a8e0084f28e968dae90323d17aa4740158df4c",
+  "inventory_sha256": "cc152a01896686c3011979006878f920462dc95f86e0ff4bdf76fc3362d21730",
   "authorities_reconciled": [
     "mncs_env.workspace.discover_workspace",
     "MNCS-Commons/repositories.json",
@@ -13,15 +13,15 @@
     "total_ecosystem_repositories_scanned": 54,
     "repositories_with_tracked_mncs": 49,
     "repositories_with_production_modules": 44,
-    "total_tracked_mncs_files": 1174,
-    "distinct_production_modules": 477,
-    "production_files_including_duplicates": 477,
+    "total_tracked_mncs_files": 1175,
+    "distinct_production_modules": 478,
+    "production_files_including_duplicates": 478,
     "historical_120_cohort_modules": 120,
-    "newly_discovered_production_modules_beyond_120": 357,
+    "newly_discovered_production_modules_beyond_120": 358,
     "counts_by_category": {
       "executable_production_module": 316,
       "production_library": 78,
-      "native_application_or_provider": 83,
+      "native_application_or_provider": 84,
       "compiler_implementation": 14,
       "test_suite": 138,
       "fixture_or_negative_control": 84,
@@ -188,7 +188,7 @@
     }
   },
   "corrected_production_inventory": {
-    "distinct_production_modules": 477,
+    "distinct_production_modules": 478,
     "per_repository_counts": {
       "MNCS-Commons": 13,
       "Machine-Native-Experimental-Learning": 14,
@@ -204,7 +204,7 @@
       "mncs-data": 7,
       "mncs-debug": 2,
       "mncs-doc": 3,
-      "mncs-doctor": 17,
+      "mncs-doctor": 18,
       "mncs-engine": 24,
       "mncs-environment": 7,
       "mncs-fabric": 9,
@@ -373,6 +373,7 @@
         "doctor.scanner.v1",
         "doctor.transaction.v1",
         "doctor.verify.v1",
+        "doctor.verify_process.v1",
         "doctor.version.v1"
       ],
       "mncs-engine": [
@@ -3733,7 +3734,7 @@
       }
     },
     "mncs-automation": {
-      "head": "c31d78eddb72aa296dc7b97d62303bb88984eea8",
+      "head": "041352a805ebed0706befb7d9599263dbf027f76",
       "registered_in_commons": false,
       "commons_id": null,
       "commons_role": null,
@@ -3925,24 +3926,25 @@
       }
     },
     "mncs-doctor": {
-      "head": "80afeef861795a79e7d68940d5a5902f5b92257e",
+      "head": "62e8d857bb8c3a0a807eb31b8adf8e75a156bcd2",
       "registered_in_commons": true,
       "commons_id": "mncs-doctor",
       "commons_role": "consumer remediation",
       "discovered_by_environment": false,
       "manifest": {
         "has_project_json": true,
-        "has_project_env_json": false,
+        "has_project_env_json": true,
         "has_env_json": true,
-        "declared_project_id": "mncs-doctor-local-development",
+        "declared_project_id": "mncs-doctor-project-development",
         "declared_repository": "mncs-doctor",
         "declared_obligations_file": false
       },
-      "total_tracked_mncs_files": 35,
-      "production_module_count": 17,
+      "total_tracked_mncs_files": 36,
+      "production_module_count": 18,
       "counts_by_category": {
         "executable_production_module": 17,
-        "fixture_or_negative_control": 18
+        "fixture_or_negative_control": 18,
+        "native_application_or_provider": 1
       }
     },
     "mncs-engine": {
@@ -3968,7 +3970,7 @@
       }
     },
     "mncs-environment": {
-      "head": "20414b67122da05af4faa2c94444bfbbcdd990d5",
+      "head": "a26f39b2a6b6df20722753c129df0ece752eb3b3",
       "registered_in_commons": false,
       "commons_id": null,
       "commons_role": null,
@@ -4206,7 +4208,7 @@
       }
     },
     "mncs-language": {
-      "head": "6a9f15ae6c406bb3b9e54863bdd2b09e8d3d4462",
+      "head": "6fc0a13cd427c33e361474095c7b3a2817c06948",
       "registered_in_commons": true,
       "commons_id": "mncs-language",
       "commons_role": "language owner",
@@ -4806,11 +4808,13 @@
       "path": "mncs/doctor/discovery.mncs",
       "profile": "0.16",
       "category": "executable_production_module",
-      "bytes": 4639,
-      "pages_1024": 5,
-      "sha256": "b84692d9458305a5cf8df71f973ccc1f7e88fa72166a44fb128d0edbacc27808",
-      "imports": [],
-      "function_count": 4
+      "bytes": 9810,
+      "pages_1024": 10,
+      "sha256": "100684a11d974fbd623853ee1e3d9b7398e49560a581e5250f6ba3f528a0fbf8",
+      "imports": [
+        "mncs.std.text_scan.v1"
+      ],
+      "function_count": 9
     },
     "doctor.edits.v1": {
       "repository": "mncs-doctor",
@@ -4826,11 +4830,11 @@
     "doctor.family.v1": {
       "repository": "mncs-doctor",
       "path": "mncs/doctor_family.mncs",
-      "profile": "0.16",
+      "profile": "0.19",
       "category": "executable_production_module",
-      "bytes": 5134,
+      "bytes": 5810,
       "pages_1024": 6,
-      "sha256": "d1a1a2d262edb5cd0bfeca2628d1fba77f4aaec5762498415552e0f3224b7a77",
+      "sha256": "ce69d334b922486a64216cd1f8926891e59a4a9b5bb4b3e55d0bfe90e71e4519",
       "imports": [
         "doctor.architecture.v1",
         "doctor.discovery.v1",
@@ -4843,9 +4847,10 @@
         "doctor.scanner.v1",
         "doctor.transaction.v1",
         "doctor.verify.v1",
+        "doctor.verify_process.v1",
         "doctor.version.v1"
       ],
-      "function_count": 14
+      "function_count": 15
     },
     "doctor.family_change.v1": {
       "repository": "mncs-doctor",
@@ -4961,11 +4966,11 @@
       "path": "mncs/doctor/scanner.mncs",
       "profile": "0.16",
       "category": "executable_production_module",
-      "bytes": 7216,
-      "pages_1024": 8,
-      "sha256": "4e05cbac8479e5230e3d7a8a20bfec567d67e6bb4b083c2f6e6c97be06b451cc",
+      "bytes": 21979,
+      "pages_1024": 22,
+      "sha256": "74323fa314a30316bc036fafbdca1f1573d9ab31b152f57e123b16b4e6c7b2d4",
       "imports": [],
-      "function_count": 10
+      "function_count": 28
     },
     "doctor.transaction.v1": {
       "repository": "mncs-doctor",
@@ -4989,16 +4994,31 @@
       "imports": [],
       "function_count": 2
     },
+    "doctor.verify_process.v1": {
+      "repository": "mncs-doctor",
+      "path": "mncs/doctor/verify_process.mncs",
+      "profile": "0.19",
+      "category": "native_application_or_provider",
+      "bytes": 3396,
+      "pages_1024": 4,
+      "sha256": "3febadedc67f4d4d963455e03025dbb3f67acdb5deccf8e101530b75b254e5f3",
+      "imports": [
+        "mncs.std.process.v1"
+      ],
+      "function_count": 2
+    },
     "doctor.version.v1": {
       "repository": "mncs-doctor",
       "path": "mncs/doctor/version.mncs",
       "profile": "0.16",
       "category": "executable_production_module",
-      "bytes": 3220,
-      "pages_1024": 4,
-      "sha256": "f25b57fc7bf550bc9def586be04a17b9a33414c5d7899e2a7f3f88dc68ecc045",
-      "imports": [],
-      "function_count": 4
+      "bytes": 10043,
+      "pages_1024": 10,
+      "sha256": "5dd66b74ff0176d1915c470c2a032fa0e1c74c1d3f744138b821e546455a67a8",
+      "imports": [
+        "mncs.std.utf8_scalar.v1"
+      ],
+      "function_count": 10
     },
     "engine.foundation.probe": {
       "repository": "mncs-engine",

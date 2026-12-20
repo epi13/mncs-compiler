@@ -1,0 +1,209 @@
+{
+  "schema_version": "mncs.compiler.performance-attribution-benchmark/1",
+  "observed_at": "2026-12-20T19:47:03Z",
+  "baseline_generation": "gen5_c0a09e7",
+  "candidate_generation": "gen6_35b9065",
+  "attribution_policy": "Compiler algorithmic step reductions, VM execution engine runtime speedups, bounded multicore speedups, and incremental fact-reuse avoidance are measured and reported independently without conflation.",
+  "dimensions": {
+    "1_vm_runtime_engine": {
+      "source_receipt": "evidence/vm-engine-optimization-attribution-20261219.json",
+      "baseline_vm_revision": "3564465",
+      "optimized_vm_revision": "49b46c7d0eec5636a5f7f3af9c0dfb6b6e1a49e5",
+      "canonical_vm_sha256": "c9287149c61cc95c396e44d8a0505b3969d357fdc9c4c2806a2e8842aec40e26",
+      "benchmark_target": "cli-dispatch (gen5_c0a09e7, identical artifact & input)",
+      "baseline_wall_seconds": 178.215,
+      "optimized_wall_seconds": 19.622,
+      "end_to_end_wall_speedup_factor": 9.08,
+      "pure_execution_speedup_factor": 10.15,
+      "semantics_identical": true,
+      "steps_identical": true,
+      "max_memory_cells_identical": true,
+      "return_digest_identical": true
+    },
+    "2_compiler_algorithmic_optimizations": {
+      "optimizations_implemented_in_mncs": [
+        "lexer.mncs: byte-typed 4-way ASCII whitespace scan, 8-way ASCII line-comment scan, fast 2-byte ASCII operator dispatch, inline ASCII trivia helper",
+        "decl.mncs + decl_prove.mncs: 64-way NB64 nominal radix index, 4-way unrolled nominal_identity_at, backwards-first 8-byte semantic_identity_equal",
+        "ssa.mncs: 4-way unrolled find_value + thresholded (value_count > 48) 64-way VB64 radix index on internal VerifyCtx",
+        "vm_emit.mncs: backwards-first 8-byte semantic_ids_equal, 4-way unrolled lookup_vm_value_type, direct vm_val_matches_type"
+      ],
+      "self_rebuild_same_manifest_comparison": {
+        "manifest_sha256": "d28e10316bda218e39d19eb9c925c8c8316341999500fa8cfae11e36b4e923c5",
+        "module_count": 15,
+        "total_pages": 2564,
+        "build1_producer_gen5_steps": 70485594256,
+        "build2_producer_gen6_steps": 58580422721,
+        "steps_eliminated": 11905171535,
+        "step_reduction_pct": 16.89,
+        "build1_wall_seconds": 6504.0647,
+        "build2_wall_seconds": 6180.694,
+        "same_vm_wall_reduction_pct": 4.97,
+        "max_memory_cells_gen5": 23158113,
+        "max_memory_cells_gen6": 23158113,
+        "byte_identical_output": true
+      },
+      "self_rebuild_vs_gen5_self_rebuild": {
+        "gen5_self_rebuild_steps": 66438149952,
+        "gen6_self_rebuild_steps": 58580422721,
+        "step_reduction_pct": 11.83,
+        "gen5_self_rebuild_wall_seconds": 59528.7291,
+        "gen6_self_rebuild_wall_seconds": 6180.694,
+        "combined_vm_plus_compiler_wall_speedup_factor": 9.63,
+        "combined_wall_reduction_pct": 89.62
+      },
+      "core_conformance_15_comparison": {
+        "gen5_total_steps": 480316952,
+        "gen6_total_steps": 425184076,
+        "steps_eliminated": 55132876,
+        "total_step_reduction_pct": 11.48,
+        "gen5_wall_seconds_old_vm": 958.628,
+        "gen6_wall_seconds_new_vm": 167.931,
+        "per_target": [
+          {
+            "target": "doctor-healthy-pair-bare-use",
+            "gen5_steps": 60483,
+            "gen6_steps": 63494,
+            "step_delta": 3011,
+            "step_reduction_pct": -4.98,
+            "gen5_max_memory_cells": 3258,
+            "gen6_max_memory_cells": 3259
+          },
+          {
+            "target": "cli-outcome",
+            "gen5_steps": 7027007,
+            "gen6_steps": 6908057,
+            "step_delta": -118950,
+            "step_reduction_pct": 1.69,
+            "gen5_max_memory_cells": 63810,
+            "gen6_max_memory_cells": 63810
+          },
+          {
+            "target": "lang-cre1-combine",
+            "gen5_steps": 966359,
+            "gen6_steps": 907326,
+            "step_delta": -59033,
+            "step_reduction_pct": 6.11,
+            "gen5_max_memory_cells": 19931,
+            "gen6_max_memory_cells": 19931
+          },
+          {
+            "target": "lang-cre1-non-exhaustive",
+            "gen5_steps": 98057,
+            "gen6_steps": 97865,
+            "step_delta": -192,
+            "step_reduction_pct": 0.2,
+            "gen5_max_memory_cells": 5981,
+            "gen6_max_memory_cells": 5982
+          },
+          {
+            "target": "vm-batch-summary",
+            "gen5_steps": 41973146,
+            "gen6_steps": 31154722,
+            "step_delta": -10818424,
+            "step_reduction_pct": 25.77,
+            "gen5_max_memory_cells": 108184,
+            "gen6_max_memory_cells": 108184
+          },
+          {
+            "target": "vm-request-policy",
+            "gen5_steps": 82373004,
+            "gen6_steps": 65620711,
+            "step_delta": -16752293,
+            "step_reduction_pct": 20.34,
+            "gen5_max_memory_cells": 250051,
+            "gen6_max_memory_cells": 250051
+          },
+          {
+            "target": "cli-token",
+            "gen5_steps": 11055839,
+            "gen6_steps": 10708652,
+            "step_delta": -347187,
+            "step_reduction_pct": 3.14,
+            "gen5_max_memory_cells": 68234,
+            "gen6_max_memory_cells": 68234
+          },
+          {
+            "target": "cli-schema",
+            "gen5_steps": 16948130,
+            "gen6_steps": 16590534,
+            "step_delta": -357596,
+            "step_reduction_pct": 2.11,
+            "gen5_max_memory_cells": 125482,
+            "gen6_max_memory_cells": 125482
+          },
+          {
+            "target": "cli-parse",
+            "gen5_steps": 51971412,
+            "gen6_steps": 48148986,
+            "step_delta": -3822426,
+            "step_reduction_pct": 7.35,
+            "gen5_max_memory_cells": 228650,
+            "gen6_max_memory_cells": 228650
+          },
+          {
+            "target": "cli-render",
+            "gen5_steps": 6841733,
+            "gen6_steps": 6556796,
+            "step_delta": -284937,
+            "step_reduction_pct": 4.16,
+            "gen5_max_memory_cells": 50903,
+            "gen6_max_memory_cells": 50903
+          },
+          {
+            "target": "cli-dispatch",
+            "gen5_steps": 180240498,
+            "gen6_steps": 165354354,
+            "step_delta": -14886144,
+            "step_reduction_pct": 8.26,
+            "gen5_max_memory_cells": 698224,
+            "gen6_max_memory_cells": 698242
+          },
+          {
+            "target": "env-doctor-unavailable",
+            "gen5_steps": 10786738,
+            "gen6_steps": 9447611,
+            "step_delta": -1339127,
+            "step_reduction_pct": 12.41,
+            "gen5_max_memory_cells": 94053,
+            "gen6_max_memory_cells": 94053
+          },
+          {
+            "target": "test-compile-verdict",
+            "gen5_steps": 15992567,
+            "gen6_steps": 13851816,
+            "step_delta": -2140751,
+            "step_reduction_pct": 13.39,
+            "gen5_max_memory_cells": 146389,
+            "gen6_max_memory_cells": 146389
+          },
+          {
+            "target": "ls-status-query",
+            "gen5_steps": 8583046,
+            "gen6_steps": 7942614,
+            "step_delta": -640432,
+            "step_reduction_pct": 7.46,
+            "gen5_max_memory_cells": 55179,
+            "gen6_max_memory_cells": 55179
+          },
+          {
+            "target": "debug-diagnostic-coherence",
+            "gen5_steps": 45398933,
+            "gen6_steps": 41830538,
+            "step_delta": -3568395,
+            "step_reduction_pct": 7.86,
+            "gen5_max_memory_cells": 282879,
+            "gen6_max_memory_cells": 282879
+          }
+        ]
+      }
+    },
+    "3_bounded_multicore_parallelism": {
+      "source_receipt": "evidence/multicore-compilation-benchmark-20261220.json",
+      "summary": null
+    },
+    "4_incremental_fact_reuse": {
+      "source_receipt": "evidence/incremental-compilation-benchmark-20261220.json",
+      "summary": null
+    }
+  }
+}

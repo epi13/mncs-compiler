@@ -1,0 +1,93 @@
+{
+  "schema_version": "mncs-compiler.multicore-compilation-benchmark/v1",
+  "generated_at_utc": "2026-12-20T19:29:20Z",
+  "compiler_generation": "gen6_35b9065",
+  "compiler_artifact_sha256": "f21568284291d2cda892f7a9911b3317f85d29e3ede15bb6c87dbaef67073bfa",
+  "vm_binary": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+  "vm_binary_sha256": "c9287149c61cc95c396e44d8a0505b3969d357fdc9c4c2806a2e8842aec40e26",
+  "native_policy_module": "mncs.compiler.parallel_policy.v1",
+  "live_host_envelope": {
+    "available_cores": 8,
+    "available_memory_mib": 19506,
+    "per_worker_memory_mib": 1024,
+    "max_workers_cap": 4,
+    "psi_memory_some_avg10_x100": 0
+  },
+  "policy_admission": {
+    "admitted_workers": 4,
+    "memory_budget_workers": 15,
+    "reason": "BOUNDED_BY_CORES_OR_CAP"
+  },
+  "workload_call_count": 9,
+  "workload_ids": [
+    "cli-dispatch",
+    "cli-parse",
+    "cli-render",
+    "test-obligation-selection",
+    "vm-batch-summary",
+    "vm-request-policy",
+    "stdlib-sha256-rotr",
+    "env-policy-parallel",
+    "neg-missing-import"
+  ],
+  "worker_counts_tested": [
+    1,
+    2,
+    4
+  ],
+  "determinism_verified": true,
+  "all_outputs_byte_identical_across_worker_counts": true,
+  "runs": [
+    {
+      "workers": 1,
+      "wall_seconds": 43.265,
+      "user_cpu_seconds": 42.88,
+      "sys_cpu_seconds": 0.23,
+      "aggregate_cpu_seconds": 43.11,
+      "per_worker_utilization_pct": 99.64,
+      "peak_rss_kib": 490184,
+      "peak_rss_mib": 478.7,
+      "total_vm_steps": 372900044,
+      "peak_vm_cells": 698242,
+      "speedup_vs_1w": 1.0,
+      "parallel_efficiency": 1.0,
+      "output_sha256": "4603fa7188d500e2b6ca49f1bb860d1f96ac75114c8d1905cd6333eab647a878",
+      "byte_identical_to_1w": true,
+      "all_return_digests_equal_1w": true
+    },
+    {
+      "workers": 2,
+      "wall_seconds": 25.0456,
+      "user_cpu_seconds": 42.66,
+      "sys_cpu_seconds": 0.37,
+      "aggregate_cpu_seconds": 43.03,
+      "per_worker_utilization_pct": 85.9,
+      "peak_rss_kib": 552584,
+      "peak_rss_mib": 539.63,
+      "total_vm_steps": 372900044,
+      "peak_vm_cells": 698242,
+      "speedup_vs_1w": 1.727,
+      "parallel_efficiency": 0.864,
+      "output_sha256": "4603fa7188d500e2b6ca49f1bb860d1f96ac75114c8d1905cd6333eab647a878",
+      "byte_identical_to_1w": true,
+      "all_return_digests_equal_1w": true
+    },
+    {
+      "workers": 4,
+      "wall_seconds": 19.744,
+      "user_cpu_seconds": 43.43,
+      "sys_cpu_seconds": 0.31,
+      "aggregate_cpu_seconds": 43.74,
+      "per_worker_utilization_pct": 55.38,
+      "peak_rss_kib": 582336,
+      "peak_rss_mib": 568.69,
+      "total_vm_steps": 372900044,
+      "peak_vm_cells": 698242,
+      "speedup_vs_1w": 2.191,
+      "parallel_efficiency": 0.548,
+      "output_sha256": "4603fa7188d500e2b6ca49f1bb860d1f96ac75114c8d1905cd6333eab647a878",
+      "byte_identical_to_1w": true,
+      "all_return_digests_equal_1w": true
+    }
+  ]
+}

@@ -42,30 +42,30 @@ import os  # noqa: E402
 
 
 class _PersistentProjectOracle:
-    """Keep ONE locked Stage-0 `project_oracle` probe open across all candidates."""
+    """Keep ONE locked Stage-0 `project_oracle` probe open WITHOUT leaving os.environ mutated."""
 
     def __init__(self) -> None:
-        self._prev = {
+        prev = {
             k: os.environ.get(k)
             for k in ("MNCS_PROBE_BIN", "MNCS_PROBE_BACKEND", "MNCS_PROBE_MODULES")
         }
         os.environ["MNCS_PROBE_BIN"] = str(decl_vm.LOCKED_ORACLE_PROBE)
         os.environ["MNCS_PROBE_BACKEND"] = "none"
         os.environ["MNCS_PROBE_MODULES"] = "source"
-        self.probe = proj_probe.Probe()
+        try:
+            self.probe = proj_probe.Probe()
+        finally:
+            for k, v in prev.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
     def elaborate(self, root_src: str, modules: dict[str, str]) -> dict[str, Any]:
         return self.probe.send({"project_oracle": {"root": root_src, "modules": modules}})
 
     def close(self) -> None:
-        try:
-            self.probe.close()
-        finally:
-            for k, v in self._prev.items():
-                if v is None:
-                    os.environ.pop(k, None)
-                else:
-                    os.environ[k] = v
+        self.probe.close()
 
 
 def _stage0_eval_cases(
@@ -93,7 +93,7 @@ def _stage0_eval_cases(
     s0_resp = nt_bridge._stage0_compile_application(req, checkout=ROOT)
     if s0_resp.get("status") != "verified":
         return [{"case": c, "args": a, "oracle": {"status": "stage0_refused", "detail": s0_resp.get("status")}} for c, a in cases]
-    s0_art = s0_resp["artifact"]
+    s0_art = s0_resp["artifact"]["value"]
     with tempfile.TemporaryDirectory(prefix="mncs_s0_exp_") as td:
         td_p = Path(td)
         art_p = td_p / "stage0.artifact.json"
@@ -567,11 +567,14 @@ def _normalize_value_for_parity(val: Any) -> Any:
         if "Record" in val:
             r = val["Record"]
             pairs = sorted(r["fields"], key=lambda x: x[0])
-            return ("record", r["type_identity"], tuple((k, _normalize_value_for_parity(v)) for k, v in pairs))
+            tid = r.get("type_id") or r.get("type_identity")
+            return ("record", tid, tuple((k, _normalize_value_for_parity(v)) for k, v in pairs))
         if "Finite" in val:
             f = val["Finite"]
             pairs = sorted(f.get("payload", []), key=lambda x: x[0])
-            return ("finite", f["type_identity"], int(f["discriminant"]), tuple((k, _normalize_value_for_parity(v)) for k, v in pairs))
+            tid = f.get("type_id") or f.get("type_identity")
+            vid = f.get("variant_id") or f.get("variant_identity")
+            return ("finite", tid, vid, int(f["discriminant"]), tuple((k, _normalize_value_for_parity(v)) for k, v in pairs))
         if "Sequence" in val:
             return ("seq", tuple(_normalize_value_for_parity(e) for e in val["Sequence"]["elements"]))
     return val
@@ -582,10 +585,13 @@ def run_ecosystem_expansion(
     generation: str = "latest",
     gap_path: Path = ROOT / "evidence/ecosystem-gap-classification-20261220.json",
     inventory_path: Path = ROOT / "evidence/ecosystem-production-inventory-20261220.json",
-    max_targets: int = 160,
+    max_targets: int = 300,
     workers: int = 4,
     checkout: Path = ROOT,
     output_path: Path | None = None,
+    save_stage0_corpus: Path | None = None,
+    load_stage0_corpus: Path | None = None,
+    discover_only: bool = False,
 ) -> dict[str, Any]:
     t0 = time.monotonic()
     ws = _resolve_ws(checkout)
@@ -593,7 +599,7 @@ def run_ecosystem_expansion(
     gap_doc = json.loads(gap_path.read_text(encoding="utf-8"))
     inv_doc = json.loads(inventory_path.read_text(encoding="utf-8"))
     gen_info = compiler_generations.resolve_compiler_generation(
-        generation, checkout=checkout, verify_vm_admission=True
+        generation, checkout=checkout, verify_vm_admission=not discover_only
     )
     compiler_art = Path(gen_info["artifact_path"]).resolve()
     vm_bin = Path(hosted.BATCH.single_emit.VM_BIN).resolve()
@@ -601,72 +607,120 @@ def run_ecosystem_expansion(
     lock = json.loads((hosted.BATCH.single_emit.MAIN_ROOT / "mncs-language.lock.json").read_text(encoding="utf-8"))
     stage0_rev = lock["revision"]
 
-    # Order candidates: unrepresented repos FIRST (round-robin so EVERY repo gets covered!),
-    # then remaining unattempted pure concrete modules!
-    unrep_repos = {r["repository"] for r in gap_doc.get("unrepresented_repositories_with_ready_modules", [])}
-    ready_mods = [
-        m for m in gap_doc["modules"]
-        if m["gap_classification"] == "unattempted_pure_concrete_ready"
-    ]
-    by_repo: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for m in ready_mods:
-        by_repo[m["repository"]].append(m)
-
-    # Round-robin pick from unrepresented repos first, then remaining repos
-    ordered_candidates: list[dict[str, Any]] = []
-    for repo_group in (sorted(unrep_repos), sorted(set(by_repo.keys()) - unrep_repos)):
-        queues = {r: list(by_repo[r]) for r in repo_group if r in by_repo}
-        while queues:
-            for r in list(queues.keys()):
-                if queues[r]:
-                    ordered_candidates.append(queues[r].pop(0))
-                if not queues[r]:
-                    del queues[r]
-
     selected_targets: list[dict[str, Any]] = []
     skipped_candidates: list[dict[str, Any]] = []
 
-    print(f"Discovering Stage-0 behavioral corpora across {len(ordered_candidates)} ready production modules (cap={max_targets})...", flush=True)
-    oracle_session = _PersistentProjectOracle()
-    try:
-        for item in ordered_candidates:
-            if len(selected_targets) >= max_targets:
-                break
-            mod_name = item["module_name"]
-            repo = item["repository"]
-            abs_p = ws / repo / item["relative_path"]
-            raw = abs_p.read_bytes()
-            src_text = raw.decode("utf-8", errors="replace")
-            deps, _, missing = nt_bridge.resolve_transitive_closure(src_text, module_index=mod_index)
-            if missing:
-                skipped_candidates.append({"repository": repo, "module": mod_name, "reason": f"missing_deps:{missing}"})
-                continue
-            # Ensure total closure fits comfortably in <4096,1024> (skip only if > 60 modules or > 3800 pages)
-            if len(deps) + 1 > 60:
-                skipped_candidates.append({"repository": repo, "module": mod_name, "reason": "closure_exceeds_60_modules"})
-                continue
-
-            ep, err = _select_entrypoint_and_cases(mod_name, src_text, deps, oracle_session, vm_bin)
-            if ep is None:
-                skipped_candidates.append({"repository": repo, "module": mod_name, "reason": err})
-                continue
-
-            srcs: list[tuple[str, Path, bytes]] = [
-                (f"{idx:02d}_{k.replace('.', '_')}.mncs", mod_index.get(k, abs_p), txt.encode("utf-8"))
-                for idx, (k, txt) in enumerate(sorted(deps.items()))
+    if load_stage0_corpus is not None and load_stage0_corpus.exists():
+        cached = json.loads(load_stage0_corpus.read_text(encoding="utf-8"))
+        skipped_candidates = list(cached.get("skipped_candidates", []))
+        for item in cached.get("targets", [])[:max_targets]:
+            srcs = [
+                (name, Path(pth), Path(pth).read_bytes())
+                for name, pth in item["source_paths"]
             ]
-            srcs.append((f"{len(srcs):02d}_{abs_p.name}", abs_p, raw))
             selected_targets.append({
-                "repository": repo,
-                "module": mod_name,
+                "repository": item["repository"],
+                "module": item["module"],
                 "relative_path": item["relative_path"],
                 "sources": srcs,
-                "entrypoint": ep,
+                "entrypoint": item["entrypoint"],
             })
-            if len(selected_targets) % 20 == 0:
-                print(f"  Stage-0 ready: {len(selected_targets)} targets (skipped {len(skipped_candidates)})", flush=True)
-    finally:
-        oracle_session.close()
+        print(f"Loaded {len(selected_targets)} Stage-0-verified operational targets from {load_stage0_corpus}", flush=True)
+    else:
+        # Order candidates: unrepresented repos FIRST (round-robin so EVERY repo gets covered!),
+        # then remaining unattempted pure concrete modules!
+        unrep_repos = {r["repository"] for r in gap_doc.get("unrepresented_repositories_with_ready_modules", [])}
+        ready_mods = [
+            m for m in gap_doc["modules"]
+            if m["gap_classification"] == "unattempted_pure_concrete_ready"
+        ]
+        by_repo: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for m in ready_mods:
+            by_repo[m["repository"]].append(m)
+
+        ordered_candidates: list[dict[str, Any]] = []
+        for repo_group in (sorted(unrep_repos), sorted(set(by_repo.keys()) - unrep_repos)):
+            queues = {r: list(by_repo[r]) for r in repo_group if r in by_repo}
+            while queues:
+                for r in list(queues.keys()):
+                    if queues[r]:
+                        ordered_candidates.append(queues[r].pop(0))
+                    if not queues[r]:
+                        del queues[r]
+
+        print(f"Discovering Stage-0 behavioral corpora across {len(ordered_candidates)} ready production modules (cap={max_targets})...", flush=True)
+        oracle_session = _PersistentProjectOracle()
+        try:
+            for item in ordered_candidates:
+                if len(selected_targets) >= max_targets:
+                    break
+                mod_name = item["module_name"]
+                repo = item["repository"]
+                abs_p = ws / repo / item["relative_path"]
+                raw = abs_p.read_bytes()
+                src_text = raw.decode("utf-8", errors="replace")
+                deps, _, missing = nt_bridge.resolve_transitive_closure(src_text, module_index=mod_index)
+                if missing:
+                    skipped_candidates.append({"repository": repo, "module": mod_name, "reason": f"missing_deps:{missing}"})
+                    continue
+                if len(deps) + 1 > 60:
+                    skipped_candidates.append({"repository": repo, "module": mod_name, "reason": "closure_exceeds_60_modules"})
+                    continue
+
+                ep, err = _select_entrypoint_and_cases(mod_name, src_text, deps, oracle_session, vm_bin)
+                if ep is None:
+                    skipped_candidates.append({"repository": repo, "module": mod_name, "reason": err})
+                    continue
+
+                srcs: list[tuple[str, Path, bytes]] = [
+                    (f"{idx:02d}_{k.replace('.', '_')}.mncs", mod_index.get(k, abs_p), txt.encode("utf-8"))
+                    for idx, (k, txt) in enumerate(sorted(deps.items()))
+                ]
+                srcs.append((f"{len(srcs):02d}_{abs_p.name}", abs_p, raw))
+                selected_targets.append({
+                    "repository": repo,
+                    "module": mod_name,
+                    "relative_path": item["relative_path"],
+                    "sources": srcs,
+                    "entrypoint": ep,
+                })
+                if len(selected_targets) % 20 == 0:
+                    print(f"  Stage-0 ready: {len(selected_targets)} targets (skipped {len(skipped_candidates)})", flush=True)
+        finally:
+            oracle_session.close()
+
+        if save_stage0_corpus is not None:
+            save_stage0_corpus.parent.mkdir(parents=True, exist_ok=True)
+            save_stage0_corpus.write_text(
+                json.dumps({
+                    "stage0_oracle_revision": stage0_rev,
+                    "ecosystem_inventory_sha256": inv_doc.get("inventory_sha256"),
+                    "skipped_candidates": skipped_candidates,
+                    "targets": [
+                        {
+                            "repository": t["repository"],
+                            "module": t["module"],
+                            "relative_path": t["relative_path"],
+                            "source_paths": [(name, str(pth)) for name, pth, _ in t["sources"]],
+                            "entrypoint": t["entrypoint"],
+                        }
+                        for t in selected_targets
+                    ],
+                }, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            print(f"Saved {len(selected_targets)} Stage-0 corpora to {save_stage0_corpus}", flush=True)
+
+    if discover_only:
+        return {
+            "summary": {
+                "discovered_targets": len(selected_targets),
+                "skipped_candidates": len(skipped_candidates),
+                "repositories_covered": len({t["repository"] for t in selected_targets}),
+                "elapsed_seconds": round(time.monotonic() - t0, 3),
+            },
+            "newly_verified_modules_by_repository": {},
+        }
 
     print(f"Prepared {len(selected_targets)} Stage-0-verified operational targets across {len({t['repository'] for t in selected_targets})} repos. Compiling via {gen_info['generation']} (--workers {workers})...", flush=True)
 
@@ -882,15 +936,21 @@ def run_ecosystem_expansion(
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Run schema-driven Stage-0-verified ecosystem production expansion.")
     ap.add_argument("--generation", default="latest")
-    ap.add_argument("--max-targets", type=int, default=160)
+    ap.add_argument("--max-targets", type=int, default=300)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--output", type=Path, default=None)
+    ap.add_argument("--save-stage0-corpus", type=Path, default=None)
+    ap.add_argument("--load-stage0-corpus", type=Path, default=None)
+    ap.add_argument("--discover-only", action="store_true")
     args = ap.parse_args(argv)
     rep = run_ecosystem_expansion(
         generation=args.generation,
         max_targets=args.max_targets,
         workers=args.workers,
         output_path=args.output,
+        save_stage0_corpus=args.save_stage0_corpus,
+        load_stage0_corpus=args.load_stage0_corpus,
+        discover_only=args.discover_only,
     )
     print(json.dumps(rep["summary"], indent=2))
     print("\n=== NEWLY VERIFIED MODULES BY REPOSITORY ===")

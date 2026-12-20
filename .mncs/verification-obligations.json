@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 60,
+  "revision": 61,
   "obligations": [
     {
       "identity": "mncs-compiler.frontend-differential",
@@ -3791,6 +3791,194 @@
         "entrypoint": "mncs-test run",
         "source_paths": [
           "tests/project_unversioned_v1_and_nested_seq_suite.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-backend-policy-native",
+      "title": "Portable ISO C11 non-VM backend capability admission and fail-closed refusal policy",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.c11_backend_policy.v1::evaluate_c11_admission",
+        "mncs:0.2:function:mncs.compiler.c11_backend_policy.v1::c11_decision_code"
+      ],
+      "invalidation_dependencies": [
+        "src/compiler/c11_backend_policy.mncs",
+        "tests/c11_backend_policy_suite.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_backend_policy_suite.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.project-dependency-cycle-native",
+      "title": "Project import-cycle detection emits ImportCycle at exact cyclic use span matching Stage-0 MNE173",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.project.v1::detect_import_cycles",
+        "mncs:0.2:function:mncs.compiler.project.v1::compile_project_target"
+      ],
+      "invalidation_dependencies": [
+        "src/compiler/project.mncs",
+        "tests/project_dependency_cycle_suite.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/project_dependency_cycle_suite.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.parallel-policy-native",
+      "title": "Resource-aware bounded multicore worker admission and memory/PSI throttling policy",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.parallel_policy.v1::compute_bounded_workers",
+        "mncs:0.2:function:mncs.compiler.parallel_policy.v1::throttle_reason_code"
+      ],
+      "invalidation_dependencies": [
+        "src/compiler/parallel_policy.mncs",
+        "tests/parallel_policy_suite.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/parallel_policy_suite.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.incremental-policy-native",
+      "title": "Incremental fact-reuse policy separating public interface stability from private body edits and corrupted cache recovery",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.incremental_policy.v1::decide_incremental_reuse",
+        "mncs:0.2:function:mncs.compiler.incremental_policy.v1::reuse_decision_code"
+      ],
+      "invalidation_dependencies": [
+        "src/compiler/incremental_policy.mncs",
+        "tests/incremental_policy_suite.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/incremental_policy_suite.mncs"
         ],
         "library_paths": [
           "src"

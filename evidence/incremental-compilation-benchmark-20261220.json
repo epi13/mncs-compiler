@@ -1,0 +1,156 @@
+{
+  "schema_version": "mncs-compiler.incremental-compilation-benchmark/v1",
+  "generated_at_utc": "2026-12-20T19:31:34Z",
+  "compiler_generation": "gen6_35b9065",
+  "compiler_artifact_sha256": "f21568284291d2cda892f7a9911b3317f85d29e3ede15bb6c87dbaef67073bfa",
+  "vm_binary": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+  "vm_binary_sha256": "c9287149c61cc95c396e44d8a0505b3969d357fdc9c4c2806a2e8842aec40e26",
+  "native_policy_module": "mncs.compiler.incremental_policy.v1",
+  "total_scenarios": 10,
+  "all_scenarios_equivalent_to_clean_build": true,
+  "cold_vm_steps": 1397790,
+  "unchanged_vm_steps": 0,
+  "unchanged_steps_avoided_pct": 100.0,
+  "scenarios": [
+    {
+      "scenario": "01_cold_compilation",
+      "wall_seconds": 9.0844,
+      "vm_steps_spent": 1397790,
+      "vm_steps_avoided": 0,
+      "decisions": {
+        "inc.leaf.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.mid.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.app.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.sibling.v1": "RECOMPILE_FULL_CLOSURE"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "02_unchanged_rebuild",
+      "wall_seconds": 0.0004,
+      "vm_steps_spent": 0,
+      "vm_steps_avoided": 1397790,
+      "decisions": {
+        "inc.leaf.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.mid.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.app.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.sibling.v1": "REUSE_CACHED_ARTIFACT"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "03_single_function_edit_isolated_module",
+      "wall_seconds": 2.1662,
+      "vm_steps_spent": 66999,
+      "vm_steps_avoided": 1330791,
+      "decisions": {
+        "inc.leaf.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.mid.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.app.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.sibling.v1": "RECOMPILE_FULL_CLOSURE"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "04_single_module_target_edit",
+      "wall_seconds": 2.3188,
+      "vm_steps_spent": 624468,
+      "vm_steps_avoided": 773322,
+      "decisions": {
+        "inc.leaf.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.mid.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.app.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.sibling.v1": "REUSE_CACHED_ARTIFACT"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "05_dependency_private_body_edit_interface_preserved",
+      "wall_seconds": 6.7573,
+      "vm_steps_spent": 1330791,
+      "vm_steps_avoided": 66999,
+      "decisions": {
+        "inc.leaf.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.mid.v1": "REUSE_VIA_INTERFACE_STABILITY",
+        "inc.app.v1": "REUSE_VIA_INTERFACE_STABILITY",
+        "inc.sibling.v1": "REUSE_CACHED_ARTIFACT"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "06_dependency_public_interface_change",
+      "wall_seconds": 6.7944,
+      "vm_steps_spent": 1530630,
+      "vm_steps_avoided": 66999,
+      "decisions": {
+        "inc.leaf.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.mid.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.app.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.sibling.v1": "REUSE_CACHED_ARTIFACT"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "07_restore_previous_sources_cache_hit",
+      "wall_seconds": 0.0004,
+      "vm_steps_spent": 0,
+      "vm_steps_avoided": 1397790,
+      "decisions": {
+        "inc.leaf.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.mid.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.app.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.sibling.v1": "REUSE_CACHED_ARTIFACT"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "08_compiler_version_change_invalidation",
+      "wall_seconds": 9.2473,
+      "vm_steps_spent": 1397790,
+      "vm_steps_avoided": 0,
+      "decisions": {
+        "inc.leaf.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.mid.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.app.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.sibling.v1": "RECOMPILE_FULL_CLOSURE"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "09_target_capability_change_invalidation",
+      "wall_seconds": 9.165,
+      "vm_steps_spent": 1397790,
+      "vm_steps_avoided": 0,
+      "decisions": {
+        "inc.leaf.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.mid.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.app.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.sibling.v1": "RECOMPILE_FULL_CLOSURE"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "10_corrupted_cache_detection_and_recovery",
+      "wall_seconds": 2.4119,
+      "vm_steps_spent": 624468,
+      "vm_steps_avoided": 773322,
+      "decisions": {
+        "inc.leaf.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.mid.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.app.v1": "REBUILD_AFTER_CORRUPTED_CACHE",
+        "inc.sibling.v1": "REUSE_CACHED_ARTIFACT"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    }
+  ]
+}
