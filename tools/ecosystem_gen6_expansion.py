@@ -74,43 +74,75 @@ def _stage0_eval_cases(
     deps_map: dict[str, str],
     fn_name: str,
     cases: list[tuple[str, list[dict[str, Any]]]],
+    vm_bin: Path,
 ) -> list[dict[str, Any]]:
-    """Run all behavioral cases for one module against ONE locked Stage-0 oracle process."""
+    """Compile module via independent locked Stage-0 (`compile_application`)
+    and evaluate all behavioral cases in fresh canonical `mncs-vm`."""
+    req = {
+        "schema_version": "mncs.compiler.application-build-request/1",
+        "target": "mncs-vm-0.1",
+        "root_source_id": f"{mod_name.replace('.', '_')}.mncs",
+        "root_source": src_text,
+        "entry": {"module": mod_name, "function": fn_name},
+        "modules": deps_map,
+        "capabilities": [],
+        "effect_assumptions": [],
+        "optimization_policy": "default",
+        "verification_policy": "stage0-semantic-check+canonical-vm-artifact/1",
+    }
+    s0_resp = nt_bridge._stage0_compile_application(req, checkout=ROOT)
+    if s0_resp.get("status") != "verified":
+        return [{"case": c, "args": a, "oracle": {"status": "stage0_refused", "detail": s0_resp.get("status")}} for c, a in cases]
+    s0_art = s0_resp["artifact"]
     with tempfile.TemporaryDirectory(prefix="mncs_s0_exp_") as td:
-        lib_root = Path(td)
-        # Stage root + every transitive dependency in standard module-path layout
-        all_mods = dict(deps_map)
-        all_mods[mod_name] = src_text
-        for mname, msrc in all_mods.items():
-            # Stage both exact path and unversioned `.v1` stem path so Stage-0 resolver always finds it
-            rel_parts = mname.split(".")
-            p_exact = lib_root.joinpath(*rel_parts).with_suffix(".mncs")
-            p_exact.parent.mkdir(parents=True, exist_ok=True)
-            p_exact.write_text(msrc, encoding="utf-8")
-            if rel_parts[-1].startswith("v") and rel_parts[-1][1:].isdigit() and len(rel_parts) >= 2:
-                p_stem = lib_root.joinpath(*rel_parts[:-1]).with_suffix(".mncs")
-                p_stem.parent.mkdir(parents=True, exist_ok=True)
-                if not p_stem.exists():
-                    p_stem.write_text(msrc, encoding="utf-8")
-        oracle = single_emit.Stage0ModuleOracle(
-            mod_name,
-            [lib_root],
-            probe_bin=decl_vm.LOCKED_ORACLE_PROBE.resolve(),
-            toolchain_identity_root=lib_root,
+        td_p = Path(td)
+        art_p = td_p / "stage0.artifact.json"
+        cp = td_p / "calls.json"
+        op = td_p / "out.json"
+        art_p.write_text(json.dumps(s0_art), encoding="utf-8")
+        vm_calls = [
+            {
+                "id": cname,
+                "request": {
+                    "schema_version": "0.1",
+                    "target": {"module": mod_name, "function": fn_name},
+                    "arguments": args,
+                    "type_arguments": [],
+                    "host_grants": [],
+                    "policy": {"effects": "unsupported"},
+                    "step_budget": 20_000_000,
+                    "call_depth_budget": 128,
+                },
+            }
+            for cname, args in cases
+        ]
+        cp.write_text(json.dumps(vm_calls), encoding="utf-8")
+        proc = subprocess.run(
+            [str(vm_bin), "batch", "--artifact", str(art_p), "--calls", str(cp), "--output", str(op)],
+            capture_output=True, text=True,
         )
+        if proc.returncode != 0:
+            return [{"case": c, "args": a, "oracle": {"status": "vm_error", "stderr": proc.stderr[:200]}} for c, a in cases]
+        res_by_id = {r["id"]: r for r in json.loads(op.read_text(encoding="utf-8"))["results"]}
         out: list[dict[str, Any]] = []
-        try:
-            for cname, args in cases:
-                try:
-                    ores = oracle.call(fn_name, args)
-                except Exception as exc:
-                    ores = {"status": "oracle_error", "error": str(exc)}
-                out.append({"case": cname, "args": args, "oracle": ores})
-        finally:
-            try:
-                oracle.close()
-            except Exception:
-                pass
+        for cname, args in cases:
+            vr = res_by_id[cname]
+            if vr["outcome"]["kind"] == "completed":
+                out.append({
+                    "case": cname,
+                    "args": args,
+                    "oracle": {
+                        "status": "returned",
+                        "returned": vr["record"]["returned"],
+                        "return_digest": vr["record"]["return_digest"],
+                    },
+                })
+            else:
+                out.append({
+                    "case": cname,
+                    "args": args,
+                    "oracle": {"status": vr["outcome"]["kind"], "detail": vr["outcome"]},
+                })
         return out
 
 TRIVIAL_FN_NAMES = {
@@ -279,11 +311,72 @@ def _can_vm_accept_type(
     return False
 
 
+INT_TYPE_STRS: dict[str, tuple[int, bool]] = {
+    "i8": (8, True), "i16": (16, True), "i32": (32, True), "i64": (64, True),
+    "u8": (8, False), "u16": (16, False), "u32": (32, False), "u64": (64, False),
+}
+
+
+def _parse_oracle_type(
+    ty_raw: Any,
+    rec_by_name: dict[str, dict[str, Any]],
+    fin_by_name: dict[str, dict[str, Any]],
+) -> Any | None:
+    """Convert Stage-0 `project_oracle` string type spelling into canonical dict/str form."""
+    if not isinstance(ty_raw, str):
+        return ty_raw
+    s = ty_raw.strip()
+    if s in ("bool", "byte"):
+        return s
+    if s in INT_TYPE_STRS:
+        bits, signed = INT_TYPE_STRS[s]
+        return {"integer": {"bits": bits, "signed": signed}}
+    if s.startswith("[") and s.endswith("]"):
+        # Split on last `;` at bracket depth 0
+        inner = s[1:-1]
+        depth = 0
+        split_idx = -1
+        for i, ch in enumerate(inner):
+            if ch == "[":
+                depth += 1
+            elif ch == "]":
+                depth -= 1
+            elif ch == ";" and depth == 0:
+                split_idx = i
+        if split_idx == -1:
+            return None
+        elem_s = inner[:split_idx].strip()
+        bnd_s = inner[split_idx + 1 :].strip()
+        elem = _parse_oracle_type(elem_s, rec_by_name, fin_by_name)
+        if elem is None:
+            return None
+        if bnd_s.startswith("up_to "):
+            val_s = bnd_s[6:].strip()
+            if not val_s.isdigit():
+                return None
+            return {"sequence": {"element": elem, "bound": {"up_to": int(val_s)}}}
+        if bnd_s.isdigit():
+            return {"sequence": {"element": elem, "bound": {"exact": int(bnd_s)}}}
+        return None
+    if s in rec_by_name:
+        return {"record": {"identity": rec_by_name[s]["identity"], "name": rec_by_name[s]["name"]}}
+    if s in fin_by_name:
+        return {"finite": {"identity": fin_by_name[s]["identity"], "name": fin_by_name[s]["name"]}}
+    # Try short suffix after `.`
+    short = s.split(".")[-1]
+    if short in rec_by_name:
+        return {"record": {"identity": rec_by_name[short]["identity"], "name": rec_by_name[short]["name"]}}
+    if short in fin_by_name:
+        return {"finite": {"identity": fin_by_name[short]["identity"], "name": fin_by_name[short]["name"]}}
+    return None
+
+
 def _select_entrypoint_and_cases(
     mod_name: str,
     src_text: str,
     deps_map: dict[str, str],
     oracle_session: _PersistentProjectOracle,
+    vm_bin: Path,
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Elaborate module via independent locked Stage-0 (`6a3f6907`), pick the
     richest operational non-zero-arg concrete function, and synthesize >= 3
@@ -296,40 +389,87 @@ def _select_entrypoint_and_cases(
     if not prog:
         return None, "stage0_no_program"
 
-    rec_by_id = {r["identity"]: r for r in prog.get("record_types", [])}
-    fin_by_id = {f["identity"]: f for f in prog.get("finite_types", [])}
+    rec_by_name: dict[str, dict[str, Any]] = {}
+    fin_by_name: dict[str, dict[str, Any]] = {}
+    for r in prog.get("record_types", []):
+        rec_by_name[r["name"]] = r
+    for f in prog.get("finite_types", []):
+        fin_by_name[f["name"]] = f
+
+    # Parse field/payload types recursively into canonical dicts
+    rec_by_id: dict[str, dict[str, Any]] = {}
+    for r in prog.get("record_types", []):
+        parsed_fields = []
+        ok_r = True
+        for fld in r.get("fields", []):
+            pty = _parse_oracle_type(fld.get("type", fld.get("ty")), rec_by_name, fin_by_name)
+            if pty is None:
+                ok_r = False
+                break
+            parsed_fields.append({"name": fld["name"], "ty": pty})
+        if ok_r:
+            rec_by_id[r["identity"]] = {"identity": r["identity"], "name": r["name"], "fields": parsed_fields}
+
+    fin_by_id: dict[str, dict[str, Any]] = {}
+    for f in prog.get("finite_types", []):
+        parsed_vars = []
+        ok_f = True
+        for v in f.get("variants", []):
+            parsed_p = []
+            for pf in v.get("payload", []):
+                pty = _parse_oracle_type(pf.get("type", pf.get("ty")), rec_by_name, fin_by_name)
+                if pty is None:
+                    ok_f = False
+                    break
+                parsed_p.append({"name": pf["name"], "ty": pty})
+            if not ok_f:
+                break
+            parsed_vars.append({
+                "identity": v["identity"],
+                "name": v["name"],
+                "discriminant": int(v["discriminant"]),
+                "payload": parsed_p,
+            })
+        if ok_f:
+            fin_by_id[f["identity"]] = {"identity": f["identity"], "name": f["name"], "variants": parsed_vars}
 
     # Filter to concrete pure functions declared in this module with >= 1 input and non-trivial name
+    prefix = f"mncs:0.2:function:{mod_name}::"
     candidates = []
     for fn in prog.get("functions", []):
-        if fn.get("module") != mod_name:
+        if fn.get("home_module") is not None and fn.get("home_module") != mod_name:
+            continue
+        if not str(fn.get("identity", "")).startswith(prefix):
             continue
         fname = fn.get("name", "")
         if fname in TRIVIAL_FN_NAMES or fname.startswith("_"):
             continue
-        if fn.get("type_parameters"):
+        if fn.get("type_parameters") or fn.get("generics"):
             continue
         if fn.get("effects"):
             continue
-        inputs = fn.get("inputs", [])
-        outputs = fn.get("outputs", [])
-        if not inputs or len(outputs) != 1:
+        raw_inputs = fn.get("inputs", [])
+        raw_outputs = fn.get("outputs", [])
+        if not raw_inputs or len(raw_outputs) != 1:
             continue
-        if not all(_can_vm_accept_type(inp["ty"], rec_by_id, fin_by_id) for inp in inputs):
+        parsed_in = [_parse_oracle_type(inp.get("type", inp.get("ty")), rec_by_name, fin_by_name) for inp in raw_inputs]
+        parsed_out = _parse_oracle_type(raw_outputs[0].get("type", raw_outputs[0].get("ty")), rec_by_name, fin_by_name)
+        if any(t is None for t in parsed_in) or parsed_out is None:
             continue
-        if not _can_vm_accept_type(outputs[0]["ty"], rec_by_id, fin_by_id):
+        if not all(_can_vm_accept_type(t, rec_by_id, fin_by_id) for t in parsed_in):
             continue
-        # Score richness: prefer functions taking records/finites/sequences or multiple inputs
-        score = len(inputs)
-        for inp in inputs:
-            if isinstance(inp["ty"], dict):
-                if "finite" in inp["ty"]:
+        if not _can_vm_accept_type(parsed_out, rec_by_id, fin_by_id):
+            continue
+        score = len(parsed_in)
+        for t in parsed_in:
+            if isinstance(t, dict):
+                if "finite" in t:
                     score += 5
-                elif "record" in inp["ty"]:
+                elif "record" in t:
                     score += 4
-                elif "sequence" in inp["ty"]:
+                elif "sequence" in t:
                     score += 3
-        candidates.append((score, fname, fn))
+        candidates.append((score, fname, parsed_in))
 
     if not candidates:
         return None, "no_non_trivial_concrete_entrypoint"
@@ -337,12 +477,10 @@ def _select_entrypoint_and_cases(
     candidates.sort(key=lambda item: (-item[0], item[1]))
 
     # Try top candidates until we get one with >= 2 Stage-0 returning cases!
-    for _, fname, fn in candidates[:4]:
-        inputs = fn["inputs"]
+    for _, fname, parsed_in in candidates[:4]:
         num_cases = 4
-        # If first input is a small finite enum, sweep all variants up to 6
-        if isinstance(inputs[0]["ty"], dict) and "finite" in inputs[0]["ty"]:
-            fmeta = fin_by_id.get(inputs[0]["ty"]["finite"]["identity"])
+        if isinstance(parsed_in[0], dict) and "finite" in parsed_in[0]:
+            fmeta = fin_by_id.get(parsed_in[0]["finite"]["identity"])
             if fmeta:
                 num_cases = max(4, min(6, len(fmeta.get("variants", []))))
 
@@ -353,8 +491,8 @@ def _select_entrypoint_and_cases(
                 break
             arg_vals = []
             ok_synth = True
-            for pi, inp in enumerate(inputs):
-                v = _synth_value(inp["ty"], seed + pi, rec_by_id, fin_by_id)
+            for pi, pty in enumerate(parsed_in):
+                v = _synth_value(pty, seed + pi, rec_by_id, fin_by_id)
                 if v is None:
                     ok_synth = False
                     break
@@ -372,8 +510,8 @@ def _select_entrypoint_and_cases(
 
         # Run all cases on independent locked Stage-0 (`6a3f6907`)
         try:
-            oracle_results = _stage0_eval_cases(mod_name, src_text, deps_map, fname, cases)
-        except Exception as exc:
+            oracle_results = _stage0_eval_cases(mod_name, src_text, deps_map, fname, cases, vm_bin)
+        except Exception:
             continue
         returned_count = sum(1 for r in oracle_results if r["oracle"].get("status") == "returned")
 
@@ -381,7 +519,7 @@ def _select_entrypoint_and_cases(
             return {
                 "function": fname,
                 "callable": f"mncs:0.2:function:{mod_name}::{fname}",
-                "input_count": len(inputs),
+                "input_count": len(parsed_in),
                 "cases": oracle_results,
                 "stage0_returned_cases": returned_count,
             }, None
@@ -508,7 +646,7 @@ def run_ecosystem_expansion(
                 skipped_candidates.append({"repository": repo, "module": mod_name, "reason": "closure_exceeds_60_modules"})
                 continue
 
-            ep, err = _select_entrypoint_and_cases(mod_name, src_text, deps, oracle_session)
+            ep, err = _select_entrypoint_and_cases(mod_name, src_text, deps, oracle_session, vm_bin)
             if ep is None:
                 skipped_candidates.append({"repository": repo, "module": mod_name, "reason": err})
                 continue

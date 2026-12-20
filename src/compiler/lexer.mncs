@@ -1236,6 +1236,19 @@ fn significant_global<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
     }
     return token2;
 }
+fn advance_local_ascii_trivia_one<N: Nat>(page: [byte; up_to N], off: u64, local_limit: u64, is_ws: bool) -> (result: u64) {
+    if is_ws {
+        if off + 1 >= local_limit { return local_limit; }
+        let c1: byte = page[off + 1];
+        let b_sp: byte = 32 as byte;
+        let b_t0: byte = 9 as byte;
+        let b_t1: byte = 13 as byte;
+        let b_hi: byte = 128 as byte;
+        if c1 < b_hi && c1 != b_sp && (c1 < b_t0 || c1 > b_t1) { return off + 1; }
+        return scan_local_ascii_ws<N>(page, off + 1, local_limit);
+    }
+    return scan_local_ascii_line_comment<N>(page, off + 2, local_limit);
+}
 fn skip_local_ascii_trivia<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64) -> (result: u64) {
     if start >= total || stride == 0 || pages.len == 0 { return start; }
     let page_index: u64 = start / stride;
@@ -1253,26 +1266,15 @@ fn skip_local_ascii_trivia<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], st
     let b_t0: byte = 9 as byte;
     let b_t1: byte = 13 as byte;
     let b_sl: byte = 47 as byte;
-    let b_hi: byte = 128 as byte;
     iterate step up_to 32 carrying off: u64 = page_intra {
         if off >= local_limit { return start + (off - page_intra); }
         let c: byte = page[off];
         let is_ws: bool = c == b_sp || (c >= b_t0 && c <= b_t1);
-        let is_lc: bool = match select(!is_ws && c == b_sl && off + 1 < local_limit, 1, 0) {
-            1 => page[off + 1] == b_sl,
-            _ => false
-        };
-        if !is_ws && !is_lc { return start + (off - page_intra); }
-        let nxt: u64 = match select(is_ws, 1, 0) {
-            1 => match select(off + 1 < local_limit, 1, 0) {
-                1 => match select(page[off + 1] < b_hi && page[off + 1] != b_sp && (page[off + 1] < b_t0 || page[off + 1] > b_t1), 1, 0) {
-                    1 => off + 1,
-                    _ => scan_local_ascii_ws<N>(page, off + 1, local_limit)
-                },
-                _ => local_limit
-            },
-            _ => scan_local_ascii_line_comment<N>(page, off + 2, local_limit)
-        };
+        if !(is_ws) {
+            if c != b_sl || off + 1 >= local_limit { return start + (off - page_intra); }
+            if page[off + 1] != b_sl { return start + (off - page_intra); }
+        }
+        let nxt: u64 = advance_local_ascii_trivia_one<N>(page, off, local_limit, is_ws);
         if nxt >= local_limit { return start + (off - page_intra); }
         next off = nxt;
     }
