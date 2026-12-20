@@ -4630,30 +4630,35 @@ fn semantic_identity_equal(a: SemanticIdentity, b: SemanticIdentity) -> (result:
     let len: u64 = a.len;
     if len == 0 { return true; }
     let last: u64 = len - 1;
+    if a.bytes[last] != b.bytes[last] { return false; }
+    if len >= 3 {
+        if a.bytes[last - 1] != b.bytes[last - 1] || a.bytes[last - 2] != b.bytes[last - 2] { return false; }
+    }
     let mid: u64 = len / 2;
-    if a.bytes[last] != b.bytes[last] || a.bytes[mid] != b.bytes[mid] || a.bytes[0] != b.bytes[0] { return false; }
-    if len <= 2 { return true; }
-    iterate i up_to 64 carrying idx: u64 = 0 {
-        if idx + 8 > len {
-            iterate j up_to 8 carrying tail_idx: u64 = idx {
-                if tail_idx >= len { return true; }
-                if a.bytes[tail_idx] != b.bytes[tail_idx] { return false; }
-                next tail_idx = tail_idx + 1;
+    if a.bytes[mid] != b.bytes[mid] || a.bytes[0] != b.bytes[0] { return false; }
+    if len <= 4 { return true; }
+    iterate i up_to 64 carrying rem: u64 = len {
+        if rem <= 8 {
+            iterate j up_to 8 carrying idx: u64 = 0 {
+                if idx >= rem { return true; }
+                if a.bytes[idx] != b.bytes[idx] { return false; }
+                next idx = idx + 1;
             }
             return true;
         }
-        if a.bytes[idx] != b.bytes[idx]
-            || a.bytes[idx + 1] != b.bytes[idx + 1]
-            || a.bytes[idx + 2] != b.bytes[idx + 2]
-            || a.bytes[idx + 3] != b.bytes[idx + 3]
-            || a.bytes[idx + 4] != b.bytes[idx + 4]
-            || a.bytes[idx + 5] != b.bytes[idx + 5]
-            || a.bytes[idx + 6] != b.bytes[idx + 6]
-            || a.bytes[idx + 7] != b.bytes[idx + 7]
+        let base: u64 = rem - 8;
+        if a.bytes[base + 7] != b.bytes[base + 7]
+            || a.bytes[base + 6] != b.bytes[base + 6]
+            || a.bytes[base + 5] != b.bytes[base + 5]
+            || a.bytes[base + 4] != b.bytes[base + 4]
+            || a.bytes[base + 3] != b.bytes[base + 3]
+            || a.bytes[base + 2] != b.bytes[base + 2]
+            || a.bytes[base + 1] != b.bytes[base + 1]
+            || a.bytes[base] != b.bytes[base]
         {
             return false;
         }
-        next idx = idx + 8;
+        next rem = base;
     }
     return true;
 }
@@ -4688,22 +4693,47 @@ fn nominal_identity_head_matches_ref(list: NominalTypeIdentityList, wanted: Sema
     };
 }
 fn nominal_identity_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, types: NominalTypeIdentityList, start: u64, end: u64) -> (result: NominalLookup) {
-    iterate chunk up_to 64 carrying outer: NominalTypeIdentityList = types {
+    iterate chunk up_to 16 carrying outer: NominalTypeIdentityList = types {
         iterate i up_to 1024 carrying rest: NominalTypeIdentityList = outer {
-            let status: u64 = match rest {
+            let next_rest: NominalTypeIdentityList = match rest {
+                NINil => NominalTypeIdentityList.NINil,
+                NICons { head: h0, tail: t0 } => match select(h0.start == start && h0.end == end && h0.reference && h0.identity.valid, 1, 0) {
+                    1 => rest,
+                    _ => match t0 {
+                        NINil => NominalTypeIdentityList.NINil,
+                        NICons { head: h1, tail: t1 } => match select(h1.start == start && h1.end == end && h1.reference && h1.identity.valid, 1, 0) {
+                            1 => t0,
+                            _ => match t1 {
+                                NINil => NominalTypeIdentityList.NINil,
+                                NICons { head: h2, tail: t2 } => match select(h2.start == start && h2.end == end && h2.reference && h2.identity.valid, 1, 0) {
+                                    1 => t1,
+                                    _ => match t2 {
+                                        NINil => NominalTypeIdentityList.NINil,
+                                        NICons { head: h3, tail: t3 } => match select(h3.start == start && h3.end == end && h3.reference && h3.identity.valid, 1, 0) {
+                                            1 => t2,
+                                            _ => t3
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+            let hit: u64 = match next_rest {
                 NINil => 0,
                 NICons { head: item, tail: t } => select(item.start == start && item.end == end && item.reference && item.identity.valid, 1, 2)
             };
-            if status != 2 {
-                if status == 1 {
-                    return match rest {
+            if hit != 2 {
+                if hit == 1 {
+                    return match next_rest {
                         NINil => NominalLookup { found: false, identity: invalid_semantic_identity() },
                         NICons { head: item, tail: t } => NominalLookup { found: true, identity: item.identity }
                     };
                 }
                 return NominalLookup { found: false, identity: invalid_semantic_identity() };
             }
-            next rest = match rest { NINil => NominalTypeIdentityList.NINil, NICons { head: item, tail: t } => t };
+            next rest = next_rest;
         }
         next outer = rest;
     }
@@ -6787,7 +6817,7 @@ enum SemKont {
     KSeqElem { remaining: ExprList, element: SemType, result_ty: SemType, count: u64, elem_start: u64, elem_end: u64, start: u64, end: u64 }
 }
 enum KontList { QNil, QCons { head: SemKont, tail: KontList } }
-record SemCtx { sigs: SigTab, sig_index: SB256, has_sig_index: bool, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList, imported_records: ImportedRecordList, imported_enums: ImportedEnumList, effects: EffectIdentityList, caller_fx: EffectList, caller_caps: CapList, gparams: GenericParamList, profile_013: bool, total: u64 }
+record SemCtx { sigs: SigTab, sig_index: SB256, has_sig_index: bool, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList, nom_index: NB64, has_nom_index: bool, imported_records: ImportedRecordList, imported_enums: ImportedEnumList, effects: EffectIdentityList, caller_fx: EffectList, caller_caps: CapList, gparams: GenericParamList, profile_013: bool, total: u64 }
 record SemState { jobs: JobList, konts: KontList, obls: OblList, tops: TOpList, last_ty: SemType, top_ty: SemType, failed: bool, env: ScopeStack, ctx: SemCtx }
 record ExprRes { ty: SemType, ok: bool, obls: OblList, tops: TOpList }
 fn sem_emit(st: SemState, kind: u64, start: u64, end: u64, status: u64) -> (result: SemState) {
@@ -7104,6 +7134,98 @@ fn sig_lookup<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
 }
 fn sig_table_empty(sigs: SigTab) -> (result: bool) {
     return match sigs { HNil => true, HCons { head: head, tail: tail } => false };
+}
+record NB4 { b0: NominalTypeIdentityList, b1: NominalTypeIdentityList, b2: NominalTypeIdentityList, b3: NominalTypeIdentityList }
+record NB16 { b0: NB4, b1: NB4, b2: NB4, b3: NB4 }
+record NB64 { b0: NB16, b1: NB16, b2: NB16, b3: NB16 }
+fn empty_nb64() -> (result: NB64) {
+    let n4: NB4 = NB4 { b0: NominalTypeIdentityList.NINil, b1: NominalTypeIdentityList.NINil, b2: NominalTypeIdentityList.NINil, b3: NominalTypeIdentityList.NINil };
+    let n16: NB16 = NB16 { b0: n4, b1: n4, b2: n4, b3: n4 };
+    return NB64 { b0: n16, b1: n16, b2: n16, b3: n16 };
+}
+fn nb4_get(t: NB4, idx: u64) -> (result: NominalTypeIdentityList) {
+    if idx == 0 { return t.b0; }
+    if idx == 1 { return t.b1; }
+    if idx == 2 { return t.b2; }
+    return t.b3;
+}
+fn nb16_get(t: NB16, idx: u64) -> (result: NominalTypeIdentityList) {
+    let q: u64 = idx / 4;
+    let r: u64 = idx % 4;
+    if q == 0 { return nb4_get(t.b0, r); }
+    if q == 1 { return nb4_get(t.b1, r); }
+    if q == 2 { return nb4_get(t.b2, r); }
+    return nb4_get(t.b3, r);
+}
+fn nb64_get(t: NB64, idx: u64) -> (result: NominalTypeIdentityList) {
+    let q: u64 = idx / 16;
+    let r: u64 = idx % 16;
+    if q == 0 { return nb16_get(t.b0, r); }
+    if q == 1 { return nb16_get(t.b1, r); }
+    if q == 2 { return nb16_get(t.b2, r); }
+    return nb16_get(t.b3, r);
+}
+fn nb4_prepend(t: NB4, idx: u64, item: NominalTypeIdentity) -> (result: NB4) {
+    if idx == 0 { return NB4 { ..t, b0: NominalTypeIdentityList.NICons { head: item, tail: t.b0 } }; }
+    if idx == 1 { return NB4 { ..t, b1: NominalTypeIdentityList.NICons { head: item, tail: t.b1 } }; }
+    if idx == 2 { return NB4 { ..t, b2: NominalTypeIdentityList.NICons { head: item, tail: t.b2 } }; }
+    return NB4 { ..t, b3: NominalTypeIdentityList.NICons { head: item, tail: t.b3 } };
+}
+fn nb16_prepend(t: NB16, idx: u64, item: NominalTypeIdentity) -> (result: NB16) {
+    let q: u64 = idx / 4;
+    let r: u64 = idx % 4;
+    if q == 0 { return NB16 { ..t, b0: nb4_prepend(t.b0, r, item) }; }
+    if q == 1 { return NB16 { ..t, b1: nb4_prepend(t.b1, r, item) }; }
+    if q == 2 { return NB16 { ..t, b2: nb4_prepend(t.b2, r, item) }; }
+    return NB16 { ..t, b3: nb4_prepend(t.b3, r, item) };
+}
+fn nb64_prepend(t: NB64, idx: u64, item: NominalTypeIdentity) -> (result: NB64) {
+    let q: u64 = idx / 16;
+    let r: u64 = idx % 16;
+    if q == 0 { return NB64 { ..t, b0: nb16_prepend(t.b0, r, item) }; }
+    if q == 1 { return NB64 { ..t, b1: nb16_prepend(t.b1, r, item) }; }
+    if q == 2 { return NB64 { ..t, b2: nb16_prepend(t.b2, r, item) }; }
+    return NB64 { ..t, b3: nb16_prepend(t.b3, r, item) };
+}
+record NB64Rev { rest: NominalTypeIdentityList, acc: NominalTypeIdentityList }
+fn reverse_nominal_refs(types: NominalTypeIdentityList) -> (result: NominalTypeIdentityList) {
+    iterate chunk up_to 64 carrying outer: NB64Rev = NB64Rev { rest: types, acc: NominalTypeIdentityList.NINil } {
+        iterate i up_to 1024 carrying st: NB64Rev = outer {
+            if nominal_type_identity_list_empty(st.rest) { return st.acc; }
+            next st = match st.rest {
+                NINil => st,
+                NICons { head: item, tail: t } => select(
+                    item.reference && item.identity.valid,
+                    NB64Rev { rest: t, acc: NominalTypeIdentityList.NICons { head: item, tail: st.acc } },
+                    NB64Rev { rest: t, acc: st.acc }
+                )
+            };
+        }
+        next outer = st;
+    }
+    return outer.acc;
+}
+record NB64Build { rest: NominalTypeIdentityList, index: NB64 }
+fn build_nb64(types: NominalTypeIdentityList) -> (result: NB64) {
+    let rev: NominalTypeIdentityList = reverse_nominal_refs(types);
+    iterate chunk up_to 64 carrying outer: NB64Build = NB64Build { rest: rev, index: empty_nb64() } {
+        iterate i up_to 1024 carrying st: NB64Build = outer {
+            if nominal_type_identity_list_empty(st.rest) { return st.index; }
+            next st = match st.rest {
+                NINil => st,
+                NICons { head: item, tail: t } => NB64Build { rest: t, index: nb64_prepend(st.index, item.start % 64, item) }
+            };
+        }
+        next outer = st;
+    }
+    return outer.index;
+}
+fn nominal_identity_at_ctx<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ctx: SemCtx, start: u64, end: u64) -> (result: NominalLookup) {
+    if ctx.has_nom_index {
+        let bucket: NominalTypeIdentityList = nb64_get(ctx.nom_index, start % 64);
+        return nominal_identity_at<P, N>(pages, stride, total, bucket, start, end);
+    }
+    return nominal_identity_at<P, N>(pages, stride, total, ctx.nominals, start, end);
 }
 record SB4 { b0: SigTab, b1: SigTab, b2: SigTab, b3: SigTab }
 record SB16 { b0: SB4, b1: SB4, b2: SB4, b3: SB4 }
@@ -8112,7 +8234,7 @@ fn obl_only_types<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
     return obl_filter_types<P, N>(pages, stride, total, obls, true);
 }
 record BodyWalk { rest: FnList, tab: SigTab, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList, imported_records: ImportedRecordList, imported_enums: ImportedEnumList, total: u64, profile_011: bool, profile_013: bool, obls: OblList, tops: TopsList, ok: bool, n: u64 }
-record BodyIndexedWalk { walk: BodyWalk, sig_index: SB256 }
+record BodyIndexedWalk { walk: BodyWalk, sig_index: SB256, nom_index: NB64 }
 // Higher-kinded generic parameters are rejected at the definition site
 // (Stage-0 MNE229), spanning the parameter from its name to its bound end.
 record GenericBoundWalk { rest: GenericParamList, acc: OblList }

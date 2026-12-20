@@ -1,0 +1,97 @@
+mncs 0.18;
+
+// Machine-native resource-aware worker admission policy for bounded multicore
+// compilation. Computes deterministic worker budgets from live CPU, memory,
+// and Linux PSI pressure measurements without oversubscribing host RAM.
+module mncs.compiler.parallel_policy.v1;
+
+record ParallelResourceEnvelope {
+    available_cores: u64,
+    available_memory_mib: u64,
+    per_worker_memory_mib: u64,
+    max_workers_cap: u64,
+    psi_memory_some_avg10_x100: u64,
+    pending_tasks: u64
+}
+
+enum ParallelThrottleReason {
+    UNTHROTTLED,
+    NO_PENDING_WORK,
+    BOUNDED_BY_CORES_OR_CAP,
+    THROTTLED_BY_MEMORY_BUDGET,
+    THROTTLED_BY_MEMORY_PSI
+}
+
+record ParallelDecision {
+    admitted_workers: u64,
+    memory_budget_workers: u64,
+    reason: ParallelThrottleReason
+}
+
+fn min_u64(a: u64, b: u64) -> (out: u64) {
+    if a < b { return a; }
+    return b;
+}
+
+fn compute_bounded_workers(env: ParallelResourceEnvelope) -> (decision: ParallelDecision) {
+    if env.pending_tasks == 0 {
+        return ParallelDecision {
+            admitted_workers: 0,
+            memory_budget_workers: 0,
+            reason: ParallelThrottleReason.NO_PENDING_WORK
+        };
+    }
+    let core_cap: u64 = select(env.available_cores == 0, 1, env.available_cores);
+    let hard_cap: u64 = select(env.max_workers_cap == 0, 1, env.max_workers_cap);
+    let want: u64 = min_u64(env.pending_tasks, min_u64(core_cap, hard_cap));
+    let safe_per_worker: u64 = select(env.per_worker_memory_mib == 0, 1, env.per_worker_memory_mib);
+    let usable_mib: u64 = (env.available_memory_mib / 5) * 4;
+    let raw_mem_workers: u64 = usable_mib / safe_per_worker;
+    let mem_workers: u64 = select(raw_mem_workers == 0, 1, raw_mem_workers);
+
+    let after_mem: u64 = min_u64(want, mem_workers);
+    if env.psi_memory_some_avg10_x100 >= 2500 {
+        return ParallelDecision {
+            admitted_workers: 1,
+            memory_budget_workers: mem_workers,
+            reason: ParallelThrottleReason.THROTTLED_BY_MEMORY_PSI
+        };
+    }
+    if env.psi_memory_some_avg10_x100 >= 1000 && after_mem > 1 {
+        let halved: u64 = after_mem / 2;
+        return ParallelDecision {
+            admitted_workers: select(halved == 0, 1, halved),
+            memory_budget_workers: mem_workers,
+            reason: ParallelThrottleReason.THROTTLED_BY_MEMORY_PSI
+        };
+    }
+    if after_mem < want {
+        return ParallelDecision {
+            admitted_workers: after_mem,
+            memory_budget_workers: mem_workers,
+            reason: ParallelThrottleReason.THROTTLED_BY_MEMORY_BUDGET
+        };
+    }
+    if want < env.pending_tasks {
+        return ParallelDecision {
+            admitted_workers: want,
+            memory_budget_workers: mem_workers,
+            reason: ParallelThrottleReason.BOUNDED_BY_CORES_OR_CAP
+        };
+    }
+    return ParallelDecision {
+        admitted_workers: want,
+        memory_budget_workers: mem_workers,
+        reason: ParallelThrottleReason.UNTHROTTLED
+    };
+}
+
+fn throttle_reason_code(r: ParallelThrottleReason) -> (code: u64) {
+    return match r {
+        UNTHROTTLED => 0,
+        NO_PENDING_WORK => 1,
+        BOUNDED_BY_CORES_OR_CAP => 2,
+        THROTTLED_BY_MEMORY_BUDGET => 3,
+        THROTTLED_BY_MEMORY_PSI => 4
+    };
+}

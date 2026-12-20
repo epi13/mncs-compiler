@@ -129,12 +129,13 @@ def resolve_transitive_closure(
                 tracked_paths[str(p)] = hashlib.sha256(raw).hexdigest()
                 walk(dep, dep_text)
             elif f"{dep}.v1" in module_index:
-                p = module_index[f"{dep}.v1"]
+                canon_dep = f"{dep}.v1"
+                p = module_index[canon_dep]
                 raw = p.read_bytes()
                 dep_text = raw.decode("utf-8")
-                resolved_text[dep] = dep_text
+                resolved_text[canon_dep] = dep_text
                 tracked_paths[str(p)] = hashlib.sha256(raw).hexdigest()
-                walk(f"{dep}.v1", dep_text)
+                walk(canon_dep, dep_text)
             elif dep not in missing:
                 missing.append(dep)
 

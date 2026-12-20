@@ -170,7 +170,8 @@ enum ProjectDiagnostic {
     ProofFailed { source_index: u64, start: u64, end: u64 },
     FlowFailed { source_index: u64, code: u64, start: u64, end: u64 },
     TargetModuleMissing { source_index: u64 },
-    ImportLimitExceeded { source_index: u64, start: u64, end: u64, limit: u64 }
+    ImportLimitExceeded { source_index: u64, start: u64, end: u64, limit: u64 },
+    ImportCycle { source_index: u64, start: u64, end: u64 }
 }
 enum DiagnosticList { DiagNil, DiagCons { head: ProjectDiagnostic, tail: DiagnosticList } }
 record DiagnosticReverse { rest: DiagnosticList, acc: DiagnosticList }
@@ -222,7 +223,41 @@ fn project_diagnostic_span(diagnostic: ProjectDiagnostic) -> (result: ProjectDia
         ProofFailed { source_index: index, start: start, end: end } => ProjectDiagnosticSpan { source_index: index, start: start, end: end, has_span: true },
         FlowFailed { source_index: index, code: code, start: start, end: end } => ProjectDiagnosticSpan { source_index: index, start: start, end: end, has_span: true },
         TargetModuleMissing { source_index: index } => ProjectDiagnosticSpan { source_index: index, start: 0, end: 0, has_span: false },
-        ImportLimitExceeded { source_index: index, start: start, end: end, limit: limit } => ProjectDiagnosticSpan { source_index: index, start: start, end: end, has_span: true }
+        ImportLimitExceeded { source_index: index, start: start, end: end, limit: limit } => ProjectDiagnosticSpan { source_index: index, start: start, end: end, has_span: true },
+        ImportCycle { source_index: index, start: start, end: end } => ProjectDiagnosticSpan { source_index: index, start: start, end: end, has_span: true }
+    };
+}
+
+fn first_diagnostic_span(diags: DiagnosticList) -> (result: ProjectDiagnosticSpan) {
+    return match diags {
+        DiagNil => ProjectDiagnosticSpan { source_index: 0, start: 0, end: 0, has_span: false },
+        DiagCons { head: d, tail: rest } => project_diagnostic_span(d)
+    };
+}
+
+fn first_result_diagnostic_span(res: ProjectResult) -> (result: ProjectDiagnosticSpan) {
+    return first_diagnostic_span(res.diagnostics);
+}
+
+fn first_result_diagnostic_is_import_cycle(res: ProjectResult) -> (result: bool) {
+    return first_diagnostic_is_import_cycle(res.diagnostics);
+}
+
+fn first_diagnostic_is_import_cycle(diags: DiagnosticList) -> (result: bool) {
+    return match diags {
+        DiagNil => false,
+        DiagCons { head: d, tail: rest } => match d {
+            SourceOrder { source_index: index } => false,
+            SourceCountMismatch { source_index: index } => false,
+            DuplicateModule { source_index: index, start: start, end: end } => false,
+            MissingImport { source_index: index, start: start, end: end } => false,
+            ParseFailed { source_index: index, start: start, end: end } => false,
+            ProofFailed { source_index: index, start: start, end: end } => false,
+            FlowFailed { source_index: index, code: code, start: start, end: end } => false,
+            TargetModuleMissing { source_index: index } => false,
+            ImportLimitExceeded { source_index: index, start: start, end: end, limit: limit } => false,
+            ImportCycle { source_index: si, start: s, end: e } => true
+        }
     };
 }
 
@@ -4211,6 +4246,60 @@ fn append_target_missing(diagnostics: DiagnosticList, target_missing: bool, targ
     return diagnostics;
 }
 
+record ImportCycleWalk { rest: ImportList, target_diags: DiagnosticList, other_diags: DiagnosticList }
+fn detect_import_cycles(sources: [ProjectSource; up_to 64], imports: ImportList, source_count: u64, target_only: bool, target_source_index: u64) -> (result: DiagnosticList) {
+    let init: ImportCycleWalk = ImportCycleWalk {
+        rest: imports,
+        target_diags: DiagnosticList.DiagNil,
+        other_diags: DiagnosticList.DiagNil
+    };
+    iterate chunk up_to 4 carrying outer: ImportCycleWalk = init {
+        if import_list_empty(outer.rest) {
+            return append_diagnostics<64>(sources, outer.target_diags, outer.other_diags);
+        }
+        iterate i up_to 1024 carrying st: ImportCycleWalk = outer {
+            if import_list_empty(st.rest) {
+                return append_diagnostics<64>(sources, st.target_diags, st.other_diags);
+            }
+            next st = match st.rest {
+                INil => st,
+                ICons { head: imp, tail: tail } => detect_import_cycle_one(imports, source_count, target_only, target_source_index, st, imp, tail)
+            };
+        }
+        next outer = st;
+    }
+    return append_diagnostics<64>(sources, outer.target_diags, outer.other_diags);
+}
+fn detect_import_cycle_one(imports: ImportList, source_count: u64, target_only: bool, target_source_index: u64, st: ImportCycleWalk, imp: ImportLink, tail: ImportList) -> (result: ImportCycleWalk) {
+    let is_cycle: bool = match select(imp.source_index == imp.target_index, 1, 0) {
+        1 => true,
+        _ => match select(imp.source_index < 64 && imp.target_index < 64, 1, 0) {
+            1 => project_import_closure(imports, imp.target_index, source_count).reachable[imp.source_index],
+            _ => false
+        }
+    };
+    if !is_cycle {
+        return ImportCycleWalk { ..st, rest: tail };
+    }
+    let diag: ProjectDiagnostic = ProjectDiagnostic.ImportCycle {
+        source_index: imp.source_index,
+        start: imp.module_start,
+        end: imp.module_end
+    };
+    if target_only && imp.source_index == target_source_index {
+        return ImportCycleWalk {
+            rest: tail,
+            target_diags: DiagnosticList.DiagCons { head: diag, tail: st.target_diags },
+            other_diags: st.other_diags
+        };
+    }
+    return ImportCycleWalk {
+        rest: tail,
+        target_diags: st.target_diags,
+        other_diags: DiagnosticList.DiagCons { head: diag, tail: st.other_diags }
+    };
+}
+
 fn compile_project<M: Nat, N: Nat>(snapshot: ProjectSnapshot, flat_pages: [[byte; up_to N]; up_to M]) -> (result: ProjectResult) {
     let ordered: bool = source_ordered<64>(snapshot.sources);
     // CP-0021: the per-module page descriptors must partition the flat
@@ -4221,13 +4310,15 @@ fn compile_project<M: Nat, N: Nat>(snapshot: ProjectSnapshot, flat_pages: [[byte
     let parsed: ModuleList = built.acc;
     let duplicate: DiagnosticList = duplicate_modules<M, N>(snapshot.sources, flat_pages, parsed);
     let resolved: Resolution = resolve_imports<M, N>(snapshot.sources, flat_pages, parsed);
+    let cycles: DiagnosticList = detect_import_cycles(snapshot.sources, resolved.imports, snapshot.sources.len, false, 0);
     let local_nominals: NominalModuleList = collect_local_nominal_modules<M, N>(snapshot.sources, flat_pages, parsed);
     let nominal_modules: NominalModuleList = resolve_project_nominal_modules<M, N>(snapshot.sources, flat_pages, parsed, local_nominals);
     let lowered: ProjectBuild = lower_project_modules<M, N>(snapshot.sources, flat_pages, parsed, resolved.imports, nominal_modules);
     let basic: DiagnosticList = order_diagnostics<64>(snapshot.sources, ordered, counts_match);
     let diagnostics1: DiagnosticList = append_diagnostics<64>(snapshot.sources, basic, duplicate);
     let diagnostics2: DiagnosticList = append_diagnostics<64>(snapshot.sources, diagnostics1, resolved.diagnostics);
-    let diagnostics: DiagnosticList = append_stage_diagnostic<64>(snapshot.sources, diagnostics2, built, lowered.failed);
+    let diagnostics2c: DiagnosticList = append_diagnostics<64>(snapshot.sources, diagnostics2, cycles);
+    let diagnostics: DiagnosticList = append_stage_diagnostic<64>(snapshot.sources, diagnostics2c, built, lowered.failed);
     // The host-provided fingerprint is advisory metadata only. This native
     // project pass has not recomputed its digest over the supplied snapshot.
     let valid: bool = ordered && counts_match && built.valid && diagnostics_empty<64>(snapshot.sources, diagnostics) && resolved.valid && lowered.valid;
@@ -4260,6 +4351,7 @@ fn compile_project_target_with_context<M: Nat, N: Nat>(snapshot: ProjectSnapshot
     let parsed: ModuleList = built.acc;
     let duplicate: DiagnosticList = duplicate_modules<M, N>(snapshot.sources, flat_pages, parsed);
     let resolved: Resolution = resolve_imports<M, N>(snapshot.sources, flat_pages, parsed);
+    let cycles: DiagnosticList = detect_import_cycles(snapshot.sources, resolved.imports, snapshot.sources.len, true, target_source_index);
     let local_nominals: NominalModuleList = collect_local_nominal_modules<M, N>(snapshot.sources, flat_pages, parsed);
     let nominal_modules: NominalModuleList = resolve_project_nominal_modules<M, N>(snapshot.sources, flat_pages, parsed, local_nominals);
     let selected: TargetModuleSelection = select_target_module(parsed, target_source_index);
@@ -4271,7 +4363,8 @@ fn compile_project_target_with_context<M: Nat, N: Nat>(snapshot: ProjectSnapshot
     let basic: DiagnosticList = order_diagnostics<64>(snapshot.sources, ordered, counts_match);
     let diagnostics1: DiagnosticList = append_diagnostics<64>(snapshot.sources, basic, duplicate);
     let diagnostics2: DiagnosticList = append_diagnostics<64>(snapshot.sources, diagnostics1, resolved.diagnostics);
-    let diagnostics3: DiagnosticList = append_stage_diagnostic<64>(snapshot.sources, diagnostics2, built, lowered.failed);
+    let diagnostics2c: DiagnosticList = append_diagnostics<64>(snapshot.sources, diagnostics2, cycles);
+    let diagnostics3: DiagnosticList = append_stage_diagnostic<64>(snapshot.sources, diagnostics2c, built, lowered.failed);
     let diagnostics: DiagnosticList = append_target_missing(diagnostics3, lowered.target_missing, target_source_index, true);
     let valid: bool = ordered && counts_match && built.valid && diagnostics_empty<64>(snapshot.sources, diagnostics) && resolved.valid && lowered.valid && !(lowered.target_missing);
     let proj_res: ProjectResult = ProjectResult {

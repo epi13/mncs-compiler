@@ -1,0 +1,58 @@
+mncs 0.18;
+
+// Machine-native incremental fact-reuse and invalidation policy.
+// Distinguishes public module interface hashes (signatures, records, enums,
+// exports) from private body hashes so downstream dependents are not
+// invalidated by body-only edits, while failing closed on compiler-version,
+// capability, or cache-integrity changes.
+module mncs.compiler.incremental_policy.v1;
+
+record IncrementalInputState {
+    cache_present: bool,
+    cache_digest_valid: bool,
+    compiler_generation_matched: bool,
+    target_capabilities_matched: bool,
+    target_source_matched: bool,
+    dep_public_interfaces_matched: bool,
+    dep_private_bodies_matched: bool
+}
+
+enum IncrementalReuseDecision {
+    REUSE_CACHED_ARTIFACT,
+    REUSE_VIA_INTERFACE_STABILITY,
+    RECOMPILE_TARGET_FROM_CACHED_DEPS,
+    RECOMPILE_FULL_CLOSURE,
+    REBUILD_AFTER_CORRUPTED_CACHE
+}
+
+fn decide_incremental_reuse(st: IncrementalInputState) -> (decision: IncrementalReuseDecision) {
+    if !(st.cache_present) {
+        return IncrementalReuseDecision.RECOMPILE_FULL_CLOSURE;
+    }
+    if !(st.cache_digest_valid) {
+        return IncrementalReuseDecision.REBUILD_AFTER_CORRUPTED_CACHE;
+    }
+    if !(st.compiler_generation_matched) || !(st.target_capabilities_matched) {
+        return IncrementalReuseDecision.RECOMPILE_FULL_CLOSURE;
+    }
+    if !(st.dep_public_interfaces_matched) {
+        return IncrementalReuseDecision.RECOMPILE_FULL_CLOSURE;
+    }
+    if !(st.target_source_matched) {
+        return IncrementalReuseDecision.RECOMPILE_TARGET_FROM_CACHED_DEPS;
+    }
+    if !(st.dep_private_bodies_matched) {
+        return IncrementalReuseDecision.REUSE_VIA_INTERFACE_STABILITY;
+    }
+    return IncrementalReuseDecision.REUSE_CACHED_ARTIFACT;
+}
+
+fn reuse_decision_code(d: IncrementalReuseDecision) -> (code: u64) {
+    return match d {
+        REUSE_CACHED_ARTIFACT => 0,
+        REUSE_VIA_INTERFACE_STABILITY => 1,
+        RECOMPILE_TARGET_FROM_CACHED_DEPS => 2,
+        RECOMPILE_FULL_CLOSURE => 3,
+        REBUILD_AFTER_CORRUPTED_CACHE => 4
+    };
+}

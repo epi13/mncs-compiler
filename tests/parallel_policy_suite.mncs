@@ -1,0 +1,44 @@
+mncs 0.18;
+
+module tests.compiler_parallel_policy;
+
+use mncs.compiler.parallel_policy.v1 as pp;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+test parallel_policy_admits_bounded_workers_and_throttles_memory_and_psi() -> (result: TestResult) {
+    let healthy: pp.ParallelResourceEnvelope = pp.ParallelResourceEnvelope {
+        available_cores: 8,
+        available_memory_mib: 16384,
+        per_worker_memory_mib: 1024,
+        max_workers_cap: 4,
+        psi_memory_some_avg10_x100: 0,
+        pending_tasks: 12
+    };
+    let d1: pp.ParallelDecision = pp.compute_bounded_workers(healthy);
+
+    let low_mem: pp.ParallelResourceEnvelope = pp.ParallelResourceEnvelope {
+        available_cores: 8,
+        available_memory_mib: 2560,
+        per_worker_memory_mib: 1024,
+        max_workers_cap: 4,
+        psi_memory_some_avg10_x100: 0,
+        pending_tasks: 12
+    };
+    let d2: pp.ParallelDecision = pp.compute_bounded_workers(low_mem);
+
+    let high_psi: pp.ParallelResourceEnvelope = pp.ParallelResourceEnvelope {
+        available_cores: 8,
+        available_memory_mib: 16384,
+        per_worker_memory_mib: 1024,
+        max_workers_cap: 4,
+        psi_memory_some_avg10_x100: 3000,
+        pending_tasks: 12
+    };
+    let d3: pp.ParallelDecision = pp.compute_bounded_workers(high_psi);
+
+    let ok: bool = d1.admitted_workers == 4 && pp.throttle_reason_code(d1.reason) == 2
+        && d2.admitted_workers == 2 && pp.throttle_reason_code(d2.reason) == 3
+        && d3.admitted_workers == 1 && pp.throttle_reason_code(d3.reason) == 4;
+    return from_assertion(equals_bool(true, ok, 8301));
+}

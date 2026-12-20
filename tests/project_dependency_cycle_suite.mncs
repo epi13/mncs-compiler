@@ -1,0 +1,26 @@
+mncs 0.18;
+module tests.compiler_project_dependency_cycle;
+
+use mncs.compiler.project.v1 as project;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+test mutual_import_cycle_is_rejected_with_exact_use_span() -> (result: TestResult) {
+    let p0: [byte; up_to 256] = [109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 10, 109, 111, 100, 117, 108, 101, 32, 100, 105, 97, 103, 46, 99, 121, 99, 108, 101, 95, 98, 46, 118, 49, 59, 10, 117, 115, 101, 32, 100, 105, 97, 103, 46, 99, 121, 99, 108, 101, 95, 97, 46, 118, 49, 32, 97, 115, 32, 99, 97, 59, 10, 102, 110, 32, 98, 40, 41, 32, 45, 62, 32, 40, 111, 117, 116, 58, 32, 117, 54, 52, 41, 32, 123, 32, 114, 101, 116, 117, 114, 110, 32, 99, 97, 46, 97, 40, 41, 59, 32, 125, 10];
+    let p1: [byte; up_to 256] = [109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 10, 109, 111, 100, 117, 108, 101, 32, 100, 105, 97, 103, 46, 99, 121, 99, 108, 101, 95, 97, 46, 118, 49, 59, 10, 117, 115, 101, 32, 100, 105, 97, 103, 46, 99, 121, 99, 108, 101, 95, 98, 46, 118, 49, 32, 97, 115, 32, 99, 98, 59, 10, 102, 110, 32, 97, 40, 41, 32, 45, 62, 32, 40, 111, 117, 116, 58, 32, 117, 54, 52, 41, 32, 123, 32, 114, 101, 116, 117, 114, 110, 32, 49, 59, 32, 125, 10, 102, 110, 32, 114, 117, 110, 40, 41, 32, 45, 62, 32, 40, 111, 117, 116, 58, 32, 117, 54, 52, 41, 32, 123, 32, 114, 101, 116, 117, 114, 110, 32, 99, 98, 46, 98, 40, 41, 59, 32, 125, 10];
+    let id0: [byte; up_to 256] = [48, 48, 95, 99, 121, 99, 108, 101, 95, 98, 46, 109, 110, 99, 115];
+    let id1: [byte; up_to 256] = [48, 49, 95, 99, 121, 99, 108, 101, 95, 97, 46, 109, 110, 99, 115];
+    let fp: [byte; up_to 64] = [99, 121];
+    let srcs: [project.ProjectSource; up_to 64] = [
+        project.ProjectSource { source_id: id0, source_path: id0, page_start: 0, page_count: 1, stride: 256, total: 102 },
+        project.ProjectSource { source_id: id1, source_path: id1, page_start: 1, page_count: 1, stride: 256, total: 139 }
+    ];
+    let snap: project.ProjectSnapshot = project.ProjectSnapshot { fingerprint: fp, sources: srcs };
+    let flat: [[byte; up_to 256]; up_to 8] = [p0, p1];
+    let res: project.ProjectResult = project.compile_project_target<8, 256>(snap, flat, 1);
+    let sp: project.ProjectDiagnosticSpan = project.first_result_diagnostic_span(res);
+    let ok: bool = !(res.valid)
+        && project.first_result_diagnostic_is_import_cycle(res)
+        && sp.has_span && sp.source_index == 1 && sp.start == 39 && sp.end == 54;
+    return from_assertion(equals_bool(true, ok, 8201));
+}

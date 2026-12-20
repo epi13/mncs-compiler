@@ -1,0 +1,60 @@
+mncs 0.18;
+
+module tests.compiler_c11_backend_policy;
+
+use mncs.compiler.c11_backend_policy.v1 as pol;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+test c11_policy_admits_pure_portable_subset() -> (result: TestResult) {
+    let req: pol.C11LoweringRequest = pol.C11LoweringRequest {
+        uses_host_call: false,
+        uses_effects: false,
+        uses_simd: false,
+        uses_unsupported_op: false,
+        max_observed_sequence_cap: 1024,
+        max_integer_bits: 64
+    };
+    let d: pol.C11CapabilityDecision = pol.evaluate_c11_admission(req);
+    return from_assertion(equals_bool(true, pol.c11_decision_code(d) == 0, 8101));
+}
+
+test c11_policy_fails_closed_on_host_simd_cap_and_width() -> (result: TestResult) {
+    let r_host: pol.C11LoweringRequest = pol.C11LoweringRequest {
+        uses_host_call: true,
+        uses_effects: false,
+        uses_simd: false,
+        uses_unsupported_op: false,
+        max_observed_sequence_cap: 64,
+        max_integer_bits: 64
+    };
+    let r_simd: pol.C11LoweringRequest = pol.C11LoweringRequest {
+        uses_host_call: false,
+        uses_effects: false,
+        uses_simd: true,
+        uses_unsupported_op: false,
+        max_observed_sequence_cap: 64,
+        max_integer_bits: 64
+    };
+    let r_cap: pol.C11LoweringRequest = pol.C11LoweringRequest {
+        uses_host_call: false,
+        uses_effects: false,
+        uses_simd: false,
+        uses_unsupported_op: false,
+        max_observed_sequence_cap: 8192,
+        max_integer_bits: 64
+    };
+    let r_bits: pol.C11LoweringRequest = pol.C11LoweringRequest {
+        uses_host_call: false,
+        uses_effects: false,
+        uses_simd: false,
+        uses_unsupported_op: false,
+        max_observed_sequence_cap: 64,
+        max_integer_bits: 128
+    };
+    let ok: bool = pol.c11_decision_code(pol.evaluate_c11_admission(r_host)) == 1
+        && pol.c11_decision_code(pol.evaluate_c11_admission(r_simd)) == 2
+        && pol.c11_decision_code(pol.evaluate_c11_admission(r_cap)) == 3
+        && pol.c11_decision_code(pol.evaluate_c11_admission(r_bits)) == 4;
+    return from_assertion(equals_bool(true, ok, 8102));
+}

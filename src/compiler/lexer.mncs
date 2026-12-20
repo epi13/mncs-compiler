@@ -773,12 +773,34 @@ fn scan_block_comment_scalar_global<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_
 // page, or `limit + 1` when a non-ASCII byte, float dot, or page boundary
 // requires the general multi-page / UTF-8 scanner.
 fn scan_local_ascii_ws<N: Nat>(page: [byte; up_to N], start_off: u64, limit: u64) -> (result: u64) {
-    iterate k up_to 1024 carrying off: u64 = start_off {
-        if off >= limit { return limit; }
-        let c: u64 = page[off] as u64;
-        if c >= 128 { return limit + 1; }
-        if c != 32 && (c < 9 || c > 13) { return off; }
-        next off = off + 1;
+    let b_sp: byte = 32 as byte;
+    let b_t0: byte = 9 as byte;
+    let b_t1: byte = 13 as byte;
+    let b_hi: byte = 128 as byte;
+    iterate k up_to 256 carrying off: u64 = start_off {
+        if off + 4 > limit {
+            iterate t up_to 4 carrying tail: u64 = off {
+                if tail >= limit { return limit; }
+                let c: byte = page[tail];
+                if c >= b_hi { return limit + 1; }
+                if c != b_sp && (c < b_t0 || c > b_t1) { return tail; }
+                next tail = tail + 1;
+            }
+            return limit;
+        }
+        let c0: byte = page[off];
+        if c0 >= b_hi { return limit + 1; }
+        if c0 != b_sp && (c0 < b_t0 || c0 > b_t1) { return off; }
+        let c1: byte = page[off + 1];
+        if c1 >= b_hi { return limit + 1; }
+        if c1 != b_sp && (c1 < b_t0 || c1 > b_t1) { return off + 1; }
+        let c2: byte = page[off + 2];
+        if c2 >= b_hi { return limit + 1; }
+        if c2 != b_sp && (c2 < b_t0 || c2 > b_t1) { return off + 2; }
+        let c3: byte = page[off + 3];
+        if c3 >= b_hi { return limit + 1; }
+        if c3 != b_sp && (c3 < b_t0 || c3 > b_t1) { return off + 3; }
+        next off = off + 4;
     }
     return limit + 1;
 }
@@ -816,30 +838,44 @@ fn scan_local_ascii_word<N: Nat>(page: [byte; up_to N], start_off: u64, limit: u
     return limit + 1;
 }
 fn scan_local_ascii_line_comment<N: Nat>(page: [byte; up_to N], start_off: u64, limit: u64) -> (result: u64) {
-    iterate k up_to 256 carrying off: u64 = start_off {
-        if off + 4 > limit {
-            iterate t up_to 4 carrying tail: u64 = off {
+    let b_nl: byte = 10 as byte;
+    let b_hi: byte = 128 as byte;
+    iterate k up_to 128 carrying off: u64 = start_off {
+        if off + 8 > limit {
+            iterate t up_to 8 carrying tail: u64 = off {
                 if tail >= limit { return limit; }
-                let c: u64 = page[tail] as u64;
-                if c == 10 { return tail; }
-                if c >= 128 { return limit + 1; }
+                let c: byte = page[tail];
+                if c == b_nl { return tail; }
+                if c >= b_hi { return limit + 1; }
                 next tail = tail + 1;
             }
             return limit;
         }
-        let c0: u64 = page[off] as u64;
-        if c0 == 10 { return off; }
-        if c0 >= 128 { return limit + 1; }
-        let c1: u64 = page[off + 1] as u64;
-        if c1 == 10 { return off + 1; }
-        if c1 >= 128 { return limit + 1; }
-        let c2: u64 = page[off + 2] as u64;
-        if c2 == 10 { return off + 2; }
-        if c2 >= 128 { return limit + 1; }
-        let c3: u64 = page[off + 3] as u64;
-        if c3 == 10 { return off + 3; }
-        if c3 >= 128 { return limit + 1; }
-        next off = off + 4;
+        let c0: byte = page[off];
+        if c0 == b_nl { return off; }
+        if c0 >= b_hi { return limit + 1; }
+        let c1: byte = page[off + 1];
+        if c1 == b_nl { return off + 1; }
+        if c1 >= b_hi { return limit + 1; }
+        let c2: byte = page[off + 2];
+        if c2 == b_nl { return off + 2; }
+        if c2 >= b_hi { return limit + 1; }
+        let c3: byte = page[off + 3];
+        if c3 == b_nl { return off + 3; }
+        if c3 >= b_hi { return limit + 1; }
+        let c4: byte = page[off + 4];
+        if c4 == b_nl { return off + 4; }
+        if c4 >= b_hi { return limit + 1; }
+        let c5: byte = page[off + 5];
+        if c5 == b_nl { return off + 5; }
+        if c5 >= b_hi { return limit + 1; }
+        let c6: byte = page[off + 6];
+        if c6 == b_nl { return off + 6; }
+        if c6 >= b_hi { return limit + 1; }
+        let c7: byte = page[off + 7];
+        if c7 == b_nl { return off + 7; }
+        if c7 >= b_hi { return limit + 1; }
+        next off = off + 8;
     }
     return limit + 1;
 }
@@ -933,12 +969,36 @@ fn next_token_global<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: 
             }
             if first_byte == 47 {
                 if initial_page_intra + 1 < local_limit {
-                    if (initial_page[initial_page_intra + 1] as u64) == 47 {
+                    let b1_slash: u64 = initial_page[initial_page_intra + 1] as u64;
+                    if b1_slash == 47 {
                         let lc_end: u64 = scan_local_ascii_line_comment<N>(initial_page, initial_page_intra + 2, local_limit);
                         if lc_end < local_limit || (lc_end == local_limit && reaches_eof) {
                             return Token { kind: 2, start: start, end: start + (lc_end - initial_page_intra), diagnostic: 0 };
                         }
+                    } else {
+                        if b1_slash != 42 {
+                            return Token { kind: 53, start: start, end: start + 1, diagnostic: 0 };
+                        }
                     }
+                }
+            }
+            if initial_page_intra + 1 < local_limit {
+                let b1_op: u64 = initial_page[initial_page_intra + 1] as u64;
+                let op_kind: u64 = match first_byte {
+                    45 => match b1_op { 62 => 80, 37 => 92, 124 => 95, _ => 51 },
+                    61 => match b1_op { 62 => 81, 61 => 84, _ => 60 },
+                    38 => match b1_op { 38 => 82, _ => 55 },
+                    124 => match b1_op { 124 => 83, _ => 56 },
+                    33 => match b1_op { 61 => 85, _ => 0 },
+                    60 => match b1_op { 61 => 86, 60 => 88, _ => 58 },
+                    62 => match b1_op { 61 => 87, 62 => 89, _ => 59 },
+                    46 => match b1_op { 46 => 90, _ => 61 },
+                    43 => match b1_op { 37 => 91, 124 => 94, _ => 50 },
+                    42 => match b1_op { 37 => 93, 124 => 96, _ => 52 },
+                    _ => 0
+                };
+                if op_kind != 0 {
+                    return Token { kind: op_kind, start: start, end: start + select(op_kind >= 80, 2, 1), diagnostic: 0 };
                 }
             }
         }
@@ -1158,7 +1218,8 @@ fn next_token_global<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: 
 // Significant-token request over global offsets; trivia prefixes (6) skip
 // exactly like clean trivia, while lexical failures never do.
 fn significant_global<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64) -> (result: Token) {
-    let first: Token = next_token_global<P, N>(pages, stride, total, start);
+    let fast_start: u64 = skip_local_ascii_trivia<P, N>(pages, stride, total, start);
+    let first: Token = next_token_global<P, N>(pages, stride, total, fast_start);
     if !(first.kind >= 1 && first.kind <= 3 && (first.diagnostic == 0 || first.diagnostic == 6)) { return first; }
     let second: Token = next_token_global<P, N>(pages, stride, total, first.end);
     if !(second.kind >= 1 && second.kind <= 3 && (second.diagnostic == 0 || second.diagnostic == 6)) { return second; }
@@ -1174,6 +1235,48 @@ fn significant_global<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
         next token2 = next_token_global<P, N>(pages, stride, total, token2.end);
     }
     return token2;
+}
+fn skip_local_ascii_trivia<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64) -> (result: u64) {
+    if start >= total || stride == 0 || pages.len == 0 { return start; }
+    let page_index: u64 = start / stride;
+    let page_intra: u64 = start % stride;
+    if page_index >= pages.len { return start; }
+    let page: [byte; up_to N] = pages[page_index];
+    if page_intra >= page.len { return start; }
+    let page_avail: u64 = select(stride < page.len, stride, page.len);
+    let rem_total: u64 = total - start;
+    let page_rem: u64 = page_avail - page_intra;
+    let local_rem: u64 = select(rem_total < page_rem, rem_total, page_rem);
+    if local_rem > 1024 { return start; }
+    let local_limit: u64 = page_intra + local_rem;
+    let b_sp: byte = 32 as byte;
+    let b_t0: byte = 9 as byte;
+    let b_t1: byte = 13 as byte;
+    let b_sl: byte = 47 as byte;
+    let b_hi: byte = 128 as byte;
+    iterate step up_to 32 carrying off: u64 = page_intra {
+        if off >= local_limit { return start + (off - page_intra); }
+        let c: byte = page[off];
+        let is_ws: bool = c == b_sp || (c >= b_t0 && c <= b_t1);
+        let is_lc: bool = match select(!is_ws && c == b_sl && off + 1 < local_limit, 1, 0) {
+            1 => page[off + 1] == b_sl,
+            _ => false
+        };
+        if !is_ws && !is_lc { return start + (off - page_intra); }
+        let nxt: u64 = match select(is_ws, 1, 0) {
+            1 => match select(off + 1 < local_limit, 1, 0) {
+                1 => match select(page[off + 1] < b_hi && page[off + 1] != b_sp && (page[off + 1] < b_t0 || page[off + 1] > b_t1), 1, 0) {
+                    1 => off + 1,
+                    _ => scan_local_ascii_ws<N>(page, off + 1, local_limit)
+                },
+                _ => local_limit
+            },
+            _ => scan_local_ascii_line_comment<N>(page, off + 2, local_limit)
+        };
+        if nxt >= local_limit { return start + (off - page_intra); }
+        next off = nxt;
+    }
+    return start + (off - page_intra);
 }
 fn skip_trivia_global<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, token: Token) -> (result: Token) {
     if token.kind >= 1 && token.kind <= 3 && (token.diagnostic == 0 || token.diagnostic == 6) { return next_token_global<P, N>(pages, stride, total, token.end); }

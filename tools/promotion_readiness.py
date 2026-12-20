@@ -48,7 +48,9 @@ def evaluate_promotion_readiness(
     *,
     checkout: Path = ROOT,
     qualification_receipt: Path | None = None,
-    non_vm_backends_qualified: int = 0,
+    diagnostic_receipt: Path | None = None,
+    non_vm_backend_receipt: Path | None = None,
+    non_vm_backends_qualified: int | None = None,
     rollback_verified: bool = True,
     governance_approved: bool = False,
 ) -> dict[str, Any]:
@@ -65,19 +67,33 @@ def evaluate_promotion_readiness(
     max_mod_pct = float(max_mod["utilization_pct"]) if max_mod else 0.0
     total_page_pct = float(cap["total_utilization_pct"])
 
-    # Load qualification metrics if provided or discover latest from matrix
+    matrix = json.loads((checkout / "evidence/SELF-HOST-MATRIX.json").read_text(encoding="utf-8"))
+
+    # Load qualification metrics if provided or discover authoritative latest from matrix
     qual_doc: dict[str, Any] = {}
     if qualification_receipt is not None and qualification_receipt.is_file():
         qual_doc = json.loads(qualification_receipt.read_text(encoding="utf-8"))
     else:
-        matrix = json.loads((checkout / "evidence/SELF-HOST-MATRIX.json").read_text(encoding="utf-8"))
+        candidates: list[str] = []
+        pfp = matrix.get("production_family_parity") or {}
+        if pfp.get("evidence_artifact"):
+            candidates.append(str(pfp["evidence_artifact"]))
+        if pfp.get("campaign_key"):
+            ck_obj = matrix.get(pfp["campaign_key"]) or {}
+            if ck_obj.get("evidence_artifact"):
+                candidates.append(str(ck_obj["evidence_artifact"]))
         for key in (
+            "gen6_production_qualification",
+            "phase3_gen5_qualification_20261219",
             "gen5_production_qualification",
             "gen4_production_qualification_superseding_20261216",
             "gen4_production_qualification_20261216",
         ):
             rec_rel = (matrix.get(key) or {}).get("receipt") or (matrix.get(key) or {}).get("evidence_artifact")
-            if rec_rel and (checkout / rec_rel).is_file():
+            if rec_rel:
+                candidates.append(str(rec_rel))
+        for rec_rel in candidates:
+            if (checkout / rec_rel).is_file():
                 qual_doc = json.loads((checkout / rec_rel).read_text(encoding="utf-8"))
                 qualification_receipt = checkout / rec_rel
                 break
@@ -97,6 +113,32 @@ def evaluate_promotion_readiness(
         qacc.get("diagnostic_and_recovery_controls_verified", qsum.get("negative_and_diagnostic_controls_verified", 0))
     )
 
+    # Optional dedicated diagnostic & recovery qualification receipt
+    if diagnostic_receipt is None:
+        dr_rel = (matrix.get("diagnostic_and_recovery_qualification") or {}).get("evidence_artifact")
+        if dr_rel and (checkout / dr_rel).is_file():
+            diagnostic_receipt = checkout / dr_rel
+    if diagnostic_receipt is not None and diagnostic_receipt.is_file():
+        diag_doc = json.loads(diagnostic_receipt.read_text(encoding="utf-8"))
+        diag_controls = max(
+            diag_controls,
+            int((diag_doc.get("summary") or {}).get("verified_controls_count") or 0),
+        )
+
+    # Optional non-VM backend qualification receipt
+    if non_vm_backend_receipt is None:
+        nv_rel = (matrix.get("non_vm_backend_qualification") or {}).get("evidence_artifact")
+        if nv_rel and (checkout / nv_rel).is_file():
+            non_vm_backend_receipt = checkout / nv_rel
+    if non_vm_backends_qualified is None:
+        if non_vm_backend_receipt is not None and non_vm_backend_receipt.is_file():
+            non_vm_doc = json.loads(non_vm_backend_receipt.read_text(encoding="utf-8"))
+            non_vm_backends_qualified = int(
+                (non_vm_doc.get("summary") or {}).get("qualified_backends_count") or 0
+            )
+        else:
+            non_vm_backends_qualified = 0
+
     # Check latest fixed-point self-rebuild step headroom
     fp_steps = None
     fp_step_pct = None
@@ -104,6 +146,7 @@ def evaluate_promotion_readiness(
     if fp_rec_rel and (checkout / fp_rec_rel).is_file():
         fp_doc = json.loads((checkout / fp_rec_rel).read_text(encoding="utf-8"))
         for candidate in (
+            ((fp_doc.get("rebuilt_generation") or {}).get("generation_vm") or {}).get("steps"),
             (fp_doc.get("self_rebuild_fixed_point") or {}).get("steps"),
             (fp_doc.get("build2_self_rebuild") or {}).get("steps"),
             ((fp_doc.get("fixed_point") or {}).get("run2_resources") or {}).get("steps"),
@@ -138,8 +181,14 @@ def evaluate_promotion_readiness(
         {
             "gate": "zero_discrepancies_and_runtime_traps",
             "required": "0 genuine discrepancies and 0 hosted compiler runtime traps in qualification corpus",
-            "observed": {"genuine_discrepancies": discrepancies, "hosted_runtime_traps": traps},
-            "passed": discrepancies <= DEFAULT_CRITERIA["max_genuine_discrepancies"] and traps <= DEFAULT_CRITERIA["max_hosted_runtime_traps"],
+            "observed": {
+                "qualification_evidence_present": bool(qual_doc),
+                "genuine_discrepancies": discrepancies,
+                "hosted_runtime_traps": traps,
+            },
+            "passed": bool(qual_doc)
+            and discrepancies <= DEFAULT_CRITERIA["max_genuine_discrepancies"]
+            and traps <= DEFAULT_CRITERIA["max_hosted_runtime_traps"],
         },
         {
             "gate": "non_vm_backend_qualification",

@@ -1,0 +1,70 @@
+{
+  "schema_version": "mncs.compiler.vm-engine-optimization-attribution/1",
+  "observed_at": "2026-12-20T05:55:30Z",
+  "environment_session_id": "ses_733d5fda0aa9896b",
+  "attribution_layer": "mncs-vm-runtime-only",
+  "compiler_generation_held_constant": "gen5_c0a09e7",
+  "compiler_artifact_sha256": "634906126fa96e6ee1a98783b69abe86bd218948230df2b9c43b1654e7b583dc",
+  "baseline_vm": {
+    "repository": "mncs-vm",
+    "revision": "3564465",
+    "engine": "reference BTreeMap<String, Value> interpreter"
+  },
+  "optimized_vm": {
+    "repository": "mncs-vm",
+    "revision": "49b46c7d0eec5636a5f7f3af9c0dfb6b6e1a49e5",
+    "binary_sha256": "c9287149c61cc95c396e44d8a0505b3969d357fdc9c4c2806a2e8842aec40e26",
+    "optimizations": [
+      "Per-function OnceLock compilation into dense u32 value slots and direct block indices",
+      "Compact u64 bitset liveness masks with trailing-zeros dead-slot release",
+      "Pre-interned Arc<RecordShape>/Arc<FiniteShape> with pre-sorted field permutations",
+      "Zero-allocation integer arithmetic fast path for Wrapping/Checked/Trapping intents",
+      "FxHash-backed ValueCellAccounting with scalar fast-path replace",
+      "Pre-extracted FastEnvelope limits eliminating per-step string scans",
+      "Reusable FastFrame pool eliminating per-call slot allocations",
+      "Bounded deterministic mncs-vm batch --workers N (1..=64) sharing immutable Admitted across threads"
+    ]
+  },
+  "root_cause_of_gen5_wall_time_vs_step_gap": {
+    "observation": "Gen 5 self-rebuild reduced steps by 27.70% (91.89B -> 66.44B) but wall time by only 11.94% (18.78h -> 16.54h), dropping throughput from 1.359M steps/s to 1.116M steps/s.",
+    "cause": "Gen 5 inlined hot compiler fast paths, increasing average live SSA values per frame. The reference VM stored frame values in BTreeMap<String, Value> with ~90-byte SSA ID strings, double-cloned all instruction inputs into Vec<Value>, heap-allocated operator String on every integer op, and scanned BTreeMap keys against HashSet<String> on every block/call liveness transition.",
+    "verified_resolution": "Compiled dense-slot fast_engine raises effective throughput from 1.12M steps/s to ~10.4M steps/s on cli-dispatch while keeping 100% bit-for-bit identical outcomes, returned values, step counts, max_memory_cells, call depths, and DebugDriver semantics."
+  },
+  "workloads": {
+    "test-obligation-selection": {
+      "baseline_wall_seconds": 26.035,
+      "optimized_wall_seconds": 5.064,
+      "wall_speedup_x": 5.14,
+      "steps_baseline": 25981487,
+      "steps_optimized": 25981487,
+      "steps_exact_match": true,
+      "max_memory_cells_baseline": 247671,
+      "max_memory_cells_optimized": 247671,
+      "max_memory_cells_exact_match": true,
+      "max_call_depth": 46,
+      "return_digest": "sha256:74c108bf6ba954f5b6a0a06fd4d0e97def92045fd783866d62aef984dd133178",
+      "return_digest_exact_match": true
+    },
+    "cli-dispatch": {
+      "baseline_wall_seconds": 178.215,
+      "optimized_wall_seconds": 19.622,
+      "wall_speedup_x": 9.08,
+      "pure_exec_speedup_x_excl_admission": 10.15,
+      "steps_baseline": 180240498,
+      "steps_optimized": 180240498,
+      "steps_exact_match": true,
+      "max_memory_cells_baseline": 698224,
+      "max_memory_cells_optimized": 698224,
+      "max_memory_cells_exact_match": true,
+      "max_call_depth": 49,
+      "return_digest": "sha256:4a689262637342ff2915fc556a0ed2ae3e52d3f11e6f05400eacf30c17873927",
+      "return_digest_exact_match": true
+    },
+    "batch_workers_determinism_2calls": {
+      "calls": ["test-obligation-selection", "cli-dispatch"],
+      "workers_1_wall_seconds": 7.476,
+      "workers_2_wall_seconds": 5.213,
+      "batch_json_bytes_identical": true
+    }
+  }
+}

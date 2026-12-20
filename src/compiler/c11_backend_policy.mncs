@@ -1,0 +1,77 @@
+mncs 0.18;
+
+// Machine-native target capability and fail-closed admission policy for the
+// portable ISO C11 non-VM backend (`mncs-c11-0.1`).
+module mncs.compiler.c11_backend_policy.v1;
+
+enum C11CapabilityDecision {
+    ADMITTED,
+    REFUSED_HOST_EFFECT,
+    REFUSED_UNSUPPORTED_OP,
+    REFUSED_EXCESS_SEQUENCE_BOUND,
+    REFUSED_NON_PORTABLE_ABI
+}
+
+record C11TargetCapabilities {
+    c_standard_year: u64,
+    supports_integers_up_to_64: bool,
+    supports_binary64_float: bool,
+    supports_records: bool,
+    supports_finite_enums: bool,
+    supports_bounded_sequences: bool,
+    supports_bounded_iterations: bool,
+    supports_host_effects: bool,
+    supports_simd_vectors: bool,
+    max_sequence_capacity: u64
+}
+
+record C11LoweringRequest {
+    uses_host_call: bool,
+    uses_effects: bool,
+    uses_simd: bool,
+    uses_unsupported_op: bool,
+    max_observed_sequence_cap: u64,
+    max_integer_bits: u64
+}
+
+fn c11_target_capabilities() -> (caps: C11TargetCapabilities) {
+    return C11TargetCapabilities {
+        c_standard_year: 2011,
+        supports_integers_up_to_64: true,
+        supports_binary64_float: true,
+        supports_records: true,
+        supports_finite_enums: true,
+        supports_bounded_sequences: true,
+        supports_bounded_iterations: true,
+        supports_host_effects: false,
+        supports_simd_vectors: false,
+        max_sequence_capacity: 4096
+    };
+}
+
+fn evaluate_c11_admission(req: C11LoweringRequest) -> (decision: C11CapabilityDecision) {
+    let caps: C11TargetCapabilities = c11_target_capabilities();
+    if req.uses_host_call || req.uses_effects {
+        return C11CapabilityDecision.REFUSED_HOST_EFFECT;
+    }
+    if req.uses_simd || req.uses_unsupported_op {
+        return C11CapabilityDecision.REFUSED_UNSUPPORTED_OP;
+    }
+    if req.max_observed_sequence_cap > caps.max_sequence_capacity {
+        return C11CapabilityDecision.REFUSED_EXCESS_SEQUENCE_BOUND;
+    }
+    if req.max_integer_bits > 64 {
+        return C11CapabilityDecision.REFUSED_NON_PORTABLE_ABI;
+    }
+    return C11CapabilityDecision.ADMITTED;
+}
+
+fn c11_decision_code(d: C11CapabilityDecision) -> (code: u64) {
+    return match d {
+        C11CapabilityDecision.ADMITTED => 0,
+        C11CapabilityDecision.REFUSED_HOST_EFFECT => 1,
+        C11CapabilityDecision.REFUSED_UNSUPPORTED_OP => 2,
+        C11CapabilityDecision.REFUSED_EXCESS_SEQUENCE_BOUND => 3,
+        C11CapabilityDecision.REFUSED_NON_PORTABLE_ABI => 4
+    };
+}

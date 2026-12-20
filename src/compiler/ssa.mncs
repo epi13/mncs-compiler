@@ -767,6 +767,84 @@ record LocalTypeDecls { valid: bool, records: decl.RecordList, enums: decl.EnumL
 fn empty_local_type_decls() -> (result: LocalTypeDecls) {
     return LocalTypeDecls { valid: false, records: decl.RecordList.RNil, enums: decl.EnumList.GNil };
 }
+record VB4 { b0: ValueList, b1: ValueList, b2: ValueList, b3: ValueList }
+record VB16 { b0: VB4, b1: VB4, b2: VB4, b3: VB4 }
+record VB64 { b0: VB16, b1: VB16, b2: VB16, b3: VB16 }
+fn empty_vb64() -> (result: VB64) {
+    let e4: VB4 = VB4 { b0: ValueList.VNil, b1: ValueList.VNil, b2: ValueList.VNil, b3: ValueList.VNil };
+    let e16: VB16 = VB16 { b0: e4, b1: e4, b2: e4, b3: e4 };
+    return VB64 { b0: e16, b1: e16, b2: e16, b3: e16 };
+}
+fn vb4_get(t: VB4, idx: u64) -> (result: ValueList) {
+    if idx == 0 { return t.b0; }
+    if idx == 1 { return t.b1; }
+    if idx == 2 { return t.b2; }
+    return t.b3;
+}
+fn vb16_get(t: VB16, idx: u64) -> (result: ValueList) {
+    let q: u64 = idx / 4;
+    let r: u64 = idx % 4;
+    if q == 0 { return vb4_get(t.b0, r); }
+    if q == 1 { return vb4_get(t.b1, r); }
+    if q == 2 { return vb4_get(t.b2, r); }
+    return vb4_get(t.b3, r);
+}
+fn vb64_get(t: VB64, idx: u64) -> (result: ValueList) {
+    let q: u64 = idx / 16;
+    let r: u64 = idx % 16;
+    if q == 0 { return vb16_get(t.b0, r); }
+    if q == 1 { return vb16_get(t.b1, r); }
+    if q == 2 { return vb16_get(t.b2, r); }
+    return vb16_get(t.b3, r);
+}
+fn vb4_prepend(t: VB4, idx: u64, v: Value) -> (result: VB4) {
+    if idx == 0 { return VB4 { ..t, b0: ValueList.VCons { head: v, tail: t.b0 } }; }
+    if idx == 1 { return VB4 { ..t, b1: ValueList.VCons { head: v, tail: t.b1 } }; }
+    if idx == 2 { return VB4 { ..t, b2: ValueList.VCons { head: v, tail: t.b2 } }; }
+    return VB4 { ..t, b3: ValueList.VCons { head: v, tail: t.b3 } };
+}
+fn vb16_prepend(t: VB16, idx: u64, v: Value) -> (result: VB16) {
+    let q: u64 = idx / 4;
+    let r: u64 = idx % 4;
+    if q == 0 { return VB16 { ..t, b0: vb4_prepend(t.b0, r, v) }; }
+    if q == 1 { return VB16 { ..t, b1: vb4_prepend(t.b1, r, v) }; }
+    if q == 2 { return VB16 { ..t, b2: vb4_prepend(t.b2, r, v) }; }
+    return VB16 { ..t, b3: vb4_prepend(t.b3, r, v) };
+}
+fn vb64_prepend(t: VB64, idx: u64, v: Value) -> (result: VB64) {
+    let q: u64 = idx / 16;
+    let r: u64 = idx % 16;
+    if q == 0 { return VB64 { ..t, b0: vb16_prepend(t.b0, r, v) }; }
+    if q == 1 { return VB64 { ..t, b1: vb16_prepend(t.b1, r, v) }; }
+    if q == 2 { return VB64 { ..t, b2: vb16_prepend(t.b2, r, v) }; }
+    return VB64 { ..t, b3: vb16_prepend(t.b3, r, v) };
+}
+record VerifyCtx { decls: LocalTypeDecls, val_buckets: VB64, has_val_buckets: bool }
+record ValBucketsBuild { rest: ValueList, buckets: VB64 }
+fn build_val_buckets(values: ValueList) -> (result: VB64) {
+    let init: ValBucketsBuild = ValBucketsBuild { rest: values, buckets: empty_vb64() };
+    iterate chunk up_to 8 carrying outer: ValBucketsBuild = init {
+        if value_list_empty(outer.rest) { return outer.buckets; }
+        iterate i up_to 1024 carrying st: ValBucketsBuild = outer {
+            if value_list_empty(st.rest) { return st.buckets; }
+            next st = match st.rest {
+                VNil => st,
+                VCons { head: v, tail: t } => ValBucketsBuild {
+                    rest: t,
+                    buckets: vb64_prepend(st.buckets, v.id % 64, v)
+                }
+            };
+        }
+        next outer = st;
+    }
+    return outer.buckets;
+}
+fn find_value_ctx<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, vctx: VerifyCtx, values: ValueList, id: u64) -> (result: LookupValue) {
+    if vctx.has_val_buckets {
+        return find_value<P, N>(pages, stride, total, vb64_get(vctx.val_buckets, id % 64), id);
+    }
+    return find_value<P, N>(pages, stride, total, values, id);
+}
 record ValueNominalCollect { rest: ValueList, nominals: decl.NominalTypeIdentityList, acc: decl.NominalTypeIdentityList }
 record NominalSpanCheck { rest: decl.NominalTypeIdentityList, start: u64, end: u64, found: bool }
 record NominalIdentityCheck { rest: decl.NominalTypeIdentityList, wanted: decl.SemanticIdentity, found: bool }
@@ -2707,7 +2785,13 @@ fn verify_function_base_with_decls<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_t
     if source.validate_pages<P, N>(pages, stride, total) != 0 { return false; }
     if !(function.identity.valid) || function.identity.len == 0 || !(function.supported) || !(supported_value_type<P, N>(pages, stride, total, function.result_type, function.nominals)) || function.block_count == 0 || function.block_count > 1024 || function.value_count == 0 || function.value_count > 8192 { return false; }
     if !(verify_value_ids<P, N>(pages, stride, total, function)) || !(verify_function_inputs<P, N>(pages, stride, total, function)) { return false; }
-    if !(verify_blocks<P, N>(pages, stride, total, function, function.blocks, decls)) || !(verify_definition_counts<P, N>(pages, stride, total, function)) { return false; }
+    let use_vb: bool = function.value_count > 48;
+    let vctx: VerifyCtx = VerifyCtx {
+        decls: decls,
+        val_buckets: match select(use_vb, 1, 0) { 1 => build_val_buckets(function.values), _ => empty_vb64() },
+        has_val_buckets: use_vb
+    };
+    if !(verify_blocks<P, N>(pages, stride, total, function, function.blocks, vctx)) || !(verify_definition_counts<P, N>(pages, stride, total, function)) { return false; }
     return true;
 }
 record SourceFunctionLocator { rest: decl.FnList, header: parser.Header, wanted: decl.SemanticIdentity, index: u64, found: bool, matched_index: u64, contains_iteration: bool }
@@ -3107,8 +3191,8 @@ fn value_kind_count<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u
 fn value_kind_count_step(st: ValueKindCount) -> (result: ValueKindCount) {
     return match st.rest { VNil => st, VCons { head: value, tail: rest } => ValueKindCount { rest: rest, kind: st.kind, count: st.count + select(value.kind == st.kind, 1, 0), limit: st.limit, seen: st.seen + 1 } };
 }
-fn verify_blocks<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, blocks: SsaBlockList, decls: LocalTypeDecls) -> (result: bool) {
-    iterate i up_to 1024 carrying st: BlockCheck = BlockCheck { rest: blocks, decls: decls, ok: true, count: 0 } {
+fn verify_blocks<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, blocks: SsaBlockList, vctx: VerifyCtx) -> (result: bool) {
+    iterate i up_to 1024 carrying st: BlockCheck = BlockCheck { rest: blocks, vctx: vctx, ok: true, count: 0 } {
         if !(st.ok) { return false; }
         if block_list_empty(st.rest) { return st.count == function.block_count && verify_block_ids<P, N>(pages, stride, total, blocks, function.block_count); }
         if st.count >= function.block_count { return false; }
@@ -3116,15 +3200,15 @@ fn verify_blocks<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64,
     }
     return st.ok && block_list_empty(st.rest) && st.count == function.block_count && verify_block_ids<P, N>(pages, stride, total, blocks, function.block_count);
 }
-record BlockCheck { rest: SsaBlockList, decls: LocalTypeDecls, ok: bool, count: u64 }
+record BlockCheck { rest: SsaBlockList, vctx: VerifyCtx, ok: bool, count: u64 }
 fn block_list_empty(blocks: SsaBlockList) -> (result: bool) { return match blocks { LNil => true, LCons { head: h, tail: t } => false }; }
 fn verify_block_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, st: BlockCheck) -> (result: BlockCheck) {
     if !(st.ok) { return st; }
-    return match st.rest { LNil => st, LCons { head: block, tail: rest } => BlockCheck { rest: rest, decls: st.decls, ok: verify_one_block<P, N>(pages, stride, total, function, block, st.decls), count: st.count + 1 } };
+    return match st.rest { LNil => st, LCons { head: block, tail: rest } => BlockCheck { rest: rest, vctx: st.vctx, ok: verify_one_block<P, N>(pages, stride, total, function, block, st.vctx), count: st.count + 1 } };
 }
-fn verify_one_block<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, block: SsaBlock, decls: LocalTypeDecls) -> (result: bool) {
+fn verify_one_block<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, block: SsaBlock, vctx: VerifyCtx) -> (result: bool) {
     let params_ok: bool = verify_parameters<P, N>(pages, stride, total, function, block.id, block.parameters);
-    let instructions_ok: bool = verify_instructions<P, N>(pages, stride, total, function, block, block.instructions, decls);
+    let instructions_ok: bool = verify_instructions<P, N>(pages, stride, total, function, block, block.instructions, vctx);
     let term_ok: bool = verify_terminator<P, N>(pages, stride, total, function, block, block.terminator, block.instructions);
     return block.lowering_ok && params_ok && instructions_ok && term_ok && verify_failure_target(function, block);
 }
@@ -3192,8 +3276,8 @@ fn parameter_is_defined<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
     return ParameterCheck { rest: rest, block: st.block, index: next_index, ok: value.kind == 1 && value.owner_block == st.block && value.index == st.index && same };
 }
 
-fn verify_instructions<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, block: SsaBlock, instructions: InstructionList, decls: LocalTypeDecls) -> (result: bool) {
-    iterate i up_to 1024 carrying st: InstructionCheck = InstructionCheck { rest: instructions, decls: decls, block: block.id, ok: true, sequence: 0 } {
+fn verify_instructions<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, block: SsaBlock, instructions: InstructionList, vctx: VerifyCtx) -> (result: bool) {
+    iterate i up_to 1024 carrying st: InstructionCheck = InstructionCheck { rest: instructions, vctx: vctx, block: block.id, ok: true, sequence: 0 } {
         if !(st.ok) { return false; }
         if instruction_list_empty(st.rest) { return true; }
         if i >= function.value_count { return false; }
@@ -3201,11 +3285,11 @@ fn verify_instructions<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
     }
     return st.ok && instruction_list_empty(st.rest);
 }
-record InstructionCheck { rest: InstructionList, decls: LocalTypeDecls, block: u64, ok: bool, sequence: u64 }
+record InstructionCheck { rest: InstructionList, vctx: VerifyCtx, block: u64, ok: bool, sequence: u64 }
 fn instruction_list_empty(instructions: InstructionList) -> (result: bool) { return match instructions { QNil => true, QCons { head: h, tail: t } => false }; }
 fn verify_instruction_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, st: InstructionCheck) -> (result: InstructionCheck) {
     if !(st.ok) { return st; }
-    return match st.rest { QNil => st, QCons { head: inst, tail: rest } => InstructionCheck { rest: rest, decls: st.decls, block: st.block, ok: verify_instruction<P, N>(pages, stride, total, function, st.block, inst, st.sequence, st.decls), sequence: st.sequence + 1 } };
+    return match st.rest { QNil => st, QCons { head: inst, tail: rest } => InstructionCheck { rest: rest, vctx: st.vctx, block: st.block, ok: verify_instruction<P, N>(pages, stride, total, function, st.block, inst, st.sequence, st.vctx), sequence: st.sequence + 1 } };
 }
 record DefinitionCountScan { rest: SsaBlockList, parameters: u64, instructions: u64, value_limit: u64 }
 fn verify_definition_counts<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function) -> (result: bool) {
@@ -3225,9 +3309,10 @@ fn definition_count_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
         LCons { head: block, tail: rest } => DefinitionCountScan { rest: rest, parameters: st.parameters + value_count<P, N>(pages, stride, total, block.parameters, st.value_limit), instructions: st.instructions + instruction_count<P, N>(pages, stride, total, block.instructions, st.value_limit), value_limit: st.value_limit }
     };
 }
-fn verify_instruction<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, block: u64, inst: Instruction, sequence: u64, decls: LocalTypeDecls) -> (result: bool) {
-    if inst.sequence != sequence || !(available_values<P, N>(pages, stride, total, function.values, inst.inputs, block, sequence)) { return false; }
-    let result_value: LookupValue = find_value<P, N>(pages, stride, total, function.values, inst.result);
+fn verify_instruction<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, block: u64, inst: Instruction, sequence: u64, vctx: VerifyCtx) -> (result: bool) {
+    if inst.sequence != sequence || !(available_values_ctx<P, N>(pages, stride, total, vctx, function.values, inst.inputs, block, sequence)) { return false; }
+    let result_value: LookupValue = find_value_ctx<P, N>(pages, stride, total, vctx, function.values, inst.result);
+    let decls: LocalTypeDecls = vctx.decls;
     if !(result_value.found) || result_value.value.kind != 2 || result_value.value.owner_block != block || result_value.value.index != sequence || !(decl.sem_eq<P, N>(pages, stride, total, result_value.value.ty, inst.ty)) { return false; }
     if inst.kind == 0 { return id_list_empty(inst.inputs) && scalar_type(inst.ty); }
     if inst.kind == 1 { return id_list_empty(inst.inputs) && scalar_type(inst.ty); }
@@ -4022,24 +4107,49 @@ record LookupValue { found: bool, value: Value }
 record ValueScan { rest: ValueList, id: u64, found: bool, value: Value }
 fn find_value<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, values: ValueList, id: u64) -> (result: LookupValue) {
     // Values are prepended as their monotonically increasing IDs are allocated,
-    // so the canonical list order is descending. Keep lookup aligned with the
-    // verifier's admitted 8,192-value envelope and stop as soon as found.
-    iterate chunk up_to 8 carrying cur: ValueList = values {
+    // so the canonical list order is descending. Unroll 4 nodes per loop step
+    // (preserving the 8,192-value envelope via 2 * 1024 * 4 = 8,192 nodes).
+    iterate chunk up_to 2 carrying cur: ValueList = values {
         iterate i up_to 1024 carrying rest: ValueList = cur {
-            let status: u64 = match rest {
+            let next_rest: ValueList = match rest {
+                VNil => ValueList.VNil,
+                VCons { head: h0, tail: t0 } => match select(h0.id == id, 1, 0) {
+                    1 => rest,
+                    _ => match t0 {
+                        VNil => ValueList.VNil,
+                        VCons { head: h1, tail: t1 } => match select(h1.id == id, 1, 0) {
+                            1 => t0,
+                            _ => match t1 {
+                                VNil => ValueList.VNil,
+                                VCons { head: h2, tail: t2 } => match select(h2.id == id, 1, 0) {
+                                    1 => t1,
+                                    _ => match t2 {
+                                        VNil => ValueList.VNil,
+                                        VCons { head: h3, tail: t3 } => match select(h3.id == id, 1, 0) {
+                                            1 => t2,
+                                            _ => t3
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+            let status: u64 = match next_rest {
                 VNil => 0,
                 VCons { head: h, tail: t } => select(h.id == id, 1, 2)
             };
             if status != 2 {
                 if status == 1 {
-                    return match rest {
+                    return match next_rest {
                         VNil => LookupValue { found: false, value: Value { id: 0, ty: decl.SemType.TPoison, owner_block: 0, kind: 0, index: 0 } },
                         VCons { head: h, tail: t } => LookupValue { found: true, value: h }
                     };
                 }
                 return LookupValue { found: false, value: Value { id: 0, ty: decl.SemType.TPoison, owner_block: 0, kind: 0, index: 0 } };
             }
-            next rest = match rest { VNil => ValueList.VNil, VCons { head: h, tail: t } => t };
+            next rest = next_rest;
         }
         next cur = rest;
     }
@@ -4060,6 +4170,27 @@ fn id_count<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tota
 }
 fn id_count_step(st: IdCount) -> (result: IdCount) { return match st.rest { INil => st, ICons { head: h, tail: t } => IdCount { rest: t, count: st.count + 1 } }; }
 record AvailableCheck { rest: IdList, values: ValueList, block: u64, before: u64, ok: bool }
+fn available_values_ctx<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, vctx: VerifyCtx, values: ValueList, ids: IdList, block: u64, before: u64) -> (result: bool) {
+    if !(vctx.has_val_buckets) {
+        return available_values<P, N>(pages, stride, total, values, ids, block, before);
+    }
+    iterate i up_to 1024 carrying rest: IdList = ids {
+        if id_list_empty_local(rest) { return true; }
+        let ok_one: bool = match rest {
+            INil => true,
+            ICons { head: id, tail: tail } => available_id_in_vb64<P, N>(pages, stride, total, vctx.val_buckets, id.value, block, before)
+        };
+        if !ok_one { return false; }
+        next rest = match rest { INil => IdList.INil, ICons { head: id, tail: tail } => tail };
+    }
+    return id_list_empty(rest);
+}
+fn available_id_in_vb64<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, buckets: VB64, id: u64, block: u64, before: u64) -> (result: bool) {
+    let found: LookupValue = find_value<P, N>(pages, stride, total, vb64_get(buckets, id % 64), id);
+    if !(found.found) { return false; }
+    let value: Value = found.value;
+    return value.kind == 0 || (value.owner_block == block && ((value.kind == 1) || (value.kind == 2 && value.index < before)));
+}
 fn available_values<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, values: ValueList, ids: IdList, block: u64, before: u64) -> (result: bool) {
     iterate i up_to 1024 carrying st: AvailableCheck = AvailableCheck { rest: ids, values: values, block: block, before: before, ok: true } {
         if !(st.ok) || id_list_empty_local(st.rest) { return st.ok && id_list_empty_local(st.rest); }

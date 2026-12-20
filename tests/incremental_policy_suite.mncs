@@ -1,0 +1,37 @@
+mncs 0.18;
+
+module tests.compiler_incremental_policy;
+
+use mncs.compiler.incremental_policy.v1 as ip;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+test incremental_policy_distinguishes_interface_vs_private_and_corrupted_cache() -> (result: TestResult) {
+    let unchanged: ip.IncrementalInputState = ip.IncrementalInputState {
+        cache_present: true, cache_digest_valid: true, compiler_generation_matched: true,
+        target_capabilities_matched: true, target_source_matched: true,
+        dep_public_interfaces_matched: true, dep_private_bodies_matched: true
+    };
+    let private_dep_edit: ip.IncrementalInputState = ip.IncrementalInputState {
+        ..unchanged, dep_private_bodies_matched: false
+    };
+    let target_edit: ip.IncrementalInputState = ip.IncrementalInputState {
+        ..unchanged, target_source_matched: false
+    };
+    let public_dep_edit: ip.IncrementalInputState = ip.IncrementalInputState {
+        ..unchanged, dep_public_interfaces_matched: false
+    };
+    let compiler_upgrade: ip.IncrementalInputState = ip.IncrementalInputState {
+        ..unchanged, compiler_generation_matched: false
+    };
+    let corrupted: ip.IncrementalInputState = ip.IncrementalInputState {
+        ..unchanged, cache_digest_valid: false
+    };
+    let ok: bool = ip.reuse_decision_code(ip.decide_incremental_reuse(unchanged)) == 0
+        && ip.reuse_decision_code(ip.decide_incremental_reuse(private_dep_edit)) == 1
+        && ip.reuse_decision_code(ip.decide_incremental_reuse(target_edit)) == 2
+        && ip.reuse_decision_code(ip.decide_incremental_reuse(public_dep_edit)) == 3
+        && ip.reuse_decision_code(ip.decide_incremental_reuse(compiler_upgrade)) == 3
+        && ip.reuse_decision_code(ip.decide_incremental_reuse(corrupted)) == 4;
+    return from_assertion(equals_bool(true, ok, 8401));
+}

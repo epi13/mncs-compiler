@@ -794,7 +794,7 @@ fn prove_expr_ctx<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
     return finish_prove_expr<P, N>(pages, stride, total, outer);
 }
 fn prove_expr_indexed<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, env: dcore.ScopeStack, sigs: dcore.SigTab, sig_index: dcore.SB256, has_sig_index: bool, rectab: dcore.RecordList, enumtab: dcore.EnumList, nominals: dcore.NominalTypeIdentityList, imported_records: dcore.ImportedRecordList, imported_enums: dcore.ImportedEnumList, effects: dcore.EffectIdentityList, caller_fx: dcore.EffectList, caller_caps: dcore.CapList, gparams: dcore.GenericParamList, e: dcore.Expr, exp: dcore.ExpTy) -> (result: dcore.ExprRes) {
-    let ctx: dcore.SemCtx = dcore.SemCtx { sigs: sigs, sig_index: sig_index, has_sig_index: has_sig_index, rectab: rectab, enumtab: enumtab, nominals: nominals, imported_records: imported_records, imported_enums: imported_enums, effects: effects, caller_fx: caller_fx, caller_caps: caller_caps, gparams: gparams, profile_013: true, total: total };
+    let ctx: dcore.SemCtx = dcore.SemCtx { sigs: sigs, sig_index: sig_index, has_sig_index: has_sig_index, rectab: rectab, enumtab: enumtab, nominals: nominals, nom_index: dcore.empty_nb64(), has_nom_index: false, imported_records: imported_records, imported_enums: imported_enums, effects: effects, caller_fx: caller_fx, caller_caps: caller_caps, gparams: gparams, profile_013: true, total: total };
     return prove_expr_ctx<P, N>(pages, stride, total, env, ctx, e, exp);
 }
 fn finish_prove_expr<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState) -> (result: dcore.ExprRes) {
@@ -960,7 +960,7 @@ fn apply_finite_subject<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
 fn apply_finite_named<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, arms: dcore.FiniteMatchArmList, result_ty: dcore.SemType, sty: dcore.SemType, ns: u64, ne: u64, ss: u64, se: u64, start: u64, end: u64) -> (result: dcore.SemState) {
     let found: dcore.EnumFind = dcore.enum_lookup<P, N>(pages, stride, total, st.ctx.enumtab, ns, ne);
     if found.found { return check_finite_arms<P, N>(pages, stride, total, st, arms, found.decl, result_ty, sty, ns, ne, start, end); }
-    let nominal: dcore.NominalLookup = dcore.nominal_identity_at<P, N>(pages, stride, total, st.ctx.nominals, ns, ne);
+    let nominal: dcore.NominalLookup = dcore.nominal_identity_at_ctx<P, N>(pages, stride, total, st.ctx, ns, ne);
     let imported_enum: dcore.ImportedEnumLookup = dcore.imported_enum_lookup(st.ctx.imported_enums, nominal.identity);
     if nominal.found && imported_enum.found { return check_imported_finite_arms<P, N>(pages, stride, total, st, arms, imported_enum.schema, result_ty, sty, ns, ne, start, end); }
     let imported_record: dcore.ImportedRecordLookup = dcore.imported_record_lookup(st.ctx.imported_records, nominal.identity);
@@ -1301,7 +1301,7 @@ fn push_finite_match_next<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], str
     if dcore.is_bool_ty(subject_ty) { return push_bool_match_job<P, N>(pages, stride, total, st, arm, remaining, all, completed, subject_ty, result_ty, arm_count, start, end); }
     let found: dcore.EnumFind = dcore.enum_lookup<P, N>(pages, stride, total, st.ctx.enumtab, es, ee);
     if found.found { return push_finite_match_job<P, N>(pages, stride, total, st, arm, remaining, all, completed, found.decl, subject_ty, es, ee, result_ty, arm_count, start, end); }
-    let nominal: dcore.NominalLookup = dcore.nominal_identity_at<P, N>(pages, stride, total, st.ctx.nominals, es, ee);
+    let nominal: dcore.NominalLookup = dcore.nominal_identity_at_ctx<P, N>(pages, stride, total, st.ctx, es, ee);
     let imported: dcore.ImportedEnumLookup = dcore.imported_enum_lookup(st.ctx.imported_enums, nominal.identity);
     return push_imported_finite_match_job<P, N>(pages, stride, total, st, arm, remaining, all, completed, imported.schema, subject_ty, es, ee, result_ty, arm_count, start, end);
 }
@@ -1367,7 +1367,7 @@ fn seed_record_construct<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
         if has_base { return seed_record_base(expected, found.decl.fields, fields, base, ty, ts, te, start, end, exp); }
         return check_construct_fields<P, N>(pages, stride, total, expected, found.decl.fields, fields, ts, te, ts, te, start, end, dcore.ExpTy.XNone, true, false, diagnostic_span.end, 94, 95, 97);
     }
-    let nominal: dcore.NominalLookup = dcore.nominal_identity_at<P, N>(pages, stride, total, st.ctx.nominals, ts, te);
+    let nominal: dcore.NominalLookup = dcore.nominal_identity_at_ctx<P, N>(pages, stride, total, st.ctx, ts, te);
     let imported: dcore.ImportedRecordLookup = dcore.imported_record_lookup(st.ctx.imported_records, nominal.identity);
     if nominal.found && imported.found {
         return seed_imported_record_construct<P, N>(pages, stride, total, st, imported.schema, ts, te, base, has_base, fields, start, end, exp);
@@ -1729,10 +1729,10 @@ fn apply_copy_span_len<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
 fn seed_enum_construct<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, ts: u64, te: u64, vs: u64, ve: u64, fields: dcore.ConstructFieldList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
     let found: dcore.EnumFind = dcore.enum_lookup<P, N>(pages, stride, total, st.ctx.enumtab, ts, te);
     if found.found { return seed_local_enum_construct<P, N>(pages, stride, total, st, found.decl, ts, te, vs, ve, fields, start, end, exp); }
-    let nominal: dcore.NominalLookup = dcore.nominal_identity_at<P, N>(pages, stride, total, st.ctx.nominals, ts, te);
+    let nominal: dcore.NominalLookup = dcore.nominal_identity_at_ctx<P, N>(pages, stride, total, st.ctx, ts, te);
     let imported: dcore.ImportedEnumLookup = dcore.imported_enum_lookup(st.ctx.imported_enums, nominal.identity);
     if nominal.found && imported.found { return seed_imported_enum_construct<P, N>(pages, stride, total, st, imported.schema, ts, te, vs, ve, fields, start, end, exp); }
-    let rec_nominal: dcore.NominalLookup = dcore.nominal_identity_at<P, N>(pages, stride, total, st.ctx.nominals, ts, ve);
+    let rec_nominal: dcore.NominalLookup = dcore.nominal_identity_at_ctx<P, N>(pages, stride, total, st.ctx, ts, ve);
     let imported_rec: dcore.ImportedRecordLookup = dcore.imported_record_lookup(st.ctx.imported_records, rec_nominal.identity);
     if rec_nominal.found && imported_rec.found {
         return seed_imported_record_construct<P, N>(pages, stride, total, st, imported_rec.schema, ts, ve, dcore.Expr.Name { start: 0, end: 0 }, false, fields, start, end, exp);
@@ -3072,7 +3072,7 @@ fn seed_proj<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
 fn seed_proj_project<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, whole_base: dcore.Expr, fs: u64, fe: u64, start: u64, end: u64, exp: dcore.ExpTy, path: bool) -> (result: dcore.SemState) {
     if !(path) { return seed_proj_base(st, whole_base, fs, fe, start, end, exp); }
     let span: dcore.ExprSpan = dcore.expr_span(whole_base);
-    let nominal: dcore.NominalLookup = dcore.nominal_identity_at<P, N>(pages, stride, total, st.ctx.nominals, span.start, span.end);
+    let nominal: dcore.NominalLookup = dcore.nominal_identity_at_ctx<P, N>(pages, stride, total, st.ctx, span.start, span.end);
     let schema: dcore.ImportedEnumLookup = dcore.imported_enum_lookup(st.ctx.imported_enums, nominal.identity);
     if nominal.found && schema.found { return seed_imported_unit_variant<P, N>(pages, stride, total, st, schema.schema, span.start, span.end, fs, fe, start, end, exp); }
     return seed_proj_base(st, whole_base, fs, fe, start, end, exp);
@@ -3099,7 +3099,7 @@ fn seed_proj_name<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
         let base: dcore.Expr = dcore.Expr.Name { start: ns, end: ne };
         return seed_proj_base(st, base, fs, fe, s, e, exp);
     }
-    let nominal: dcore.NominalLookup = dcore.nominal_identity_at<P, N>(pages, stride, total, st.ctx.nominals, ns, ne);
+    let nominal: dcore.NominalLookup = dcore.nominal_identity_at_ctx<P, N>(pages, stride, total, st.ctx, ns, ne);
     let schema: dcore.ImportedEnumLookup = dcore.imported_enum_lookup(st.ctx.imported_enums, nominal.identity);
     if nominal.found && schema.found { return seed_imported_unit_variant<P, N>(pages, stride, total, st, schema.schema, ns, ne, fs, fe, s, e, exp); }
     return dcore.sem_drain(dcore.sem_emit(st, 42, ns, ne, 1));
@@ -3178,7 +3178,7 @@ fn proj_local_named<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u
     return finish_proj_exp<P, N>(pages, stride, total, st, fty.ty, fs, fe, fld.index, start, end, exp);
 }
 fn proj_imported_named<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, ns: u64, ne: u64, fs: u64, fe: u64, bs: u64, be: u64, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
-    let nominal: dcore.NominalLookup = dcore.nominal_identity_at<P, N>(pages, stride, total, st.ctx.nominals, ns, ne);
+    let nominal: dcore.NominalLookup = dcore.nominal_identity_at_ctx<P, N>(pages, stride, total, st.ctx, ns, ne);
     if !(nominal.found) { return dcore.sem_drain(dcore.sem_emit(st, 23, bs, be, 1)); }
     let schema: dcore.ImportedRecordLookup = dcore.imported_record_lookup(st.ctx.imported_records, nominal.identity);
     if !(schema.found) { return dcore.sem_drain(dcore.sem_emit(st, 23, bs, be, 1)); }
@@ -3599,15 +3599,15 @@ fn prove_fn_with_imported_records<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to
     return prove_fn_with_imported_schemas<P, N>(pages, stride, total, h, sig, sigs, rectab, enumtab, nominals, imported_records, dcore.ImportedEnumList.IENil, profile_011, profile_013);
 }
 fn prove_fn_with_imported_schemas<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, h: dcore.FnDecl, sig: dcore.Sig, sigs: dcore.SigTab, rectab: dcore.RecordList, enumtab: dcore.EnumList, nominals: dcore.NominalTypeIdentityList, imported_records: dcore.ImportedRecordList, imported_enums: dcore.ImportedEnumList, profile_011: bool, profile_013: bool) -> (result: dcore.FnProve) {
-    return prove_fn_indexed<P, N>(pages, stride, total, h, sig, sigs, empty_sb256(), false, rectab, enumtab, nominals, imported_records, imported_enums, profile_011, profile_013);
+    return prove_fn_indexed<P, N>(pages, stride, total, h, sig, sigs, empty_sb256(), false, rectab, enumtab, nominals, dcore.empty_nb64(), false, imported_records, imported_enums, profile_011, profile_013);
 }
-fn prove_fn_indexed<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, h: dcore.FnDecl, sig: dcore.Sig, sigs: dcore.SigTab, sig_index: dcore.SB256, has_sig_index: bool, rectab: dcore.RecordList, enumtab: dcore.EnumList, nominals: dcore.NominalTypeIdentityList, imported_records: dcore.ImportedRecordList, imported_enums: dcore.ImportedEnumList, profile_011: bool, profile_013: bool) -> (result: dcore.FnProve) {
+fn prove_fn_indexed<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, h: dcore.FnDecl, sig: dcore.Sig, sigs: dcore.SigTab, sig_index: dcore.SB256, has_sig_index: bool, rectab: dcore.RecordList, enumtab: dcore.EnumList, nominals: dcore.NominalTypeIdentityList, nom_index: dcore.NB64, has_nom_index: bool, imported_records: dcore.ImportedRecordList, imported_enums: dcore.ImportedEnumList, profile_011: bool, profile_013: bool) -> (result: dcore.FnProve) {
     let nres: u64 = count_results_fields<P, N>(pages, stride, total, h.sig.results);
     if nres != 1 { return dcore.FnProve { ok: true, obls: dcore.OblList.LNil, tops: dcore.TopsList.TLNil }; }
     let par: dcore.OblList = field_type_obls<P, N>(pages, stride, total, h.sig.params, rectab, enumtab, nominals, h.sig.generics);
     let res: dcore.OblList = field_type_obls<P, N>(pages, stride, total, h.sig.results, rectab, enumtab, nominals, h.sig.generics);
     let env0: dcore.ScopeStack = dcore.ScopeStack.ZCons { head: dcore.Scope { binds: sig.params }, tail: dcore.ScopeStack.ZNil };
-    let ctx: dcore.SemCtx = dcore.SemCtx { sigs: sigs, sig_index: sig_index, has_sig_index: has_sig_index, rectab: rectab, enumtab: enumtab, nominals: nominals, imported_records: imported_records, imported_enums: imported_enums, effects: sig.effects, caller_fx: sig.fx, caller_caps: sig.raw_capabilities, gparams: h.sig.generics, profile_013: profile_013, total: total };
+    let ctx: dcore.SemCtx = dcore.SemCtx { sigs: sigs, sig_index: sig_index, has_sig_index: has_sig_index, rectab: rectab, enumtab: enumtab, nominals: nominals, nom_index: nom_index, has_nom_index: has_nom_index, imported_records: imported_records, imported_enums: imported_enums, effects: sig.effects, caller_fx: sig.fx, caller_caps: sig.raw_capabilities, gparams: h.sig.generics, profile_013: profile_013, total: total };
     let w0: dcore.StmtWalk = dcore.StmtWalk { rest: h.body.body, frames: dcore.StmtFrames.BrNil, env: env0, closed: false, ok: true, obls: dcore.OblList.LNil, tops: dcore.TopsList.TLNil, sig: sig, profile_011: profile_011, profile_013: profile_013, iteration_names: dcore.NameList.NNil, ctx: ctx };
     let w1: dcore.StmtWalk = prove_stmts<P, N>(pages, stride, total, w0);
     if walk_stuck(w1) {
@@ -3677,7 +3677,8 @@ fn prove_bodies<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
         tops: topslist_reverse<P, N>(pages, stride, total, st.tops)
     };
     let sig_index: dcore.SB256 = sig_buckets_build<P, N>(pages, stride, total, st.tab);
-    let walked: dcore.BodyIndexedWalk = prove_bodies_indexed_walk<P, N>(pages, stride, total, dcore.BodyIndexedWalk { walk: rev_init, sig_index: sig_index });
+    let nom_index: dcore.NB64 = dcore.build_nb64(st.nominals);
+    let walked: dcore.BodyIndexedWalk = prove_bodies_indexed_walk<P, N>(pages, stride, total, dcore.BodyIndexedWalk { walk: rev_init, sig_index: sig_index, nom_index: nom_index });
     return dcore.BodyWalk {
         ..walked.walk,
         obls: dcore.reverse_obls<P, N>(pages, stride, total, walked.walk.obls),
@@ -3710,7 +3711,7 @@ fn prove_one_body_indexed<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], str
     if nres != 1 { return dcore.BodyIndexedWalk { ..bw, walk: prove_body_skip_reversed<P, N>(pages, stride, total, st, h, t) }; }
     let callable: dcore.SigRes = dcore.sig_buckets_lookup<P, N>(pages, stride, total, bw.sig_index, h.sig.name_start, h.sig.name_end);
     let rest: dcore.OblList = sig_rest_obls<P, N>(pages, stride, total, st, h);
-    let rep: dcore.FnProve = prove_fn_indexed<P, N>(pages, stride, total, h, callable.sig, st.tab, bw.sig_index, true, st.rectab, st.enumtab, st.nominals, st.imported_records, st.imported_enums, st.profile_011, st.profile_013);
+    let rep: dcore.FnProve = prove_fn_indexed<P, N>(pages, stride, total, h, callable.sig, st.tab, bw.sig_index, true, st.rectab, st.enumtab, st.nominals, bw.nom_index, true, st.imported_records, st.imported_enums, st.profile_011, st.profile_013);
     let obls1: dcore.OblList = dcore.prepend_obls_reversed(rest, st.obls);
     let next_walk: dcore.BodyWalk = dcore.BodyWalk { ..st, rest: t, obls: dcore.prepend_obls_reversed(rep.obls, obls1), tops: prepend_topslist_reversed(rep.tops, st.tops), ok: dlex.close_and(st.ok, rep.ok), n: st.n + 1 };
     return dcore.BodyIndexedWalk { ..bw, walk: next_walk };
