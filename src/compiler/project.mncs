@@ -4270,11 +4270,16 @@ fn detect_import_cycles(sources: [ProjectSource; up_to 64], imports: ImportList,
     }
     return append_diagnostics<64>(sources, outer.target_diags, outer.other_diags);
 }
+fn import_target_reaches_source(imports: ImportList, target_index: u64, source_index: u64, source_count: u64) -> (result: bool) {
+    let cl: ProjectImportClosure = project_import_closure(imports, target_index, source_count);
+    let r: [bool; 64] = cl.reachable;
+    return r[source_index];
+}
 fn detect_import_cycle_one(imports: ImportList, source_count: u64, target_only: bool, target_source_index: u64, st: ImportCycleWalk, imp: ImportLink, tail: ImportList) -> (result: ImportCycleWalk) {
     let is_cycle: bool = match select(imp.source_index == imp.target_index, 1, 0) {
         1 => true,
         _ => match select(imp.source_index < 64 && imp.target_index < 64, 1, 0) {
-            1 => project_import_closure(imports, imp.target_index, source_count).reachable[imp.source_index],
+            1 => import_target_reaches_source(imports, imp.target_index, imp.source_index, source_count),
             _ => false
         }
     };

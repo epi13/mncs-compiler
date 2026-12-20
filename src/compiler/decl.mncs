@@ -7194,11 +7194,10 @@ fn reverse_nominal_refs(types: NominalTypeIdentityList) -> (result: NominalTypeI
             if nominal_type_identity_list_empty(st.rest) { return st.acc; }
             next st = match st.rest {
                 NINil => st,
-                NICons { head: item, tail: t } => select(
-                    item.reference && item.identity.valid,
-                    NB64Rev { rest: t, acc: NominalTypeIdentityList.NICons { head: item, tail: st.acc } },
-                    NB64Rev { rest: t, acc: st.acc }
-                )
+                NICons { head: item, tail: t } => match select(item.reference && item.identity.valid, 1, 0) {
+                    1 => NB64Rev { rest: t, acc: NominalTypeIdentityList.NICons { head: item, tail: st.acc } },
+                    _ => NB64Rev { rest: t, acc: st.acc }
+                }
             };
         }
         next outer = st;

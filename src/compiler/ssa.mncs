@@ -2786,9 +2786,10 @@ fn verify_function_base_with_decls<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_t
     if !(function.identity.valid) || function.identity.len == 0 || !(function.supported) || !(supported_value_type<P, N>(pages, stride, total, function.result_type, function.nominals)) || function.block_count == 0 || function.block_count > 1024 || function.value_count == 0 || function.value_count > 8192 { return false; }
     if !(verify_value_ids<P, N>(pages, stride, total, function)) || !(verify_function_inputs<P, N>(pages, stride, total, function)) { return false; }
     let use_vb: bool = function.value_count > 48;
+    let vb: VB64 = match select(use_vb, 1, 0) { 1 => build_val_buckets(function.values), _ => empty_vb64() };
     let vctx: VerifyCtx = VerifyCtx {
         decls: decls,
-        val_buckets: match select(use_vb, 1, 0) { 1 => build_val_buckets(function.values), _ => empty_vb64() },
+        val_buckets: vb,
         has_val_buckets: use_vb
     };
     if !(verify_blocks<P, N>(pages, stride, total, function, function.blocks, vctx)) || !(verify_definition_counts<P, N>(pages, stride, total, function)) { return false; }
