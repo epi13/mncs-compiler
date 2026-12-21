@@ -1,0 +1,274 @@
+{
+  "schema_version": "mncs-compiler.multicore-single-request-benchmark/v2",
+  "generated_at_utc": "2026-12-21T15:38:44Z",
+  "parallelism_mode": "single_request_module_dag_decomposition",
+  "compiler_generation": "gen6_35b9065",
+  "compiler_artifact_sha256": "f21568284291d2cda892f7a9911b3317f85d29e3ede15bb6c87dbaef67073bfa",
+  "vm_binary": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+  "vm_binary_sha256": "8d4dd4476c2d9ce195fdf502ffbb3d1fc370459710329184621c3106c835bf2d",
+  "native_policy_module": "mncs.compiler.parallel_policy.v1",
+  "live_host_envelope": {
+    "available_cores": 8,
+    "available_memory_mib": 16597,
+    "per_worker_memory_mib": 1024,
+    "max_workers_cap": 8,
+    "psi_memory_some_avg10_x100": 0
+  },
+  "policy_admission": {
+    "admitted_workers": 3,
+    "memory_budget_workers": 12,
+    "reason": "UNTHROTTLED"
+  },
+  "single_request_target": {
+    "root_callable": "mncs:0.2:function:mncs.cli.app.v1::dispatch",
+    "module_count": 8,
+    "dag_level_count": 5,
+    "max_dag_level_width": 3,
+    "dag_levels": [
+      [
+        "L0:mncs.cli.render.v1::open",
+        "L0:mncs.std.application.v1::context_is_bounded",
+        "L0:mncs.std.text_view.v1::empty"
+      ],
+      [
+        "L1:mncs.cli.outcome.v1::exit_code",
+        "L1:mncs.cli.token.v1::empty_token"
+      ],
+      [
+        "L2:mncs.cli.schema.v1::option_takes_value"
+      ],
+      [
+        "L3:mncs.cli.parse.v1::error_code"
+      ],
+      [
+        "L4:mncs.cli.app.v1::dispatch"
+      ]
+    ]
+  },
+  "amdahl_and_gen6_straggler_analysis": {
+    "single_request_total_steps": 234618605,
+    "single_request_critical_path_steps": 223177286,
+    "single_request_critical_path_fraction": 0.9512,
+    "single_request_theoretical_max_speedup": 1.051,
+    "per_task_steps_1w": {
+      "L0:mncs.cli.render.v1::open": 6588494,
+      "L0:mncs.std.application.v1::context_is_bounded": 1601469,
+      "L0:mncs.std.text_view.v1::empty": 2931589,
+      "L1:mncs.cli.outcome.v1::exit_code": 6908261,
+      "L1:mncs.cli.token.v1::empty_token": 10282835,
+      "L2:mncs.cli.schema.v1::option_takes_value": 13867025,
+      "L3:mncs.cli.parse.v1::error_code": 26613017,
+      "L4:mncs.cli.app.v1::dispatch": 165825915
+    },
+    "gen6_batch_efficiency_drop_explanation": "Gen 6's 4-worker efficiency drop (86.4% at 2w -> 54.8% at 4w, 2.191x speedup) was caused by Amdahl straggler imbalance in the 9-unit batch: cli-dispatch alone consumed ~165.4M steps (~45.5% of total batch work), imposing a hard Amdahl ceiling of 1/0.455 = 2.198x regardless of worker count above 3, matching the observed 2.191x within 0.3%."
+  },
+  "worker_counts_tested": [
+    1,
+    2,
+    4,
+    8
+  ],
+  "determinism_verified": true,
+  "runs": [
+    {
+      "workers": 1,
+      "wall_seconds": 36.3466,
+      "peak_rss_kib": 490032,
+      "peak_rss_mib": 478.55,
+      "total_vm_steps": 234618605,
+      "peak_vm_cells": 698434,
+      "speedup_vs_1w": 1.0,
+      "parallel_efficiency": 1.0,
+      "assembled_output_sha256": "58d458caf5becad15fbc4c8edb61e224bc56413cc2e5488d4016058141335841",
+      "byte_identical_to_1w": true,
+      "all_module_digests_equal_1w": true,
+      "level_timings": [
+        {
+          "level": 0,
+          "task_count": 3,
+          "effective_workers": 1,
+          "wall_seconds": 3.599,
+          "level_steps": 11121552
+        },
+        {
+          "level": 1,
+          "task_count": 2,
+          "effective_workers": 1,
+          "wall_seconds": 4.3197,
+          "level_steps": 17191096
+        },
+        {
+          "level": 2,
+          "task_count": 1,
+          "effective_workers": 1,
+          "wall_seconds": 4.0225,
+          "level_steps": 13867025
+        },
+        {
+          "level": 3,
+          "task_count": 1,
+          "effective_workers": 1,
+          "wall_seconds": 5.2581,
+          "level_steps": 26613017
+        },
+        {
+          "level": 4,
+          "task_count": 1,
+          "effective_workers": 1,
+          "wall_seconds": 18.7213,
+          "level_steps": 165825915
+        }
+      ]
+    },
+    {
+      "workers": 2,
+      "wall_seconds": 35.4992,
+      "peak_rss_kib": 490040,
+      "peak_rss_mib": 478.55,
+      "total_vm_steps": 234618605,
+      "peak_vm_cells": 698434,
+      "speedup_vs_1w": 1.024,
+      "parallel_efficiency": 0.512,
+      "assembled_output_sha256": "58d458caf5becad15fbc4c8edb61e224bc56413cc2e5488d4016058141335841",
+      "byte_identical_to_1w": true,
+      "all_module_digests_equal_1w": true,
+      "level_timings": [
+        {
+          "level": 0,
+          "task_count": 3,
+          "effective_workers": 2,
+          "wall_seconds": 3.1465,
+          "level_steps": 11121552
+        },
+        {
+          "level": 1,
+          "task_count": 2,
+          "effective_workers": 2,
+          "wall_seconds": 3.5152,
+          "level_steps": 17191096
+        },
+        {
+          "level": 2,
+          "task_count": 1,
+          "effective_workers": 1,
+          "wall_seconds": 3.9709,
+          "level_steps": 13867025
+        },
+        {
+          "level": 3,
+          "task_count": 1,
+          "effective_workers": 1,
+          "wall_seconds": 5.2459,
+          "level_steps": 26613017
+        },
+        {
+          "level": 4,
+          "task_count": 1,
+          "effective_workers": 1,
+          "wall_seconds": 19.1478,
+          "level_steps": 165825915
+        }
+      ]
+    },
+    {
+      "workers": 4,
+      "wall_seconds": 34.6748,
+      "peak_rss_kib": 489976,
+      "peak_rss_mib": 478.49,
+      "total_vm_steps": 234618605,
+      "peak_vm_cells": 698434,
+      "speedup_vs_1w": 1.048,
+      "parallel_efficiency": 0.262,
+      "assembled_output_sha256": "58d458caf5becad15fbc4c8edb61e224bc56413cc2e5488d4016058141335841",
+      "byte_identical_to_1w": true,
+      "all_module_digests_equal_1w": true,
+      "level_timings": [
+        {
+          "level": 0,
+          "task_count": 3,
+          "effective_workers": 3,
+          "wall_seconds": 2.9986,
+          "level_steps": 11121552
+        },
+        {
+          "level": 1,
+          "task_count": 2,
+          "effective_workers": 2,
+          "wall_seconds": 3.4534,
+          "level_steps": 17191096
+        },
+        {
+          "level": 2,
+          "task_count": 1,
+          "effective_workers": 1,
+          "wall_seconds": 3.8846,
+          "level_steps": 13867025
+        },
+        {
+          "level": 3,
+          "task_count": 1,
+          "effective_workers": 1,
+          "wall_seconds": 5.038,
+          "level_steps": 26613017
+        },
+        {
+          "level": 4,
+          "task_count": 1,
+          "effective_workers": 1,
+          "wall_seconds": 18.8517,
+          "level_steps": 165825915
+        }
+      ]
+    },
+    {
+      "workers": 8,
+      "wall_seconds": 34.4287,
+      "peak_rss_kib": 490036,
+      "peak_rss_mib": 478.55,
+      "total_vm_steps": 234618605,
+      "peak_vm_cells": 698434,
+      "speedup_vs_1w": 1.056,
+      "parallel_efficiency": 0.132,
+      "assembled_output_sha256": "58d458caf5becad15fbc4c8edb61e224bc56413cc2e5488d4016058141335841",
+      "byte_identical_to_1w": true,
+      "all_module_digests_equal_1w": true,
+      "level_timings": [
+        {
+          "level": 0,
+          "task_count": 3,
+          "effective_workers": 3,
+          "wall_seconds": 2.9939,
+          "level_steps": 11121552
+        },
+        {
+          "level": 1,
+          "task_count": 2,
+          "effective_workers": 2,
+          "wall_seconds": 3.4119,
+          "level_steps": 17191096
+        },
+        {
+          "level": 2,
+          "task_count": 1,
+          "effective_workers": 1,
+          "wall_seconds": 3.8147,
+          "level_steps": 13867025
+        },
+        {
+          "level": 3,
+          "task_count": 1,
+          "effective_workers": 1,
+          "wall_seconds": 5.226,
+          "level_steps": 26613017
+        },
+        {
+          "level": 4,
+          "task_count": 1,
+          "effective_workers": 1,
+          "wall_seconds": 18.5241,
+          "level_steps": 165825915
+        }
+      ]
+    }
+  ]
+}

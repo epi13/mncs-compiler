@@ -90,6 +90,12 @@ def _deep_wire_signature(wire_val: Any) -> Any:
             "kind": "sequence",
             "values": [_deep_wire_signature(v) for v in vals],
         }
+    if "float" in wire_val:
+        return {
+            "kind": "float",
+            "type_identity": hosted.scalar_type_identity(wire_val),
+            "bits": int(wire_val["float"]["bits"]),
+        }
     return {
         "kind": "scalar",
         "type_identity": hosted.scalar_type_identity(wire_val),

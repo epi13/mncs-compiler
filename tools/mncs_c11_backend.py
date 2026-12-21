@@ -378,15 +378,15 @@ class C11Emitter:
         return cname
 
     def _register_sequence(self, ty: dict[str, Any]) -> str:
-        key = _type_key(ty)
-        if key in self.type_names:
-            return self.type_names[key]
         seq = ty["sequence"]
         cap = _bound_ceiling(seq["bound"])
         if cap > MAX_C11_SEQUENCE_CAP:
             raise C11LoweringError("REFUSED_EXCESS_SEQUENCE_BOUND", f"sequence capacity {cap} > {MAX_C11_SEQUENCE_CAP}")
         elem_ty = seq["element"]
         elem_ct = self.c_type(elem_ty)
+        key = f"seq::{elem_ct}"
+        if key in self.type_names:
+            return self.type_names[key]
         cname = f"mncs_seq_{len(self.type_names)}"
         self.type_names[key] = cname
         self.seq_info[cname] = (elem_ct, elem_ty, cap)
@@ -799,26 +799,71 @@ class C11Emitter:
                     self.printed_helpers.add(helper)
                     self.print_protos.append(f"static void {helper}({cname} val);")
                     blines = [f"static void {helper}({cname} val) {{"]
-                    blines.append('    if (val == NULL) { printf("null"); return; }')
                     variants = self.finite_variants[cname]
-                    blines.append('    printf("{\\"disc\\":%u", val->tag);')
                     has_payload = any(v.get("payload") for v in variants)
-                    if has_payload:
-                        blines.append("    switch (val->tag) {")
+                    # Detect tail-recursive variants (last payload field is same boxed finite)
+                    tail_var_discs = set()
+                    for v in variants:
+                        pfs = v.get("payload", [])
+                        if pfs and self.c_type(pfs[-1]["ty"]) == cname:
+                            tail_var_discs.add(_int_val(v["discriminant"]))
+                    if tail_var_discs:
+                        blines.append("    size_t _close_depth = 0U;")
+                        blines.append("    for (;;) {")
+                        blines.append('        if (val == NULL) { fputs("null", stdout); break; }')
+                        blines.append('        printf("{\\"disc\\":%u", val->tag);')
+                        blines.append("        switch (val->tag) {")
                         for v in variants:
                             disc = _int_val(v["discriminant"])
                             pfs = v.get("payload", [])
-                            if pfs:
-                                blines.append(f'        case {disc}U: printf(",\\"payload\\":{{");')
+                            if not pfs:
+                                continue
+                            if disc in tail_var_discs:
+                                blines.append(f'            case {disc}U: {{ fputs(",\\"payload\\":{{" , stdout);')
+                                for pidx, pf in enumerate(pfs[:-1]):
+                                    if pidx > 0:
+                                        blines.append('                putchar(\',\');')
+                                    blines.append(f'                printf("\\"{pf["name"]}\\":");')
+                                    self._emit_json_printer(pf["ty"], f"val->u.v_{disc}.f_{pf['name']}", blines, "                ")
+                                if len(pfs) > 1:
+                                    blines.append('                putchar(\',\');')
+                                last_pf = pfs[-1]
+                                blines.append(f'                printf("\\"{last_pf["name"]}\\":");')
+                                blines.append(f"                val = val->u.v_{disc}.f_{last_pf['name']};")
+                                blines.append("                _close_depth += 1U;")
+                                blines.append("                continue; }")
+                            else:
+                                blines.append(f'            case {disc}U: fputs(",\\"payload\\":{{", stdout);')
                                 for pidx, pf in enumerate(pfs):
                                     if pidx > 0:
-                                        blines.append('            printf(",");')
-                                    blines.append(f'            printf("\\"{pf["name"]}\\":");')
-                                    self._emit_json_printer(pf["ty"], f"val->u.v_{disc}.f_{pf['name']}", blines, "            ")
-                                blines.append('            printf("}"); break;')
-                        blines.append("        default: break;")
+                                        blines.append('                putchar(\',\');')
+                                    blines.append(f'                printf("\\"{pf["name"]}\\":");')
+                                    self._emit_json_printer(pf["ty"], f"val->u.v_{disc}.f_{pf['name']}", blines, "                ")
+                                blines.append('                putchar(\'}\'); break;')
+                        blines.append("            default: break;")
+                        blines.append("        }")
+                        blines.append("        putchar('}'); break;")
                         blines.append("    }")
-                    blines.append('    printf("}");')
+                        blines.append('    for (size_t _d = 0U; _d < _close_depth; ++_d) fputs("}}", stdout);')
+                    else:
+                        blines.append('    if (val == NULL) { printf("null"); return; }')
+                        blines.append('    printf("{\\"disc\\":%u", val->tag);')
+                        if has_payload:
+                            blines.append("    switch (val->tag) {")
+                            for v in variants:
+                                disc = _int_val(v["discriminant"])
+                                pfs = v.get("payload", [])
+                                if pfs:
+                                    blines.append(f'        case {disc}U: printf(",\\"payload\\":{{");')
+                                    for pidx, pf in enumerate(pfs):
+                                        if pidx > 0:
+                                            blines.append('            printf(",");')
+                                        blines.append(f'            printf("\\"{pf["name"]}\\":");')
+                                        self._emit_json_printer(pf["ty"], f"val->u.v_{disc}.f_{pf['name']}", blines, "            ")
+                                    blines.append('            printf("}"); break;')
+                            blines.append("        default: break;")
+                            blines.append("    }")
+                        blines.append('    printf("}");')
                     blines.append("}")
                     self.print_bodies.append("\n".join(blines))
                 lines.append(f"{indent}{helper}({expr});")
@@ -973,7 +1018,13 @@ class C11Emitter:
         driver.append("    }")
         driver.append("}")
 
-        runtime = r"""/* Generated by MNCS portable ISO C11 non-VM backend (mncs-c11-0.1) */
+        runtime = self._runtime_c_header()
+        return "\n\n".join(
+            [runtime] + self.forward_decls + self.type_defs + self.print_protos + fn_protos + self.print_bodies + fn_bodies + ["\n".join(driver)]
+        ) + "\n"
+
+    def _runtime_c_header(self) -> str:
+        return r"""/* Generated by MNCS portable ISO C11 non-VM backend (mncs-c11-0.1) */
 #include <inttypes.h>
 #include <math.h>
 #include <stdbool.h>
@@ -1185,9 +1236,248 @@ static int64_t mncs_i_op_saturating(const char *op, int64_t a, int64_t b, uint32
     return (int64_t)r;
 }
 """
+
+    def _emit_bin_reader_for_type(self, ty: Any, target: str, lines: list[str], indent: str = "    ") -> None:
+        if ty == "bool" or ty == "Bool":
+            lines.append(f"{indent}{target} = (mncs_rb_u8(&rb) != 0U);")
+        elif ty == "byte" or ty == "Byte":
+            lines.append(f"{indent}{target} = mncs_rb_u8(&rb);")
+        elif isinstance(ty, dict) and "integer" in ty:
+            ct = self.c_type(ty)
+            if ty["integer"]["signed"]:
+                lines.append(f"{indent}{target} = ({ct})mncs_rb_i64(&rb);")
+            else:
+                lines.append(f"{indent}{target} = ({ct})mncs_rb_u64(&rb);")
+        elif isinstance(ty, dict) and "float" in ty:
+            lines.append(f"{indent}{target} = mncs_f64_from_bits(mncs_rb_u64(&rb));")
+        elif isinstance(ty, dict) and "record" in ty:
+            cname = self.c_type(ty)
+            lines.append(f"{indent}memset(&{target}, 0, sizeof({target}));")
+            for fname, fty in self.record_fields[cname]:
+                self._emit_bin_reader_for_type(fty, f"{target}.f_{fname}", lines, indent)
+        elif isinstance(ty, dict) and "finite" in ty:
+            cname = self.c_type(ty)
+            dv = f"_disc_{len(lines)}"
+            lines.append(f"{indent}uint32_t {dv} = (uint32_t)mncs_rb_u64(&rb);")
+            if cname in self.boxed_finites:
+                sname = self.finite_struct_names[cname]
+                pv = f"_bf_{len(lines)}"
+                lines.append(f"{indent}struct {sname} *{pv} = (struct {sname} *)mncs_arena_alloc(sizeof(struct {sname}));")
+                lines.append(f"{indent}{pv}->tag = {dv};")
+                lines.append(f"{indent}switch ({dv}) {{")
+                for v in self.finite_variants[cname]:
+                    disc = _int_val(v["discriminant"])
+                    lines.append(f"{indent}    case {disc}U: {{")
+                    for pf in v.get("payload", []):
+                        self._emit_bin_reader_for_type(pf["ty"], f"{pv}->u.v_{disc}.f_{pf['name']}", lines, indent + "        ")
+                    lines.append(f"{indent}        break; }}")
+                lines.append(f'{indent}    default: mncs_trap("bad finite discriminant");')
+                lines.append(f"{indent}}}")
+                lines.append(f"{indent}{target} = {pv};")
+            else:
+                lines.append(f"{indent}memset(&{target}, 0, sizeof({target})); {target}.tag = {dv};")
+                lines.append(f"{indent}switch ({dv}) {{")
+                for v in self.finite_variants[cname]:
+                    disc = _int_val(v["discriminant"])
+                    lines.append(f"{indent}    case {disc}U: {{")
+                    for pf in v.get("payload", []):
+                        self._emit_bin_reader_for_type(pf["ty"], f"{target}.u.v_{disc}.f_{pf['name']}", lines, indent + "        ")
+                    lines.append(f"{indent}        break; }}")
+                lines.append(f'{indent}    default: mncs_trap("bad finite discriminant");')
+                lines.append(f"{indent}}}")
+        elif isinstance(ty, dict) and "sequence" in ty:
+            cname = self.c_type(ty)
+            elem_ct, elem_ty, _ = self.seq_info[cname]
+            lv = f"_len_{len(lines)}"
+            iv = f"_i_{len(lines)}"
+            dv = f"_arr_{len(lines)}"
+            lines.append(f"{indent}uint64_t {lv} = mncs_rb_u64(&rb);")
+            lines.append(f"{indent}{target}.len = {lv};")
+            lines.append(f"{indent}if ({lv} > 0ULL) {{")
+            lines.append(f"{indent}    {elem_ct} *{dv} = ({elem_ct} *)mncs_arena_alloc((size_t){lv} * sizeof({elem_ct}));")
+            if elem_ty == "byte" or elem_ty == "Byte":
+                lines.append(f"{indent}    mncs_rb_bytes(&rb, {dv}, (size_t){lv});")
+            else:
+                lines.append(f"{indent}    for (uint64_t {iv} = 0ULL; {iv} < {lv}; ++{iv}) {{")
+                self._emit_bin_reader_for_type(elem_ty, f"{dv}[{iv}]", lines, indent + "        ")
+                lines.append(f"{indent}    }}")
+            lines.append(f"{indent}    {target}.data = {dv};")
+            lines.append(f"{indent}}} else {{ {target}.data = NULL; }}")
+        else:
+            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"cannot bin-read type {ty!r}")
+
+    def emit_runtime_binary(self, entry_fn_id: str) -> str:
+        """Emit a standalone ISO C11 program taking runtime binary wire args from argv[1]
+        and writing the JSON result to argv[2] (or stdout). Requires ZERO mncs-vm at runtime."""
+        self.check_capabilities()
+        for fn in self.mod.get("functions", []):
+            for inp in fn.get("inputs", []):
+                self.c_type(inp["ty"])
+            for out in fn.get("outputs", []):
+                self.c_type(out["ty"])
+            for blk in fn.get("blocks", []):
+                for p in blk.get("parameters", []):
+                    self.c_type(p["ty"])
+                for ins in blk.get("instructions", []):
+                    for o in ins.get("outputs", []):
+                        self.c_type(o["ty"])
+
+        fn_protos = [self._emit_fn_signature(fn) + ";" for fn in self.mod.get("functions", [])]
+        fn_bodies = [self._emit_function(fn) for fn in self.mod.get("functions", [])]
+        entry_fn = self.fn_by_id[entry_fn_id]
+        entry_cname = self.fn_c_names[entry_fn_id]
+        ret_ty = entry_fn["outputs"][0]["ty"]
+        ret_ct = self.c_type(ret_ty)
+
+        bin_helpers = r"""
+typedef struct { const unsigned char *buf; size_t pos; size_t len; } mncs_rb;
+static uint8_t mncs_rb_u8(mncs_rb *r) {
+    if (r->pos + 1U > r->len) mncs_trap("unexpected EOF reading u8");
+    return r->buf[r->pos++];
+}
+static uint64_t mncs_rb_u64(mncs_rb *r) {
+    if (r->pos + 8U > r->len) mncs_trap("unexpected EOF reading u64");
+    uint64_t v = 0ULL;
+    memcpy(&v, r->buf + r->pos, 8U);
+    r->pos += 8U;
+    return v;
+}
+static int64_t mncs_rb_i64(mncs_rb *r) {
+    uint64_t u = mncs_rb_u64(r);
+    int64_t v = 0LL;
+    memcpy(&v, &u, 8U);
+    return v;
+}
+static void mncs_rb_bytes(mncs_rb *r, uint8_t *dst, size_t n) {
+    if (r->pos + n > r->len) mncs_trap("unexpected EOF reading bytes");
+    if (n > 0U) memcpy(dst, r->buf + r->pos, n);
+    r->pos += n;
+}
+"""
+        driver = [
+            bin_helpers,
+            "int main(int argc, char **argv) {",
+            '    if (argc < 2) mncs_trap("usage: prog <input.bin> [output.json]");',
+            '    FILE *fp = fopen(argv[1], "rb");',
+            '    if (fp == NULL) mncs_trap("cannot open input file");',
+            "    if (fseek(fp, 0L, SEEK_END) != 0) mncs_trap(\"seek failed\");",
+            "    long fsz = ftell(fp);",
+            "    if (fsz < 0L) mncs_trap(\"ftell failed\");",
+            "    rewind(fp);",
+            "    unsigned char *raw = (unsigned char *)malloc((size_t)fsz + 1U);",
+            "    if (raw == NULL) mncs_trap(\"oom reading input\");",
+            "    if (fsz > 0L && fread(raw, 1U, (size_t)fsz, fp) != (size_t)fsz) mncs_trap(\"fread failed\");",
+            "    fclose(fp);",
+            "    if (argc > 2) {",
+            '        if (freopen(argv[2], "wb", stdout) == NULL) mncs_trap("cannot open output file");',
+            "    }",
+            "    setvbuf(stdout, NULL, _IOFBF, 1024U * 1024U);",
+            "    mncs_rb rb = { raw, 0U, (size_t)fsz };",
+        ]
+        call_args = []
+        for ai, inp in enumerate(entry_fn.get("inputs", [])):
+            ct = self.c_type(inp["ty"])
+            aname = f"a_{ai}"
+            driver.append(f"    {ct} {aname}; memset(&{aname}, 0, sizeof({aname}));")
+            self._emit_bin_reader_for_type(inp["ty"], aname, driver, indent="    ")
+            call_args.append(aname)
+        driver.append(f"    {ret_ct} res = {entry_cname}({', '.join(call_args)});")
+        driver.append('    fputs("{\\"status\\":\\"ok\\",\\"value\\":", stdout);')
+        self._emit_json_printer(ret_ty, "res", driver, indent="    ")
+        driver.append('    fputs("}\\n", stdout);')
+        driver.append("    fflush(stdout);")
+        driver.append("    free(raw);")
+        driver.append("    return 0;")
+        driver.append("}")
+
+        # Reuse the exact portable ISO C11 runtime prefix via emit_program's runtime string
+        # Build a lightweight header block by calling _runtime_c_header()
+        runtime = self._runtime_c_header()
         return "\n\n".join(
             [runtime] + self.forward_decls + self.type_defs + self.print_protos + fn_protos + self.print_bodies + fn_bodies + ["\n".join(driver)]
         ) + "\n"
+
+    def encode_wire_args_binary(self, entry_fn_id: str, wire_args: list[dict[str, Any]]) -> bytes:
+        """Encode VM/Stage-0 wire arguments into the binary format expected by emit_runtime_binary()."""
+        entry_fn = self.fn_by_id[entry_fn_id]
+        out = bytearray()
+
+        def enc(ty: Any, wv: Any) -> None:
+            if ty == "bool" or ty == "Bool":
+                b = wv["boolean"]["value"] if isinstance(wv, dict) else bool(wv)
+                out.append(1 if b else 0)
+            elif ty == "byte" or ty == "Byte":
+                bv = wv["byte"]["value"] if isinstance(wv, dict) else int(wv)
+                out.append(int(bv) & 0xFF)
+            elif isinstance(ty, dict) and "integer" in ty:
+                iv = int(wv["integer"]["value"]) if isinstance(wv, dict) else int(wv)
+                if ty["integer"]["signed"]:
+                    out.extend(struct.pack("<q", iv))
+                else:
+                    out.extend(struct.pack("<Q", iv))
+            elif isinstance(ty, dict) and "float" in ty:
+                if isinstance(wv, dict) and "float" in wv and "bits" in wv["float"]:
+                    bits = int(wv["float"]["bits"])
+                else:
+                    fv = float(wv["float"]["value"]) if isinstance(wv, dict) else float(wv)
+                    bits = struct.unpack("<Q", struct.pack("<d", fv))[0]
+                out.extend(struct.pack("<Q", bits))
+            elif isinstance(ty, dict) and "record" in ty:
+                rinfo = wv["record"]
+                raw_rf = rinfo["fields"]
+                if isinstance(raw_rf, dict):
+                    fmap = raw_rf
+                else:
+                    fmap = {
+                        (item["name"] if isinstance(item, dict) else item[0]): (item["value"] if isinstance(item, dict) else item[1])
+                        for item in raw_rf
+                    }
+                cname = self.c_type(ty)
+                for fname, fty in self.record_fields[cname]:
+                    enc(fty, fmap[fname])
+            elif isinstance(ty, dict) and "finite" in ty:
+                finfo = wv["finite"]
+                disc = int(finfo["discriminant"])
+                out.extend(struct.pack("<Q", disc))
+                cname = self.c_type(ty)
+                vmeta = next(v for v in self.finite_variants[cname] if _int_val(v["discriminant"]) == disc)
+                pmap = dict(finfo.get("payload", []))
+                for pf in vmeta.get("payload", []):
+                    enc(pf["ty"], pmap[pf["name"]])
+            elif isinstance(ty, dict) and "sequence" in ty:
+                seq_d = wv["sequence"]
+                elems = seq_d.get("values") if "values" in seq_d else seq_d["elements"]
+                cname = self.c_type(ty)
+                _, elem_ty, _ = self.seq_info[cname]
+                out.extend(struct.pack("<Q", len(elems)))
+                if elem_ty == "byte" or elem_ty == "Byte":
+                    out.extend(int(e["byte"]["value"]) & 0xFF for e in elems)
+                else:
+                    for e in elems:
+                        enc(elem_ty, e)
+            else:
+                raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"cannot bin-encode type {ty!r}")
+
+        for inp, wv in zip(entry_fn.get("inputs", []), wire_args):
+            enc(inp["ty"], wv)
+        return bytes(out)
+
+
+def c11_value_to_native_vm_emit(val: Any) -> Any:
+    """Convert C11 JSON output ({"disc": d, "payload": ...}) into the `$v`/`$p` dict
+    shape consumed directly by `native_vm_artifact.package_native_vm_artifact`."""
+    if isinstance(val, dict):
+        if "disc" in val and set(val.keys()) <= {"disc", "payload"}:
+            out: dict[str, Any] = {"$v": int(val["disc"])}
+            if "payload" in val:
+                out["$p"] = {k: c11_value_to_native_vm_emit(v) for k, v in val["payload"].items()}
+            else:
+                out["$p"] = {}
+            return out
+        return {k: c11_value_to_native_vm_emit(v) for k, v in val.items()}
+    if isinstance(val, list):
+        return [c11_value_to_native_vm_emit(e) for e in val]
+    return val
 
 
 def _normalize_vm_result_for_c11(val: Any) -> Any:

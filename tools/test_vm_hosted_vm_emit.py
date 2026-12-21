@@ -295,6 +295,8 @@ def scalar_type_identity(wire_value: dict):
         return wire_value["byte"].get("type_identity") or "byte"
     if "integer" in wire_value:
         return wire_value["integer"].get("type_identity") or wire_value["integer"]["type"]
+    if "float" in wire_value:
+        return wire_value["float"].get("type_identity") or wire_value["float"].get("type") or {"bits": 64}
     if "record" in wire_value:
         return wire_value["record"]["type_identity"]
     raise AssertionError(f"unexpected wire value shape: {wire_value}")

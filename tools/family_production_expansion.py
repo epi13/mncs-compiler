@@ -82,7 +82,8 @@ def _u16(v: int) -> dict[str, Any]:
 
 
 def _f64(v: float) -> dict[str, Any]:
-    return {"float": {"value": float(v), "bits": 64}}
+    import struct
+    return {"float": {"bits": struct.unpack("<Q", struct.pack("<d", float(v)))[0], "type": {"bits": 64}}}
 
 
 def _byte(v: int) -> dict[str, Any]:

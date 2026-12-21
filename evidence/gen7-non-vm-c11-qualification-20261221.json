@@ -1,0 +1,412 @@
+{
+  "schema_version": "mncs-compiler.non-vm-c11-qualification/v2",
+  "generated_at_utc": "2026-12-21T17:11:58Z",
+  "backend_id": "mncs-c11-0.1",
+  "compiler_label": "gen7_e16b2a4",
+  "compiler_artifact_sha256": "93a3e0c68825f0e6869a24589fb1d55c87eeaae80fe5c61ffc5031dc7ffa99e4",
+  "canonical_vm_sha256": "8d4dd4476c2d9ce195fdf502ffbb3d1fc370459710329184621c3106c835bf2d",
+  "compilers": {
+    "gcc": "gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)",
+    "clang": "clang version 22.1.8 (Fedora 22.1.8-4.fc44)"
+  },
+  "qualification_status": "PASS",
+  "summary": {
+    "qualified_backends_count": 1,
+    "applications_qualified": 6,
+    "applications_passed": 6,
+    "behavioral_cases_passed": 64,
+    "behavioral_cases_total": 64,
+    "compiler_flag_sanitizer_matrix_passed": 24,
+    "compiler_flag_sanitizer_matrix_total": 24,
+    "negative_controls_passed": 2,
+    "negative_controls_total": 2
+  },
+  "applications": [
+    {
+      "target": "cli-outcome",
+      "module": "mncs.cli.outcome.v1",
+      "function": "exit_code",
+      "source_module_count": 7,
+      "cases_total": 6,
+      "cases_matched_vm": 6,
+      "deterministic_c11_emission": true,
+      "c_bytes": 15426,
+      "c_sha256": "80a4f906b2327d970df6c5f3f11f05f8e6db349f633305ffcf56247caa37ea2c",
+      "binary_bytes": 12752,
+      "vm_wall_seconds": 0.0749,
+      "c11_run_seconds": 0.00309,
+      "c11_speedup_vs_vm": 24.22,
+      "compiler_matrix": [
+        {
+          "cc": "gcc",
+          "flags": [
+            "-O0"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.0662,
+          "run_seconds": 0.00278,
+          "binary_bytes": 22056
+        },
+        {
+          "cc": "gcc",
+          "flags": [
+            "-O2"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.049,
+          "run_seconds": 0.00281,
+          "binary_bytes": 12752
+        },
+        {
+          "cc": "gcc",
+          "flags": [
+            "-O3"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.0494,
+          "run_seconds": 0.00276,
+          "binary_bytes": 12752
+        },
+        {
+          "cc": "gcc",
+          "flags": [
+            "-O1",
+            "-fsanitize=undefined",
+            "-fsanitize-undefined-trap-on-error"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.0481,
+          "run_seconds": 0.00294,
+          "binary_bytes": 12752
+        },
+        {
+          "cc": "clang",
+          "flags": [
+            "-O0"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.1043,
+          "run_seconds": 0.00298,
+          "binary_bytes": 12824
+        },
+        {
+          "cc": "clang",
+          "flags": [
+            "-O2"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.0606,
+          "run_seconds": 0.00365,
+          "binary_bytes": 12760
+        },
+        {
+          "cc": "clang",
+          "flags": [
+            "-O3"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.0592,
+          "run_seconds": 0.00277,
+          "binary_bytes": 12760
+        },
+        {
+          "cc": "clang",
+          "flags": [
+            "-O1",
+            "-fsanitize=undefined,address"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.1334,
+          "run_seconds": 0.03989,
+          "binary_bytes": 1747240
+        }
+      ]
+    },
+    {
+      "target": "cli-dispatch",
+      "module": "mncs.cli.app.v1",
+      "function": "dispatch",
+      "source_module_count": 8,
+      "cases_total": 22,
+      "cases_matched_vm": 22,
+      "deterministic_c11_emission": true,
+      "c_bytes": 994912,
+      "c_sha256": "ab8d5461beca3cd158b13b84eef84b5c2994d0d0e8ad73f7c2e5d6f5d1a697b8",
+      "binary_bytes": 122056,
+      "vm_wall_seconds": 0.1331,
+      "c11_run_seconds": 0.01481,
+      "c11_speedup_vs_vm": 8.99,
+      "compiler_matrix": []
+    },
+    {
+      "target": "vm-batch-summary",
+      "module": "mncs.vm.batch_summary.v1",
+      "function": "summarize_chunk",
+      "source_module_count": 1,
+      "cases_total": 12,
+      "cases_matched_vm": 12,
+      "deterministic_c11_emission": true,
+      "c_bytes": 273644,
+      "c_sha256": "ba8d97ecb4c89a71f9066fe281b46e688c672b2bf110019bcdeacb76cc387ad3",
+      "binary_bytes": 29544,
+      "vm_wall_seconds": 0.0855,
+      "c11_run_seconds": 0.0065,
+      "c11_speedup_vs_vm": 13.16,
+      "compiler_matrix": [
+        {
+          "cc": "gcc",
+          "flags": [
+            "-O0"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.2568,
+          "run_seconds": 0.00616,
+          "binary_bytes": 161504
+        },
+        {
+          "cc": "gcc",
+          "flags": [
+            "-O2"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.5511,
+          "run_seconds": 0.0054,
+          "binary_bytes": 29544
+        },
+        {
+          "cc": "gcc",
+          "flags": [
+            "-O3"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.563,
+          "run_seconds": 0.00598,
+          "binary_bytes": 33584
+        },
+        {
+          "cc": "gcc",
+          "flags": [
+            "-O1",
+            "-fsanitize=undefined",
+            "-fsanitize-undefined-trap-on-error"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.854,
+          "run_seconds": 0.00544,
+          "binary_bytes": 95096
+        },
+        {
+          "cc": "clang",
+          "flags": [
+            "-O0"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.1172,
+          "run_seconds": 0.00609,
+          "binary_bytes": 119816
+        },
+        {
+          "cc": "clang",
+          "flags": [
+            "-O2"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.4602,
+          "run_seconds": 0.00609,
+          "binary_bytes": 37512
+        },
+        {
+          "cc": "clang",
+          "flags": [
+            "-O3"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.4331,
+          "run_seconds": 0.00537,
+          "binary_bytes": 37512
+        },
+        {
+          "cc": "clang",
+          "flags": [
+            "-O1",
+            "-fsanitize=undefined,address"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 1.4962,
+          "run_seconds": 0.10257,
+          "binary_bytes": 2000984
+        }
+      ]
+    },
+    {
+      "target": "vm-request-policy",
+      "module": "mncs.vm.request_policy.v1",
+      "function": "resolve_request_policy_for_workload",
+      "source_module_count": 3,
+      "cases_total": 16,
+      "cases_matched_vm": 16,
+      "deterministic_c11_emission": true,
+      "c_bytes": 204401,
+      "c_sha256": "0bb7724bef411cccb13f6a0b9012760be2a1a194bf448ac1c1714062e279e97c",
+      "binary_bytes": 25368,
+      "vm_wall_seconds": 0.085,
+      "c11_run_seconds": 0.00732,
+      "c11_speedup_vs_vm": 11.61,
+      "compiler_matrix": []
+    },
+    {
+      "target": "control-plant-f64",
+      "module": "mncs.control.plant.v1",
+      "function": "plant_step",
+      "source_module_count": 1,
+      "cases_total": 4,
+      "cases_matched_vm": 4,
+      "deterministic_c11_emission": true,
+      "c_bytes": 12736,
+      "c_sha256": "06b00c3487cf4190b116c38ba1b24954b4ade8c19a57837ab3b86a976050d538",
+      "binary_bytes": 12872,
+      "vm_wall_seconds": 0.0739,
+      "c11_run_seconds": 0.00212,
+      "c11_speedup_vs_vm": 34.88,
+      "compiler_matrix": [
+        {
+          "cc": "gcc",
+          "flags": [
+            "-O0"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.0621,
+          "run_seconds": 0.00195,
+          "binary_bytes": 17960
+        },
+        {
+          "cc": "gcc",
+          "flags": [
+            "-O2"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.0572,
+          "run_seconds": 0.00211,
+          "binary_bytes": 12872
+        },
+        {
+          "cc": "gcc",
+          "flags": [
+            "-O3"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.055,
+          "run_seconds": 0.00191,
+          "binary_bytes": 12872
+        },
+        {
+          "cc": "gcc",
+          "flags": [
+            "-O1",
+            "-fsanitize=undefined",
+            "-fsanitize-undefined-trap-on-error"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.0494,
+          "run_seconds": 0.002,
+          "binary_bytes": 12872
+        },
+        {
+          "cc": "clang",
+          "flags": [
+            "-O0"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.0537,
+          "run_seconds": 0.00199,
+          "binary_bytes": 13000
+        },
+        {
+          "cc": "clang",
+          "flags": [
+            "-O2"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.0589,
+          "run_seconds": 0.00194,
+          "binary_bytes": 12848
+        },
+        {
+          "cc": "clang",
+          "flags": [
+            "-O3"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.0588,
+          "run_seconds": 0.00195,
+          "binary_bytes": 12848
+        },
+        {
+          "cc": "clang",
+          "flags": [
+            "-O1",
+            "-fsanitize=undefined,address"
+          ],
+          "passed": true,
+          "stderr_clean": true,
+          "compile_seconds": 0.1142,
+          "run_seconds": 0.02465,
+          "binary_bytes": 1751928
+        }
+      ]
+    },
+    {
+      "target": "std-sha256-rotr",
+      "module": "mncs.std.sha256.v1",
+      "function": "rotr",
+      "source_module_count": 2,
+      "cases_total": 4,
+      "cases_matched_vm": 4,
+      "deterministic_c11_emission": true,
+      "c_bytes": 11801,
+      "c_sha256": "97c8e385356dcf3450503f4c2282eab0ae0803d2c08d1188f0fd8485426d2ac1",
+      "binary_bytes": 12896,
+      "vm_wall_seconds": 0.0702,
+      "c11_run_seconds": 0.002,
+      "c11_speedup_vs_vm": 35.09,
+      "compiler_matrix": []
+    }
+  ],
+  "negative_controls": [
+    {
+      "control": "refuse_host_effect",
+      "passed": true,
+      "expected": "REFUSED_HOST_EFFECT",
+      "observed": "REFUSED_HOST_EFFECT"
+    },
+    {
+      "control": "refuse_simd_vector",
+      "passed": true,
+      "expected": "REFUSED_UNSUPPORTED_OP",
+      "observed": "REFUSED_UNSUPPORTED_OP"
+    }
+  ]
+}

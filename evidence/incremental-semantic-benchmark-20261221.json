@@ -1,0 +1,212 @@
+{
+  "schema_version": "mncs-compiler.incremental-compilation-benchmark/v2",
+  "generated_at_utc": "2026-12-21T15:47:26Z",
+  "compiler_generation": "gen6_35b9065",
+  "compiler_artifact_sha256": "f21568284291d2cda892f7a9911b3317f85d29e3ede15bb6c87dbaef67073bfa",
+  "vm_binary": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+  "vm_binary_sha256": "8d4dd4476c2d9ce195fdf502ffbb3d1fc370459710329184621c3106c835bf2d",
+  "native_policy_module": "mncs.compiler.incremental_policy.v1",
+  "total_scenarios": 12,
+  "all_scenarios_equivalent_to_clean_build": true,
+  "cold_vm_steps": 1397790,
+  "unchanged_vm_steps": 0,
+  "unchanged_steps_avoided_pct": 100.0,
+  "scenarios": [
+    {
+      "scenario": "01_cold_compilation",
+      "wall_seconds": 9.5555,
+      "vm_steps_spent": 1397790,
+      "vm_steps_avoided": 0,
+      "decisions": {
+        "inc.leaf.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.mid.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.app.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.sibling.v1": "RECOMPILE_FULL_CLOSURE"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "02_unchanged_rebuild",
+      "wall_seconds": 0.0004,
+      "vm_steps_spent": 0,
+      "vm_steps_avoided": 1397790,
+      "decisions": {
+        "inc.leaf.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.mid.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.app.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.sibling.v1": "REUSE_CACHED_ARTIFACT"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "03_single_function_edit_isolated_module",
+      "wall_seconds": 2.2693,
+      "vm_steps_spent": 66999,
+      "vm_steps_avoided": 1330791,
+      "decisions": {
+        "inc.leaf.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.mid.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.app.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.sibling.v1": "RECOMPILE_FULL_CLOSURE"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "04_single_module_target_edit",
+      "wall_seconds": 2.4086,
+      "vm_steps_spent": 624468,
+      "vm_steps_avoided": 773322,
+      "decisions": {
+        "inc.leaf.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.mid.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.app.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.sibling.v1": "REUSE_CACHED_ARTIFACT"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "05_dependency_private_body_edit_interface_preserved",
+      "wall_seconds": 6.9462,
+      "vm_steps_spent": 1330791,
+      "vm_steps_avoided": 66999,
+      "decisions": {
+        "inc.leaf.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.mid.v1": "REUSE_VIA_INTERFACE_STABILITY",
+        "inc.app.v1": "REUSE_VIA_INTERFACE_STABILITY",
+        "inc.sibling.v1": "REUSE_CACHED_ARTIFACT"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "06_dependency_public_interface_change",
+      "wall_seconds": 7.0529,
+      "vm_steps_spent": 1530630,
+      "vm_steps_avoided": 66999,
+      "decisions": {
+        "inc.leaf.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.mid.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.app.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.sibling.v1": "REUSE_CACHED_ARTIFACT"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "07_restore_previous_sources_cache_hit",
+      "wall_seconds": 0.0004,
+      "vm_steps_spent": 0,
+      "vm_steps_avoided": 1397790,
+      "decisions": {
+        "inc.leaf.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.mid.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.app.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.sibling.v1": "REUSE_CACHED_ARTIFACT"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "08_compiler_version_change_invalidation",
+      "wall_seconds": 9.6701,
+      "vm_steps_spent": 1397790,
+      "vm_steps_avoided": 0,
+      "decisions": {
+        "inc.leaf.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.mid.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.app.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.sibling.v1": "RECOMPILE_FULL_CLOSURE"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "09_target_capability_change_invalidation",
+      "wall_seconds": 9.7096,
+      "vm_steps_spent": 1397790,
+      "vm_steps_avoided": 0,
+      "decisions": {
+        "inc.leaf.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.mid.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.app.v1": "RECOMPILE_FULL_CLOSURE",
+        "inc.sibling.v1": "RECOMPILE_FULL_CLOSURE"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "10_corrupted_cache_detection_and_recovery",
+      "wall_seconds": 2.4676,
+      "vm_steps_spent": 624468,
+      "vm_steps_avoided": 773322,
+      "decisions": {
+        "inc.leaf.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.mid.v1": "REUSE_CACHED_ARTIFACT",
+        "inc.app.v1": "REBUILD_AFTER_CORRUPTED_CACHE",
+        "inc.sibling.v1": "REUSE_CACHED_ARTIFACT"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "11_compiler_15mod_closure_comment_edit_zero_recompile",
+      "wall_seconds": 0.001,
+      "vm_steps_spent": 0,
+      "vm_steps_avoided": 119584494,
+      "compiler_closure_module_count": 15,
+      "modules_reused_count": 15,
+      "modules_recompiled_count": 0,
+      "decisions": {
+        "mncs.std.utf8_primitives.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.std.utf8_scalar.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.std.text_utf8.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.compiler.source.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.compiler.decl_lex.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.compiler.lexer.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.compiler.parser.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.compiler.decl.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.compiler.decl_prove.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.compiler.segment.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.compiler.flow.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.compiler.ssa.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.compiler.project.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.compiler.vm_emit.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.test.vm_emit_4096_compiler_caller.v1": "REUSE_CACHED_SEMANTIC_FACT"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    },
+    {
+      "scenario": "12_compiler_15mod_closure_source_private_body_edit",
+      "wall_seconds": 15.7646,
+      "vm_steps_spent": 119586588,
+      "vm_steps_avoided": 58460836133,
+      "compiler_closure_module_count": 15,
+      "modules_reused_count": 14,
+      "modules_recompiled_count": 1,
+      "decisions": {
+        "mncs.std.utf8_primitives.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.std.utf8_scalar.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.std.text_utf8.v1": "REUSE_CACHED_SEMANTIC_FACT",
+        "mncs.compiler.source.v1": "RECOMPILE_EDITED_MODULE",
+        "mncs.compiler.decl_lex.v1": "REUSE_VIA_INTERFACE_STABILITY",
+        "mncs.compiler.lexer.v1": "REUSE_VIA_INTERFACE_STABILITY",
+        "mncs.compiler.parser.v1": "REUSE_VIA_INTERFACE_STABILITY",
+        "mncs.compiler.decl.v1": "REUSE_VIA_INTERFACE_STABILITY",
+        "mncs.compiler.decl_prove.v1": "REUSE_VIA_INTERFACE_STABILITY",
+        "mncs.compiler.segment.v1": "REUSE_VIA_INTERFACE_STABILITY",
+        "mncs.compiler.flow.v1": "REUSE_VIA_INTERFACE_STABILITY",
+        "mncs.compiler.ssa.v1": "REUSE_VIA_INTERFACE_STABILITY",
+        "mncs.compiler.project.v1": "REUSE_VIA_INTERFACE_STABILITY",
+        "mncs.compiler.vm_emit.v1": "REUSE_VIA_INTERFACE_STABILITY",
+        "mncs.test.vm_emit_4096_compiler_caller.v1": "REUSE_VIA_INTERFACE_STABILITY"
+      },
+      "equivalent_to_clean_build": true,
+      "all_targets_emitted_ok": true
+    }
+  ]
+}

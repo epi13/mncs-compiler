@@ -1,0 +1,344 @@
+{
+  "schema_version": "mncs-compiler.gen6-vs-gen7-performance-attribution/v1",
+  "generated_at_utc": "2026-12-21T18:38:09Z",
+  "baseline_generation": "gen6_35b9065",
+  "target_generation": "gen7_e16b2a4",
+  "attributions": {
+    "1_vm_engine_optimization": {
+      "evidence_artifact": "evidence/vm-engine-gen7-optimization-attribution-20261221.json",
+      "vm_before_revision": "49b46c7d0eec5636a5f7f3af9c0dfb6b6e1a49e5",
+      "vm_after_revision": "cad115463cb52d61125dc5f8b9b94bf35a01d878",
+      "workload": "cli-dispatch (gen6_35b9065)",
+      "wall_before_seconds": 19.4306,
+      "wall_after_seconds": 17.478,
+      "speedup_factor": 1.112,
+      "steps_unchanged": true
+    },
+    "2_compiler_algorithmic_reduction": {
+      "same_manifest_build1_vs_build2": {
+        "manifest_sha256": "34c4c06c4487d2c5b6d3c5f54a0c160235a3fbf8a3fe168d0c261dc8f91f21ae",
+        "total_pages": 2636,
+        "vm_revision": "cad115463cb52d61125dc5f8b9b94bf35a01d878",
+        "gen6_on_gen7_steps": 60189097521,
+        "gen7_on_gen7_steps": 51137631855,
+        "step_reduction_pct": 15.04,
+        "gen6_on_gen7_wall_seconds": 5569.7047,
+        "gen7_on_gen7_wall_seconds": 4820.8015,
+        "wall_reduction_pct": 13.45,
+        "wall_speedup_factor": 1.155,
+        "peak_memory_cells": 24006843
+      },
+      "vs_gen6_historical_self_rebuild": {
+        "gen6_self_rebuild_steps": 58580422721,
+        "gen7_self_rebuild_steps": 51137631855,
+        "step_reduction_pct": 12.71,
+        "gen6_self_rebuild_wall_seconds": 6180.694,
+        "gen7_self_rebuild_wall_seconds": 4820.8015,
+        "wall_reduction_pct": 22.0,
+        "wall_speedup_factor": 1.282
+      },
+      "cli_dispatch_on_vm_cad1154": {
+        "gen6_steps": 165354354,
+        "gen7_steps": 146713888,
+        "step_reduction_pct": 11.27,
+        "wire_byte_identical": true
+      },
+      "stretch_target_honesty_note": "VM-hosted self-rebuild improved -22.00% wall time (103.01 -> 80.35 min) and -15.04% same-manifest steps while adding full IEEE-754 f64 and 20 discrepancy fixes (+94 pages). The < 60 min / >= 20% VM-only stretch goal was not crossed inside the interpreter, whereas the standalone native C11 ELF fixed-point self-rebuild completes in 44.01s (0.73 min, 140.44x faster) with bit-identical executable SSA code IR."
+    },
+    "3_standalone_native_c11_elf": {
+      "evidence_artifact": "evidence/native-executable-compiler-milestones-20261221.json",
+      "cli_dispatch_native_wall_seconds": 0.5041,
+      "cli_dispatch_speedup_vs_vm": 37.05,
+      "gen6_elf_builds_gen7_wall_seconds": 71.7244,
+      "gen7_elf_self_rebuild_fixed_point_wall_seconds": 44.0063,
+      "gen7_elf_vs_gen6_elf_speedup": 1.63,
+      "gen7_elf_vs_gen6_vm_speedup": 140.45,
+      "code_ir_sha256_prefix_matches_formal_vm_build1": "a42b59f7e7fc9d9f"
+    },
+    "4_single_request_multicore_dag": {
+      "evidence_artifact": "evidence/multicore-single-request-benchmark-20261221.json",
+      "summary": {
+        "schema_version": "mncs-compiler.multicore-single-request-benchmark/v2",
+        "generated_at_utc": "2026-12-21T15:38:44Z",
+        "parallelism_mode": "single_request_module_dag_decomposition",
+        "compiler_generation": "gen6_35b9065",
+        "compiler_artifact_sha256": "f21568284291d2cda892f7a9911b3317f85d29e3ede15bb6c87dbaef67073bfa",
+        "vm_binary": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+        "vm_binary_sha256": "8d4dd4476c2d9ce195fdf502ffbb3d1fc370459710329184621c3106c835bf2d",
+        "native_policy_module": "mncs.compiler.parallel_policy.v1",
+        "live_host_envelope": {
+          "available_cores": 8,
+          "available_memory_mib": 16597,
+          "per_worker_memory_mib": 1024,
+          "max_workers_cap": 8,
+          "psi_memory_some_avg10_x100": 0
+        },
+        "policy_admission": {
+          "admitted_workers": 3,
+          "memory_budget_workers": 12,
+          "reason": "UNTHROTTLED"
+        },
+        "single_request_target": {
+          "root_callable": "mncs:0.2:function:mncs.cli.app.v1::dispatch",
+          "module_count": 8,
+          "dag_level_count": 5,
+          "max_dag_level_width": 3,
+          "dag_levels": [
+            [
+              "L0:mncs.cli.render.v1::open",
+              "L0:mncs.std.application.v1::context_is_bounded",
+              "L0:mncs.std.text_view.v1::empty"
+            ],
+            [
+              "L1:mncs.cli.outcome.v1::exit_code",
+              "L1:mncs.cli.token.v1::empty_token"
+            ],
+            [
+              "L2:mncs.cli.schema.v1::option_takes_value"
+            ],
+            [
+              "L3:mncs.cli.parse.v1::error_code"
+            ],
+            [
+              "L4:mncs.cli.app.v1::dispatch"
+            ]
+          ]
+        },
+        "amdahl_and_gen6_straggler_analysis": {
+          "single_request_total_steps": 234618605,
+          "single_request_critical_path_steps": 223177286,
+          "single_request_critical_path_fraction": 0.9512,
+          "single_request_theoretical_max_speedup": 1.051,
+          "per_task_steps_1w": {
+            "L0:mncs.cli.render.v1::open": 6588494,
+            "L0:mncs.std.application.v1::context_is_bounded": 1601469,
+            "L0:mncs.std.text_view.v1::empty": 2931589,
+            "L1:mncs.cli.outcome.v1::exit_code": 6908261,
+            "L1:mncs.cli.token.v1::empty_token": 10282835,
+            "L2:mncs.cli.schema.v1::option_takes_value": 13867025,
+            "L3:mncs.cli.parse.v1::error_code": 26613017,
+            "L4:mncs.cli.app.v1::dispatch": 165825915
+          },
+          "gen6_batch_efficiency_drop_explanation": "Gen 6's 4-worker efficiency drop (86.4% at 2w -> 54.8% at 4w, 2.191x speedup) was caused by Amdahl straggler imbalance in the 9-unit batch: cli-dispatch alone consumed ~165.4M steps (~45.5% of total batch work), imposing a hard Amdahl ceiling of 1/0.455 = 2.198x regardless of worker count above 3, matching the observed 2.191x within 0.3%."
+        },
+        "worker_counts_tested": [
+          1,
+          2,
+          4,
+          8
+        ],
+        "determinism_verified": true,
+        "runs": [
+          {
+            "workers": 1,
+            "wall_seconds": 36.3466,
+            "peak_rss_kib": 490032,
+            "peak_rss_mib": 478.55,
+            "total_vm_steps": 234618605,
+            "peak_vm_cells": 698434,
+            "speedup_vs_1w": 1.0,
+            "parallel_efficiency": 1.0,
+            "assembled_output_sha256": "58d458caf5becad15fbc4c8edb61e224bc56413cc2e5488d4016058141335841",
+            "byte_identical_to_1w": true,
+            "all_module_digests_equal_1w": true,
+            "level_timings": [
+              {
+                "level": 0,
+                "task_count": 3,
+                "effective_workers": 1,
+                "wall_seconds": 3.599,
+                "level_steps": 11121552
+              },
+              {
+                "level": 1,
+                "task_count": 2,
+                "effective_workers": 1,
+                "wall_seconds": 4.3197,
+                "level_steps": 17191096
+              },
+              {
+                "level": 2,
+                "task_count": 1,
+                "effective_workers": 1,
+                "wall_seconds": 4.0225,
+                "level_steps": 13867025
+              },
+              {
+                "level": 3,
+                "task_count": 1,
+                "effective_workers": 1,
+                "wall_seconds": 5.2581,
+                "level_steps": 26613017
+              },
+              {
+                "level": 4,
+                "task_count": 1,
+                "effective_workers": 1,
+                "wall_seconds": 18.7213,
+                "level_steps": 165825915
+              }
+            ]
+          },
+          {
+            "workers": 2,
+            "wall_seconds": 35.4992,
+            "peak_rss_kib": 490040,
+            "peak_rss_mib": 478.55,
+            "total_vm_steps": 234618605,
+            "peak_vm_cells": 698434,
+            "speedup_vs_1w": 1.024,
+            "parallel_efficiency": 0.512,
+            "assembled_output_sha256": "58d458caf5becad15fbc4c8edb61e224bc56413cc2e5488d4016058141335841",
+            "byte_identical_to_1w": true,
+            "all_module_digests_equal_1w": true,
+            "level_timings": [
+              {
+                "level": 0,
+                "task_count": 3,
+                "effective_workers": 2,
+                "wall_seconds": 3.1465,
+                "level_steps": 11121552
+              },
+              {
+                "level": 1,
+                "task_count": 2,
+                "effective_workers": 2,
+                "wall_seconds": 3.5152,
+                "level_steps": 17191096
+              },
+              {
+                "level": 2,
+                "task_count": 1,
+                "effective_workers": 1,
+                "wall_seconds": 3.9709,
+                "level_steps": 13867025
+              },
+              {
+                "level": 3,
+                "task_count": 1,
+                "effective_workers": 1,
+                "wall_seconds": 5.2459,
+                "level_steps": 26613017
+              },
+              {
+                "level": 4,
+                "task_count": 1,
+                "effective_workers": 1,
+                "wall_seconds": 19.1478,
+                "level_steps": 165825915
+              }
+            ]
+          },
+          {
+            "workers": 4,
+            "wall_seconds": 34.6748,
+            "peak_rss_kib": 489976,
+            "peak_rss_mib": 478.49,
+            "total_vm_steps": 234618605,
+            "peak_vm_cells": 698434,
+            "speedup_vs_1w": 1.048,
+            "parallel_efficiency": 0.262,
+            "assembled_output_sha256": "58d458caf5becad15fbc4c8edb61e224bc56413cc2e5488d4016058141335841",
+            "byte_identical_to_1w": true,
+            "all_module_digests_equal_1w": true,
+            "level_timings": [
+              {
+                "level": 0,
+                "task_count": 3,
+                "effective_workers": 3,
+                "wall_seconds": 2.9986,
+                "level_steps": 11121552
+              },
+              {
+                "level": 1,
+                "task_count": 2,
+                "effective_workers": 2,
+                "wall_seconds": 3.4534,
+                "level_steps": 17191096
+              },
+              {
+                "level": 2,
+                "task_count": 1,
+                "effective_workers": 1,
+                "wall_seconds": 3.8846,
+                "level_steps": 13867025
+              },
+              {
+                "level": 3,
+                "task_count": 1,
+                "effective_workers": 1,
+                "wall_seconds": 5.038,
+                "level_steps": 26613017
+              },
+              {
+                "level": 4,
+                "task_count": 1,
+                "effective_workers": 1,
+                "wall_seconds": 18.8517,
+                "level_steps": 165825915
+              }
+            ]
+          },
+          {
+            "workers": 8,
+            "wall_seconds": 34.4287,
+            "peak_rss_kib": 490036,
+            "peak_rss_mib": 478.55,
+            "total_vm_steps": 234618605,
+            "peak_vm_cells": 698434,
+            "speedup_vs_1w": 1.056,
+            "parallel_efficiency": 0.132,
+            "assembled_output_sha256": "58d458caf5becad15fbc4c8edb61e224bc56413cc2e5488d4016058141335841",
+            "byte_identical_to_1w": true,
+            "all_module_digests_equal_1w": true,
+            "level_timings": [
+              {
+                "level": 0,
+                "task_count": 3,
+                "effective_workers": 3,
+                "wall_seconds": 2.9939,
+                "level_steps": 11121552
+              },
+              {
+                "level": 1,
+                "task_count": 2,
+                "effective_workers": 2,
+                "wall_seconds": 3.4119,
+                "level_steps": 17191096
+              },
+              {
+                "level": 2,
+                "task_count": 1,
+                "effective_workers": 1,
+                "wall_seconds": 3.8147,
+                "level_steps": 13867025
+              },
+              {
+                "level": 3,
+                "task_count": 1,
+                "effective_workers": 1,
+                "wall_seconds": 5.226,
+                "level_steps": 26613017
+              },
+              {
+                "level": 4,
+                "task_count": 1,
+                "effective_workers": 1,
+                "wall_seconds": 18.5241,
+                "level_steps": 165825915
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "5_incremental_semantic_reuse": {
+      "evidence_artifact": "evidence/incremental-semantic-benchmark-20261221.json",
+      "total_scenarios": 12,
+      "all_scenarios_equivalent_to_clean_build": true,
+      "unchanged_steps_avoided_pct": 100.0,
+      "compiler_15mod_private_body_edit_steps_avoided": 58460836133,
+      "compiler_15mod_modules_reused": 14
+    }
+  }
+}

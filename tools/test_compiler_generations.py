@@ -29,9 +29,9 @@ def test_provenance_sidecar_path_never_doubles_artifact() -> None:
 
 
 def test_live_latest_and_historical_generations_verify_cleanly() -> None:
-    # Verify all 5 historical/current verified generations on live checkout (skipping slow VM call via mock admit matching real IDs)
+    # Verify all 7 historical/current verified generations on live checkout (skipping slow VM call via mock admit matching real IDs)
     catalog = cg.load_verified_generation_catalog(ROOT)
-    assert len(catalog) == 5, catalog
+    assert len(catalog) == 7, catalog
     for entry in catalog:
         assert entry["digest_verified"] is True, entry
         info = cg.resolve_compiler_generation(
@@ -48,17 +48,23 @@ def test_live_latest_and_historical_generations_verify_cleanly() -> None:
         assert info["fixed_point_receipt"]["sha256"] == entry["evidence_sha256"]
         assert info["canonical_vm_admission"] == "PASS"
 
-    # Dynamic `latest` must resolve to newest verified generation (gen5_c0a09e7)
+    # Dynamic `latest` must resolve to newest verified generation (gen7_e16b2a4)
     latest = cg.resolve_compiler_generation(
         "latest",
         checkout=ROOT,
         verify_vm_admission=False,
     )
-    assert latest["generation"] == "gen5_c0a09e7", latest
+    assert latest["generation"] == "gen7_e16b2a4", latest
     assert latest["provenance_verified"] is True
-    assert latest["provenance_path"].endswith("vm_emit_4096_1024_gen_2c8b6671ef3d.artifact.provenance.json")
+    assert latest["provenance_path"].endswith("vm_emit_4096_1024_gen_34c4c06c4487.artifact.provenance.json")
 
-    # Explicit historical selection still resolves gen4, gen3, and aliases cleanly
+    # Explicit historical selection still resolves gen6, gen5, gen4, gen3, and aliases cleanly
+    gen6 = cg.resolve_compiler_generation("gen6_35b9065", checkout=ROOT, verify_vm_admission=False)
+    assert gen6["generation"] == "gen6_35b9065"
+    assert gen6["provenance_verified"] is True
+    gen5 = cg.resolve_compiler_generation("gen5_c0a09e7", checkout=ROOT, verify_vm_admission=False)
+    assert gen5["generation"] == "gen5_c0a09e7"
+    assert gen5["provenance_verified"] is True
     gen4 = cg.resolve_compiler_generation("gen4_b5b93b4", checkout=ROOT, verify_vm_admission=False)
     assert gen4["generation"] == "gen4_b5b93b4"
     assert gen4["provenance_verified"] is True
