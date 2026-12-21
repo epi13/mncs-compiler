@@ -31,75 +31,75 @@ fn keyword<N: Nat>(text: [byte; up_to N], start: u64, end: u64) -> (result: u64)
     // No keyword begins with uppercase, underscore, or non-lowercase ASCII.
     if b0 < (97 as byte) || b0 > (119 as byte) { return 4; }
     if length == 2 {
-        if b0 == (102 as byte) && text[start + 1] == (110 as byte) { return 12; }
-        if b0 == (105 as byte) && text[start + 1] == (102 as byte) { return 15; }
-        if b0 == (97 as byte) && text[start + 1] == (115 as byte) { return 36; }
+        if b0 == (102 as byte) { if text[start + 1] == (110 as byte) { return 12; } return 4; }
+        if b0 == (105 as byte) { if text[start + 1] == (102 as byte) { return 15; } return 4; }
+        if b0 == (97 as byte) { if text[start + 1] == (115 as byte) { return 36; } return 4; }
         return 4;
     }
     if length == 3 {
-        if b0 == (108 as byte) && text[start + 1] == (101 as byte) && text[start + 2] == (116 as byte) { return 14; }
-        if b0 == (117 as byte) && text[start + 1] == (115 as byte) && text[start + 2] == (101 as byte) { return 28; }
+        if b0 == (108 as byte) { if text[start + 1] == (101 as byte) && text[start + 2] == (116 as byte) { return 14; } return 4; }
+        if b0 == (117 as byte) { if text[start + 1] == (115 as byte) && text[start + 2] == (101 as byte) { return 28; } return 4; }
         return 4;
     }
     if length == 4 {
         if b0 == (101 as byte) {
             let b1: byte = text[start + 1];
-            if b1 == (108 as byte) && text[start + 2] == (115 as byte) && text[start + 3] == (101 as byte) { return 16; }
-            if b1 == (110 as byte) && text[start + 2] == (117 as byte) && text[start + 3] == (109 as byte) { return 27; }
+            if b1 == (108 as byte) { if text[start + 2] == (115 as byte) && text[start + 3] == (101 as byte) { return 16; } return 4; }
+            if b1 == (110 as byte) { if text[start + 2] == (117 as byte) && text[start + 3] == (109 as byte) { return 27; } return 4; }
             return 4;
         }
-        if b0 == (116 as byte) && text[start + 1] == (114 as byte) && text[start + 2] == (117 as byte) && text[start + 3] == (101 as byte) { return 38; }
-        if b0 == (110 as byte) && text[start + 1] == (101 as byte) && text[start + 2] == (120 as byte) && text[start + 3] == (116 as byte) { return 34; }
-        if b0 == (102 as byte) && text[start + 1] == (97 as byte) && text[start + 2] == (105 as byte) && text[start + 3] == (108 as byte) { return 17; }
-        if b0 == (111 as byte) && text[start + 1] == (118 as byte) && text[start + 2] == (101 as byte) && text[start + 3] == (114 as byte) { return 35; }
-        if b0 == (109 as byte) && text[start + 1] == (110 as byte) && text[start + 2] == (99 as byte) && text[start + 3] == (115 as byte) { return 10; }
+        if b0 == (116 as byte) { if text[start + 1] == (114 as byte) && text[start + 2] == (117 as byte) && text[start + 3] == (101 as byte) { return 38; } return 4; }
+        if b0 == (110 as byte) { if text[start + 1] == (101 as byte) && text[start + 2] == (120 as byte) && text[start + 3] == (116 as byte) { return 34; } return 4; }
+        if b0 == (102 as byte) { if text[start + 1] == (97 as byte) && text[start + 2] == (105 as byte) && text[start + 3] == (108 as byte) { return 17; } return 4; }
+        if b0 == (111 as byte) { if text[start + 1] == (118 as byte) && text[start + 2] == (101 as byte) && text[start + 3] == (114 as byte) { return 35; } return 4; }
+        if b0 == (109 as byte) { if text[start + 1] == (110 as byte) && text[start + 2] == (99 as byte) && text[start + 3] == (115 as byte) { return 10; } return 4; }
         return 4;
     }
     if length == 5 {
-        if b0 == (109 as byte) && text[start + 1] == (97 as byte) && text[start + 2] == (116 as byte) && text[start + 3] == (99 as byte) && text[start + 4] == (104 as byte) { return 30; }
-        if b0 == (102 as byte) && text[start + 1] == (97 as byte) && text[start + 2] == (108 as byte) && text[start + 3] == (115 as byte) && text[start + 4] == (101 as byte) { return 39; }
-        if b0 == (117 as byte) && text[start + 1] == (112 as byte) && text[start + 2] == (95 as byte) && text[start + 3] == (116 as byte) && text[start + 4] == (111 as byte) { return 32; }
-        if b0 == (119 as byte) && text[start + 1] == (104 as byte) && text[start + 2] == (105 as byte) && text[start + 3] == (108 as byte) && text[start + 4] == (101 as byte) { return 37; }
+        if b0 == (109 as byte) { if text[start + 1] == (97 as byte) && text[start + 2] == (116 as byte) && text[start + 3] == (99 as byte) && text[start + 4] == (104 as byte) { return 30; } return 4; }
+        if b0 == (102 as byte) { if text[start + 1] == (97 as byte) && text[start + 2] == (108 as byte) && text[start + 3] == (115 as byte) && text[start + 4] == (101 as byte) { return 39; } return 4; }
+        if b0 == (117 as byte) { if text[start + 1] == (112 as byte) && text[start + 2] == (95 as byte) && text[start + 3] == (116 as byte) && text[start + 4] == (111 as byte) { return 32; } return 4; }
+        if b0 == (119 as byte) { if text[start + 1] == (104 as byte) && text[start + 2] == (105 as byte) && text[start + 3] == (108 as byte) && text[start + 4] == (101 as byte) { return 37; } return 4; }
         return 4;
     }
     if length == 6 {
         if b0 == (114 as byte) {
             if text[start + 1] != (101 as byte) { return 4; }
             let b2: byte = text[start + 2];
-            if b2 == (116 as byte) && text[start + 3] == (117 as byte) && text[start + 4] == (114 as byte) && text[start + 5] == (110 as byte) { return 13; }
-            if b2 == (99 as byte) && text[start + 3] == (111 as byte) && text[start + 4] == (114 as byte) && text[start + 5] == (100 as byte) { return 29; }
+            if b2 == (116 as byte) { if text[start + 3] == (117 as byte) && text[start + 4] == (114 as byte) && text[start + 5] == (110 as byte) { return 13; } return 4; }
+            if b2 == (99 as byte) { if text[start + 3] == (111 as byte) && text[start + 4] == (114 as byte) && text[start + 5] == (100 as byte) { return 29; } return 4; }
             return 4;
         }
-        if b0 == (109 as byte) && text[start + 1] == (111 as byte) && text[start + 2] == (100 as byte) && text[start + 3] == (117 as byte) && text[start + 4] == (108 as byte) && text[start + 5] == (101 as byte) { return 11; }
-        if b0 == (101 as byte) && text[start + 1] == (102 as byte) && text[start + 2] == (102 as byte) && text[start + 3] == (101 as byte) && text[start + 4] == (99 as byte) && text[start + 5] == (116 as byte) { return 24; }
+        if b0 == (109 as byte) { if text[start + 1] == (111 as byte) && text[start + 2] == (100 as byte) && text[start + 3] == (117 as byte) && text[start + 4] == (108 as byte) && text[start + 5] == (101 as byte) { return 11; } return 4; }
+        if b0 == (101 as byte) { if text[start + 1] == (102 as byte) && text[start + 2] == (102 as byte) && text[start + 3] == (101 as byte) && text[start + 4] == (99 as byte) && text[start + 5] == (116 as byte) { return 24; } return 4; }
         return 4;
     }
     if length == 7 {
-        if b0 == (105 as byte) && text[start + 1] == (116 as byte) && text[start + 2] == (101 as byte) && text[start + 3] == (114 as byte) && text[start + 4] == (97 as byte) && text[start + 5] == (116 as byte) && text[start + 6] == (101 as byte) { return 31; }
-        if b0 == (101 as byte) && text[start + 1] == (110 as byte) && text[start + 2] == (115 as byte) && text[start + 3] == (117 as byte) && text[start + 4] == (114 as byte) && text[start + 5] == (101 as byte) && text[start + 6] == (115 as byte) { return 19; }
-        if b0 == (97 as byte) && text[start + 1] == (115 as byte) && text[start + 2] == (115 as byte) && text[start + 3] == (117 as byte) && text[start + 4] == (109 as byte) && text[start + 5] == (101 as byte) && text[start + 6] == (115 as byte) { return 20; }
+        if b0 == (105 as byte) { if text[start + 1] == (116 as byte) && text[start + 2] == (101 as byte) && text[start + 3] == (114 as byte) && text[start + 4] == (97 as byte) && text[start + 5] == (116 as byte) && text[start + 6] == (101 as byte) { return 31; } return 4; }
+        if b0 == (101 as byte) { if text[start + 1] == (110 as byte) && text[start + 2] == (115 as byte) && text[start + 3] == (117 as byte) && text[start + 4] == (114 as byte) && text[start + 5] == (101 as byte) && text[start + 6] == (115 as byte) { return 19; } return 4; }
+        if b0 == (97 as byte) { if text[start + 1] == (115 as byte) && text[start + 2] == (115 as byte) && text[start + 3] == (117 as byte) && text[start + 4] == (109 as byte) && text[start + 5] == (101 as byte) && text[start + 6] == (115 as byte) { return 20; } return 4; }
         return 4;
     }
     if length == 8 {
-        if b0 == (99 as byte) && text[start + 1] == (97 as byte) && text[start + 2] == (114 as byte) && text[start + 3] == (114 as byte) && text[start + 4] == (121 as byte) && text[start + 5] == (105 as byte) && text[start + 6] == (110 as byte) && text[start + 7] == (103 as byte) { return 33; }
-        if b0 == (114 as byte) && text[start + 1] == (101 as byte) && text[start + 2] == (113 as byte) && text[start + 3] == (117 as byte) && text[start + 4] == (105 as byte) && text[start + 5] == (114 as byte) && text[start + 6] == (101 as byte) && text[start + 7] == (115 as byte) { return 18; }
-        if b0 == (112 as byte) && text[start + 1] == (114 as byte) && text[start + 2] == (111 as byte) && text[start + 3] == (112 as byte) && text[start + 4] == (101 as byte) && text[start + 5] == (114 as byte) && text[start + 6] == (116 as byte) && text[start + 7] == (121 as byte) { return 21; }
+        if b0 == (99 as byte) { if text[start + 1] == (97 as byte) && text[start + 2] == (114 as byte) && text[start + 3] == (114 as byte) && text[start + 4] == (121 as byte) && text[start + 5] == (105 as byte) && text[start + 6] == (110 as byte) && text[start + 7] == (103 as byte) { return 33; } return 4; }
+        if b0 == (114 as byte) { if text[start + 1] == (101 as byte) && text[start + 2] == (113 as byte) && text[start + 3] == (117 as byte) && text[start + 4] == (105 as byte) && text[start + 5] == (114 as byte) && text[start + 6] == (101 as byte) && text[start + 7] == (115 as byte) { return 18; } return 4; }
+        if b0 == (112 as byte) { if text[start + 1] == (114 as byte) && text[start + 2] == (111 as byte) && text[start + 3] == (112 as byte) && text[start + 4] == (101 as byte) && text[start + 5] == (114 as byte) && text[start + 6] == (116 as byte) && text[start + 7] == (121 as byte) { return 21; } return 4; }
         return 4;
     }
     if length == 9 {
-        if b0 == (105 as byte) && text[start + 1] == (110 as byte) && text[start + 2] == (118 as byte) && text[start + 3] == (97 as byte) && text[start + 4] == (114 as byte) && text[start + 5] == (105 as byte) && text[start + 6] == (97 as byte) && text[start + 7] == (110 as byte) && text[start + 8] == (116 as byte) { return 22; }
+        if b0 == (105 as byte) { if text[start + 1] == (110 as byte) && text[start + 2] == (118 as byte) && text[start + 3] == (97 as byte) && text[start + 4] == (114 as byte) && text[start + 5] == (105 as byte) && text[start + 6] == (97 as byte) && text[start + 7] == (110 as byte) && text[start + 8] == (116 as byte) { return 22; } return 4; }
         return 4;
     }
     if length == 10 {
-        if b0 == (99 as byte) && text[start + 1] == (97 as byte) && text[start + 2] == (112 as byte) && text[start + 3] == (97 as byte) && text[start + 4] == (98 as byte) && text[start + 5] == (105 as byte) && text[start + 6] == (108 as byte) && text[start + 7] == (105 as byte) && text[start + 8] == (116 as byte) && text[start + 9] == (121 as byte) { return 25; }
+        if b0 == (99 as byte) { if text[start + 1] == (97 as byte) && text[start + 2] == (112 as byte) && text[start + 3] == (97 as byte) && text[start + 4] == (98 as byte) && text[start + 5] == (105 as byte) && text[start + 6] == (108 as byte) && text[start + 7] == (105 as byte) && text[start + 8] == (116 as byte) && text[start + 9] == (121 as byte) { return 25; } return 4; }
         return 4;
     }
     if length == 11 {
-        if b0 == (109 as byte) && text[start + 1] == (101 as byte) && text[start + 2] == (116 as byte) && text[start + 3] == (97 as byte) && text[start + 4] == (109 as byte) && text[start + 5] == (111 as byte) && text[start + 6] == (114 as byte) && text[start + 7] == (112 as byte) && text[start + 8] == (104 as byte) && text[start + 9] == (105 as byte) && text[start + 10] == (99 as byte) { return 23; }
+        if b0 == (109 as byte) { if text[start + 1] == (101 as byte) && text[start + 2] == (116 as byte) && text[start + 3] == (97 as byte) && text[start + 4] == (109 as byte) && text[start + 5] == (111 as byte) && text[start + 6] == (114 as byte) && text[start + 7] == (112 as byte) && text[start + 8] == (104 as byte) && text[start + 9] == (105 as byte) && text[start + 10] == (99 as byte) { return 23; } return 4; }
         return 4;
     }
     if length == 13 {
-        if b0 == (97 as byte) && text[start + 1] == (117 as byte) && text[start + 2] == (116 as byte) && text[start + 3] == (104 as byte) && text[start + 4] == (111 as byte) && text[start + 5] == (114 as byte) && text[start + 6] == (105 as byte) && text[start + 7] == (122 as byte) && text[start + 8] == (101 as byte) && text[start + 9] == (100 as byte) && text[start + 10] == (95 as byte) && text[start + 11] == (98 as byte) && text[start + 12] == (121 as byte) { return 26; }
+        if b0 == (97 as byte) { if text[start + 1] == (117 as byte) && text[start + 2] == (116 as byte) && text[start + 3] == (104 as byte) && text[start + 4] == (111 as byte) && text[start + 5] == (114 as byte) && text[start + 6] == (105 as byte) && text[start + 7] == (122 as byte) && text[start + 8] == (101 as byte) && text[start + 9] == (100 as byte) && text[start + 10] == (95 as byte) && text[start + 11] == (98 as byte) && text[start + 12] == (121 as byte) { return 26; } return 4; }
         return 4;
     }
     return 4;
@@ -806,7 +806,6 @@ fn scan_local_ascii_word<N: Nat>(page: [byte; up_to N], start_off: u64, limit: u
     return limit + 1;
 }
 fn scan_local_ascii_line_comment<N: Nat>(page: [byte; up_to N], start_off: u64, limit: u64) -> (result: u64) {
-    let b_sp: byte = 32 as byte;
     let b_nl: byte = 10 as byte;
     let b_hi: byte = 128 as byte;
     iterate k up_to 128 carrying off: u64 = start_off {
@@ -814,30 +813,32 @@ fn scan_local_ascii_line_comment<N: Nat>(page: [byte; up_to N], start_off: u64, 
             iterate t up_to 8 carrying tail: u64 = off {
                 if tail >= limit { return limit; }
                 let c: byte = page[tail];
-                if c < b_sp || c >= b_hi {
-                    if c == b_nl { return tail; }
-                    if c >= b_hi { return limit + 1; }
-                }
+                if c == b_nl { return tail; }
+                if c >= b_hi { return limit + 1; }
                 next tail = tail + 1;
             }
             return limit;
         }
         let c0: byte = page[off];
-        if c0 < b_sp || c0 >= b_hi { if c0 == b_nl { return off; } if c0 >= b_hi { return limit + 1; } }
         let c1: byte = page[off + 1];
-        if c1 < b_sp || c1 >= b_hi { if c1 == b_nl { return off + 1; } if c1 >= b_hi { return limit + 1; } }
         let c2: byte = page[off + 2];
-        if c2 < b_sp || c2 >= b_hi { if c2 == b_nl { return off + 2; } if c2 >= b_hi { return limit + 1; } }
         let c3: byte = page[off + 3];
-        if c3 < b_sp || c3 >= b_hi { if c3 == b_nl { return off + 3; } if c3 >= b_hi { return limit + 1; } }
         let c4: byte = page[off + 4];
-        if c4 < b_sp || c4 >= b_hi { if c4 == b_nl { return off + 4; } if c4 >= b_hi { return limit + 1; } }
         let c5: byte = page[off + 5];
-        if c5 < b_sp || c5 >= b_hi { if c5 == b_nl { return off + 5; } if c5 >= b_hi { return limit + 1; } }
         let c6: byte = page[off + 6];
-        if c6 < b_sp || c6 >= b_hi { if c6 == b_nl { return off + 6; } if c6 >= b_hi { return limit + 1; } }
         let c7: byte = page[off + 7];
-        if c7 < b_sp || c7 >= b_hi { if c7 == b_nl { return off + 7; } if c7 >= b_hi { return limit + 1; } }
+        if c0 == b_nl || c1 == b_nl || c2 == b_nl || c3 == b_nl || c4 == b_nl || c5 == b_nl || c6 == b_nl || c7 == b_nl
+            || c0 >= b_hi || c1 >= b_hi || c2 >= b_hi || c3 >= b_hi || c4 >= b_hi || c5 >= b_hi || c6 >= b_hi || c7 >= b_hi
+        {
+            if c0 == b_nl { return off; } if c0 >= b_hi { return limit + 1; }
+            if c1 == b_nl { return off + 1; } if c1 >= b_hi { return limit + 1; }
+            if c2 == b_nl { return off + 2; } if c2 >= b_hi { return limit + 1; }
+            if c3 == b_nl { return off + 3; } if c3 >= b_hi { return limit + 1; }
+            if c4 == b_nl { return off + 4; } if c4 >= b_hi { return limit + 1; }
+            if c5 == b_nl { return off + 5; } if c5 >= b_hi { return limit + 1; }
+            if c6 == b_nl { return off + 6; } if c6 >= b_hi { return limit + 1; }
+            if c7 == b_nl { return off + 7; } return limit + 1;
+        }
         next off = off + 8;
     }
     return limit + 1;
@@ -1278,8 +1279,13 @@ fn significant_global<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
                         let c: byte = page[off];
                         let is_ws: bool = c == b_sp || (c >= b_t0 && c <= b_t1);
                         if !(is_ws) {
-                            let is_lc: bool = c == b_sl && off + 1 < local_limit && page[off + 1] == b_sl;
-                            if !(is_lc) {
+                            if c != b_sl || off + 1 >= local_limit {
+                                let cur_g: u64 = start + (off - page_intra);
+                                let fast_tok: Token = lex_local_ascii_significant<N>(page, cur_g, off, local_limit, reaches_eof);
+                                if fast_tok.diagnostic != 99 { return fast_tok; }
+                                return significant_global_slow<P, N>(pages, stride, total, cur_g);
+                            }
+                            if page[off + 1] != b_sl {
                                 let cur_g: u64 = start + (off - page_intra);
                                 let fast_tok: Token = lex_local_ascii_significant<N>(page, cur_g, off, local_limit, reaches_eof);
                                 if fast_tok.diagnostic != 99 { return fast_tok; }

@@ -434,43 +434,32 @@ fn semantic_ids_equal(a: decl.SemanticIdentity, b: decl.SemanticIdentity) -> (re
     if !(a.valid) || !(b.valid) || a.len != b.len || a.len > 512 { return false; }
     let len: u64 = a.len;
     if len == 0 { return true; }
+    let ab: [byte; up_to 512] = a.bytes;
+    let bb: [byte; up_to 512] = b.bytes;
     let last: u64 = len - 1;
-    if a.bytes[last] != b.bytes[last] { return false; }
+    if ab[last] != bb[last] { return false; }
     if len >= 3 {
-        if a.bytes[last - 1] != b.bytes[last - 1] || a.bytes[last - 2] != b.bytes[last - 2] { return false; }
+        if ab[last - 1] != bb[last - 1] { return false; }
+        if ab[last - 2] != bb[last - 2] { return false; }
     }
     let mid: u64 = len / 2;
-    if a.bytes[mid] != b.bytes[mid] || a.bytes[0] != b.bytes[0] { return false; }
+    if ab[mid] != bb[mid] { return false; }
+    if ab[0] != bb[0] { return false; }
     if len <= 4 { return true; }
     iterate i up_to 32 carrying rem: u64 = len {
         if rem <= 16 {
             iterate j up_to 16 carrying idx: u64 = 0 {
                 if idx >= rem { return true; }
-                if a.bytes[idx] != b.bytes[idx] { return false; }
+                if ab[idx] != bb[idx] { return false; }
                 next idx = idx + 1;
             }
             return true;
         }
         let base: u64 = rem - 16;
-        if a.bytes[base + 15] != b.bytes[base + 15]
-            || a.bytes[base + 14] != b.bytes[base + 14]
-            || a.bytes[base + 13] != b.bytes[base + 13]
-            || a.bytes[base + 12] != b.bytes[base + 12]
-            || a.bytes[base + 11] != b.bytes[base + 11]
-            || a.bytes[base + 10] != b.bytes[base + 10]
-            || a.bytes[base + 9] != b.bytes[base + 9]
-            || a.bytes[base + 8] != b.bytes[base + 8]
-            || a.bytes[base + 7] != b.bytes[base + 7]
-            || a.bytes[base + 6] != b.bytes[base + 6]
-            || a.bytes[base + 5] != b.bytes[base + 5]
-            || a.bytes[base + 4] != b.bytes[base + 4]
-            || a.bytes[base + 3] != b.bytes[base + 3]
-            || a.bytes[base + 2] != b.bytes[base + 2]
-            || a.bytes[base + 1] != b.bytes[base + 1]
-            || a.bytes[base] != b.bytes[base]
-        {
-            return false;
-        }
+        if ab[base + 15] != bb[base + 15] || ab[base + 14] != bb[base + 14] || ab[base + 13] != bb[base + 13] || ab[base + 12] != bb[base + 12] { return false; }
+        if ab[base + 11] != bb[base + 11] || ab[base + 10] != bb[base + 10] || ab[base + 9] != bb[base + 9] || ab[base + 8] != bb[base + 8] { return false; }
+        if ab[base + 7] != bb[base + 7] || ab[base + 6] != bb[base + 6] || ab[base + 5] != bb[base + 5] || ab[base + 4] != bb[base + 4] { return false; }
+        if ab[base + 3] != bb[base + 3] || ab[base + 2] != bb[base + 2] || ab[base + 1] != bb[base + 1] || ab[base] != bb[base] { return false; }
         next rem = base;
     }
     return true;

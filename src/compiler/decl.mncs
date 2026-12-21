@@ -4729,43 +4729,32 @@ fn semantic_identity_equal(a: SemanticIdentity, b: SemanticIdentity) -> (result:
     if !(a.valid) || !(b.valid) || a.len != b.len || a.len > 512 { return false; }
     let len: u64 = a.len;
     if len == 0 { return true; }
+    let ab: [byte; up_to 512] = a.bytes;
+    let bb: [byte; up_to 512] = b.bytes;
     let last: u64 = len - 1;
-    if a.bytes[last] != b.bytes[last] { return false; }
+    if ab[last] != bb[last] { return false; }
     if len >= 3 {
-        if a.bytes[last - 1] != b.bytes[last - 1] || a.bytes[last - 2] != b.bytes[last - 2] { return false; }
+        if ab[last - 1] != bb[last - 1] { return false; }
+        if ab[last - 2] != bb[last - 2] { return false; }
     }
     let mid: u64 = len / 2;
-    if a.bytes[mid] != b.bytes[mid] || a.bytes[0] != b.bytes[0] { return false; }
+    if ab[mid] != bb[mid] { return false; }
+    if ab[0] != bb[0] { return false; }
     if len <= 4 { return true; }
     iterate i up_to 32 carrying rem: u64 = len {
         if rem <= 16 {
             iterate j up_to 16 carrying idx: u64 = 0 {
                 if idx >= rem { return true; }
-                if a.bytes[idx] != b.bytes[idx] { return false; }
+                if ab[idx] != bb[idx] { return false; }
                 next idx = idx + 1;
             }
             return true;
         }
         let base: u64 = rem - 16;
-        if a.bytes[base + 15] != b.bytes[base + 15]
-            || a.bytes[base + 14] != b.bytes[base + 14]
-            || a.bytes[base + 13] != b.bytes[base + 13]
-            || a.bytes[base + 12] != b.bytes[base + 12]
-            || a.bytes[base + 11] != b.bytes[base + 11]
-            || a.bytes[base + 10] != b.bytes[base + 10]
-            || a.bytes[base + 9] != b.bytes[base + 9]
-            || a.bytes[base + 8] != b.bytes[base + 8]
-            || a.bytes[base + 7] != b.bytes[base + 7]
-            || a.bytes[base + 6] != b.bytes[base + 6]
-            || a.bytes[base + 5] != b.bytes[base + 5]
-            || a.bytes[base + 4] != b.bytes[base + 4]
-            || a.bytes[base + 3] != b.bytes[base + 3]
-            || a.bytes[base + 2] != b.bytes[base + 2]
-            || a.bytes[base + 1] != b.bytes[base + 1]
-            || a.bytes[base] != b.bytes[base]
-        {
-            return false;
-        }
+        if ab[base + 15] != bb[base + 15] || ab[base + 14] != bb[base + 14] || ab[base + 13] != bb[base + 13] || ab[base + 12] != bb[base + 12] { return false; }
+        if ab[base + 11] != bb[base + 11] || ab[base + 10] != bb[base + 10] || ab[base + 9] != bb[base + 9] || ab[base + 8] != bb[base + 8] { return false; }
+        if ab[base + 7] != bb[base + 7] || ab[base + 6] != bb[base + 6] || ab[base + 5] != bb[base + 5] || ab[base + 4] != bb[base + 4] { return false; }
+        if ab[base + 3] != bb[base + 3] || ab[base + 2] != bb[base + 2] || ab[base + 1] != bb[base + 1] || ab[base] != bb[base] { return false; }
         next rem = base;
     }
     return true;
@@ -4805,19 +4794,19 @@ fn nominal_identity_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
         iterate i up_to 1024 carrying rest: NominalTypeIdentityList = outer {
             let next_rest: NominalTypeIdentityList = match rest {
                 NINil => NominalTypeIdentityList.NINil,
-                NICons { head: h0, tail: t0 } => match select(h0.start == start && h0.end == end && h0.reference && h0.identity.valid, 1, 0) {
+                NICons { head: h0, tail: t0 } => match select(h0.start == start, 1, 0) {
                     1 => rest,
                     _ => match t0 {
                         NINil => NominalTypeIdentityList.NINil,
-                        NICons { head: h1, tail: t1 } => match select(h1.start == start && h1.end == end && h1.reference && h1.identity.valid, 1, 0) {
+                        NICons { head: h1, tail: t1 } => match select(h1.start == start, 1, 0) {
                             1 => t0,
                             _ => match t1 {
                                 NINil => NominalTypeIdentityList.NINil,
-                                NICons { head: h2, tail: t2 } => match select(h2.start == start && h2.end == end && h2.reference && h2.identity.valid, 1, 0) {
+                                NICons { head: h2, tail: t2 } => match select(h2.start == start, 1, 0) {
                                     1 => t1,
                                     _ => match t2 {
                                         NINil => NominalTypeIdentityList.NINil,
-                                        NICons { head: h3, tail: t3 } => match select(h3.start == start && h3.end == end && h3.reference && h3.identity.valid, 1, 0) {
+                                        NICons { head: h3, tail: t3 } => match select(h3.start == start, 1, 0) {
                                             1 => t2,
                                             _ => t3
                                         }
@@ -4830,18 +4819,28 @@ fn nominal_identity_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
             };
             let hit: u64 = match next_rest {
                 NINil => 0,
-                NICons { head: item, tail: t } => select(item.start == start && item.end == end && item.reference && item.identity.valid, 1, 2)
-            };
-            if hit != 2 {
-                if hit == 1 {
-                    return match next_rest {
-                        NINil => NominalLookup { found: false, identity: invalid_semantic_identity() },
-                        NICons { head: item, tail: t } => NominalLookup { found: true, identity: item.identity }
-                    };
+                NICons { head: item, tail: t } => match select(item.start == start, 1, 0) {
+                    1 => select(item.end == end && item.reference && item.identity.valid, 1, 3),
+                    _ => 2
                 }
+            };
+            if hit == 1 {
+                return match next_rest {
+                    NINil => NominalLookup { found: false, identity: invalid_semantic_identity() },
+                    NICons { head: item, tail: t } => NominalLookup { found: true, identity: item.identity }
+                };
+            }
+            if hit == 0 {
                 return NominalLookup { found: false, identity: invalid_semantic_identity() };
             }
-            next rest = next_rest;
+            let adv: NominalTypeIdentityList = match select(hit == 3, 1, 0) {
+                1 => match next_rest {
+                    NINil => NominalTypeIdentityList.NINil,
+                    NICons { head: item, tail: t } => t
+                },
+                _ => next_rest
+            };
+            next rest = adv;
         }
         next outer = rest;
     }
