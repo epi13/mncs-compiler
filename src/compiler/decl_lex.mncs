@@ -11,6 +11,7 @@ use mncs.compiler.parser.v1 as parser;
 fn is_operand_start(kind: u64) -> (result: bool) {
     return match kind {
         5 => true,
+        6 => true,
         4 => true,
         25 => true,
         38 => true,
@@ -75,9 +76,307 @@ fn scalar_pattern_valid_int(width: u64, signed: bool, negative: bool, value: u64
 }
 fn op_slot_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64, ne: u64) -> (result: u64) {
     if ne < ns { return 5; }
-    if ne - ns == 15 { return op_slot_len15<P, N>(pages, stride, total, ns); }
-    if ne - ns == 16 { return op_slot_len16<P, N>(pages, stride, total, ns); }
-    if ne - ns == 17 { return op_slot_len17<P, N>(pages, stride, total, ns); }
+    let len: u64 = ne - ns;
+    if len == 3 { return op_slot_len3<P, N>(pages, stride, total, ns); }
+    if len == 8 { return op_slot_len8<P, N>(pages, stride, total, ns); }
+    if len == 10 { return op_slot_len10<P, N>(pages, stride, total, ns); }
+    if len == 12 { return op_slot_len12<P, N>(pages, stride, total, ns); }
+    if len == 13 { return op_slot_len13<P, N>(pages, stride, total, ns); }
+    if len == 14 { return op_slot_len14<P, N>(pages, stride, total, ns); }
+    if len == 15 { return op_slot_len15<P, N>(pages, stride, total, ns); }
+    if len == 16 { return op_slot_len16<P, N>(pages, stride, total, ns); }
+    if len == 17 { return op_slot_len17<P, N>(pages, stride, total, ns); }
+    if len == 18 { return op_slot_len18<P, N>(pages, stride, total, ns); }
+    if len == 24 { return op_slot_len24<P, N>(pages, stride, total, ns); }
+    return 5;
+}
+fn span_is_fs_mkdir<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 109 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 107 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 100 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 105 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, a + 7) == 114;
+}
+fn span_is_fs_write<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 119 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 114 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 105 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 116 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, a + 7) == 101;
+}
+fn span_is_fs_sync_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 115 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 121 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 110 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 99 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 97 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, a + 9) == 116;
+}
+fn span_is_clock_read<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+    if segment.byte_at_global<P, N>(pages, stride, total, a) != 99 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 108 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 111 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 99 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 107 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 114 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 97 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, a + 9) == 100;
+}
+fn span_is_fs_rename_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 114 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 110 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 97 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 109 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 97 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, a + 11) == 116;
+}
+fn span_is_fs_delete_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 100 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 108 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 116 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 97 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, a + 11) == 116;
+}
+fn span_is_fs_list_count<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 108 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 105 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 115 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 116 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 99 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 111 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 117 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 11) != 110 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, a + 12) == 116;
+}
+fn span_is_fs_generation<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 103 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 110 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 114 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 97 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 116 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 105 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 11) != 111 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, a + 12) == 110;
+}
+fn span_is_sha256_digest<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+    if segment.byte_at_global<P, N>(pages, stride, total, a) != 115 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 104 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 97 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 50 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 53 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 54 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 100 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 105 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 103 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 11) != 115 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, a + 12) == 116;
+}
+fn span_is_provider_call<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+    if segment.byte_at_global<P, N>(pages, stride, total, a) != 112 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 114 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 111 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 118 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 105 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 100 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 114 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 99 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 97 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 11) != 108 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, a + 12) == 108;
+}
+fn span_is_fs_create_file<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 99 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 114 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 97 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 116 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 102 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 11) != 105 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 12) != 108 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, a + 13) == 101;
+}
+fn span_is_ed25519_verify<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+    if segment.byte_at_global<P, N>(pages, stride, total, a) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 100 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 50 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 53 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 53 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 49 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 57 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 118 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 114 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 11) != 105 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 12) != 102 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, a + 13) == 121;
+}
+fn span_is_structured_digest<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+    if segment.byte_at_global<P, N>(pages, stride, total, a) != 115 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 116 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 114 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 117 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 99 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 116 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 117 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 114 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 100 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 11) != 100 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 12) != 105 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 13) != 103 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 14) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 15) != 115 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, a + 16) == 116;
+}
+fn span_is_fs_write_bytes_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 119 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 114 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 105 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 116 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 98 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 121 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 11) != 116 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 12) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 13) != 115 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 14) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 15) != 97 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, a + 16) == 116;
+}
+fn span_is_fs_append_bytes_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 97 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 112 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 112 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 110 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 100 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 98 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 11) != 121 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 12) != 116 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 13) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 14) != 115 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 15) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 16) != 97 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, a + 17) == 116;
+}
+fn span_is_structured_read_identity<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+    if !(span_is_structured_read<P, N>(pages, stride, total, a)) { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 15) != 95 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 16) != 105 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 17) != 100 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 18) != 101 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 19) != 110 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 20) != 116 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 21) != 105 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, a + 22) != 116 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, a + 23) == 121;
+}
+fn op_slot_len3<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64) -> (result: u64) {
+    let b0: u64 = segment.byte_at_global<P, N>(pages, stride, total, ns);
+    if b0 == 115 {
+        if segment.byte_at_global<P, N>(pages, stride, total, ns + 1) == 105 && segment.byte_at_global<P, N>(pages, stride, total, ns + 2) == 110 { return 27; }
+        return 5;
+    }
+    if b0 == 99 {
+        if segment.byte_at_global<P, N>(pages, stride, total, ns + 1) == 111 && segment.byte_at_global<P, N>(pages, stride, total, ns + 2) == 115 { return 28; }
+        return 5;
+    }
+    if b0 == 110 {
+        if segment.byte_at_global<P, N>(pages, stride, total, ns + 1) == 101 && segment.byte_at_global<P, N>(pages, stride, total, ns + 2) == 103 { return 29; }
+        return 5;
+    }
+    return 5;
+}
+fn span_is_f64<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, s: u64, e: u64) -> (result: bool) {
+    if e < s || e - s != 3 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, s) != 102 { return false; }
+    if segment.byte_at_global<P, N>(pages, stride, total, s + 1) != 54 { return false; }
+    return segment.byte_at_global<P, N>(pages, stride, total, s + 2) == 52;
+}
+fn op_slot_len8<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64) -> (result: u64) {
+    if span_is_fs_mkdir<P, N>(pages, stride, total, ns) { return 18; }
+    return 5;
+}
+fn op_slot_len10<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64) -> (result: u64) {
+    let b0: u64 = segment.byte_at_global<P, N>(pages, stride, total, ns);
+    if b0 == 102 && span_is_fs_sync_at<P, N>(pages, stride, total, ns) { return 15; }
+    if b0 == 99 && span_is_clock_read<P, N>(pages, stride, total, ns) { return 25; }
+    return 5;
+}
+fn op_slot_len12<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64) -> (result: u64) {
+    if segment.byte_at_global<P, N>(pages, stride, total, ns) != 102 { return 5; }
+    if span_is_fs_rename_at<P, N>(pages, stride, total, ns) { return 16; }
+    if span_is_fs_delete_at<P, N>(pages, stride, total, ns) { return 17; }
+    return 5;
+}
+fn op_slot_len13<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64) -> (result: u64) {
+    let b0: u64 = segment.byte_at_global<P, N>(pages, stride, total, ns);
+    if b0 == 102 {
+        if span_is_fs_list_count<P, N>(pages, stride, total, ns) { return 23; }
+        if span_is_fs_generation<P, N>(pages, stride, total, ns) { return 24; }
+        return 5;
+    }
+    if b0 == 115 && span_is_sha256_digest<P, N>(pages, stride, total, ns) { return 22; }
+    if b0 == 112 && span_is_provider_call<P, N>(pages, stride, total, ns) { return 26; }
+    return 5;
+}
+fn op_slot_len14<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64) -> (result: u64) {
+    let b0: u64 = segment.byte_at_global<P, N>(pages, stride, total, ns);
+    if b0 == 102 && span_is_fs_create_file<P, N>(pages, stride, total, ns) { return 14; }
+    if b0 == 101 && span_is_ed25519_verify<P, N>(pages, stride, total, ns) { return 21; }
     return 5;
 }
 fn op_slot_len15<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64) -> (result: u64) {
@@ -85,13 +384,31 @@ fn op_slot_len15<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64,
     return 5;
 }
 fn op_slot_len16<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64) -> (result: u64) {
-    if span_is_fs_entry_kind_at<P, N>(pages, stride, total, ns) { return 0; }
-    if span_is_structured_write<P, N>(pages, stride, total, ns) { return 2; }
-    if span_is_fs_entry_size_at<P, N>(pages, stride, total, ns) { return 3; }
+    let b0: u64 = segment.byte_at_global<P, N>(pages, stride, total, ns);
+    if b0 == 102 {
+        if span_is_fs_entry_kind_at<P, N>(pages, stride, total, ns) { return 0; }
+        if span_is_fs_entry_size_at<P, N>(pages, stride, total, ns) { return 3; }
+        return 5;
+    }
+    if b0 == 115 && span_is_structured_write<P, N>(pages, stride, total, ns) { return 2; }
     return 5;
 }
 fn op_slot_len17<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64) -> (result: u64) {
-    if span_is_fs_entry_mtime_at<P, N>(pages, stride, total, ns) { return 4; }
+    let b0: u64 = segment.byte_at_global<P, N>(pages, stride, total, ns);
+    if b0 == 102 {
+        if span_is_fs_entry_mtime_at<P, N>(pages, stride, total, ns) { return 4; }
+        if span_is_fs_write_bytes_at<P, N>(pages, stride, total, ns) { return 20; }
+        return 5;
+    }
+    if b0 == 115 && span_is_structured_digest<P, N>(pages, stride, total, ns) { return 12; }
+    return 5;
+}
+fn op_slot_len18<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64) -> (result: u64) {
+    if span_is_fs_append_bytes_at<P, N>(pages, stride, total, ns) { return 19; }
+    return 5;
+}
+fn op_slot_len24<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64) -> (result: u64) {
+    if span_is_structured_read_identity<P, N>(pages, stride, total, ns) { return 13; }
     return 5;
 }
 fn span_is_fs_entry_kind_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
@@ -477,9 +794,17 @@ fn nonzero_val(v: u64) -> (result: bool) {
 }
 fn op_effect_matches<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, slot: u64, ks: u64, ke: u64) -> (result: bool) {
     if ke < ks { return false; }
-    if slot == 0 || slot == 3 || slot == 4 { return op_span_is_fs_list<P, N>(pages, stride, total, ks, ke); }
-    if slot == 1 { return ke - ks == 15 && span_is_structured_read<P, N>(pages, stride, total, ks); }
-    if slot == 2 { return ke - ks == 16 && span_is_structured_write<P, N>(pages, stride, total, ks); }
+    let len: u64 = ke - ks;
+    if slot == 0 || slot == 3 || slot == 4 || slot == 23 || slot == 24 { return op_span_is_fs_list<P, N>(pages, stride, total, ks, ke); }
+    if slot == 1 { return len == 15 && span_is_structured_read<P, N>(pages, stride, total, ks); }
+    if slot == 2 { return len == 16 && span_is_structured_write<P, N>(pages, stride, total, ks); }
+    if slot == 12 { return len == 17 && span_is_structured_digest<P, N>(pages, stride, total, ks); }
+    if slot == 13 { return len == 24 && span_is_structured_read_identity<P, N>(pages, stride, total, ks); }
+    if slot >= 14 && slot <= 20 { return len == 8 && span_is_fs_write<P, N>(pages, stride, total, ks); }
+    if slot == 21 { return len == 14 && span_is_ed25519_verify<P, N>(pages, stride, total, ks); }
+    if slot == 22 { return len == 13 && span_is_sha256_digest<P, N>(pages, stride, total, ks); }
+    if slot == 25 { return len == 10 && span_is_clock_read<P, N>(pages, stride, total, ks); }
+    if slot == 26 { return len == 13 && span_is_provider_call<P, N>(pages, stride, total, ks); }
     return false;
 }
 fn op_span_is_fs_list<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ks: u64, ke: u64) -> (result: bool) {
@@ -742,3 +1067,220 @@ record IndexBound { exact: bool, length: u64 }
 record OpEffectScan { count: u64, cap_start: u64, cap_end: u64 }
 record TargCheck { kind: u64, start: u64, end: u64, extra: u64 }
 record StmtSpan { start: u64, end: u64 }
+
+// Exact pure-integer IEEE-754 binary64 decimal parser and integer encoder.
+// Uses normalized 128-bit mantissa arithmetic over u64 halves so the compiler
+// itself requires no host floating-point library during compilation.
+record U128 { hi: u64, lo: u64 }
+record Norm128 { hi: u64, lo: u64, exp: i64 }
+record FloatVal { bits: u64, valid: bool, finite: bool }
+record FloatScan { pos: u64, sig: u64, sig_digits: u64, exp10: i64, dot_count: u64, after_dot_digits: u64, in_exp: bool, exp_neg: bool, exp_val: i64, exp_digits: u64, ok: bool, done: bool }
+
+fn mul_u64_wide(a: u64, b: u64) -> (result: U128) {
+    let a0: u64 = a & 4294967295;
+    let a1: u64 = a >> 32;
+    let b0: u64 = b & 4294967295;
+    let b1: u64 = b >> 32;
+    let p00: u64 = a0 * b0;
+    let p01: u64 = a0 * b1;
+    let p10: u64 = a1 * b0;
+    let p11: u64 = a1 * b1;
+    let mid: u64 = (p00 >> 32) + (p01 & 4294967295) + (p10 & 4294967295);
+    let lo: u64 = (p00 & 4294967295) | ((mid & 4294967295) << 32);
+    let hi: u64 = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
+    return U128 { hi: hi, lo: lo };
+}
+
+fn add_u64_carry(a: u64, b: u64) -> (result: U128) {
+    let s: u64 = a +% b;
+    let c: u64 = select(s < a, 1, 0);
+    return U128 { hi: c, lo: s };
+}
+
+fn mul128_norm(a: Norm128, b: Norm128) -> (result: Norm128) {
+    let hh: U128 = mul_u64_wide(a.hi, b.hi);
+    let hl: U128 = mul_u64_wide(a.hi, b.lo);
+    let lh: U128 = mul_u64_wide(a.lo, b.hi);
+    let ll: U128 = mul_u64_wide(a.lo, b.lo);
+    // Accumulate middle 128 bits (words 1 and 2 of the 256-bit product).
+    let s1a: U128 = add_u64_carry(hl.lo, lh.lo);
+    let s1b: U128 = add_u64_carry(s1a.lo, ll.hi);
+    let carry_to_2: u64 = s1a.hi + s1b.hi;
+    let s2a: U128 = add_u64_carry(hh.lo, hl.hi);
+    let s2b: U128 = add_u64_carry(s2a.lo, lh.hi);
+    let s2c: U128 = add_u64_carry(s2b.lo, carry_to_2);
+    let carry_to_3: u64 = s2a.hi + s2b.hi + s2c.hi;
+    let w3: u64 = hh.hi + carry_to_3;
+    let w2: u64 = s2c.lo;
+    let w1: u64 = s1b.lo;
+    if (w3 >> 63) != 0 {
+        return Norm128 { hi: w3, lo: w2, exp: a.exp + b.exp + 1 };
+    }
+    let nhi: u64 = (w3 << 1) | (w2 >> 63);
+    let nlo: u64 = (w2 << 1) | (w1 >> 63);
+    return Norm128 { hi: nhi, lo: nlo, exp: a.exp + b.exp };
+}
+
+fn pos_pow10_norm(bit: u64) -> (result: Norm128) {
+    if bit == 0 { return Norm128 { hi: 11529215046068469760, lo: 0, exp: 3 }; }
+    if bit == 1 { return Norm128 { hi: 14411518807585587200, lo: 0, exp: 6 }; }
+    if bit == 2 { return Norm128 { hi: 11258999068426240000, lo: 0, exp: 13 }; }
+    if bit == 3 { return Norm128 { hi: 13743895347200000000, lo: 0, exp: 26 }; }
+    if bit == 4 { return Norm128 { hi: 10240000000000000000, lo: 0, exp: 53 }; }
+    if bit == 5 { return Norm128 { hi: 11368683772161602973, lo: 17302829768357445632, exp: 106 }; }
+    if bit == 6 { return Norm128 { hi: 14012984643248170709, lo: 4377335499248575995, exp: 212 }; }
+    if bit == 7 { return Norm128 { hi: 10644899600020376799, lo: 14298703881791668535, exp: 425 }; }
+    return Norm128 { hi: 12285516299433008781, lo: 15977522551232326328, exp: 850 };
+}
+
+fn neg_pow10_norm(bit: u64) -> (result: Norm128) {
+    if bit == 0 { return Norm128 { hi: 14757395258967641292, lo: 14757395258967641293, exp: -4 }; }
+    if bit == 1 { return Norm128 { hi: 11805916207174113034, lo: 4427218577690292388, exp: -7 }; }
+    if bit == 2 { return Norm128 { hi: 15111572745182864683, lo: 15259146697772541097, exp: -14 }; }
+    if bit == 3 { return Norm128 { hi: 12379400392853802748, lo: 18285191916330581053, exp: -27 }; }
+    if bit == 4 { return Norm128 { hi: 16615349947311448411, lo: 5489534351736154548, exp: -54 }; }
+    if bit == 5 { return Norm128 { hi: 14965776766268445882, lo: 7484447039699372786, exp: -107 }; }
+    if bit == 6 { return Norm128 { hi: 12141680576410806693, lo: 4549648098962661924, exp: -213 }; }
+    if bit == 7 { return Norm128 { hi: 15983352577617880224, lo: 12429006944274865119, exp: -426 }; }
+    return Norm128 { hi: 13848924157002783033, lo: 18055231442152805129, exp: -851 };
+}
+
+record BitLenState { v: u64, n: u64 }
+fn u64_bit_length(x: u64) -> (result: u64) {
+    iterate i up_to 64 carrying st: BitLenState = BitLenState { v: x, n: 0 } {
+        if st.v == 0 { return st.n; }
+        next st = BitLenState { v: st.v >> 1, n: st.n + 1 };
+    }
+    return st.n;
+}
+
+fn norm128_to_f64_bits(m: Norm128, neg: bool) -> (result: FloatVal) {
+    let sign_bit: u64 = select(neg, 9223372036854775808, 0);
+    let biased: i64 = m.exp + 1023;
+    if biased >= 2047 {
+        return FloatVal { bits: sign_bit | 9218868437227405312, valid: true, finite: false };
+    }
+    if biased <= 0 {
+        let shift_i: i64 = 12 - biased;
+        if shift_i >= 64 {
+            return FloatVal { bits: sign_bit, valid: true, finite: true };
+        }
+        let shift: u64 = shift_i as u64;
+        let mant0: u64 = m.hi >> shift;
+        let rem_bit: u64 = (m.hi >> (shift - 1)) & 1;
+        let one: u64 = 1;
+        let low_mask: u64 = (one << (shift - 1)) - 1;
+        let sticky: bool = (m.hi & low_mask) != 0 || m.lo != 0;
+        let round_up: bool = rem_bit != 0 && (sticky || (mant0 & 1) != 0);
+        let mant: u64 = select(round_up, mant0 + 1, mant0);
+        return FloatVal { bits: sign_bit | mant, valid: true, finite: true };
+    }
+    let mant0: u64 = m.hi >> 11;
+    let half: u64 = (m.hi >> 10) & 1;
+    let low: u64 = m.hi & 1023;
+    let round_up: bool = half != 0 && (low != 0 || m.lo > 4 || (mant0 & 1) != 0);
+    let mant1: u64 = select(round_up, mant0 + 1, mant0);
+    let carry: bool = mant1 == 9007199254740992;
+    let mant2: u64 = select(carry, mant1 >> 1, mant1);
+    let biased2: i64 = select(carry, biased + 1, biased);
+    if biased2 >= 2047 {
+        return FloatVal { bits: sign_bit | 9218868437227405312, valid: true, finite: false };
+    }
+    let exp_u: u64 = (biased2 as u64) << 52;
+    let frac: u64 = mant2 & 4503599627370495;
+    return FloatVal { bits: sign_bit | exp_u | frac, valid: true, finite: true };
+}
+
+fn u64_to_f64_bits(val: u64, neg: bool) -> (result: u64) {
+    let sign_bit: u64 = select(neg, 9223372036854775808, 0);
+    if val == 0 { return sign_bit; }
+    let bl: u64 = u64_bit_length(val);
+    let m: Norm128 = Norm128 { hi: val << (64 - bl), lo: 0, exp: (bl as i64) - 1 };
+    let res: FloatVal = norm128_to_f64_bits(m, neg);
+    return res.bits;
+}
+
+fn float_scan_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, end: u64, st: FloatScan) -> (result: FloatScan) {
+    if st.done || !(st.ok) || st.pos >= end { return FloatScan { ..st, done: true }; }
+    let ch: u64 = segment.byte_at_global<P, N>(pages, stride, total, st.pos);
+    if st.in_exp {
+        if ch >= 48 && ch <= 57 {
+            let dig_u: u64 = ch - 48;
+            let d: i64 = dig_u as i64;
+            let nv: i64 = select(st.exp_val < 10000, st.exp_val * 10 + d, st.exp_val);
+            return FloatScan { ..st, pos: st.pos + 1, exp_val: nv, exp_digits: st.exp_digits + 1 };
+        }
+        return FloatScan { ..st, ok: false, done: true };
+    }
+    if ch == 46 {
+        if st.dot_count > 0 { return FloatScan { ..st, ok: false, done: true }; }
+        return FloatScan { ..st, pos: st.pos + 1, dot_count: 1 };
+    }
+    if ch == 101 || ch == 69 {
+        if st.dot_count == 1 && st.after_dot_digits == 0 { return FloatScan { ..st, ok: false, done: true }; }
+        let next_pos: u64 = st.pos + 1;
+        if next_pos >= end { return FloatScan { ..st, ok: false, done: true }; }
+        let s: u64 = segment.byte_at_global<P, N>(pages, stride, total, next_pos);
+        if s == 43 { return FloatScan { ..st, pos: next_pos + 1, in_exp: true, exp_neg: false }; }
+        if s == 45 { return FloatScan { ..st, pos: next_pos + 1, in_exp: true, exp_neg: true }; }
+        return FloatScan { ..st, pos: next_pos, in_exp: true, exp_neg: false };
+    }
+    if ch >= 48 && ch <= 57 {
+        let d: u64 = ch - 48;
+        let next_after: u64 = select(st.dot_count == 1, st.after_dot_digits + 1, st.after_dot_digits);
+        let next_exp10_base: i64 = select(st.dot_count == 1, st.exp10 - 1, st.exp10);
+        if st.sig == 0 && d == 0 {
+            return FloatScan { ..st, pos: st.pos + 1, exp10: next_exp10_base, after_dot_digits: next_after };
+        }
+        if st.sig_digits < 19 {
+            return FloatScan { ..st, pos: st.pos + 1, sig: st.sig * 10 + d, sig_digits: st.sig_digits + 1, exp10: next_exp10_base, after_dot_digits: next_after };
+        }
+        return FloatScan { ..st, pos: st.pos + 1, exp10: next_exp10_base + 1, after_dot_digits: next_after };
+    }
+    return FloatScan { ..st, ok: false, done: true };
+}
+
+fn parse_float_bits_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64, neg: bool) -> (result: FloatVal) {
+    if end <= start || end - start > 128 { return FloatVal { bits: 0, valid: false, finite: false }; }
+    let b0: u64 = segment.byte_at_global<P, N>(pages, stride, total, start);
+    if b0 < 48 || b0 > 57 { return FloatVal { bits: 0, valid: false, finite: false }; }
+    let init: FloatScan = FloatScan { pos: start, sig: 0, sig_digits: 0, exp10: 0, dot_count: 0, after_dot_digits: 0, in_exp: false, exp_neg: false, exp_val: 0, exp_digits: 0, ok: true, done: false };
+    iterate i up_to 128 carrying st: FloatScan = init {
+        if st.done || !(st.ok) || st.pos >= end { return float_finish_scan(st, neg); }
+        next st = float_scan_step<P, N>(pages, stride, total, end, st);
+    }
+    return float_finish_scan(st, neg);
+}
+
+fn float_finish_scan(st: FloatScan, neg: bool) -> (result: FloatVal) {
+    if !(st.ok) { return FloatVal { bits: 0, valid: false, finite: false }; }
+    if st.dot_count == 1 && st.after_dot_digits == 0 { return FloatVal { bits: 0, valid: false, finite: false }; }
+    if st.in_exp && st.exp_digits == 0 { return FloatVal { bits: 0, valid: false, finite: false }; }
+    if st.dot_count == 0 && !(st.in_exp) { return FloatVal { bits: 0, valid: false, finite: false }; }
+    let sign_bit: u64 = select(neg, 9223372036854775808, 0);
+    if st.sig == 0 { return FloatVal { bits: sign_bit, valid: true, finite: true }; }
+    let e_part: i64 = select(st.exp_neg, 0 - st.exp_val, st.exp_val);
+    let exp10: i64 = st.exp10 + e_part;
+    if exp10 > 310 { return FloatVal { bits: sign_bit | 9218868437227405312, valid: true, finite: false }; }
+    if exp10 < -350 { return FloatVal { bits: sign_bit, valid: true, finite: true }; }
+    let bl: u64 = u64_bit_length(st.sig);
+    let m0: Norm128 = Norm128 { hi: st.sig << (64 - bl), lo: 0, exp: (bl as i64) - 1 };
+    let is_neg_exp: bool = exp10 < 0;
+    let neg_exp10: i64 = 0 - exp10;
+    let abs_k: u64 = select(is_neg_exp, neg_exp10 as u64, exp10 as u64);
+    iterate bit up_to 9 carrying m: Norm128 = m0 {
+        next m = float_pow10_step(m, abs_k, bit, is_neg_exp);
+    }
+    return norm128_to_f64_bits(m, neg);
+}
+
+fn float_pow10_step(m: Norm128, abs_k: u64, bit: u64, is_neg_exp: bool) -> (result: Norm128) {
+    if ((abs_k >> bit) & 1) == 0 { return m; }
+    let p: Norm128 = select_pow10_norm(bit, is_neg_exp);
+    return mul128_norm(m, p);
+}
+
+fn select_pow10_norm(bit: u64, is_neg_exp: bool) -> (result: Norm128) {
+    if is_neg_exp { return neg_pow10_norm(bit); }
+    return pos_pow10_norm(bit);
+}

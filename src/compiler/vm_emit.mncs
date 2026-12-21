@@ -333,6 +333,9 @@ fn int_vm_type(width: u64, signed: bool) -> (result: VmType) {
 fn u64_vm_type() -> (result: VmType) {
     return int_vm_type(64, false);
 }
+fn f64_vm_type() -> (result: VmType) {
+    return VmType { kind: 10, bits: 64, signed: true, bound_kind: 0, bound_value: 0, inner_bound_kind: 0, inner_bound_value: 0, nominal_identity: VmIdentityRef.VINone, valid: true };
+}
 fn scalar_seq_vm_type(elem: VmType, bound_kind: u64, bound_value: u64) -> (result: VmType) {
     if !(elem.valid) || (bound_kind != 1 && bound_kind != 2) || bound_value == 0 || bound_value > 65536 {
         return invalid_vm_type();
@@ -345,6 +348,9 @@ fn scalar_seq_vm_type(elem: VmType, bound_kind: u64, bound_value: u64) -> (resul
     }
     if elem.kind == 3 {
         return VmType { kind: 4, bits: elem.bits, signed: elem.signed, bound_kind: bound_kind, bound_value: bound_value, inner_bound_kind: 0, inner_bound_value: 0, nominal_identity: VmIdentityRef.VINone, valid: true };
+    }
+    if elem.kind == 10 {
+        return VmType { kind: 4, bits: 65, signed: false, bound_kind: bound_kind, bound_value: bound_value, inner_bound_kind: 0, inner_bound_value: 0, nominal_identity: VmIdentityRef.VINone, valid: true };
     }
     return invalid_vm_type();
 }
@@ -389,6 +395,7 @@ fn is_seq_sem_type(ty: decl.SemType) -> (result: bool) {
     return match ty {
         TBool => false,
         TByte => false,
+        TF64 => false,
         TInt { width: w, signed: s } => false,
         TNamed { start: a, end: b } => false,
         TSeq => true,
@@ -415,6 +422,7 @@ fn sem_type_to_vm_scalar(ty: decl.SemType) -> (result: VmType) {
     return match ty {
         TBool => bool_vm_type(),
         TByte => byte_vm_type(),
+        TF64 => f64_vm_type(),
         TInt { width: w, signed: s } => int_vm_type(w, s),
         TNamed { start: a, end: b } => invalid_vm_type(),
         TSeq => invalid_vm_type(),
@@ -434,17 +442,25 @@ fn semantic_ids_equal(a: decl.SemanticIdentity, b: decl.SemanticIdentity) -> (re
     let mid: u64 = len / 2;
     if a.bytes[mid] != b.bytes[mid] || a.bytes[0] != b.bytes[0] { return false; }
     if len <= 4 { return true; }
-    iterate i up_to 64 carrying rem: u64 = len {
-        if rem <= 8 {
-            iterate j up_to 8 carrying idx: u64 = 0 {
+    iterate i up_to 32 carrying rem: u64 = len {
+        if rem <= 16 {
+            iterate j up_to 16 carrying idx: u64 = 0 {
                 if idx >= rem { return true; }
                 if a.bytes[idx] != b.bytes[idx] { return false; }
                 next idx = idx + 1;
             }
             return true;
         }
-        let base: u64 = rem - 8;
-        if a.bytes[base + 7] != b.bytes[base + 7]
+        let base: u64 = rem - 16;
+        if a.bytes[base + 15] != b.bytes[base + 15]
+            || a.bytes[base + 14] != b.bytes[base + 14]
+            || a.bytes[base + 13] != b.bytes[base + 13]
+            || a.bytes[base + 12] != b.bytes[base + 12]
+            || a.bytes[base + 11] != b.bytes[base + 11]
+            || a.bytes[base + 10] != b.bytes[base + 10]
+            || a.bytes[base + 9] != b.bytes[base + 9]
+            || a.bytes[base + 8] != b.bytes[base + 8]
+            || a.bytes[base + 7] != b.bytes[base + 7]
             || a.bytes[base + 6] != b.bytes[base + 6]
             || a.bytes[base + 5] != b.bytes[base + 5]
             || a.bytes[base + 4] != b.bytes[base + 4]
@@ -480,6 +496,7 @@ fn seq_element_vm_type(seq_ty: VmType) -> (result: VmType) {
     if seq_ty.kind == 4 {
         if seq_ty.bits == 0 { return byte_vm_type(); }
         if seq_ty.bits == 1 { return bool_vm_type(); }
+        if seq_ty.bits == 65 { return f64_vm_type(); }
         return int_vm_type(seq_ty.bits, seq_ty.signed);
     }
     if seq_ty.kind == 8 {
@@ -511,7 +528,7 @@ fn is_u64_vm_type(ty: VmType) -> (result: bool) {
     return ty.valid && ty.kind == 3 && ty.bits == 64 && !(ty.signed);
 }
 fn is_scalar_vm_type(ty: VmType) -> (result: bool) {
-    return ty.valid && (ty.kind == 1 || ty.kind == 2 || ty.kind == 3);
+    return ty.valid && (ty.kind == 1 || ty.kind == 2 || ty.kind == 3 || ty.kind == 10);
 }
 
 fn effects_empty(fx: decl.EffectIdentityList) -> (result: bool) {
@@ -917,6 +934,7 @@ fn parse_scalar_elem_vm_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
     if sk == 3 { return bool_vm_type(); }
     if sk == 1 { return int_vm_type(64, false); }
     if sk == 2 { return int_vm_type(64, true); }
+    if sk == 9 { return f64_vm_type(); }
     let elem_sem: decl.SemType = decl.scalar_sem<P, N>(pages, stride, total, start, end);
     return sem_type_to_vm_scalar(elem_sem);
 }
@@ -1473,6 +1491,7 @@ fn field_scalar_vm_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
     if fld.type_kind == 4 { return byte_vm_type(); }
     if fld.type_kind == 1 { return int_vm_type(64, false); }
     if fld.type_kind == 2 { return int_vm_type(64, true); }
+    if fld.type_kind == 9 { return f64_vm_type(); }
     let scalar: decl.SemType = decl.scalar_sem<P, N>(pages, stride, total, fld.type_start, fld.type_end);
     return sem_type_to_vm_scalar(scalar);
 }
@@ -2551,11 +2570,12 @@ fn integer_arith_intent(op: u64) -> (result: u64) {
 
 fn lower_vm_common_instruction(val_types: VmValueList, inst: ssa.Instruction, res_ty: VmType, callee_nat_args: VmNatArgList) -> (result: InstLowerResult) {
     if inst.kind == 0 {
-        if !(id_list_empty(inst.inputs)) || (res_ty.kind != 2 && res_ty.kind != 3) { return inst_error(7); }
+        if !(id_list_empty(inst.inputs)) || (res_ty.kind != 2 && res_ty.kind != 3 && res_ty.kind != 10) { return inst_error(7); }
+        let opc: u64 = select(res_ty.kind == 10, 26, 1);
         return InstLowerResult {
             ok: true, error_code: 0,
             inst: VmInstruction {
-                id: inst.id, result: inst.result, opcode: 1, op_code: 0, intent: 0,
+                id: inst.id, result: inst.result, opcode: opc, op_code: 0, intent: 0,
                 imm_u64: inst.operator, imm_bool: false,
                 ty: res_ty, from_ty: invalid_vm_type(),
                 inputs: ssa.IdList.INil, callee_identity: VmIdentityRef.VINone,
@@ -2609,6 +2629,19 @@ fn lower_vm_common_instruction(val_types: VmValueList, inst: ssa.Instruction, re
             ok: true, error_code: 0,
             inst: VmInstruction {
                 id: inst.id, result: inst.result, opcode: 12, op_code: 0, intent: 0,
+                imm_u64: 0, imm_bool: false,
+                ty: res_ty, from_ty: res_ty,
+                inputs: inst.inputs, callee_identity: VmIdentityRef.VINone,
+                callee_nat_args: VmNatArgList.NANil, field_names: VmNameList.VNNil
+            }
+        };
+    }
+    if inst.kind == 9 && inst.operator >= 27 && inst.operator <= 29 {
+        if inst.argc != 1 || res_ty.kind != 10 { return inst_error(7); }
+        return InstLowerResult {
+            ok: true, error_code: 0,
+            inst: VmInstruction {
+                id: inst.id, result: inst.result, opcode: 29, op_code: inst.operator - 26, intent: 0,
                 imm_u64: 0, imm_bool: false,
                 ty: res_ty, from_ty: res_ty,
                 inputs: inst.inputs, callee_identity: VmIdentityRef.VINone,
@@ -2793,7 +2826,7 @@ fn lower_vm_seq_repeat_one(val_types: VmValueList, inst: ssa.Instruction, res_ty
 
 fn lower_vm_seq_replace(val_types: VmValueList, inst: ssa.Instruction, res_ty: VmType) -> (result: InstLowerResult) {
     if inst.kind != 19 { return inst_error(5); }
-    if !(is_single_level_seq_vm_type(res_ty)) || res_ty.bound_kind != 1 || res_ty.bound_value == 0 {
+    if !(is_seq_vm_type(res_ty)) || res_ty.bound_kind != 1 || res_ty.bound_value == 0 {
         return inst_error(4);
     }
     if inst.operator != 10 || inst.argc != 3 || !(decl.bind_list_empty(inst.params)) || inst.nominal_identity.valid {
@@ -2912,11 +2945,11 @@ record RecordConstructCheck {
     ok: bool,
     done: bool
 }
-fn lower_vm_record_construct<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, val_types: VmValueList, all_recs: VmRecordTypeList, inst: ssa.Instruction, res_ty: VmType) -> (result: InstLowerResult) {
+fn lower_vm_record_construct<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, val_types: VmValueList, schemas: VmSchemas, inst: ssa.Instruction, res_ty: VmType) -> (result: InstLowerResult) {
     if !(inst.nominal_identity.valid) || res_ty.kind != 5 {
         return inst_error(4);
     }
-    let schema_lk: RecordTypeLookup = find_vm_record_type_for(all_recs, res_ty.nominal_identity, inst.nominal_identity);
+    let schema_lk: RecordTypeLookup = find_vm_record_type_for_schemas(schemas, res_ty.nominal_identity, inst.nominal_identity);
     if !(schema_lk.found) || !(vm_id_ref_matches_schema(res_ty.nominal_identity, inst.nominal_identity, schema_lk.index)) { return inst_error(4); }
     let expected_fields: u64 = count_vm_record_fields(schema_lk.schema.fields);
     if inst.argc != expected_fields { return inst_error(7); }
@@ -3168,11 +3201,11 @@ fn emit_record_update_field_one(w: RecordUpdateEmitWalk, fld: VmRecordField, res
     };
 }
 
-fn lower_vm_record_update<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, all_recs: VmRecordTypeList, st: SpecInstListWalk, inst: ssa.Instruction, rest: ssa.InstructionList, res_ty: VmType) -> (result: SpecInstListWalk) {
+fn lower_vm_record_update<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, schemas: VmSchemas, st: SpecInstListWalk, inst: ssa.Instruction, rest: ssa.InstructionList, res_ty: VmType) -> (result: SpecInstListWalk) {
     if !(inst.nominal_identity.valid) || res_ty.kind != 5 {
         return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 4, error_inst: inst.id };
     }
-    let schema_lk: RecordTypeLookup = find_vm_record_type_for(all_recs, res_ty.nominal_identity, inst.nominal_identity);
+    let schema_lk: RecordTypeLookup = find_vm_record_type_for_schemas(schemas, res_ty.nominal_identity, inst.nominal_identity);
     if !(schema_lk.found) || !(vm_id_ref_matches_schema(res_ty.nominal_identity, inst.nominal_identity, schema_lk.index)) {
         return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 4, error_inst: inst.id };
     }
@@ -3231,22 +3264,22 @@ fn lower_vm_record_update_body<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
     };
 }
 
-fn lower_vm_record_project<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, val_types: VmValueList, all_recs: VmRecordTypeList, inst: ssa.Instruction, res_ty: VmType) -> (result: InstLowerResult) {
+fn lower_vm_record_project<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, val_types: VmValueList, schemas: VmSchemas, inst: ssa.Instruction, res_ty: VmType) -> (result: InstLowerResult) {
     if inst.argc != 1 || !(inst.nominal_identity.valid) || inst.binding_end <= inst.binding_start {
         return inst_error(7);
     }
     return match inst.inputs {
         ssa.IdList.INil => inst_error(7),
-        ssa.IdList.ICons { head: base_id, tail: rest } => lower_vm_record_project_one<P, N>(pages, stride, total, val_types, all_recs, inst, res_ty, base_id.value, rest)
+        ssa.IdList.ICons { head: base_id, tail: rest } => lower_vm_record_project_one<P, N>(pages, stride, total, val_types, schemas, inst, res_ty, base_id.value, rest)
     };
 }
-fn lower_vm_record_project_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, val_types: VmValueList, all_recs: VmRecordTypeList, inst: ssa.Instruction, res_ty: VmType, base_id: u64, rest: ssa.IdList) -> (result: InstLowerResult) {
+fn lower_vm_record_project_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, val_types: VmValueList, schemas: VmSchemas, inst: ssa.Instruction, res_ty: VmType, base_id: u64, rest: ssa.IdList) -> (result: InstLowerResult) {
     if !(id_list_empty(rest)) { return inst_error(7); }
     let base_lk: VmValTypeLookup = lookup_vm_value_type(val_types, base_id);
     if !(base_lk.found) || !(base_lk.ty.valid) || base_lk.ty.kind != 5 || !(vm_id_ref_valid(base_lk.ty.nominal_identity)) {
         return inst_error(4);
     }
-    let schema_lk: RecordTypeLookup = find_vm_record_type_for(all_recs, base_lk.ty.nominal_identity, inst.nominal_identity);
+    let schema_lk: RecordTypeLookup = find_vm_record_type_for_schemas(schemas, base_lk.ty.nominal_identity, inst.nominal_identity);
     if !(schema_lk.found) { return inst_error(4); }
     if !(vm_id_ref_matches_schema(base_lk.ty.nominal_identity, inst.nominal_identity, schema_lk.index)) {
         return inst_error(7);
@@ -3275,12 +3308,12 @@ fn lower_vm_record_project_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
     };
 }
 
-fn lower_vm_finite_construct<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, val_types: VmValueList, all_fins: VmFiniteTypeList, inst: ssa.Instruction, res_ty: VmType) -> (result: InstLowerResult) {
+fn lower_vm_finite_construct<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, val_types: VmValueList, schemas: VmSchemas, inst: ssa.Instruction, res_ty: VmType) -> (result: InstLowerResult) {
     if !(inst.nominal_identity.valid) || res_ty.kind != 7 {
         return inst_error(4);
     }
     if inst.variant_end <= inst.variant_start { return inst_error(7); }
-    let schema_lk: FiniteTypeLookup = find_vm_finite_type_for(all_fins, res_ty.nominal_identity, inst.nominal_identity);
+    let schema_lk: FiniteTypeLookup = find_vm_finite_type_for_schemas(schemas, res_ty.nominal_identity, inst.nominal_identity);
     if !(schema_lk.found) || !(vm_id_ref_matches_schema(res_ty.nominal_identity, inst.nominal_identity, schema_lk.index)) { return inst_error(4); }
     let var_lk: VmFiniteVariantReuse = find_vm_finite_variant_by_span_reuse<P, N>(pages, stride, total, schema_lk.schema.variants, inst.variant_start, inst.variant_end);
     if !(var_lk.found) { return inst_error(7); }
@@ -3320,29 +3353,29 @@ fn finish_finite_construct(inst: ssa.Instruction, res_ty: VmType, variant: VmFin
     };
 }
 
-fn lower_vm_finite_payload_project<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, val_types: VmValueList, all_fins: VmFiniteTypeList, inst: ssa.Instruction, res_ty: VmType) -> (result: InstLowerResult) {
+fn lower_vm_finite_payload_project<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, val_types: VmValueList, schemas: VmSchemas, inst: ssa.Instruction, res_ty: VmType) -> (result: InstLowerResult) {
     if inst.argc != 1 || !(inst.nominal_identity.valid) || inst.variant_end <= inst.variant_start {
         return inst_error(7);
     }
     return match inst.inputs {
         ssa.IdList.INil => inst_error(7),
-        ssa.IdList.ICons { head: base_id, tail: rest } => lower_vm_finite_payload_project_param<P, N>(pages, stride, total, val_types, all_fins, inst, res_ty, base_id.value, rest)
+        ssa.IdList.ICons { head: base_id, tail: rest } => lower_vm_finite_payload_project_param<P, N>(pages, stride, total, val_types, schemas, inst, res_ty, base_id.value, rest)
     };
 }
-fn lower_vm_finite_payload_project_param<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, val_types: VmValueList, all_fins: VmFiniteTypeList, inst: ssa.Instruction, res_ty: VmType, base_id: u64, rest: ssa.IdList) -> (result: InstLowerResult) {
+fn lower_vm_finite_payload_project_param<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, val_types: VmValueList, schemas: VmSchemas, inst: ssa.Instruction, res_ty: VmType, base_id: u64, rest: ssa.IdList) -> (result: InstLowerResult) {
     if !(id_list_empty(rest)) { return inst_error(7); }
     return match inst.params {
         decl.BindList.BNil => inst_error(7),
-        decl.BindList.BCons { head: bind, tail: prest } => lower_vm_finite_payload_project_one<P, N>(pages, stride, total, val_types, all_fins, inst, res_ty, base_id, bind, prest)
+        decl.BindList.BCons { head: bind, tail: prest } => lower_vm_finite_payload_project_one<P, N>(pages, stride, total, val_types, schemas, inst, res_ty, base_id, bind, prest)
     };
 }
-fn lower_vm_finite_payload_project_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, val_types: VmValueList, all_fins: VmFiniteTypeList, inst: ssa.Instruction, res_ty: VmType, base_id: u64, bind: decl.Bind, prest: decl.BindList) -> (result: InstLowerResult) {
+fn lower_vm_finite_payload_project_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, val_types: VmValueList, schemas: VmSchemas, inst: ssa.Instruction, res_ty: VmType, base_id: u64, bind: decl.Bind, prest: decl.BindList) -> (result: InstLowerResult) {
     if !(decl_bind_list_empty(prest)) { return inst_error(7); }
     let base_lk: VmValTypeLookup = lookup_vm_value_type(val_types, base_id);
     if !(base_lk.found) || !(base_lk.ty.valid) || base_lk.ty.kind != 7 || !(vm_id_ref_valid(base_lk.ty.nominal_identity)) {
         return inst_error(4);
     }
-    let schema_lk: FiniteTypeLookup = find_vm_finite_type_for(all_fins, base_lk.ty.nominal_identity, inst.nominal_identity);
+    let schema_lk: FiniteTypeLookup = find_vm_finite_type_for_schemas(schemas, base_lk.ty.nominal_identity, inst.nominal_identity);
     if !(schema_lk.found) { return inst_error(4); }
     if !(vm_id_ref_matches_schema(base_lk.ty.nominal_identity, inst.nominal_identity, schema_lk.index)) {
         return inst_error(7);
@@ -3498,6 +3531,32 @@ fn lower_vm_binary_pair(val_types: VmValueList, inst: ssa.Instruction, res_ty: V
                 ok: true, error_code: 0,
                 inst: VmInstruction {
                     id: inst.id, result: inst.result, opcode: 3, op_code: arith, intent: integer_arith_intent(op),
+                    imm_u64: 0, imm_bool: false, ty: res_ty, from_ty: lhs.ty,
+                    inputs: inst.inputs, callee_identity: VmIdentityRef.VINone,
+                    callee_nat_args: VmNatArgList.NANil, field_names: VmNameList.VNNil
+                }
+            };
+        }
+        return inst_error(5);
+    }
+    if lhs.ty.kind == 10 {
+        let pred: u64 = compare_predicate_code(op);
+        if pred > 0 {
+            return InstLowerResult {
+                ok: true, error_code: 0,
+                inst: VmInstruction {
+                    id: inst.id, result: inst.result, opcode: 28, op_code: pred, intent: 0,
+                    imm_u64: 0, imm_bool: false, ty: res_ty, from_ty: lhs.ty,
+                    inputs: inst.inputs, callee_identity: VmIdentityRef.VINone,
+                    callee_nat_args: VmNatArgList.NANil, field_names: VmNameList.VNNil
+                }
+            };
+        }
+        if op >= 50 && op <= 53 {
+            return InstLowerResult {
+                ok: true, error_code: 0,
+                inst: VmInstruction {
+                    id: inst.id, result: inst.result, opcode: 27, op_code: op - 49, intent: 0,
                     imm_u64: 0, imm_bool: false, ty: res_ty, from_ty: lhs.ty,
                     inputs: inst.inputs, callee_identity: VmIdentityRef.VINone,
                     callee_nat_args: VmNatArgList.NANil, field_names: VmNameList.VNNil
@@ -4164,7 +4223,7 @@ fn lower_bool_switch_block<P: Nat, N: Nat>(
 
 fn lower_finite_switch_block<P: Nat, N: Nat>(
     pages: [[byte; up_to N]; up_to P], stride: u64, total: u64,
-    all_blocks: ssa.SsaBlockList, all_fins: VmFiniteTypeList,
+    all_blocks: ssa.SsaBlockList, schemas: VmSchemas,
     blk_id: u64, params: VmValueList, insts: VmInstructionList, blk_inst_count: u64,
     has_failure_target: bool, failure_target: u64,
     val_types: VmValueList, blocks_acc: VmBlockList,
@@ -4185,7 +4244,7 @@ fn lower_finite_switch_block<P: Nat, N: Nat>(
     if !(subj_lk.found) || !(subj_lk.ty.valid) || subj_lk.ty.kind != 7 {
         return ScalarSwitchLowerResult { ok: false, error_code: 4, val_types: val_types, acc: blocks_acc, block_count: block_count, inst_count: inst_count, next_val_id: next_val_id, next_inst_id: next_inst_id, next_blk_id: next_blk_id };
     }
-    let schema_lk: FiniteTypeLookup = find_vm_finite_type_for(all_fins, subj_lk.ty.nominal_identity, nominal_identity);
+    let schema_lk: FiniteTypeLookup = find_vm_finite_type_for_schemas(schemas, subj_lk.ty.nominal_identity, nominal_identity);
     if !(schema_lk.found) || !(vm_id_ref_matches_schema(subj_lk.ty.nominal_identity, nominal_identity, schema_lk.index)) {
         return ScalarSwitchLowerResult { ok: false, error_code: 4, val_types: val_types, acc: blocks_acc, block_count: block_count, inst_count: inst_count, next_val_id: next_val_id, next_inst_id: next_inst_id, next_blk_id: next_blk_id };
     }
@@ -4605,6 +4664,7 @@ fn resolve_sem_type_scalar_or_named<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_
         TNamed { start: s, end: e } => resolve_named_vm_type<P, N>(pages, stride, total, s, e, nominals, schemas),
         TBool => bool_vm_type(),
         TByte => byte_vm_type(),
+        TF64 => f64_vm_type(),
         TInt { width: w, signed: sg } => int_vm_type(w, sg),
         TSeq => invalid_vm_type(),
         TSeqExact { element: el, length: n, length_valid: v } => invalid_vm_type(),
@@ -4670,6 +4730,7 @@ fn resolve_seq_vm_type_with_nats<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
         TSeqExact { element: inner_el, length: inner_n, length_valid: inner_v } => nested_seq_vm_type(resolve_inner_scalar_seq_vm_type(inner_el, inner_n, inner_v, nat_args), outer.bound_kind, outer.bound_value),
         TBool => invalid_vm_type(),
         TByte => invalid_vm_type(),
+        TF64 => invalid_vm_type(),
         TInt { width: w, signed: sg } => invalid_vm_type(),
         TNamed { start: s, end: e } => invalid_vm_type(),
         TSeq => invalid_vm_type(),
@@ -4683,6 +4744,7 @@ fn resolve_sem_type_with_nats<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P],
         TNamed { start: s, end: e } => invalid_vm_type(),
         TBool => bool_vm_type(),
         TByte => byte_vm_type(),
+        TF64 => f64_vm_type(),
         TInt { width: w, signed: sg } => int_vm_type(w, sg),
         TSeq => invalid_vm_type(),
         TSeqExact { element: el, length: n, length_valid: v } => resolve_seq_vm_type_with_nats<P, N>(pages, stride, total, el, n, v, nominals, schemas, nat_args),
@@ -5028,6 +5090,7 @@ fn seq_view_target_type(base_ty: VmType, inst_ty: decl.SemType) -> (result: VmTy
         decl.SemType.TSeq => default_ty,
         decl.SemType.TBool => default_ty,
         decl.SemType.TByte => default_ty,
+        decl.SemType.TF64 => default_ty,
         decl.SemType.TInt { width: w, signed: s } => default_ty,
         decl.SemType.TNamed { start: s, end: e } => default_ty,
         decl.SemType.TPoison => default_ty
@@ -5599,17 +5662,17 @@ fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
         return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 4, error_inst: inst.id };
     }
     if inst.kind == 5 {
-        let fc: InstLowerResult = lower_vm_finite_construct<P, N>(pages, stride, total, st.val_types, schemas.finites, inst, res_ty);
+        let fc: InstLowerResult = lower_vm_finite_construct<P, N>(pages, stride, total, st.val_types, schemas, inst, res_ty);
         if !(fc.ok) { return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: fc.error_code, error_inst: inst.id }; }
         return SpecInstListWalk { ..st, rest: rest, acc: VmInstructionList.VICons { head: fc.inst, tail: st.acc }, count: st.count + 1, ok: true, error_code: 0, error_inst: 0 };
     }
     if inst.kind == 6 {
-        let fp: InstLowerResult = lower_vm_finite_payload_project<P, N>(pages, stride, total, st.val_types, schemas.finites, inst, res_ty);
+        let fp: InstLowerResult = lower_vm_finite_payload_project<P, N>(pages, stride, total, st.val_types, schemas, inst, res_ty);
         if !(fp.ok) { return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: fp.error_code, error_inst: inst.id }; }
         return SpecInstListWalk { ..st, rest: rest, acc: VmInstructionList.VICons { head: fp.inst, tail: st.acc }, count: st.count + 1, ok: true, error_code: 0, error_inst: 0 };
     }
     if inst.kind == 8 {
-        let rp: InstLowerResult = lower_vm_record_project<P, N>(pages, stride, total, st.val_types, schemas.records, inst, res_ty);
+        let rp: InstLowerResult = lower_vm_record_project<P, N>(pages, stride, total, st.val_types, schemas, inst, res_ty);
         if !(rp.ok) { return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: rp.error_code, error_inst: inst.id }; }
         return SpecInstListWalk { ..st, rest: rest, acc: VmInstructionList.VICons { head: rp.inst, tail: st.acc }, count: st.count + 1, ok: true, error_code: 0, error_inst: 0 };
     }
@@ -5637,12 +5700,12 @@ fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
     }
     if inst.kind == 16 {
         if inst.operator == 1 {
-            return lower_vm_record_update<P, N>(pages, stride, total, schemas.records, st, inst, rest, res_ty);
+            return lower_vm_record_update<P, N>(pages, stride, total, schemas, st, inst, rest, res_ty);
         }
         if inst.operator != 0 {
             return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 5, error_inst: inst.id };
         }
-        let rc: InstLowerResult = lower_vm_record_construct<P, N>(pages, stride, total, st.val_types, schemas.records, inst, res_ty);
+        let rc: InstLowerResult = lower_vm_record_construct<P, N>(pages, stride, total, st.val_types, schemas, inst, res_ty);
         if !(rc.ok) { return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: rc.error_code, error_inst: inst.id }; }
         return SpecInstListWalk { ..st, rest: rest, acc: VmInstructionList.VICons { head: rc.inst, tail: st.acc }, count: st.count + 1, ok: true, error_code: 0, error_inst: 0 };
     }
@@ -5739,7 +5802,7 @@ fn lower_spec_finite_switch_finish<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_t
     let res_vm: VmType = resolve_sem_type_with_nats<P, N>(pages, stride, total, res_ty, func.nominals, schemas, nat_args);
     let sw: ScalarSwitchLowerResult = lower_finite_switch_block<P, N>(
         pages, stride, total,
-        func.blocks, schemas.finites, blk.id, params, insts.acc, insts.count,
+        func.blocks, schemas, blk.id, params, insts.acc, insts.count,
         blk.has_failure_target, blk.failure_target,
         insts.val_types, st.acc, st.block_count, st.inst_count,
         insts.next_val_id, insts.next_inst_id, st.next_blk_id,
@@ -6215,6 +6278,7 @@ fn resolve_seq_elem_nominal_id<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
         TNamed { start: s, end: e } => lookup_nominal_identity<P, N>(pages, stride, total, nominals, s, e).identity,
         TBool => decl.invalid_semantic_identity(),
         TByte => decl.invalid_semantic_identity(),
+        TF64 => decl.invalid_semantic_identity(),
         TInt { width: w, signed: sg } => decl.invalid_semantic_identity(),
         TSeq => decl.invalid_semantic_identity(),
         TSeqExact { element: inner, length: n, length_valid: v } => decl.invalid_semantic_identity(),
@@ -6226,6 +6290,7 @@ fn resolve_sem_type_nominal_id<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
         TNamed { start: s, end: e } => lookup_nominal_identity<P, N>(pages, stride, total, nominals, s, e).identity,
         TBool => decl.invalid_semantic_identity(),
         TByte => decl.invalid_semantic_identity(),
+        TF64 => decl.invalid_semantic_identity(),
         TInt { width: w, signed: sg } => decl.invalid_semantic_identity(),
         TSeq => decl.invalid_semantic_identity(),
         TSeqExact { element: el, length: n, length_valid: v } => resolve_seq_elem_nominal_id<P, N>(pages, stride, total, el, nominals),
@@ -6242,6 +6307,7 @@ fn classify_seq_sem_type_kind<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P],
     return match el {
         TBool => 4,
         TByte => 4,
+        TF64 => 4,
         TInt { width: w, signed: sg } => 4,
         TSeq => 6,
         TSeqExact { element: inner, length: n, length_valid: v } => 6,
@@ -6253,6 +6319,7 @@ fn classify_sem_type_kind<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], str
     return match ty {
         TBool => 1,
         TByte => 2,
+        TF64 => 10,
         TInt { width: w, signed: sg } => 3,
         TSeq => 4,
         TSeqExact { element: el, length: n, length_valid: v } => classify_seq_sem_type_kind<P, N>(pages, stride, total, el, nominals, schemas),

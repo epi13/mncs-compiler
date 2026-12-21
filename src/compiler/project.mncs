@@ -2717,6 +2717,7 @@ fn canonicalize_imported_type(ty: decl.SemType, target_nominals: decl.NominalTyp
     return match ty {
         TBool => ty,
         TByte => ty,
+        TF64 => ty,
         TInt { width: w, signed: s } => ty,
         TNamed { start: a, end: b } => canonicalize_imported_nominal(a, b, target_nominals, caller_nominals),
         TSeq => ty,
@@ -2732,6 +2733,7 @@ fn canonicalize_imported_seq_elem(ty: decl.SemType, target_nominals: decl.Nomina
     return match ty {
         TBool => ty,
         TByte => ty,
+        TF64 => ty,
         TInt { width: w, signed: s } => ty,
         TNamed { start: a, end: b } => canonicalize_imported_nominal(a, b, target_nominals, caller_nominals),
         TSeq => ty,
@@ -2748,6 +2750,7 @@ fn canonicalize_imported_nested_elem(ty: decl.SemType, target_nominals: decl.Nom
         TNamed { start: a, end: b } => canonicalize_imported_nominal(a, b, target_nominals, caller_nominals),
         TBool => ty,
         TByte => ty,
+        TF64 => ty,
         TInt { width: w, signed: s } => ty,
         TSeq => ty,
         TSeqExact { element: elem, length: length, length_valid: valid } => ty,
@@ -2933,6 +2936,7 @@ fn transport_type<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64], flat_pages
     return match ty {
         TBool => TypeTransport { ty: ty, ok: true },
         TByte => TypeTransport { ty: ty, ok: true },
+        TF64 => TypeTransport { ty: ty, ok: true },
         TInt { width: w, signed: s } => TypeTransport { ty: ty, ok: true },
         TNamed { start: a, end: b } => transport_nominal_type<M, N>(sources, flat_pages, caller_index, target_index, a, b, target_nominals, caller_nominals),
         TSeq => TypeTransport { ty: ty, ok: true },
@@ -2947,6 +2951,7 @@ fn transport_type_in_module<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], s
     return match ty {
         TBool => TypeTransport { ty: ty, ok: true },
         TByte => TypeTransport { ty: ty, ok: true },
+        TF64 => TypeTransport { ty: ty, ok: true },
         TInt { width: width, signed: signed } => TypeTransport { ty: ty, ok: true },
         TNamed { start: start, end: end } => transport_nominal_type_in_module<P, N>(pages, stride, total, start, end, target_nominals, caller_nominals),
         TSeq => TypeTransport { ty: ty, ok: true },
@@ -2963,6 +2968,7 @@ fn transport_sequence_element_in_module<P: Nat, N: Nat>(pages: [[byte; up_to N];
     return match element {
         TBool => TypeTransport { ty: element, ok: true },
         TByte => TypeTransport { ty: element, ok: true },
+        TF64 => TypeTransport { ty: element, ok: true },
         TInt { width: width, signed: signed } => TypeTransport { ty: element, ok: true },
         TNamed { start: start, end: end } => transport_nominal_type_in_module<P, N>(pages, stride, total, start, end, target_nominals, caller_nominals),
         TSeq => TypeTransport { ty: element, ok: true },
@@ -2974,6 +2980,7 @@ fn transport_nested_sequence_element_in_module<P: Nat, N: Nat>(pages: [[byte; up
     let transported: TypeTransport = match element {
         TBool => TypeTransport { ty: element, ok: true },
         TByte => TypeTransport { ty: element, ok: true },
+        TF64 => TypeTransport { ty: element, ok: true },
         TInt { width: width, signed: signed } => TypeTransport { ty: element, ok: true },
         TNamed { start: start, end: end } => transport_nominal_type_in_module<P, N>(pages, stride, total, start, end, target_nominals, caller_nominals),
         TSeq => TypeTransport { ty: decl.SemType.TPoison, ok: false },
@@ -3011,6 +3018,7 @@ fn transport_sequence_element<M: Nat, N: Nat>(sources: [ProjectSource; up_to 64]
     return match element {
         TBool => TypeTransport { ty: element, ok: true },
         TByte => TypeTransport { ty: element, ok: true },
+        TF64 => TypeTransport { ty: element, ok: true },
         TInt { width: width, signed: signed } => TypeTransport { ty: element, ok: true },
         TNamed { start: start, end: end } => transport_nominal_type<M, N>(sources, flat_pages, caller_index, target_index, start, end, target_nominals, caller_nominals),
         TSeq => TypeTransport { ty: element, ok: true },
@@ -3022,6 +3030,7 @@ fn transport_nested_sequence_element<M: Nat, N: Nat>(sources: [ProjectSource; up
     let transported: TypeTransport = match element {
         TBool => TypeTransport { ty: element, ok: true },
         TByte => TypeTransport { ty: element, ok: true },
+        TF64 => TypeTransport { ty: element, ok: true },
         TInt { width: width, signed: signed } => TypeTransport { ty: element, ok: true },
         TNamed { start: start, end: end } => transport_nominal_type<M, N>(sources, flat_pages, caller_index, target_index, start, end, target_nominals, caller_nominals),
         TSeq => TypeTransport { ty: decl.SemType.TPoison, ok: false },
@@ -3512,6 +3521,7 @@ fn add_markers_for_sem_type(all_markers: decl.NominalTypeIdentityList, ty: decl.
     return match ty {
         TBool => state,
         TByte => state,
+        TF64 => state,
         TInt { width: w, signed: s } => state,
         TNamed { start: start, end: end } => add_marker_for_span(all_markers, state, start, end),
         TSeq => state,
@@ -3523,6 +3533,7 @@ fn add_markers_for_sequence_element(all_markers: decl.NominalTypeIdentityList, e
     return match element {
         TBool => state,
         TByte => state,
+        TF64 => state,
         TInt { width: w, signed: s } => state,
         TNamed { start: start, end: end } => add_marker_for_span(all_markers, state, start, end),
         TSeq => state,
@@ -3534,6 +3545,7 @@ fn add_markers_for_nested_sequence_element(all_markers: decl.NominalTypeIdentity
     return match element {
         TBool => state,
         TByte => state,
+        TF64 => state,
         TInt { width: w, signed: s } => state,
         TNamed { start: start, end: end } => add_marker_for_span(all_markers, state, start, end),
         TSeq => state,

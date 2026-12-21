@@ -111,6 +111,7 @@ record Unit { ok: bool, err_start: u64, err_end: u64, header: parser.Header, use
 enum Expr {
     Name { start: u64, end: u64 },
     Integer { start: u64, end: u64, value: u64, overflow: bool },
+    Float { start: u64, end: u64, bits: u64, finite: bool },
     Boolean { start: u64, end: u64, value: bool },
     UnaryNot { value: Expr, start: u64, end: u64 },
     Repeat { value: Expr, count_start: u64, count_end: u64, count_kind: u64, start: u64, end: u64 },
@@ -258,6 +259,7 @@ fn collect_call_expr<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: 
     return match expr {
         Name { start: s, end: e } => CallWalk { ..st, exprs: rest },
         Integer { start: s, end: e, value: v, overflow: o } => CallWalk { ..st, exprs: rest },
+        Float { start: s, end: e, bits: b, finite: fin } => CallWalk { ..st, exprs: rest },
         Boolean { start: s, end: e, value: v } => CallWalk { ..st, exprs: rest },
         UnaryNot { value: value, start: s, end: e } => CallWalk { ..st, exprs: ExprList.ECons { head: value, tail: rest } },
         Repeat { value: value, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => CallWalk { ..st, exprs: ExprList.ECons { head: value, tail: rest } },
@@ -281,6 +283,7 @@ fn project_base_nominal_reference(base: Expr, path: bool, references: CallSiteLi
         Project { base: nested, field_start: fs, field_end: fe, start: s, end: e, path: nested_path } => CallSiteList.CCons { head: CallSite { start: s, end: e }, tail: references },
         Name { start: ns, end: ne } => CallSiteList.CCons { head: CallSite { start: ns, end: ne }, tail: references },
         Integer { start: is, end: ie, value: value, overflow: overflow } => references,
+        Float { start: is, end: ie, bits: b, finite: fin } => references,
         Boolean { start: bs, end: be, value: value } => references,
         UnaryNot { value: value, start: us, end: ue } => references,
         Repeat { value: value, count_start: cs, count_end: ce, count_kind: kind, start: rs, end: re } => references,
@@ -359,6 +362,7 @@ fn expr_start(node: Expr) -> (result: u64) {
     return match node {
         Name { start: s, end: e } => s,
         Integer { start: s, end: e, value: v, overflow: o } => s,
+        Float { start: s, end: e, bits: b, finite: fin } => s,
         Boolean { start: s, end: e, value: v } => s,
         UnaryNot { value: v, start: s, end: e } => s,
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => s,
@@ -380,6 +384,7 @@ fn expr_end(node: Expr) -> (result: u64) {
     return match node {
         Name { start: s, end: e } => e,
         Integer { start: s, end: e, value: v, overflow: o } => e,
+        Float { start: s, end: e, bits: b, finite: fin } => e,
         Boolean { start: s, end: e, value: v } => e,
         UnaryNot { value: v, start: s, end: e } => e,
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => e,
@@ -1322,10 +1327,42 @@ fn cast_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
         ECons { head: value, tail: before } => cast_build<P, N>(pages, stride, total, st, tok, value, before)
     };
 }
+record CastParenCount { cursor: u64, count: u64, done: bool }
+fn count_close_parens_before_as<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, from_end: u64, as_start: u64) -> (result: u64) {
+    if from_end >= as_start { return 0; }
+    iterate i up_to 16 carrying st: CastParenCount = CastParenCount { cursor: from_end, count: 0, done: false } {
+        if st.done || st.cursor >= as_start { return st.count; }
+        let tk: lexer.Token = lexer.significant_global<P, N>(pages, stride, as_start, st.cursor);
+        if tk.diagnostic != 0 || tk.kind != 66 || tk.end > as_start {
+            return st.count;
+        }
+        next st = CastParenCount { cursor: tk.end, count: st.count + 1, done: false };
+    }
+    return st.count;
+}
+record CastBackScan { pos: u64, rem: u64, ok: bool }
+fn cast_back_scan_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, raw_start: u64, st: CastBackScan) -> (result: CastBackScan) {
+    if st.pos == 0 { return CastBackScan { pos: raw_start, rem: 0, ok: false }; }
+    let prev: u64 = st.pos - 1;
+    let ch: u64 = segment.byte_at_global<P, N>(pages, stride, total, prev);
+    if ch == 40 { return CastBackScan { pos: prev, rem: st.rem - 1, ok: true }; }
+    if ch <= 32 { return CastBackScan { pos: prev, rem: st.rem, ok: true }; }
+    return CastBackScan { pos: raw_start, rem: 0, ok: false };
+}
+fn cast_span_start_with_parens<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, raw_start: u64, raw_end: u64, as_start: u64) -> (result: u64) {
+    let close_n: u64 = count_close_parens_before_as<P, N>(pages, stride, total, raw_end, as_start);
+    if close_n == 0 { return raw_start; }
+    iterate i up_to 128 carrying st: CastBackScan = CastBackScan { pos: raw_start, rem: close_n, ok: true } {
+        if !(st.ok) || st.rem == 0 { return select(st.ok, st.pos, raw_start); }
+        next st = cast_back_scan_step<P, N>(pages, stride, total, raw_start, st);
+    }
+    return select(st.ok && st.rem == 0, st.pos, raw_start);
+}
 fn cast_build<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprState, tok: lexer.Token, value: Expr, before: ExprList) -> (result: ExprState) {
     let target: dlex.TypeParse = parse_type<P, N>(pages, stride, total, tok.end);
     if !(target.ok) { return expr_fail(st, target.err_start, target.err_end); }
-    let node: Expr = Expr.Cast { value: value, type_start: target.node.start, type_end: target.node.end, type_kind: target.node.kind, start: expr_start(value), end: target.node.end };
+    let cast_start: u64 = cast_span_start_with_parens<P, N>(pages, stride, total, expr_start(value), expr_end(value), tok.start);
+    let node: Expr = Expr.Cast { value: value, type_start: target.node.start, type_end: target.node.end, type_kind: target.node.kind, start: cast_start, end: target.node.end };
     return ExprState { ok: true, err_start: 0, err_end: 0, cursor: target.cursor, operands: ExprList.ECons { head: node, tail: before }, operators: st.operators, depth: st.depth, done: false, expect_operand: false, profile_013: st.profile_013, allow_construct: st.allow_construct, allow_index: false, allow_cast: false };
 }
 
@@ -1334,7 +1371,14 @@ fn cast_build<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
 // keep the same typed-operation path as positive literals.
 fn shift_negative_integer<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprState, minus: lexer.Token) -> (result: ExprState) {
     let literal: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, minus.end);
-    if literal.diagnostic != 0 || literal.kind != 5 { return expr_fail(st, minus.start, minus.end); }
+    if literal.diagnostic != 0 { return expr_fail(st, minus.start, minus.end); }
+    if literal.kind == 6 {
+        let parsed_f: dlex.FloatVal = dlex.parse_float_bits_at<P, N>(pages, stride, total, literal.start, literal.end, true);
+        if !(parsed_f.valid) { return expr_fail(st, minus.start, literal.end); }
+        let fnode: Expr = Expr.Float { start: minus.start, end: literal.end, bits: parsed_f.bits, finite: parsed_f.finite };
+        return ExprState { ok: true, err_start: 0, err_end: 0, cursor: literal.end, operands: ExprList.ECons { head: fnode, tail: st.operands }, operators: st.operators, depth: st.depth, done: false, expect_operand: false, profile_013: st.profile_013, allow_construct: st.allow_construct, allow_index: true, allow_cast: true };
+    }
+    if literal.kind != 5 { return expr_fail(st, minus.start, minus.end); }
     let parsed: IntVal = int_value<P, N>(pages, stride, total, literal.start, literal.end);
     let negative: u64 = negative_payload(parsed.value);
     let node: Expr = Expr.Integer { start: minus.start, end: literal.end, value: negative, overflow: parsed.overflow };
@@ -1384,6 +1428,12 @@ fn shift_operand<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64,
         let node: Expr = Expr.Integer { start: tok.start, end: tok.end, value: value.value, overflow: value.overflow };
         return ExprState { ok: true, err_start: 0, err_end: 0, cursor: tok.end, operands: ExprList.ECons { head: node, tail: st.operands }, operators: st.operators, depth: st.depth, done: false, expect_operand: false, profile_013: st.profile_013, allow_construct: st.allow_construct, allow_index: true, allow_cast: true };
     }
+    if tok.kind == 6 {
+        let parsed_f: dlex.FloatVal = dlex.parse_float_bits_at<P, N>(pages, stride, total, tok.start, tok.end, false);
+        if !(parsed_f.valid) { return expr_fail(st, tok.start, tok.end); }
+        let fnode: Expr = Expr.Float { start: tok.start, end: tok.end, bits: parsed_f.bits, finite: parsed_f.finite };
+        return ExprState { ok: true, err_start: 0, err_end: 0, cursor: tok.end, operands: ExprList.ECons { head: fnode, tail: st.operands }, operators: st.operators, depth: st.depth, done: false, expect_operand: false, profile_013: st.profile_013, allow_construct: st.allow_construct, allow_index: true, allow_cast: true };
+    }
     if tok.kind == 38 || tok.kind == 39 {
         let node: Expr = Expr.Boolean { start: tok.start, end: tok.end, value: tok.kind == 38 };
         return ExprState { ok: true, err_start: 0, err_end: 0, cursor: tok.end, operands: ExprList.ECons { head: node, tail: st.operands }, operators: st.operators, depth: st.depth, done: false, expect_operand: false, profile_013: st.profile_013, allow_construct: st.allow_construct, allow_index: true, allow_cast: true };
@@ -1409,6 +1459,7 @@ fn widen_group_expr(node: Expr, open_start: u64, close_end: u64) -> (result: Exp
         Cast { value: cv, type_start: cts, type_end: cte, type_kind: ctk, start: cs, end: ce } => Expr.Cast { value: cv, type_start: cts, type_end: cte, type_kind: ctk, start: open_start, end: close_end },
         Name { start: s, end: e } => node,
         Integer { start: s, end: e, value: v, overflow: o } => node,
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => node,
         Boolean { start: s, end: e, value: v } => node,
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => node,
         SequenceLiteral { elements: xs, start: s, end: e } => node,
@@ -1458,6 +1509,11 @@ fn op_arity(slot: u64) -> (result: u64) {
     if slot == 9 { return 3; }
     if slot == 10 { return 3; }
     if slot == 11 { return 5; }
+    if slot == 12 || slot == 15 || slot == 17 || slot == 18 || slot == 22 { return 1; }
+    if slot == 14 || slot == 16 || slot == 19 || slot == 26 { return 2; }
+    if slot == 13 || slot == 20 || slot == 21 { return 3; }
+    if slot == 23 || slot == 24 || slot == 25 { return 0; }
+    if slot == 27 || slot == 28 || slot == 29 { return 1; }
     return 0;
 }
 fn bare_intrinsic_arity_mismatch<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64, ne: u64, argc: u64) -> (result: bool) {
@@ -1473,11 +1529,38 @@ fn bare_intrinsic_arity_mismatch<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
     }
     return false;
 }
+fn close_call_trailing<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprState, tok: lexer.Token, op: Op, rest: OpList) -> (result: ExprState) {
+    let args: ExprList = reverse_exprs<P, N>(pages, stride, total, op.args);
+    let slot: u64 = dlex.op_slot_at<P, N>(pages, stride, total, op.name_start, op.name_end);
+    if slot != 5 && targ_list_empty(op.targs) {
+        if op.argc != op_arity(slot) { return expr_fail(st, tok.start, tok.end); }
+        let onode: Expr = Expr.OpCall { slot: slot, name_start: op.name_start, name_end: op.name_end, args: args, start: op.name_start, end: tok.end };
+        return match st.operands {
+            ENil => expr_fail(st, tok.start, tok.end),
+            ECons { head: callee, tail: tail } => drop_callee(st, tok, rest, onode, callee, tail)
+        };
+    }
+    if targ_list_empty(op.targs) && bare_intrinsic_arity_mismatch<P, N>(pages, stride, total, op.name_start, op.name_end, op.argc) { return expr_fail(st, tok.start, tok.end); }
+    let node: Expr = Expr.Call { name_start: op.name_start, name_end: op.name_end, args: args, targs: op.targs, start: op.name_start, end: tok.end };
+    return match st.operands {
+        ENil => expr_fail(st, tok.start, tok.end),
+        ECons { head: callee, tail: tail } => drop_callee(st, tok, rest, node, callee, tail)
+    };
+}
 fn close_call<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprState, tok: lexer.Token, op: Op, rest: OpList) -> (result: ExprState) {
-    if st.expect_operand && op.argc != 0 { return expr_fail(st, tok.start, tok.end); }
+    if st.expect_operand && op.argc != 0 {
+        return close_call_trailing<P, N>(pages, stride, total, st, tok, op, rest);
+    }
     if st.expect_operand {
         let empty_slot: u64 = dlex.op_slot_at<P, N>(pages, stride, total, op.name_start, op.name_end);
-        if empty_slot != 5 && targ_list_empty(op.targs) { return expr_fail(st, tok.start, tok.end); }
+        if empty_slot != 5 && targ_list_empty(op.targs) {
+            if op_arity(empty_slot) != 0 { return expr_fail(st, tok.start, tok.end); }
+            let onode: Expr = Expr.OpCall { slot: empty_slot, name_start: op.name_start, name_end: op.name_end, args: ExprList.ENil, start: op.name_start, end: tok.end };
+            return match st.operands {
+                ENil => expr_fail(st, tok.start, tok.end),
+                ECons { head: callee, tail: tail } => drop_callee(st, tok, rest, onode, callee, tail)
+            };
+        }
         if targ_list_empty(op.targs) && bare_intrinsic_arity_mismatch<P, N>(pages, stride, total, op.name_start, op.name_end, 0) { return expr_fail(st, tok.start, tok.end); }
         let node: Expr = Expr.Call { name_start: op.name_start, name_end: op.name_end, args: ExprList.ENil, targs: op.targs, start: op.name_start, end: tok.end };
         return match st.operands {
@@ -1519,6 +1602,7 @@ fn drop_callee(st: ExprState, tok: lexer.Token, rest: OpList, node: Expr, callee
     return match callee {
         Name { start: s, end: e } => ExprState { ok: true, err_start: 0, err_end: 0, cursor: tok.end, operands: ExprList.ECons { head: node, tail: tail }, operators: rest, depth: st.depth - 1, done: false, expect_operand: false, profile_013: st.profile_013, allow_construct: st.allow_construct, allow_index: true, allow_cast: true },
         Integer { start: s, end: e, value: v, overflow: o } => expr_fail(st, tok.start, tok.end),
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => expr_fail(st, tok.start, tok.end),
         Boolean { start: s, end: e, value: v } => expr_fail(st, tok.start, tok.end),
         UnaryNot { value: v, start: s, end: e } => expr_fail(st, tok.start, tok.end),
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => expr_fail(st, tok.start, tok.end),
@@ -1589,6 +1673,7 @@ fn project_base(st: ExprState, tok: lexer.Token, field: lexer.Token, base: Expr,
         RecordConstruct { type_start: ts, type_end: te, base: b, has_base: hb, fields: f, start: s, end: e } => expr_fail(st, tok.start, tok.end),
         Name { start: s, end: e } => project_build(st, field, base, before),
         Integer { start: s, end: e, value: v, overflow: o } => project_build(st, field, base, before),
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => project_build(st, field, base, before),
         Boolean { start: s, end: e, value: v } => project_build(st, field, base, before),
         UnaryNot { value: v, start: s, end: e } => project_build(st, field, base, before),
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => project_build(st, field, base, before),
@@ -1622,6 +1707,7 @@ fn base_is_path(base: Expr) -> (result: bool) {
         Cast { value: cv, type_start: cts, type_end: cte, type_kind: ctk, start: cs, end: ce } => false,
         RecordConstruct { type_start: ts, type_end: te, base: b, has_base: hb, fields: f, start: s, end: e } => false,
         Integer { start: s, end: e, value: v, overflow: o } => false,
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => false,
         Boolean { start: s, end: e, value: v } => false,
         UnaryNot { value: v, start: s, end: e } => false,
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => false,
@@ -1652,6 +1738,7 @@ fn path_call_top<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64,
         Cast { value: cv, type_start: cts, type_end: cte, type_kind: ctk, start: cs, end: ce } => close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end),
         RecordConstruct { type_start: ts, type_end: te, base: b, has_base: hb, fields: f, start: s, end: e } => close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end),
         Integer { start: s, end: e, value: v, overflow: o } => close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end),
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end),
         Boolean { start: s, end: e, value: v } => close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end),
         UnaryNot { value: v, start: s, end: e } => close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end),
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end),
@@ -1687,6 +1774,7 @@ fn construct_top<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64,
     return match base {
         Name { start: s, end: e } => record_or_close<P, N>(pages, stride, total, st, tok, s, e, before),
         Integer { start: s, end: e, value: v, overflow: o } => close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end),
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end),
         Boolean { start: s, end: e, value: v } => close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end),
         UnaryNot { value: v, start: s, end: e } => close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end),
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => close_or_reduce<P, N>(pages, stride, total, st, tok.start, tok.end),
@@ -1708,6 +1796,7 @@ fn construct_project<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: 
     return match b {
         Name { start: ns, end: ne } => construct_named_project<P, N>(pages, stride, total, st, tok, ns, ne, fs, fe, s, before),
         Integer { start: x, end: y, value: v, overflow: o } => expr_fail(st, tok.start, tok.end),
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => expr_fail(st, tok.start, tok.end),
         Boolean { start: x, end: y, value: v } => expr_fail(st, tok.start, tok.end),
         UnaryNot { value: v, start: x, end: y } => expr_fail(st, tok.start, tok.end),
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: x, end: y } => expr_fail(st, tok.start, tok.end),
@@ -1794,6 +1883,7 @@ fn colon_name<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
     return match name {
         Name { start: s, end: e } => ExprState { ok: true, err_start: 0, err_end: 0, cursor: tok.end, operands: before, operators: OpList.OCons { head: Op { kind: op.kind, argc: 1, name_start: s, name_end: e, args: ExprList.ENil, targs: TypeArgList.TNil }, tail: rest }, depth: st.depth, done: false, expect_operand: true, profile_013: st.profile_013, allow_construct: st.allow_construct, allow_index: st.allow_index, allow_cast: st.allow_cast },
         Integer { start: s, end: e, value: v, overflow: o } => expr_fail(st, tok.start, tok.end),
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => expr_fail(st, tok.start, tok.end),
         Boolean { start: s, end: e, value: v } => expr_fail(st, tok.start, tok.end),
         UnaryNot { value: v, start: s, end: e } => expr_fail(st, tok.start, tok.end),
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => expr_fail(st, tok.start, tok.end),
@@ -1833,6 +1923,7 @@ fn construct_append(st: ExprState, tok: lexer.Token, op: Op, rest: OpList, value
         RecordConstruct { type_start: ts, type_end: te, base: b, has_base: hb, fields: f, start: s, end: e } => ExprState { ok: true, err_start: 0, err_end: 0, cursor: tok.end, operands: ExprList.ECons { head: Expr.RecordConstruct { type_start: ts, type_end: te, base: b, has_base: hb, fields: ConstructFieldList.CCons { head: ConstructField { field_start: op.name_start, field_end: op.name_end, value: value }, tail: f }, start: s, end: 0 }, tail: before }, operators: OpList.OCons { head: Op { kind: op.kind, argc: 0, name_start: 0, name_end: 0, args: ExprList.ENil, targs: TypeArgList.TNil }, tail: rest }, depth: st.depth, done: false, expect_operand: true, profile_013: st.profile_013, allow_construct: st.allow_construct, allow_index: st.allow_index, allow_cast: st.allow_cast },
         Name { start: s, end: e } => expr_fail(st, tok.start, tok.end),
         Integer { start: s, end: e, value: v, overflow: o } => expr_fail(st, tok.start, tok.end),
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => expr_fail(st, tok.start, tok.end),
         Boolean { start: s, end: e, value: v } => expr_fail(st, tok.start, tok.end),
         UnaryNot { value: v, start: s, end: e } => expr_fail(st, tok.start, tok.end),
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => expr_fail(st, tok.start, tok.end),
@@ -1885,6 +1976,7 @@ fn close_construct_no_fields<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
         OpCall { slot: slot, name_start: ns, name_end: ne, args: a, start: x, end: y } => expr_fail(st, tok.start, tok.end),
         Name { start: x, end: y } => expr_fail(st, tok.start, tok.end),
         Integer { start: x, end: y, value: v, overflow: o } => expr_fail(st, tok.start, tok.end),
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => expr_fail(st, tok.start, tok.end),
         Boolean { start: x, end: y, value: v } => expr_fail(st, tok.start, tok.end),
         UnaryNot { value: v, start: x, end: y } => expr_fail(st, tok.start, tok.end),
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: x, end: y } => expr_fail(st, tok.start, tok.end),
@@ -1912,6 +2004,7 @@ fn close_construct_field<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
         OpCall { slot: slot, name_start: ns, name_end: ne, args: a, start: x, end: y } => expr_fail(st, tok.start, tok.end),
         Name { start: x, end: y } => expr_fail(st, tok.start, tok.end),
         Integer { start: x, end: y, value: v, overflow: o } => expr_fail(st, tok.start, tok.end),
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => expr_fail(st, tok.start, tok.end),
         Boolean { start: x, end: y, value: v } => expr_fail(st, tok.start, tok.end),
         UnaryNot { value: v, start: x, end: y } => expr_fail(st, tok.start, tok.end),
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: x, end: y } => expr_fail(st, tok.start, tok.end),
@@ -1963,6 +2056,7 @@ fn dotdot_node(st: ExprState, tok: lexer.Token, node: Expr, before: ExprList) ->
         RecordConstruct { type_start: ts, type_end: te, base: b, has_base: hb, fields: f, start: s, end: e } => dotdot_record(st, tok, hb, f),
         Name { start: s, end: e } => expr_fail(st, tok.start, tok.end),
         Integer { start: s, end: e, value: v, overflow: o } => expr_fail(st, tok.start, tok.end),
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => expr_fail(st, tok.start, tok.end),
         Boolean { start: s, end: e, value: v } => expr_fail(st, tok.start, tok.end),
         UnaryNot { value: v, start: s, end: e } => expr_fail(st, tok.start, tok.end),
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => expr_fail(st, tok.start, tok.end),
@@ -1992,6 +2086,7 @@ fn record_frame_parts(node: Expr) -> (result: RecordFrameParts) {
         RecordConstruct { type_start: ts, type_end: te, base: b, has_base: hb, fields: f, start: s, end: e } => RecordFrameParts { ok: true, ts: ts, te: te, f: f, s: s },
         Name { start: s, end: e } => RecordFrameParts { ok: false, ts: 0, te: 0, f: ConstructFieldList.CNil, s: 0 },
         Integer { start: s, end: e, value: v, overflow: o } => RecordFrameParts { ok: false, ts: 0, te: 0, f: ConstructFieldList.CNil, s: 0 },
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => RecordFrameParts { ok: false, ts: 0, te: 0, f: ConstructFieldList.CNil, s: 0 },
         Boolean { start: s, end: e, value: v } => RecordFrameParts { ok: false, ts: 0, te: 0, f: ConstructFieldList.CNil, s: 0 },
         UnaryNot { value: v, start: s, end: e } => RecordFrameParts { ok: false, ts: 0, te: 0, f: ConstructFieldList.CNil, s: 0 },
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => RecordFrameParts { ok: false, ts: 0, te: 0, f: ConstructFieldList.CNil, s: 0 },
@@ -2148,6 +2243,7 @@ fn lt_or_type_args_top<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
         Name { start: s, end: e } => try_generic_call<P, N>(pages, stride, total, st, tok, s, e, before),
         Project { base: b, field_start: f, field_end: g, start: s, end: e, path: p } => lt_generic_project<P, N>(pages, stride, total, st, tok, s, e, p, before),
         Integer { start: s, end: e, value: v, overflow: o } => operator_step(st, tok),
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => operator_step(st, tok),
         Boolean { start: s, end: e, value: v } => operator_step(st, tok),
         UnaryNot { value: v, start: s, end: e } => operator_step(st, tok),
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => operator_step(st, tok),
@@ -2433,6 +2529,7 @@ fn scalar_kind<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, t
         if width == 3 {
             if window.b0 == 117 && window.b1 == 54 && window.b2 == 52 { return 1; }
             if window.b0 == 105 && window.b1 == 54 && window.b2 == 52 { return 2; }
+            if window.b0 == 102 && window.b1 == 54 && window.b2 == 52 { return 9; }
         }
         if width == 4 {
             if window.b0 == 98 && window.b1 == 111 && window.b2 == 111 && window.b3 == 108 { return 3; }
@@ -3735,6 +3832,7 @@ fn check_body<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
 fn check_body_fast_ret(total: u64, ret: Expr) -> (result: BodyReport) {
     return match ret {
         Integer { start: s, end: e, value: v, overflow: ov } => check_body_fast_lit(total, s, e, ret),
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => check_body_fast_lit(total, fs, fe, ret),
         Boolean { start: s, end: e, value: v } => check_body_fast_lit(total, s, e, ret),
         Name { start: s, end: e } => BodyReport { ok: false, bad_start: 0, bad_end: 0, exprs: ExprList.ENil },
         UnaryNot { value: x, start: s, end: e } => BodyReport { ok: false, bad_start: 0, bad_end: 0, exprs: ExprList.ENil },
@@ -3839,6 +3937,7 @@ fn walk_children<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64,
     return match h {
         Name { start: s, end: e } => WalkState { swords: st.swords, work: t, acc: acc, names: st.names, total: st.total, ok: true, bad_start: 0, bad_end: 0 },
         Integer { start: s, end: e, value: v, overflow: o } => WalkState { swords: st.swords, work: t, acc: acc, names: st.names, total: st.total, ok: true, bad_start: 0, bad_end: 0 },
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => WalkState { swords: st.swords, work: t, acc: acc, names: st.names, total: st.total, ok: true, bad_start: 0, bad_end: 0 },
         Boolean { start: s, end: e, value: v } => WalkState { swords: st.swords, work: t, acc: acc, names: st.names, total: st.total, ok: true, bad_start: 0, bad_end: 0 },
         UnaryNot { value: value, start: s, end: e } => WalkState { swords: st.swords, work: ExprList.ECons { head: value, tail: t }, acc: acc, names: st.names, total: st.total, ok: true, bad_start: 0, bad_end: 0 },
         Repeat { value: value, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => WalkState { swords: st.swords, work: ExprList.ECons { head: value, tail: t }, acc: acc, names: st.names, total: st.total, ok: true, bad_start: 0, bad_end: 0 },
@@ -3971,6 +4070,7 @@ fn lower_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
     return match h {
         Name { start: s, end: e } => LowerState { work: t, out: FlatList.ICons { head: FlatOp.PName { start: s, end: e }, tail: st.out } },
         Integer { start: s, end: e, value: v, overflow: o } => LowerState { work: t, out: FlatList.ICons { head: FlatOp.PInt { value: v }, tail: st.out } },
+        Float { start: s, end: e, bits: b, finite: fin } => LowerState { work: t, out: FlatList.ICons { head: FlatOp.PInt { value: b }, tail: st.out } },
         Boolean { start: s, end: e, value: v } => LowerState { work: t, out: FlatList.ICons { head: FlatOp.PBool { value: v }, tail: st.out } },
         UnaryNot { value: value, start: s, end: e } => LowerState { work: ExprList.ECons { head: value, tail: t }, out: FlatList.ICons { head: FlatOp.PNot, tail: st.out } },
         Repeat { value: value, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => lower_repeat<P, N>(pages, stride, total, st, t, value, cs, ce, ck),
@@ -4637,17 +4737,25 @@ fn semantic_identity_equal(a: SemanticIdentity, b: SemanticIdentity) -> (result:
     let mid: u64 = len / 2;
     if a.bytes[mid] != b.bytes[mid] || a.bytes[0] != b.bytes[0] { return false; }
     if len <= 4 { return true; }
-    iterate i up_to 64 carrying rem: u64 = len {
-        if rem <= 8 {
-            iterate j up_to 8 carrying idx: u64 = 0 {
+    iterate i up_to 32 carrying rem: u64 = len {
+        if rem <= 16 {
+            iterate j up_to 16 carrying idx: u64 = 0 {
                 if idx >= rem { return true; }
                 if a.bytes[idx] != b.bytes[idx] { return false; }
                 next idx = idx + 1;
             }
             return true;
         }
-        let base: u64 = rem - 8;
-        if a.bytes[base + 7] != b.bytes[base + 7]
+        let base: u64 = rem - 16;
+        if a.bytes[base + 15] != b.bytes[base + 15]
+            || a.bytes[base + 14] != b.bytes[base + 14]
+            || a.bytes[base + 13] != b.bytes[base + 13]
+            || a.bytes[base + 12] != b.bytes[base + 12]
+            || a.bytes[base + 11] != b.bytes[base + 11]
+            || a.bytes[base + 10] != b.bytes[base + 10]
+            || a.bytes[base + 9] != b.bytes[base + 9]
+            || a.bytes[base + 8] != b.bytes[base + 8]
+            || a.bytes[base + 7] != b.bytes[base + 7]
             || a.bytes[base + 6] != b.bytes[base + 6]
             || a.bytes[base + 5] != b.bytes[base + 5]
             || a.bytes[base + 4] != b.bytes[base + 4]
@@ -4849,6 +4957,7 @@ fn nominal_semantic_span<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
 enum SemType {
     TBool,
     TByte,
+    TF64,
     TInt { width: u64, signed: bool },
     TNamed { start: u64, end: u64 },
     TSeq,
@@ -4871,7 +4980,7 @@ record SemEqWalk { rest: SemTypePairs, ok: bool }
 // Required-type input for bidirectional checking: absent, or present.
 enum ExpTy { XNone, XSome { ty: SemType } }
 fn is_poison(ty: SemType) -> (result: bool) {
-    return match ty { TPoison => true, TBool => false, TByte => false, TInt { width: w, signed: s } => false, TNamed { start: s, end: e } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false };
+    return match ty { TPoison => true, TBool => false, TByte => false, TF64 => false, TInt { width: w, signed: s } => false, TNamed { start: s, end: e } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false };
 }
 fn sem_eq<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: SemType, b: SemType) -> (result: bool) {
     let seed: SemTypePair = SemTypePair { left: a, right: b };
@@ -4901,6 +5010,7 @@ fn sem_eq_nested_pair(left: SemType, right: SemType, rest: SemTypePairs) -> (res
         TSeqExact { element: element, length: length, length_valid: valid } => sem_eq_nested_right(right, element, rest),
         TBool => SemEqWalk { rest: rest, ok: true },
         TByte => SemEqWalk { rest: rest, ok: true },
+        TF64 => SemEqWalk { rest: rest, ok: true },
         TInt { width: w, signed: s } => SemEqWalk { rest: rest, ok: true },
         TNamed { start: s, end: e } => SemEqWalk { rest: rest, ok: true },
         TSeq => SemEqWalk { rest: rest, ok: true },
@@ -4912,6 +5022,7 @@ fn sem_eq_nested_right(right: SemType, element: SemType, rest: SemTypePairs) -> 
         TSeqExact { element: other, length: length, length_valid: valid } => SemEqWalk { rest: SemTypePairs.STPCons { head: SemTypePair { left: element, right: other }, tail: rest }, ok: true },
         TBool => SemEqWalk { rest: rest, ok: true },
         TByte => SemEqWalk { rest: rest, ok: true },
+        TF64 => SemEqWalk { rest: rest, ok: true },
         TInt { width: w, signed: s } => SemEqWalk { rest: rest, ok: true },
         TNamed { start: s, end: e } => SemEqWalk { rest: rest, ok: true },
         TSeq => SemEqWalk { rest: rest, ok: true },
@@ -4922,6 +5033,7 @@ fn sem_eq_shape<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
     return match a {
         TBool => sem_eq_bool(b),
         TByte => sem_eq_byte(b),
+        TF64 => sem_eq_f64(b),
         TInt { width: w, signed: s } => sem_eq_int(b, w, s),
         TNamed { start: s, end: e } => sem_eq_named<P, N>(pages, stride, total, b, s, e),
         TSeq => sem_eq_seq<P, N>(pages, stride, total, b),
@@ -4930,19 +5042,23 @@ fn sem_eq_shape<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
     };
 }
 fn sem_eq_poison(b: SemType) -> (result: bool) {
-    return match b { TPoison => true, TBool => false, TByte => false, TInt { width: w, signed: s } => false, TNamed { start: s, end: e } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false };
+    return match b { TPoison => true, TBool => false, TByte => false, TF64 => false, TInt { width: w, signed: s } => false, TNamed { start: s, end: e } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false };
 }
 fn sem_eq_bool(b: SemType) -> (result: bool) {
-    return match b { TBool => true, TByte => false, TInt { width: w, signed: s } => false, TNamed { start: s, end: e } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false, TPoison => false };
+    return match b { TBool => true, TByte => false, TF64 => false, TInt { width: w, signed: s } => false, TNamed { start: s, end: e } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false, TPoison => false };
 }
 fn sem_eq_byte(b: SemType) -> (result: bool) {
-    return match b { TBool => false, TByte => true, TInt { width: w, signed: s } => false, TNamed { start: s, end: e } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false, TPoison => false };
+    return match b { TBool => false, TByte => true, TF64 => false, TInt { width: w, signed: s } => false, TNamed { start: s, end: e } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false, TPoison => false };
+}
+fn sem_eq_f64(b: SemType) -> (result: bool) {
+    return match b { TBool => false, TByte => false, TF64 => true, TInt { width: w, signed: s } => false, TNamed { start: s, end: e } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false, TPoison => false };
 }
 fn sem_eq_int(b: SemType, w: u64, s: bool) -> (result: bool) {
     return match b {
         TInt { width: w2, signed: s2 } => dlex.int_eq_extra(w, w2, s, s2),
         TBool => false,
         TByte => false,
+        TF64 => false,
         TNamed { start: s3, end: e3 } => false,
         TSeq => false,
         TSeqExact { element: element, length: length, length_valid: length_valid } => false,
@@ -4956,6 +5072,7 @@ fn sem_eq_named<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
         TNamed { start: q2, end: g2 } => sem_eq_named_spans<P, N>(pages, stride, total, start, end, q2, g2),
         TBool => false,
         TByte => false,
+        TF64 => false,
         TInt { width: w, signed: g } => false,
         TSeq => false,
         TSeqExact { element: element, length: length, length_valid: length_valid } => false,
@@ -4982,7 +5099,7 @@ fn generic_type_marker_index(start: u64, end: u64) -> (result: u64) {
     return index;
 }
 fn sem_eq_seq<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, b: SemType) -> (result: bool) {
-    return match b { TSeq => true, TSeqExact { element: element, length: length, length_valid: valid } => true, TBool => false, TByte => false, TInt { width: w, signed: s } => false, TNamed { start: s, end: e } => false, TPoison => false };
+    return match b { TSeq => true, TSeqExact { element: element, length: length, length_valid: valid } => true, TBool => false, TByte => false, TF64 => false, TInt { width: w, signed: s } => false, TNamed { start: s, end: e } => false, TPoison => false };
 }
 // Exact lengths match only exact lengths, and view bounds only view bounds;
 // a view never equals an exact length even when the numbers coincide.
@@ -4995,6 +5112,7 @@ fn sem_eq_seq_exact_shape(b: SemType, length: u64, length_valid: bool) -> (resul
         TSeq => false,
         TBool => false,
         TByte => false,
+        TF64 => false,
         TInt { width: w, signed: s } => false,
         TNamed { start: s, end: e } => false,
         TPoison => false
@@ -5013,6 +5131,7 @@ fn seq_borrow_ok<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64,
         TSeqExact { element: element, length: length, length_valid: valid } => seq_borrow_expected<P, N>(pages, stride, total, expected, element, length, valid),
         TBool => false,
         TByte => false,
+        TF64 => false,
         TInt { width: w, signed: s } => false,
         TNamed { start: s, end: e } => false,
         TSeq => false,
@@ -5025,6 +5144,7 @@ fn seq_borrow_expected<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
         TSeqExact { element: other_element, length: other_length, length_valid: other_valid } => !(other_valid) && view_bound_is_concrete(other_length) && !(length > other_length) && sem_eq_element<P, N>(pages, stride, total, element, other_element),
         TBool => false,
         TByte => false,
+        TF64 => false,
         TInt { width: w, signed: s } => false,
         TNamed { start: s, end: e } => false,
         TSeq => false,
@@ -5045,6 +5165,7 @@ fn sem_eq_seq_elem_exact<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
             TSeqExact { element: eb, length: lb, length_valid: vb } => la == lb && dlex.seq_validity_matches(va, vb) && sem_eq<P, N>(pages, stride, total, ea, eb),
             TBool => false,
             TByte => false,
+            TF64 => false,
             TInt { width: w, signed: s } => false,
             TNamed { start: s, end: e } => false,
             TSeq => false,
@@ -5052,6 +5173,7 @@ fn sem_eq_seq_elem_exact<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
         },
         TBool => sem_eq<P, N>(pages, stride, total, a, b),
         TByte => sem_eq<P, N>(pages, stride, total, a, b),
+        TF64 => sem_eq<P, N>(pages, stride, total, a, b),
         TInt { width: w, signed: s } => sem_eq<P, N>(pages, stride, total, a, b),
         TNamed { start: s, end: e } => sem_eq<P, N>(pages, stride, total, a, b),
         TSeq => sem_eq<P, N>(pages, stride, total, a, b),
@@ -5068,6 +5190,7 @@ fn view_narrow_ok<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
             view_narrow_expected<P, N>(pages, stride, total, expected, actual_elem, actual_len, actual_valid),
         TBool => false,
         TByte => false,
+        TF64 => false,
         TInt { width: w, signed: s } => false,
         TNamed { start: s, end: e } => false,
         TSeq => false,
@@ -5084,6 +5207,7 @@ fn view_narrow_expected<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
                 && sem_eq_seq_elem_exact<P, N>(pages, stride, total, actual_elem, expected_elem),
         TBool => false,
         TByte => false,
+        TF64 => false,
         TInt { width: w, signed: s } => false,
         TNamed { start: s, end: e } => false,
         TSeq => false,
@@ -5099,6 +5223,7 @@ fn view_widen_ok<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64,
             view_widen_expected<P, N>(pages, stride, total, expected, actual_elem, actual_len, actual_valid),
         TBool => false,
         TByte => false,
+        TF64 => false,
         TInt { width: w, signed: s } => false,
         TNamed { start: s, end: e } => false,
         TSeq => false,
@@ -5113,6 +5238,7 @@ fn view_widen_expected<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
                 && sem_eq_element<P, N>(pages, stride, total, actual_elem, expected_elem),
         TBool => false,
         TByte => false,
+        TF64 => false,
         TInt { width: w, signed: s } => false,
         TNamed { start: s, end: e } => false,
         TSeq => false,
@@ -5125,10 +5251,13 @@ fn view_widen_ok_profile<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
     return profile_at_least_minor<P, N>(pages, stride, total, head.version_start, head.version_end, 15);
 }
 fn is_int_ty(ty: SemType) -> (result: bool) {
-    return match ty { TInt { width: w, signed: s } => true, TBool => false, TByte => false, TNamed { start: s, end: e } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false, TPoison => false };
+    return match ty { TInt { width: w, signed: s } => true, TBool => false, TByte => false, TF64 => false, TNamed { start: s, end: e } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false, TPoison => false };
 }
 fn is_bool_ty(ty: SemType) -> (result: bool) {
-    return match ty { TBool => true, TByte => false, TInt { width: w, signed: s } => false, TNamed { start: s, end: e } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false, TPoison => false };
+    return match ty { TBool => true, TByte => false, TF64 => false, TInt { width: w, signed: s } => false, TNamed { start: s, end: e } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false, TPoison => false };
+}
+fn is_f64_ty(ty: SemType) -> (result: bool) {
+    return match ty { TF64 => true, TBool => false, TByte => false, TInt { width: w, signed: s } => false, TNamed { start: s, end: e } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false, TPoison => false };
 }
 
 // Lexical scopes. Bindings never leak out of a block: each if/else branch
@@ -5164,6 +5293,7 @@ record TyRes { ty: SemType, ok: bool }
 fn resolve_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, kind: u64, start: u64, end: u64, rectab: RecordList, enumtab: EnumList, nominals: NominalTypeIdentityList) -> (result: TyRes) {
     if kind == 3 { return TyRes { ty: SemType.TBool, ok: true }; }
     if kind == 4 { return TyRes { ty: SemType.TByte, ok: true }; }
+    if kind == 9 { return TyRes { ty: SemType.TF64, ok: true }; }
     if kind == 1 { return TyRes { ty: SemType.TInt { width: 64, signed: false }, ok: true }; }
     if kind == 2 { return TyRes { ty: SemType.TInt { width: 64, signed: true }, ok: true }; }
     if kind == 6 {
@@ -5296,6 +5426,7 @@ fn resolve_sequence_element<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], s
     if element.kind == 2 { return TyRes { ty: SemType.TInt { width: 64, signed: true }, ok: true }; }
     if element.kind == 3 { return TyRes { ty: SemType.TBool, ok: true }; }
     if element.kind == 4 { return TyRes { ty: SemType.TByte, ok: true }; }
+    if element.kind == 9 { return TyRes { ty: SemType.TF64, ok: true }; }
     if element.kind == 5 { return resolve_seq_elem<P, N>(pages, stride, total, element.start, element.end, rectab, enumtab, nominals); }
     if element.kind == 6 {
         let imported: NominalLookup = nominal_identity_at<P, N>(pages, stride, total, nominals, element.start, element.end);
@@ -5325,6 +5456,7 @@ fn resolve_named_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
         TNamed { start: n, end: m } => resolve_declared_type<P, N>(pages, stride, total, n, m, rectab, enumtab),
         TBool => TyRes { ty: SemType.TBool, ok: true },
         TByte => TyRes { ty: SemType.TByte, ok: true },
+        TF64 => TyRes { ty: SemType.TF64, ok: true },
         TInt { width: w, signed: g } => TyRes { ty: SemType.TInt { width: w, signed: g }, ok: true },
         TSeq => TyRes { ty: SemType.TSeq, ok: true },
         TSeqExact { element: element, length: length, length_valid: valid } => TyRes { ty: SemType.TSeqExact { element: element, length: length, length_valid: valid }, ok: true },
@@ -6156,7 +6288,7 @@ fn record_field_type_identity_long<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_t
         }
         return long_identity_component_span<P, N>(pages, stride, total, build, field.type_start, field.type_end);
     }
-    if field.type_kind == 1 || field.type_kind == 2 || field.type_kind == 3 || field.type_kind == 4 || field.type_kind == 5 || field.type_kind == 7 || field.type_kind == 8 {
+    if field.type_kind == 1 || field.type_kind == 2 || field.type_kind == 3 || field.type_kind == 4 || field.type_kind == 5 || field.type_kind == 7 || field.type_kind == 8 || field.type_kind == 9 {
         return long_identity_component_span<P, N>(pages, stride, total, build, field.type_start, field.type_end);
     }
     return LongIdentityBuild { ..build, valid: false };
@@ -6201,7 +6333,7 @@ fn record_field_type_identity<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P],
         }
         return RecordFieldTypeStep { build: identity_component_span<P, N>(pages, stride, total, build, field.type_start, field.type_end), valid: true, saw_long_ref: false };
     }
-    if field.type_kind == 1 || field.type_kind == 2 || field.type_kind == 3 || field.type_kind == 4 || field.type_kind == 5 || field.type_kind == 7 || field.type_kind == 8 {
+    if field.type_kind == 1 || field.type_kind == 2 || field.type_kind == 3 || field.type_kind == 4 || field.type_kind == 5 || field.type_kind == 7 || field.type_kind == 8 || field.type_kind == 9 {
         if field.type_end < field.type_start || field.type_end > total {
             return RecordFieldTypeStep { build: build, valid: false, saw_long_ref: false };
         }
@@ -6608,6 +6740,7 @@ fn sequence_literal_source_valid<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
         SequenceLiteral { elements: elements, start: s, end: e } => s == start && e == end && sequence_source_elements_match<P, N>(pages, stride, total, elements, expected_count),
         Name { start: s, end: e } => false,
         Integer { start: s, end: e, value: v, overflow: o } => false,
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => false,
         Boolean { start: s, end: e, value: v } => false,
         UnaryNot { value: v, start: s, end: e } => false,
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => false,
@@ -6676,6 +6809,7 @@ fn record_construct_base_present<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
         RecordConstruct { type_start: ts, type_end: te, base: base, has_base: has_base, fields: fields, start: rs, end: re } => has_base,
         Name { start: s, end: e } => false,
         Integer { start: s, end: e, value: v, overflow: o } => false,
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => false,
         Boolean { start: s, end: e, value: v } => false,
         UnaryNot { value: v, start: s, end: e } => false,
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => false,
@@ -6706,6 +6840,7 @@ fn record_construct_source_valid_base<P: Nat, N: Nat>(pages: [[byte; up_to N]; u
         RecordConstruct { type_start: ts, type_end: te, base: base, has_base: has_base, fields: fields, start: rs, end: re } => record_construct_source_parts<P, N>(pages, stride, total, ty, type_start, type_end, expected_base, params, start, end, ts, te, has_base, fields),
         Name { start: s, end: e } => false,
         Integer { start: s, end: e, value: v, overflow: o } => false,
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => false,
         Boolean { start: s, end: e, value: v } => false,
         UnaryNot { value: v, start: s, end: e } => false,
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => false,
@@ -6727,6 +6862,7 @@ fn record_construct_source_parts<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
         TNamed { start: ts, end: te } => (ts == source_type_start && te == source_type_end) || generic_type_marker_index(ts, te) > 1024,
         TBool => false,
         TByte => false,
+        TF64 => false,
         TInt { width: width, signed: signed } => false,
         TSeq => false,
         TSeqExact { element: element, length: length, length_valid: valid } => false,
@@ -6923,6 +7059,7 @@ fn sequence_sem_element(ty: SemType) -> (result: SemType) {
         TSeq => SemType.TPoison,
         TBool => SemType.TPoison,
         TByte => SemType.TPoison,
+        TF64 => SemType.TPoison,
         TInt { width: width, signed: signed } => SemType.TPoison,
         TNamed { start: start, end: end } => SemType.TPoison,
         TPoison => SemType.TPoison
@@ -6934,6 +7071,7 @@ fn sequence_view_type(ty: SemType) -> (result: SemType) {
         TSeq => SemType.TSeq,
         TBool => SemType.TPoison,
         TByte => SemType.TPoison,
+        TF64 => SemType.TPoison,
         TInt { width: width, signed: signed } => SemType.TPoison,
         TNamed { start: start, end: end } => SemType.TPoison,
         TPoison => SemType.TPoison
@@ -6943,6 +7081,7 @@ fn cast_source_ok(ty: SemType) -> (result: bool) {
     return match ty {
         TBool => true,
         TByte => true,
+        TF64 => true,
         TInt { width: width, signed: signed } => true,
         TNamed { start: start, end: end } => false,
         TSeq => false,
@@ -6953,6 +7092,7 @@ fn cast_source_ok(ty: SemType) -> (result: bool) {
 fn cast_target_ok(ty: SemType) -> (result: bool) {
     return match ty {
         TByte => true,
+        TF64 => true,
         TInt { width: width, signed: signed } => true,
         TBool => false,
         TNamed { start: start, end: end } => false,
@@ -6992,6 +7132,7 @@ fn sequence_is_exact_bound(ty: SemType) -> (result: bool) {
         TSeq => false,
         TBool => false,
         TByte => false,
+        TF64 => false,
         TInt { width: w, signed: s } => false,
         TNamed { start: s, end: e } => false,
         TPoison => false
@@ -7135,57 +7276,15 @@ fn sig_lookup<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
 fn sig_table_empty(sigs: SigTab) -> (result: bool) {
     return match sigs { HNil => true, HCons { head: head, tail: tail } => false };
 }
-record NB4 { b0: NominalTypeIdentityList, b1: NominalTypeIdentityList, b2: NominalTypeIdentityList, b3: NominalTypeIdentityList }
-record NB16 { b0: NB4, b1: NB4, b2: NB4, b3: NB4 }
-record NB64 { b0: NB16, b1: NB16, b2: NB16, b3: NB16 }
+record NB64 { buckets: [NominalTypeIdentityList; 64] }
 fn empty_nb64() -> (result: NB64) {
-    let n4: NB4 = NB4 { b0: NominalTypeIdentityList.NINil, b1: NominalTypeIdentityList.NINil, b2: NominalTypeIdentityList.NINil, b3: NominalTypeIdentityList.NINil };
-    let n16: NB16 = NB16 { b0: n4, b1: n4, b2: n4, b3: n4 };
-    return NB64 { b0: n16, b1: n16, b2: n16, b3: n16 };
-}
-fn nb4_get(t: NB4, idx: u64) -> (result: NominalTypeIdentityList) {
-    if idx == 0 { return t.b0; }
-    if idx == 1 { return t.b1; }
-    if idx == 2 { return t.b2; }
-    return t.b3;
-}
-fn nb16_get(t: NB16, idx: u64) -> (result: NominalTypeIdentityList) {
-    let q: u64 = idx / 4;
-    let r: u64 = idx % 4;
-    if q == 0 { return nb4_get(t.b0, r); }
-    if q == 1 { return nb4_get(t.b1, r); }
-    if q == 2 { return nb4_get(t.b2, r); }
-    return nb4_get(t.b3, r);
+    return NB64 { buckets: [NominalTypeIdentityList.NINil; 64] };
 }
 fn nb64_get(t: NB64, idx: u64) -> (result: NominalTypeIdentityList) {
-    let q: u64 = idx / 16;
-    let r: u64 = idx % 16;
-    if q == 0 { return nb16_get(t.b0, r); }
-    if q == 1 { return nb16_get(t.b1, r); }
-    if q == 2 { return nb16_get(t.b2, r); }
-    return nb16_get(t.b3, r);
-}
-fn nb4_prepend(t: NB4, idx: u64, item: NominalTypeIdentity) -> (result: NB4) {
-    if idx == 0 { return NB4 { ..t, b0: NominalTypeIdentityList.NICons { head: item, tail: t.b0 } }; }
-    if idx == 1 { return NB4 { ..t, b1: NominalTypeIdentityList.NICons { head: item, tail: t.b1 } }; }
-    if idx == 2 { return NB4 { ..t, b2: NominalTypeIdentityList.NICons { head: item, tail: t.b2 } }; }
-    return NB4 { ..t, b3: NominalTypeIdentityList.NICons { head: item, tail: t.b3 } };
-}
-fn nb16_prepend(t: NB16, idx: u64, item: NominalTypeIdentity) -> (result: NB16) {
-    let q: u64 = idx / 4;
-    let r: u64 = idx % 4;
-    if q == 0 { return NB16 { ..t, b0: nb4_prepend(t.b0, r, item) }; }
-    if q == 1 { return NB16 { ..t, b1: nb4_prepend(t.b1, r, item) }; }
-    if q == 2 { return NB16 { ..t, b2: nb4_prepend(t.b2, r, item) }; }
-    return NB16 { ..t, b3: nb4_prepend(t.b3, r, item) };
+    return t.buckets[idx];
 }
 fn nb64_prepend(t: NB64, idx: u64, item: NominalTypeIdentity) -> (result: NB64) {
-    let q: u64 = idx / 16;
-    let r: u64 = idx % 16;
-    if q == 0 { return NB64 { ..t, b0: nb16_prepend(t.b0, r, item) }; }
-    if q == 1 { return NB64 { ..t, b1: nb16_prepend(t.b1, r, item) }; }
-    if q == 2 { return NB64 { ..t, b2: nb16_prepend(t.b2, r, item) }; }
-    return NB64 { ..t, b3: nb16_prepend(t.b3, r, item) };
+    return NB64 { buckets: replace(t.buckets, idx, NominalTypeIdentityList.NICons { head: item, tail: t.buckets[idx] }) };
 }
 record NB64Rev { rest: NominalTypeIdentityList, acc: NominalTypeIdentityList }
 fn reverse_nominal_refs(types: NominalTypeIdentityList) -> (result: NominalTypeIdentityList) {
@@ -7296,6 +7395,7 @@ fn is_u64_ty(ty: SemType) -> (result: bool) {
         TInt { width: w, signed: s } => w == 64 && !(s),
         TBool => false,
         TByte => false,
+        TF64 => false,
         TNamed { start: s, end: e } => false,
         TSeq => false,
         TSeqExact { element: element, length: length, length_valid: valid } => false,
@@ -7311,6 +7411,7 @@ fn op_view_bound_ok(ty: SemType, max: u64) -> (result: bool) {
         TSeqExact { element: element, length: length, length_valid: valid } => op_view_element_ok(element) && !(length > max),
         TBool => false,
         TByte => false,
+        TF64 => false,
         TInt { width: w, signed: s } => false,
         TNamed { start: s, end: e } => false,
         TSeq => false,
@@ -7320,6 +7421,7 @@ fn op_view_bound_ok(ty: SemType, max: u64) -> (result: bool) {
 fn op_view_element_ok(element: SemType) -> (result: bool) {
     return match element {
         TByte => true,
+        TF64 => false,
         TBool => false,
         TInt { width: w, signed: s } => false,
         TNamed { start: s, end: e } => false,
@@ -7333,9 +7435,48 @@ fn op_view_element_ok(element: SemType) -> (result: bool) {
 // its contract. Slot 0 takes one u64 index; slots 1-2 take a path view
 // (bound 1024) and a schema view (bound 64); slot 2 takes a third typed
 // value operand that must be resolved.
+fn op_is_byte_seq(ty: SemType) -> (result: bool) {
+    return match ty {
+        TSeqExact { element: elem, length: length, length_valid: valid } => op_view_element_ok(elem) && length > 0,
+        TSeq => true,
+        TBool => false,
+        TByte => false,
+        TF64 => false,
+        TInt { width: w, signed: g } => false,
+        TNamed { start: s, end: e } => false,
+        TPoison => false
+    };
+}
 fn op_operand_kind<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, slot: u64, index: u64, ty: SemType, nominals: NominalTypeIdentityList, rectab: RecordList, enumtab: EnumList) -> (result: u64) {
     if slot == 1 { return op_read_operand_kind(index, ty); }
     if slot == 2 { return op_write_operand_kind<P, N>(pages, stride, total, index, ty, nominals, rectab, enumtab); }
+    if slot == 12 { return op_value_resolved_kind<P, N>(pages, stride, total, ty, nominals, rectab, enumtab, 67); }
+    if slot == 13 {
+        if index == 0 { return select(op_view_bound_ok(ty, 1024), 0, 60); }
+        if index == 1 { return select(op_view_bound_ok(ty, 64), 0, 61); }
+        return op_value_resolved_kind<P, N>(pages, stride, total, ty, nominals, rectab, enumtab, 67);
+    }
+    if slot == 14 || slot == 19 {
+        if index == 0 || index == 1 { return select(op_is_byte_seq(ty), 0, 60); }
+        return 60;
+    }
+    if slot == 15 || slot == 17 { return op_fs_operand_kind(index, ty); }
+    if slot == 16 {
+        if index == 0 { return select(is_u64_ty(ty) || op_is_byte_seq(ty), 0, 56); }
+        return select(op_is_byte_seq(ty), 0, 60);
+    }
+    if slot == 18 || slot == 22 { return select(op_is_byte_seq(ty), 0, 60); }
+    if slot == 20 {
+        if index == 0 { return select(is_u64_ty(ty) || op_is_byte_seq(ty), 0, 56); }
+        if index == 1 { return select(is_u64_ty(ty), 0, 56); }
+        return select(op_is_byte_seq(ty), 0, 60);
+    }
+    if slot == 21 { return select(op_is_byte_seq(ty), 0, 60); }
+    if slot == 26 {
+        if index == 0 { return select(op_is_byte_seq(ty), 0, 60); }
+        return op_value_resolved_kind<P, N>(pages, stride, total, ty, nominals, rectab, enumtab, 67);
+    }
+    if slot >= 27 && slot <= 29 { return select(is_f64_ty(ty), 0, 56); }
     return op_fs_operand_kind(index, ty);
 }
 fn op_fs_operand_kind(index: u64, ty: SemType) -> (result: u64) {
@@ -7370,6 +7511,7 @@ fn op_value_resolved_kind<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], str
         TNamed { start: s, end: e } => op_named_resolved_kind<P, N>(pages, stride, total, nominals, rectab, enumtab, s, e, kind),
         TBool => 0,
         TByte => 0,
+        TF64 => 0,
         TInt { width: w, signed: s } => 0,
         TSeq => 0,
         TSeqExact { element: element, length: length, length_valid: valid } => 0,
@@ -7416,6 +7558,7 @@ fn op_source_valid<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
         OpCall { slot: found, name_start: fns, name_end: fne, args: a, start: s, end: e } => found == slot && fns == ns && fne == ne && s == start && e == end && count_exprs<P, N>(pages, stride, total, a) == argc,
         Name { start: s, end: e } => false,
         Integer { start: s, end: e, value: v, overflow: o } => false,
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => false,
         Boolean { start: s, end: e, value: v } => false,
         UnaryNot { value: v, start: s, end: e } => false,
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => false,
@@ -7483,6 +7626,7 @@ fn specialize_call_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
         TSeqExact { element: element, length: length, length_valid: valid } => specialize_call_sequence<P, N>(pages, stride, total, st, element, length, valid, args),
         TBool => ty,
         TByte => ty,
+        TF64 => ty,
         TInt { width: width, signed: signed } => ty,
         TSeq => ty,
         TPoison => ty
@@ -7521,6 +7665,7 @@ fn specialize_call_child<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stri
         TSeqExact { element: nested, length: length, length_valid: valid } => specialize_inner_sequence<P, N>(pages, stride, total, st, nested, length, valid, args),
         TBool => child,
         TByte => child,
+        TF64 => child,
         TInt { width: width, signed: signed } => child,
         TSeq => child,
         TPoison => child
@@ -7539,6 +7684,7 @@ fn specialize_call_leaf<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
         TNamed { start: start, end: end } => specialize_call_named<P, N>(pages, stride, total, st, start, end, args),
         TBool => ty,
         TByte => ty,
+        TF64 => ty,
         TInt { width: width, signed: signed } => ty,
         TSeq => ty,
         TSeqExact { element: nested, length: length, length_valid: valid } => ty,
@@ -7759,6 +7905,7 @@ fn expr_span(e: Expr) -> (result: ExprSpan) {
     return match e {
         Name { start: s, end: e2 } => ExprSpan { start: s, end: e2 },
         Integer { start: s, end: e2, value: v, overflow: o } => ExprSpan { start: s, end: e2 },
+        Float { start: s, end: e2, bits: b, finite: fin } => ExprSpan { start: s, end: e2 },
         Boolean { start: s, end: e2, value: v } => ExprSpan { start: s, end: e2 },
         UnaryNot { value: value, start: s, end: e2 } => ExprSpan { start: s, end: e2 },
         Repeat { value: value, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e2 } => ExprSpan { start: s, end: e2 },
@@ -8320,7 +8467,7 @@ fn first_fail_span_cons(st: FailSpanScan, obl: Obligation, rest: OblList) -> (re
 // valid elements; record fields the same; enum payloads reject sequences
 // outright. Qualified spellings fail with the context family.
 fn check_field_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, kind: u64, start: u64, end: u64, rectab: RecordList, enumtab: EnumList, ctx: u64, nominals: NominalTypeIdentityList) -> (result: OblList) {
-    if kind == 1 || kind == 2 || kind == 3 || kind == 4 { return OblList.LNil; }
+    if kind == 1 || kind == 2 || kind == 3 || kind == 4 || kind == 9 { return OblList.LNil; }
     if kind == 5 {
         let imported: NominalLookup = nominal_identity_at<P, N>(pages, stride, total, nominals, start, end);
         if imported.found { return OblList.LNil; }
@@ -8343,6 +8490,7 @@ fn check_named_field_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], str
         TNamed { start: n, end: m } => check_declared_field_type<P, N>(pages, stride, total, n, m, rectab, enumtab, ctx),
         TBool => OblList.LNil,
         TByte => OblList.LNil,
+        TF64 => OblList.LNil,
         TInt { width: w, signed: g } => OblList.LNil,
         TSeq => OblList.LNil,
         TSeqExact { element: element, length: length, length_valid: valid } => OblList.LNil,

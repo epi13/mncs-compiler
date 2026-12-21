@@ -1,0 +1,57 @@
+{
+  "schema_version": "mncs.compiler.generation-substantiation-audit/1",
+  "observed_at": "2026-12-21T04:51:33Z",
+  "audited_generation": "gen6_35b9065",
+  "audited_artifact_sha256": "f21568284291d2cda892f7a9911b3317f85d29e3ede15bb6c87dbaef67073bfa",
+  "findings": {
+    "implemented_in_mncs_and_exercised_in_self_hosting": [
+      "src/compiler/source.mncs",
+      "src/compiler/lexer.mncs",
+      "src/compiler/parser.mncs",
+      "src/compiler/segment.mncs",
+      "src/compiler/decl_lex.mncs",
+      "src/compiler/decl.mncs",
+      "src/compiler/decl_prove.mncs",
+      "src/compiler/flow.mncs",
+      "src/compiler/ssa.mncs",
+      "src/compiler/project.mncs",
+      "src/compiler/vm_emit.mncs"
+    ],
+    "mncs_policy_modules_with_native_tests_but_python_runtime_mirrors_in_gen6": [
+      {
+        "module": "src/compiler/c11_backend_policy.mncs",
+        "note": "Native policy tested by c11_backend_policy_suite.mncs; C11 codegen itself in tools/mncs_c11_backend.py (Python)."
+      },
+      {
+        "module": "src/compiler/parallel_policy.mncs",
+        "note": "Native policy tested by parallel_policy_suite.mncs; Gen 6 tools/parallel_compiler.py mirrored admission rules in Python and only parallelized 9 independent invocations (not a single compilation request)."
+      },
+      {
+        "module": "src/compiler/incremental_policy.mncs",
+        "note": "Native policy tested by incremental_policy_suite.mncs; Gen 6 tools/incremental_compiler.py performed invocation/closure artifact + interface-hash caching, not internal semantic fact reuse."
+      },
+      {
+        "module": "src/compiler/qualification_policy.mncs",
+        "note": "Native policy tested by qualification_policy_suite.mncs; tools/promotion_readiness.py mirrors gate checks in Python."
+      }
+    ],
+    "implemented_in_rust": [
+      "mncs-vm/src/fast_engine.rs (dense-slot compiled execution engine: verified 9.08x cli-dispatch speedup, bit-identical steps/cells/return_digest)",
+      "mncs-vm/src/bin/mncs-vm.rs (deterministic --workers N batch runner and admission boundary)",
+      "mncs-language (Stage-0 locked reference oracle 6a3f6907, never modified by compiler runs)"
+    ],
+    "implemented_in_python_host_harnesses": [
+      "tools/native_vm_artifact.py (transport decoding & artifact sealing)",
+      "tools/mncs_c11_backend.py (SSA -> ISO C11 emission + clang/gcc invocation; 6 targets / 32 cases in Gen 6)",
+      "tools/parallel_compiler.py (multi-invocation batch driver; Gen 6 4w efficiency 54.8% due to single-target cli-dispatch critical path)",
+      "tools/incremental_compiler.py (content-addressed artifact & interface-digest cache driver)",
+      "tools/ecosystem_gen6_expansion.py & tools/family_production_expansion.py (differential qualification harnesses)"
+    ],
+    "corrections_identified_for_gen7": [
+      "Stale gap classification: evidence/ecosystem-gap-classification-20261220.json reflected Gen 5 (98/477); superseded by evidence/ecosystem-gap-classification-post-gen6-20261221.json reflecting actual Gen 6 (294/478).",
+      "Multicore scope clarity: Gen 6 2.191x speedup was multi-invocation batch throughput (9 targets), not single-request parallel compilation; Gen 7 adds single-request multi-module DAG parallelism.",
+      "Incremental scope clarity: Gen 6 100% unchanged step avoidance was invocation-level caching; Gen 7 adds per-module semantic fact (parse/proof/SSA) reuse including on the compiler source closure.",
+      "Native C11 scope clarity: Gen 6 qualified 6 small/medium targets; Gen 7 expands C11 to large production applications and standalone native compiler executables."
+    ]
+  }
+}

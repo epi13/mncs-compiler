@@ -1,0 +1,54 @@
+{
+  "schema_version": "mncs.compiler.vm-engine-optimization-attribution/1",
+  "observed_at": "2026-12-21T05:50:00Z",
+  "campaign": "gen7_compiler_advancement_20261221",
+  "attribution_class": "vm_engine_only",
+  "compiler_artifact_held_constant": {
+    "generation": "gen6_35b9065",
+    "artifact_sha256": "f21568284291d2cda892f7a9911b3317f85d29e3ede15bb6c87dbaef67073bfa"
+  },
+  "workload": {
+    "target": "cli-dispatch",
+    "callable": "mncs:0.2:function:mncs.cli.app.v1::dispatch",
+    "source_pages": 122,
+    "deterministic_steps": 165354354,
+    "deterministic_max_memory_cells": 698242,
+    "deterministic_max_call_depth": 49,
+    "return_digest": "sha256:4a689262637342ff2915fc556a0ed2ae3e52d3f11e6f05400eacf30c17873927"
+  },
+  "baseline_vm": {
+    "repository": "mncs-vm",
+    "revision": "49b46c7d0eec5636a5f7f3af9c0dfb6b6e1a49e5",
+    "interleaved_wall_seconds": [19.3821, 19.5067, 19.4306],
+    "median_wall_seconds": 19.4306
+  },
+  "optimized_vm": {
+    "repository": "mncs-vm",
+    "revision": "cad115463cb52d61125dc5f8b9b94bf35a01d878",
+    "binary_sha256": "8d4dd4476c2d9ce195fdf502ffbb3d1fc370459710329184621c3106c835bf2d",
+    "interleaved_wall_seconds": [17.3909, 17.4780, 17.5169],
+    "median_wall_seconds": 17.4780,
+    "optimizations": [
+      "Eliminated per-return heap Vec allocation and double Value clone on single-value CompiledTerm::Return",
+      "Added bind_entry_fast_owned moving scratch_vals directly without redundant second type check or clone",
+      "Pre-resolved O(1) field hint indices on RecordProject and FinitePayloadProject via field_arc_hint",
+      "Replaced ValueCellAccounting::storage HashMap<StorageKey, StorageNode> with zero-allocation FxBuildHasher HashMap<StorageKey, u64> preserving exact cells(), storage_node_count(), and references_of()",
+      "Pre-interned zero-payload unit FiniteConstruct values and added scalar slot fast-paths (insert_scalar_slot / replace_scalar)",
+      "Cached CompiledFunction across intra-function branches and enabled thin LTO with codegen-units=1",
+      "Implemented canonical SsaInstructionKind::FloatIntrinsic (sin, cos, neg) with non-finite traps in both engine.rs and fast_engine.rs"
+    ]
+  },
+  "comparison": {
+    "total_wall_speedup": 1.1117,
+    "total_wall_reduction_pct": 10.05,
+    "exact_output_parity": true,
+    "exact_steps_parity": true,
+    "exact_memory_cells_parity": true,
+    "exact_call_depth_parity": true
+  },
+  "vm_tests_verified": {
+    "lib_tests": "27 passed, 0 failed",
+    "float_execution_tests": "2 passed, 0 failed (including float_intrinsics_sin_cos_neg_match_language_oracle)",
+    "engine_fast_engine_differential_tests": "67 passed, 0 failed"
+  }
+}

@@ -37,6 +37,7 @@ fn scalar_pattern_valid(ty: dcore.SemType, negative: bool, value: u64, overflow:
         TInt { width: width, signed: signed } => dlex.scalar_pattern_valid_int(width, signed, negative, value),
         TBool => false,
         TByte => false,
+        TF64 => false,
         TNamed { start: s, end: e } => false,
         TSeq => false,
         TSeqExact { element: element, length: length, length_valid: valid } => false,
@@ -344,6 +345,7 @@ fn verify_top_repeat<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: 
         TSeqExact { element: expected_element, length: length, length_valid: valid } => verify_top_repeat_exact<P, N>(pages, stride, total, st, t, ty, element, expected_element, length, valid, count),
         TBool => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
         TByte => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
+        TF64 => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
         TInt { width: w, signed: g } => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
         TNamed { start: s, end: e } => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
         TSeq => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
@@ -367,6 +369,7 @@ fn verify_top_sequence_literal<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
         TSeqExact { element: expected_element, length: length, length_valid: valid } => verify_top_seq_elements<P, N>(pages, stride, total, st, t, ty, element, expected_element, length, valid, count, start, end),
         TBool => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
         TByte => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
+        TF64 => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
         TInt { width: w, signed: g } => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
         TNamed { start: s, end: e } => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
         TSeq => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
@@ -463,7 +466,7 @@ fn verify_top_finite_subject<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
     return dcore.TDepth { rest: t, stack: dcore.TyStack.WCons { head: ty, tail: remaining }, depth: st.depth, ok: true };
 }
 fn is_named_ty(ty: dcore.SemType) -> (result: bool) {
-    return match ty { TNamed { start: s, end: e } => true, TBool => false, TByte => false, TInt { width: w, signed: g } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false, TPoison => false };
+    return match ty { TNamed { start: s, end: e } => true, TBool => false, TByte => false, TF64 => false, TInt { width: w, signed: g } => false, TSeq => false, TSeqExact { element: t, length: n, length_valid: v } => false, TPoison => false };
 }
 // Construction pops one value per checked field occurrence and pushes the
 // enum type. Field identity and value types belong to the checking step;
@@ -526,6 +529,7 @@ fn enum_construct_source_valid<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
         Project { base: base, field_start: fs, field_end: fe, start: es, end: ee, path: path } => enum_construct_project_source<P, N>(pages, stride, total, ty, variant_start, variant_end, params, start, end, base, fs, fe, path),
         Name { start: ns, end: ne } => false,
         Integer { start: ns, end: ne, value: value, overflow: overflow } => false,
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => false,
         Boolean { start: ns, end: ne, value: value } => false,
         UnaryNot { value: value, start: ns, end: ne } => false,
         Repeat { value: value, count_start: cs, count_end: ce, count_kind: ck, start: ns, end: ne } => false,
@@ -542,6 +546,7 @@ fn enum_construct_project_source<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
     return match base {
         Name { start: type_start, end: type_end } => enum_construct_source_parts<P, N>(pages, stride, total, ty, variant_start, variant_end, params, start, end, type_start, type_end, field_start, field_end, dcore.ConstructFieldList.CNil),
         Integer { start: s, end: e, value: value, overflow: overflow } => false,
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => false,
         Boolean { start: s, end: e, value: value } => false,
         UnaryNot { value: value, start: s, end: e } => false,
         Repeat { value: value, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => false,
@@ -568,6 +573,7 @@ fn enum_construct_source_parts<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
         TNamed { start: ts, end: te } => (ts == type_start && te == type_end) || dcore.generic_type_marker_index(ts, te) > 1024,
         TBool => false,
         TByte => false,
+        TF64 => false,
         TInt { width: width, signed: signed } => false,
         TSeq => false,
         TSeqExact { element: element, length: length, length_valid: valid } => false,
@@ -666,6 +672,7 @@ fn verify_top_proj_base<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
         TNamed { start: ns, end: ne } => dcore.TDepth { rest: t, stack: dcore.TyStack.WCons { head: ty, tail: rest }, depth: st.depth, ok: true },
         TBool => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
         TByte => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
+        TF64 => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
         TInt { width: w, signed: g } => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
         TSeq => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
         TSeqExact { element: e, length: l, length_valid: v } => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
@@ -680,6 +687,7 @@ fn verify_top_sequence_length<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P],
         TSeqExact { element: element, length: length, length_valid: valid } => dcore.TDepth { rest: t, stack: dcore.TyStack.WCons { head: ty, tail: rest }, depth: st.depth, ok: true },
         TBool => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
         TByte => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
+        TF64 => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
         TInt { width: width, signed: signed } => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
         TNamed { start: start, end: end } => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false },
         TPoison => dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false }
@@ -690,6 +698,7 @@ fn project_is_len<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
         Project { base: base, field_start: fs, field_end: fe, start: s, end: e, path: path } => fs == fstart && fe == fend && s == start && e == end && dcore.span_is_len<P, N>(pages, stride, total, fs, fe),
         Name { start: s, end: e } => false,
         Integer { start: s, end: e, value: v, overflow: o } => false,
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => false,
         Boolean { start: s, end: e, value: v } => false,
         UnaryNot { value: v, start: s, end: e } => false,
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => false,
@@ -817,7 +826,8 @@ fn sem_kont_empty<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
 fn sem_job<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, job: dcore.SemJob) -> (result: dcore.SemState) {
     return match job.e {
         Name { start: s, end: e } => finish_name<P, N>(pages, stride, total, st, s, e, job.exp),
-        Integer { start: s, end: e, value: v, overflow: o } => finish_int(st, v, s, e, job.exp),
+        Integer { start: s, end: e, value: v, overflow: o } => finish_int<P, N>(pages, stride, total, st, v, s, e, job.exp),
+        Float { start: s, end: e, bits: b, finite: fin } => finish_float(st, b, fin, s, e, job.exp),
         Boolean { start: s, end: e, value: v } => finish_bool(st, v, s, e, job.exp),
         UnaryNot { value: value, start: s, end: e } => seed_not(st, value, s, e, job.exp),
         Repeat { value: value, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e } => seed_repeat<P, N>(pages, stride, total, st, value, cs, ce, ck, s, e, job.exp),
@@ -858,6 +868,7 @@ fn apply_scalar_match_subject<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P],
         TBool => dcore.sem_drain(sem_emit_scalar_arm_mismatch<P, N>(pages, stride, total, st, arms, start, end)),
         TNamed { start: es, end: ee } => seed_scalar_match_named<P, N>(pages, stride, total, st, arms, start, end, es, ee, ss, se),
         TByte => dcore.sem_drain(dcore.sem_emit(st, 2, start, end, 1)),
+        TF64 => dcore.sem_drain(dcore.sem_emit(st, 2, start, end, 1)),
         TSeq => dcore.sem_drain(dcore.sem_emit(st, 2, start, end, 1)),
         TSeqExact { element: element, length: length, length_valid: valid } => dcore.sem_drain(dcore.sem_emit(st, 2, start, end, 1)),
         TPoison => dcore.sem_drain(dcore.sem_emit(st, 2, start, end, 1))
@@ -952,6 +963,7 @@ fn apply_finite_subject<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
         TInt { width: w, signed: g } => dcore.sem_drain(dcore.sem_emit(st, 51, ss, se, 1)),
         TBool => check_bool_arms<P, N>(pages, stride, total, st, arms, result_ty, sty, start, end),
         TByte => dcore.sem_drain(dcore.sem_emit(st, 51, ss, se, 1)),
+        TF64 => dcore.sem_drain(dcore.sem_emit(st, 51, ss, se, 1)),
         TSeq => dcore.sem_drain(dcore.sem_emit(st, 51, ss, se, 1)),
         TSeqExact { element: element, length: length, length_valid: valid } => dcore.sem_drain(dcore.sem_emit(st, 51, ss, se, 1)),
         TPoison => dcore.sem_drain(dcore.sem_emit(st, 2, start, end, 1))
@@ -1481,6 +1493,7 @@ fn is_sequence_sem(ty: dcore.SemType) -> (result: bool) {
         TSeqExact { element: element, length: length, length_valid: valid } => true,
         TBool => false,
         TByte => false,
+        TF64 => false,
         TInt { width: width, signed: signed } => false,
         TNamed { start: start, end: end } => false,
         TPoison => false
@@ -1508,6 +1521,7 @@ fn index_bound(ty: dcore.SemType) -> (result: dlex.IndexBound) {
         TSeq => dlex.IndexBound { exact: false, length: 0 },
         TBool => dlex.IndexBound { exact: false, length: 0 },
         TByte => dlex.IndexBound { exact: false, length: 0 },
+        TF64 => dlex.IndexBound { exact: false, length: 0 },
         TInt { width: width, signed: signed } => dlex.IndexBound { exact: false, length: 0 },
         TNamed { start: start, end: end } => dlex.IndexBound { exact: false, length: 0 },
         TPoison => dlex.IndexBound { exact: false, length: 0 }
@@ -1557,6 +1571,7 @@ fn finish_slice<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
 fn is_index_outside(index: dcore.Expr, length: u64) -> (result: bool) {
     return match index {
         Integer { start: start, end: end, value: value, overflow: overflow } => !(overflow) && value >= length,
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => false,
         Name { start: start, end: end } => false,
         Boolean { start: start, end: end, value: value } => false,
         UnaryNot { value: value, start: start, end: end } => false,
@@ -1919,6 +1934,7 @@ fn seed_repeat_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u
         TSeq => seed_repeat_job(st, value, count, start, end, exp, dcore.ExpTy.XNone),
         TBool => dcore.sem_drain(dcore.sem_emit(st, 2, start, end, 1)),
         TByte => dcore.sem_drain(dcore.sem_emit(st, 2, start, end, 1)),
+        TF64 => dcore.sem_drain(dcore.sem_emit(st, 2, start, end, 1)),
         TInt { width: w, signed: g } => dcore.sem_drain(dcore.sem_emit(st, 2, start, end, 1)),
         TNamed { start: s, end: e } => dcore.sem_drain(dcore.sem_emit(st, 2, start, end, 1)),
         TPoison => dcore.sem_drain(dcore.sem_emit(st, 2, start, end, 1))
@@ -1949,26 +1965,48 @@ fn finish_name_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
     if dcore.seq_borrow_ok<P, N>(pages, stride, total, ty, r) || dcore.view_widen_ok_profile<P, N>(pages, stride, total, ty, r) { return dcore.sem_accept_top(st, r, dcore.TOp.TName { ty: r, start: start, end: end }); }
     return dcore.sem_emit_top(dcore.sem_accept(dcore.sem_emit(st, 2, start, end, 1), ty), dcore.TOp.TName { ty: ty, start: start, end: end });
 }
-fn finish_int(st: dcore.SemState, value: u64, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
+fn finish_int<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, value: u64, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
     return match exp {
         XNone => finish_int_plain(st, value, start, end),
-        XSome { ty: r } => finish_int_req(st, value, r, start, end)
+        XSome { ty: r } => finish_int_req<P, N>(pages, stride, total, st, value, r, start, end)
     };
 }
 fn finish_int_plain(st: dcore.SemState, value: u64, start: u64, end: u64) -> (result: dcore.SemState) {
     let ty: dcore.SemType = dcore.SemType.TInt { width: 64, signed: true };
     return dcore.sem_accept_top(st, ty, dcore.TOp.TInt { value: value, ty: ty, start: start, end: end });
 }
-fn finish_int_req(st: dcore.SemState, value: u64, r: dcore.SemType, start: u64, end: u64) -> (result: dcore.SemState) {
+fn finish_int_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, value: u64, r: dcore.SemType, start: u64, end: u64) -> (result: dcore.SemState) {
     return match r {
         TInt { width: w, signed: g } => dcore.sem_accept_top(st, r, dcore.TOp.TInt { value: value, ty: r, start: start, end: end }),
         TByte => finish_int_byte(st, value, start, end),
+        TF64 => finish_int_f64<P, N>(pages, stride, total, st, value, start, end),
         TBool => finish_int_fail(st, value, start, end),
         TNamed { start: n, end: m } => finish_int_fail(st, value, start, end),
         TSeq => finish_int_fail(st, value, start, end),
         TSeqExact { element: element, length: length, length_valid: valid } => finish_int_fail(st, value, start, end),
         TPoison => finish_int_fail(st, value, start, end)
     };
+}
+fn finish_int_f64<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, value: u64, start: u64, end: u64) -> (result: dcore.SemState) {
+    let is_neg: bool = end > start && segment.byte_at_global<P, N>(pages, stride, total, start) == 45;
+    let mag: u64 = select(is_neg, 0 -% value, value);
+    let bits: u64 = dlex.u64_to_f64_bits(mag, is_neg);
+    return dcore.sem_accept_top(st, dcore.SemType.TF64, dcore.TOp.TInt { value: bits, ty: dcore.SemType.TF64, start: start, end: end });
+}
+fn finish_float(st: dcore.SemState, bits: u64, finite: bool, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
+    if !(finite) {
+        return dcore.sem_drain(dcore.sem_emit(st, 3, start, end, 1));
+    }
+    return match exp {
+        XNone => dcore.sem_accept_top(st, dcore.SemType.TF64, dcore.TOp.TInt { value: bits, ty: dcore.SemType.TF64, start: start, end: end }),
+        XSome { ty: r } => finish_float_req(st, bits, r, start, end)
+    };
+}
+fn finish_float_req(st: dcore.SemState, bits: u64, r: dcore.SemType, start: u64, end: u64) -> (result: dcore.SemState) {
+    if dcore.is_f64_ty(r) {
+        return dcore.sem_accept_top(st, dcore.SemType.TF64, dcore.TOp.TInt { value: bits, ty: dcore.SemType.TF64, start: start, end: end });
+    }
+    return dcore.sem_emit_top(dcore.sem_accept(dcore.sem_emit(st, 3, start, end, 1), dcore.SemType.TF64), dcore.TOp.TInt { value: bits, ty: dcore.SemType.TF64, start: start, end: end });
 }
 fn finish_int_byte(st: dcore.SemState, value: u64, start: u64, end: u64) -> (result: dcore.SemState) {
     if value <= 255 { return dcore.sem_accept_top(st, dcore.SemType.TByte, dcore.TOp.TInt { value: value, ty: dcore.SemType.TByte, start: start, end: end }); }
@@ -1988,6 +2026,7 @@ fn finish_bool_req(st: dcore.SemState, value: bool, r: dcore.SemType, start: u64
     return match r {
         TBool => dcore.sem_accept_top(st, dcore.SemType.TBool, dcore.TOp.TBool { value: value, ty: dcore.SemType.TBool, start: start, end: end }),
         TByte => finish_bool_fail(st, value, start, end),
+        TF64 => finish_bool_fail(st, value, start, end),
         TInt { width: w, signed: g } => finish_bool_fail(st, value, start, end),
         TNamed { start: n, end: m } => finish_bool_fail(st, value, start, end),
         TSeq => finish_bool_fail(st, value, start, end),
@@ -2002,6 +2041,7 @@ fn is_integer_literal(e: dcore.Expr) -> (result: bool) {
     return match e {
         Name { start: s, end: e2 } => false,
         Integer { start: s, end: e2, value: v, overflow: o } => true,
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => false,
         Boolean { start: s, end: e2, value: v } => false,
         UnaryNot { value: value, start: s, end: e2 } => false,
         Repeat { value: value, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e2 } => false,
@@ -2056,9 +2096,10 @@ fn concat_tops_rev<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
 fn concat_tops_rev_step(st: dcore.TopsConcat) -> (result: dcore.TopsConcat) {
     return match st.rest { PNil => st, PCons { head: h, tail: t } => dcore.TopsConcat { rest: t, acc: dcore.TOpList.PCons { head: h, tail: st.acc } } };
 }
-fn finish_int_expr(st: dcore.SemState, left: dcore.Expr, exp: dcore.ExpTy) -> (result: dcore.SemState) {
+fn finish_int_expr<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, left: dcore.Expr, exp: dcore.ExpTy) -> (result: dcore.SemState) {
     return match left {
-        Integer { start: s, end: e, value: v, overflow: o } => finish_int(st, v, s, e, exp),
+        Integer { start: s, end: e, value: v, overflow: o } => finish_int<P, N>(pages, stride, total, st, v, s, e, exp),
+        Float { start: s, end: e, bits: b, finite: fin } => finish_float(st, b, fin, s, e, exp),
         Name { start: s, end: e } => dcore.sem_drain(st),
         Boolean { start: s, end: e, value: v } => dcore.sem_drain(st),
         UnaryNot { value: value, start: s, end: e } => dcore.sem_drain(st),
@@ -2082,7 +2123,7 @@ fn apply_bin_lit_r<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
     let total_tops: u64 = dcore.count_tops<P, N>(pages, stride, total, st.tops);
     let delta: u64 = dlex.safe_sub(total_tops, prior_tops);
     let split: dcore.TopsPrefixSplit = split_tops_prefix<P, N>(pages, stride, total, st.tops, delta);
-    let left_st: dcore.SemState = finish_int_expr(dcore.SemState { ..st, tops: split.rest }, left, dcore.ExpTy.XSome { ty: rty });
+    let left_st: dcore.SemState = finish_int_expr<P, N>(pages, stride, total, dcore.SemState { ..st, tops: split.rest }, left, dcore.ExpTy.XSome { ty: rty });
     let merged_tops: dcore.TOpList = concat_tops_rev<P, N>(pages, stride, total, split.taken, left_st.tops);
     let merged_st: dcore.SemState = dcore.SemState { ..left_st, tops: merged_tops, last_ty: rty, failed: left_st.failed || total_tops < prior_tops || !(split.ok) };
     return apply_bin_r<P, N>(pages, stride, total, merged_st, op, left_st.last_ty, start, end, rlit, exp);
@@ -2090,6 +2131,7 @@ fn apply_bin_lit_r<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
 fn nonzero_lit(e: dcore.Expr) -> (result: bool) {
     return match e {
         Integer { start: s, end: e2, value: v, overflow: o } => dlex.nonzero_val(v),
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => false,
         Name { start: s, end: e2 } => false,
         Boolean { start: s, end: e2, value: v } => false,
         UnaryNot { value: value, start: s, end: e2 } => false,
@@ -2137,6 +2179,7 @@ fn seed_sequence_literal_expected<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to
         TSeq => dcore.sem_drain(dcore.sem_emit(st, 101, start, end, 1)),
         TBool => dcore.sem_drain(dcore.sem_emit(st, 101, start, end, 1)),
         TByte => dcore.sem_drain(dcore.sem_emit(st, 101, start, end, 1)),
+        TF64 => dcore.sem_drain(dcore.sem_emit(st, 101, start, end, 1)),
         TInt { width: w, signed: g } => dcore.sem_drain(dcore.sem_emit(st, 101, start, end, 1)),
         TNamed { start: ns, end: ne } => dcore.sem_drain(dcore.sem_emit(st, 101, start, end, 1)),
         TPoison => dcore.sem_drain(dcore.sem_emit(st, 101, start, end, 1))
@@ -2253,6 +2296,15 @@ fn recover_poisoned_binop(st: dcore.SemState, op: u64, ty: dcore.SemType, start:
 }
 fn finish_bin_class<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, op: u64, lty: dcore.SemType, rty: dcore.SemType, start: u64, end: u64, rlit: bool) -> (result: dcore.SemState) {
     let cls: u64 = dcore.op_class(op);
+    if dcore.is_f64_ty(lty) {
+        if op == 50 || op == 51 || op == 52 || op == 53 {
+            return dcore.sem_accept_top(st, lty, dcore.TOp.TBin { op: op, ty: lty, start: start, end: end });
+        }
+        if cls == 2 {
+            return dcore.sem_accept_top(st, dcore.SemType.TBool, dcore.TOp.TBin { op: op, ty: dcore.SemType.TBool, start: start, end: end });
+        }
+        return dcore.sem_drain(dcore.sem_emit(st, 8, start, end, 1));
+    }
     if cls == 1 { return finish_bin_divmod(st, op, lty, start, end, rlit); }
     if cls == 2 { return finish_bin_cmp(st, op, lty, start, end); }
     if cls == 3 { return finish_bin_boolop(st, op, lty, start, end); }
@@ -2263,6 +2315,7 @@ fn arith_int_or_byte(st: dcore.SemState, lty: dcore.SemType, start: u64, end: u6
     return match lty {
         TInt { width: w, signed: g } => st,
         TByte => dcore.sem_emit(st, 12, start, end, 1),
+        TF64 => dcore.sem_emit(st, 8, start, end, 1),
         TBool => dcore.sem_emit(st, 8, start, end, 1),
         TNamed { start: n, end: m } => dcore.sem_emit(st, 8, start, end, 1),
         TSeq => dcore.sem_emit(st, 8, start, end, 1),
@@ -2274,6 +2327,7 @@ fn arith_failed(st: dcore.SemState, lty: dcore.SemType) -> (result: bool) {
     return match lty {
         TInt { width: w, signed: g } => false,
         TByte => true,
+        TF64 => true,
         TBool => true,
         TNamed { start: n, end: m } => true,
         TSeq => true,
@@ -2303,6 +2357,7 @@ fn finish_bin_cmp(st: dcore.SemState, op: u64, lty: dcore.SemType, start: u64, e
     return match lty {
         TInt { width: w, signed: g } => dcore.sem_accept_top(st, dcore.SemType.TBool, dcore.TOp.TBin { op: op, ty: dcore.SemType.TBool, start: start, end: end }),
         TByte => dcore.sem_accept_top(st, dcore.SemType.TBool, dcore.TOp.TBin { op: op, ty: dcore.SemType.TBool, start: start, end: end }),
+        TF64 => dcore.sem_accept_top(st, dcore.SemType.TBool, dcore.TOp.TBin { op: op, ty: dcore.SemType.TBool, start: start, end: end }),
         TBool => finish_bin_bool_cmp(st, op, start, end),
         TNamed { start: n, end: m } => dcore.sem_drain(dcore.sem_emit(st, 9, start, end, 1)),
         TSeq => dcore.sem_drain(dcore.sem_emit(st, 9, start, end, 1)),
@@ -2317,6 +2372,7 @@ fn finish_bin_boolop(st: dcore.SemState, op: u64, lty: dcore.SemType, start: u64
 fn finish_bin_shift(st: dcore.SemState, op: u64, lty: dcore.SemType, start: u64, end: u64) -> (result: dcore.SemState) {
     return match lty {
         TByte => dcore.sem_accept_top(st, dcore.SemType.TByte, dcore.TOp.TBin { op: op, ty: dcore.SemType.TByte, start: start, end: end }),
+        TF64 => dcore.sem_drain(dcore.sem_emit(st, 11, start, end, 1)),
         TInt { width: w, signed: g } => dcore.sem_accept_top(st, lty, dcore.TOp.TBin { op: op, ty: lty, start: start, end: end }),
         TBool => dcore.sem_drain(dcore.sem_emit(st, 11, start, end, 1)),
         TNamed { start: n, end: m } => dcore.sem_drain(dcore.sem_emit(st, 11, start, end, 1)),
@@ -2454,13 +2510,61 @@ fn cap_known_cons<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
     if dcore.spans_equal<P, N>(pages, stride, total, h.start, h.end, st.start, st.end) { return dcore.CapKnownWalk { rest: dcore.CapList.ANil, start: st.start, end: st.end, found: true }; }
     return dcore.CapKnownWalk { rest: t, start: st.start, end: st.end, found: false };
 }
+fn op_is_host_slot(slot: u64) -> (result: bool) {
+    return slot <= 4 || (slot >= 12 && slot <= 29);
+}
+fn op_is_float_intrinsic_slot(slot: u64) -> (result: bool) {
+    return slot >= 27 && slot <= 29;
+}
+fn op_returns_expected_slot(slot: u64) -> (result: bool) {
+    return slot == 1 || slot == 13 || slot == 26;
+}
+fn op_returns_digest_slot(slot: u64) -> (result: bool) {
+    return slot == 12 || slot == 22;
+}
+fn op_digest_result() -> (result: dcore.SemType) {
+    return dcore.SemType.TSeqExact { element: dcore.SemType.TByte, length: 64, length_valid: false };
+}
 fn seed_op<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
-    if slot > 4 { return dcore.sem_drain(dcore.sem_emit(st, 32, ns, ne, 1)); }
+    if !(op_is_host_slot(slot)) { return dcore.sem_drain(dcore.sem_emit(st, 32, ns, ne, 1)); }
     return seed_op_expected<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp);
 }
 fn seed_op_expected<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
-    if slot == 1 { return seed_op_read<P, N>(pages, stride, total, st, ns, ne, args, start, end, exp); }
+    if op_is_float_intrinsic_slot(slot) { return seed_op_f64<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
+    if op_returns_expected_slot(slot) { return seed_op_read<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
+    if op_returns_digest_slot(slot) { return seed_op_digest<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
+    if slot == 21 { return seed_op_bool<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
     return seed_op_u64<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp);
+}
+fn seed_op_f64<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
+    return match exp {
+        XNone => seed_op_args<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp),
+        XSome { ty: r } => seed_op_f64_req<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp, r)
+    };
+}
+fn seed_op_f64_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy, r: dcore.SemType) -> (result: dcore.SemState) {
+    if dcore.is_f64_ty(r) { return seed_op_args<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
+    return dcore.sem_drain(dcore.sem_emit(st, 3, start, end, 1));
+}
+fn seed_op_digest<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
+    return match exp {
+        XNone => seed_op_auth<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp),
+        XSome { ty: r } => seed_op_digest_req<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp, r)
+    };
+}
+fn seed_op_digest_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy, r: dcore.SemType) -> (result: dcore.SemState) {
+    if dcore.sem_eq<P, N>(pages, stride, total, r, op_digest_result()) { return seed_op_auth<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
+    return dcore.sem_drain(dcore.sem_emit(st, dlex.op_expected_kind(slot), start, end, 1));
+}
+fn seed_op_bool<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
+    return match exp {
+        XNone => seed_op_auth<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp),
+        XSome { ty: r } => seed_op_bool_req<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp, r)
+    };
+}
+fn seed_op_bool_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy, r: dcore.SemType) -> (result: dcore.SemState) {
+    if dcore.is_bool_ty(r) { return seed_op_auth<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
+    return dcore.sem_drain(dcore.sem_emit(st, dlex.op_expected_kind(slot), start, end, 1));
 }
 // Metadata operations produce u64; a required type must equal it (Stage-0
 // MNE261/MNE292 at the operation span).
@@ -2474,16 +2578,16 @@ fn seed_op_u64_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
     if dcore.is_u64_ty(r) { return seed_op_auth<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
     return dcore.sem_drain(dcore.sem_emit(st, dlex.op_expected_kind(slot), start, end, 1));
 }
-fn seed_op_read<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
+fn seed_op_read<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
     return match exp {
         XNone => dcore.sem_drain(dcore.sem_emit(st, 57, start, end, 1)),
-        XSome { ty: r } => seed_op_read_req<P, N>(pages, stride, total, st, ns, ne, args, start, end, exp, r)
+        XSome { ty: r } => seed_op_read_req<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp, r)
     };
 }
-fn seed_op_read_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy, r: dcore.SemType) -> (result: dcore.SemState) {
+fn seed_op_read_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy, r: dcore.SemType) -> (result: dcore.SemState) {
     let bad: u64 = dcore.op_value_resolved_kind<P, N>(pages, stride, total, r, st.ctx.nominals, st.ctx.rectab, st.ctx.enumtab, 57);
     if bad != 0 { return dcore.sem_drain(dcore.sem_emit(st, bad, start, end, 1)); }
-    return seed_op_auth<P, N>(pages, stride, total, st, 1, ns, ne, args, start, end, exp);
+    return seed_op_auth<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp);
 }
 fn seed_op_auth<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
     let bad: u64 = op_auth_kind<P, N>(pages, stride, total, slot, st.ctx.caller_fx, st.ctx.caller_caps);
@@ -2493,6 +2597,7 @@ fn seed_op_auth<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
 fn seed_op_args<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
     let argc: u64 = dcore.count_exprs<P, N>(pages, stride, total, args);
     if argc != dcore.op_arity(slot) { return dcore.sem_drain(dcore.sem_emit(st, 32, ns, ne, 1)); }
+    if argc == 0 { return finish_op<P, N>(pages, stride, total, st, slot, ns, ne, start, end, exp); }
     return match args {
         ENil => dcore.sem_drain(dcore.sem_emit(st, 32, ns, ne, 1)),
         ECons { head: h, tail: t } => push_op_arg(st, slot, ns, ne, args, 0, h, start, end, exp)
@@ -2507,7 +2612,8 @@ fn push_op_arg(st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.Expr
 // afterwards); structured views and values elaborate unconstrained and the
 // operation validates the established type at the operand span.
 fn op_arg_exp(slot: u64) -> (result: dcore.ExpTy) {
-    if slot == 0 || slot == 3 || slot == 4 { return dcore.ExpTy.XSome { ty: dcore.SemType.TInt { width: 64, signed: false } }; }
+    if slot == 0 || slot == 3 || slot == 4 || slot == 15 || slot == 17 { return dcore.ExpTy.XSome { ty: dcore.SemType.TInt { width: 64, signed: false } }; }
+    if slot >= 27 && slot <= 29 { return dcore.ExpTy.XSome { ty: dcore.SemType.TF64 }; }
     return dcore.ExpTy.XNone;
 }
 fn apply_op_a<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, index: u64, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
@@ -2532,7 +2638,10 @@ fn finish_op<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
     };
 }
 fn op_default_result(slot: u64) -> (result: dcore.SemType) {
-    if slot == 1 { return dcore.SemType.TPoison; }
+    if op_is_float_intrinsic_slot(slot) { return dcore.SemType.TF64; }
+    if op_returns_expected_slot(slot) { return dcore.SemType.TPoison; }
+    if op_returns_digest_slot(slot) { return op_digest_result(); }
+    if slot == 21 { return dcore.SemType.TBool; }
     return dcore.SemType.TInt { width: 64, signed: false };
 }
 fn finish_op_ty<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, start: u64, end: u64, ty: dcore.SemType) -> (result: dcore.SemState) {
@@ -2540,7 +2649,10 @@ fn finish_op_ty<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
     return dcore.sem_accept_top(st, ty, top);
 }
 fn finish_op_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, start: u64, end: u64, r: dcore.SemType) -> (result: dcore.SemState) {
-    if slot == 1 { return finish_op_ty<P, N>(pages, stride, total, st, slot, ns, ne, start, end, r); }
+    if op_is_float_intrinsic_slot(slot) { return finish_op_ty<P, N>(pages, stride, total, st, slot, ns, ne, start, end, dcore.SemType.TF64); }
+    if op_returns_expected_slot(slot) { return finish_op_ty<P, N>(pages, stride, total, st, slot, ns, ne, start, end, r); }
+    if op_returns_digest_slot(slot) { return finish_op_ty<P, N>(pages, stride, total, st, slot, ns, ne, start, end, op_digest_result()); }
+    if slot == 21 { return finish_op_ty<P, N>(pages, stride, total, st, slot, ns, ne, start, end, dcore.SemType.TBool); }
     return finish_op_ty<P, N>(pages, stride, total, st, slot, ns, ne, start, end, op_u64_result());
 }
 fn op_u64_result() -> (result: dcore.SemType) {
@@ -2551,11 +2663,11 @@ fn op_u64_result() -> (result: dcore.SemType) {
 // re-deriving the authorization proof; unlike calls, the operation node is
 // source-anchored by re-parsing, mirroring construction verification.
 fn verify_top_op<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.TDepth, t: dcore.TOpList, slot: u64, ty: dcore.SemType, argc: u64, ns: u64, ne: u64, identity: dcore.SemanticIdentity, start: u64, end: u64) -> (result: dcore.TDepth) {
-    if slot > 11 || argc != dcore.op_arity(slot) || dcore.is_poison(ty) || !(identity.valid) { return dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false }; }
+    if slot > 29 || slot == 5 || argc != dcore.op_arity(slot) || dcore.is_poison(ty) || !(identity.valid) { return dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false }; }
     if !(op_verify_result_ok(slot, ty)) { return dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false }; }
     if !(dcore.canonical_operation_identity_matches<P, N>(pages, stride, total, identity, ns, ne)) { return dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false }; }
     if !(dcore.op_source_valid<P, N>(pages, stride, total, slot, ty, ns, ne, argc, start, end)) { return dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false }; }
-    if slot >= 6 { return verify_top_special_op<P, N>(pages, stride, total, st, t, slot, ty, argc); }
+    if slot >= 6 && slot <= 11 { return verify_top_special_op<P, N>(pages, stride, total, st, t, slot, ty, argc); }
     if st.depth < argc { return dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false }; }
     let popped: dcore.PopN = pop_tys<P, N>(pages, stride, total, st.stack, argc);
     if !(popped.ok) { return dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false }; }
@@ -2705,11 +2817,13 @@ fn verify_top_copy_span_types<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P],
     return dcore.TDepth { rest: t, stack: dcore.TyStack.WCons { head: ty, tail: rest }, depth: st.depth - 4, ok: true };
 }
 fn op_verify_result_ok(slot: u64, ty: dcore.SemType) -> (result: bool) {
-    if slot == 1 || slot == 8 { return !(dcore.is_poison(ty)); }
+    if slot == 1 || slot == 8 || slot == 13 || slot == 26 { return !(dcore.is_poison(ty)); }
     if slot == 6 { return !(dcore.is_poison(ty)); }
     if slot == 7 { return dcore.cast_target_ok(ty); }
-    if slot == 9 { return is_sequence_sem(ty); }
+    if slot == 9 || slot == 12 || slot == 22 { return is_sequence_sem(ty); }
     if slot == 10 || slot == 11 { return dcore.sequence_is_exact_bound(ty); }
+    if slot == 21 { return dcore.is_bool_ty(ty); }
+    if slot >= 27 && slot <= 29 { return dcore.is_f64_ty(ty); }
     return dcore.is_u64_ty(ty);
 }
 fn sabotage_op_arity<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64) -> (result: bool) {
@@ -2784,6 +2898,7 @@ fn collect_infer_leaf<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
         TNamed { start: s, end: e } => collect_infer_named<P, N>(pages, stride, total, list, s, e, a_ty),
         TBool => list,
         TByte => list,
+        TF64 => list,
         TInt { width: w, signed: sg } => list,
         TSeq => list,
         TSeqExact { element: el, length: n, length_valid: v } => list,
@@ -2800,6 +2915,7 @@ fn collect_infer_inner_seq<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], st
         TSeqExact { element: a_el, length: a_len, length_valid: a_val } => collect_infer_leaf<P, N>(pages, stride, total, collect_infer_seq_bound(list, d_len, a_len, a_val), d_el, a_el),
         TBool => list,
         TByte => list,
+        TF64 => list,
         TInt { width: w, signed: sg } => list,
         TNamed { start: s, end: e } => list,
         TSeq => list,
@@ -2812,6 +2928,7 @@ fn collect_infer_child<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
         TSeqExact { element: d_el, length: d_len, length_valid: d_val } => collect_infer_inner_seq<P, N>(pages, stride, total, list, d_el, d_len, a_ty),
         TBool => list,
         TByte => list,
+        TF64 => list,
         TInt { width: w, signed: sg } => list,
         TSeq => list,
         TPoison => list
@@ -2822,6 +2939,7 @@ fn collect_infer_outer_seq<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], st
         TSeqExact { element: a_el, length: a_len, length_valid: a_val } => collect_infer_child<P, N>(pages, stride, total, collect_infer_seq_bound(list, d_len, a_len, a_val), d_el, a_el),
         TBool => list,
         TByte => list,
+        TF64 => list,
         TInt { width: w, signed: sg } => list,
         TNamed { start: s, end: e } => list,
         TSeq => list,
@@ -2834,6 +2952,7 @@ fn collect_infer_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
         TSeqExact { element: d_el, length: d_len, length_valid: d_val } => collect_infer_outer_seq<P, N>(pages, stride, total, list, d_el, d_len, a_ty),
         TBool => list,
         TByte => list,
+        TF64 => list,
         TInt { width: w, signed: sg } => list,
         TSeq => list,
         TPoison => list
@@ -2913,6 +3032,7 @@ fn specialize_inferred_leaf(ty: dcore.SemType, args: dcore.InferredArgList) -> (
         TNamed { start: s, end: e } => specialize_inferred_named(s, e, args),
         TBool => ty,
         TByte => ty,
+        TF64 => ty,
         TInt { width: w, signed: sg } => ty,
         TSeq => ty,
         TSeqExact { element: el, length: n, length_valid: v } => ty,
@@ -2933,6 +3053,7 @@ fn specialize_inferred_child(child: dcore.SemType, args: dcore.InferredArgList) 
         TSeqExact { element: nested, length: length, length_valid: valid } => specialize_inferred_inner_seq(nested, length, valid, args),
         TBool => child,
         TByte => child,
+        TF64 => child,
         TInt { width: w, signed: sg } => child,
         TSeq => child,
         TPoison => child
@@ -2952,6 +3073,7 @@ fn specialize_inferred_type(ty: dcore.SemType, args: dcore.InferredArgList) -> (
         TSeqExact { element: element, length: length, length_valid: valid } => specialize_inferred_seq(element, length, valid, args),
         TBool => ty,
         TByte => ty,
+        TF64 => ty,
         TInt { width: w, signed: sg } => ty,
         TSeq => ty,
         TPoison => ty
@@ -3052,6 +3174,7 @@ fn seed_proj<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
     return match b {
         Name { start: ns, end: ne } => seed_proj_name<P, N>(pages, stride, total, st, ns, ne, fs, fe, s, e, exp),
         Integer { start: x, end: y, value: v, overflow: o } => seed_proj_base(st, b, fs, fe, s, e, exp),
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => seed_proj_base(st, b, fs, fe, s, e, exp),
         Boolean { start: x, end: y, value: v } => seed_proj_base(st, b, fs, fe, s, e, exp),
         UnaryNot { value: v, start: x, end: y } => seed_proj_base(st, b, fs, fe, s, e, exp),
         Repeat { value: v, count_start: cs, count_end: ce, count_kind: ck, start: x, end: y } => seed_proj_base(st, b, fs, fe, s, e, exp),
@@ -3153,6 +3276,7 @@ fn apply_proj<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
         TNamed { start: ns, end: ne } => proj_named<P, N>(pages, stride, total, st, ns, ne, fs, fe, bs, be, start, end, exp),
         TBool => dcore.sem_drain(dcore.sem_emit(st, 23, bs, be, 1)),
         TByte => dcore.sem_drain(dcore.sem_emit(st, 23, bs, be, 1)),
+        TF64 => dcore.sem_drain(dcore.sem_emit(st, 23, bs, be, 1)),
         TInt { width: w, signed: g } => dcore.sem_drain(dcore.sem_emit(st, 23, bs, be, 1)),
         TSeq => sequence_proj<P, N>(pages, stride, total, st, fs, fe, bs, be, start, end, exp),
         TSeqExact { element: element, length: length, length_valid: valid } => sequence_proj<P, N>(pages, stride, total, st, fs, fe, bs, be, start, end, exp),
@@ -3334,6 +3458,7 @@ fn iterate_generic_bound(ty: dcore.SemType) -> (result: bool) {
         TSeqExact { element: element, length: length, length_valid: valid } => !(valid) && (length == 18446744073709551615 || dcore.view_generic_bound_index(length) > 0 || dcore.exact_generic_bound_index(length) > 0),
         TBool => false,
         TByte => false,
+        TF64 => false,
         TInt { width: width, signed: signed } => false,
         TNamed { start: start, end: end } => false,
         TSeq => false,
@@ -3345,6 +3470,7 @@ fn iterate_sequence_ceiling(ty: dcore.SemType) -> (result: u64) {
         TSeqExact { element: element, length: length, length_valid: valid } => length,
         TBool => 0,
         TByte => 0,
+        TF64 => 0,
         TInt { width: width, signed: signed } => 0,
         TNamed { start: start, end: end } => 0,
         TSeq => 0,
@@ -3541,6 +3667,7 @@ fn prove_return_val<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u
     return match v {
         Name { start: ns, end: ne } => prove_return_name<P, N>(pages, stride, total, st, t, ns, ne, qs, qe),
         Integer { start: s, end: e2, value: vv, overflow: o } => prove_return_expr<P, N>(pages, stride, total, st, v, t, qs, qe),
+        Float { start: fs, end: fe, bits: fb, finite: ffin } => prove_return_expr<P, N>(pages, stride, total, st, v, t, qs, qe),
         Boolean { start: s, end: e2, value: vv } => prove_return_expr<P, N>(pages, stride, total, st, v, t, qs, qe),
         UnaryNot { value: value, start: s, end: e2 } => prove_return_expr<P, N>(pages, stride, total, st, v, t, qs, qe),
         Repeat { value: value, count_start: cs, count_end: ce, count_kind: ck, start: s, end: e2 } => prove_return_expr<P, N>(pages, stride, total, st, v, t, qs, qe),

@@ -1,0 +1,91 @@
+mncs 0.18;
+module tests.compiler_f64_float;
+
+use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.decl_lex.v1 as decl_lex;
+use mncs.compiler.ssa.v1 as ssa;
+use mncs.compiler.vm_emit.v1 as vm_emit;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+fn invalid_sem_id() -> (result: decl.SemanticIdentity) {
+    return decl.SemanticIdentity { bytes: [0 as byte; 512], len: 0, valid: false };
+}
+
+fn make_inst(kind: u64, operator: u64, argc: u64, inputs: ssa.IdList) -> (result: ssa.Instruction) {
+    return ssa.Instruction {
+        id: 10, sequence: 0, kind: kind, operator: operator, result: 20,
+        ty: decl.SemType.TF64, inputs: inputs, argc: argc,
+        params: decl.BindList.BNil, identity: invalid_sem_id(),
+        nominal_identity: invalid_sem_id(),
+        variant_start: 0, variant_end: 0, binding_start: 0, binding_end: 0,
+        effects: decl.EffectIdentityList.EINil,
+        capabilities: decl.CapabilityIdentityList.CINil,
+        start: 0, end: 0
+    };
+}
+
+test f64_u64_conversion_and_vm_type_lowering() -> (result: TestResult) {
+    let b_zero: u64 = decl_lex.u64_to_f64_bits(0, false);
+    let b_neg_zero: u64 = decl_lex.u64_to_f64_bits(0, true);
+    let b_one: u64 = decl_lex.u64_to_f64_bits(1, false);
+    let b_neg_42: u64 = decl_lex.u64_to_f64_bits(42, true);
+
+    let fty: vm_emit.VmType = vm_emit.f64_vm_type();
+    let fseq: vm_emit.VmType = vm_emit.exact_scalar_seq_vm_type(fty, 3);
+    let felem: vm_emit.VmType = vm_emit.seq_element_vm_type(fseq);
+
+    let passed: bool = b_zero == 0
+        && b_neg_zero == 9223372036854775808
+        && b_one == 4607182418800017408
+        && b_neg_42 == 13854479828675198976
+        && fty.valid && fty.kind == 10 && fty.bits == 64
+        && vm_emit.is_scalar_vm_type(fty)
+        && fseq.valid && fseq.kind == 4 && fseq.bits == 65 && fseq.bound_value == 3
+        && vm_emit.vm_type_equal(felem, fty);
+    return from_assertion(equals_bool(true, passed, 7701));
+}
+
+test f64_constant_arith_compare_intrinsic_and_negative_controls() -> (result: TestResult) {
+    let fty: vm_emit.VmType = vm_emit.f64_vm_type();
+    let bty: vm_emit.VmType = vm_emit.bool_vm_type();
+    let u64_ty: vm_emit.VmType = vm_emit.int_vm_type(64, false);
+    let val_types: vm_emit.VmValueList = vm_emit.VmValueList.VVCons {
+        head: vm_emit.VmValue { id: 1, ty: fty },
+        tail: vm_emit.VmValueList.VVCons {
+            head: vm_emit.VmValue { id: 2, ty: fty },
+            tail: vm_emit.VmValueList.VVCons {
+                head: vm_emit.VmValue { id: 3, ty: u64_ty },
+                tail: vm_emit.VmValueList.VVNil
+            }
+        }
+    };
+    let pair_ff: ssa.IdList = ssa.IdList.ICons { head: ssa.Id { value: 1 }, tail: ssa.IdList.ICons { head: ssa.Id { value: 2 }, tail: ssa.IdList.INil } };
+    let pair_fu: ssa.IdList = ssa.IdList.ICons { head: ssa.Id { value: 1 }, tail: ssa.IdList.ICons { head: ssa.Id { value: 3 }, tail: ssa.IdList.INil } };
+    let one_f: ssa.IdList = ssa.IdList.ICons { head: ssa.Id { value: 1 }, tail: ssa.IdList.INil };
+
+    let c_res: vm_emit.InstLowerResult = vm_emit.lower_vm_common_instruction(val_types, make_inst(0, 4609434218613702656, 0, ssa.IdList.INil), fty, vm_emit.VmNatArgList.NANil);
+    let add_res: vm_emit.InstLowerResult = vm_emit.lower_vm_common_instruction(val_types, make_inst(2, 50, 2, pair_ff), fty, vm_emit.VmNatArgList.NANil);
+    let div_res: vm_emit.InstLowerResult = vm_emit.lower_vm_common_instruction(val_types, make_inst(2, 53, 2, pair_ff), fty, vm_emit.VmNatArgList.NANil);
+    let lt_res: vm_emit.InstLowerResult = vm_emit.lower_vm_common_instruction(val_types, make_inst(2, 58, 2, pair_ff), bty, vm_emit.VmNatArgList.NANil);
+    let sin_res: vm_emit.InstLowerResult = vm_emit.lower_vm_common_instruction(val_types, make_inst(9, 27, 1, one_f), fty, vm_emit.VmNatArgList.NANil);
+    let cos_res: vm_emit.InstLowerResult = vm_emit.lower_vm_common_instruction(val_types, make_inst(9, 28, 1, one_f), fty, vm_emit.VmNatArgList.NANil);
+    let neg_res: vm_emit.InstLowerResult = vm_emit.lower_vm_common_instruction(val_types, make_inst(9, 29, 1, one_f), fty, vm_emit.VmNatArgList.NANil);
+
+    // Negative controls: float modulo rejected, mixed f64/u64 binary rejected, wrong intrinsic result type rejected.
+    let bad_mod: vm_emit.InstLowerResult = vm_emit.lower_vm_common_instruction(val_types, make_inst(2, 54, 2, pair_ff), fty, vm_emit.VmNatArgList.NANil);
+    let bad_mix: vm_emit.InstLowerResult = vm_emit.lower_vm_common_instruction(val_types, make_inst(2, 50, 2, pair_fu), fty, vm_emit.VmNatArgList.NANil);
+    let bad_sin_ty: vm_emit.InstLowerResult = vm_emit.lower_vm_common_instruction(val_types, make_inst(9, 27, 1, one_f), u64_ty, vm_emit.VmNatArgList.NANil);
+
+    let passed: bool = c_res.ok && c_res.inst.opcode == 26 && c_res.inst.imm_u64 == 4609434218613702656
+        && add_res.ok && add_res.inst.opcode == 27 && add_res.inst.op_code == 1
+        && div_res.ok && div_res.inst.opcode == 27 && div_res.inst.op_code == 4
+        && lt_res.ok && lt_res.inst.opcode == 28 && lt_res.inst.op_code == 3
+        && sin_res.ok && sin_res.inst.opcode == 29 && sin_res.inst.op_code == 1
+        && cos_res.ok && cos_res.inst.opcode == 29 && cos_res.inst.op_code == 2
+        && neg_res.ok && neg_res.inst.opcode == 29 && neg_res.inst.op_code == 3
+        && !(bad_mod.ok) && bad_mod.error_code == 5
+        && !(bad_mix.ok) && bad_mix.error_code == 7
+        && !(bad_sin_ty.ok) && bad_sin_ty.error_code == 7;
+    return from_assertion(equals_bool(true, passed, 7702));
+}

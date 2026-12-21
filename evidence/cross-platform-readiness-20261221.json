@@ -1,0 +1,90 @@
+{
+  "schema_version": "mncs.compiler.cross-platform-readiness/1",
+  "observed_at": "2026-12-21T06:08:00Z",
+  "campaign": "gen7_compiler_advancement_20261221",
+  "host_environment": {
+    "os": "Linux",
+    "kernel": "7.2.15-200.fc44.x86_64",
+    "arch": "x86_64",
+    "libc": "glibc",
+    "compilers_verified_on_host": [
+      "gcc 16.2.1 20261029 (Red Hat 16.2.1-3)",
+      "clang 22.1.8 (Fedora 22.1.8-4.fc44)"
+    ]
+  },
+  "workspace_authorities_inspected_read_only": {
+    "mncs_alpine": {
+      "project_identity": "mncs.local-project:mncs-alpine",
+      "git_initialized": false,
+      "guest_os": "Alpine 3.25.1 x86_64 (musl libc)",
+      "verified_guest_capabilities": [
+        "Two independent fresh Alpine 3.25.1 x86_64 installs verified with matching 60-package inventories",
+        "Guest-built musl MNCS Language CLI verified inside Alpine guest",
+        "Platform consumer check accepts 2 valid records and rejects 12 malformed/inconsistent inputs"
+      ],
+      "compiler_gaps_for_alpine_musl": [
+        "mncs-vm binary has not yet been independently cross-built and admitted on Alpine x86_64 musl",
+        "mncs-c11-0.1 emits portable strict ISO C11 (stdint.h, stdbool.h, math.h, string.h, stdlib.h, stdio.h) with zero glibc-only extensions, making musl native compilation directly viable, but musl execution has not yet been tested on-target in this campaign"
+      ]
+    },
+    "mncs_platform": {
+      "repository": "mncs-platform",
+      "revision": "8ea4439f9020a96062a99838b531ec4ea376ffb0",
+      "contract": "machine-observation/1 (experimental read-only Linux provider)",
+      "status": "linux_experimental_only",
+      "gaps": [
+        "No Windows, macOS, or ARM/Raspberry Pi machine-observation implementation evidenced yet",
+        "Target contract facts for non-x86_64-linux targets remain UNKNOWN pending on-target observation evidence"
+      ]
+    }
+  },
+  "target_capability_matrix": [
+    {
+      "target_id": "x86_64-unknown-linux-gnu",
+      "platform_label": "Fedora Linux x86_64 (glibc)",
+      "vm_backend_mncs_vm_0_1": "PASS",
+      "c11_backend_mncs_c11_0_1": "PASS",
+      "self_hosted_compiler_execution": "PASS",
+      "native_elf_compiler_execution": "VERIFIED_IN_CAMPAIGN",
+      "hardware_observation_provider": "PASS_EXPERIMENTAL",
+      "notes": "Primary development and verification host. Both gcc 16.2.1 and clang 22.1.8 verified."
+    },
+    {
+      "target_id": "x86_64-unknown-linux-musl",
+      "platform_label": "MNCS-Alpine 3.25.1 x86_64 (musl)",
+      "vm_backend_mncs_vm_0_1": "UNKNOWN",
+      "c11_backend_mncs_c11_0_1": "UNKNOWN_PORTABLE_ISO_C11_READY",
+      "self_hosted_compiler_execution": "UNKNOWN",
+      "native_elf_compiler_execution": "UNKNOWN_PORTABLE_ISO_C11_READY",
+      "hardware_observation_provider": "PASS_CONSUMER_CONTRACT_ONLY",
+      "notes": "mncs-c11-0.1 generated C11 uses only ISO C11 standard headers and -lm (no glibc extensions, no POSIX syscalls in generated code), making Alpine musl gcc/clang compilation straightforward once executed in guest."
+    },
+    {
+      "target_id": "aarch64-unknown-linux-gnu",
+      "platform_label": "ARM64 Linux / Raspberry Pi",
+      "vm_backend_mncs_vm_0_1": "UNKNOWN",
+      "c11_backend_mncs_c11_0_1": "UNKNOWN_PORTABLE_ISO_C11_READY",
+      "self_hosted_compiler_execution": "UNKNOWN",
+      "native_elf_compiler_execution": "UNKNOWN",
+      "hardware_observation_provider": "UNKNOWN",
+      "notes": "C11 backend uses fixed-width uint64_t/int64_t and IEEE-754 double bitcasts via memcpy (endian/alignment safe on little-endian aarch64), but no aarch64 cross-compiler or hardware execution has been run."
+    },
+    {
+      "target_id": "x86_64-pc-windows-msvc",
+      "platform_label": "Windows x86_64",
+      "vm_backend_mncs_vm_0_1": "UNKNOWN",
+      "c11_backend_mncs_c11_0_1": "UNKNOWN_REQUIRES_MSVC_C11_CHECK",
+      "self_hosted_compiler_execution": "UNKNOWN",
+      "native_elf_compiler_execution": "NOT_APPLICABLE_PE_COFF",
+      "hardware_observation_provider": "UNKNOWN",
+      "notes": "Driver scripts use POSIX resource.setrlimit(RLIMIT_AS) guarded by os.name=='posix'; generated C11 avoids POSIX headers, but MSVC /std:c11 and PE/COFF execution remain untested."
+    }
+  ],
+  "portability_invariants_enforced_in_mncs_c11_0_1": [
+    "Strict ISO C11 (-std=c11 -Wall -Wextra -Werror) with zero GNU statement-expression or POSIX-only dependencies in lowered MNCS code",
+    "Endian-neutral IEEE-754 f64 bitcast via memcpy(double <-> uint64_t), no strict-aliasing UB",
+    "Checked arithmetic using exact 64-bit unsigned overflow detection without compiler-specific builtins",
+    "Deterministic bump-arena allocation (mncs_arena_alloc) with explicit 8-byte alignment, zero hidden runtime dependencies",
+    "Zero reliance on mncs-vm at runtime for lowered standalone native executables"
+  ]
+}

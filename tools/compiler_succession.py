@@ -73,6 +73,12 @@ KNOWN_PARENT_ARTIFACTS: dict[str, dict[str, str]] = {
         "receipt_rel": "evidence/stage2-gen5-c0a09e7-fixed-point-20261218.json",
         "expected_sha256": "634906126fa96e6ee1a98783b69abe86bd218948230df2b9c43b1654e7b583dc",
     },
+    "gen6_35b9065": {
+        "generation": "gen6_35b9065",
+        "artifact_rel": ".build/artifact-custody/compiler-succession/gen-d28e10316bda-from-634906126fa9/vm_emit_4096_1024_gen_d28e10316bda.artifact.json",
+        "receipt_rel": "evidence/stage2-gen6-35b9065-fixed-point-20261220.json",
+        "expected_sha256": "f21568284291d2cda892f7a9911b3317f85d29e3ede15bb6c87dbaef67073bfa",
+    },
 }
 
 

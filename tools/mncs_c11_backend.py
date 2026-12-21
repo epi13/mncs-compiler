@@ -156,10 +156,16 @@ class C11Emitter:
     def __init__(self, ssa_module: dict[str, Any]):
         self.mod = ssa_module
         self.type_names: dict[str, str] = {}
+        self.forward_decls: list[str] = []
         self.type_defs: list[str] = []
         self.record_fields: dict[str, list[tuple[str, Any]]] = {}
         self.finite_variants: dict[str, list[dict[str, Any]]] = {}
+        self.boxed_finites: set[str] = set()
+        self.finite_struct_names: dict[str, str] = {}
         self.seq_info: dict[str, tuple[str, Any, int]] = {}
+        self.print_protos: list[str] = []
+        self.print_bodies: list[str] = []
+        self.printed_helpers: set[str] = set()
         self.fn_c_names: dict[str, str] = {}
         self.fn_by_id: dict[str, dict[str, Any]] = {}
         self.record_schema_by_id: dict[str, dict[str, Any]] = {
@@ -168,6 +174,7 @@ class C11Emitter:
         self.finite_schema_by_id: dict[str, dict[str, Any]] = {
             f["identity"]: f for f in self.mod.get("finite_types", []) if isinstance(f, dict) and "identity" in f
         }
+        self.boxed_finite_ids: set[str] = self._detect_recursive_finite_ids()
 
         for idx, fn in enumerate(self.mod.get("functions", [])):
             cname = f"mncs_fn_{idx}"
@@ -175,6 +182,47 @@ class C11Emitter:
             self.fn_c_names[fn["semantic_identity"]] = cname
             self.fn_by_id[fn["identity"]] = fn
             self.fn_by_id[fn["semantic_identity"]] = fn
+
+    def _collect_referenced_nominals(self, ty: Any, out: set[str]) -> None:
+        if not isinstance(ty, dict):
+            return
+        if "record" in ty and "identity" in ty["record"]:
+            out.add(ty["record"]["identity"])
+        elif "finite" in ty and "identity" in ty["finite"]:
+            out.add(ty["finite"]["identity"])
+        elif "sequence" in ty:
+            self._collect_referenced_nominals(ty["sequence"]["element"], out)
+
+    def _detect_recursive_finite_ids(self) -> set[str]:
+        adj: dict[str, set[str]] = {}
+        for rid, rec in self.record_schema_by_id.items():
+            deps: set[str] = set()
+            for f in rec.get("fields", []):
+                fty = f["ty"] if isinstance(f, dict) else f[1]
+                self._collect_referenced_nominals(fty, deps)
+            adj[rid] = deps
+        for fid, fin in self.finite_schema_by_id.items():
+            deps = set()
+            for v in fin.get("variants", []):
+                for pf in v.get("payload", []):
+                    pfty = pf["ty"] if isinstance(pf, dict) else pf[1]
+                    self._collect_referenced_nominals(pfty, deps)
+            adj[fid] = deps
+        recursive_finites: set[str] = set()
+        for fid in self.finite_schema_by_id:
+            # BFS from fid's outgoing edges; if fid is reachable, it is recursive.
+            seen: set[str] = set()
+            stack = list(adj.get(fid, ()))
+            while stack:
+                cur = stack.pop()
+                if cur == fid:
+                    recursive_finites.add(fid)
+                    break
+                if cur in seen:
+                    continue
+                seen.add(cur)
+                stack.extend(adj.get(cur, ()))
+        return recursive_finites
 
     def check_capabilities(self) -> None:
         """Fail-closed capability check matching `mncs.compiler.c11_backend_policy.v1`."""
@@ -191,8 +239,12 @@ class C11Emitter:
                         raise C11LoweringError("REFUSED_HOST_EFFECT", f"{tag} is not permitted on mncs-c11-0.1")
                     if tag.startswith("Vector") or tag.startswith("Mask"):
                         raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"SIMD instruction {tag} is unsupported on mncs-c11-0.1")
-                    if tag == "RuntimeCheck" or tag == "FloatIntrinsic":
+                    if tag == "RuntimeCheck":
                         raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"instruction {tag} is unsupported on mncs-c11-0.1")
+                    if tag == "FloatIntrinsic":
+                        fn_name = k[tag].get("function")
+                        if fn_name not in ("sin", "cos", "neg"):
+                            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"unsupported float intrinsic {fn_name!r}")
 
     def c_type(self, ty: Any) -> str:
         if ty == "bool" or ty == "Bool":
@@ -254,9 +306,11 @@ class C11Emitter:
         if key in self.type_names:
             return self.type_names[key]
         fin = ty["finite"]
+        fid = fin.get("identity", "")
+        is_boxed = fid in self.boxed_finite_ids
         raw_variants = fin.get("variants")
-        if raw_variants is None and "identity" in fin and fin["identity"] in self.finite_schema_by_id:
-            raw_variants = self.finite_schema_by_id[fin["identity"]].get("variants", [])
+        if raw_variants is None and fid and fid in self.finite_schema_by_id:
+            raw_variants = self.finite_schema_by_id[fid].get("variants", [])
         norm_variants: list[dict[str, Any]] = []
         for v in raw_variants or []:
             norm_payload: list[dict[str, Any]] = []
@@ -272,13 +326,41 @@ class C11Emitter:
                 "payload": norm_payload,
             })
         variants = sorted(norm_variants, key=lambda v: _int_val(v["discriminant"]))
-        var_structs: list[tuple[int, list[tuple[str, str]]]] = []
+        struct_name = f"mncs_fin_{len(self.type_names)}"
+        if is_boxed:
+            val_ct = f"{struct_name}_ptr"
+            self.type_names[key] = val_ct
+            self.boxed_finites.add(val_ct)
+            self.finite_struct_names[val_ct] = struct_name
+            self.finite_variants[val_ct] = variants
+            self.forward_decls.append(f"typedef struct {struct_name} {struct_name}; typedef const struct {struct_name} *{val_ct};")
+            var_structs: list[tuple[int, list[tuple[str, str]]]] = []
+            for v in variants:
+                disc = _int_val(v["discriminant"])
+                pfields = [(pf["name"], self.c_type(pf["ty"])) for pf in v.get("payload", [])]
+                var_structs.append((disc, pfields))
+            lines = [f"struct {struct_name} {{", "    uint32_t tag;"]
+            has_any_payload = any(pfields for _, pfields in var_structs)
+            if has_any_payload:
+                lines.append("    union {")
+                for disc, pfields in var_structs:
+                    if pfields:
+                        lines.append("        struct {")
+                        for pf_name, pf_ct in pfields:
+                            lines.append(f"            {pf_ct} f_{pf_name};")
+                        lines.append(f"        }} v_{disc};")
+                lines.append("    } u;")
+            lines.append("};")
+            self.type_defs.append("\n".join(lines))
+            return val_ct
+        var_structs = []
         for v in variants:
             disc = _int_val(v["discriminant"])
             pfields = [(pf["name"], self.c_type(pf["ty"])) for pf in v.get("payload", [])]
             var_structs.append((disc, pfields))
         cname = f"mncs_fin_{len(self.type_names)}"
         self.type_names[key] = cname
+        self.finite_struct_names[cname] = cname
         self.finite_variants[cname] = variants
         lines = [f"typedef struct {cname} {{", "    uint32_t tag;"]
         has_any_payload = any(pfields for _, pfields in var_structs)
@@ -308,9 +390,8 @@ class C11Emitter:
         cname = f"mncs_seq_{len(self.type_names)}"
         self.type_names[key] = cname
         self.seq_info[cname] = (elem_ct, elem_ty, cap)
-        c_arr_len = max(1, cap)
         self.type_defs.append(
-            f"typedef struct {cname} {{\n    uint64_t len;\n    {elem_ct} data[{c_arr_len}];\n}} {cname};"
+            f"typedef struct {cname} {{\n    uint64_t len;\n    const {elem_ct} *data;\n}} {cname};"
         )
         return cname
 
@@ -502,6 +583,9 @@ class C11Emitter:
         elif tag == "FloatCompare":
             pred = body["predicate"]
             lines.append(f"    {out_v} = mncs_f64_cmp(\"{pred}\", {val_var[inps[0]]}, {val_var[inps[1]]});")
+        elif tag == "FloatIntrinsic":
+            fn_name = body["function"]
+            lines.append(f"    {out_v} = mncs_f64_intrinsic(\"{fn_name}\", {val_var[inps[0]]});")
         elif tag == "BooleanOp":
             op = "&&" if body["operator"] == "and" else "||"
             lines.append(f"    {out_v} = ({val_var[inps[0]]} {op} {val_var[inps[1]]});")
@@ -529,23 +613,47 @@ class C11Emitter:
         elif tag == "FiniteConstruct":
             disc = _int_val(body["discriminant"])
             pfields = body.get("payload_fields", [])
-            lines.append(f"    memset(&{out_v}, 0, sizeof({out_v}));")
-            lines.append(f"    {out_v}.tag = {disc}U;")
-            for pf, iv in zip(pfields, inps):
-                lines.append(f"    {out_v}.u.v_{disc}.f_{pf} = {val_var[iv]};")
+            if out_ct in self.boxed_finites:
+                sname = self.finite_struct_names[out_ct]
+                pv = f"_fp_{len(lines)}"
+                lines.append(f"    struct {sname} *{pv} = (struct {sname} *)mncs_arena_alloc(sizeof(struct {sname}));")
+                lines.append(f"    {pv}->tag = {disc}U;")
+                for pf, iv in zip(pfields, inps):
+                    lines.append(f"    {pv}->u.v_{disc}.f_{pf} = {val_var[iv]};")
+                lines.append(f"    {out_v} = {pv};")
+            else:
+                lines.append(f"    memset(&{out_v}, 0, sizeof({out_v}));")
+                lines.append(f"    {out_v}.tag = {disc}U;")
+                for pf, iv in zip(pfields, inps):
+                    lines.append(f"    {out_v}.u.v_{disc}.f_{pf} = {val_var[iv]};")
         elif tag == "FiniteIsVariant":
             disc = _int_val(body["discriminant"])
-            lines.append(f"    {out_v} = ({val_var[inps[0]]}.tag == {disc}U);")
+            in_ct = val_ct[inps[0]]
+            if in_ct in self.boxed_finites:
+                lines.append(f"    {out_v} = ({val_var[inps[0]]} != NULL && {val_var[inps[0]]}->tag == {disc}U);")
+            else:
+                lines.append(f"    {out_v} = ({val_var[inps[0]]}.tag == {disc}U);")
         elif tag == "FinitePayloadProject":
             disc = _int_val(body["discriminant"])
-            lines.append(f"    if ({val_var[inps[0]]}.tag != {disc}U) mncs_trap(\"variant mismatch\");")
-            lines.append(f"    {out_v} = {val_var[inps[0]]}.u.v_{disc}.f_{body['field']};")
+            in_ct = val_ct[inps[0]]
+            if in_ct in self.boxed_finites:
+                lines.append(f"    if ({val_var[inps[0]]} == NULL || {val_var[inps[0]]}->tag != {disc}U) mncs_trap(\"variant mismatch\");")
+                lines.append(f"    {out_v} = {val_var[inps[0]]}->u.v_{disc}.f_{body['field']};")
+            else:
+                lines.append(f"    if ({val_var[inps[0]]}.tag != {disc}U) mncs_trap(\"variant mismatch\");")
+                lines.append(f"    {out_v} = {val_var[inps[0]]}.u.v_{disc}.f_{body['field']};")
         elif tag == "SequenceConstruct":
             length = _int_val(body["length"])
-            lines.append(f"    memset(&{out_v}, 0, sizeof({out_v}));")
+            elem_ct, _, _ = self.seq_info[out_ct]
+            dv = f"_sd_{len(lines)}"
             lines.append(f"    {out_v}.len = {length}ULL;")
-            for idx, iv in enumerate(inps):
-                lines.append(f"    {out_v}.data[{idx}] = {val_var[iv]};")
+            if length > 0:
+                lines.append(f"    {elem_ct} *{dv} = ({elem_ct} *)mncs_arena_alloc({length}ULL * sizeof({elem_ct}));")
+                for idx, iv in enumerate(inps):
+                    lines.append(f"    {dv}[{idx}] = {val_var[iv]};")
+                lines.append(f"    {out_v}.data = {dv};")
+            else:
+                lines.append(f"    {out_v}.data = NULL;")
         elif tag == "SequenceProject":
             sv, iv = val_var[inps[0]], val_var[inps[1]]
             lines.append(f"    if ((int64_t){iv} < 0 || (uint64_t){iv} >= {sv}.len) mncs_trap(\"sequence index out of bounds\");")
@@ -555,26 +663,34 @@ class C11Emitter:
         elif tag == "SequenceReplace":
             sv, iv, ev = val_var[inps[0]], val_var[inps[1]], val_var[inps[2]]
             cap = _bound_ceiling(body["bound"])
+            elem_ct, _, _ = self.seq_info[out_ct]
+            dv = f"_sr_{len(lines)}"
             lines.append(f"    if ((int64_t){iv} < 0 || (uint64_t){iv} >= {sv}.len || (uint64_t){iv} >= {cap}ULL) mncs_trap(\"sequence replace out of bounds\");")
-            lines.append(f"    {out_v} = {sv}; {out_v}.data[(uint64_t){iv}] = {ev};")
+            lines.append(f"    {elem_ct} *{dv} = ({elem_ct} *)mncs_arena_alloc({sv}.len * sizeof({elem_ct}));")
+            lines.append(f"    if ({sv}.len > 0) memcpy({dv}, {sv}.data, {sv}.len * sizeof({elem_ct}));")
+            lines.append(f"    {dv}[(uint64_t){iv}] = {ev};")
+            lines.append(f"    {out_v}.len = {sv}.len; {out_v}.data = {dv};")
         elif tag == "ViewConstruct":
             sv, stv, env = val_var[inps[0]], val_var[inps[1]], val_var[inps[2]]
             cap = _bound_ceiling(body["view_bound"])
             lines.append(f"    if ((int64_t){stv} < 0 || (int64_t){env} < 0 || (uint64_t){env} < (uint64_t){stv} || (uint64_t){env} > {sv}.len || ((uint64_t){env} - (uint64_t){stv}) > {cap}ULL) mncs_trap(\"invalid view range\");")
-            lines.append(f"    memset(&{out_v}, 0, sizeof({out_v})); {out_v}.len = (uint64_t){env} - (uint64_t){stv};")
-            lines.append(f"    for (uint64_t _i = 0; _i < {out_v}.len; ++_i) {out_v}.data[_i] = {sv}.data[(uint64_t){stv} + _i];")
+            lines.append(f"    {out_v}.len = (uint64_t){env} - (uint64_t){stv};")
+            lines.append(f"    {out_v}.data = ({out_v}.len > 0) ? ({sv}.data + (uint64_t){stv}) : NULL;")
         elif tag == "ViewNarrow":
             sv = val_var[inps[0]]
             ncap = _int_val(body["new_cap"])
             lines.append(f"    if ({sv}.len > {ncap}ULL) mncs_trap(\"view narrow exceeded capacity\");")
-            lines.append(f"    memset(&{out_v}, 0, sizeof({out_v})); {out_v}.len = {sv}.len;")
-            lines.append(f"    for (uint64_t _i = 0; _i < {sv}.len; ++_i) {out_v}.data[_i] = {sv}.data[_i];")
+            lines.append(f"    {out_v}.len = {sv}.len; {out_v}.data = {sv}.data;")
         elif tag == "SequenceCopy":
             dst, da, src, sa, ln = [val_var[x] for x in inps]
             dcap = _bound_ceiling(body["dst_bound"])
+            elem_ct, _, _ = self.seq_info[out_ct]
+            dv = f"_sc_{len(lines)}"
             lines.append(f"    if ((int64_t){da} < 0 || (int64_t){sa} < 0 || (int64_t){ln} < 0 || (uint64_t){da} + (uint64_t){ln} > {dcap}ULL || (uint64_t){sa} + (uint64_t){ln} > {src}.len) mncs_trap(\"span copy out of bounds\");")
-            lines.append(f"    {out_v} = {dst};")
-            lines.append(f"    for (uint64_t _i = 0; _i < (uint64_t){ln}; ++_i) {out_v}.data[(uint64_t){da} + _i] = {src}.data[(uint64_t){sa} + _i];")
+            lines.append(f"    {elem_ct} *{dv} = ({elem_ct} *)mncs_arena_alloc({dst}.len * sizeof({elem_ct}));")
+            lines.append(f"    if ({dst}.len > 0) memcpy({dv}, {dst}.data, {dst}.len * sizeof({elem_ct}));")
+            lines.append(f"    if ((uint64_t){ln} > 0) memcpy({dv} + (uint64_t){da}, {src}.data + (uint64_t){sa}, (uint64_t){ln} * sizeof({elem_ct}));")
+            lines.append(f"    {out_v}.len = {dst}.len; {out_v}.data = {dv};")
         elif tag == "BoundCheck":
             iv = val_var[inps[0]]
             cap = _bound_ceiling(body["bound"])
@@ -605,6 +721,9 @@ class C11Emitter:
         dst_ty: Any,
     ) -> None:
         if dst_ty == "byte" or dst_ty == "Byte":
+            if isinstance(src_ty, dict) and "float" in src_ty:
+                lines.append(f"    {out_v} = (uint8_t)mncs_f64_to_u64({sv}, 8);")
+                return
             if isinstance(src_ty, dict) and "integer" in src_ty:
                 if src_ty["integer"]["signed"]:
                     lines.append(f"    if ((int64_t){sv} < 0 || (int64_t){sv} > 255) mncs_trap(\"convert to byte out of range\");")
@@ -628,8 +747,8 @@ class C11Emitter:
                 lo = -(1 << (bits - 1))
                 hi = (1 << (bits - 1)) - 1
                 if src_signed:
-                    lo_s = "INT64_MIN" if bits == 64 else f"{lo}LL"
-                    lines.append(f"    if ((int64_t){sv} < {lo_s} || (int64_t){sv} > {hi}LL) mncs_trap(\"int convert out of range\");")
+                    if bits < 64:
+                        lines.append(f"    if ((int64_t){sv} < {lo}LL || (int64_t){sv} > {hi}LL) mncs_trap(\"int convert out of range\");")
                     lines.append(f"    {out_v} = ({out_ct})(int64_t){sv};")
                 else:
                     lines.append(f"    if ((uint64_t){sv} > {hi}ULL) mncs_trap(\"uint to int convert out of range\");")
@@ -637,10 +756,14 @@ class C11Emitter:
             else:
                 hi = (1 << bits) - 1
                 if src_signed:
-                    lines.append(f"    if ((int64_t){sv} < 0 || (uint64_t)(int64_t){sv} > {hi}ULL) mncs_trap(\"int to uint convert out of range\");")
+                    if bits < 64:
+                        lines.append(f"    if ((int64_t){sv} < 0 || (uint64_t)(int64_t){sv} > {hi}ULL) mncs_trap(\"int to uint convert out of range\");")
+                    else:
+                        lines.append(f"    if ((int64_t){sv} < 0) mncs_trap(\"int to uint convert out of range\");")
                     lines.append(f"    {out_v} = ({out_ct})(uint64_t)(int64_t){sv};")
                 else:
-                    lines.append(f"    if ((uint64_t){sv} > {hi}ULL) mncs_trap(\"uint convert out of range\");")
+                    if bits < 64:
+                        lines.append(f"    if ((uint64_t){sv} > {hi}ULL) mncs_trap(\"uint convert out of range\");")
                     lines.append(f"    {out_v} = ({out_ct})(uint64_t){sv};")
         else:
             lines.append(f"    {out_v} = ({out_ct}){sv};")
@@ -669,6 +792,37 @@ class C11Emitter:
             lines.append(f'{indent}printf("}}");')
         elif isinstance(ty, dict) and "finite" in ty:
             cname = self.c_type(ty)
+            if cname in self.boxed_finites:
+                sname = self.finite_struct_names[cname]
+                helper = f"mncs_print_{sname}"
+                if helper not in self.printed_helpers:
+                    self.printed_helpers.add(helper)
+                    self.print_protos.append(f"static void {helper}({cname} val);")
+                    blines = [f"static void {helper}({cname} val) {{"]
+                    blines.append('    if (val == NULL) { printf("null"); return; }')
+                    variants = self.finite_variants[cname]
+                    blines.append('    printf("{\\"disc\\":%u", val->tag);')
+                    has_payload = any(v.get("payload") for v in variants)
+                    if has_payload:
+                        blines.append("    switch (val->tag) {")
+                        for v in variants:
+                            disc = _int_val(v["discriminant"])
+                            pfs = v.get("payload", [])
+                            if pfs:
+                                blines.append(f'        case {disc}U: printf(",\\"payload\\":{{");')
+                                for pidx, pf in enumerate(pfs):
+                                    if pidx > 0:
+                                        blines.append('            printf(",");')
+                                    blines.append(f'            printf("\\"{pf["name"]}\\":");')
+                                    self._emit_json_printer(pf["ty"], f"val->u.v_{disc}.f_{pf['name']}", blines, "            ")
+                                blines.append('            printf("}"); break;')
+                        blines.append("        default: break;")
+                        blines.append("    }")
+                    blines.append('    printf("}");')
+                    blines.append("}")
+                    self.print_bodies.append("\n".join(blines))
+                lines.append(f"{indent}{helper}({expr});")
+                return
             variants = self.finite_variants[cname]
             lines.append(f'{indent}printf("{{\\"disc\\":%u", ({expr}).tag);')
             has_payload = any(v.get("payload") for v in variants)
@@ -718,18 +872,30 @@ class C11Emitter:
             else:
                 lines.append(f"{indent}{var} = ({ct}){iv}LL;")
         elif isinstance(ty, dict) and "float" in ty:
-            fv = float(wire_val["float"]["value"]) if isinstance(wire_val, dict) else float(wire_val)
-            bits = struct.unpack("<Q", struct.pack("<d", fv))[0]
+            if isinstance(wire_val, dict) and "float" in wire_val and "bits" in wire_val["float"]:
+                bits = int(wire_val["float"]["bits"])
+            else:
+                fv = float(wire_val["float"]["value"]) if isinstance(wire_val, dict) else float(wire_val)
+                bits = struct.unpack("<Q", struct.pack("<d", fv))[0]
             lines.append(f"{indent}{var} = mncs_f64_from_bits({bits}ULL);")
         elif isinstance(ty, dict) and "finite" in ty:
             finfo = wire_val["finite"]
             disc = int(finfo["discriminant"])
-            lines.append(f"{indent}memset(&{var}, 0, sizeof({var})); {var}.tag = {disc}U;")
             cname = self.c_type(ty)
             vmeta = next(v for v in self.finite_variants[cname] if _int_val(v["discriminant"]) == disc)
             pmap = dict(finfo.get("payload", []))
-            for pf in vmeta.get("payload", []):
-                self._emit_wire_arg_init(pf["ty"], pmap[pf["name"]], f"{var}.u.v_{disc}.f_{pf['name']}", lines, indent)
+            if cname in self.boxed_finites:
+                sname = self.finite_struct_names[cname]
+                pv = f"_wf_{len(lines)}"
+                lines.append(f"{indent}struct {sname} *{pv} = (struct {sname} *)mncs_arena_alloc(sizeof(struct {sname}));")
+                lines.append(f"{indent}{pv}->tag = {disc}U;")
+                for pf in vmeta.get("payload", []):
+                    self._emit_wire_arg_init(pf["ty"], pmap[pf["name"]], f"{pv}->u.v_{disc}.f_{pf['name']}", lines, indent)
+                lines.append(f"{indent}{var} = {pv};")
+            else:
+                lines.append(f"{indent}memset(&{var}, 0, sizeof({var})); {var}.tag = {disc}U;")
+                for pf in vmeta.get("payload", []):
+                    self._emit_wire_arg_init(pf["ty"], pmap[pf["name"]], f"{var}.u.v_{disc}.f_{pf['name']}", lines, indent)
         elif isinstance(ty, dict) and "record" in ty:
             rinfo = wire_val["record"]
             raw_rf = rinfo["fields"]
@@ -747,10 +913,16 @@ class C11Emitter:
         elif isinstance(ty, dict) and "sequence" in ty:
             elems = wire_val["sequence"]["values"]
             cname = self.c_type(ty)
-            _, elem_ty, _ = self.seq_info[cname]
-            lines.append(f"{indent}memset(&{var}, 0, sizeof({var})); {var}.len = {len(elems)}ULL;")
-            for idx, ev in enumerate(elems):
-                self._emit_wire_arg_init(elem_ty, ev, f"{var}.data[{idx}]", lines, indent)
+            elem_ct, elem_ty, _ = self.seq_info[cname]
+            lines.append(f"{indent}{var}.len = {len(elems)}ULL;")
+            if elems:
+                dv = f"_ws_{len(lines)}"
+                lines.append(f"{indent}{elem_ct} *{dv} = ({elem_ct} *)mncs_arena_alloc({len(elems)}ULL * sizeof({elem_ct}));")
+                for idx, ev in enumerate(elems):
+                    self._emit_wire_arg_init(elem_ty, ev, f"{dv}[{idx}]", lines, indent)
+                lines.append(f"{indent}{var}.data = {dv};")
+            else:
+                lines.append(f"{indent}{var}.data = NULL;")
         else:
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"cannot init wire arg of type {ty!r}")
 
@@ -813,6 +985,43 @@ class C11Emitter:
 static void mncs_trap(const char *msg) {
     printf("{\"status\":\"trap\",\"detail\":\"%s\"}\n", msg);
     exit(42);
+}
+
+typedef struct mncs_arena_chunk {
+    struct mncs_arena_chunk *next;
+    size_t used;
+    size_t cap;
+    unsigned char data[];
+} mncs_arena_chunk;
+
+static mncs_arena_chunk *mncs_arena_head = NULL;
+
+static void *mncs_arena_alloc(size_t sz) {
+    size_t aligned = (sz + 7U) & ~(size_t)7U;
+    if (aligned == 0U) aligned = 8U;
+    if (mncs_arena_head == NULL || mncs_arena_head->used + aligned > mncs_arena_head->cap) {
+        size_t cap = (aligned > (16U * 1024U * 1024U)) ? aligned : (16U * 1024U * 1024U);
+        mncs_arena_chunk *c = (mncs_arena_chunk *)calloc(1U, sizeof(mncs_arena_chunk) + cap);
+        if (c == NULL) mncs_trap("arena out of memory");
+        c->cap = cap;
+        c->used = 0U;
+        c->next = mncs_arena_head;
+        mncs_arena_head = c;
+    }
+    void *ptr = mncs_arena_head->data + mncs_arena_head->used;
+    mncs_arena_head->used += aligned;
+    return ptr;
+}
+
+static double mncs_f64_intrinsic(const char *fn, double x) {
+    if (!isfinite(x)) mncs_trap("non-finite float intrinsic input");
+    double r = 0.0;
+    if (strcmp(fn, "sin") == 0) r = sin(x);
+    else if (strcmp(fn, "cos") == 0) r = cos(x);
+    else if (strcmp(fn, "neg") == 0) r = -x;
+    else mncs_trap("unsupported float intrinsic");
+    if (!isfinite(r)) mncs_trap("non-finite float intrinsic result");
+    return r;
 }
 
 static double mncs_f64_from_bits(uint64_t bits) {
@@ -977,7 +1186,7 @@ static int64_t mncs_i_op_saturating(const char *op, int64_t a, int64_t b, uint32
 }
 """
         return "\n\n".join(
-            [runtime] + self.type_defs + fn_protos + fn_bodies + ["\n".join(driver)]
+            [runtime] + self.forward_decls + self.type_defs + self.print_protos + fn_protos + self.print_bodies + fn_bodies + ["\n".join(driver)]
         ) + "\n"
 
 

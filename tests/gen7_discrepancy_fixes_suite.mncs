@@ -1,0 +1,83 @@
+mncs 0.18;
+module tests.compiler_gen7_discrepancy_fixes;
+
+use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.ssa.v1 as ssa;
+use mncs.compiler.vm_emit.v1 as vm_emit;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+fn invalid_sem_id() -> (result: decl.SemanticIdentity) {
+    return decl.SemanticIdentity { bytes: [0 as byte; 512], len: 0, valid: false };
+}
+
+fn make_inst(kind: u64, operator: u64, argc: u64, inputs: ssa.IdList) -> (result: ssa.Instruction) {
+    return ssa.Instruction {
+        id: 10, sequence: 0, kind: kind, operator: operator, result: 20,
+        ty: decl.SemType.TSeq, inputs: inputs, argc: argc,
+        params: decl.BindList.BNil, identity: invalid_sem_id(),
+        nominal_identity: invalid_sem_id(),
+        variant_start: 0, variant_end: 0, binding_start: 0, binding_end: 0,
+        effects: decl.EffectIdentityList.EINil,
+        capabilities: decl.CapabilityIdentityList.CINil,
+        start: 0, end: 0
+    };
+}
+
+test nested_sequence_replace_lowers_and_rejects_mismatched_inner_type() -> (result: TestResult) {
+    let row_u64: vm_emit.VmType = vm_emit.exact_scalar_seq_vm_type(vm_emit.int_vm_type(64, false), 4);
+    let row_byte: vm_emit.VmType = vm_emit.exact_scalar_seq_vm_type(vm_emit.byte_vm_type(), 4);
+    let grid_u64: vm_emit.VmType = vm_emit.nested_seq_vm_type(row_u64, 1, 2);
+    let u64_ty: vm_emit.VmType = vm_emit.int_vm_type(64, false);
+
+    let val_types: vm_emit.VmValueList = vm_emit.VmValueList.VVCons {
+        head: vm_emit.VmValue { id: 1, ty: grid_u64 },
+        tail: vm_emit.VmValueList.VVCons {
+            head: vm_emit.VmValue { id: 2, ty: u64_ty },
+            tail: vm_emit.VmValueList.VVCons {
+                head: vm_emit.VmValue { id: 3, ty: row_u64 },
+                tail: vm_emit.VmValueList.VVCons {
+                    head: vm_emit.VmValue { id: 4, ty: row_byte },
+                    tail: vm_emit.VmValueList.VVNil
+                }
+            }
+        }
+    };
+    let good_inputs: ssa.IdList = ssa.IdList.ICons {
+        head: ssa.Id { value: 1 },
+        tail: ssa.IdList.ICons {
+            head: ssa.Id { value: 2 },
+            tail: ssa.IdList.ICons { head: ssa.Id { value: 3 }, tail: ssa.IdList.INil }
+        }
+    };
+    let bad_inputs: ssa.IdList = ssa.IdList.ICons {
+        head: ssa.Id { value: 1 },
+        tail: ssa.IdList.ICons {
+            head: ssa.Id { value: 2 },
+            tail: ssa.IdList.ICons { head: ssa.Id { value: 4 }, tail: ssa.IdList.INil }
+        }
+    };
+
+    let ok_res: vm_emit.InstLowerResult = vm_emit.lower_vm_seq_replace(val_types, make_inst(19, 10, 3, good_inputs), grid_u64);
+    let bad_res: vm_emit.InstLowerResult = vm_emit.lower_vm_seq_replace(val_types, make_inst(19, 10, 3, bad_inputs), grid_u64);
+
+    let passed: bool = ok_res.ok && ok_res.inst.opcode == 23
+        && vm_emit.vm_type_equal(ok_res.inst.ty, grid_u64)
+        && !(bad_res.ok) && bad_res.error_code == 7;
+    return from_assertion(equals_bool(true, passed, 7601));
+}
+
+test host_effect_op_arities_and_operand_contracts() -> (result: TestResult) {
+    let a12: u64 = decl.op_arity(12);
+    let a13: u64 = decl.op_arity(13);
+    let a21: u64 = decl.op_arity(21);
+    let a22: u64 = decl.op_arity(22);
+    let a23: u64 = decl.op_arity(23);
+    let a26: u64 = decl.op_arity(26);
+    let a27: u64 = decl.op_arity(27);
+    let a28: u64 = decl.op_arity(28);
+    let a29: u64 = decl.op_arity(29);
+    let passed: bool = a12 == 1 && a13 == 3 && a21 == 3 && a22 == 1 && a23 == 0 && a26 == 2
+        && a27 == 1 && a28 == 1 && a29 == 1;
+    return from_assertion(equals_bool(true, passed, 7602));
+}

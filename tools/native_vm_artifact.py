@@ -63,6 +63,17 @@ _BYTE_SHIFT_NAMES = {
     9: "shl",
     10: "shr",
 }
+_FLOAT_OP_NAMES = {
+    1: "add",
+    2: "sub",
+    3: "mul",
+    4: "div",
+}
+_FLOAT_INTRINSIC_NAMES = {
+    1: "sin",
+    2: "cos",
+    3: "neg",
+}
 
 
 def flist(node):
@@ -153,6 +164,8 @@ def _scalar_seq_elem(vm_ty):
         return "byte"
     if bits == 1:
         return "bool"
+    if bits == 65:
+        return {"float": {"bits": 64}}
     if bits in (8, 16, 32, 64):
         return {"integer": {"bits": bits, "signed": bool(vm_ty["signed"])}}
     raise ValueError(f"unsupported sequence element bits: {bits}")
@@ -208,6 +221,8 @@ def _body_type(vm_ty, record_names=None, finite_names=None, rec_by_index=None, f
         fin_id = _identity_ref_str(vm_ty["nominal_identity"], fin_by_index)
         elem = {"finite": {"identity": fin_id, "name": _finite_short_name(fin_id, finite_names)}}
         return {"sequence": {"element": elem, "bound": _seq_bound(vm_ty)}}
+    if kind == 10:
+        return {"float": {"bits": int(vm_ty.get("bits", 64))}}
     raise ValueError(f"unsupported VmType kind: {kind}")
 
 
@@ -455,6 +470,19 @@ def _vm_inst_kind(
                 "evidence": {"runtime_checked": {"failure": "isolated"}},
             }
         }
+    if opcode == 26:
+        return {
+            "FloatConstant": {
+                "bits": int(inst["imm_u64"]),
+                "ty": {"bits": int(inst["ty"].get("bits", 64))},
+            }
+        }
+    if opcode == 27:
+        return {"Float": {"operator": _FLOAT_OP_NAMES[inst["op_code"]]}}
+    if opcode == 28:
+        return {"FloatCompare": {"predicate": _PREDICATE_NAMES[inst["op_code"]]}}
+    if opcode == 29:
+        return {"FloatIntrinsic": {"function": _FLOAT_INTRINSIC_NAMES[inst["op_code"]]}}
     raise ValueError(f"unsupported VmInstruction opcode: {opcode}")
 
 
