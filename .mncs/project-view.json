@@ -80,6 +80,33 @@
     },
     {
       "artifact_contract": {
+        "response_schema": "mncs.compiler.selected-callable-diagnosis/1",
+        "self_host_matrix": "evidence/SELF-HOST-MATRIX.json"
+      },
+      "contract": "selected-callable-diagnosis",
+      "effects": [
+        "read"
+      ],
+      "fingerprint_sources": [
+        "tools/compiler_diagnosis.py",
+        "src/compiler/vm_emit.mncs",
+        "evidence/SELF-HOST-MATRIX.json"
+      ],
+      "invocation": {
+        "fixed_argv": [
+          "project",
+          "--compact"
+        ],
+        "kind": "python",
+        "path": "tools/compiler_diagnosis.py",
+        "timeout_seconds": 15
+      },
+      "kind": "compiler-diagnostic-projection",
+      "stability": "experimental",
+      "version": "1"
+    },
+    {
+      "artifact_contract": {
         "receipt_schema": "mncs.compiler-producer-build/1",
         "stage0_pin": "mncs-language.lock.json"
       },
@@ -100,15 +127,165 @@
         ],
         "kind": "python",
         "path": "tools/vm_provider.py",
+        "timeout_seconds": 1800
+      },
+      "kind": "build-provider",
+      "stability": "experimental",
+      "version": "1"
+    },
+    {
+      "artifact_contract": {
+        "application_build_cache_entry_schema": "mncs.compiler.application-build-cache-entry/12",
+        "application_build_cache_observation_schema": "mncs.compiler.application-build-cache-observation/13",
+        "callable_interface_schema": "mncs.compiler.callable-interface/1",
+        "callable_interface_status_values": [
+          "verified",
+          "unknown"
+        ],
+        "callable_root_maximum_count": 256,
+        "declaration_verification_fact_schema": "mncs.language-declaration-verification-fact/1",
+        "execution_artifact": "mncs.vm.artifact/1",
+        "finite_type_declaration_fact_policy_identity": "mncs-language-finite-type-policy/1",
+        "finite_type_declaration_fact_schema": "mncs.language-declaration-verification-fact/1",
+        "finite_type_declaration_fact_verifier_identity": "mncs-language-finite-type-validator/1",
+        "function_body_verification_fact_policy_identity": "mncs-language-function-body-policy/2",
+        "function_body_verification_fact_schema": "mncs.language-verification-fact/4",
+        "function_body_verification_fact_verifier_identity": "mncs-language-function-body-validator/4",
+        "generic_seed_maximum_count": 256,
+        "generic_seed_schema": "mncs.compiler.application-generic-seed/1",
+        "language_verification_dependency_summary_cache_observation_schema": "mncs.language-verification-dependency-summary-cache-observation/2",
+        "language_verification_dependency_summary_cache_policy_identity": "mncs-language-verification-dependency-extractor/1",
+        "language_verification_dependency_summary_cache_schema": "mncs.language-verification-dependency-summary-cache/2",
+        "module_elaboration_cache_observation_schema": "mncs.language-module-elaboration-cache-observation/1",
+        "module_elaboration_cache_schema": "mncs.language-module-elaboration-cache/3",
+        "module_elaboration_policy_identity": "mncs-language-module-linker/2",
+        "record_type_declaration_fact_policy_identity": "mncs-language-record-type-policy/1",
+        "record_type_declaration_fact_schema": "mncs.language-declaration-verification-fact/1",
+        "record_type_declaration_fact_verifier_identity": "mncs-language-record-type-validator/1",
+        "request_schema": "mncs.compiler.application-build-request/13",
+        "response_schema": "mncs.compiler.application-build/16",
+        "result_artifact": "native-application-build.json",
+        "source_parse_cache_observation_schema": "mncs.language-source-parse-cache-observation/3",
+        "source_parse_cache_schema": "mncs.language-source-parse-cache/3",
+        "source_parse_policy_identity": "mncs-language-source-parser/1",
+        "source_test_inventory_schema": "mncs.test-inventory/1",
+        "source_test_inventory_scope": "source_module",
+        "source_test_selection_maximum_count": 256,
+        "source_test_selection_schema": "mncs.compiler.source-test-case-selection/1",
+        "ssa_function_artifact_cache_observation_schema": "mncs.language-ssa-function-artifact-cache-observation/1",
+        "ssa_function_artifact_cache_schema": "mncs.language-ssa-function-artifact-cache/1",
+        "ssa_function_lowerer_identity": "mncs-language-ssa-function-lowerer/1",
+        "ssa_function_lowering_policy_identity": "mncs-language-ssa-function-lowering-policy/1",
+        "ssa_function_verification_fact_policy_identity": "mncs-language-ssa-function-policy/1",
+        "ssa_function_verification_fact_schema": "mncs.language-ssa-function-verification-fact/1",
+        "ssa_function_verification_fact_verifier_identity": "mncs-language-ssa-function-validator/1",
+        "ssa_function_verification_language_profile": "mncs-language-ssa-profile/0.5",
+        "status_values": [
+          "verified",
+          "unsupported",
+          "unavailable",
+          "unknown",
+          "rejected"
+        ],
+        "supported_request_response_pairs": [
+          {
+            "request_schema": "mncs.compiler.application-build-request/1",
+            "response_schema": "mncs.compiler.application-build/4"
+          },
+          {
+            "request_schema": "mncs.compiler.application-build-request/2",
+            "response_schema": "mncs.compiler.application-build/5"
+          },
+          {
+            "request_schema": "mncs.compiler.application-build-request/3",
+            "response_schema": "mncs.compiler.application-build/6"
+          },
+          {
+            "request_schema": "mncs.compiler.application-build-request/4",
+            "response_schema": "mncs.compiler.application-build/7"
+          },
+          {
+            "request_schema": "mncs.compiler.application-build-request/5",
+            "response_schema": "mncs.compiler.application-build/8"
+          },
+          {
+            "request_schema": "mncs.compiler.application-build-request/6",
+            "response_schema": "mncs.compiler.application-build/9"
+          },
+          {
+            "request_schema": "mncs.compiler.application-build-request/7",
+            "response_schema": "mncs.compiler.application-build/10"
+          },
+          {
+            "request_schema": "mncs.compiler.application-build-request/8",
+            "response_schema": "mncs.compiler.application-build/11"
+          },
+          {
+            "request_schema": "mncs.compiler.application-build-request/9",
+            "response_schema": "mncs.compiler.application-build/12"
+          },
+          {
+            "request_schema": "mncs.compiler.application-build-request/10",
+            "response_schema": "mncs.compiler.application-build/13"
+          },
+          {
+            "request_schema": "mncs.compiler.application-build-request/11",
+            "response_schema": "mncs.compiler.application-build/14"
+          },
+          {
+            "request_schema": "mncs.compiler.application-build-request/12",
+            "response_schema": "mncs.compiler.application-build/15"
+          },
+          {
+            "request_schema": "mncs.compiler.application-build-request/13",
+            "response_schema": "mncs.compiler.application-build/16"
+          }
+        ],
+        "verification_work_schema": "mncs.compiler.application-build-verification-work/12"
+      },
+      "contract": "native-application-build",
+      "effects": [
+        "write"
+      ],
+      "fingerprint_sources": [
+        "tools/application_build_provider.py",
+        "tools/test_application_build_provider.py",
+        "tools/test_application_build_test_inventory.py",
+        "tools/test_vm_native_application_batch.py",
+        "tools/test_vm_native_application.py",
+        "tools/test_native_application_incremental.py",
+        "tools/test_vm_language_declaration_fact_reuse.py",
+        "tools/test_vm_language_dependency_summary_cache.py",
+        "docs/native-application-build-contract.md",
+        "tools/test_vm_language_source_parse_cache.py",
+        "tools/stage0-probe/src/application.rs",
+        "tools/stage0-probe/src/main.rs",
+        "tools/stage0-probe/Cargo.toml",
+        "tools/stage0-probe/Cargo.lock",
+        "tools/vm_emit.rs",
+        "tools/vm-artifact-codec/",
+        "mncs-language.lock.json"
+      ],
+      "invocation": {
+        "fixed_argv": [
+          "build"
+        ],
+        "kind": "python",
+        "path": "tools/application_build_provider.py",
+        "timeout_seconds": 120,
         "toolchain": {
           "path": ".bootstrap/target/release/mncs-compiler-stage0-probe",
           "repository": "mncs-compiler"
         },
         "toolchain_env": "MNCS_COMPILER_PROBE"
       },
-      "kind": "build-provider",
+      "kind": "compiler-application-build-provider",
+      "output_limit_bytes": 16384,
+      "shareable_artifacts": [
+        "native-application-build.json"
+      ],
       "stability": "experimental",
-      "version": "1"
+      "version": "16"
     }
   ],
   "dependencies": [
@@ -121,6 +298,21 @@
         "README.md"
       ],
       "required": false
+    },
+    {
+      "contract": "mncs-forge.native-application-execution",
+      "effects": [
+        "execute"
+      ],
+      "envelope": {
+        "op": "any"
+      },
+      "evidence_refs": [
+        "docs/native-application-build-contract.md",
+        "tools/vm_provider.py"
+      ],
+      "required": false,
+      "scope": "typed-native-application-execution"
     }
   ],
   "entry": [
@@ -129,6 +321,6 @@
   "purpose": "Experimental MNCS compiler implementation, written in mncs-language to pressure-test the language and move compiler semantics into MNCS while Rust remains the Stage-0/bootstrap/reference implementation.",
   "repository": "mncs-compiler",
   "schema_version": "mncs.project-view/1",
-  "source_identity": "sha256:5795b69dc735e842de5654729820630e67a26210b8ab90bf5f31f01db69400ba",
+  "source_identity": "sha256:35464bf4168f68699c6d825d4db3ade2941123d87050305e168ec078cba2052d",
   "structure": {}
 }

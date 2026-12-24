@@ -4,6 +4,8 @@
 ## Evidence-bound roadmap
 
 - **complete** — Declared ambient projection surfaces satisfy their contract (`mncs-compiler:projection-conformance`)
+- **complete** — Generation 8 compiler fixed point verified (`mncs-compiler:gen8-fixed-point`)
+- **complete** — Generation 8 production qualification verified (`mncs-compiler:gen8-qualification`)
 <!-- MNCS:generated:end -->
 
 This roadmap separates compiler succession from compiler research. The project should earn each stage with evidence rather than treating self-hosting alone as completion.
