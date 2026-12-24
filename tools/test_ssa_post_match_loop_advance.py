@@ -105,6 +105,7 @@ class SingleModuleProbe:
         env["MNCS_PROBE_EXECUTION_MODULES"] = exec_module
         env["MNCS_PROBE_BACKEND"] = backend_policy.resolve("project")
         env["MNCS_PROBE_BACKEND_ROOTS"] = ",".join(functions)
+        env["MNCS_PROBE_BACKEND_ROOTS"] = ",".join(functions)
         env["MNCS_PROBE_CACHE_DIR"] = str(CACHE_DIR)
         env["MNCS_PROBE_MAX_ADDRESS_SPACE_BYTES"] = str(MAX_AS_BYTES)
         env["MNCS_PROBE_GENERIC_SEEDS"] = json.dumps([
@@ -225,7 +226,7 @@ def main():
 
     # Fetch Flow CFG first in a dedicated sequential probe so only one probe runs at a time.
     flow_probe = SingleModuleProbe(
-        "source,lexer,parser,segment,decl,flow",
+        "source,lexer,parser,decl_lex,segment,decl,decl_prove,flow",
         "mncs.compiler.flow.v1",
         ["lower_unit"],
     )
@@ -237,7 +238,7 @@ def main():
         flow_probe.close(check=flow_ok)
 
     probe = SingleModuleProbe(
-        "source,lexer,parser,segment,decl,flow,ssa",
+        "source,lexer,parser,decl_lex,segment,decl,decl_prove,flow,ssa",
         "mncs.compiler.ssa.v1",
         ["lower_flow_unit_value_ssa", "verify_function_with_flow"],
     )

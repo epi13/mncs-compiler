@@ -42,6 +42,7 @@ from test_ssa_sequence_length import (
 )
 
 DECL_MODULE = "mncs.compiler.decl.v1"
+PROVE_MODULE = "mncs.compiler.decl_prove.v1"
 FLOW_MODULE = "mncs.compiler.flow.v1"
 STRIDE = TYPE_ARGS[1]["value"]
 SOURCE_MODULE_PATH = ROOT / "src" / "compiler" / "source.mncs"
@@ -332,9 +333,12 @@ def test_decl_and_vm() -> dict:
     src_args = logical_module_args(raw_src)
 
     decl = Probe(
-        DECL_MODULE, ["prove_unit", "local_nominal_type_identities"],
-        backend="cranelift", backend_roots=["prove_unit", "local_nominal_type_identities"],
-        timeout_seconds=420.0,
+        PROVE_MODULE, ["prove_unit"],
+        backend="cranelift", backend_roots=["prove_unit"], timeout_seconds=420.0,
+    )
+    core = Probe(
+        DECL_MODULE, ["local_nominal_type_identities"],
+        backend="cranelift", backend_roots=["local_nominal_type_identities"], timeout_seconds=420.0,
     )
     vm_prep_cases = []
     nominals_by_name = {}
@@ -351,7 +355,7 @@ def test_decl_and_vm() -> dict:
                 (d["code"], d["span"]["start"], d["span"]["end"])
                 for d in oracle_diags if d.get("code", "").startswith("MNP")
             ]
-            wire = call(decl, DECL_MODULE, "prove_unit", args)["returned"][0]
+            wire = call(decl, PROVE_MODULE, "prove_unit", args)["returned"][0]
             got = decode(wire)
             assert got["ok"] is want_ok, (case_id, got["ok"], want_ok, oracle_diags)
             if ref_mnp:
@@ -367,7 +371,7 @@ def test_decl_and_vm() -> dict:
 
         for case_id, src, expected in NATIVE_ONLY_DECL_CASES:
             args = paged_args(src.encode("utf-8"))
-            wire = call(decl, DECL_MODULE, "prove_unit", args)["returned"][0]
+            wire = call(decl, PROVE_MODULE, "prove_unit", args)["returned"][0]
             got = decode(wire)
             native_diags = [
                 (sem.KIND_TO_MNE[o["kind"]], o["start"], o["end"])
@@ -378,21 +382,21 @@ def test_decl_and_vm() -> dict:
 
         for case_id, src, _, _ in SMALL_CASES:
             args = paged_args(src.encode("utf-8"))
-            prove_wire = call(decl, DECL_MODULE, "prove_unit", args)["returned"][0]
+            prove_wire = call(decl, PROVE_MODULE, "prove_unit", args)["returned"][0]
             prove_dec = decode(prove_wire)
             assert prove_dec["ok"] is True, (case_id, prove_dec)
             unit_wire = field(prove_wire, "unit")
-            nom_wire = call(decl, DECL_MODULE, "local_nominal_type_identities", [*args, unit_wire])["returned"][0]
+            nom_wire = call(core, DECL_MODULE, "local_nominal_type_identities", [*args, unit_wire])["returned"][0]
             nominals_by_name[case_id] = (args, nom_wire)
 
         # Real compiler module src/compiler/source.mncs
         src_ref = [d for d in decl.send({"elaborate": src_text}) if d.get("code", "").startswith(("MNE", "MNP"))]
         assert src_ref == [], src_ref
         t0 = time.monotonic()
-        src_prove1 = call(decl, DECL_MODULE, "prove_unit", src_args)
+        src_prove1 = call(decl, PROVE_MODULE, "prove_unit", src_args)
         src_decl_ms_1 = (time.monotonic() - t0) * 1000.0
         t0 = time.monotonic()
-        src_prove2 = call(decl, DECL_MODULE, "prove_unit", src_args)
+        src_prove2 = call(decl, PROVE_MODULE, "prove_unit", src_args)
         src_decl_ms_2 = (time.monotonic() - t0) * 1000.0
         assert src_prove1["returned"] == src_prove2["returned"], "non-deterministic source.mncs prove_unit"
         src_dec = decode(src_prove1["returned"][0])
@@ -400,9 +404,10 @@ def test_decl_and_vm() -> dict:
         src_obls = sem.flist(src_dec["obls"], 1)
         assert all(o["status"] != 1 for o in src_obls), src_obls
         assert {o["kind"] for o in src_obls if o["status"] == 2} <= sem.UNKNOWN_KINDS, src_obls
-        src_nom = call(decl, DECL_MODULE, "local_nominal_type_identities", [*src_args, field(src_prove1["returned"][0], "unit")])["returned"][0]
-        decl_artifact = decl.send({"emit_vm_artifact": {"module": DECL_MODULE}})["artifact"]
+        src_nom = call(core, DECL_MODULE, "local_nominal_type_identities", [*src_args, field(src_prove1["returned"][0], "unit")])["returned"][0]
+        decl_artifact = decl.send({"emit_vm_artifact": {"module": PROVE_MODULE}})["artifact"]
     finally:
+        core.close()
         decl_stderr = decl.close() if not decl.stderr_file.closed else ""
 
     vm_batch = [
@@ -412,7 +417,7 @@ def test_decl_and_vm() -> dict:
     with tempfile.TemporaryDirectory(prefix="mncs-vm-decl-seqrep-") as tmp:
         art_path = Path(tmp) / "decl.json"
         art_path.write_text(json.dumps(decl_artifact, sort_keys=True) + "\n")
-        vm_doc, vm_wall, vm_rss, _, _ = run_batch(art_path, vm_batch, Path(tmp), module=DECL_MODULE)
+        vm_doc, vm_wall, vm_rss, _, _ = run_batch(art_path, vm_batch, Path(tmp), module=PROVE_MODULE)
     for (case_id, _, cranelift_dec), vm_row in zip(vm_prep_cases, vm_doc["results"], strict=True):
         assert vm_row["outcome"] == {"kind": "completed"}, (case_id, vm_row)
         vm_dec = decode(vm_to_wire(vm_row["record"]["returned"][0]))
@@ -662,7 +667,7 @@ def compile_source_project(probe, identities, source, *, compare_digest=None):
 
 
 def test_project_pipeline() -> dict:
-    os.environ["MNCS_PROBE_MODULES"] = "source,lexer,parser,segment,decl,flow,ssa,project"
+    os.environ["MNCS_PROBE_MODULES"] = "source,lexer,parser,decl_lex,segment,decl,decl_prove,flow,ssa,project"
     # Project calls lower SSA internally. Only compile_project is called from the host.
     os.environ["MNCS_PROBE_EXECUTION_MODULES"] = project.PROJECT_MODULE
     os.environ["MNCS_PROBE_GENERIC_SEEDS"] = project._filtered_seeds(

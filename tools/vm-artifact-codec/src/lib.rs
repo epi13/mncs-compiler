@@ -8,10 +8,10 @@ use serde::de::{
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::HashMap;
 
-// A verified Flow-to-SSA application currently expands to 8,101,381 nodes.
-// Keep a finite margin for that real closure while still refusing exponential
-// DAGs; this decoder bound is independent of VM execution budgets.
-const MAX_EXPANDED_NODES: u32 = 8_500_000;
+// The Gen8 self-hosted compiler expands to 8,504,840 nodes (depth 15).
+// Keep a finite margin for verified compiler closures while refusing
+// exponential DAGs; this decoder bound is independent of VM execution budgets.
+const MAX_EXPANDED_NODES: u32 = 9_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 enum Node {
@@ -754,6 +754,23 @@ mod tests {
 
         assert!(graph_with_arrays(127).validate().is_ok());
         assert!(graph_with_arrays(128).validate().is_err());
+    }
+
+    #[test]
+    fn compiler_generation_expansion_boundary() {
+        let graph = |extra: u32| {
+            let mut nodes = vec![Node::N];
+            for i in 0..22 {
+                nodes.push(Node::A(vec![i, i]));
+            }
+            nodes.push(Node::A(vec![22, extra]));
+            let root = nodes.len() as u32 - 1;
+            Graph { nodes, root }
+        };
+        // 8,519,679 expanded nodes: above the previous limit, within the new one.
+        assert!(graph(16).validate().is_ok());
+        // 9,437,183 expanded nodes: still rejected without materializing them.
+        assert!(graph(19).validate().is_err());
     }
 
     #[test]

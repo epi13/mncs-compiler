@@ -55,6 +55,22 @@ and current native syntax results are in
 | --- | --- | --- |
 | [CP-0028 large-source trivia parse reuse](0028-large-source-trivia-parse-reuse.md) | Resolved (Language `d74402a`; Compiler workload verified) | The real digest application reuses all three imported parses and the root syntax tree after a comment edit, parses and publishes zero sources, reuses 30 semantic facts, and preserves Stage-0 VM output. Fresh-process reuse and the changed-import invalidation path also pass. |
 
+## Gen8 Value SSA scale (2026-12-24)
+
+| Finding | Current status | Current result and owner |
+| --- | --- | --- |
+| [CP-0029 Value SSA instruction envelope](0029-value-ssa-instruction-envelope.md) | Resolved and qualified in Gen8 | Chunked walks cover the existing 8,192-value envelope. The production-shaped 1,889-instruction block passed; the Gen8 fixed point and production-family qualification are recorded. |
+
+## Stage0 probe support (2026-12-24)
+
+| Finding | Current status | Current result and owner |
+| --- | --- | --- |
+| [CP-0030 Stage0 probe closure and stack](0030-stage0-probe-closure-and-stack.md) | Closure fixed; test-specific bounded stack setting verified | The probe now includes decl_lex and decl_prove. A 16 MiB Rust worker stack prevents the observed Cranelift thread overflow on the 1,889-instruction SSA regression. |
+
+| [CP-0031 Compiler succession runtime window](0031-compiler-succession-runtime-window.md) | Gen8 fixed point verified; caller transport friction recovered | Environment completed the 4,791-second build and 4,960-second fixed-point run. Session-event readback resolved a rejected ambiguous retry without rerunning either pass. Fabric's 1,800-second cap remains too short. |
+| [CP-0032 Artifact decoder expansion envelope](0032-artifact-decoder-expansion-envelope.md) | Resolved for Gen8; canonical admission passed | Gen8 expands to 8,504,840 nodes, above the old 8,500,000 limit. The finite limit is now 9,000,000, with adversarial and boundary tests. |
+| [CP-0033 Imported crypto verification call](0033-imported-crypto-call-type-mismatch.md) | Open; focused differential needed | The new Gen8 corpus target reaches SSA and is refused at an imported nominal call with a type mismatch. No runtime trap or parity failure occurred. |
+
 ## Operating sequence
 
 ```text

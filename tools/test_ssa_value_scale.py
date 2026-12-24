@@ -75,7 +75,7 @@ def verify_calls(probe, module_args, function):
     valid = call(probe, SSA_MODULE, "verify_value_ids", [*module_args, function])
     bad_function = synthetic_values(function, VALUE_COUNT, duplicate_second=True)
     invalid = call(probe, SSA_MODULE, "verify_value_ids", [*module_args, bad_function])
-    kind_count = call(probe, SSA_MODULE, "value_kind_count", [*module_args, values, {"integer": {"type": {"bits": 64, "signed": False}, "value": 0}}])
+    kind_count = call(probe, SSA_MODULE, "value_kind_count", [*module_args, values, {"integer": {"type": {"bits": 64, "signed": False}, "value": 0}}, {"integer": {"type": {"bits": 64, "signed": False}, "value": 8192}}])
     lookup = call(probe, SSA_MODULE, "find_value", [*module_args, values, {"integer": {"type": {"bits": 64, "signed": False}, "value": 0}}])
     lookup_value = decode(lookup["returned"][0])
     return {
@@ -90,18 +90,18 @@ def suite():
     raw = SOURCE.encode()
     module_args = logical_module_args(raw)
 
-    flow = Probe("mncs.compiler.flow.v1", ["lower_unit"], backend="cranelift")
+    flow = Probe("mncs.compiler.flow.v1", ["lower_unit"], backend="reference_interpreter")
     flow_wire = call(flow, "mncs.compiler.flow.v1", "lower_unit", module_args)["returned"][0]
     oracle = flow.send({"ssa": SOURCE})
     assert oracle.get("ssa") is not None and not oracle.get("diagnostics"), oracle
     unit = field(field(flow_wire, "proof"), "unit")
     flow.close()
 
-    decl = Probe("mncs.compiler.decl.v1", ["local_nominal_type_identities"], backend="cranelift")
+    decl = Probe("mncs.compiler.decl.v1", ["local_nominal_type_identities"], backend="reference_interpreter")
     nominals = call(decl, "mncs.compiler.decl.v1", "local_nominal_type_identities", [*module_args, unit])["returned"][0]
     decl.close()
 
-    ssa = Probe(SSA_MODULE, ["lower_value_ssa", "verify_value_ids", "value_kind_count", "find_value"], backend="cranelift")
+    ssa = Probe(SSA_MODULE, ["lower_value_ssa", "verify_value_ids", "value_kind_count", "find_value"], backend="cranelift", backend_roots=["lower_value_ssa", "verify_value_ids", "value_kind_count", "find_value"])
     lowered = call(ssa, SSA_MODULE, "lower_value_ssa", [*module_args, flow_wire, nominals])["returned"][0]
     functions = wire_linked(field(lowered, "functions"))
     assert len(functions) == 1 and decode(field(lowered, "valid")) is True, decode(lowered)

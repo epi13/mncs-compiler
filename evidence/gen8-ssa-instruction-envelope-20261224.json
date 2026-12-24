@@ -1,0 +1,139 @@
+{
+  "schema_version": "mncs.compiler.gen8-ssa-instruction-envelope/1",
+  "observed_at": "2026-12-24T03:12:51Z",
+  "campaign_identity": "gen8-compiler-advancement-20261222",
+  "session_id": "ses_ab6d78451164d572",
+  "checkpoint_parent": "chk_cd2abee005169321",
+  "baseline_commit": "b33b101fdb286fb14143aef0f78253d0dac47684",
+  "gen7_parent": {
+    "identity": "gen7_e16b2a4",
+    "fixed_point_evidence": "evidence/stage2-gen7-e16b2a4-fixed-point-20261221.json",
+    "production_target": "mncs.std.text_utf8.v1::validate_step",
+    "stage0_case_count": 4,
+    "gen7_outcome": "compiler-refusal",
+    "diagnosis": {
+      "function": "mncs.std.text_utf8.v1::unicode_case_properties",
+      "value_count": 1889,
+      "emitted_entry_block_instruction_count": 1024,
+      "verified_function_count": 54,
+      "function_count": 55,
+      "supported": true,
+      "verified": false
+    }
+  },
+  "compiler_change": {
+    "owner": "src/compiler/ssa.mncs",
+    "maximum_value_envelope": 8192,
+    "bounded_chunk_size": 1024,
+    "chunk_count": 8,
+    "updated_walks": [
+      "lower_block_expressions",
+      "summarize_instructions",
+      "loop_instruction_counts_in_block",
+      "find_loop_instruction_result",
+      "verify_loop_instruction_affinity",
+      "block_has_loop_operation",
+      "reverse_instructions",
+      "verify_instructions",
+      "instruction_count"
+    ],
+    "over_limit_lowering": "fails closed and marks the block unsupported"
+  },
+  "regression": {
+    "path": "tools/test_ssa_scoped_if_join_and_value_envelope.py",
+    "result_path": ".build/campaign-artifacts/gen8-ssa-instruction-scale.json",
+    "result": {
+      "schema_version": 1,
+      "kind": "ssa-scoped-if-join-and-value-envelope-regression",
+      "elapsed_s": 87.723,
+      "scoped_if_join_functions": [
+        {
+          "index": 0,
+          "identity": "mncs:0.2:function:demo.scoped_if_join::nested_if_fallthrough",
+          "block_count": 26,
+          "value_count": 155,
+          "verified": true
+        },
+        {
+          "index": 1,
+          "identity": "mncs:0.2:function:demo.scoped_if_join::if_else_distinct_lets",
+          "block_count": 11,
+          "value_count": 51,
+          "verified": true
+        },
+        {
+          "index": 2,
+          "identity": "mncs:0.2:function:demo.scoped_if_join::shadow_same_and_diff_type",
+          "block_count": 14,
+          "value_count": 71,
+          "verified": true
+        }
+      ],
+      "shadow_outer_binding_preserved": true,
+      "large_value_envelope": {
+        "block_count": 83,
+        "value_count": 2271,
+        "instruction_count": 81,
+        "verified": true
+      },
+      "single_block_instruction_envelope": {
+        "value_count": 1889,
+        "instruction_count": 1889,
+        "entry_block_instruction_count": 1889,
+        "verified": true
+      },
+      "tamper_rejections": {
+        "extra_if_join_argument_rejected": true,
+        "wrong_type_shadow_on_if_join_rejected": true,
+        "value_count_above_8192_rejected": true,
+        "corrupted_high_id_value_rejected": true
+      },
+      "all_passed": true
+    },
+    "single_block_value_count": 1889,
+    "single_block_instruction_count": 1889,
+    "single_block_verified": true,
+    "existing_scoped_join_and_high_value_checks_passed": true,
+    "all_passed": true,
+    "elapsed_seconds": 87.723,
+    "stage0_worker_stack_bytes": 16777216,
+    "stage0_cache": "Flow and SSA backend artifacts hit their content-addressed cache on the final run"
+  },
+  "stage0_probe_tooling": {
+    "owner": "tools/stage0-probe/src/main.rs",
+    "added_compiler_modules": [
+      "decl_lex",
+      "decl_prove"
+    ],
+    "reason": "The probe's embedded module closure omitted modules imported by current Compiler source.",
+    "rebuilt_probe_sha256": "66b38f1aa1c3f452a0fcfc49db55a53f4dc42c23d75a48b0590c8ce8b6be2bc9",
+    "probe_build": "cargo build --release --offline --manifest-path tools/stage0-probe/Cargo.toml",
+    "cold_build_seconds": 127,
+    "incremental_build_seconds": 44,
+    "environment_compiler_build": {
+      "capability": "mncs-compiler:compiler-build",
+      "binding_id": "cap_60d867b97a7ad753",
+      "session_id": "ses_ab6d78451164d572",
+      "status": "built-and-verified-locally",
+      "producer_identity": "sha256:fc49d087ffb807e40620a32f936d26b8a8478ae4cf4662a987d7839a2b70e7b0",
+      "source_revision": "b33b101fdb286fb14143aef0f78253d0dac47684",
+      "stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+      "executable_sha256": "66b38f1aa1c3f452a0fcfc49db55a53f4dc42c23d75a48b0590c8ce8b6be2bc9",
+      "completed_at": "2026-12-24T03:24:46Z"
+    }
+  },
+  "resource_observations": {
+    "minimum_sampled_mem_available_kib": 15451000,
+    "minimum_sampled_swap_free_kib": 5504696,
+    "file_table_sample": "23148 allocated, 0 unused, kernel limit effectively unlimited",
+    "file_descriptor_soft_limit": 1024,
+    "minimum_sampled_disk_free_gib_approx": 79,
+    "resource_pressure_threshold_crossed": false,
+    "note": "The observed Cranelift thread stack overflow at the default 8 MiB setting was separate from host memory and swap pressure."
+  },
+  "remaining": [
+    "Gen8 fixed-point build and Stage1-to-Stage2 byte identity",
+    "C11 and full production-family/ecosystem qualification",
+    "publication and independent repository, evidence, and documentation verification"
+  ]
+}

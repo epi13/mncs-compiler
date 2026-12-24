@@ -20,7 +20,7 @@ TYPE_ARGS = [{"kind": "nat", "value": 1024}, {"kind": "nat", "value": 1024}]
 STRIDE = 1024
 STEP_BUDGET = 8_000_000
 # A compiler probe must not wait indefinitely for a frontend or VM response.
-PROBE_TIMEOUT_SECONDS = 120
+PROBE_TIMEOUT_SECONDS = int(os.environ.get("MNCS_PROBE_TIMEOUT_SECONDS", "120"))
 BASE_SOURCE = (
     "mncs 0.18; module frontier.ssa; "
     "fn index<N: Nat>(s: [byte; up_to N], offset: u64) -> (r: byte) { return s[offset]; } "
@@ -126,7 +126,7 @@ class Probe:
             env.pop("MNCS_PROBE_BACKEND", None)
         else:
             env["MNCS_PROBE_BACKEND"] = backend
-        env["MNCS_PROBE_MODULES"] = "source,lexer,parser,segment,decl,flow,ssa"
+        env["MNCS_PROBE_MODULES"] = "source,lexer,parser,decl_lex,segment,decl,decl_prove,flow,ssa"
         env["MNCS_PROBE_EXECUTION_MODULES"] = module
         env["MNCS_PROBE_GENERIC_SEEDS"] = json.dumps([
             {"module": module, "function": function, "type_arguments": TYPE_ARGS}

@@ -326,6 +326,8 @@ def _run_or_resume_compiler_build(
     vm_step_budget: int = DEFAULT_VM_STEP_BUDGET,
     compiler_cells_limit: int = DEFAULT_COMPILER_CELLS_LIMIT,
     keep_checkpoint_on_success: bool = False,
+    checkpoint_producer_vm: Path | None = None,
+    checkpoint_batch_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Execute or resume a single VM-hosted <4096,1024> compiler build."""
     custody_dir.mkdir(parents=True, exist_ok=True)
@@ -335,12 +337,22 @@ def _run_or_resume_compiler_build(
     out_provenance_path = compiler_generations.provenance_sidecar_path(out_artifact_path)
     peak_report_path = custody_dir / "cell_peak_report.json"
 
+    execution_vm_sha256 = frozen["canonical_vm_sha256"]
+    if checkpoint_producer_vm is not None:
+        if not checkpoint_batch_sha256 or not batch_out_path.is_file() or not batch_meta_path.is_file():
+            raise ValueError("a producer VM and batch digest require a complete existing checkpoint")
+        execution_vm_sha256 = compiler_diagnosis.file_sha256(checkpoint_producer_vm)
+        if compiler_diagnosis.file_sha256(batch_out_path) != checkpoint_batch_sha256:
+            raise ValueError("checkpoint batch digest does not match")
+    elif checkpoint_batch_sha256 is not None:
+        raise ValueError("checkpoint batch digest requires the producer VM")
+
     checkpoint_key = build_checkpoint_key(
         producer_artifact_sha256=producer_sha256,
         producer_artifact_id=producer_artifact_id,
         manifest_sha256=frozen["manifest_sha256"],
         target_callable=frozen["target_callable"],
-        canonical_vm_sha256=frozen["canonical_vm_sha256"],
+        canonical_vm_sha256=execution_vm_sha256,
         specialization=frozen["specialization"],
         sealing_compiler_revision=frozen["sealing_compiler_revision"],
         stage0_revision=frozen["locked_stage0_revision"],
@@ -375,6 +387,8 @@ def _run_or_resume_compiler_build(
             vm_elapsed = float(meta["execution_wall_seconds"])
 
     if not reused_checkpoint:
+        if checkpoint_producer_vm is not None:
+            raise ValueError("checkpoint inputs do not match the selected producer VM and compiler")
         if peak_report_path.exists():
             peak_report_path.unlink()
         frozen_args = hosted._build_project_args(
@@ -416,6 +430,8 @@ def _run_or_resume_compiler_build(
         "producer_artifact_sha256": producer_sha256,
         "producer_artifact_id": producer_artifact_id,
         "vm_workload_profile": "compiler",
+        "execution_vm_sha256": execution_vm_sha256,
+        "admission_vm_sha256": frozen["canonical_vm_sha256"],
         "canonical_memory_cells_limit": compiler_cells_limit,
         "canonical_step_budget": vm_step_budget,
         "effective_resource_limits": res.get("record", {}).get("resource_limits"),
@@ -507,6 +523,9 @@ def _run_or_resume_compiler_build(
         "wire_result_sha256": wire_sha,
         "return_digest": return_digest,
         **checkpoint_key,
+        "execution_vm_sha256": execution_vm_sha256,
+        "admission_vm_sha256": frozen["canonical_vm_sha256"],
+        "checkpoint_batch_sha256": checkpoint_batch_sha256,
         "producer_artifact_path": str(producer_path),
         "compiler_revision": frozen["sealing_compiler_revision"],
         "driver_compiler_revision": frozen["driver_compiler_revision"],
@@ -600,6 +619,8 @@ def run_build_generation(
     vm_step_budget: int = DEFAULT_VM_STEP_BUDGET,
     compiler_cells_limit: int = DEFAULT_COMPILER_CELLS_LIMIT,
     keep_checkpoint: bool = False,
+    checkpoint_producer_vm: Path | None = None,
+    checkpoint_batch_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Build the next compiler generation from a verified parent generation."""
     started = time.monotonic()
@@ -627,6 +648,8 @@ def run_build_generation(
         vm_step_budget=vm_step_budget,
         compiler_cells_limit=compiler_cells_limit,
         keep_checkpoint_on_success=keep_checkpoint,
+        checkpoint_producer_vm=checkpoint_producer_vm,
+        checkpoint_batch_sha256=checkpoint_batch_sha256,
     )
     report: dict[str, Any] = {
         "schema_version": "mncs.compiler.succession-build/1",
@@ -688,7 +711,9 @@ def run_fixed_point_verification(
         "Reconstructed closure_sources differ from child provenance"
     )
     assert frozen["locked_stage0_revision"] == child_prov["locked_stage0_revision"]
-    assert frozen["canonical_vm_sha256"] == child_prov["canonical_vm_sha256"]
+    assert frozen["canonical_vm_sha256"] == child_prov.get(
+        "admission_vm_sha256", child_prov["canonical_vm_sha256"]
+    )
 
     custody_dir = (
         BATCH.single_emit.MAIN_ROOT
@@ -825,6 +850,8 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--vm-step-budget", type=int, default=DEFAULT_VM_STEP_BUDGET)
             p.add_argument("--compiler-cells-limit", type=int, default=DEFAULT_COMPILER_CELLS_LIMIT)
             p.add_argument("--keep-checkpoint", action="store_true")
+            p.add_argument("--checkpoint-producer-vm", type=Path)
+            p.add_argument("--checkpoint-batch-sha256")
 
     p_fp = sub.add_parser("fixed-point")
     p_fp.add_argument("--child-artifact", type=Path, required=True)
@@ -865,6 +892,8 @@ def main(argv: list[str] | None = None) -> int:
             vm_step_budget=args.vm_step_budget,
             compiler_cells_limit=args.compiler_cells_limit,
             keep_checkpoint=args.keep_checkpoint,
+            checkpoint_producer_vm=args.checkpoint_producer_vm,
+            checkpoint_batch_sha256=args.checkpoint_batch_sha256,
         )
         print(json.dumps({
             "status": res["status"],

@@ -1663,7 +1663,7 @@ fn main() {
     let mut sources = Sources(BTreeMap::new());
     let mut loaded_source_bytes = 0usize;
     for file in [
-        "source", "lexer", "parser", "kernel", "segment", "decl", "flow", "ssa", "project",
+        "source", "lexer", "parser", "kernel", "decl_lex", "segment", "decl", "decl_prove", "flow", "ssa", "project",
     ] {
         if matches!(file, "flow" | "ssa" | "project") && !include_flow {
             continue;
@@ -1732,7 +1732,7 @@ fn main() {
     // already hold the leaves but do not lend the text back).
     let closure_started = Instant::now();
     let mut closure: Vec<(String, String)> = [
-        "source", "lexer", "parser", "kernel", "segment", "decl", "flow", "ssa", "project",
+        "source", "lexer", "parser", "kernel", "decl_lex", "segment", "decl", "decl_prove", "flow", "ssa", "project",
     ]
     .into_iter()
     .filter_map(|file| {

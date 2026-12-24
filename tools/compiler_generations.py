@@ -128,6 +128,7 @@ def load_verified_generation_catalog(checkout: Path = ROOT) -> list[dict[str, An
             "manifest_sha256": ref.get("manifest_sha256"),
             "artifact_id": ref.get("artifact_id"),
             "artifact_sha256": ref.get("artifact_sha256"),
+            "artifact_rel": c_entry.get("artifact_rel"),
             "stage1_to_stage2_rebuild": (
                 str(c_entry.get("stage1_to_stage2_rebuild") or "UNKNOWN")
                 if r_verified else (
@@ -403,10 +404,15 @@ def resolve_compiler_generation(
         art_path = None
         if isinstance(rec_art.get("artifact_path"), str) and Path(rec_art["artifact_path"]).is_file():
             art_path = Path(rec_art["artifact_path"]).resolve()
-        elif gen_name in HISTORICAL_ARTIFACT_REL_FALLBACKS:
-            cand = (main_root / HISTORICAL_ARTIFACT_REL_FALLBACKS[gen_name]).resolve()
-            if cand.is_file():
-                art_path = cand
+        else:
+            rel = selected_entry.get("artifact_rel") or HISTORICAL_ARTIFACT_REL_FALLBACKS.get(gen_name)
+            if isinstance(rel, str):
+                rel_path = Path(rel)
+                if (not rel_path.is_absolute() and ".." not in rel_path.parts
+                        and rel_path.parts[:2] == (".build", "artifact-custody")):
+                    cand = (main_root / rel_path).resolve()
+                    if cand.is_relative_to((main_root / ".build/artifact-custody").resolve()) and cand.is_file():
+                        art_path = cand
         if art_path is None or not art_path.is_file():
             raise GenerationVerificationError(
                 f"custodied artifact missing for verified generation {gen_name}"

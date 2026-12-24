@@ -532,17 +532,15 @@ fn loop_instruction_block_step(st: LoopInstructionBlockScan) -> (result: LoopIns
     };
 }
 fn loop_instruction_counts_in_block(instructions: InstructionList, counts: LoopInstructionCounts) -> (result: LoopInstructionCounts) {
-    let initial: LoopInstructionScan = LoopInstructionScan { rest: instructions, counts: counts };
-    iterate i up_to 1024 carrying first: LoopInstructionScan = initial {
-        if instruction_list_empty(first.rest) { return first.counts; }
-        next first = loop_instruction_count_step(first);
+    iterate chunk up_to 8 carrying st: LoopInstructionScan = LoopInstructionScan { rest: instructions, counts: counts } {
+        iterate i up_to 1024 carrying inner: LoopInstructionScan = st {
+            if instruction_list_empty(inner.rest) { return inner.counts; }
+            next inner = loop_instruction_count_step(inner);
+        }
+        if instruction_list_empty(inner.rest) { return inner.counts; }
+        next st = inner;
     }
-    if instruction_list_empty(first.rest) { return first.counts; }
-    iterate j up_to 1024 carrying second: LoopInstructionScan = first {
-        if instruction_list_empty(second.rest) { return second.counts; }
-        next second = loop_instruction_count_step(second);
-    }
-    return LoopInstructionCounts { ..second.counts, complete: second.counts.complete && instruction_list_empty(second.rest) };
+    return LoopInstructionCounts { ..st.counts, complete: st.counts.complete && instruction_list_empty(st.rest) };
 }
 fn loop_instruction_count_step(st: LoopInstructionScan) -> (result: LoopInstructionScan) {
     return match st.rest {
@@ -640,19 +638,18 @@ fn value_count<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, t
 }
 fn value_count_step(st: ValueCountScan) -> (result: ValueCountScan) { return match st.rest { ValueList.VNil => st, ValueList.VCons { head: h, tail: t } => ValueCountScan { rest: t, count: st.count + 1, limit: st.limit } }; }
 fn summarize_instructions<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, instructions: InstructionList, limit: u64) -> (result: InstructionShapeScan) {
-    iterate i up_to 1024 carrying first: InstructionShapeScan = InstructionShapeScan { rest: instructions, instructions: 0, calls: 0, has_call: false, first_identity: OptionalSemanticIdentity.OINil, limit: limit } {
-        if instruction_list_empty(first.rest) { return first; }
-        if first.instructions >= first.limit { return InstructionShapeScan { ..first, instructions: first.limit + 1 }; }
-        next first = summarize_instruction_step(first);
+    iterate chunk up_to 8 carrying st: InstructionShapeScan = InstructionShapeScan { rest: instructions, instructions: 0, calls: 0, has_call: false, first_identity: OptionalSemanticIdentity.OINil, limit: limit } {
+        iterate i up_to 1024 carrying inner: InstructionShapeScan = st {
+            if instruction_list_empty(inner.rest) { return inner; }
+            if inner.instructions >= inner.limit { return InstructionShapeScan { ..inner, instructions: inner.limit + 1 }; }
+            next inner = summarize_instruction_step(inner);
+        }
+        if instruction_list_empty(inner.rest) { return inner; }
+        if inner.instructions >= inner.limit { return InstructionShapeScan { ..inner, instructions: inner.limit + 1 }; }
+        next st = inner;
     }
-    if instruction_list_empty(first.rest) { return first; }
-    iterate j up_to 1024 carrying second: InstructionShapeScan = first {
-        if instruction_list_empty(second.rest) { return second; }
-        if second.instructions >= second.limit { return InstructionShapeScan { ..second, instructions: second.limit + 1 }; }
-        next second = summarize_instruction_step(second);
-    }
-    if instruction_list_empty(second.rest) { return second; }
-    return InstructionShapeScan { ..second, instructions: second.limit + 1 };
+    if instruction_list_empty(st.rest) { return st; }
+    return InstructionShapeScan { ..st, instructions: st.limit + 1 };
 }
 fn summarize_instruction_step(st: InstructionShapeScan) -> (result: InstructionShapeScan) {
     return match st.rest { InstructionList.QNil => st, InstructionList.QCons { head: instruction, tail: rest } => summarize_instruction(st, instruction, rest) };
@@ -1185,11 +1182,18 @@ fn typed_expr_list_empty(exprs: flow.TypedExprList) -> (result: bool) {
     return match exprs { flow.TypedExprList.ENil => true, flow.TypedExprList.ECons { head: h, tail: t } => false };
 }
 fn lower_block_expressions<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, seed: ExpressionBuild) -> (result: ExpressionBuild) {
-    iterate i up_to 1024 carrying lowered: ExpressionBuild = seed {
-        if typed_expr_list_empty(lowered.rest) { return lowered; }
-        next lowered = lower_expression_step<P, N>(pages, stride, total, lowered);
+    iterate chunk up_to 8 carrying lowered: ExpressionBuild = seed {
+        iterate i up_to 1024 carrying inner: ExpressionBuild = lowered {
+            if typed_expr_list_empty(inner.rest) { return inner; }
+            next inner = lower_expression_step<P, N>(pages, stride, total, inner);
+        }
+        if typed_expr_list_empty(inner.rest) { return inner; }
+        next lowered = inner;
     }
-    return lowered;
+    // The function envelope permits at most 8,192 values. If a source block
+    // still has expressions after that bound, preserve the prefix for bounded
+    // diagnostics but mark it unsupported instead of silently dropping code.
+    return ExpressionBuild { ..lowered, ok: false };
 }
 fn lower_flow_blocks_with_empty_id<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, expected: u64, initial: SsaBuild, empty_id: decl.SemanticIdentity) -> (result: SsaBlockWalk) {
     iterate i up_to 1024 carrying walk: SsaBlockWalk = SsaBlockWalk { build: initial, processed: 0 } {
@@ -2542,9 +2546,13 @@ fn pop_call_arg(st: PopArgs) -> (result: PopArgs) {
 }
 
 fn reverse_instructions<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, instructions: InstructionList) -> (result: InstructionList) {
-    iterate i up_to 1024 carrying st: InstructionReverse = InstructionReverse { rest: instructions, acc: InstructionList.QNil } {
-        if instruction_list_empty(st.rest) { return st.acc; }
-        next st = reverse_instruction_step(st);
+    iterate chunk up_to 8 carrying st: InstructionReverse = InstructionReverse { rest: instructions, acc: InstructionList.QNil } {
+        iterate i up_to 1024 carrying inner: InstructionReverse = st {
+            if instruction_list_empty(inner.rest) { return inner.acc; }
+            next inner = reverse_instruction_step(inner);
+        }
+        if instruction_list_empty(inner.rest) { return inner.acc; }
+        next st = inner;
     }
     return st.acc;
 }
@@ -2988,9 +2996,13 @@ fn follow_post_match_loop_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
 record LoopResultLookup { found: bool, value_id: u64 }
 record LoopResultScan { rest: InstructionList, expected_kind: u64, found: bool, value_id: u64 }
 fn find_loop_instruction_result(instructions: InstructionList, expected_kind: u64) -> (result: LoopResultLookup) {
-    iterate i up_to 1024 carrying st: LoopResultScan = LoopResultScan { rest: instructions, expected_kind: expected_kind, found: false, value_id: 0 } {
-        if st.found || instruction_list_empty(st.rest) { return LoopResultLookup { found: st.found, value_id: st.value_id }; }
-        next st = find_loop_instruction_result_step(st);
+    iterate chunk up_to 8 carrying st: LoopResultScan = LoopResultScan { rest: instructions, expected_kind: expected_kind, found: false, value_id: 0 } {
+        iterate i up_to 1024 carrying inner: LoopResultScan = st {
+            if inner.found || instruction_list_empty(inner.rest) { return LoopResultLookup { found: inner.found, value_id: inner.value_id }; }
+            next inner = find_loop_instruction_result_step(inner);
+        }
+        if inner.found || instruction_list_empty(inner.rest) { return LoopResultLookup { found: inner.found, value_id: inner.value_id }; }
+        next st = inner;
     }
     return LoopResultLookup { found: st.found, value_id: st.value_id };
 }
@@ -3066,10 +3078,15 @@ fn verify_post_match_loop_jump<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
 record LoopInstructionAffinityScan { rest: InstructionList, meta: flow.LoopMeta, expected_kind: u64, matched: u64, ok: bool }
 fn verify_loop_instruction_affinity(meta: flow.LoopMeta, instructions: InstructionList) -> (result: bool) {
     let expected_kind: u64 = expected_loop_instruction_kind(meta.role);
-    iterate i up_to 1024 carrying st: LoopInstructionAffinityScan = LoopInstructionAffinityScan { rest: instructions, meta: meta, expected_kind: expected_kind, matched: 0, ok: true } {
-        if !(st.ok) { return false; }
-        if instruction_list_empty(st.rest) { return st.matched == select(st.expected_kind == 0, 0, 1); }
-        next st = verify_loop_instruction_affinity_step(st);
+    iterate chunk up_to 8 carrying st: LoopInstructionAffinityScan = LoopInstructionAffinityScan { rest: instructions, meta: meta, expected_kind: expected_kind, matched: 0, ok: true } {
+        iterate i up_to 1024 carrying inner: LoopInstructionAffinityScan = st {
+            if !(inner.ok) { return false; }
+            if instruction_list_empty(inner.rest) { return inner.matched == select(inner.expected_kind == 0, 0, 1); }
+            next inner = verify_loop_instruction_affinity_step(inner);
+        }
+        if !(inner.ok) { return false; }
+        if instruction_list_empty(inner.rest) { return inner.matched == select(inner.expected_kind == 0, 0, 1); }
+        next st = inner;
     }
     return st.ok && instruction_list_empty(st.rest) && st.matched == select(st.expected_kind == 0, 0, 1);
 }
@@ -3120,9 +3137,13 @@ fn verify_unmapped_loop_operation_item<P: Nat, N: Nat>(pages: [[byte; up_to N]; 
 }
 record BlockLoopOperationProbe { rest: InstructionList, found: bool }
 fn block_has_loop_operation(instructions: InstructionList) -> (result: bool) {
-    iterate i up_to 1024 carrying st: BlockLoopOperationProbe = BlockLoopOperationProbe { rest: instructions, found: false } {
-        if st.found || instruction_list_empty(st.rest) { return st.found; }
-        next st = block_loop_operation_probe_step(st);
+    iterate chunk up_to 8 carrying st: BlockLoopOperationProbe = BlockLoopOperationProbe { rest: instructions, found: false } {
+        iterate i up_to 1024 carrying inner: BlockLoopOperationProbe = st {
+            if inner.found || instruction_list_empty(inner.rest) { return inner.found; }
+            next inner = block_loop_operation_probe_step(inner);
+        }
+        if inner.found || instruction_list_empty(inner.rest) { return inner.found; }
+        next st = inner;
     }
     return st.found || !(instruction_list_empty(st.rest));
 }
@@ -3296,11 +3317,17 @@ fn parameter_is_defined<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
 }
 
 fn verify_instructions<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, block: SsaBlock, instructions: InstructionList, vctx: VerifyCtx) -> (result: bool) {
-    iterate i up_to 1024 carrying st: InstructionCheck = InstructionCheck { rest: instructions, vctx: vctx, block: block.id, ok: true, sequence: 0 } {
-        if !(st.ok) { return false; }
-        if instruction_list_empty(st.rest) { return true; }
-        if i >= function.value_count { return false; }
-        next st = verify_instruction_step<P, N>(pages, stride, total, function, st);
+    iterate chunk up_to 8 carrying st: InstructionCheck = InstructionCheck { rest: instructions, vctx: vctx, block: block.id, ok: true, sequence: 0 } {
+        iterate i up_to 1024 carrying inner: InstructionCheck = st {
+            if !(inner.ok) { return false; }
+            if instruction_list_empty(inner.rest) { return true; }
+            if inner.sequence >= function.value_count { return false; }
+            next inner = verify_instruction_step<P, N>(pages, stride, total, function, inner);
+        }
+        if !(inner.ok) { return false; }
+        if instruction_list_empty(inner.rest) { return true; }
+        if inner.sequence >= function.value_count { return false; }
+        next st = inner;
     }
     return st.ok && instruction_list_empty(st.rest);
 }
@@ -4665,19 +4692,18 @@ fn argument_value_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
 }
 record InstructionCount { rest: InstructionList, count: u64, limit: u64 }
 fn instruction_count<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, instructions: InstructionList, limit: u64) -> (result: u64) {
-    iterate i up_to 1024 carrying first: InstructionCount = InstructionCount { rest: instructions, count: 0, limit: limit } {
-        if instruction_list_empty(first.rest) { return first.count; }
-        if first.count >= first.limit { return first.limit + 1; }
-        next first = instruction_count_step(first);
+    iterate chunk up_to 8 carrying st: InstructionCount = InstructionCount { rest: instructions, count: 0, limit: limit } {
+        iterate i up_to 1024 carrying inner: InstructionCount = st {
+            if instruction_list_empty(inner.rest) { return inner.count; }
+            if inner.count >= inner.limit { return inner.limit + 1; }
+            next inner = instruction_count_step(inner);
+        }
+        if instruction_list_empty(inner.rest) { return inner.count; }
+        if inner.count >= inner.limit { return inner.limit + 1; }
+        next st = inner;
     }
-    if instruction_list_empty(first.rest) { return first.count; }
-    iterate j up_to 1024 carrying second: InstructionCount = first {
-        if instruction_list_empty(second.rest) { return second.count; }
-        if second.count >= second.limit { return second.limit + 1; }
-        next second = instruction_count_step(second);
-    }
-    if instruction_list_empty(second.rest) { return second.count; }
-    return second.limit + 1;
+    if instruction_list_empty(st.rest) { return st.count; }
+    return st.limit + 1;
 }
 fn instruction_count_step(st: InstructionCount) -> (result: InstructionCount) { return match st.rest { QNil => st, QCons { head: h, tail: t } => InstructionCount { rest: t, count: st.count + 1, limit: st.limit } }; }
 record BlockLengthCheck { rest: SsaBlockList, seen: u64 }

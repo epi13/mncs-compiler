@@ -1,0 +1,51 @@
+{
+  "schema_version": "mncs-compiler.ecosystem-qualification/v2",
+  "generated_at_utc": "2026-12-24T06:03:33Z",
+  "compiler_generation": "gen8_839a18e71119",
+  "compiler_artifact_sha256": "3d7af717132881f77f85c34464d258d8c5c01aa7ddf40add3a2ffe798641734f",
+  "vm_binary": "/workspace/mncs-vm/target/release/mncs-vm",
+  "vm_binary_sha256": "e8e71aae56f730cfb028839d420a4107acdd5eda470f8efcbc748a14bd577530",
+  "stage0_oracle_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+  "ecosystem_inventory_sha256": "cc152a01896686c3011979006878f920462dc95f86e0ff4bdf76fc3362d21730",
+  "workers_used": 1,
+  "elapsed_seconds": 3.522,
+  "summary": {
+    "candidates_attempted": 1,
+    "candidates_skipped_before_compile": 0,
+    "targets_passed": 1,
+    "compiler_refusals_or_failures": 0,
+    "hosted_compiler_runtime_traps": 0,
+    "parity_or_admission_failures": 0,
+    "behavioral_cases_passed": 4,
+    "behavioral_cases_attempted": 4,
+    "verified_repositories_count": 1,
+    "verdict_counts": {
+      "PASS": 1
+    }
+  },
+  "verified_modules_by_repository": {
+    "mncs-crypto": [
+      "mncs.crypto.sig"
+    ]
+  },
+  "results": [
+    {
+      "repository": "mncs-crypto",
+      "module": "mncs.crypto.sig",
+      "function": "take32",
+      "verdict": "PASS",
+      "cases_passed": 4,
+      "cases_total": 4,
+      "vm_steps": 3349638
+    }
+  ],
+  "skipped_candidates": [],
+  "regression_provenance": {
+    "corpus_sha256": "74f8faedc45fb3b2457aa472f3731de1cbab27ca744164d29f9b858a7fe84ff2",
+    "source_sha256": {
+      "/workspace/mncs-crypto/mncs/crypto/types.mncs": "88a65a1df4bc0416e03ca5997f5de511a0cb3babd5c02c56a18092dc3e952030",
+      "/workspace/mncs-crypto/mncs/crypto/sig.mncs": "fa9c3632860af103fcf1f0cb7fd55296c9acde53fe2e894a38084d439b124286"
+    },
+    "reason": "Revalidate prior entrypoint independently of the newly selected verify_status target."
+  }
+}

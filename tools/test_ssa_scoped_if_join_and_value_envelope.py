@@ -27,6 +27,7 @@ Proves:
 import argparse
 import copy
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -127,6 +128,22 @@ def _build_large_value_source(local_count: int = 24, branch_count: int = 27) -> 
     return "\n".join(lines) + "\n"
 
 
+def _build_single_block_instruction_source(table_length: int = 628) -> str:
+    # Three generated 628-item table literals like the text_utf8 case classifier.
+    values = ", ".join(str(i) for i in range(table_length))
+    body = "\n".join([
+        "mncs 0.18;",
+        "module demo.single_block_instruction_scale;",
+        "fn unicode_case_properties() -> (result: u64) {",
+        f"    let starts: [u64; {table_length}] = [{values}];",
+        f"    let ends: [u64; {table_length}] = [{values}];",
+        f"    let properties: [u64; {table_length}] = [{values}];",
+        "    return starts[0];",
+        "}",
+    ])
+    return body + "\n"
+
+
 def _flist(val, cons=1):
     items = []
     while val["$v"] == cons:
@@ -162,6 +179,8 @@ def _id_list_duplicate_head(id_list_wire):
 
 
 def main():
+    # Large valid SSA lists need a bounded 16 MiB Stage0 worker stack.
+    os.environ.setdefault("RUST_MIN_STACK", str(16 * 1024 * 1024))
     parser = argparse.ArgumentParser()
     parser.add_argument("--json-out", type=Path, default=None)
     args = parser.parse_args()
@@ -174,9 +193,13 @@ def main():
     large_bytes = large_src.encode("utf-8")
     large_args = _paged_args(large_bytes)
 
+    instruction_src = _build_single_block_instruction_source()
+    instruction_bytes = instruction_src.encode("utf-8")
+    instruction_args = _paged_args(instruction_bytes)
+
     # Fetch Flow CFGs sequentially before spawning the SSA probe.
     flow_probe = SingleModuleProbe(
-        "source,lexer,parser,segment,decl,flow",
+        "source,lexer,parser,segment,decl_lex,decl,decl_prove,flow",
         "mncs.compiler.flow.v1",
         ["lower_unit"],
     )
@@ -184,12 +207,13 @@ def main():
     try:
         scoped_flow_wire = flow_probe.call_raw("lower_unit", scoped_args)
         large_flow_wire = flow_probe.call_raw("lower_unit", large_args)
+        instruction_flow_wire = flow_probe.call_raw("lower_unit", instruction_args)
         flow_ok = True
     finally:
         flow_probe.close(check=flow_ok)
 
     probe = SingleModuleProbe(
-        "source,lexer,parser,segment,decl,flow,ssa",
+        "source,lexer,parser,segment,decl_lex,decl,decl_prove,flow,ssa",
         "mncs.compiler.ssa.v1",
         ["lower_flow_unit_value_ssa", "verify_function_with_flow"],
     )
@@ -304,6 +328,26 @@ def main():
         )
         assert large_pos_ver is True, "large value-count function failed verify_function_with_flow"
 
+        # Three 628-item literals expand to 1,889 SSA values in one block,
+        # matching the generated Unicode property table that exposed the cap.
+        instruction_ssa_wire = probe.call_raw("lower_flow_unit_value_ssa", instruction_args)
+        instruction_ssa = sem.decode(instruction_ssa_wire)
+        assert instruction_ssa["valid"] is True, instruction_ssa
+        assert instruction_ssa["function_count"] == 1, instruction_ssa
+        assert instruction_ssa["verified_function_count"] == 1, instruction_ssa
+        assert instruction_ssa["value_count"] > 1024, instruction_ssa
+        assert instruction_ssa["value_count"] <= 8192, instruction_ssa
+        instruction_flow_fn = next(_walk_wire_flist(_wire_field(instruction_flow_wire, "functions")))
+        instruction_ssa_fn = next(_walk_wire_flist(_wire_field(instruction_ssa_wire, "functions")))
+        instruction_pos_ver = sem.decode(
+            probe.call_raw("verify_function_with_flow", instruction_args + [instruction_ssa_fn, instruction_flow_fn])
+        )
+        assert instruction_pos_ver is True, "single-block 1,889-value function failed verify_function_with_flow"
+        instruction_blocks = list(_walk_wire_flist(_wire_field(instruction_ssa_fn, "blocks")))
+        assert len(instruction_blocks) == 2, len(instruction_blocks)
+        block_instruction_count = _wire_flist_len(_wire_field(instruction_blocks[0], "instructions"))
+        assert block_instruction_count > 1024, block_instruction_count
+
         # Tamper 3: Inflate value_count above the 8192 ceiling (in-place, then restore)
         orig_value_count = _wire_field(large_ssa_fn, "value_count")
         _set_wire_field(large_ssa_fn, "value_count", sem.integer(8193))
@@ -340,6 +384,12 @@ def main():
             "value_count": large_ssa["value_count"],
             "instruction_count": large_ssa["instruction_count"],
             "verified": large_pos_ver,
+        },
+        "single_block_instruction_envelope": {
+            "value_count": instruction_ssa["value_count"],
+            "instruction_count": instruction_ssa["instruction_count"],
+            "entry_block_instruction_count": block_instruction_count,
+            "verified": instruction_pos_ver,
         },
         "tamper_rejections": {
             "extra_if_join_argument_rejected": not t1_ok,

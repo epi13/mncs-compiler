@@ -1,0 +1,141 @@
+{
+  "schema_version": "mncs.compiler.gen8-runtime-observability/1",
+  "campaign_id": "gen8-compiler-advancement-20261222",
+  "session_id": "ses_ab6d78451164d572",
+  "principal_id": "ctrl_239c9b758998589eb0fb1d069f8b5927",
+  "project": "mncs-compiler",
+  "parent_generation": "gen7_e16b2a4",
+  "parent_artifact_sha256": "93a3e0c68825f0e6869a24589fb1d55c87eeaae80fe5c61ffc5031dc7ffa99e4",
+  "last_confirmed_checkpoint": "chk_b60fe6eb70d51305",
+  "observed_at_utc": "2026-12-24T04:37:59Z",
+  "classification": "same_session_coordination_wait_with_ambiguous_build_completion",
+  "build_attempt": {
+    "capability": "mncs-compiler:verification-executor/mncs-compiler.gen8-succession-build",
+    "descriptor_timeout_seconds": 10800,
+    "tool_response": "timed out awaiting tools/call after 300s",
+    "expected_output": ".build/campaign-artifacts/gen8-build.json",
+    "custody_directory": ".build/artifact-custody/compiler-succession/gen-839a18e71119-from-93a3e0c68825",
+    "artifact_observed_by_2026_12_24T04_37_15Z": false,
+    "separate_compiler_run_started": false
+  },
+  "session_revalidation_attempts": [
+    {
+      "operation": "campaign_state",
+      "transport": "Environment MCP",
+      "result": "timed out awaiting tools/call after 300s"
+    },
+    {
+      "operation": "resume",
+      "transport": "Environment MCP",
+      "result": "timed out awaiting tools/call after 300s"
+    },
+    {
+      "operation": "health",
+      "transport": "Environment MCP",
+      "result": "timed out awaiting tools/call after 300s"
+    },
+    {
+      "operation": "health --live",
+      "transport": "authenticated mncs-env CLI through Control RPC",
+      "control_job_id": "term-cc5f10172fafcc14d40f39fc",
+      "control_timeout_seconds": 360,
+      "result": "timed out; stdout and stderr empty"
+    },
+    {
+      "operation": "resume --revalidate",
+      "transport": "authenticated mncs-env CLI through Control RPC",
+      "control_job_id": "term-ece25ccfe009678540270e8c",
+      "control_timeout_seconds": 360,
+      "result": "timed out; stdout and stderr empty"
+    },
+    {
+      "operation": "status --summary",
+      "transport": "authenticated mncs-env CLI through Control RPC",
+      "result": "returned immediately with operation-unavailable; no global status form is exposed by Control"
+    }
+  ],
+  "control_window_observations": {
+    "configured_terminal_timeout_limit_seconds": 1800,
+    "requested_10800_second_terminal_probe": "rejected with INVALID_TIMEOUT",
+    "detached_child_probe": "tracked parent completed but expected delayed marker was absent after 20 seconds",
+    "environment_rpc_client_socket_timeout_seconds": 300,
+    "environment_rpc_client_retry_behavior": "one retry after ambiguous delivery",
+    "control_status_at_2026_12_24T04_37_59Z": {
+      "environment_persistence_available": true,
+      "environment_persistence_state": "ready",
+      "agent_mcp_state": "unobserved",
+      "runtime_tool_rebind": "not-provided-by-control"
+    },
+    "same_session_serialization": {
+      "source": "mncs-control-mcp/src/mncs_control_mcp/environment_rpc.py",
+      "dispatch_lock_lines": "5245-5296",
+      "behavior": "per-session lock is held around the dispatched Environment command; matching active request identities wait for the original request",
+      "interpretation": "later same-session timeouts are consistent with the long verifier holding the session lock and do not prove it stopped"
+    },
+    "server_dispatch_behavior": {
+      "source": "mncs-control-mcp/src/mncs_control_mcp/environment_rpc.py",
+      "handler_lines": "1232-1262, 1321-1324",
+      "behavior": "handler invokes dispatch before sending the response and ignores socket send failure after dispatch",
+      "interpretation": "caller timeout does not establish that the server-side verification was cancelled"
+    },
+    "endpoint_responsiveness": {
+      "result": "Control RPC responded in about 0.215 seconds to status --summary with ENVIRONMENT_OPERATION_UNAVAILABLE",
+      "classification": "unavailable operation surface; not a transport error, rights denial, or evidence that the long same-session verifier stopped"
+    }
+  },
+  "resource_sample": {
+    "sampled_at_utc": "2026-12-24T04:37:15.152568Z",
+    "ram_available_bytes": 18420137984,
+    "swap_free_bytes": 5441347584,
+    "swap_total_bytes": 8589930496,
+    "open_file_handles": 23189,
+    "file_table_maximum": 9223372036854775807,
+    "disk_available_bytes": 83868991488,
+    "disk_total_bytes": 253282484224,
+    "gen8_artifact_bytes": 0,
+    "resource_pressure_observed": false
+  },
+  "resource_sample_log": ".build/campaign-artifacts/gen8-resource-monitor.jsonl",
+  "next_action": "avoid further same-session requests until the long verifier releases its session lock; monitor the already-bound build output",
+  "fabric_assessment": {
+    "observed_at_utc": "2026-12-24T04:40:26.595Z",
+    "worker_id": "worker-03",
+    "availability": "AVAILABLE",
+    "capability_inventory": "CURRENT",
+    "cpu_logical_count": 8,
+    "host_memory_available_bytes": 32352260096,
+    "capabilities": [
+      "python:3.14",
+      "tool:clang",
+      "tool:gcc",
+      "tool:git",
+      "tool:make",
+      "tool:podman"
+    ],
+    "earlier_bounded_probe": "no Cargo, rustc, or mncs-vm executable; about 16.7 GB free disk",
+    "bundle_limits": {
+      "per_file_bytes": 8388608,
+      "aggregate_bytes": 67108864
+    },
+    "compressed_transfer_measurements": [
+      {
+        "kind": "existing_gen7_compiler_artifact",
+        "source_bytes": 79496808,
+        "gzip_level_1_bytes": 9669106
+      },
+      {
+        "kind": "representative_existing_compiler_batch_output",
+        "source_bytes": 865264105,
+        "gzip_level_1_bytes": 32006063
+      }
+    ],
+    "vm_binary_bytes": 27354896,
+    "control_fabric_timeout_seconds": 1800,
+    "prior_pass_durations_seconds": {
+      "gen7_build": 5625.251,
+      "gen7_fixed_point": 4879.092
+    },
+    "conclusion": "compressed transfer is feasible with chunking, but one Fabric task cannot finish the compiler succession/fixed-point pass within Control\u2019s timeout clamp",
+    "campaign_work_dispatched": false
+  }
+}

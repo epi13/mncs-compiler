@@ -1,5 +1,17 @@
 # mncs-compiler
 
+## Current compiler generation
+
+Generation 8 is an opt-in fixed-point compiler. Its retained receipt verifies
+byte-identical Stage1-to-Stage2 output and canonical VM admission. Production
+qualification retains all 383 verified Gen7 modules and adds one UTF-8
+validator: 384 modules across 44 repositories, with no Gen7 regressions.
+
+See [Generation 8 evidence and limits](docs/GENERATION-8.md). Canonical
+Stage-0 promotion remains governed separately by the repository's
+promotion-readiness evidence.
+
+
 Disposable storage has an automatic lifecycle. After a successful bootstrap,
 `tools/bootstrap.sh` clears Cargo targets in validated archived Stage-0 source
 trees under `.build/stage0`; the source and revision markers remain available
