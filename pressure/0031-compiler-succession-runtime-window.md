@@ -21,6 +21,16 @@ ok and return code 0. The retained receipt and artifact were then checked
 locally; no compiler pass was repeated. This was response ambiguity, not a
 rights restriction or a compiler failure.
 
+The declared documentation projection is still outstanding. Current direct
+Environment continuation and resume calls return Transport closed, while
+authenticated CLI continuation and checkpoint work. Its standalone projection
+apply request says a selected project session is required; that is a session
+coordination context, not a rights denial. The desktop has no Environment app
+or browser tab to reopen. The manual Generation 8 report and README summary are
+published, but the declared overview, project-view, and roadmap projections
+have not been applied. Keep the session and claims active until the selected
+Environment surface is available.
+
 ## Fabric assessment
 
 Fabric worker-03 is currently available with 8 logical CPUs and about 30.1 GiB

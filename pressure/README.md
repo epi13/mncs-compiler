@@ -67,7 +67,7 @@ and current native syntax results are in
 | --- | --- | --- |
 | [CP-0030 Stage0 probe closure and stack](0030-stage0-probe-closure-and-stack.md) | Closure fixed; test-specific bounded stack setting verified | The probe now includes decl_lex and decl_prove. A 16 MiB Rust worker stack prevents the observed Cranelift thread overflow on the 1,889-instruction SSA regression. |
 
-| [CP-0031 Compiler succession runtime window](0031-compiler-succession-runtime-window.md) | Gen8 fixed point verified; caller transport friction recovered | Environment completed the 4,791-second build and 4,960-second fixed-point run. Session-event readback resolved a rejected ambiguous retry without rerunning either pass. Fabric's 1,800-second cap remains too short. |
+| [CP-0031 Compiler succession runtime window](0031-compiler-succession-runtime-window.md) | Gen8 fixed point verified; projection transport remains unavailable | The long verifier completed and its ambiguous retry was resolved by session readback. Direct Environment continuation/resume now returns Transport closed; the shell cannot apply projections without the selected-session context. |
 | [CP-0032 Artifact decoder expansion envelope](0032-artifact-decoder-expansion-envelope.md) | Resolved for Gen8; canonical admission passed | Gen8 expands to 8,504,840 nodes, above the old 8,500,000 limit. The finite limit is now 9,000,000, with adversarial and boundary tests. |
 | [CP-0033 Imported crypto verification call](0033-imported-crypto-call-type-mismatch.md) | Open; focused differential needed | The new Gen8 corpus target reaches SSA and is refused at an imported nominal call with a type mismatch. No runtime trap or parity failure occurred. |
 
