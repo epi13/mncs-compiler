@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -75,7 +78,7 @@ class TestC11Backend(unittest.TestCase):
             c11.C11Emitter(mod).emit_program("mncs:0.2:function:t::f", [])
         self.assertEqual(ctx.exception.code, "REFUSED_EXCESS_SEQUENCE_BOUND")
 
-    def test_deterministic_c11_emission_for_minimal_ssa(self) -> None:
+    def add_one_module(self) -> dict:
         mod = {
             "functions": [{
                 "identity": "mncs:0.4:ssa:function:t::add1",
@@ -93,6 +96,29 @@ class TestC11Backend(unittest.TestCase):
                 }],
             }]
         }
+        return mod
+
+    @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+    def test_runtime_consumes_exactly_one_record(self) -> None:
+        source = c11.C11Emitter(self.add_one_module()).emit_runtime_binary("mncs:0.2:function:t::add1")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            exe = root / "add-one"
+            data = root / "input"
+            subprocess.run(["cc", "-std=c11", "-x", "c", "-", "-lm", "-o", exe],
+                           input=source.encode(), check=True)
+            record = (41).to_bytes(8, "little")
+            for payload in (record, record[:-1], record + b"\0", record * 2):
+                with self.subTest(length=len(payload)):
+                    data.write_bytes(payload)
+                    reply = json.loads(subprocess.run([exe, data], stdout=subprocess.PIPE).stdout)
+                    if payload == record:
+                        self.assertEqual(reply, {"status": "ok", "value": 42})
+                    else:
+                        self.assertEqual(reply["status"], "trap")
+
+    def test_deterministic_c11_emission_for_minimal_ssa(self) -> None:
+        mod = self.add_one_module()
         cases = [("c0", [{"integer": {"value": 41, "type": {"bits": 64, "signed": True}}}])]
         src1 = c11.C11Emitter(mod).emit_program("mncs:0.2:function:t::add1", cases)
         src2 = c11.C11Emitter(mod).emit_program("mncs:0.2:function:t::add1", cases)

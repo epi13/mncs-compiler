@@ -1375,6 +1375,7 @@ static void mncs_rb_bytes(mncs_rb *r, uint8_t *dst, size_t n) {
             driver.append(f"    {ct} {aname}; memset(&{aname}, 0, sizeof({aname}));")
             self._emit_bin_reader_for_type(inp["ty"], aname, driver, indent="    ")
             call_args.append(aname)
+        driver.append('    if (rb.pos != rb.len) mncs_trap("trailing bytes after arguments");')
         driver.append(f"    {ret_ct} res = {entry_cname}({', '.join(call_args)});")
         driver.append('    fputs("{\\"status\\":\\"ok\\",\\"value\\":", stdout);')
         self._emit_json_printer(ret_ty, "res", driver, indent="    ")
