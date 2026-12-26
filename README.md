@@ -1,5 +1,11 @@
 # mncs-compiler
 
+## Gen 10 conversion
+
+The [Gen 10 guide](docs/GENERATION-10.md) covers the native compiler rebuild,
+the Data, CLI and Test regressions, and the remaining host dependencies.
+The Gen 9 bootstrap supplies its parent compiler.
+
 ## Native Gen 9
 
 Run `tools/bootstrap.sh` to materialize the Gen 9 executable. This path

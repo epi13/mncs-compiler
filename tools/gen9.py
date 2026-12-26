@@ -1,4 +1,4 @@
-"""Bounded transport from MNCS source to the sealed Gen 9 ELF and canonical VM."""
+"""Bounded transport from MNCS source to a sealed native ELF and canonical VM."""
 import argparse
 import hashlib
 import json
@@ -11,6 +11,8 @@ from native_vm_artifact import package_native_vm_artifact
 
 ROOT = Path(__file__).resolve().parents[1]
 RECEIPT = ROOT / "evidence/gen9-native-20261225/receipt.json"
+GEN10 = ROOT / "evidence/gen10-native/receipt.json"
+GEN10_SEED = ROOT / ".build/gen10/stage3.elf"
 
 
 def digest(data):
@@ -58,21 +60,33 @@ def decode(node):
     return node
 
 
-def build(sources, target, compiler, vm, output, *, producer_identity=None, test_declaration=None):
+def build(sources, target, compiler, vm, output, *, producer_identity=None,
+          test_declaration=None, gen10=False):
     receipt = json.loads(RECEIPT.read_bytes())
     if not receipt["passed"] or not all(receipt["checks"].values()):
         raise ValueError("Gen 9 has no native fixed point")
     producer = receipt["builds"][2]["compiler"]
     binary = compiler.read_bytes()
-    if digest(binary) != producer["elf_sha256"]:
+    if gen10 or compiler.resolve() == GEN10_SEED:
+        proof = json.loads(GEN10.read_bytes())
+        first, second = proof["stages"]
+        if (proof["schema"] != "mncs.compiler.gen10-rebuild/1"
+                or proof["parent_sha256"] != producer["elf_sha256"] or first != second):
+            raise ValueError("inconsistent Gen 10 lineage")
+        if digest(binary) != first["elf_sha256"]:
+            raise ValueError("unrecognized Gen 10 compiler")
+        revision = proof["revision"]
+    elif digest(binary) != producer["elf_sha256"]:
         raise ValueError("unrecognized Gen 9 compiler")
+    else:
+        revision = receipt["revision"]
     if test_declaration is not None and test_declaration["callable"] != target:
         raise ValueError("test declaration and target differ")
     payload = project_bytes(sources, target)
     closure = [(key, digest(raw)) for key, raw in sources]
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        exe = folder / "gen9"
+        exe = folder / "compiler"
         exe.write_bytes(binary)
         exe.chmod(0o500)
         request, result = folder / "input", folder / "result"
@@ -82,7 +96,7 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None, test
         artifact = package_native_vm_artifact(
             wire, sources[-1][1], allow_multi_module=True, closure_source_digests=closure,
             producer_identity=producer_identity, test_declaration=test_declaration,
-            compiler_revision=receipt["revision"], producer_entry=producer["entry_id"],
+            compiler_revision=revision, producer_entry=producer["entry_id"],
             ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context")
         if not any(item["semantic"] == target for item in artifact["callables"]):
             raise ValueError("emitted artifact lacks the requested callable")

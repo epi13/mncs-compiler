@@ -1,6 +1,7 @@
 """Gen 9 declaration transport. The MNCS frontend owns the byte spans and edits."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -11,12 +12,14 @@ from mncs_c11_backend import C11Emitter, decode_dag_ssa_module
 ROOT = gen9.ROOT
 PROOF = ROOT / "evidence/gen9-native-20261225/discovery.json"
 TARGET = "mncs:0.2:function:mncs.compiler.discovery.v1::discover"
-SEED = ROOT / ".build/gen9/stage3.elf"
+# Discovery stays pinned to its own qualification across compiler generations.
+SCANNER_SEED = ROOT / ".build/gen9/stage3.elf"
+SEED = {"9": SCANNER_SEED, "10": gen9.GEN10_SEED}[os.environ.get("MNCS_COMPILER_GENERATION", "9")]
 
 
 def materialize(vm, std):
     proof = json.loads(PROOF.read_bytes())
-    exe = SEED.with_name("discover")
+    exe = SCANNER_SEED.with_name("discover")
     sources = []
     for i, (label, expected) in enumerate(proof["closure"]):
         raw = ((std if i < 3 else ROOT / "src/compiler") / label[3:]).read_bytes()
@@ -26,7 +29,7 @@ def materialize(vm, std):
     if not exe.exists() or gen9.digest(exe.read_bytes()) != proof["elf_sha256"]:
         with tempfile.TemporaryDirectory(dir=exe.parent) as tmp:
             product = Path(tmp) / "discovery.json"
-            result = gen9.build(sources, TARGET, SEED, vm, product)
+            result = gen9.build(sources, TARGET, SCANNER_SEED, vm, product)
             if result["sha256"] != proof["sha256"]:
                 raise ValueError("discovery artifact drift")
             c = Path(tmp) / "discover.c"

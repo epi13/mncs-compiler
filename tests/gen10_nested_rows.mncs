@@ -52,3 +52,15 @@ test generic_rows() -> (result: TestResult) {
     let item: [u64; 2] = matrix[1];
     return from_assertion(equals_bool(true, matrix.len == 2 && item[1] == 9, 10104));
 }
+
+fn as_view(matrix: [[u64; 2]; 2]) -> (result: [[u64; 2]; up_to 4]) {
+    return matrix;
+}
+
+test outer_borrow() -> (result: TestResult) {
+    let row: [u64; 2] = [8, 11];
+    let exact: [[u64; 2]; 2] = [row; 2];
+    let view: [[u64; 2]; up_to 4] = as_view(exact);
+    let last: [u64; 2] = view[1];
+    return from_assertion(equals_bool(true, view.len == 2 && last[1] == 11, 10105));
+}

@@ -44,7 +44,7 @@ class Gen9Provider(CompilerProvider):
     request_schema = "mncs.compiler-vm-request/2"
 
     def __init__(self, vm, std):
-        super().__init__(gen9.ROOT, executable=discovery.SEED)
+        super().__init__(gen9.ROOT, executable=discovery.SCANNER_SEED)
         self.vm, self.std = Path(vm).resolve(), Path(std).resolve()
 
     def inspect(self):

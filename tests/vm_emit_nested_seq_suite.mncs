@@ -192,3 +192,18 @@ test nested_seq_rejects_malformed_types_and_projections() -> (result: TestResult
         && !(zero_inner.valid) && !(zero_outer.valid);
     return from_assertion(equals_bool(true, ok, 6003));
 }
+
+test outer_borrow_preserves_row_type() -> (result: TestResult) {
+    let bytes: vm_emit.VmType = vm_emit.byte_seq_vm_type(2, 8);
+    let exact: vm_emit.VmType = vm_emit.nested_seq_vm_type(bytes, 1, 2);
+    let view: vm_emit.VmType = vm_emit.nested_seq_vm_type(bytes, 2, 4);
+    let too_short: vm_emit.VmType = vm_emit.nested_seq_vm_type(bytes, 2, 1);
+    let changed_len: vm_emit.VmType = vm_emit.nested_seq_vm_type(vm_emit.byte_seq_vm_type(2, 7), 2, 4);
+    let changed_kind: vm_emit.VmType = vm_emit.nested_seq_vm_type(vm_emit.byte_seq_vm_type(1, 8), 2, 4);
+    let ok: bool = vm_emit.vm_type_seq_borrow_ok(exact, view)
+        && !(vm_emit.vm_type_seq_borrow_ok(exact, too_short))
+        && !(vm_emit.vm_type_seq_borrow_ok(exact, changed_len))
+        && !(vm_emit.vm_type_seq_borrow_ok(exact, changed_kind))
+        && !(vm_emit.vm_type_seq_borrow_ok(view, exact));
+    return from_assertion(equals_bool(true, ok, 6004));
+}

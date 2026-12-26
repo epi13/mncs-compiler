@@ -19,6 +19,7 @@ vm=../mncs-vm/target/release/mncs-vm
 python3 tools/gen9.py --vm "$vm" --output .build/add3.json \
     --target mncs:0.2:function:mncs.vmcorpus.arith.v1::add3 \
     ../mncs-vm/tests/corpus/arith.mncs
+# For this historical source rebuild use the Gen 9 checkout at a543560.
 python3 tools/rebuild_gen9.py --seed .build/gen9/stage3.elf \
     --std ../mncs-stdlib/library/std --vm "$vm" --work .build/reproduction
 ```
