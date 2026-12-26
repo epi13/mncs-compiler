@@ -1,27 +1,36 @@
 {
-  "compiler_revision": "62105e5e260d63e0a154042f6348e6d7d31b1f6e",
-  "compiler_sha256": "cd06f22fd54148a6d950b3985ecd7258d76d73d3988b17b37ba4d56a186a98e4",
+  "compiler_revision": "b2e30b757b9230582bd6ddda16e5fc3699d8b6f4",
+  "compiler_sha256": "a6f806948b94287c154aa3ee5b32a9e54f845c6c4e6fe0cc35ad2d21960b65bf",
   "environment": {
     "MNCS_COMPILER_GENERATION": "10"
   },
   "runs": {
-    "local": {
+    "compiler": {
       "cwd": "mncs-compiler",
-      "command": "../mncs-test/bin/mncs-test gen9 tests/gen10_nested_rows.mncs",
+      "command": "../mncs-test/bin/mncs-test gen9 tests/gen10_nested_rows.mncs tests/gen10_byte_comparison.mncs",
       "summary": {
         "failed": 0,
-        "passed": 5,
+        "passed": 7,
         "skipped": 0,
-        "total": 5,
+        "total": 7,
         "verdict_code": 0
       },
       "source_sha256": {
-        "mncs.compiler.tests.nested_rows": "622dc4c5c88a5444c66f7508ca2029124768e00ef65e56082c544339e9e14e6b"
+        "mncs.compiler.tests.nested_rows": "622dc4c5c88a5444c66f7508ca2029124768e00ef65e56082c544339e9e14e6b",
+        "mncs.compiler.tests.byte_comparison": "fc0a7fd153a0e26a80ba23b37cf39f88c089a6d1c445192bd8495fa2f196af73"
       },
-      "fold_artifact": "sha256:684381972b19daf0c109bd6501fffc52cb479c56c8cb6493353630d3a773dd84",
-      "case_artifacts_sha256": "1a7958e92113ba2325b46ede736d8e0f0cf341f21a27535999481acd8d6f403f"
+      "fold_artifact": "sha256:5259eef3eee0ab8e519815193945d769e387b31f38c8987084b663908d3059f8",
+      "case_artifacts": [
+        "sha256:e4a6a8f4e155f6a7862d1ae1efb02fe9ea417bfa2acbda04eee26c84e8ab83a5",
+        "sha256:5cf7ffc17c7823f63947bd0a9c8150e552f55118e1bf254c041dde5a5bfa2f22",
+        "sha256:005314f1206c13c4e6cbf38a0edf923d8858a28019d54dbb71c9f7cebe64fade",
+        "sha256:02fb81fcfbaee3ba5afd0feb58526b37f5e1b820368521d4dcf0879b91c00659",
+        "sha256:5ddbab5e7cda3e4212e8b0fe4e5a496679df931aabf35db24094b58bd3786e3a",
+        "sha256:686e342df517187d96c25a52aa4a5bfdc28d7a1313bbc30acf6a04fb02d87392",
+        "sha256:060ee8ca3287a5d8db50cee5fef89259731cedce1e3ad2ca18b6c1e4f434bd9e"
+      ]
     },
-    "repro": {
+    "tooling": {
       "cwd": "mncs-compiler",
       "command": "../mncs-test/bin/mncs-test gen9 ../mncs-data/pressure/nested_rows.mncs ../mncs-cli/pressure/context.mncs ../mncs-test/pressures/nested_identity_views.mncs",
       "summary": {
@@ -36,113 +45,16 @@
         "mncs.cli.pressure.context": "dd6345fab121ea0e6ba7f273d7e9d59335c3272faaf92e8ea09fe8dbe2547d30",
         "tests.pressure.identity_views": "5bd82faf838fa82952d5e8b11c39b323461ee7ea0ba747fa46ded97ce5abfe5c"
       },
-      "fold_artifact": "sha256:684381972b19daf0c109bd6501fffc52cb479c56c8cb6493353630d3a773dd84",
-      "case_artifacts_sha256": "e4175b41893b390bb1271dc72622ca975e6ca12a2da795465155f45ebc3a5705"
+      "fold_artifact": "sha256:5259eef3eee0ab8e519815193945d769e387b31f38c8987084b663908d3059f8",
+      "case_artifacts": [
+        "sha256:9bd029fcb2da415082a1eafcfc4e008ca9d526c5e9a13760d737b87068bae9ed",
+        "sha256:c723b91aad9a717e40b4173fd2d7b61863460349c7300653141c5f8dbbdb5ec2",
+        "sha256:23566f3153c71df6aebaa19149bcb3ec89f818ce3fd5911911bd6da488e4ac87"
+      ]
     },
-    "entry": {
-      "cwd": "mncs-cli",
-      "command": "../mncs-test/bin/mncs-test gen9 --dependency ../mncs-stdlib/library/std/text_view.mncs --dependency ../mncs-stdlib/library/std/json_emit.mncs --dependency src/cli/token.mncs --dependency src/cli/schema.mncs --dependency src/cli/parse.mncs --dependency src/cli/render.mncs --dependency src/cli/outcome.mncs --dependency src/cli/app.mncs --dependency src/cli/entry.mncs tests/native/entry.mncs",
-      "summary": {
-        "failed": 0,
-        "passed": 4,
-        "skipped": 0,
-        "total": 4,
-        "verdict_code": 0
-      },
-      "source_sha256": {
-        "mncs.cli.test.entry.v1": "85555c32e10e5817a008d4500e08d13ac3d6c24a4e7fe07e580c34a3560011b2"
-      },
-      "fold_artifact": "sha256:684381972b19daf0c109bd6501fffc52cb479c56c8cb6493353630d3a773dd84",
-      "case_artifacts_sha256": "6e6cdf17235c2b9a8fd95bfa7053366f4b2ef4ea35e846dd3937559079aadcc8"
-    },
-    "provider": {
+    "gen": {
       "cwd": "mncs-test",
-      "command": "bin/mncs-test gen9 --dependency ../mncs-stdlib/library/core/sequences.mncs --dependency native/mncs/test/provider_protocol/v1.mncs --dependency native/mncs/test/provider.mncs tests/provider_receipts.mncs",
-      "summary": {
-        "failed": 0,
-        "passed": 4,
-        "skipped": 0,
-        "total": 4,
-        "verdict_code": 0
-      },
-      "source_sha256": {
-        "tests.provider_receipts": "f297b2b35a58d80228fabf65bf6bc9a27f00747ba3dca16ab0258286e7222490"
-      },
-      "fold_artifact": "sha256:684381972b19daf0c109bd6501fffc52cb479c56c8cb6493353630d3a773dd84",
-      "case_artifacts_sha256": "81afabd9415180031ae4ce1b0d6623fb5631939409a33f84d8884031495261b5"
-    },
-    "selection": {
-      "cwd": "mncs-test",
-      "command": "bin/mncs-test gen9 --dependency ../MNCS-Commons/src/mncs_commons/mesh/mncs/commons/family/obligations.mncs --dependency native/mncs/test/obligation_selection.mncs tests/selection_contracts.mncs",
-      "summary": {
-        "failed": 0,
-        "passed": 3,
-        "skipped": 0,
-        "total": 3,
-        "verdict_code": 0
-      },
-      "source_sha256": {
-        "tests.selection_contracts": "361138a767fd3cbbeed3c3dd6dc2113085757742bf667039d640f071ae0ed82a"
-      },
-      "fold_artifact": "sha256:684381972b19daf0c109bd6501fffc52cb479c56c8cb6493353630d3a773dd84",
-      "case_artifacts_sha256": "5d3eba22ca31ac6f4f99ddb3198e85f0f002624f5bfbcda52cefdf6f050f30ce"
-    },
-    "data": {
-      "cwd": "mncs-data",
-      "command": "../mncs-test/bin/mncs-test gen9 $(printf -- '--dependency %s ' ../mncs-stdlib/library/std/{text_view,encoding,fnv1a}.mncs src/data/{cell,schema,validate,table,ops,csv,image}.mncs) tests/native/{datacore,dataio}.mncs",
-      "summary": {
-        "failed": 0,
-        "passed": 50,
-        "skipped": 0,
-        "total": 50,
-        "verdict_code": 0
-      },
-      "source_sha256": {
-        "mncs.data.test.datacore.v1": "149d861a48164dd879c964eb6d53b7597f51540173626128ea47c4e5db2a3e05",
-        "mncs.data.test.dataio.v1": "ca1ddf6a9cce94b47fa0da2ebe38d070f62c1ba8fe629f56f5867c4b9134ebfa"
-      },
-      "fold_artifact": "sha256:bf663ad89ce8848b1e4d439ef0acfb7aa7d758081eb0f45af0dd6ad0693b5dc9",
-      "case_artifacts_sha256": "549b17633b28000299357415f026ef1cbcc4932e8c1133a0deb8eeb810d45dbd"
-    },
-    "cli": {
-      "cwd": "mncs-cli",
-      "command": "../mncs-test/bin/mncs-test gen9 --dependency ../mncs-stdlib/library/std/text_view.mncs --dependency ../mncs-stdlib/library/std/json_emit.mncs --dependency src/cli/token.mncs --dependency src/cli/schema.mncs --dependency src/cli/parse.mncs --dependency src/cli/render.mncs --dependency src/cli/outcome.mncs --dependency src/cli/app.mncs tests/native/cliparse.mncs tests/native/cliapp.mncs",
-      "summary": {
-        "failed": 0,
-        "passed": 54,
-        "skipped": 0,
-        "total": 54,
-        "verdict_code": 0
-      },
-      "source_sha256": {
-        "mncs.cli.test.cliparse.v1": "a97c58ef27d68f2944fa23403a02e967c76fa9f5ad51d87f63459e043e237cde",
-        "mncs.cli.test.cliapp.v1": "efdeb38325b9c2fefa69ada2387e5be7974f607daf2b5af8c792184efc5346d7"
-      },
-      "fold_artifact": "sha256:bf663ad89ce8848b1e4d439ef0acfb7aa7d758081eb0f45af0dd6ad0693b5dc9",
-      "case_artifacts_sha256": "9e971cc61ea22881d4395af13a59ac71735e0ea7a5e1ae02fc23ce35a5934ffd"
-    },
-    "test": {
-      "cwd": "mncs-test",
-      "command": "bin/mncs-test gen9 --dependency native/mncs/test/gen9_plan.mncs tests/self_suite.mncs tests/provider_cross_module.mncs tests/runner_policy.mncs tests/gen9_contracts.mncs",
-      "summary": {
-        "failed": 0,
-        "passed": 37,
-        "skipped": 1,
-        "total": 38,
-        "verdict_code": 0
-      },
-      "source_sha256": {
-        "tests.self_suite": "792b52e6b17ac58ea0dcd3657c1adf6d7fcbb3f67a1a6596bdc9b323616ee8f3",
-        "tests.provider_cross_module": "7f6251c1682c9f5bcac60d30bd32d1e955bc96dd781505d2e54764ea81412d48",
-        "tests.runner_policy": "0c710ed18fbf387cac4e7f5f071bb02da67a276dd056d6c2e0742486fa42c60f",
-        "tests.gen9_contracts": "f91be9a2ef750080f14bed79ea5fd2243503ed0b726cbbd87da606128f5ab903"
-      },
-      "fold_artifact": "sha256:bf663ad89ce8848b1e4d439ef0acfb7aa7d758081eb0f45af0dd6ad0693b5dc9",
-      "case_artifacts_sha256": "7d959fbbd99f0cdfd211bcfae1d20c7cb80c30dea769e168ce384ef703627fc8"
-    },
-    "additional": {
-      "cwd": "mncs-test",
-      "command": "bin/mncs-test gen9 --dependency native/mncs/test/execution_adjudication_v1.mncs --dependency native/mncs/test/process_transport_adjudication_v1.mncs --dependency native/mncs/test/result_summary_v1.mncs --dependency native/mncs/test/compile_verdict_v1.mncs tests/execution_contracts.mncs tests/process_contracts.mncs tests/summary_contracts.mncs tests/compile_contracts.mncs",
+      "command": "bin/mncs-test gen9 --dependency ../mncs-stdlib/library/std/budget.mncs --dependency native/mncs/test/verification_selection_v1.mncs --dependency native/mncs/test/selection_pages.mncs tests/selection_work.mncs tests/selection_admission.mncs tests/selection_pages.mncs",
       "summary": {
         "failed": 0,
         "passed": 27,
@@ -151,54 +63,47 @@
         "verdict_code": 0
       },
       "source_sha256": {
-        "tests.execution_contracts": "ae9771cce1f0d986e143b3703d3c4830b9d9d27823aa13eec51b3352879c8cf1",
-        "tests.process_contracts": "c5d077d6e532a133d7ea33ea6beb3f3f856a285aa8bced2c79ef26d3be1072e6",
-        "tests.summary_contracts": "4a71b0579a3dacb9da6c4eee86b5b7a3ebd759a2bf81cde6d7f1517828d60a11",
-        "tests.compile_contracts": "c24678d7d5ea07529c80eb6f28a0d2a7704d940a2995f2d7abf73a300a5eaaf8"
+        "tests.selection_work": "0cb7ee7ec0d970489092331db7eca89939a603d59e033fa839a575868d4770a1",
+        "tests.selection_admission": "e309d6f5e56ee584eb4afb568a305a1e1b18b404e1e613926b4040890bb7f210",
+        "tests.selection_pages": "b8acee80b8408a42f28f9e5ca0bb46e81b5d6845672becc30cf4b4e257fab7ed"
       },
-      "fold_artifact": "sha256:bf663ad89ce8848b1e4d439ef0acfb7aa7d758081eb0f45af0dd6ad0693b5dc9",
-      "case_artifacts_sha256": "0956c7ee880088abf6755674eaf28183ef70febd56f14475394f9ec107cdb8a0"
-    },
-    "cap": {
-      "cwd": "mncs-test",
-      "command": "bin/mncs-test gen9 --dependency ../mncs-stdlib/library/std/process.mncs --dependency native/mncs/test/process_capture.mncs tests/capture_contracts.mncs",
-      "summary": {
-        "failed": 0,
-        "passed": 3,
-        "skipped": 0,
-        "total": 3,
-        "verdict_code": 0
-      },
-      "source_sha256": {
-        "tests.capture_contracts": "b6fbdfef61dfcf31529ba4766380217e2e66f84336170cfe6463c748f0d5fdce"
-      },
-      "fold_artifact": "sha256:684381972b19daf0c109bd6501fffc52cb479c56c8cb6493353630d3a773dd84",
-      "case_artifacts_sha256": "7226992052c36d0fde7022b3f69cf948baae405ae2134ab4732a2eefe4b40810"
-    },
-    "pages": {
-      "cwd": "mncs-compiler",
-      "command": "../mncs-test/bin/mncs-test gen9 tests/gen10_repeat.mncs",
-      "summary": {
-        "failed": 0,
-        "passed": 4,
-        "skipped": 0,
-        "total": 4,
-        "verdict_code": 0
-      },
-      "source_sha256": {
-        "tests.compiler.gen10_repeat": "3936c92f49ee094e06a1fc2bf689f8791e016e66e8008ebf0f209ad85a4ab55e"
-      },
-      "fold_artifact": "sha256:684381972b19daf0c109bd6501fffc52cb479c56c8cb6493353630d3a773dd84",
-      "case_artifacts_sha256": "53e90d8ca9c2bd41e7046f0746126e2b977e43a9939df61d7d5e202eea35f22b"
+      "fold_artifact": "sha256:5c28669023d5d7155f940d40ee148fb249cbfc259cad6e615cecb9a67a181bd8",
+      "case_artifacts": [
+        "sha256:4617901ec90a42a7abf780c821301e4858391fd201359cfa7a1a7647ea42e5d0",
+        "sha256:8d28fc5fad61faf9113cec3475856b41304d8eb5b8f8f120cdf4fa47416c6b19",
+        "sha256:913cee398924ad6c6a3192743a6bcd0e41736a7fa8d0415c863bf18166aad964",
+        "sha256:9b20764df05dfc155a610ca0c554bd7344b299aceb1f73b3303435e373413684",
+        "sha256:dc4209acf3939f750ce32299c0c930d0e2ceb209736cf82dcbf33ed4a5ea2f82",
+        "sha256:8654f67e8052dcca3c4c582084a9264490a950b836b9fb215307662e9a811660",
+        "sha256:8115b05900f039a919fd7f4e3a928625b84fd96ad6d6a942be99e0da5ba2b563",
+        "sha256:cb23ba263f748e564f92666ad8d7cbae7c4ee404be6863f4651dcc88bf053c9c",
+        "sha256:87ca6ad37be1884af6d239c1f9d38fc48016ef254d9c4669a4086b1711076eeb",
+        "sha256:ae55196b3839975591cb7ad0ca7134fc27e27fffe78697f0d241cebc7e5383e4",
+        "sha256:be1d18f727abe3c8456b277752f57f13c4a5bda4bb7ab4e1c74bf4ab2dc4c389",
+        "sha256:1853ee70f7062141d64fe5282268dd63aeeeb203c0debd146cd3eea6470ee086",
+        "sha256:72c133ca88da5941a4025a190afbd41bbd901da205416e360d35ad5b0a4b2702",
+        "sha256:6b7628f9e6cc5f3b5792991a0e4b015c10b2d8ba112438eff38be534af7a8b80",
+        "sha256:d086fea74a573794cc71f989401e54e057a816439af90c08cf43f7bedf87c7be",
+        "sha256:9b9631c380b727e5dcc6b4269ee30fbac36ac2c8ca7b006ad3be803953e24306",
+        "sha256:74d4e6c2606baa1c5caddc3aa678b498c9d66b8e24ab331426344e2668956d81",
+        "sha256:81477f3cfab79005fa703e1c03aadcf5454bea9d3ab73cdd12d3e3f63c1124d7",
+        "sha256:007f6fb1d48b9fb4473402d59cf6224a8c0ffe69b545efd6be5ae9c385cdcc94",
+        "sha256:8329d680f2ceef4060d97db5e950c5f62595b8145ec7f42f6fa38c2f7c7383e1",
+        "sha256:affec0d6be2c4b107607a2f67e4ef7b41336c012b15be1efcbcd0cb9f14cf349",
+        "sha256:8eb3d8606900ac76e1f428ede8e3d4b244522b1cdefc3bae532aad0cf2d2463e",
+        "sha256:3035b5429f31755f8fe74f98721482287b1f9c7ea82fda94a77bb472e2c5b20b",
+        "sha256:45a8d4af6e72d6ffcad611466b46845b4c3209b65cb1450b74bf2424e279a8f6",
+        "sha256:fa5d124192a8e54c0ed899f9e0c62c1ecbf53869322f13e63e4db702bb00a0c4",
+        "sha256:f38f8456b94b60633aa41bd957ae5923e2aee9db182c2d19804c37811f4d5648",
+        "sha256:84a4f4caa6d61ce68af9bb5df12c5a02e2f5b3b5af0c7b4899e352596cf80625"
+      ]
     }
   },
-  "revisions": {
-    "mncs-test": "b0e6cb17c192ee726375f8b667fba25c3a21f77a",
-    "mncs-language": "8f2c934188ea9840e34a0244c98feca7e5b64611",
-    "mncs-stdlib": "053c71fe7ee5de6ccb2284c6470a6ed723faddfa",
-    "mncs-vm": "30c5c87591728649956a879c5af2992740c9e339",
-    "mncs-data": "882bc9b6afa32a6b8922240c393bb4dac9885176",
-    "mncs-cli": "97857b5177dc0126270f6b131e198b8e2cd23ff2",
-    "MNCS-Commons": "b3b55f69f86c397ca65a2b9b4c20e8e83d3dd99b"
+  "readmission": {
+    "vm_sha256": "167ee1876d97e507080ca88241bd59099e610701abc5300e75018818b008d0f4",
+    "artifact_ids": [
+      "sha256:61b9b8a88c21028d948b216b9d29b1c127517c6cf4d5e8ef508ec82e33486304",
+      "sha256:2c607483aea5dd3a376c5109713683ba807cc60399ff593f876e3bf2fd9221c1"
+    ]
   }
 }

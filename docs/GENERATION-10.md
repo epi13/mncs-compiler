@@ -20,7 +20,7 @@ python3 tools/rebuild_gen9.py --gen10 --seed .build/gen9/stage3.elf \
 mkdir -p .build/gen10
 install -m 755 .build/reproduce-gen10/second/stage3.elf .build/gen10/stage3.elf
 export MNCS_COMPILER_CHECKOUT="$PWD" MNCS_COMPILER_GENERATION=10
-../mncs-test/bin/mncs-test gen9 tests/gen10_nested_rows.mncs
+../mncs-test/bin/mncs-test gen9 tests/gen10_nested_rows.mncs tests/gen10_byte_comparison.mncs
 ../mncs-test/bin/mncs-test gen9 ../mncs-data/pressure/nested_rows.mncs \
     ../mncs-cli/pressure/context.mncs ../mncs-test/pressures/nested_identity_views.mncs
 ```
@@ -52,7 +52,7 @@ a third nesting level and out-of-range bounds remain rejected.
 | CLI P-CLI-009 | ApplicationContext.argv | Context passes. All 54 parser and dispatcher tests and four entry tests pass. |
 | Test P-018 | Nested identity views | Identity fixture, four provider and three selection cases pass. Across 11 suites 74 pass and one is intentionally skipped. |
 
-The [validation record](../evidence/gen10-native/consumers.json) lists checkout
+The [prior validation record](../evidence/gen10-native/consumers-62105e5.json) lists checkout
 revisions, commands, source and artifact identities and VM totals. The
 [compiler regressions](../tests/gen10_nested_rows.mncs) cover finite repeats,
 record indexing, ragged views, Nat specialization and exact-to-view returns.
@@ -69,6 +69,20 @@ sequence width and expands it before canonical VM admission. The
 a short view, a full view and an exact page. The emitter suite checks
 oversize and invalid view lengths.
 
+## Byte sequence comparisons
+
+Selection tests compare long UTF-8 identities under a fixed instruction budget.
+Profile 0.19 admits equality and ordering for matching byte sequences.
+VM opcode 30 compares the live bytes in unsigned lexicographic order. A
+shorter equal prefix sorts first. The operation does not normalize text.
+Earlier profiles and sequences of other element types remain ineligible.
+This support covers VM emission and execution. Scalar and WASM lowering
+do not implement this operation.
+
+The [regressions](../tests/gen10_byte_comparison.mncs) exercise all six
+predicates, empty slices, embedded zeros and the high bit. See the
+[consumer runs](../evidence/gen10-native/consumers.json) for the current build.
+
 ## Remaining conversion work
 
 * Data and CLI have no tracked host implementations or test scripts. Data
@@ -78,7 +92,7 @@ oversize and invalid view lengths.
   Data P-DATA-010 remains a VM cost issue. The two generated CSV batches
   use 107452 and 107504 steps. Keep the 200000-step default and all eight
   indices. A single batch needs a new cost measurement before adoption.
-* Test still has 40 tracked Python files plus launchers. The native
+* Test still has Python tools, compatibility tests and launchers. The native
   capture application handles one-shot output through 4 MiB per stream
   with explicit timeout and truncation flags. P-001 and P-006 still need
   process lifecycle control and retained VM session transport. Replace discovery, manifest and

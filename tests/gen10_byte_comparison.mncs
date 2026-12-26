@@ -1,0 +1,18 @@
+mncs 0.19;
+module mncs.compiler.tests.byte_comparison;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+test unsigned_order() -> (result: TestResult) {
+    let low: [byte; up_to 1024] = [0,127];
+    let high: [byte; up_to 1024] = [0,128];
+    return from_assertion(equals_bool(true, low < high && high > low && low != high, 10201));
+}
+
+test live_prefix() -> (result: TestResult) {
+    let empty: [byte; up_to 8] = [];
+    let whole: [byte; up_to 8] = [65,0,255];
+    let prefix: [byte; up_to 8] = whole[0..2];
+    let same: [byte; up_to 8] = [65,0];
+    return from_assertion(equals_bool(true, empty < prefix && prefix < whole && prefix == same && same <= prefix && prefix >= same, 10202));
+}
