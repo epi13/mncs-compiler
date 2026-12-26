@@ -284,6 +284,15 @@ def _vm_inst_kind(
                 "operand_type": _integer_type(inst["from_ty"]),
             }
         }
+    if opcode == 31:
+        names = flist(inst["field_names"])
+        if (inst["op_code"] != 1 or len(names) != 1 or len(flist(inst["inputs"])) != 2
+                or not names[0]["valid"] or inst["ty"]["kind"] != 5):
+            raise ValueError("invalid structured read wire")
+        name = _semantic_id_str(names[0])
+        if not name.isascii() or not name.isidentifier():
+            raise ValueError("invalid structured read capability")
+        return {"HostCall": {"capability": name, "operation": "structured_read"}}
     if opcode == 30:
         return {"ByteSequenceCompare": {"predicate": _PREDICATE_NAMES[inst["op_code"]]}}
     if opcode == 5:
@@ -718,6 +727,7 @@ def package_native_vm_artifact(
     callables = []
     generic_entrypoints = []
     exports = []
+    required_capabilities = set()
     seen_sem_ids = set()
     declaring_modules = []
 
@@ -821,6 +831,14 @@ def package_native_vm_artifact(
                     "obligations": [],
                     "failure": None,
                 })
+
+                host = ssa_insts[-1]["kind"].get("HostCall") if isinstance(ssa_insts[-1]["kind"], dict) else None
+                if host:
+                    owner = f"{decl_module}::{fn_name}"
+                    capability = f"mncs:0.2:capability:{owner}::{host['capability']}"
+                    required_capabilities.add(capability)
+                    ssa_insts[-1]["capability_uses"] = [{"capability": capability, "semantic_declaration": capability}]
+                    ssa_insts[-1]["effects"] = [f"mncs:0.2:effect:{owner}::{host['operation']}"]
 
             ssa_blocks.append({
                 "identity": blk_id,
@@ -992,7 +1010,7 @@ def package_native_vm_artifact(
         }
     }
     content_for_seal["requirements"] = {
-        "capabilities": [],
+        "capabilities": sorted(required_capabilities),
         "bounds": [],
         "vm_contract": VM_CONTRACT,
     }

@@ -1,0 +1,9 @@
+mncs 0.19;
+module mncs.compiler.fixtures.structured;
+record Item { count: u64 }
+fn read(path: [byte; up_to 1024], schema: [byte; up_to 64]) -> (result: Item)
+    capability input
+    effect structured_read authorized_by input
+{
+    return structured_read(path, schema);
+}

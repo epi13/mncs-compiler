@@ -1,0 +1,40 @@
+mncs 0.19;
+module mncs.compiler.tests.gen10_atlas;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.std.byte_cursor.v1 as cursor;
+
+// Atlas groups adjacent keys from independent sources. The live result
+// length differs from both the row count and the backing table capacity.
+record KeyRow { key: [byte; up_to 128], count: u64 }
+record Groups { rows: [KeyRow; 8], size: u64 }
+
+fn collect(keys: [[byte; up_to 128]; up_to 8]) -> (result: [KeyRow; up_to 8]) {
+    let empty: KeyRow = KeyRow { key: [], count: 0 };
+    iterate i over keys carrying state: Groups = Groups { rows: [empty; 8], size: 0 } {
+        let key: [byte; up_to 128] = keys[i];
+        let index: u64 = select(state.size > 0, state.size -% 1, 0);
+        let previous: KeyRow = state.rows[index];
+        let order: SpanOrder = cursor.compare(previous.key, 0, previous.key.len, key, 0, key.len);
+        if state.size > 0 && !order.less && !order.equal { return []; }
+        let duplicate: bool = state.size > 0 && order.equal;
+        let row: KeyRow = KeyRow { key: key, count: select(duplicate, previous.count + 1, 1) };
+        next state = Groups { rows: replace(state.rows, select(duplicate, index, state.size), row),
+                              size: state.size + select(duplicate, 0, 1) };
+    }
+    return state.rows[0..state.size];
+}
+
+test grouped_views() -> (result: TestResult) {
+    let keys: [[byte; up_to 128]; up_to 8] = [[],[],[0],[0,255],[128],[128],[128],[255]];
+    let rows: [KeyRow; up_to 8] = collect(keys);
+    return from_assertion(equals_bool(true, rows.len == 5 && rows[0].count == 2
+        && rows[1].key.len == 1 && rows[2].key[1] == 255 && rows[3].count == 3
+        && rows[4].key[0] == 255 && rows[4].count == 1, 11921));
+}
+
+test out_of_order() -> (result: TestResult) {
+    let bad: [KeyRow; up_to 8] = collect([[65,0],[65]]);
+    let none: [KeyRow; up_to 8] = collect([]);
+    return from_assertion(equals_bool(true, bad.len == 0 && none.len == 0, 11922));
+}

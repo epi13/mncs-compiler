@@ -1,6 +1,8 @@
 mncs 0.19;
 module mncs.compiler.vm_emit.v1;
 use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.decl_lex.v1 as dlex;
+use mncs.compiler.decl_prove.v1 as proof;
 use mncs.compiler.lexer.v1 as lexer;
 use mncs.compiler.parser.v1 as parser;
 use mncs.compiler.project.v1 as project;
@@ -5636,20 +5638,20 @@ fn lower_vm_up_to_guard_emit<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
     };
 }
 
-fn lower_spec_instructions<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, val_types: VmValueList, insts: ssa.InstructionList, next_val_id: u64, next_inst_id: u64) -> (result: SpecInstListWalk) {
+fn lower_spec_instructions<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, signature: decl.FnSig, func: ssa.Function, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, val_types: VmValueList, insts: ssa.InstructionList, next_val_id: u64, next_inst_id: u64) -> (result: SpecInstListWalk) {
     let initial: SpecInstListWalk = SpecInstListWalk { rest: insts, val_types: val_types, acc: VmInstructionList.VINil, count: 0, next_val_id: next_val_id, next_inst_id: next_inst_id, ok: true, error_code: 0, error_inst: 0 };
     iterate i up_to 1024 carrying st: SpecInstListWalk = initial {
         if !(st.ok) || ssa_inst_list_empty(st.rest) {
             return SpecInstListWalk { ..st, acc: reverse_vm_insts(st.acc) };
         }
-        next st = lower_spec_inst_step<P, N>(pages, stride, total, func.nominals, nat_env, nat_args, schemas, st);
+        next st = lower_spec_inst_step<P, N>(pages, stride, total, signature, func.nominals, nat_env, nat_args, schemas, st);
     }
     return SpecInstListWalk { ..st, acc: reverse_vm_insts(st.acc), ok: st.ok && ssa_inst_list_empty(st.rest), error_code: select(st.ok && !(ssa_inst_list_empty(st.rest)), 5, st.error_code) };
 }
-fn lower_spec_inst_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: decl.NominalTypeIdentityList, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, st: SpecInstListWalk) -> (result: SpecInstListWalk) {
+fn lower_spec_inst_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, signature: decl.FnSig, nominals: decl.NominalTypeIdentityList, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, st: SpecInstListWalk) -> (result: SpecInstListWalk) {
     return match st.rest {
         ssa.InstructionList.QNil => st,
-        ssa.InstructionList.QCons { head: inst, tail: rest } => lower_spec_inst_one<P, N>(pages, stride, total, nominals, nat_env, nat_args, schemas, st, inst, rest)
+        ssa.InstructionList.QCons { head: inst, tail: rest } => lower_spec_inst_one<P, N>(pages, stride, total, signature, nominals, nat_env, nat_args, schemas, st, inst, rest)
     };
 }
 fn resolve_spec_inst_result_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, inst: ssa.Instruction, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, nat_args: VmNatArgList, val_types: VmValueList) -> (result: VmType) {
@@ -5681,7 +5683,7 @@ fn resolve_spec_seq_construct_result_type<P: Nat, N: Nat>(pages: [[byte; up_to N
     }
     return declared;
 }
-fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: decl.NominalTypeIdentityList, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, st: SpecInstListWalk, inst: ssa.Instruction, rest: ssa.InstructionList) -> (result: SpecInstListWalk) {
+fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, signature: decl.FnSig, nominals: decl.NominalTypeIdentityList, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, st: SpecInstListWalk, inst: ssa.Instruction, rest: ssa.InstructionList) -> (result: SpecInstListWalk) {
     if !(effects_empty(inst.effects)) || !(capabilities_empty(inst.capabilities)) {
         return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 3, error_inst: inst.id };
     }
@@ -5691,6 +5693,28 @@ fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
     let res_ty: VmType = resolve_spec_inst_result_type<P, N>(pages, stride, total, inst, nominals, schemas, nat_args, st.val_types);
     if !(res_ty.valid) {
         return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 4, error_inst: inst.id };
+    }
+    // A structured read carries one statically authorized capability.
+    // Keep unsupported host slots closed. The serializer only transports
+    // the resolved binding, never inferring authority from source text.
+    if inst.kind == 9 && inst.operator == 1 {
+        if inst.argc != 2 || res_ty.kind != 5 || !(inst.identity.valid)
+            || proof.op_auth_kind<P, N>(pages, stride, total, 1, signature.effects, signature.capabilities) != 0 {
+            return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 3, error_inst: inst.id };
+        }
+        let grant: dlex.OpEffectScan = proof.op_effect_scan<P, N>(pages, stride, total, 1, signature.effects);
+        let name: decl.SemanticIdentity = decl.signature_name_key<P, N>(pages, stride, total, grant.cap_start, grant.cap_end);
+        if !(name.valid) || name.len == 0 {
+            return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 3, error_inst: inst.id };
+        }
+        let read: VmInstruction = VmInstruction {
+            id: inst.id, result: inst.result, opcode: 31, op_code: 1, intent: 0,
+            imm_u64: 0, imm_bool: false, ty: res_ty, from_ty: invalid_vm_type(),
+            inputs: inst.inputs, callee_identity: VmIdentityRef.VINone,
+            callee_nat_args: VmNatArgList.NANil,
+            field_names: VmNameList.VNCons { head: name, tail: VmNameList.VNNil }
+        };
+        return SpecInstListWalk { ..st, rest: rest, acc: VmInstructionList.VICons { head: read, tail: st.acc }, count: st.count + 1 };
     }
     if inst.kind == 5 {
         let fc: InstLowerResult = lower_vm_finite_construct<P, N>(pages, stride, total, st.val_types, schemas, inst, res_ty);
@@ -5803,16 +5827,16 @@ fn lower_spec_block_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
         return SpecBlockListWalk { ..st, rest: rest, ok: false, error_code: 2, error_block: blk.id, error_inst: 0 };
     }
     if ssa_value_list_empty(blk.parameters) {
-        return lower_spec_block_with_params<P, N>(pages, stride, total, func, schemas, st, blk, rest, VmValueList.VVNil, nat_env, nat_args);
+        return lower_spec_block_with_params<P, N>(pages, stride, total, fn_decl.sig, func, schemas, st, blk, rest, VmValueList.VVNil, nat_env, nat_args);
     }
     let params: SpecBlkParamsWalk = lower_spec_block_params<P, N>(pages, stride, total, blk, func, fn_decl, nat_env, nat_args, schemas, seq_vals);
     if !(params.ok) {
         return SpecBlockListWalk { ..st, rest: rest, ok: false, error_code: params.error_code, error_block: blk.id, error_inst: 0 };
     }
-    return lower_spec_block_with_params<P, N>(pages, stride, total, func, schemas, st, blk, rest, params.acc, nat_env, nat_args);
+    return lower_spec_block_with_params<P, N>(pages, stride, total, fn_decl.sig, func, schemas, st, blk, rest, params.acc, nat_env, nat_args);
 }
-fn lower_spec_block_with_params<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, schemas: VmSchemas, st: SpecBlockListWalk, blk: ssa.SsaBlock, rest: ssa.SsaBlockList, lowered_params: VmValueList, nat_env: NatEnv, nat_args: VmNatArgList) -> (result: SpecBlockListWalk) {
-    let insts: SpecInstListWalk = lower_spec_instructions<P, N>(pages, stride, total, func, nat_env, nat_args, schemas, st.val_types, blk.instructions, st.next_val_id, st.next_inst_id);
+fn lower_spec_block_with_params<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, signature: decl.FnSig, func: ssa.Function, schemas: VmSchemas, st: SpecBlockListWalk, blk: ssa.SsaBlock, rest: ssa.SsaBlockList, lowered_params: VmValueList, nat_env: NatEnv, nat_args: VmNatArgList) -> (result: SpecBlockListWalk) {
+    let insts: SpecInstListWalk = lower_spec_instructions<P, N>(pages, stride, total, signature, func, nat_env, nat_args, schemas, st.val_types, blk.instructions, st.next_val_id, st.next_inst_id);
     if !(insts.ok) {
         return SpecBlockListWalk { ..st, rest: rest, ok: false, error_code: insts.error_code, error_block: blk.id, error_inst: insts.error_inst };
     }
