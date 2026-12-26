@@ -1,5 +1,7 @@
 # mncs-compiler
 
+The [compatibility guide](docs/STAGE0-COMPATIBILITY.md) covers the VM oracle, legacy inventory CLI and frozen Rust workspaces.
+
 ## Gen 10 conversion
 
 The [Gen 10 guide](docs/GENERATION-10.md) covers the native compiler rebuild,

@@ -51,6 +51,7 @@ fn collect(root: &Path, path: &Path, rows: &mut BTreeMap<String, String>) {
     }
 }
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(mncs_vm_oracle)");
     let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap())
         .parent()
         .unwrap()

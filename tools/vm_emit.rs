@@ -470,6 +470,8 @@ fn collect_instruction_record_type_ids(
         | SsaInstructionKind::RecordProject { type_identity, .. } => {
             identities.insert(type_identity.0.clone());
         }
+        #[cfg(mncs_vm_oracle)]
+        SsaInstructionKind::ByteSequenceCompare { .. } => {}
         SsaInstructionKind::Integer { .. }
         | SsaInstructionKind::IntegerCompare { .. }
         | SsaInstructionKind::FloatConstant { .. }
