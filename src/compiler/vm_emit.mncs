@@ -6271,17 +6271,19 @@ fn collect_bounded_iter_block<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P],
         return BoundedItersCollect { ..w, rest: rest, acc: VmBoundedIterationList.VBICons { head: region, tail: w.acc } };
     }
     if glk.inst.operator == 2 {
-        return collect_bounded_seq_iter(w, blk, rest, glk.inst, pre.block_id, tgts, back_blk, state_ty, body_blks, val_types);
+        // Generic domains only have a concrete capacity after Nat substitution.
+        let limit: u64 = decl.traversal_sequence_limit<P, N>(pages, stride, total);
+        return collect_bounded_seq_iter(w, blk, rest, glk.inst, pre.block_id, tgts, back_blk, state_ty, body_blks, val_types, limit);
     }
     return BoundedItersCollect { ..w, rest: rest, ok: false, error_code: 5, error_block: blk.id, error_inst: glk.inst.id };
 }
-fn collect_bounded_seq_iter(w: BoundedItersCollect, blk: ssa.SsaBlock, rest: ssa.SsaBlockList, guard: ssa.Instruction, pre_id: u64, tgts: GuardBranchTargets, back_id: u64, state_ty: VmType, body_blks: ssa.IdList, val_types: VmValueList) -> (result: BoundedItersCollect) {
+fn collect_bounded_seq_iter(w: BoundedItersCollect, blk: ssa.SsaBlock, rest: ssa.SsaBlockList, guard: ssa.Instruction, pre_id: u64, tgts: GuardBranchTargets, back_id: u64, state_ty: VmType, body_blks: ssa.IdList, val_types: VmValueList, limit: u64) -> (result: BoundedItersCollect) {
     let seq_id: u64 = match guard.inputs {
         ssa.IdList.INil => 0,
         ssa.IdList.ICons { head: h, tail: after } => match after { ssa.IdList.INil => 0, ssa.IdList.ICons { head: s, tail: t } => s.value }
     };
     let seq_lk: VmValTypeLookup = lookup_vm_value_type(val_types, seq_id);
-    if !(seq_lk.found) || !(is_seq_vm_type(seq_lk.ty)) || seq_lk.ty.bound_value == 0 {
+    if !(seq_lk.found) || !(is_seq_vm_type(seq_lk.ty)) || seq_lk.ty.bound_value == 0 || seq_lk.ty.bound_value > limit {
         return BoundedItersCollect { ..w, rest: rest, ok: false, error_code: 7, error_block: blk.id, error_inst: guard.id };
     }
     let region: VmBoundedIteration = VmBoundedIteration {

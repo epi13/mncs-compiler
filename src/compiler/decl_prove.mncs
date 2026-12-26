@@ -3451,9 +3451,7 @@ fn validate_iterate_sequence<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
     let element: dcore.SemType = dcore.sequence_sem_element(source_ty);
     if !(st.profile_013) && dcore.is_u64_ty(element) { return reject_iterate<P, N>(pages, stride, total, st, rest, 91, dcore.expr_span(info.over_source).start, dcore.expr_span(info.over_source).end); }
     let ceiling: u64 = iterate_sequence_ceiling(source_ty);
-    let head: parser.Header = dlex.header<P, N>(pages, stride, total);
-    let profile_019: bool = dcore.profile_at_least_minor<P, N>(pages, stride, total, head.version_start, head.version_end, 19);
-    let max_sequence: u64 = select(profile_019, 4096, select(st.profile_013, 1024, 64));
+    let max_sequence: u64 = dcore.traversal_sequence_limit<P, N>(pages, stride, total);
     if dcore.is_poison(element) { return reject_iterate<P, N>(pages, stride, total, st, rest, 88, dcore.expr_span(info.over_source).start, dcore.expr_span(info.over_source).end); }
     if ceiling > max_sequence && !(iterate_generic_bound(source_ty)) { return reject_iterate<P, N>(pages, stride, total, st, rest, 89, dcore.expr_span(info.over_source).start, dcore.expr_span(info.over_source).end); }
     let work_bound: u64 = select(iterate_generic_bound(source_ty), max_sequence, ceiling);

@@ -7064,9 +7064,26 @@ fn sequence_sem_element(ty: SemType) -> (result: SemType) {
         TPoison => SemType.TPoison
     };
 }
+// An exact Nat and a view Nat use different symbolic encodings. Slicing
+// keeps the parameter index, even when the live interval is empty.
+fn derived_view_type(element: SemType, length: u64) -> (result: SemType) {
+    let index: u64 = exact_generic_bound_index(length);
+    if index > 0 { return preserve_call_nat_bound(index, true, element); }
+    return SemType.TSeqExact { element: element, length: length, length_valid: false };
+}
+
+// Use the definition's source pages in both the proof and specialization passes.
+fn traversal_sequence_limit<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64) -> (result: u64) {
+    let head: parser.Header = dlex.header<P, N>(pages, stride, total);
+    if head.code != 0 { return 0; }
+    if profile_at_least_minor<P, N>(pages, stride, total, head.version_start, head.version_end, 19) { return 4096; }
+    if profile_at_least_013<P, N>(pages, stride, total, head.version_start, head.version_end) { return 1024; }
+    return 64;
+}
+
 fn sequence_view_type(ty: SemType) -> (result: SemType) {
     return match ty {
-        TSeqExact { element: element, length: length, length_valid: valid } => SemType.TSeqExact { element: element, length: length, length_valid: false },
+        TSeqExact { element: element, length: length, length_valid: valid } => derived_view_type(element, length),
         TSeq => SemType.TSeq,
         TBool => SemType.TPoison,
         TByte => SemType.TPoison,
