@@ -22,6 +22,7 @@ use mncs.compiler.ssa.v1 as ssa;
 //  kind 3 = integer (bits: 8|16|32|64, signed)
 //  kind 4 = bounded scalar sequence (bits: 0=byte, 1=bool, 8|16|32|64=integer; signed; bound_kind: 1=exact, 2=up_to; bound_value > 0)
 //  kind 5 = nominal record (nominal_identity)
+//  kinds 11 and 12 = nested record and finite sequences, retaining the leaf identity
 //  kind 6 = nested bounded scalar sequence ([[T; inner_bound]; outer_bound]:
 //            bits/signed = inner scalar element type (0=byte, 1=bool, 8|16|32|64=integer),
 //            inner_bound_kind: 1=exact/2=up_to, inner_bound_value > 0,
@@ -371,25 +372,38 @@ fn seq_vm_type(elem: VmType, bound_kind: u64, bound_value: u64) -> (result: VmTy
 fn byte_seq_vm_type(bound_kind: u64, bound_value: u64) -> (result: VmType) {
     return scalar_seq_vm_type(byte_vm_type(), bound_kind, bound_value);
 }
+fn nested_kind(inner: u64) -> (result: u64) {
+    if inner == 8 { return 11; }
+    if inner == 9 { return 12; }
+    return 6;
+}
+fn row_kind(outer: u64) -> (result: u64) {
+    if outer == 11 { return 8; }
+    if outer == 12 { return 9; }
+    return 4;
+}
+fn is_nested_seq_vm_type(ty: VmType) -> (result: bool) {
+    return ty.valid && (ty.kind == 6 || ty.kind == 11 || ty.kind == 12);
+}
 fn nested_seq_vm_type(inner: VmType, outer_bound_kind: u64, outer_bound_value: u64) -> (result: VmType) {
-    if !(inner.valid) || inner.kind != 4 || (inner.bound_kind != 1 && inner.bound_kind != 2) || inner.bound_value == 0 || inner.bound_value > 65536 {
+    if !(is_single_level_seq_vm_type(inner)) || (inner.bound_kind != 1 && inner.bound_kind != 2) || inner.bound_value == 0 || inner.bound_value > 65536 {
         return invalid_vm_type();
     }
     if (outer_bound_kind != 1 && outer_bound_kind != 2) || outer_bound_value == 0 || outer_bound_value > 65536 {
         return invalid_vm_type();
     }
     return VmType {
-        kind: 6, bits: inner.bits, signed: inner.signed,
+        kind: nested_kind(inner.kind), bits: inner.bits, signed: inner.signed,
         bound_kind: outer_bound_kind, bound_value: outer_bound_value,
         inner_bound_kind: inner.bound_kind, inner_bound_value: inner.bound_value,
-        nominal_identity: VmIdentityRef.VINone, valid: true
+        nominal_identity: inner.nominal_identity, valid: true
     };
 }
 fn is_single_level_seq_vm_type(ty: VmType) -> (result: bool) {
     return ty.valid && (ty.kind == 4 || ty.kind == 8 || ty.kind == 9);
 }
 fn is_seq_vm_type(ty: VmType) -> (result: bool) {
-    return ty.valid && (ty.kind == 4 || ty.kind == 6 || ty.kind == 8 || ty.kind == 9);
+    return is_single_level_seq_vm_type(ty) || is_nested_seq_vm_type(ty);
 }
 fn is_seq_sem_type(ty: decl.SemType) -> (result: bool) {
     return match ty {
@@ -473,10 +487,11 @@ fn vm_type_equal(a: VmType, b: VmType) -> (result: bool) {
     if a.kind == 8 || a.kind == 9 {
         return a.bound_kind == b.bound_kind && a.bound_value == b.bound_value && vm_id_ref_equal(a.nominal_identity, b.nominal_identity);
     }
-    if a.kind == 6 {
+    if is_nested_seq_vm_type(a) {
         return a.bits == b.bits && a.signed == b.signed
             && a.bound_kind == b.bound_kind && a.bound_value == b.bound_value
-            && a.inner_bound_kind == b.inner_bound_kind && a.inner_bound_value == b.inner_bound_value;
+            && a.inner_bound_kind == b.inner_bound_kind && a.inner_bound_value == b.inner_bound_value
+            && vm_id_ref_equal(a.nominal_identity, b.nominal_identity);
     }
     return true;
 }
@@ -494,15 +509,15 @@ fn seq_element_vm_type(seq_ty: VmType) -> (result: VmType) {
     if seq_ty.kind == 9 {
         return VmType { kind: 7, bits: 0, signed: false, bound_kind: 0, bound_value: 0, inner_bound_kind: 0, inner_bound_value: 0, nominal_identity: seq_ty.nominal_identity, valid: true };
     }
-    if seq_ty.kind == 6 {
+    if is_nested_seq_vm_type(seq_ty) {
         if (seq_ty.inner_bound_kind != 1 && seq_ty.inner_bound_kind != 2) || seq_ty.inner_bound_value == 0 || seq_ty.inner_bound_value > 65536 {
             return invalid_vm_type();
         }
         return VmType {
-            kind: 4, bits: seq_ty.bits, signed: seq_ty.signed,
+            kind: row_kind(seq_ty.kind), bits: seq_ty.bits, signed: seq_ty.signed,
             bound_kind: seq_ty.inner_bound_kind, bound_value: seq_ty.inner_bound_value,
             inner_bound_kind: 0, inner_bound_value: 0,
-            nominal_identity: VmIdentityRef.VINone, valid: true
+            nominal_identity: seq_ty.nominal_identity, valid: true
         };
     }
     return invalid_vm_type();
@@ -998,9 +1013,6 @@ fn parse_flat_seq_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: 
     }
     return FlatSeqParseWithEnd { ok: true, error_code: 0, ty: seq_ty, close_end: bnd.close_end };
 }
-fn parse_flat_scalar_seq_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, t_elem: lexer.Token, nat_env: NatEnv) -> (result: FlatSeqParseWithEnd) {
-    return parse_flat_seq_at<P, N>(pages, stride, total, t_elem, nat_env, false, decl.NominalTypeIdentityList.NINil, false, empty_vm_schemas());
-}
 fn parse_seq_vm_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64, nat_env: NatEnv, use_nominals: bool, nominals: decl.NominalTypeIdentityList, use_schemas: bool, schemas: VmSchemas) -> (result: SeqTypeParseResult) {
     if end <= start || end > total { return SeqTypeParseResult { ok: false, error_code: 4, ty: invalid_vm_type() }; }
     let t_open: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, start);
@@ -1010,7 +1022,7 @@ fn parse_seq_vm_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: 
     if t_next.kind == 69 {
         // Nested bounded sequence: `[[T; inner_bound]; outer_bound]`
         let t_inner_elem: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, t_next.end);
-        let inner: FlatSeqParseWithEnd = parse_flat_scalar_seq_at<P, N>(pages, stride, total, t_inner_elem, nat_env);
+        let inner: FlatSeqParseWithEnd = parse_flat_seq_at<P, N>(pages, stride, total, t_inner_elem, nat_env, use_nominals, nominals, use_schemas, schemas);
         if !(inner.ok) { return SeqTypeParseResult { ok: false, error_code: inner.error_code, ty: invalid_vm_type() }; }
         let outer_bnd: SeqBoundCloseResult = parse_seq_bound_after_semi<P, N>(pages, stride, total, inner.close_end, nat_env);
         if !(outer_bnd.ok) { return SeqTypeParseResult { ok: false, error_code: outer_bnd.error_code, ty: invalid_vm_type() }; }
@@ -1184,7 +1196,7 @@ fn infer_param_vm_nats<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
     let t_next: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, t_open.end);
     if t_next.diagnostic != 0 { return acc; }
     if t_next.kind == 69 {
-        if arg_ty.kind != 6 { return acc; }
+        if !(is_nested_seq_vm_type(arg_ty)) { return acc; }
         let t_inner_elem: lexer.Token = lexer.significant_global<P, N>(pages, stride, total, t_next.end);
         let inner_span: SeqElemSpan = scan_seq_elem_span<P, N>(pages, stride, total, t_inner_elem);
         if !(inner_span.ok) { return acc; }
@@ -2712,7 +2724,7 @@ record SeqConstructCheck {
     done: bool
 }
 fn lower_vm_seq_construct(val_types: VmValueList, inst: ssa.Instruction, res_ty: VmType) -> (result: InstLowerResult) {
-    if !(is_single_level_seq_vm_type(res_ty)) || (res_ty.bound_kind != 1 && res_ty.bound_kind != 2) || res_ty.bound_value == 0 {
+    if !(is_seq_vm_type(res_ty)) || (res_ty.bound_kind != 1 && res_ty.bound_kind != 2) || res_ty.bound_value == 0 {
         return inst_error(4);
     }
     if inst.argc > 1024 || inst.operator != inst.argc {
@@ -2737,7 +2749,7 @@ fn lower_vm_seq_construct(val_types: VmValueList, inst: ssa.Instruction, res_ty:
     return finish_seq_construct(inst, res_ty, elem_ty, st);
 }
 fn finish_seq_construct(inst: ssa.Instruction, res_ty: VmType, elem_ty: VmType, st: SeqConstructCheck) -> (result: InstLowerResult) {
-    if !(st.ok) || !(st.done) || st.count != inst.argc { return inst_error(7); }
+    if !(st.ok) || !(id_list_empty(st.inputs)) || st.count != inst.argc { return inst_error(7); }
     return InstLowerResult {
         ok: true, error_code: 0,
         inst: VmInstruction {
@@ -2783,7 +2795,7 @@ fn lower_vm_seq_repeat(val_types: VmValueList, inst: ssa.Instruction, res_ty: Vm
     if inst.kind != 7 { return inst_error(5); }
     let exact_ok: bool = res_ty.bound_kind == 1 && res_ty.bound_value > 0 && res_ty.bound_value <= 1024 && inst.operator == res_ty.bound_value;
     let view_ok: bool = res_ty.bound_kind == 2 && res_ty.bound_value > 0 && res_ty.bound_value <= 1024 && inst.operator <= res_ty.bound_value;
-    if !(is_single_level_seq_vm_type(res_ty)) || (!(exact_ok) && !(view_ok)) {
+    if !(is_seq_vm_type(res_ty)) || (!(exact_ok) && !(view_ok)) {
         return inst_error(4);
     }
     if inst.argc != 1 || !(decl.bind_list_empty(inst.params)) || inst.nominal_identity.valid {
@@ -4702,11 +4714,11 @@ fn resolve_sem_seq_bound(length: u64, length_valid: bool, nat_args: VmNatArgList
     }
     return SeqBoundResolved { ok: false, bound_kind: 0, bound_value: 0 };
 }
-fn resolve_inner_scalar_seq_vm_type(element: decl.SemType, length: u64, length_valid: bool, nat_args: VmNatArgList) -> (result: VmType) {
+fn resolve_inner_seq_vm_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, element: decl.SemType, length: u64, length_valid: bool, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, nat_args: VmNatArgList) -> (result: VmType) {
     let bnd: SeqBoundResolved = resolve_sem_seq_bound(length, length_valid, nat_args);
     if !(bnd.ok) { return invalid_vm_type(); }
-    let elem_ty: VmType = sem_type_to_vm_scalar(element);
-    return scalar_seq_vm_type(elem_ty, bnd.bound_kind, bnd.bound_value);
+    let elem_ty: VmType = resolve_sem_type_scalar_or_named<P, N>(pages, stride, total, element, nominals, schemas);
+    return seq_vm_type(elem_ty, bnd.bound_kind, bnd.bound_value);
 }
 fn resolve_seq_vm_type_with_nats<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, element: decl.SemType, length: u64, length_valid: bool, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, nat_args: VmNatArgList) -> (result: VmType) {
     let outer: SeqBoundResolved = resolve_sem_seq_bound(length, length_valid, nat_args);
@@ -4716,7 +4728,7 @@ fn resolve_seq_vm_type_with_nats<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
         return seq_vm_type(elem_ty, outer.bound_kind, outer.bound_value);
     }
     return match element {
-        TSeqExact { element: inner_el, length: inner_n, length_valid: inner_v } => nested_seq_vm_type(resolve_inner_scalar_seq_vm_type(inner_el, inner_n, inner_v, nat_args), outer.bound_kind, outer.bound_value),
+        TSeqExact { element: inner_el, length: inner_n, length_valid: inner_v } => nested_seq_vm_type(resolve_inner_seq_vm_type<P, N>(pages, stride, total, inner_el, inner_n, inner_v, nominals, schemas, nat_args), outer.bound_kind, outer.bound_value),
         TBool => invalid_vm_type(),
         TByte => invalid_vm_type(),
         TF64 => invalid_vm_type(),
@@ -5042,11 +5054,11 @@ fn prop_seq_blk_inst_one(prop: SeqPropState, blk_id: u64, inst: ssa.Instruction,
 }
 fn prop_seq_project_from_base(prop: SeqPropState, blk_id: u64, inst: ssa.Instruction, rest: ssa.InstructionList, base_id: u64) -> (result: PropBlkInstsWalk) {
     let base: VmValTypeLookup = lookup_vm_value_type(prop.seq_vals, base_id);
-    if !(base.found) || !(base.ty.valid) || base.ty.kind != 6 {
+    if !(base.found) || !(is_nested_seq_vm_type(base.ty)) {
         return PropBlkInstsWalk { prop: prop, blk_id: blk_id, rest: rest };
     }
     let elem_ty: VmType = seq_element_vm_type(base.ty);
-    if !(elem_ty.valid) || elem_ty.kind != 4 {
+    if !(is_single_level_seq_vm_type(elem_ty)) {
         return PropBlkInstsWalk { prop: SeqPropState { ..prop, ok: false, error_code: 4, error_block: blk_id, error_inst: inst.id }, blk_id: blk_id, rest: ssa.InstructionList.QNil };
     }
     let next_prop: SeqPropState = record_seq_val(prop, inst.result, elem_ty, blk_id, inst.id);
@@ -5629,7 +5641,7 @@ fn resolve_spec_seq_construct_result_type<P: Nat, N: Nat>(pages: [[byte; up_to N
         return invalid_vm_type();
     }
     let declared: VmType = resolve_sem_type_with_nats<P, N>(pages, stride, total, inst.ty, nominals, schemas, nat_args);
-    if !(declared.valid) || !(is_single_level_seq_vm_type(declared))
+    if !(declared.valid) || !(is_seq_vm_type(declared))
         || (declared.bound_kind != 1 && declared.bound_kind != 2) || declared.bound_value == 0 {
         return invalid_vm_type();
     }
@@ -5939,7 +5951,9 @@ fn verify_one_vm_terminator(fn_item: VmFunction, val_types: VmValueList, term: V
     };
 }
 fn vm_type_seq_borrow_ok(actual: VmType, expected: VmType) -> (result: bool) {
-    return is_single_level_seq_vm_type(actual)
+    return is_seq_vm_type(actual)
+        && actual.inner_bound_kind == expected.inner_bound_kind
+        && actual.inner_bound_value == expected.inner_bound_value
         && actual.kind == expected.kind
         && actual.bits == expected.bits
         && actual.signed == expected.signed

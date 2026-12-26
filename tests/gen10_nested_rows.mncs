@@ -1,0 +1,54 @@
+mncs 0.18;
+module mncs.compiler.tests.nested_rows;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+enum Cell { Missing, Value { data: u64 } }
+record Table { rows: [[Cell; 4]; 16] }
+record Point { x: u64 }
+record Grid { rows: [[Point; 2]; 2] }
+
+fn read(cell: Cell) -> (result: u64) {
+    return match cell {
+        Cell.Missing => 0,
+        Cell.Value { data: x } => x
+    };
+}
+
+test finite_rows() -> (result: TestResult) {
+    let cell: Cell = Cell.Value { data: 17 };
+    let row: [Cell; 4] = [Cell.Missing, cell, cell, Cell.Missing];
+    let table: Table = Table { rows: [row; 16] };
+    let last: [Cell; 4] = table.rows[15];
+    return from_assertion(equals_bool(true, read(last[0]) == 0 && read(last[2]) == 17, 10101));
+}
+
+test record_rows() -> (result: TestResult) {
+    let a: Point = Point { x: 3 };
+    let b: Point = Point { x: 5 };
+    let row: [Point; 2] = [a, b];
+    let grid: Grid = Grid { rows: [row, row] };
+    let first: [Point; 2] = grid.rows[0];
+    let item: Point = first[1];
+    return from_assertion(equals_bool(true, item.x == 5, 10102));
+}
+
+test ragged_views() -> (result: TestResult) {
+    let empty: [byte; up_to 8] = [];
+    let arg: [byte; up_to 8] = [65, 66];
+    let args: [[byte; up_to 8]; up_to 4] = [empty, arg];
+    let first: [byte; up_to 8] = args[0];
+    let second: [byte; up_to 8] = args[1];
+    return from_assertion(equals_bool(true, args.len == 2 && first.len == 0 && second[1] == 66, 10103));
+}
+
+fn rows<N: Nat>(row: [u64; N]) -> (result: [[u64; N]; up_to 3]) {
+    return [row, row];
+}
+
+test generic_rows() -> (result: TestResult) {
+    let row: [u64; 2] = [8, 9];
+    let matrix: [[u64; 2]; up_to 3] = rows<2>(row);
+    let item: [u64; 2] = matrix[1];
+    return from_assertion(equals_bool(true, matrix.len == 2 && item[1] == 9, 10104));
+}

@@ -149,13 +149,8 @@ def _bound_dict(bound_kind, bound_val, ctx):
 
 
 def _seq_bound(vm_ty):
-    assert vm_ty["valid"] and vm_ty["kind"] in (4, 6, 8, 9), f"expected sequence VmType: {vm_ty}"
+    assert vm_ty["valid"] and vm_ty["kind"] in (4, 6, 8, 9, 11, 12), f"expected sequence VmType: {vm_ty}"
     return _bound_dict(vm_ty["bound_kind"], vm_ty["bound_value"], vm_ty)
-
-
-def _inner_seq_bound(vm_ty):
-    assert vm_ty["valid"] and vm_ty["kind"] == 6, f"expected nested sequence VmType: {vm_ty}"
-    return _bound_dict(vm_ty["inner_bound_kind"], vm_ty["inner_bound_value"], vm_ty)
 
 
 def _scalar_seq_elem(vm_ty):
@@ -207,8 +202,10 @@ def _body_type(vm_ty, record_names=None, finite_names=None, rec_by_index=None, f
     if kind == 5:
         rec_id = _identity_ref_str(vm_ty["nominal_identity"], rec_by_index)
         return {"record": {"identity": rec_id, "name": _record_short_name(rec_id, record_names)}}
-    if kind == 6:
-        inner = {"sequence": {"element": _scalar_seq_elem(vm_ty), "bound": _inner_seq_bound(vm_ty)}}
+    if kind in (6, 11, 12):
+        row = dict(vm_ty, kind={6: 4, 11: 8, 12: 9}[kind],
+                   bound_kind=vm_ty["inner_bound_kind"], bound_value=vm_ty["inner_bound_value"])
+        inner = _body_type(row, record_names, finite_names, rec_by_index, fin_by_index)
         return {"sequence": {"element": inner, "bound": _seq_bound(vm_ty)}}
     if kind == 7:
         fin_id = _identity_ref_str(vm_ty["nominal_identity"], fin_by_index)
