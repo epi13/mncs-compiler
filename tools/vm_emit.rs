@@ -482,6 +482,7 @@ fn collect_instruction_record_type_ids(
         | SsaInstructionKind::ByteBitwise { .. }
         | SsaInstructionKind::ByteShift { .. }
         | SsaInstructionKind::ByteCompare { .. }
+        | SsaInstructionKind::ByteSequenceCompare { .. }
         | SsaInstructionKind::BoundCheck { .. }
         | SsaInstructionKind::MaskBinary { .. }
         | SsaInstructionKind::MaskNot { .. }
