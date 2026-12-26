@@ -1603,7 +1603,7 @@ fn collect_reachable_record_one<M: Nat, N: Nat>(snapshot: project.ProjectSnapsho
 // Retain only record schemas actually referenced by emitted functions.
 record RecordUsageAdd { all_recs: VmRecordTypeList, used: VmRecordTypeList, count: u64 }
 fn add_used_record_type(st: RecordUsageAdd, ty: VmType) -> (result: RecordUsageAdd) {
-    if !(ty.valid) || (ty.kind != 5 && ty.kind != 8) { return st; }
+    if !(ty.valid) || (ty.kind != 5 && ty.kind != 8 && ty.kind != 11) { return st; }
     let found: RecordTypeLookup = find_vm_record_type_ref(st.all_recs, ty.nominal_identity);
     if !(found.found) { return st; }
     let already: RecordTypeLookup = find_vm_record_type(st.used, found.schema.identity);
@@ -2146,12 +2146,12 @@ fn build_vm_schemas_from_lists(recs: VmRecordTypeList, fins: VmFiniteTypeList) -
 }
 fn index_vm_type_with_schemas(raw_schemas: VmSchemas, ty: VmType) -> (result: VmType) {
     if !(ty.valid) { return ty; }
-    if ty.kind == 5 || ty.kind == 8 {
+    if ty.kind == 5 || ty.kind == 8 || ty.kind == 11 {
         let lk: RecordTypeLookup = find_vm_record_type_ref_in_schemas(raw_schemas, ty.nominal_identity);
         if lk.found { return VmType { ..ty, nominal_identity: VmIdentityRef.VIIndex { index: lk.index } }; }
         return ty;
     }
-    if ty.kind == 7 || ty.kind == 9 {
+    if ty.kind == 7 || ty.kind == 9 || ty.kind == 12 {
         let lk_f: FiniteTypeLookup = find_vm_finite_type_ref_in_schemas(raw_schemas, ty.nominal_identity);
         if lk_f.found { return VmType { ..ty, nominal_identity: VmIdentityRef.VIIndex { index: lk_f.index } }; }
         return ty;
@@ -2236,7 +2236,7 @@ record SchemaUsageState {
 }
 fn add_used_schema_type(st: SchemaUsageState, ty: VmType) -> (result: SchemaUsageState) {
     if !(ty.valid) { return st; }
-    if ty.kind == 5 || ty.kind == 8 {
+    if ty.kind == 5 || ty.kind == 8 || ty.kind == 11 {
         let idx: u64 = vm_id_ref_index(ty.nominal_identity);
         if idx > 0 && id_in_list(st.used_rec_ids, idx) { return st; }
         let found: RecordTypeLookup = find_vm_record_type_ref_in_schemas(st.schemas, ty.nominal_identity);
@@ -2249,7 +2249,7 @@ fn add_used_schema_type(st: SchemaUsageState, ty: VmType) -> (result: SchemaUsag
             rec_count: st.rec_count + 1
         };
     }
-    if ty.kind == 7 || ty.kind == 9 {
+    if ty.kind == 7 || ty.kind == 9 || ty.kind == 12 {
         let idx_f: u64 = vm_id_ref_index(ty.nominal_identity);
         if idx_f > 0 && id_in_list(st.used_fin_ids, idx_f) { return st; }
         let found_f: FiniteTypeLookup = find_vm_finite_type_ref_in_schemas(st.schemas, ty.nominal_identity);
@@ -2682,7 +2682,7 @@ fn lower_vm_seq_length_one(val_types: VmValueList, inst: ssa.Instruction, res_ty
 }
 
 fn lower_vm_seq_index(val_types: VmValueList, inst: ssa.Instruction, res_ty: VmType) -> (result: InstLowerResult) {
-    let valid_res: bool = res_ty.valid && (is_scalar_vm_type(res_ty) || res_ty.kind == 4 || res_ty.kind == 5 || res_ty.kind == 7);
+    let valid_res: bool = res_ty.valid && (is_scalar_vm_type(res_ty) || is_single_level_seq_vm_type(res_ty) || res_ty.kind == 5 || res_ty.kind == 7);
     if !(valid_res) || inst.argc != 2 { return inst_error(7); }
     return match inst.inputs {
         ssa.IdList.INil => inst_error(7),
