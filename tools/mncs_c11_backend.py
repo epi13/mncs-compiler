@@ -147,7 +147,8 @@ class C11LoweringError(RuntimeError):
 class C11Emitter:
     """Deterministic SSA -> strict ISO C11 lowerer."""
 
-    def __init__(self, ssa_module: dict[str, Any]):
+    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False):
+        self.direct_checked_add = direct_checked_add
         self.mod = ssa_module
         self.type_names: dict[str, str] = {}
         self.forward_decls: list[str] = []
@@ -563,7 +564,12 @@ class C11Emitter:
             lv = val_var[inps[0]]
             rv = val_var[inps[1]]
             intent_name = intent if isinstance(intent, str) else next(iter(intent.keys()))
-            if signed:
+            # Keep legacy source reproducible. In hot reductions, string dispatch
+            # can survive -O2 and execute twice per byte (sum and loop index).
+            if self.direct_checked_add and not signed and op == "add" and intent_name.lower() == "checked":
+                lines.append(f'    if ((uint64_t){rv} > mncs_u_mask({bits}) - (uint64_t){lv}) mncs_trap("uint add overflow");')
+                lines.append(f"    {out_v} = ({out_ct})((uint64_t){lv} + (uint64_t){rv});")
+            elif signed:
                 lines.append(f"    {out_v} = ({out_ct})mncs_i_op_{intent_name.lower()}(\"{op}\", (int64_t){lv}, (int64_t){rv}, {bits});")
             else:
                 lines.append(f"    {out_v} = ({out_ct})mncs_u_op_{intent_name.lower()}(\"{op}\", (uint64_t){lv}, (uint64_t){rv}, {bits});")

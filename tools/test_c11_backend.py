@@ -117,6 +117,45 @@ class TestC11Backend(unittest.TestCase):
                     else:
                         self.assertEqual(reply["status"], "trap")
 
+    def unsigned_increment(self, bits, intent="checked"):
+        module = self.add_one_module()
+        fn = module["functions"][0]
+        ops = fn["blocks"][0]["instructions"]
+        for value in fn["inputs"] + fn["outputs"] + [op["outputs"][0] for op in ops]:
+            value["ty"]["integer"].update(bits=bits, signed=False)
+        ops[1]["kind"]["Integer"].update(intent=intent, operand_type={"bits": bits, "signed": False})
+        return module
+
+    def test_direct_add_is_opt_in_and_checked_unsigned_only(self):
+        entry = "mncs:0.2:function:t::add1"
+        for mod in (self.add_one_module(), self.unsigned_increment(32, "wrapping"),
+                    self.unsigned_increment(32, "saturating"), self.unsigned_increment(32, "trapping")):
+            self.assertEqual(c11.C11Emitter(mod).emit_embedded_entry(entry),
+                             c11.C11Emitter(mod, direct_checked_add=True).emit_embedded_entry(entry))
+        mod = self.unsigned_increment(64)
+        self.assertIn('mncs_u_op_checked("add"', c11.C11Emitter(mod).emit_embedded_entry(entry))
+        fast = c11.C11Emitter(mod, direct_checked_add=True).emit_embedded_entry(entry)
+        self.assertNotIn('mncs_u_op_checked("add"', fast)
+        self.assertIn("mncs_u_mask(64) - ", fast)
+
+    @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+    def test_direct_add_boundaries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            exe = Path(directory) / "increment"
+            for bits in (8, 16, 32, 64):
+                maximum = (1 << bits) - 1
+                for direct in (False, True):
+                    src = c11.C11Emitter(self.unsigned_increment(bits), direct_checked_add=direct)
+                    program = src.emit_embedded_entry("mncs:0.2:function:t::add1")
+                    program += (f"int main(int argc, char **argv) {{ return "
+                                f"mncs_entry({maximum}ULL - (argc == 1)) != {maximum}ULL; }}")
+                    subprocess.run(["cc", "-std=c11", "-O2", "-x", "c", "-", "-lm", "-o", exe],
+                                   input=program.encode(), check=True)
+                    subprocess.run([exe], check=True)
+                    trap = subprocess.run([exe, "overflow"], capture_output=True)
+                    self.assertEqual(trap.returncode, 42)
+                    self.assertEqual(json.loads(trap.stdout)["detail"], "uint add overflow")
+
     def test_byte_widening_keeps_only_necessary_guards(self) -> None:
         for bits, guarded in [(8, True), (16, False), (64, False)]:
             lines = []
