@@ -77,3 +77,9 @@ The crypto provider still requires end-to-end effect lowering and admission
 for [CP-0033](../pressure/0033-imported-crypto-call-type-mismatch.md).
 This experiment makes no claim of complete incremental compilation, general
 imported nominal support, native test migration or canonical promotion.
+
+Run `python3 tools/run_gen9_vm_succession.py` for a preflight. With a
+retained job sized for both VM passes, append `--execute`. The driver
+uses the parent and closure above, records the current VM and development
+probe separately, and leaves the build and fixed-point receipts in VM
+succession custody. It does not publish or promote the result.
