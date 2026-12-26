@@ -125,9 +125,25 @@ test ! -e "$work/over_limit.json"
 ```
 
 The [previous consumer results](../evidence/gen10-native/consumers-b2e30b7.json)
-and [updated results](../evidence/gen10-native/consumers.json) identify the
+and [updated results](../evidence/gen10-native/consumers-3f08d3b.json) identify the
 executables and input sources. These checks establish bounded execution.
 They do not settle outstanding formal proof obligations.
+
+## Inventory and recall
+
+Gen 10 restores the enclosing lexical scope at conditional joins inside
+iteration bodies and after loop exits. Only the loop header keeps the
+iteration bindings. A branch-local byte can now be used for a comparison
+without becoming an extra value carried into the next iteration.
+
+A slice or indexed byte view can widen to a compatible bounded view in a
+call or record field. Widening preserves the live length and requires
+matching element types. Constructor checks read the language profile using
+the full source length, independently of the number of fields.
+
+The [iteration and projection regressions](../tests/gen10_iteration_join.mncs)
+and [consumer runs](../evidence/gen10-native/consumers.json) cover the
+compiler changes, inventory filtering and verification recall.
 
 ## Remaining conversion work
 
