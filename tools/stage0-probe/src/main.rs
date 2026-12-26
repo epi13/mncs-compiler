@@ -1587,6 +1587,11 @@ fn decode_execution_request(mut input: Value) -> ExecutionRequest {
 }
 
 fn main() {
+    // CP-0030: Ensure Cranelift session worker threads receive a bounded 16 MiB
+    // stack by default unless explicitly overridden by the caller.
+    if std::env::var_os("RUST_MIN_STACK").is_none() {
+        std::env::set_var("RUST_MIN_STACK", "16777216");
+    }
     if std::env::args().skip(1).eq(["--cache-maintain"]) {
         let directory = std::env::var("MNCS_PROBE_CACHE_DIR").unwrap_or_default();
         if directory.is_empty() {
@@ -2614,8 +2619,11 @@ fn main() {
                             function.identity_namespace(&program.module),
                             &function.name,
                         ),
+                        "generic_params": function.generic_params,
                         "inputs": function.inputs,
                         "outputs": function.outputs,
+                        "effects": function.effects,
+                        "capabilities": function.capabilities,
                     })).collect::<Vec<_>>(),
                     "record_types": program.record_types,
                     "finite_types": program.finite_types,

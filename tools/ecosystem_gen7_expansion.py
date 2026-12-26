@@ -364,9 +364,9 @@ def _select_entrypoint_and_cases(
         fname = fn.get("name", "")
         if fname in g6.TRIVIAL_FN_NAMES or fname.startswith("_") or "__spec_" in fname:
             continue
-        if fn.get("type_parameters") or fn.get("generics"):
+        if fn.get("type_parameters") or fn.get("generics") or fn.get("generic_params"):
             continue
-        if fn.get("effects"):
+        if fn.get("effects") or fn.get("capabilities"):
             continue
         raw_inputs = fn.get("inputs", [])
         raw_outputs = fn.get("outputs", [])
