@@ -242,8 +242,21 @@ class CompilerProvider:
         self._inputs_signature, self._inputs_cache = signature, value
         return value
 
+    request_schema = 'mncs.compiler-vm-request/1'
+
+    def _compile(self, request, info, cache, inputs):
+        with tempfile.TemporaryDirectory(prefix='request-', dir=cache) as directory:
+            path = Path(directory) / 'request.json'
+            path.write_bytes(encoded(request))
+            result = subprocess.run([str(self.executable), f'--provider-request={path}'], cwd=self.checkout,
+                                    capture_output=True, timeout=self.timeout, check=False)
+        if result.returncode:
+            raise ProviderError(result.stderr.decode(errors='replace')[-3000:])
+        emitted = json.loads(result.stdout)
+        return emitted
+
     def emit(self, request, cache: Path):
-        if request.get('schema_version') != 'mncs.compiler-vm-request/1':
+        if request.get('schema_version') != self.request_schema:
             raise ProviderError('unsupported compiler request schema')
         cache = Path(cache).resolve()
         cache.mkdir(parents=True, exist_ok=True)
@@ -278,14 +291,7 @@ class CompilerProvider:
                         return {**product, 'producer':current, 'cache_reused': True, 'cache': str(cache), 'product': str(product_path)}
                 except (ValueError, KeyError, TypeError, OSError):
                     pass
-            with tempfile.TemporaryDirectory(prefix='request-', dir=cache) as directory:
-                path = Path(directory) / 'request.json'
-                path.write_bytes(encoded(request))
-                result = subprocess.run([str(self.executable), f'--provider-request={path}'], cwd=self.checkout,
-                                        capture_output=True, timeout=self.timeout, check=False)
-            if result.returncode:
-                raise ProviderError(result.stderr.decode(errors='replace')[-3000:])
-            emitted = json.loads(result.stdout)
+            emitted = self._compile(request, info, cache, inputs)
             if emitted['status'] != 'emitted':
                 raise ProviderError('compiler refused source: ' + json.dumps(emitted)[:3000])
             current = self.inspect()
@@ -301,7 +307,7 @@ class CompilerProvider:
                             'identity': artifact['artifact_id'], 'schema': artifact['schema_version'], 'schema_version':artifact['schema_version'],
                             'payload_sha256':artifact_sha, 'interface_identity':artifact['source'].get('interface_identity'),
                             'backend':{'name':artifact['source']['backend_name'],'version':artifact['source']['backend_version']},
-                            'target':artifact['source']['target']['identity'], 'bytes': len(artifact_bytes)}
+                            'target':artifact['source']['target'].get('identity') or artifact['source']['target']['target'], 'bytes': len(artifact_bytes)}
             evidence_bytes = encoded(emitted)
             evidence_sha = hashlib.sha256(evidence_bytes).hexdigest()
             evidence_ref = {'address': evidence_sha + '.evidence.json', 'sha256': evidence_sha}
@@ -363,20 +369,34 @@ def main(argv=None):
     parser.add_argument('operation', choices=['inspect', 'emit', 'build'])
     parser.add_argument('--request')
     parser.add_argument('--cache')
-    parser.add_argument('--executable', default=os.environ.get('MNCS_COMPILER_PROBE'))
+    parser.add_argument('--executable')
     parser.add_argument('--cargo', default=os.environ.get('CARGO', 'cargo'))
     args = parser.parse_args(argv)
-    provider = CompilerProvider(ROOT, executable=Path(args.executable) if args.executable else None)
     try:
+        request = {}
+        if args.operation == 'emit':
+            if not args.request or not args.cache:
+                parser.error('emit requires --request and --cache')
+            request = json.loads(Path(args.request).read_text())
+            if not isinstance(request, dict):
+                raise ProviderError("expected a request object")
+        if request.get('schema_version') == 'mncs.compiler-vm-request/2':
+            from gen9_provider import Gen9Provider
+            selected = args.executable or os.environ.get("MNCS_GEN9_COMPILER")
+            if selected and Path(selected).resolve() != (ROOT/".build/gen9/stage3.elf").resolve():
+                raise ProviderError("Gen 9 toolchain outside selected compiler checkout")
+            provider = Gen9Provider(os.environ.get('MNCS_VM', ROOT.parent/'mncs-vm/target/release/mncs-vm'),
+                                   Path(os.environ.get('MNCS_STDLIB_ROOT', ROOT.parent/'mncs-stdlib'))/'library/std')
+        else:
+            selected = args.executable or os.environ.get('MNCS_COMPILER_PROBE')
+            provider = CompilerProvider(ROOT, executable=Path(selected) if selected else None)
         if args.operation == 'inspect':
             value = provider.inspect()
         elif args.operation == 'build':
             value = build_selected_producer(checkout=ROOT, executable=provider.executable,
                                             cargo=args.cargo)
         else:
-            if not args.request or not args.cache:
-                parser.error('emit requires --request and --cache')
-            value = provider.emit(json.loads(Path(args.request).read_text()), Path(args.cache))
+            value = provider.emit(request, Path(args.cache))
         print(json.dumps(value, sort_keys=True))
         return 0
     except (ProviderError, OSError, ValueError, subprocess.SubprocessError) as error:
@@ -385,4 +405,6 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
+    import sys
+    sys.modules['vm_provider'] = sys.modules[__name__]
     raise SystemExit(main())

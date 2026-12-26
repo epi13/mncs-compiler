@@ -1,0 +1,97 @@
+mncs 0.19;
+module mncs.compiler.discovery.v1;
+use mncs.compiler.source.v1 as source;
+use mncs.compiler.lexer.v1 as lexer;
+use mncs.compiler.parser.v1 as parser;
+
+// Original byte offsets, including trivia. Kinds 12 and 28 follow token-kinds.
+// Kind 100 is a declaration-context test. Never reserve "test" in a path.
+record Item { kind: u64, start: u64, name_start: u64, name_end: u64, end: u64, body: u64, replacement: [byte; 4] }
+enum Rows { Empty, More { item: Item, rest: Rows } }
+record Scan { cursor: u64, depth: u64, fresh: bool, active: Item, rows: Rows, count: u64, ok: bool }
+record Inventory { version_start: u64, version_end: u64, first: u64, last: u64, rows: Rows, ok: bool, offset: u64 }
+
+fn blank() -> (result: Item) {
+    return Item { kind: 0, start: 0, name_start: 0, name_end: 0, end: 0, body: 0, replacement: [0; 4] };
+}
+
+fn word(pages: [[byte; up_to 1024]; up_to 1024], total: u64, at: u64) -> (result: bool) {
+    return source.byte_at_global<1024, 1024>(pages, 1024, total, at) == 116
+        && source.byte_at_global<1024, 1024>(pages, 1024, total, at + 1) == 101
+        && source.byte_at_global<1024, 1024>(pages, 1024, total, at + 2) == 115
+        && source.byte_at_global<1024, 1024>(pages, 1024, total, at + 3) == 116;
+}
+
+fn close_item(st: Scan, stop: u64) -> (result: Scan) {
+    let done: Scan = Scan { ..st, cursor: stop, depth: 0, fresh: true, active: blank() };
+    if st.active.kind == 0 { return done; }
+    if st.count >= 1024 { return Scan { ..st, ok: false }; }
+    let value: Item = Item { ..st.active, end: stop };
+    return Scan { ..done, count: st.count + 1, rows: Rows.More { item: value, rest: st.rows } };
+}
+
+fn advance(pages: [[byte; up_to 1024]; up_to 1024], total: u64, st: Scan, tok: lexer.Token) -> (result: Scan) {
+    let bad: Scan = Scan { ..st, ok: false };
+    if tok.kind == 7 && st.depth != 0 && tok.end == tok.start + 1 && source.byte_at_global<1024, 1024>(pages, 1024, total, tok.start) == 33 { return Scan { ..st, cursor: tok.end }; }
+    if tok.diagnostic != 0 || tok.kind == 7 || tok.end <= st.cursor { return bad; }
+    let moved: Scan = Scan { ..st, cursor: tok.end, fresh: false };
+    if tok.kind == 67 && st.depth == 0 && st.active.kind != 0 {
+        let first: lexer.Token = lexer.significant_global<1024, 1024>(pages, 1024, total, tok.end);
+        return Scan { ..moved, depth: 1, active: Item { ..st.active, body: first.start } };
+    }
+    if tok.kind == 67 { return Scan { ..moved, depth: st.depth + 1 }; }
+    if tok.kind == 68 {
+        if st.depth == 0 { return bad; }
+        if st.depth == 1 { return close_item(st, tok.end); }
+        return Scan { ..moved, depth: st.depth - 1 };
+    }
+    if st.depth != 0 { return moved; }
+    if tok.kind == 63 {
+        if st.active.kind == 12 || st.active.kind == 100 { return moved; }
+        return close_item(st, tok.end);
+    }
+    if !st.fresh {
+        if st.active.kind == 28 && (tok.kind == 4 || tok.kind == 10) && st.active.name_end == st.cursor {
+            return Scan { ..moved, active: Item { ..st.active, name_end: tok.end } };
+        }
+        if st.active.kind == 28 && tok.kind == 61 && st.active.name_end == st.cursor {
+            return Scan { ..moved, active: Item { ..st.active, name_end: tok.end } };
+        }
+        return moved;
+    }
+    let check: bool = tok.kind == 4 && tok.end == tok.start + 4 && word(pages, total, tok.start);
+    if !check && tok.kind != 12 && tok.kind != 28 { return moved; }
+    let name: lexer.Token = lexer.significant_global<1024, 1024>(pages, 1024, total, tok.end);
+    if (name.kind != 4 && !(tok.kind == 28 && name.kind == 10)) || name.diagnostic != 0 { return bad; }
+    if check {
+        let left: lexer.Token = lexer.significant_global<1024, 1024>(pages, 1024, total, name.end);
+        let right: lexer.Token = lexer.significant_global<1024, 1024>(pages, 1024, total, left.end);
+        if left.kind != 65 || right.kind != 66 || left.diagnostic != 0 || right.diagnostic != 0 { return bad; }
+    }
+    let item: Item = Item { kind: select(check, 100, tok.kind), start: tok.start,
+                            name_start: name.start, name_end: name.end, end: 0, body: 0, replacement: [102, 110, 32, 32] };
+    return Scan { ..moved, cursor: name.end, active: item };
+}
+
+fn discover(pages: [[byte; up_to 1024]; up_to 1024], total: u64) -> (result: Inventory) {
+    let head: parser.Header = parser.header_global<1024, 1024>(pages, 1024, total);
+    let error: Inventory = Inventory { version_start: 0, version_end: 0, first: 0, last: 0, ok: false, offset: head.start, rows: Rows.Empty };
+    if head.code != 0 { return error; }
+    let seed: Scan = Scan { cursor: head.next_offset, depth: 0, fresh: true,
+                            active: blank(), rows: Rows.Empty, count: 0, ok: true };
+    iterate chunk up_to 1024 carrying outer: Scan = seed {
+        iterate i up_to 1024 carrying st: Scan = outer {
+            if !st.ok { return Inventory { ..error, offset: st.cursor }; }
+            let tok: lexer.Token = lexer.significant_global<1024, 1024>(pages, 1024, total, st.cursor);
+            if tok.kind == 0 {
+                if tok.diagnostic != 0 || !st.fresh || st.depth != 0 || tok.end != total {
+                    return Inventory { ..error, offset: st.cursor };
+                }
+                return Inventory { version_start: head.version_start, version_end: head.version_end, first: head.module_start, last: head.module_end, rows: st.rows, ok: true, offset: total };
+            }
+            next st = advance(pages, total, st, tok);
+        }
+        next outer = st;
+    }
+    return error;
+}

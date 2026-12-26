@@ -53,6 +53,7 @@ Declared capabilities (declarations do not establish execution health):
 - `compiler-producer/1` — compiler-artifact-provider (experimental)
 - `native-application-build/16` — compiler-application-build-provider (experimental)
 - `selected-callable-diagnosis/1` — compiler-diagnostic-projection (experimental)
+- `selected-vm-artifact/1` — compiler-artifact-provider (experimental)
 
 Semantic sources and ownership: `.mncs/projections.json`.
 <!-- MNCS:generated:end -->

@@ -286,6 +286,47 @@
       ],
       "stability": "experimental",
       "version": "16"
+    },
+    {
+      "artifact_contract": {
+        "artifact_schema": "mncs.vm.artifact/1",
+        "producer_kind": "gen9-native-selected-callable",
+        "request_schema": "mncs.compiler-vm-request/2",
+        "source_map_schema": "mncs.execution-source-map/1",
+        "ssa_schema": "0.5",
+        "vm_contract": "mncs.vm/0.1"
+      },
+      "contract": "selected-vm-artifact",
+      "effects": [
+        "verify"
+      ],
+      "fingerprint_sources": [
+        "tools/vm_provider.py",
+        "tools/gen9.py",
+        "tools/gen9_provider.py",
+        "tools/gen9_discovery.py",
+        "tools/native_vm_artifact.py",
+        "tools/mncs_c11_backend.py",
+        "src/compiler/discovery.mncs",
+        "evidence/gen9-native-20261225/discovery.json",
+        "evidence/gen9-native-20261225/receipt.json",
+        "artifacts/gen9/compiler.artifact.json.gz"
+      ],
+      "invocation": {
+        "fixed_argv": [
+          "emit"
+        ],
+        "kind": "python",
+        "path": "tools/vm_provider.py",
+        "toolchain": {
+          "path": ".build/gen9/stage3.elf",
+          "repository": "mncs-compiler"
+        },
+        "toolchain_env": "MNCS_GEN9_COMPILER"
+      },
+      "kind": "compiler-artifact-provider",
+      "stability": "experimental",
+      "version": "1"
     }
   ],
   "dependencies": [
@@ -321,6 +362,6 @@
   "purpose": "Experimental compiler written in MNCS. The default bootstrap builds Gen 9 from the retained native seed. The explicit Stage-0 reference supports differential studies and legacy integrations.",
   "repository": "mncs-compiler",
   "schema_version": "mncs.project-view/1",
-  "source_identity": "sha256:17c382e4fdd42e99694dea8ae5b7c9e0aef2dd75da8aac3e61994e2c304aa817",
+  "source_identity": "sha256:3c7d725ac43647b7070cf7e51cd02e2dec7ae4b88c65c4b2a61a47ac91ad65d8",
   "structure": {}
 }

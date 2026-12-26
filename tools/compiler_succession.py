@@ -205,6 +205,7 @@ def resolve_parent_generation(
 
 def freeze_compiler_closure(
     *,
+    reference_free: bool = False,
     sealing_compiler_revision: str | None = None,
 ) -> dict[str, Any]:
     """Freeze the current 13-module <4096,1024> compiler source manifest & identities."""
@@ -235,9 +236,13 @@ def freeze_compiler_closure(
         subprocess.check_output(["git", "-C", str(ROOT), "diff", "--binary", "HEAD"])
     ).hexdigest()
     effective_sealing_revision = sealing_compiler_revision or driver_compiler_revision
-    lock = json.loads((BATCH.single_emit.MAIN_ROOT / "mncs-language.lock.json").read_text(encoding="utf-8"))
-    stage0_revision = lock["revision"]
-    locked_oracle_sha256 = compiler_diagnosis.file_sha256(decl_vm.LOCKED_ORACLE_PROBE)
+    # A VM parent already identifies the compiler. Only historical seals
+    # bind the development probe. Keep their checkpoint namespace separate.
+    stage0_revision = locked_oracle_sha256 = ""
+    if not reference_free:
+        lock = json.loads((BATCH.single_emit.MAIN_ROOT / "mncs-language.lock.json").read_text(encoding="utf-8"))
+        stage0_revision = lock["revision"]
+        locked_oracle_sha256 = compiler_diagnosis.file_sha256(decl_vm.LOCKED_ORACLE_PROBE)
     vm_revision = BATCH.single_emit._git_head(BATCH.single_emit.VM_REPO)
     vm_sha256 = compiler_diagnosis.file_sha256(BATCH.single_emit.VM_BIN)
     emitter_source_sha256 = compiler_diagnosis.file_sha256(ROOT / "src/compiler/vm_emit.mncs")
@@ -557,6 +562,7 @@ def _run_or_resume_compiler_build(
 
 def run_preflight(
     *,
+    reference_free: bool = False,
     parent_generation: str = "latest",
     parent_artifact: Path | None = None,
     parent_receipt: Path | None = None,
@@ -570,11 +576,12 @@ def run_preflight(
         parent_receipt=parent_receipt,
         expected_parent_sha256=expected_parent_sha256,
     )
-    frozen = freeze_compiler_closure(sealing_compiler_revision=sealing_compiler_revision)
+    frozen = freeze_compiler_closure(sealing_compiler_revision=sealing_compiler_revision,
+                                     reference_free=reference_free)
     custody_dir = (
         BATCH.single_emit.MAIN_ROOT
         / ".build/artifact-custody/compiler-succession"
-        / f"gen-{frozen['manifest_sha256'][:12]}-from-{parent['artifact_sha256'][:12]}"
+        / (("vm-only-" if reference_free else "") + f"gen-{frozen['manifest_sha256'][:12]}-from-{parent['artifact_sha256'][:12]}")
     )
     return {
         "status": "preflight_passed",
@@ -610,6 +617,7 @@ def run_preflight(
 
 def run_build_generation(
     *,
+    reference_free: bool = False,
     parent_generation: str = "latest",
     parent_artifact: Path | None = None,
     parent_receipt: Path | None = None,
@@ -631,11 +639,12 @@ def run_build_generation(
         parent_receipt=parent_receipt,
         expected_parent_sha256=expected_parent_sha256,
     )
-    frozen = freeze_compiler_closure(sealing_compiler_revision=sealing_compiler_revision)
+    frozen = freeze_compiler_closure(sealing_compiler_revision=sealing_compiler_revision,
+                                     reference_free=reference_free)
     custody_dir = (
         BATCH.single_emit.MAIN_ROOT
         / ".build/artifact-custody/compiler-succession"
-        / f"gen-{frozen['manifest_sha256'][:12]}-from-{parent['artifact_sha256'][:12]}"
+        / (("vm-only-" if reference_free else "") + f"gen-{frozen['manifest_sha256'][:12]}-from-{parent['artifact_sha256'][:12]}")
     )
     build_res = _run_or_resume_compiler_build(
         producer_path=Path(parent["artifact_path"]),
@@ -703,7 +712,8 @@ def run_fixed_point_verification(
     assert child_artifact_id == child_prov["artifact_id"]
 
     sealing_rev = child_prov["compiler_revision"]
-    frozen = freeze_compiler_closure(sealing_compiler_revision=sealing_rev)
+    frozen = freeze_compiler_closure(sealing_compiler_revision=sealing_rev,
+                                     reference_free=child_prov["locked_stage0_revision"] == "")
     assert frozen["manifest_sha256"] == child_prov["compiler_source_manifest_sha256"], (
         f"Current compiler manifest {frozen['manifest_sha256']} != child provenance manifest {child_prov['compiler_source_manifest_sha256']}"
     )

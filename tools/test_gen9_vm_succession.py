@@ -25,6 +25,7 @@ class Gen9DriverTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, patch.object(
             gen9, "succession"
         ) as driver, patch.object(sys, "argv", ["test", "--execute"]):
+            report["frozen_compiler_input"].update(locked_stage0_revision="", locked_stage0_sha256="")
             report["custody_dir"] = root
             driver.run_preflight.return_value = report
             artifact = Path(root) / "child.json"
@@ -36,3 +37,11 @@ class Gen9DriverTests(unittest.TestCase):
                 gen9.main()
             self.assertEqual(driver.run_fixed_point_verification.call_args.kwargs["child_artifact"], artifact)
             self.assertTrue(driver.run_build_generation.call_args.kwargs["keep_checkpoint"])
+            self.assertTrue(driver.run_build_generation.call_args.kwargs["reference_free"])
+
+    def test_refuses_reference_bound_preflight(self):
+        with patch.object(gen9, "succession") as driver, patch.object(sys, "argv", ["test", "--execute"]):
+            driver.run_preflight.return_value = json.loads(gen9.REFERENCE.read_text())
+            with self.assertRaisesRegex(RuntimeError, "unexpected Stage-0"):
+                gen9.main()
+            driver.run_build_generation.assert_not_called()

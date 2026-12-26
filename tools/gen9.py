@@ -58,7 +58,7 @@ def decode(node):
     return node
 
 
-def build(sources, target, compiler, vm, output):
+def build(sources, target, compiler, vm, output, *, producer_identity=None, test_declaration=None):
     receipt = json.loads(RECEIPT.read_bytes())
     if not receipt["passed"] or not all(receipt["checks"].values()):
         raise ValueError("Gen 9 has no native fixed point")
@@ -66,6 +66,8 @@ def build(sources, target, compiler, vm, output):
     binary = compiler.read_bytes()
     if digest(binary) != producer["elf_sha256"]:
         raise ValueError("unrecognized Gen 9 compiler")
+    if test_declaration is not None and test_declaration["callable"] != target:
+        raise ValueError("test declaration and target differ")
     payload = project_bytes(sources, target)
     closure = [(key, digest(raw)) for key, raw in sources]
     with tempfile.TemporaryDirectory() as tmp:
@@ -79,10 +81,15 @@ def build(sources, target, compiler, vm, output):
         wire = json.loads(result.read_bytes(), object_hook=decode)["value"]
         artifact = package_native_vm_artifact(
             wire, sources[-1][1], allow_multi_module=True, closure_source_digests=closure,
+            producer_identity=producer_identity, test_declaration=test_declaration,
             compiler_revision=receipt["revision"], producer_entry=producer["entry_id"],
             ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context")
         if not any(item["semantic"] == target for item in artifact["callables"]):
             raise ValueError("emitted artifact lacks the requested callable")
+        binding = next((item.get("test_binding") for item in artifact["callables"]
+                        if item["semantic"] == target), None)
+        if test_declaration is not None and not binding:
+            raise ValueError("compiler omitted test binding")
         raw = json.dumps(artifact, sort_keys=True, separators=(",", ":")).encode()
         product = folder / "artifact.json"
         product.write_bytes(raw)
@@ -93,7 +100,8 @@ def build(sources, target, compiler, vm, output):
         with output.open("xb") as stream:
             stream.write(raw)
         return dict(artifact_id=artifact["artifact_id"], sha256=digest(raw),
-                    compiler_sha256=digest(binary), closure=closure, target=target)
+                    compiler_sha256=digest(binary), closure=closure, target=target,
+                    **({"test_binding": binding} if binding else {}))
 
 
 def main():

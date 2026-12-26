@@ -25,18 +25,18 @@ def main():
     reference = json.loads(REFERENCE.read_text())
     source = reference["frozen_compiler_input"]
     parent = reference["parent_compiler"]
-    options = dict(parent_generation=parent["generation"],
+    options = dict(reference_free=True, parent_generation=parent["generation"],
                    expected_parent_sha256=parent["artifact_sha256"],
                    sealing_compiler_revision=source["sealing_compiler_revision"])
     current = succession.run_preflight(**options)
     if identity(current) != identity(reference):
         raise RuntimeError("parent or frozen Gen 9 input changed")
     frozen = current["frozen_compiler_input"]
-    if frozen["locked_stage0_revision"] != source["locked_stage0_revision"]:
-        raise RuntimeError("Stage-0 lock changed")
+    if frozen["locked_stage0_revision"] or frozen["locked_stage0_sha256"]:
+        raise RuntimeError("unexpected Stage-0 dependency")
     if frozen["wrapper_sha256"] != source["wrapper_sha256"]:
         raise RuntimeError("compiler wrapper changed")
-    # Record the current provider and VM independently of the historical receipts.
+    # Keep the archived preflight intact. This build uses only the verified VM parent.
     work = Path(current["custody_dir"])
     print(json.dumps({k: frozen[k] for k in ("manifest_sha256", "locked_stage0_sha256",
                                             "canonical_vm_sha256")}), flush=True)

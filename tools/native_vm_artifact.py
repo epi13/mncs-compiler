@@ -612,6 +612,8 @@ def package_native_vm_artifact(
     emitter_source_sha256=None,
     compiler_revision=None,
     stage0_revision=None,
+    producer_identity=None,
+    test_declaration=None,
 ):
     """Package a verified MNCS `VmEmitResult` into a sealed canonical
     `mncs.vm.artifact/1` JSON dict.
@@ -848,6 +850,20 @@ def package_native_vm_artifact(
             "function": fn_ssa_id,
             "semantic": sem_id,
         })
+        if test_declaration is not None and sem_id == test_declaration["callable"]:
+            if test_declaration["kind"] != 100 or ssa_inputs:
+                raise ValueError("invalid native test declaration")
+            # Domain-separate the Gen 9 SSA contract from the older Language
+            # value-contract fingerprint. The VM checks this exact binding.
+            material = {"schema_version": "mncs.gen9.test-signature/1",
+                        "callable": sem_id, "inputs": [], "outputs": [row["ty"] for row in ssa_outputs]}
+            signature = _sha256_hex(json.dumps(material, sort_keys=True, separators=(",", ":")).encode())
+            slot = sem_id.removeprefix("mncs:0.2:function:")
+            callables[-1]["test_binding"] = {
+                "callable_identity": sem_id, "declaration_identity": "mncs:0.2:test:" + slot,
+                "signature_identity": "sha256:" + signature, "module": decl_module, "function": fn_name,
+                "test_case_identity": "mncs:0.2:test-case:" + slot + "::gen9-" + test_declaration["declaration_sha256"],
+            }
         exports.append(fn_ssa_id)
 
     generic_entrypoints.sort(
@@ -920,6 +936,8 @@ def package_native_vm_artifact(
         lowering_refs.append(f"emitter-source-sha256:{emitter_source_sha256}")
     if compiler_revision:
         lowering_refs.append(f"compiler-revision:{compiler_revision}")
+    if producer_identity:
+        lowering_refs.append(f"compiler-producer:{producer_identity}")
     if stage0_revision:
         lowering_refs.append(f"stage0-host-execution-lock:{stage0_revision}")
 

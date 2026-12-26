@@ -35,9 +35,38 @@ C11 emission and sealing. Native code owns compilation and SSA lowering.
 Use `tools/bootstrap.sh --stage0-reference` for legacy provider and oracle
 tests. The Stage-0 source is archived in
 [mncs-reference-studies](https://github.com/epi13/mncs-reference-studies/tree/9aedbdf/experimental/stage0).
-Keep those tests separate from the default bootstrap. The native driver
-does not yet provide first-class test discovery, source-map products or
-general effects. Operation-level debugging is available through the VM.
+## Selected VM products and native discovery
+
+The experimental `selected-vm-artifact/1` capability accepts a JSON request
+with `schema_version` set to `mncs.compiler-vm-request/2`, a root `source`
+path, an optional ordered `dependencies` array of paths, and a `target`
+such as `mncs:0.2:function:mncs.vmcorpus.arith.v1::add3`. Use
+`python3 tools/vm_provider.py emit --request request.json --cache .build/products`.
+The older whole-module provider and application builder retain their own
+contracts. Gen 9 does not substitute an oracle when a build fails.
+
+The [discovery module](../src/compiler/discovery.mncs) consumes the compiler's
+paged lexer and header parser. It identifies top-level declarations and
+imports, records original byte spans and emits equal-width edits for
+parameterless test declarations. This index does not verify a body. The
+selected compiler and VM must accept the resulting program. The adapter
+includes each original file digest in its snapshot label and the lowered
+digest in the closure. An edit between equivalent function and test
+spellings still invalidates the artifact. The first invocation rebuilds
+the discovery executable from [pinned inputs](../evidence/gen9-native-20261225/discovery.json)
+and checks its artifact and ELF against retained hashes.
+
+The VM checks sealed test references. The Gen 9 case fingerprint uses
+original declaration bytes. Its signature hashes the selected SSA type
+contract under `mncs.gen9.test-signature/1`. Do not equate these with
+historical Language fingerprints. Debug maps contain root declarations,
+body-entry byte anchors and SSA operation identities. Operations without
+a known location have no line mapping. General effects, manifest-driven
+selection and full expression spans are outside this surface.
+
+Verify with `python3 -m pytest tools/test_gen9_discovery.py`,
+`../mncs-test/bin/mncs-test gen9` and `../mncs-debug/bin/mncs-debug live
+start --gen9-source FILE --callable MODULE::NAME`.
 
 ## Earlier qualification and comparison
 
@@ -121,6 +150,6 @@ imported nominal support, native test migration or canonical promotion.
 
 Run `python3 tools/run_gen9_vm_succession.py` for a preflight. With a
 retained job sized for both VM passes, append `--execute`. The driver
-uses the parent and closure above, records the current VM and development
-probe separately, and leaves the build and fixed-point receipts in VM
-succession custody. It does not publish or promote the result.
+uses the verified VM parent and the frozen closure above. The VM-only
+checkpoint directory separates these builds from legacy probe-bound seals.
+No Stage-0 revision or executable is selected for the new build. It does not publish or promote the result.
