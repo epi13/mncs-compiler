@@ -81,7 +81,14 @@ def test_ambient_bootstrap_status_surfaces_capacity_and_latest_gen() -> None:
     assert mp["warnings"] == [], mp
     assert "current_development_source_identity" in bs
     assert "remaining_canonical_promotion_requirements" in bs
-    assert len(bs["remaining_canonical_promotion_requirements"]) >= 3
+    import promotion_readiness
+    evaluated = promotion_readiness.evaluate_promotion_readiness(checkout=ROOT)
+    blockers = [gate["gate"] for gate in evaluated["gates"] if not gate["passed"]]
+    assert "explicit_governance_approval" in blockers
+    assert bs["remaining_canonical_promotion_requirements"] == blockers
+    assert bs["promotion_readiness"]["blocking_gate_count"] == len(blockers)
+    assert bs["promotion_readiness"]["eligible_for_canonical_promotion"] == evaluated["promotion_eligible"]
+    assert not bs["promotion_readiness"]["canonical_compiler_promotion_claimed"]
 
 
 def main() -> int:

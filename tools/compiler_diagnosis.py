@@ -367,12 +367,12 @@ def load_bootstrap_status(checkout: Path) -> dict[str, Any]:
         result["promotion_readiness"] = {
             "schema_version": _pr.get("schema_version"),
             "canonical_compiler_promotion_claimed": bool(_pr.get("canonical_compiler_promotion_claimed", False)),
-            "eligible_for_canonical_promotion": bool(_pr.get("eligible_for_canonical_promotion", False)),
+            "eligible_for_canonical_promotion": bool(_pr.get("promotion_eligible", False)),
             "passing_gates": [g["gate"] for g in _gates if g.get("passed")],
             "blocking_gates": _blocking,
             "blocking_gate_count": len(_blocking),
         }
-        if _blocking:
+        if _gates:
             result["remaining_canonical_promotion_requirements"] = _blocking
     except Exception:
         pass
