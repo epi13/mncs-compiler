@@ -1,0 +1,24 @@
+mncs 0.19;
+module tests.compiler.gen10_repeat;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+test partial_page() -> (result: TestResult) {
+    let value: [byte; up_to 4096] = [17; 2];
+    return from_assertion(equals_bool(true, value.len == 2 && value[1] == 17, 11501));
+}
+
+test exact_page() -> (result: TestResult) {
+    let value: [byte; 4096] = [19; 4096];
+    return from_assertion(equals_bool(true, value[0] == 19 && value[4095] == 19, 11502));
+}
+
+test full_view() -> (result: TestResult) {
+    let value: [byte; up_to 4096] = [23; 4096];
+    return from_assertion(equals_bool(true, value.len == 4096 && value[4095] == 23, 11503));
+}
+
+test first_compacted_run() -> (result: TestResult) {
+    let value: [u64; 257] = [123; 257];
+    return from_assertion(equals_bool(true, value[256] == 123, 11504));
+}

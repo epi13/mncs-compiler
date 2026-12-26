@@ -1,0 +1,169 @@
+{
+  "compiler_revision": "66f91bf022444106c9ca6c23e7d2890cf4ab4e48",
+  "compiler_sha256": "0aa570d88259c6629f7369f9281168bde766d7b92230f5e5afa91713dfa3f949",
+  "revisions": {
+    "mncs-test": "3c87038ba8bfe7e0f3f6cfb37dd04b8044480c65",
+    "mncs-data": "882bc9b6afa32a6b8922240c393bb4dac9885176",
+    "mncs-cli": "97857b5177dc0126270f6b131e198b8e2cd23ff2",
+    "mncs-stdlib": "4308286e4b54c469d6f09d1b1db8feb8b98f6ffb",
+    "mncs-vm": "30c5c87591728649956a879c5af2992740c9e339",
+    "MNCS-Commons": "b3b55f69f86c397ca65a2b9b4c20e8e83d3dd99b"
+  },
+  "environment": {
+    "MNCS_COMPILER_GENERATION": "10"
+  },
+  "runs": {
+    "local": {
+      "cwd": "mncs-compiler",
+      "command": "../mncs-test/bin/mncs-test gen9 tests/gen10_nested_rows.mncs",
+      "summary": {
+        "failed": 0,
+        "passed": 5,
+        "skipped": 0,
+        "total": 5,
+        "verdict_code": 0
+      },
+      "source_sha256": {
+        "mncs.compiler.tests.nested_rows": "622dc4c5c88a5444c66f7508ca2029124768e00ef65e56082c544339e9e14e6b"
+      },
+      "fold_artifact": "sha256:20b72f06f7637908dd4ef69da53a8310ac92f4a1ffd03b2b62f8d858c8c048ef",
+      "case_artifacts_sha256": "b687f4984d23b59c1dfe79102294a0b6ea51afdf060c03dfb57d5e16b6b99cd6"
+    },
+    "repro": {
+      "cwd": "mncs-compiler",
+      "command": "../mncs-test/bin/mncs-test gen9 ../mncs-data/pressure/nested_rows.mncs ../mncs-cli/pressure/context.mncs ../mncs-test/pressures/nested_identity_views.mncs",
+      "summary": {
+        "failed": 0,
+        "passed": 3,
+        "skipped": 0,
+        "total": 3,
+        "verdict_code": 0
+      },
+      "source_sha256": {
+        "mncs.data.pressure.grid": "e248052103fbb6c10a4b889524064aa1780798217127bc85a1d6af604a5ea2d6",
+        "mncs.cli.pressure.context": "dd6345fab121ea0e6ba7f273d7e9d59335c3272faaf92e8ea09fe8dbe2547d30",
+        "tests.pressure.identity_views": "5bd82faf838fa82952d5e8b11c39b323461ee7ea0ba747fa46ded97ce5abfe5c"
+      },
+      "fold_artifact": "sha256:20b72f06f7637908dd4ef69da53a8310ac92f4a1ffd03b2b62f8d858c8c048ef",
+      "case_artifacts_sha256": "c51b61514052956fdf2d0e0112f4efe922bfb33d88a1220073e09d3b572c8865"
+    },
+    "entry": {
+      "cwd": "mncs-cli",
+      "command": "../mncs-test/bin/mncs-test gen9 --dependency ../mncs-stdlib/library/std/text_view.mncs --dependency ../mncs-stdlib/library/std/json_emit.mncs --dependency src/cli/token.mncs --dependency src/cli/schema.mncs --dependency src/cli/parse.mncs --dependency src/cli/render.mncs --dependency src/cli/outcome.mncs --dependency src/cli/app.mncs --dependency src/cli/entry.mncs tests/native/entry.mncs",
+      "summary": {
+        "failed": 0,
+        "passed": 4,
+        "skipped": 0,
+        "total": 4,
+        "verdict_code": 0
+      },
+      "source_sha256": {
+        "mncs.cli.test.entry.v1": "85555c32e10e5817a008d4500e08d13ac3d6c24a4e7fe07e580c34a3560011b2"
+      },
+      "fold_artifact": "sha256:20b72f06f7637908dd4ef69da53a8310ac92f4a1ffd03b2b62f8d858c8c048ef",
+      "case_artifacts_sha256": "92768eae8de8b33bd99465b510729b114aa469f158b3c7f008d42322958d2611"
+    },
+    "provider": {
+      "cwd": "mncs-test",
+      "command": "bin/mncs-test gen9 --dependency ../mncs-stdlib/library/core/sequences.mncs --dependency native/mncs/test/provider_protocol/v1.mncs --dependency native/mncs/test/provider.mncs tests/provider_receipts.mncs",
+      "summary": {
+        "failed": 0,
+        "passed": 4,
+        "skipped": 0,
+        "total": 4,
+        "verdict_code": 0
+      },
+      "source_sha256": {
+        "tests.provider_receipts": "f297b2b35a58d80228fabf65bf6bc9a27f00747ba3dca16ab0258286e7222490"
+      },
+      "fold_artifact": "sha256:20b72f06f7637908dd4ef69da53a8310ac92f4a1ffd03b2b62f8d858c8c048ef",
+      "case_artifacts_sha256": "419b4d46ed4396332097a589428c4d8d24e9011c10ff67faed437fe95f8455af"
+    },
+    "selection": {
+      "cwd": "mncs-test",
+      "command": "bin/mncs-test gen9 --dependency ../MNCS-Commons/src/mncs_commons/mesh/mncs/commons/family/obligations.mncs --dependency native/mncs/test/obligation_selection.mncs tests/selection_contracts.mncs",
+      "summary": {
+        "failed": 0,
+        "passed": 3,
+        "skipped": 0,
+        "total": 3,
+        "verdict_code": 0
+      },
+      "source_sha256": {
+        "tests.selection_contracts": "361138a767fd3cbbeed3c3dd6dc2113085757742bf667039d640f071ae0ed82a"
+      },
+      "fold_artifact": "sha256:20b72f06f7637908dd4ef69da53a8310ac92f4a1ffd03b2b62f8d858c8c048ef",
+      "case_artifacts_sha256": "133c26b81ab3b745acd07e84b7161b33369f4698aaa0af4d014c10cda1103d68"
+    },
+    "data": {
+      "cwd": "mncs-data",
+      "command": "../mncs-test/bin/mncs-test gen9 $(printf -- '--dependency %s ' ../mncs-stdlib/library/std/{text_view,encoding,fnv1a}.mncs src/data/{cell,schema,validate,table,ops,csv,image}.mncs) tests/native/{datacore,dataio}.mncs",
+      "summary": {
+        "failed": 0,
+        "passed": 50,
+        "skipped": 0,
+        "total": 50,
+        "verdict_code": 0
+      },
+      "source_sha256": {
+        "mncs.data.test.datacore.v1": "149d861a48164dd879c964eb6d53b7597f51540173626128ea47c4e5db2a3e05",
+        "mncs.data.test.dataio.v1": "ca1ddf6a9cce94b47fa0da2ebe38d070f62c1ba8fe629f56f5867c4b9134ebfa"
+      },
+      "fold_artifact": "sha256:1c03da0e3d01aa998ab6cbc48a82c60f10db83e185a2f1e9fb2d6299720f8285",
+      "case_artifacts_sha256": "85bdb17b1379209dd4fd3bfb9f40ae1c1d4a8c56b1d18b6a74577d2273702930"
+    },
+    "cli": {
+      "cwd": "mncs-cli",
+      "command": "../mncs-test/bin/mncs-test gen9 --dependency ../mncs-stdlib/library/std/text_view.mncs --dependency ../mncs-stdlib/library/std/json_emit.mncs --dependency src/cli/token.mncs --dependency src/cli/schema.mncs --dependency src/cli/parse.mncs --dependency src/cli/render.mncs --dependency src/cli/outcome.mncs --dependency src/cli/app.mncs tests/native/cliparse.mncs tests/native/cliapp.mncs",
+      "summary": {
+        "failed": 0,
+        "passed": 54,
+        "skipped": 0,
+        "total": 54,
+        "verdict_code": 0
+      },
+      "source_sha256": {
+        "mncs.cli.test.cliparse.v1": "a97c58ef27d68f2944fa23403a02e967c76fa9f5ad51d87f63459e043e237cde",
+        "mncs.cli.test.cliapp.v1": "efdeb38325b9c2fefa69ada2387e5be7974f607daf2b5af8c792184efc5346d7"
+      },
+      "fold_artifact": "sha256:1c03da0e3d01aa998ab6cbc48a82c60f10db83e185a2f1e9fb2d6299720f8285",
+      "case_artifacts_sha256": "f3677326aa1b4f6932c9bf297d3c0d3bb9841cc779227001884d97a4c5db0abf"
+    },
+    "test": {
+      "cwd": "mncs-test",
+      "command": "bin/mncs-test gen9 --dependency native/mncs/test/gen9_plan.mncs tests/self_suite.mncs tests/provider_cross_module.mncs tests/runner_policy.mncs tests/gen9_contracts.mncs",
+      "summary": {
+        "failed": 0,
+        "passed": 37,
+        "skipped": 1,
+        "total": 38,
+        "verdict_code": 0
+      },
+      "source_sha256": {
+        "tests.self_suite": "792b52e6b17ac58ea0dcd3657c1adf6d7fcbb3f67a1a6596bdc9b323616ee8f3",
+        "tests.provider_cross_module": "7f6251c1682c9f5bcac60d30bd32d1e955bc96dd781505d2e54764ea81412d48",
+        "tests.runner_policy": "0c710ed18fbf387cac4e7f5f071bb02da67a276dd056d6c2e0742486fa42c60f",
+        "tests.gen9_contracts": "f91be9a2ef750080f14bed79ea5fd2243503ed0b726cbbd87da606128f5ab903"
+      },
+      "fold_artifact": "sha256:1c03da0e3d01aa998ab6cbc48a82c60f10db83e185a2f1e9fb2d6299720f8285",
+      "case_artifacts_sha256": "cfad094bde3dc368664301baf3e9308986dd3f7018d17bdee8f713c7f427f909"
+    },
+    "unwrapped": {
+      "cwd": "mncs-data",
+      "command": "Repeat data with the direct Cell row layout described in GENERATION-10.md",
+      "summary": {
+        "failed": 0,
+        "passed": 50,
+        "skipped": 0,
+        "total": 50,
+        "verdict_code": 0
+      },
+      "source_sha256": {
+        "mncs.data.test.datacore.v1": "149d861a48164dd879c964eb6d53b7597f51540173626128ea47c4e5db2a3e05",
+        "mncs.data.test.dataio.v1": "ca1ddf6a9cce94b47fa0da2ebe38d070f62c1ba8fe629f56f5867c4b9134ebfa"
+      },
+      "fold_artifact": "sha256:1c03da0e3d01aa998ab6cbc48a82c60f10db83e185a2f1e9fb2d6299720f8285",
+      "case_artifacts_sha256": "01d77d5e8dbad88372d0d67a84977917916e596f4381c5c4e871760e4e48bb7e"
+    }
+  }
+}

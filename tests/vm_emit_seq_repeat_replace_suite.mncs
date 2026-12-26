@@ -81,15 +81,20 @@ test repeat_lowers_512_byte_seed_and_rejects_malformed_metadata() -> (result: Te
     let bad_argc: vm_emit.InstLowerResult = vm_emit.lower_vm_seq_repeat(val_types, make_inst(7, 512, 2, one_byte_input), exact_byte_seq_ty(512));
     let bad_inputs: vm_emit.InstLowerResult = vm_emit.lower_vm_seq_repeat(val_types, make_inst(7, 512, 1, two_inputs), exact_byte_seq_ty(512));
     let bad_elem_ty: vm_emit.InstLowerResult = vm_emit.lower_vm_seq_repeat(val_types, make_inst(7, 4, 1, wrong_elem_input), exact_byte_seq_ty(4));
-    let bad_bound_kind: vm_emit.InstLowerResult = vm_emit.lower_vm_seq_repeat(val_types, make_inst(7, 4, 1, one_byte_input), upto_byte_seq_ty(4));
+    let view_ok: vm_emit.InstLowerResult = vm_emit.lower_vm_seq_repeat(val_types, make_inst(7, 4, 1, one_byte_input), upto_byte_seq_ty(4));
+
+    let oversized: vm_emit.InstLowerResult = vm_emit.lower_vm_seq_repeat(val_types, make_inst(7, 4097, 1, one_byte_input), exact_byte_seq_ty(4097));
+    let over_view: vm_emit.InstLowerResult = vm_emit.lower_vm_seq_repeat(val_types, make_inst(7, 5, 1, one_byte_input), upto_byte_seq_ty(4));
 
     let passed: bool = res_ok.ok && res_ok.inst.opcode == 19 && res_ok.inst.imm_u64 == 512
-        && id_check.count == 512 && id_check.all_match
-        && !(bad_count.ok) && bad_count.error_code == 7
+        && res_ok.inst.op_code == 1 && id_check.count == 1 && id_check.all_match
+        && !(bad_count.ok) && bad_count.error_code == 4
         && !(bad_argc.ok) && bad_argc.error_code == 7
         && !(bad_inputs.ok) && bad_inputs.error_code == 7
         && !(bad_elem_ty.ok) && bad_elem_ty.error_code == 7
-        && !(bad_bound_kind.ok) && bad_bound_kind.error_code == 4;
+        && view_ok.ok && view_ok.inst.imm_u64 == 4 && view_ok.inst.op_code == 0
+        && !(oversized.ok) && oversized.error_code == 4
+        && !(over_view.ok) && over_view.error_code == 4;
     return from_assertion(equals_bool(true, passed, 7501));
 }
 

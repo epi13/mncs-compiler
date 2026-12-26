@@ -50,7 +50,7 @@ a third nesting level and out-of-range bounds remain rejected.
 | --- | --- | --- |
 | Data P-DATA-009 | Exact rows in a record | Grid passes. All 50 tests pass with StoredRow and again with direct Cell rows. |
 | CLI P-CLI-009 | ApplicationContext.argv | Context passes. All 54 parser and dispatcher tests and four entry tests pass. |
-| Test P-018 | Nested identity views | Identity fixture, four provider and three selection cases pass. Across the six suites 44 pass and one is intentionally skipped. |
+| Test P-018 | Nested identity views | Identity fixture, four provider and three selection cases pass. Across 11 suites 74 pass and one is intentionally skipped. |
 
 The [validation record](../evidence/gen10-native/consumers.json) lists checkout
 revisions, commands, source and artifact identities and VM totals. The
@@ -59,18 +59,29 @@ record indexing, ragged views, Nat specialization and exact-to-view returns.
 [Negative checks](../tests/vm_emit_nested_seq_suite.mncs) cover row length,
 bound kind, outer narrowing and invalid indices or element types.
 
+## Process output pages
+
+Test needs a 4096-byte page for compiler output. The Gen 10 emitter accepts
+concrete repeat lengths through 4096. Above 256 it encodes one operand
+and a repeat count. The artifact adapter validates that count against the
+sequence width and expands it before canonical VM admission. The
+[page tests](../tests/gen10_repeat.mncs) cover the first compact run,
+a short view, a full view and an exact page. The emitter suite checks
+oversize and invalid view lengths.
+
 ## Remaining conversion work
 
 * Data and CLI have no tracked host implementations or test scripts. Data
-  still uses StoredRow for Gen 9 compatibility. The second Data run used
+  still uses StoredRow for Gen 9 compatibility. The [earlier direct-layout run](../evidence/gen10-native/consumers-66f91bf.json) used
   temporary copies of table, ops and image with StoredRow replaced by
   [Cell; 4], row wrappers removed and row projections used directly.
   Data P-DATA-010 remains a VM cost issue. The two generated CSV batches
   use 107452 and 107504 steps. Keep the 200000-step default and all eight
   indices. A single batch needs a new cost measurement before adoption.
-* Test still has 40 tracked Python files plus launchers. P-001 and P-006
-  require complete process results beyond 1024 bytes per stream, including
-  budget exhaustion and timeout handling. Replace discovery, manifest and
+* Test still has 40 tracked Python files plus launchers. The native
+  capture application handles one-shot output through 4 MiB per stream
+  with explicit timeout and truncation flags. P-001 and P-006 still need
+  process lifecycle control and retained VM session transport. Replace discovery, manifest and
   artifact I/O, isolation, Store checks and evidence transport with native
   interfaces before removing compatibility tests.
 * Compiler still has Python transport, sealing, C11 generation, bootstrap
