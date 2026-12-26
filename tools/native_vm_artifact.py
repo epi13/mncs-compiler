@@ -781,6 +781,12 @@ def package_native_vm_artifact(
             ssa_insts = []
             for inst in flist(blk["instructions"]):
                 inst_id = _ssa_inst_id(fn_ssa_id, blk["id"], inst["id"])
+                inputs = [_ssa_val_id(fn_ssa_id, item["value"]) for item in flist(inst["inputs"])]
+                if inst["opcode"] == 19 and inst["op_code"] == 1:
+                    count = inst["imm_u64"]
+                    if len(inputs) != 1 or not 256 < count <= 4096:
+                        raise ValueError("invalid compact sequence operand run")
+                    inputs *= count
                 ssa_insts.append({
                     "identity": inst_id,
                     "semantic_identity": None,
@@ -794,7 +800,7 @@ def package_native_vm_artifact(
                         rec_fields_by_id,
                         fin_variants_by_id,
                     ),
-                    "inputs": [_ssa_val_id(fn_ssa_id, item["value"]) for item in flist(inst["inputs"])],
+                    "inputs": inputs,
                     "outputs": [
                         {
                             "identity": _ssa_val_id(fn_ssa_id, inst["result"]),
