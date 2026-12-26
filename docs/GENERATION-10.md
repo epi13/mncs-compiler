@@ -168,3 +168,33 @@ compiler changes, inventory filtering and verification recall.
   MNCS-COMPILER-F124E232DEB3, source-level language requests such as
   literal syntax, enum equality and generic inference, and the external
   application-build obligation have no closure evidence here.
+
+## Atlas structured reads and ordered records
+
+The [Alpine run](../evidence/gen10-native/atlas.json) used the Gen 10 ELF
+in the rebuild receipt under gcompat. The compiler accepts a two-argument
+`structured_read` returning a nominal record with a single matching
+authorization. VM emission resolves the capability against the declaring
+function. The artifact packager carries that name into the HostCall, effect
+and capability metadata. Adding a capability to the runtime cannot repair
+an undeclared operation. Missing declarations and duplicate effects were
+rejected before emission.
+
+To replay the grouping tests with the environment above, use mncs-stdlib
+bb5b11a or a compatible byte cursor.
+
+```bash
+../mncs-test/bin/mncs-test gen9 --dependency ../mncs-stdlib/library/std/byte_cursor.mncs tests/gen10_atlas.mncs
+python3 tools/gen9.py --compiler .build/gen10/stage3.elf \
+  --vm ../mncs-vm/target/release/mncs-vm \
+  --target mncs:0.2:function:mncs.compiler.fixtures.structured::read \
+  --output .build/structured-read.vm tests/fixtures/gen10_structured_read.mncs
+```
+
+The VM fixture read a typed Item with count 42. The VM denied an unbound
+input and the bound provider refused both a different path and a different
+schema. Inspect the returned outcome even when the VM exits successfully.
+Both real Atlas input functions compiled and passed VM admission. Atlas
+uses the Language CLI structured provider to decode the original owner
+JSON. The VM file provider consumes typed execution values. This evidence
+does not extend to arbitrary JSON decoding, writes or process execution.
