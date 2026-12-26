@@ -2659,7 +2659,10 @@ fn select_loop_exit_env<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], strid
     return filter_loop_bindings<P, N>(pages, stride, total, env, block.iteration, Environment.EnvNil, 0);
 }
 fn record_if_join_scope(scopes: JoinScopeList, block: flow.Block, env: Environment) -> (result: JoinScopeList) {
-    if block.kind == 1 && block.iteration.role == 0 && block.succ_count == 2 && block.succ1 == block.succ0 + 1 {
+    // The first conditional in a loop body or after its exit still
+    // carries the enclosing loop metadata. Only a loop header branches
+    // to body and exit instead of two arms sharing a lexical join.
+    if block.kind == 1 && block.iteration.role != 2 && block.succ_count == 2 && block.succ1 == block.succ0 + 1 {
         return JoinScopeList.JSCons { head: JoinScope { target: block.succ1 + 1, bindings: env }, tail: scopes };
     }
     return scopes;
