@@ -18,6 +18,33 @@ import mncs_c11_backend as c11  # noqa: E402
 
 
 class TestC11Backend(unittest.TestCase):
+    def test_static_bytes_require_literal_operands(self) -> None:
+        entry = "mncs:0.2:function:t::bytes"
+        seq = {"sequence": {"element": "byte", "bound": {"exact": 3}}}
+        arg = {"identity": "arg", "ty": "byte"}
+        out = {"identity": "out", "ty": seq}
+        construct = {"kind": {"SequenceConstruct": {"length": 3}},
+                     "inputs": ["a", "b", "a"], "outputs": [out]}
+        instructions = [{"kind": {"Constant": {"value": value}}, "inputs": [],
+                         "outputs": [{"identity": name, "ty": "byte"}]}
+                        for name, value in [("a", 255), ("b", 0)]]
+        mod = {"functions": [{"identity": "mncs:0.4:ssa:function:t::bytes",
+            "semantic_identity": entry, "inputs": [arg], "outputs": [out],
+            "blocks": [{"identity": "b0", "parameters": [],
+                        "instructions": instructions + [construct],
+                        "terminator": {"Return": {"values": ["out"]}}}]}]}
+
+        def emit(enabled: bool) -> str:
+            return c11.C11Emitter(mod, static_byte_literals=enabled).emit_embedded_entry(entry)
+
+        self.assertIn("mncs_arena_alloc(3ULL", emit(False))
+        static = emit(True)
+        self.assertIn("[] = {255, 0, 255};", static)
+        self.assertNotIn("mncs_arena_alloc(3ULL", static)
+        self.assertEqual(static, emit(True))
+        construct["inputs"][2] = "arg"
+        self.assertEqual(emit(False), emit(True))
+
     def test_fail_closed_refuses_host_call(self) -> None:
         mod = {
             "functions": [{

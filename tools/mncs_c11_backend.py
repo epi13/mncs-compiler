@@ -147,7 +147,8 @@ class C11LoweringError(RuntimeError):
 class C11Emitter:
     """Deterministic SSA -> strict ISO C11 lowerer."""
 
-    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False):
+    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False, static_byte_literals: bool = False):
+        self.static_byte_literals = static_byte_literals
         self.direct_checked_add = direct_checked_add
         self.mod = ssa_module
         self.type_names: dict[str, str] = {}
@@ -467,8 +468,9 @@ class C11Emitter:
                     bound = _int_val(reg["bound"])
                     lines.append(f"    iter_{ri} += 1; if (iter_{ri} > {bound}ULL) mncs_trap(\"iteration bound exceeded\");")
 
+            byte_literals: dict[str, int] = {}
             for ins in blk.get("instructions", []):
-                self._emit_inst(lines, ins, val_var, val_ty, val_ct)
+                self._emit_inst(lines, ins, val_var, val_ty, val_ct, byte_literals)
 
             # Terminator
             term = blk["terminator"]
@@ -526,6 +528,7 @@ class C11Emitter:
         val_var: dict[str, str],
         val_ty: dict[str, Any],
         val_ct: dict[str, str],
+        byte_literals: dict[str, int],
     ) -> None:
         k = ins["kind"]
         outs = ins.get("outputs", [])
@@ -544,6 +547,8 @@ class C11Emitter:
 
         if tag == "Constant":
             val = _int_val(body["value"])
+            if self.static_byte_literals and out_ct == "uint8_t" and 0 <= val <= 255:
+                byte_literals[outs[0]["identity"]] = val
             if out_ct == "bool":
                 lines.append(f"    {out_v} = {1 if val else 0};")
             elif out_ct == "int64_t" and val == -(1 << 63):
@@ -647,7 +652,15 @@ class C11Emitter:
             elem_ct, _, _ = self.seq_info[out_ct]
             dv = f"_sd_{len(lines)}"
             lines.append(f"    {out_v}.len = {length}ULL;")
-            if length > 0:
+            # Sequence updates copy. Static storage also survives returns and views.
+            if (length > 0 and length == len(inps) and elem_ct == "uint8_t"
+                    and all(iv in byte_literals for iv in inps)):
+                values = ", ".join(str(byte_literals[iv]) for iv in inps)
+                lines.append(f"    static uint8_t {dv}[] = {{{values}}};")
+                for iv in inps:
+                    lines.append(f"    (void){val_var[iv]};")
+                lines.append(f"    {out_v}.data = {dv};")
+            elif length > 0:
                 lines.append(f"    {elem_ct} *{dv} = ({elem_ct} *)mncs_arena_alloc({length}ULL * sizeof({elem_ct}));")
                 for idx, iv in enumerate(inps):
                     lines.append(f"    {dv}[{idx}] = {val_var[iv]};")
