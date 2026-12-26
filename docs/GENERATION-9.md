@@ -1,0 +1,79 @@
+# Generation 9 experimental compiler
+
+The frozen 15-module closure at `555b52690a45f8a213ac2c786f72ab6342acde05`
+reuses indexes during SSA checking while retaining page validation.
+[Preflight](../evidence/gen9-native-20261225/preflight.json) verified the
+Gen 8 parent and the 2,640-page manifest. The standalone native route
+reached a [fixed point](../evidence/gen9-native-20261225/receipt.json).
+The verified VM generation catalog and canonical compiler remain unchanged.
+
+| Identity | SHA-256 |
+|---|---|
+| Gen 8 parent | 3d7af717132881f77f85c34464d258d8c5c01aa7ddf40add3a2ffe798641734f |
+| Sources | b54e6748bacb0a7476a37e412fadf96b11cfc3eeccf717ee55a13d03c64e2993 |
+| Native candidate | cdcfe4ca20add9075f3c7f35e8da7e2b6f4deadb6de91ca1d99d4bac36925b1e |
+
+Gen 8 and each successive compiler were lowered to C11 and built with GCC.
+All three executions produced the same 3,149-function VM artifact.
+The pinned VM admitted all three. The rebuilt VM exercised the core, baseline
+and diagnostic suites. The ecosystem replay began with the earlier VM
+digest during a release rebuild. Treat its VM identity as the initial
+observation only. The replay does not prove a single runtime throughout. VM admission and execution of compiled programs
+do not demonstrate a VM-hosted compiler fixed point.
+
+## Reproduction
+
+Use a checkout with the parent in local custody, the locked Stage-0 probe,
+the sibling VM and the compiler sources at the recorded revision. Run from
+the compiler root. Each qualification command uses the development candidate
+explicitly. The stored evidence check reads only the committed JSON.
+
+```sh
+set -e
+python3 tools/check_gen9_native_evidence.py
+python3 tools/qualify_gen9_native.py
+w=.build/gen9-native-b54e6748bacb
+python3 tools/replay_gen8_cohort.py "$w"
+export RUST_MIN_STACK=16777216
+qualify() {
+  python3 tools/run_stage2_family_conformance.py \
+    --compiler-artifact "$w/stage1.artifact.json" \
+    --expected-artifact-sha256 cdcfe4ca20add9075f3c7f35e8da7e2b6f4deadb6de91ca1d99d4bac36925b1e \
+    --compiler-role experimental_gen9 --development-candidate "$@"
+}
+qualify --output "$w/core.json"
+qualify --output "$w/rest.json" \
+  --target vm-batch-summary --target vm-request-policy --target cli-token \
+  --target cli-schema --target cli-parse --target cli-render --target cli-dispatch \
+  --target env-doctor-unavailable --target test-compile-verdict \
+  --target ls-status-query --target debug-diagnostic-coherence
+for suite in baseline diagnostics rollback
+do
+  python3 tools/run_gen9_qualification_slices.py "$suite" --output "$w/$suite.json"
+done
+```
+
+The replay requires the historical source bytes or their Git history. It
+restores changed files by digest into temporary storage. The frozen cohort
+includes effectful cases even when fresh pure discovery excludes them.
+
+## Results and remaining work
+
+The 15 core outcomes matched the oracle. The 92-target baseline retains the
+unsupported stdlib-core-numeric case. The 387-target ecosystem replay matched
+every Gen 8 outcome across 44 repositories. All 1,522 executed cases agreed
+and 13 targets refused compilation. All 17 diagnostic and recovery controls
+passed. Opt-in rollback to Gen 8 and reentry preserved cache isolation.
+These suites overlap. Their totals cannot be added to infer module coverage.
+
+The VM-hosted build and independent rebuild remain outstanding. Use the
+compiler succession driver with parent gen8_839a18e71119 and explicit sealing
+revision 555b52690a45f8a213ac2c786f72ab6342acde05 in a retained execution
+context sized for the prior 5,018-second run per pass. Verify both identities
+and compare executable payloads before any change to the verified catalog.
+The native receipt is separate. Keep the existing Gen 8 artifacts intact.
+
+The crypto provider still requires end-to-end effect lowering and admission
+for [CP-0033](../pressure/0033-imported-crypto-call-type-mismatch.md).
+This experiment makes no claim of complete incremental compilation, general
+imported nominal support, native test migration or canonical promotion.

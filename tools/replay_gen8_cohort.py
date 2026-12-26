@@ -38,6 +38,8 @@ def main():
     args = parser.parse_args()
     work = args.directory.resolve()
     receipt = json.loads((work / 'receipt.json').read_text())
+    if not receipt['passed'] or len(receipt['builds']) != 3:
+        raise ValueError('finish the native fixed point before replay')
     artifact = work / 'stage1.artifact.json'
     if sha(artifact.read_bytes()) != receipt['builds'][0]['output']['sealed_sha256']:
         raise ValueError('candidate changed')
