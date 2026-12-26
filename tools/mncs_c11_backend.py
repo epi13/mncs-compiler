@@ -745,7 +745,8 @@ class C11Emitter:
                         lines.append(f"    if ((int64_t){sv} < {lo}LL || (int64_t){sv} > {hi}LL) mncs_trap(\"int convert out of range\");")
                     lines.append(f"    {out_v} = ({out_ct})(int64_t){sv};")
                 else:
-                    lines.append(f"    if ((uint64_t){sv} > {hi}ULL) mncs_trap(\"uint to int convert out of range\");")
+                    if src_ty not in ("byte", "Byte") or hi < 255:
+                        lines.append(f"    if ((uint64_t){sv} > {hi}ULL) mncs_trap(\"uint to int convert out of range\");")
                     lines.append(f"    {out_v} = ({out_ct})(uint64_t){sv};")
             else:
                 hi = (1 << bits) - 1
@@ -1300,9 +1301,7 @@ static int64_t mncs_i_op_saturating(const char *op, int64_t a, int64_t b, uint32
         else:
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"cannot bin-read type {ty!r}")
 
-    def emit_runtime_binary(self, entry_fn_id: str) -> str:
-        """Emit a standalone ISO C11 program taking runtime binary wire args from argv[1]
-        and writing the JSON result to argv[2] (or stdout). Requires ZERO mncs-vm at runtime."""
+    def _module_functions(self) -> tuple[list[str], list[str]]:
         self.check_capabilities()
         for fn in self.mod.get("functions", []):
             for inp in fn.get("inputs", []):
@@ -1318,6 +1317,46 @@ static int64_t mncs_i_op_saturating(const char *op, int64_t a, int64_t b, uint32
 
         fn_protos = [self._emit_fn_signature(fn) + ";" for fn in self.mod.get("functions", [])]
         fn_bodies = [self._emit_function(fn) for fn in self.mod.get("functions", [])]
+        return fn_protos, fn_bodies
+
+    def emit_embedded_entry(self, entry_fn_id: str) -> str:
+        """One-shot translation unit for a trusted native adapter appended by the caller.
+
+        The adapter supplies typed, live C storage and owns all I/O. The existing
+        runtime traps terminate the process and its arena lasts until exit.
+        This is not a shared library ABI. Reject aggregate inputs that would
+        require recursive validation of host-created values.
+        """
+        protos, bodies = self._module_functions()
+        entry = self.fn_by_id[entry_fn_id]
+        if len(entry.get("outputs", [])) != 1:
+            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "embedded entry requires one result")
+        aliases = [f"typedef {self.c_type(entry['outputs'][0]['ty'])} mncs_result;"]
+        params, args, checks = [], [], []
+        for i, inp in enumerate(entry.get("inputs", [])):
+            ty = inp["ty"]
+            arg = f"arg_{i}"
+            aliases.append(f"typedef {self.c_type(ty)} mncs_input_{i};")
+            params.append(f"mncs_input_{i} {arg}")
+            args.append(arg)
+            if isinstance(ty, dict) and "sequence" in ty:
+                seq = ty["sequence"]
+                if seq["element"] not in ("byte", "Byte"):
+                    raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "embedded sequence requires bytes")
+                bound = seq["bound"]
+                op = "!=" if "exact" in bound or "Exact" in bound else ">"
+                checks.append(f'    if ({arg}.len {op} {_bound_ceiling(bound)}ULL || ({arg}.len && !{arg}.data)) mncs_trap("invalid byte span");')
+            elif isinstance(ty, dict) and not ("integer" in ty or "float" in ty):
+                raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "unsupported embedded argument")
+        wrapper = ["static mncs_result mncs_entry(" + (", ".join(params) or "void") + ") {",
+                   *checks, f"    return {self.fn_c_names[entry_fn_id]}({', '.join(args)});", "}"]
+        return "\n\n".join([self._runtime_c_header(), *self.forward_decls, *self.type_defs,
+                            *protos, *bodies, "\n".join(aliases + wrapper)]) + "\n"
+
+    def emit_runtime_binary(self, entry_fn_id: str) -> str:
+        """Emit a standalone ISO C11 program taking runtime binary wire args from argv[1]
+        and writing the JSON result to argv[2] (or stdout). Requires ZERO mncs-vm at runtime."""
+        fn_protos, fn_bodies = self._module_functions()
         entry_fn = self.fn_by_id[entry_fn_id]
         entry_cname = self.fn_c_names[entry_fn_id]
         ret_ty = entry_fn["outputs"][0]["ty"]

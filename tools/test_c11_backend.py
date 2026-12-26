@@ -117,6 +117,50 @@ class TestC11Backend(unittest.TestCase):
                     else:
                         self.assertEqual(reply["status"], "trap")
 
+    def test_byte_widening_keeps_only_necessary_guards(self) -> None:
+        for bits, guarded in [(8, True), (16, False), (64, False)]:
+            lines = []
+            c11.C11Emitter(self.add_one_module())._emit_convert(
+                lines, "result", f"int{bits}_t", "b", "byte",
+                {"integer": {"bits": bits, "signed": True}})
+            self.assertEqual("mncs_trap" in "".join(lines), guarded)
+
+    def span_module(self, bound):
+        mod = self.add_one_module()
+        fn = mod["functions"][0]
+        fn["inputs"].append({"identity": "span", "ty": {"sequence": {
+            "element": "byte", "bound": bound}}})
+        return mod
+
+    def test_embedded_span_contract(self) -> None:
+        for bound, op in [({"exact": 4}, "!="), ({"up_to": 4}, ">")]:
+            src = c11.C11Emitter(self.span_module(bound)).emit_embedded_entry(
+                "mncs:0.2:function:t::add1")
+            self.assertIn(f"arg_1.len {op} 4ULL", src)
+            self.assertIn("arg_1.len && !arg_1.data", src)
+            self.assertNotIn("int main(", src)
+
+    @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+    def test_embedded_callable(self) -> None:
+        for bound, valid in [({"exact": 4}, {4}), ({"up_to": 4}, {0, 3, 4})]:
+            source = c11.C11Emitter(self.span_module(bound)).emit_embedded_entry(
+                "mncs:0.2:function:t::add1")
+            source += """
+int main(int argc, char **argv) {
+    const uint8_t data[5] = {0};
+    mncs_input_1 span = {.len = atoi(argv[1]), .data = argc > 2 ? NULL : data};
+    return mncs_entry(41, span) == 42 ? 0 : 1;
+}
+"""
+            with tempfile.TemporaryDirectory() as directory:
+                exe = Path(directory) / "embedded"
+                subprocess.run(["cc", "-std=c11", "-x", "c", "-", "-lm", "-o", exe],
+                               input=source.encode(), check=True)
+                for n in (0, 3, 4, 5):
+                    reply = subprocess.run([exe, str(n)], capture_output=True)
+                    self.assertEqual(reply.returncode, 0 if n in valid else 42)
+                self.assertEqual(subprocess.run([exe, "4", "null"], capture_output=True).returncode, 42)
+
     def test_deterministic_c11_emission_for_minimal_ssa(self) -> None:
         mod = self.add_one_module()
         cases = [("c0", [{"integer": {"value": 41, "type": {"bits": 64, "signed": True}}}])]
