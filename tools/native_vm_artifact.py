@@ -284,6 +284,8 @@ def _vm_inst_kind(
                 "operand_type": _integer_type(inst["from_ty"]),
             }
         }
+    if opcode == 30:
+        return {"ByteSequenceCompare": {"predicate": _PREDICATE_NAMES[inst["op_code"]]}}
     if opcode == 5:
         return {"ByteCompare": {"predicate": _PREDICATE_NAMES[inst["op_code"]]}}
     if opcode == 6:

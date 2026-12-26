@@ -4076,6 +4076,7 @@ fn verify_binary_pair<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
     return decl.sem_eq<P, N>(pages, stride, total, result_type, a.value.ty) && binary_operands_match_class<P, N>(pages, stride, total, class, operator, a.value.ty);
 }
 fn binary_operands_match_class<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, class: u64, operator: u64, ty: decl.SemType) -> (result: bool) {
+    if class == 2 && decl.op_is_byte_seq(ty) { return true; }
     if class == 3 { return decl.sem_eq<P, N>(pages, stride, total, ty, decl.SemType.TBool); }
     return match ty {
         TInt { width: w, signed: s } => class != 3,

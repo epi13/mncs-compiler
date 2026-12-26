@@ -2306,6 +2306,12 @@ fn finish_bin_class<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u
         return dcore.sem_drain(dcore.sem_emit(st, 8, start, end, 1));
     }
     if cls == 1 { return finish_bin_divmod(st, op, lty, start, end, rlit); }
+    if cls == 2 && dcore.op_is_byte_seq(lty) {
+        let head: parser.Header = dlex.header<P, N>(pages, stride, total);
+        if dcore.profile_at_least_minor<P, N>(pages, stride, total, head.version_start, head.version_end, 19) {
+            return dcore.sem_accept_top(st, dcore.SemType.TBool, dcore.TOp.TBin { op: op, ty: dcore.SemType.TBool, start: start, end: end });
+        }
+    }
     if cls == 2 { return finish_bin_cmp(st, op, lty, start, end); }
     if cls == 3 { return finish_bin_boolop(st, op, lty, start, end); }
     if cls == 4 { return finish_bin_shift(st, op, lty, start, end); }
