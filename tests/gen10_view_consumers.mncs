@@ -1,0 +1,26 @@
+mncs 0.19;
+module tests.compiler.gen10_view_consumers;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.std.byte_cursor.v1 as cursor;
+use mncs.std.decimal.v1 as decimal;
+
+test live_literal_span() -> (result: TestResult) {
+    let data: [byte; up_to 64] = [255, 52, 50, 44];
+    let field: ByteSpan = cursor.field(data, 1, 44);
+    let number: DecimalState = decimal.extend(decimal.begin(), data, field.start, field.end);
+    let eof: ByteSpan = cursor.field(data, field.next_offset, 44);
+    let empty: DecimalState = decimal.extend(number, data, eof.start, eof.end);
+    let past: ByteSpan = cursor.field(data, 5, 44);
+    return from_assertion(equals_bool(true, field.terminated && field.end == 3 && field.next_offset == 4
+        && decimal.accepted(number) && number.value == 42 && eof.valid && eof.start == 4 && eof.end == 4
+        && decimal.accepted(empty) && empty.digits == 2 && empty.value == 42 && !past.valid, 11705));
+}
+
+test profile_limit() -> (result: TestResult) {
+    let data: [byte; up_to 1024] = [55; 1024];
+    let part: ByteSpan = cursor.field(data, 1022, 44);
+    let value: DecimalState = decimal.extend(decimal.begin(), data, part.start, part.end);
+    return from_assertion(equals_bool(true, part.valid && !part.terminated && part.end == 1024
+        && decimal.accepted(value) && value.value == 77 && value.digits == 2, 11706));
+}

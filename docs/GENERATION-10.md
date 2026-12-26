@@ -20,7 +20,11 @@ python3 tools/rebuild_gen9.py --gen10 --seed .build/gen9/stage3.elf \
 mkdir -p .build/gen10
 install -m 755 .build/reproduce-gen10/second/stage3.elf .build/gen10/stage3.elf
 export MNCS_COMPILER_CHECKOUT="$PWD" MNCS_COMPILER_GENERATION=10
-../mncs-test/bin/mncs-test gen9 tests/gen10_nested_rows.mncs tests/gen10_byte_comparison.mncs
+../mncs-test/bin/mncs-test gen9 tests/gen10_nested_rows.mncs tests/gen10_byte_comparison.mncs \
+    tests/gen10_repeat.mncs tests/gen10_bounded_views.mncs
+../mncs-test/bin/mncs-test gen9 --dependency ../mncs-stdlib/library/core/bytes.mncs \
+    --dependency ../mncs-stdlib/library/std/byte_cursor.mncs \
+    --dependency ../mncs-stdlib/library/std/decimal.mncs tests/gen10_view_consumers.mncs
 ../mncs-test/bin/mncs-test gen9 ../mncs-data/pressure/nested_rows.mncs \
     ../mncs-cli/pressure/context.mncs ../mncs-test/pressures/nested_identity_views.mncs
 ```
@@ -82,6 +86,48 @@ do not implement this operation.
 The [regressions](../tests/gen10_byte_comparison.mncs) exercise all six
 predicates, empty slices, embedded zeros and the high bit. See the
 [consumer runs](../evidence/gen10-native/consumers.json) for the current build.
+
+## Bounded views and profile limits
+
+The [view tests](../tests/gen10_bounded_views.mncs) cover the two
+[stdlib probes](https://github.com/epi13/mncs-stdlib/tree/ee07504b8cb0ca4b116e96cf62cd4103c3a07f7d/pressures).
+Gen 10 already emitted the live element count for literals. Slicing an
+exact generic array now converts its bound to the view encoding of the
+same Nat parameter. This also works when the source length is the second
+parameter and the slice is empty.
+
+The proof pass checks concrete traversal bounds. VM emission checks the
+specialized sequence capacity against the defining module's profile.
+A profile 0.19 caller can traverse its own 4096-byte page, while a call to
+the profile 0.13 cursor is limited to 1024 even for a short live view.
+The [stdlib tests](../tests/gen10_view_consumers.mncs) use the updated
+cursor and decimal parser from stdlib `ee07504`.
+
+Compile the two targets in [the boundary fixture](../tests/fixtures/gen10_view_limits.mncs)
+separately. Gen 10 selects the reachable functions for each entry point.
+The first target must produce a VM-admitted artifact. The second must fail
+at the sequence guard with error code 7, leaving no output artifact.
+
+```sh
+set -eu
+work=$(mktemp -d)
+compile_limit() {
+    python3 tools/gen9.py --compiler .build/gen10/stage3.elf \
+        --vm ../mncs-vm/target/release/mncs-vm \
+        --target "mncs:0.2:function:tests.compiler.view_limits::$1" \
+        --output "$work/$1.json" ../mncs-stdlib/library/std/byte_cursor.mncs \
+        tests/fixtures/gen10_view_limits.mncs
+}
+compile_limit at_limit
+if compile_limit over_limit 2>"$work/rejection.log"; then exit 1; fi
+grep -F 'native vm_emit rejected input: error_code=7 ' "$work/rejection.log"
+test ! -e "$work/over_limit.json"
+```
+
+The [previous consumer results](../evidence/gen10-native/consumers-b2e30b7.json)
+and [updated results](../evidence/gen10-native/consumers.json) identify the
+executables and input sources. These checks establish bounded execution.
+They do not settle outstanding formal proof obligations.
 
 ## Remaining conversion work
 

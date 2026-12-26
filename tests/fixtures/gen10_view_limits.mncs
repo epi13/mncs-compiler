@@ -1,0 +1,14 @@
+mncs 0.19;
+module tests.compiler.view_limits;
+use mncs.std.byte_cursor.v1 as cursor;
+
+// Compile these entry points independently. The cursor is defined in 0.13.
+fn at_limit(page: [byte; up_to 1024]) -> (result: u64) {
+    let field: ByteSpan = cursor.field<1024>(page, 1, 44);
+    return field.end;
+}
+
+fn over_limit(page: [byte; up_to 1025]) -> (result: u64) {
+    let field: ByteSpan = cursor.field<1025>(page, 1, 44);
+    return field.end;
+}

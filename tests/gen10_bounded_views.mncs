@@ -1,0 +1,54 @@
+mncs 0.19;
+module tests.compiler.gen10_bounded_views;
+
+use mncs.test.assertions;
+use mncs.test.suite;
+
+fn suffix<N: Nat>(data: [byte; N], start: u64) -> (result: [byte; up_to N]) {
+    return data[start..data.len];
+}
+
+fn second_tail<M: Nat, N: Nat>(other: [byte; M], data: [byte; N]) -> (result: [byte; up_to N]) {
+    return data[other.len..data.len];
+}
+
+fn count<N: Nat>(data: [byte; up_to N], start: u64) -> (result: u64) {
+    if start > data.len { return 0; }
+    iterate i over data[start..data.len] carrying n: u64 = 0 {
+        next n = n + 1;
+    }
+    return n;
+}
+
+test literal_live_lengths() -> (result: TestResult) {
+    let empty: [byte; up_to 8] = [];
+    let one: [byte; up_to 8] = [65];
+    let exact: [byte; 1] = [65];
+    let view: [byte; up_to 1] = exact[0..1];
+    let repeated: [u64; up_to 8] = [12345678901; 3];
+    return from_assertion(equals_bool(true, empty.len == 0 && one.len == 1 && one[0] == view[0]
+        && view.len == one.len && repeated.len == 3 && repeated[2] == 12345678901, 11701));
+}
+
+test generic_exact_suffix() -> (result: TestResult) {
+    let src: [byte; 5] = [0, 255, 2, 3, 4];
+    let tail: [byte; up_to 5] = suffix(src, 1);
+    let end: [byte; up_to 5] = suffix<5>(src, 5);
+    let part: [byte; up_to 5] = tail[1..3];
+    return from_assertion(equals_bool(true, tail.len == 4 && tail[0] == 255 && end.len == 0
+        && part.len == 2 && part[0] == 2 && part[1] == 3 && count(part, 1) == 1, 11702));
+}
+
+test second_nat_is_preserved() -> (result: TestResult) {
+    let prefix: [byte; 2] = [0, 1];
+    let src: [byte; 5] = [0, 1, 2, 3, 4];
+    let tail: [byte; up_to 5] = second_tail<2, 5>(prefix, src);
+    return from_assertion(equals_bool(true, tail.len == 3 && tail[2] == 4, 11703));
+}
+
+test specialized_view_iteration() -> (result: TestResult) {
+    let short: [byte; up_to 64] = [65, 66];
+    let page: [byte; up_to 4096] = [7; 4096];
+    return from_assertion(equals_bool(true, count<64>(short, 0) == 2 && count(short, 2) == 0
+        && count(short, 3) == 0 && count<4096>(page, 4094) == 2, 11704));
+}
