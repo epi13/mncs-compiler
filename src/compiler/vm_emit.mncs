@@ -3049,7 +3049,7 @@ fn lower_vm_record_construct_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
         return RecordConstructCheck { ..st, ok: false, done: true };
     }
     let arg_lk: VmValTypeLookup = lookup_vm_value_type(st.val_types, arg_id);
-    if !(arg_lk.found) || !(vm_type_equal(arg_lk.ty, fld_lk.ty)) {
+    if !(arg_lk.found) || (!(vm_type_equal(arg_lk.ty, fld_lk.ty)) && !(vm_type_seq_borrow_ok(arg_lk.ty, fld_lk.ty))) {
         return RecordConstructCheck { ..st, ok: false, done: true };
     }
     return RecordConstructCheck {
@@ -3136,7 +3136,7 @@ fn check_record_update_override_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_
         return RecordUpdateOverrideCheck { ..st, ok: false, done: true };
     }
     let arg_lk: VmValTypeLookup = lookup_vm_value_type(st.val_types, arg_id);
-    if !(arg_lk.found) || !(vm_type_equal(arg_lk.ty, fld_lk.ty)) {
+    if !(arg_lk.found) || (!(vm_type_equal(arg_lk.ty, fld_lk.ty)) && !(vm_type_seq_borrow_ok(arg_lk.ty, fld_lk.ty))) {
         return RecordUpdateOverrideCheck { ..st, ok: false, done: true };
     }
     return RecordUpdateOverrideCheck {

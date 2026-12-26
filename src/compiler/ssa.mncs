@@ -2498,7 +2498,8 @@ fn emit_sequence_view<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
     let start_value: LookupValue = find_value<P, N>(pages, stride, total, st.values, start_index.value);
     let end_value: LookupValue = find_value<P, N>(pages, stride, total, st.values, end_index.value);
     let view_ty: decl.SemType = decl.sequence_view_type(base_value.value.ty);
-    let view_ty_ok: bool = decl.sem_eq<P, N>(pages, stride, total, view_ty, ty) || decl.view_narrow_ok<P, N>(pages, stride, total, view_ty, ty);
+    let view_ty_ok: bool = decl.sem_eq<P, N>(pages, stride, total, view_ty, ty) || decl.view_narrow_ok<P, N>(pages, stride, total, view_ty, ty)
+        || decl.view_widen_ok_profile<P, N>(pages, stride, total, view_ty, ty);
     let source_ok: bool = ns == start && ne == end && decl.op_source_valid<P, N>(pages, stride, total, 9, ty, ns, ne, argc, start, end);
     let valid: bool = argc == 3 && id_list_empty(trailing) && base_value.found && start_value.found && end_value.found && sequence_value_type(base_value.value.ty) && decl.is_u64_ty(start_value.value.ty) && decl.is_u64_ty(end_value.value.ty) && view_ty_ok && supported_value_type<P, N>(pages, stride, total, base_value.value.ty, st.nominals) && supported_value_type<P, N>(pages, stride, total, ty, st.nominals) && identity.valid && decl.canonical_operation_identity_matches<P, N>(pages, stride, total, identity, ns, ne) && source_ok;
     let value: Value = Value { id: st.next_value, ty: ty, owner_block: st.block, kind: 2, index: st.sequence };
@@ -3639,7 +3640,8 @@ fn verify_sequence_view_values<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
     let start_value: LookupValue = find_value_ctx<P, N>(pages, stride, total, vctx, function.values, start_index.value);
     let end_value: LookupValue = find_value_ctx<P, N>(pages, stride, total, vctx, function.values, end_index.value);
     let view_ty: decl.SemType = decl.sequence_view_type(base_value.value.ty);
-    let view_ty_ok: bool = decl.sem_eq<P, N>(pages, stride, total, view_ty, inst.ty) || decl.view_narrow_ok<P, N>(pages, stride, total, view_ty, inst.ty);
+    let view_ty_ok: bool = decl.sem_eq<P, N>(pages, stride, total, view_ty, inst.ty) || decl.view_narrow_ok<P, N>(pages, stride, total, view_ty, inst.ty)
+        || decl.view_widen_ok_profile<P, N>(pages, stride, total, view_ty, inst.ty);
     let source_ok: bool = inst.binding_start == inst.start && inst.binding_end == inst.end && decl.op_source_valid<P, N>(pages, stride, total, 9, inst.ty, inst.binding_start, inst.binding_end, inst.argc, inst.start, inst.end);
     return id_list_empty(trailing) && inst.kind == 17 && inst.operator == 9 && inst.argc == 3 && base_value.found && start_value.found && end_value.found && sequence_value_type(base_value.value.ty) && decl.is_u64_ty(start_value.value.ty) && decl.is_u64_ty(end_value.value.ty) && view_ty_ok && supported_value_type_ctx<P, N>(pages, stride, total, vctx, base_value.value.ty, function.nominals) && supported_value_type_ctx<P, N>(pages, stride, total, vctx, inst.ty, function.nominals) && inst.identity.valid && decl.canonical_operation_identity_matches<P, N>(pages, stride, total, inst.identity, inst.binding_start, inst.binding_end) && source_ok && decl.bind_list_empty(inst.params) && !(inst.nominal_identity.valid) && inst.variant_start == 0 && inst.variant_end == 0 && effect_identities_empty(inst.effects) && capability_identities_empty(inst.capabilities) && decl.signature_identity_valid<P, N>(pages, stride, total, inst.effects, inst.capabilities);
 }

@@ -505,7 +505,9 @@ fn construct_operand_type_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
         WNil => dcore.ConstructOperandCheck { ..st, ok: false },
         WCons { head: actual, tail: stack } => match st.params {
             dcore.BindList.BNil => st,
-            dcore.BindList.BCons { head: parameter, tail: params } => dcore.ConstructOperandCheck { stack: stack, params: params, ok: dcore.sem_eq<P, N>(pages, stride, total, actual, parameter.ty) }
+            dcore.BindList.BCons { head: parameter, tail: params } => dcore.ConstructOperandCheck { stack: stack, params: params, ok: dcore.sem_eq<P, N>(pages, stride, total, actual, parameter.ty)
+                || dcore.seq_borrow_ok<P, N>(pages, stride, total, actual, parameter.ty)
+                || dcore.view_widen_ok_profile<P, N>(pages, stride, total, actual, parameter.ty) }
         }
     };
 }
@@ -2727,7 +2729,8 @@ fn verify_top_sequence_view_base<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to 
 }
 fn verify_top_sequence_view_types<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.TDepth, t: dcore.TOpList, ty: dcore.SemType, base_ty: dcore.SemType, start_ty: dcore.SemType, end_ty: dcore.SemType, rest: dcore.TyStack) -> (result: dcore.TDepth) {
     let view_ty: dcore.SemType = dcore.sequence_view_type(base_ty);
-    let ty_ok: bool = dcore.sem_eq<P, N>(pages, stride, total, ty, view_ty) || dcore.view_narrow_ok<P, N>(pages, stride, total, view_ty, ty);
+    let ty_ok: bool = dcore.sem_eq<P, N>(pages, stride, total, ty, view_ty) || dcore.view_narrow_ok<P, N>(pages, stride, total, view_ty, ty)
+        || dcore.view_widen_ok_profile<P, N>(pages, stride, total, view_ty, ty);
     if !(is_sequence_sem(base_ty)) || !(dcore.is_u64_ty(start_ty)) || !(dcore.is_u64_ty(end_ty)) || !(ty_ok) { return dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false }; }
     return dcore.TDepth { rest: t, stack: dcore.TyStack.WCons { head: ty, tail: rest }, depth: st.depth - 2, ok: true };
 }
