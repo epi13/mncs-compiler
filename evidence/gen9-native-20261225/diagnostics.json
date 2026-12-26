@@ -1,0 +1,411 @@
+{
+  "schema_version": "mncs.compiler.diagnostic-and-recovery-qualification/1",
+  "observed_at": "2026-12-26T01:57:54Z",
+  "compiler_under_test": {
+    "generation": "development_candidate",
+    "artifact_sha256": "cdcfe4ca20add9075f3c7f35e8da7e2b6f4deadb6de91ca1d99d4bac36925b1e",
+    "artifact_id": "sha256:6b5f28fcf16607f23e863a012a82d7e2c5bfc32c2a830b6e08d1c7023e4574cf",
+    "provenance_verified": true
+  },
+  "canonical_vm_sha256": "4eef9ede8483e9ee86dd4fdb2bda379bea8bbc121cd0bbd2fb2327a398f706a1",
+  "locked_stage0_revision": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+  "workers": 2,
+  "summary": {
+    "total_controls": 17,
+    "verified_controls_count": 17,
+    "failed_controls_count": 0,
+    "exact_span_matches": 14,
+    "promotion_gate_threshold": 10,
+    "promotion_gate_satisfied": true,
+    "wall_seconds": 7.129
+  },
+  "failed_controls": [],
+  "controls": [
+    {
+      "id": "diag_non_exhaustive_match",
+      "category": "exhaustiveness",
+      "description": "Missing variant arm in finite-enum match expression",
+      "verdict": "PASS",
+      "stage0_valid": false,
+      "stage0_code": "MNE140",
+      "stage0_span": [
+        123,
+        176
+      ],
+      "hosted_ok": false,
+      "hosted_failing_phase": 1,
+      "hosted_error_code": 1,
+      "hosted_diag_kind": null,
+      "hosted_diag_source_id": null,
+      "hosted_diag_count": 0,
+      "hosted_span": [
+        123,
+        176
+      ],
+      "span_exact_match": true,
+      "span_overlaps_stage0": true,
+      "steps": 75474,
+      "max_memory_cells": 5850
+    },
+    {
+      "id": "diag_invalid_bare_use_import",
+      "category": "import_syntax",
+      "description": "Qualified module call without required import alias",
+      "verdict": "PASS",
+      "stage0_valid": false,
+      "stage0_code": "MNE131",
+      "stage0_span": [
+        89,
+        101
+      ],
+      "hosted_ok": false,
+      "hosted_failing_phase": 1,
+      "hosted_error_code": 1,
+      "hosted_diag_kind": null,
+      "hosted_diag_source_id": null,
+      "hosted_diag_count": 0,
+      "hosted_span": [
+        89,
+        101
+      ],
+      "span_exact_match": true,
+      "span_overlaps_stage0": true,
+      "steps": 58700,
+      "max_memory_cells": 3251
+    },
+    {
+      "id": "diag_missing_import_module",
+      "category": "missing_import",
+      "description": "Import referencing a module absent from closure",
+      "verdict": "PASS",
+      "stage0_valid": false,
+      "stage0_code": "MNE173",
+      "stage0_span": [
+        43,
+        65
+      ],
+      "hosted_ok": false,
+      "hosted_failing_phase": 1,
+      "hosted_error_code": 1,
+      "hosted_diag_kind": null,
+      "hosted_diag_source_id": null,
+      "hosted_diag_count": 0,
+      "hosted_span": [
+        43,
+        65
+      ],
+      "span_exact_match": true,
+      "span_overlaps_stage0": true,
+      "steps": 41428,
+      "max_memory_cells": 3172
+    },
+    {
+      "id": "diag_ambiguous_unqualified_nominal",
+      "category": "ambiguous_import",
+      "description": "Two aliased imports exporting the same record name referenced unqualified",
+      "verdict": "PASS",
+      "stage0_valid": false,
+      "stage0_code": "MNE105",
+      "stage0_span": [
+        115,
+        118
+      ],
+      "hosted_ok": false,
+      "hosted_failing_phase": 1,
+      "hosted_error_code": 1,
+      "hosted_diag_kind": null,
+      "hosted_diag_source_id": null,
+      "hosted_diag_count": 0,
+      "hosted_span": [
+        115,
+        118
+      ],
+      "span_exact_match": true,
+      "span_overlaps_stage0": true,
+      "steps": 126950,
+      "max_memory_cells": 9447
+    },
+    {
+      "id": "diag_type_mismatch_return",
+      "category": "type_mismatch",
+      "description": "Returning bool from a function declared to return u64",
+      "verdict": "PASS",
+      "stage0_valid": false,
+      "stage0_code": "MNE103",
+      "stage0_span": [
+        82,
+        88
+      ],
+      "hosted_ok": false,
+      "hosted_failing_phase": 1,
+      "hosted_error_code": 1,
+      "hosted_diag_kind": null,
+      "hosted_diag_source_id": null,
+      "hosted_diag_count": 0,
+      "hosted_span": [
+        82,
+        88
+      ],
+      "span_exact_match": true,
+      "span_overlaps_stage0": true,
+      "steps": 34907,
+      "max_memory_cells": 3087
+    },
+    {
+      "id": "diag_type_mismatch_let_binding",
+      "category": "type_mismatch",
+      "description": "Binding boolean expression to i64 let declaration",
+      "verdict": "PASS",
+      "stage0_valid": false,
+      "stage0_code": "MNE122",
+      "stage0_span": [
+        82,
+        86
+      ],
+      "hosted_ok": false,
+      "hosted_failing_phase": 1,
+      "hosted_error_code": 1,
+      "hosted_diag_kind": null,
+      "hosted_diag_source_id": null,
+      "hosted_diag_count": 0,
+      "hosted_span": [
+        82,
+        86
+      ],
+      "span_exact_match": true,
+      "span_overlaps_stage0": true,
+      "steps": 34603,
+      "max_memory_cells": 3089
+    },
+    {
+      "id": "diag_undeclared_variable_scope",
+      "category": "scope_resolution",
+      "description": "Referencing an undeclared variable in return expression",
+      "verdict": "PASS",
+      "stage0_valid": false,
+      "stage0_code": "MNE102",
+      "stage0_span": [
+        84,
+        95
+      ],
+      "hosted_ok": false,
+      "hosted_failing_phase": 1,
+      "hosted_error_code": 1,
+      "hosted_diag_kind": null,
+      "hosted_diag_source_id": null,
+      "hosted_diag_count": 0,
+      "hosted_span": [
+        84,
+        95
+      ],
+      "span_exact_match": true,
+      "span_overlaps_stage0": true,
+      "steps": 34238,
+      "max_memory_cells": 3088
+    },
+    {
+      "id": "diag_profile012_illegal_shadowing",
+      "category": "shadowing_profile_gate",
+      "description": "Local variable shadowing rejected under profile 0.12",
+      "verdict": "PASS",
+      "stage0_valid": false,
+      "stage0_code": "MNE110",
+      "stage0_span": [
+        96,
+        97
+      ],
+      "hosted_ok": false,
+      "hosted_failing_phase": 1,
+      "hosted_error_code": 1,
+      "hosted_diag_kind": null,
+      "hosted_diag_source_id": null,
+      "hosted_diag_count": 0,
+      "hosted_span": [
+        96,
+        97
+      ],
+      "span_exact_match": true,
+      "span_overlaps_stage0": true,
+      "steps": 48559,
+      "max_memory_cells": 3141
+    },
+    {
+      "id": "diag_iterate_carrier_shadowing",
+      "category": "shadowing_iterate_carrier",
+      "description": "Shadowing iterate carrying state variable inside loop body",
+      "verdict": "PASS",
+      "stage0_valid": false,
+      "stage0_code": "MNE110",
+      "stage0_span": [
+        122,
+        125
+      ],
+      "hosted_ok": false,
+      "hosted_failing_phase": 1,
+      "hosted_error_code": 1,
+      "hosted_diag_kind": null,
+      "hosted_diag_source_id": null,
+      "hosted_diag_count": 0,
+      "hosted_span": [
+        122,
+        125
+      ],
+      "span_exact_match": true,
+      "span_overlaps_stage0": true,
+      "steps": 55308,
+      "max_memory_cells": 3207
+    },
+    {
+      "id": "diag_malformed_expression_syntax",
+      "category": "syntax_expression",
+      "description": "Malformed binary expression missing right-hand operand",
+      "verdict": "PASS",
+      "stage0_valid": false,
+      "stage0_code": "MNP064",
+      "stage0_span": [
+        82,
+        83
+      ],
+      "hosted_ok": false,
+      "hosted_failing_phase": 1,
+      "hosted_error_code": 1,
+      "hosted_diag_kind": null,
+      "hosted_diag_source_id": null,
+      "hosted_diag_count": 0,
+      "hosted_span": [
+        82,
+        83
+      ],
+      "span_exact_match": true,
+      "span_overlaps_stage0": true,
+      "steps": 20181,
+      "max_memory_cells": 1578
+    },
+    {
+      "id": "diag_invalid_declaration_syntax",
+      "category": "syntax_declaration",
+      "description": "Malformed function declaration missing return type clause",
+      "verdict": "PASS",
+      "stage0_valid": false,
+      "stage0_code": "MNP012",
+      "stage0_span": [
+        51,
+        52
+      ],
+      "hosted_ok": false,
+      "hosted_failing_phase": 1,
+      "hosted_error_code": 1,
+      "hosted_diag_kind": null,
+      "hosted_diag_source_id": null,
+      "hosted_diag_count": 0,
+      "hosted_span": [
+        51,
+        52
+      ],
+      "span_exact_match": true,
+      "span_overlaps_stage0": true,
+      "steps": 12851,
+      "max_memory_cells": 1561
+    },
+    {
+      "id": "diag_duplicate_declaration_name",
+      "category": "duplicate_declaration",
+      "description": "Duplicate function declaration name within one module",
+      "verdict": "PASS",
+      "stage0_valid": false,
+      "stage0_code": "MNE104",
+      "stage0_span": [
+        80,
+        83
+      ],
+      "hosted_ok": false,
+      "hosted_failing_phase": 1,
+      "hosted_error_code": 1,
+      "hosted_diag_kind": null,
+      "hosted_diag_source_id": null,
+      "hosted_diag_count": 0,
+      "hosted_span": [
+        80,
+        83
+      ],
+      "span_exact_match": true,
+      "span_overlaps_stage0": true,
+      "steps": 34065,
+      "max_memory_cells": 2091
+    },
+    {
+      "id": "diag_dependency_cycle_refusal",
+      "category": "dependency_cycle",
+      "description": "Mutual cyclic module imports A -> B -> A rejected",
+      "verdict": "PASS",
+      "stage0_valid": false,
+      "stage0_code": "MNE173",
+      "stage0_span": [
+        39,
+        54
+      ],
+      "hosted_ok": false,
+      "hosted_failing_phase": 1,
+      "hosted_error_code": 1,
+      "hosted_diag_kind": null,
+      "hosted_diag_source_id": null,
+      "hosted_diag_count": 0,
+      "hosted_span": [
+        39,
+        54
+      ],
+      "span_exact_match": true,
+      "span_overlaps_stage0": true,
+      "steps": 101990,
+      "max_memory_cells": 5157
+    },
+    {
+      "id": "diag_multiple_independent_errors",
+      "category": "multiple_errors",
+      "description": "Module containing multiple distinct type errors across two functions",
+      "verdict": "PASS",
+      "stage0_valid": false,
+      "stage0_code": "MNE122",
+      "stage0_span": [
+        71,
+        75
+      ],
+      "hosted_ok": false,
+      "hosted_failing_phase": 1,
+      "hosted_error_code": 1,
+      "hosted_diag_kind": null,
+      "hosted_diag_source_id": null,
+      "hosted_diag_count": 0,
+      "hosted_span": [
+        71,
+        75
+      ],
+      "span_exact_match": true,
+      "span_overlaps_stage0": true,
+      "steps": 46073,
+      "max_memory_cells": 4197
+    },
+    {
+      "id": "recovery_budget_exhaustion_distinct",
+      "category": "resource_budget_recovery",
+      "description": "Exhausted step budget yields structured budget_exhausted, never negative semantic parity",
+      "verdict": "PASS",
+      "observed_vm_outcome": "budget_exhausted",
+      "observed_dimension": "steps",
+      "steps": 501
+    },
+    {
+      "id": "recovery_tampered_artifact_refusal",
+      "category": "artifact_tamper_refusal",
+      "description": "Mutated sealed artifact is refused at canonical mncs-vm admission boundary",
+      "verdict": "PASS",
+      "refusal_excerpt": "{\"reason\":\"admission refused: artifact identity mismatch\",\"schema_version\":\"mncs.vm.admission/1\",\"status\":\"refused\"}"
+    },
+    {
+      "id": "recovery_failed_compile_non_contamination",
+      "category": "recovery_non_contamination",
+      "description": "Failed compilation refuses cleanly without contaminating valid cached artifacts",
+      "verdict": "PASS"
+    }
+  ]
+}

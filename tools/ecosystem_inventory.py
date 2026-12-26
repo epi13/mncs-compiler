@@ -350,6 +350,12 @@ def discover_ecosystem_inventory(ws: Path) -> dict[str, Any]:
             uses = sorted(set(_USE_RE.findall(txt)))
             fns = _FN_RE.findall(txt)
             cat, reason = classify_mncs_source(repo_name, rel, txt, declared_mod)
+            # A packaged copy is a mirror only while its tracked owner exists
+            # and the bytes agree. Drift must stay visible to reconciliation.
+            if repo_name == "mncs-rights-provenance" and rel.startswith("src/mncs_rights_provenance/resources/"):
+                owner = "language/" + fpath.name
+                if owner in tracked_files and (rdir / owner).is_file() and (rdir / owner).read_bytes() == raw:
+                    cat, reason = "generated_or_historical", "identical_packaged_language_resource"
             category_counts[cat] += 1
             repo_cat_counts[cat] += 1
             rec = {
@@ -430,23 +436,15 @@ def discover_ecosystem_inventory(ws: Path) -> dict[str, Any]:
     for mod_name, rec in sorted(canonical_production_modules.items()):
         prod_by_repo[rec["repository"]].append(mod_name)
 
-    # Preserve historical 120-module cohort for direct Generation 4 comparisons
-    hist_modules_by_repo: dict[str, list[str]] = {}
-    hist_total = 0
-    for repo_name, globs in HISTORICAL_120_REPO_GLOBS.items():
-        rdir = ws / repo_name
-        seen_paths: set[Path] = set()
-        mods: list[str] = []
-        if rdir.is_dir():
-            for pat in globs:
-                for p in sorted(rdir.glob(pat)):
-                    if p in seen_paths or not p.is_file():
-                        continue
-                    seen_paths.add(p)
-                    m_mod = _MOD_RE.search(p.read_text(encoding="utf-8", errors="replace"))
-                    mods.append(m_mod.group(1).strip() if m_mod else str(p.relative_to(rdir)))
-        hist_modules_by_repo[repo_name] = sorted(mods)
-        hist_total += len(mods)
+    # The comparison denominator belongs to the recorded cohort. Live globs
+    # grow as repositories add modules, which silently changes past coverage.
+    snapshot = Path(__file__).resolve().parents[1] / "evidence/ecosystem-production-inventory-20261220.json"
+    history = json.loads(snapshot.read_text(encoding="utf-8"))["historical_120_cohort"]
+    hist_modules_by_repo = history["modules_by_repository"]
+    hist_total = sum(map(len, hist_modules_by_repo.values()))
+    if hist_total != history["total_modules"] or hist_total != 120:
+        raise ValueError("invalid historical production cohort")
+    historical_names = {name for names in hist_modules_by_repo.values() for name in names}
 
     # Compute canonical inventory digest
     inv_hash_payload = [
@@ -476,7 +474,7 @@ def discover_ecosystem_inventory(ws: Path) -> dict[str, Any]:
             "distinct_production_modules": len(canonical_production_modules),
             "production_files_including_duplicates": sum(len(v) for v in production_occurrences.values()),
             "historical_120_cohort_modules": hist_total,
-            "newly_discovered_production_modules_beyond_120": len(canonical_production_modules) - hist_total,
+            "newly_discovered_production_modules_beyond_120": len(set(canonical_production_modules) - historical_names),
             "counts_by_category": category_counts,
             "duplicate_module_identities_count": len(duplicate_module_identities),
             "unresolved_files_count": category_counts["unresolved"],
