@@ -62,7 +62,7 @@ else: sys.exit(99)
         environment.pop("MNCS_BOOTSTRAP_TARGET_DIR", None)
         environment.pop("MNCS_BOOTSTRAP_KEEP_ARCHIVED_TARGETS", None)
         environment.update(overrides)
-        return subprocess.run(["bash", "tools/bootstrap.sh", *arguments], cwd=self.repository, env=environment, text=True, capture_output=True, timeout=20)
+        return subprocess.run(["bash", "tools/bootstrap.sh", *(arguments or ("--stage0-reference",))], cwd=self.repository, env=environment, text=True, capture_output=True, timeout=20)
 
     def test_successful_repin_clears_archived_build_outputs_and_preserves_source(self) -> None:
         result = self.run_bootstrap()

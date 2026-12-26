@@ -1,11 +1,52 @@
 # Generation 9 experimental compiler
 
+## Default native bootstrap
+
+The default bootstrap uses the [compressed VM seed](../artifacts/gen9/compiler.artifact.json.gz)
+and [two independent native outputs](../evidence/gen9-native-20261225/isolated-rebuild.json).
+Its SHA-256 is `6cbe1fa03ce043a3d39aac834f2d44bd3fb68a8e1d8559f49de8c8ad8fab229f`.
+This seed records the native entry and source closure. The older experimental
+candidate below includes historical Stage-0 lowering references. Both emit
+the same C11 and the same ELF on the qualified host. The seed's different
+provenance changes its sealed VM identity.
+
+From a clean checkout with Python, GCC and an installed canonical VM, run
+
+```bash
+set -eu
+tools/bootstrap.sh
+vm=../mncs-vm/target/release/mncs-vm
+python3 tools/gen9.py --vm "$vm" --output .build/add3.json \
+    --target mncs:0.2:function:mncs.vmcorpus.arith.v1::add3 \
+    ../mncs-vm/tests/corpus/arith.mncs
+python3 tools/rebuild_gen9.py --seed .build/gen9/stage3.elf \
+    --std ../mncs-stdlib/library/std --vm "$vm" --work .build/reproduction
+```
+
+Use fresh output paths. The driver accepts up to 64 sources in dependency
+order with the root last, up to 1024 pages per source and 4096 pages total.
+It prefixes names with an ordinal so snapshot identities sort in dependency
+order. It refuses unknown seed bytes and missing callable identities. It
+publishes only a matching, independently admitted artifact. The compiler
+requires a host that reproduces the qualified ELF. An unsupported compiler
+or platform fails closed. The host adapters still perform wire encoding,
+C11 emission and sealing. Native code owns compilation and SSA lowering.
+
+Use `tools/bootstrap.sh --stage0-reference` for legacy provider and oracle
+tests. The Stage-0 source is archived in
+[mncs-reference-studies](https://github.com/epi13/mncs-reference-studies/tree/9aedbdf/experimental/stage0).
+Keep those tests separate from the default bootstrap. The native driver
+does not yet provide first-class test discovery, source-map products or
+general effects. Operation-level debugging is available through the VM.
+
+## Earlier qualification and comparison
+
 The frozen 15-module closure at `555b52690a45f8a213ac2c786f72ab6342acde05`
 reuses indexes during SSA checking while retaining page validation.
 [Preflight](../evidence/gen9-native-20261225/preflight.json) verified the
 Gen 8 parent and the 2,640-page manifest. The standalone native route
 reached a [fixed point](../evidence/gen9-native-20261225/receipt.json).
-The verified VM generation catalog and canonical compiler remain unchanged.
+The verified VM generation catalog remains unchanged.
 
 | Identity | SHA-256 |
 |---|---|

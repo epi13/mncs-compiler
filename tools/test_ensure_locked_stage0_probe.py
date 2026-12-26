@@ -48,7 +48,7 @@ class EnsureLockedStage0ProbeTests(unittest.TestCase):
             calls.append((command, env or {}))
             if command[0] == "git":
                 return subprocess.CompletedProcess(command, 0)
-            self.assertEqual(command, [str(bootstrap)])
+            self.assertEqual(command, [str(bootstrap), "--stage0-reference"])
             self.assertEqual(cwd, self.root)
             (self.root / ".bootstrap/revision").write_text(self.revision, encoding="utf-8")
             (self.target / ".mncs-language-revision").parent.mkdir(parents=True, exist_ok=True)
@@ -69,7 +69,7 @@ class EnsureLockedStage0ProbeTests(unittest.TestCase):
             self.assertEqual(selected, probe.resolve())
             self.assertEqual(os.environ.get("MNCS_NATIVE_APP_PROBE_BIN"), str(probe.resolve()))
             self.assertEqual(os.environ.get("MNCS_PROBE_BIN"), str(probe.resolve()))
-        bootstrap_call = next(env for command, env in calls if command == [str(bootstrap)])
+        bootstrap_call = next(env for command, env in calls if command == [str(bootstrap), "--stage0-reference"])
         self.assertEqual(bootstrap_call.get("MNCS_LANGUAGE_ROOT"), str(adjacent))
         self.assertEqual(bootstrap_call.get("CARGO_BUILD_JOBS"), "4")
         self.assertEqual(
@@ -104,7 +104,7 @@ class EnsureLockedStage0ProbeTests(unittest.TestCase):
         bootstrap = self.root / "tools/bootstrap.sh"
 
         def fake_run(command: list[str], *, cwd: Path | None = None, **kwargs):
-            self.assertEqual(command, [str(bootstrap)])
+            self.assertEqual(command, [str(bootstrap), "--stage0-reference"])
             self.assertEqual(cwd, self.root)
             (self.root / ".bootstrap/target/.mncs-language-revision").write_text(
                 self.revision, encoding="utf-8"

@@ -29,7 +29,7 @@ class BuildRecoveryTests(unittest.TestCase):
                      patch.object(module.CompilerProvider, 'inspect', return_value=inspection):
                     result = module.build_selected_producer(checkout=root, executable=executable)
                 self.assertEqual(result['stage0_revision'], 'new-pin')
-                self.assertEqual(run.call_args.args[0], ['bash', str(root / 'tools/bootstrap.sh')])
+                self.assertEqual(run.call_args.args[0], ['bash', str(root / 'tools/bootstrap.sh'), '--stage0-reference'])
 
     def test_build_still_requires_selected_path_and_verified_receipt(self):
         with tempfile.TemporaryDirectory() as raw:

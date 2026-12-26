@@ -1,0 +1,9 @@
+mncs 0.19;
+module mncs.test.vm_emit_4096_compiler_caller.v1;
+use mncs.compiler.decl.v1 as compiler_decl;
+use mncs.compiler.project.v1 as compiler_project;
+use mncs.compiler.vm_emit.v1 as vm_emit;
+
+fn call_compile_and_emit_project_callable_4096_1024(snapshot: compiler_project.ProjectSnapshot, flat_pages: [[byte; up_to 1024]; up_to 4096], target_source_index: u64, target_callable: compiler_decl.SemanticIdentity) -> (result: vm_emit.VmEmitResult) {
+    return vm_emit.compile_and_emit_project_vm_callable<4096, 1024>(snapshot, flat_pages, target_source_index, target_callable);
+}

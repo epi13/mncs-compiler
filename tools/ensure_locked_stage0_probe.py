@@ -66,7 +66,7 @@ def ensure_locked_stage0_probe(repository_root: Path) -> Path:
             if has_locked_commit.returncode == 0:
                 environment["MNCS_LANGUAGE_ROOT"] = str(neighboring_language)
         environment.setdefault("CARGO_BUILD_JOBS", "4")
-        subprocess.run([str(bootstrap)], cwd=root, env=environment, check=True)
+        subprocess.run([str(bootstrap), "--stage0-reference"], cwd=root, env=environment, check=True)
 
     try:
         bootstrapped_revision = revision_marker.read_text(encoding="utf-8").strip()

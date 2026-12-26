@@ -1,18 +1,23 @@
 # mncs-compiler
 
-## Current compiler generation
+## Native Gen 9
 
-Generation 8 is an opt-in fixed-point compiler. Its retained receipt verifies
-byte-identical Stage1-to-Stage2 output and canonical VM admission. Production
-qualification retains all 383 verified Gen7 modules and adds one UTF-8
-validator: 384 modules across 44 repositories, with no Gen7 regressions.
+Run `tools/bootstrap.sh` to materialize the Gen 9 executable. This path
+uses Python for transport and GCC for native code generation. It requires
+the qualified host toolchain and no Rust compiler checkout. See the
+[construction and verification guide](docs/GENERATION-9.md).
 
-See [Generation 8 evidence and limits](docs/GENERATION-8.md). Canonical
-Stage-0 promotion remains governed separately by the repository's
-promotion-readiness evidence.
+The [Gen 8 VM fixed point](docs/GENERATION-8.md) remains the verified VM
+parent. The Gen 9 native self-build reproduces its own artifact, C11 source
+and executable twice. VM-hosted succession and canonical promotion are pending.
 
+## Reference and compatibility
 
-Disposable storage has an automatic lifecycle. After a successful bootstrap,
+Use `tools/bootstrap.sh --stage0-reference` for the pinned probe and
+historical comparison suites. The [reference archive](https://github.com/epi13/mncs-reference-studies/tree/main/experimental/stage0)
+holds the source snapshot and offline check instructions.
+
+Disposable storage has an automatic lifecycle. After a successful reference bootstrap,
 `tools/bootstrap.sh` clears Cargo targets in validated archived Stage-0 source
 trees under `.build/stage0`; the source and revision markers remain available
 for provenance and rebuilding. Failed builds retain the previous outputs
@@ -34,7 +39,7 @@ compilation, requiring an explicit `MNCS_PROBE_CACHE_DIR` selection.
 <!-- MNCS:generated:begin -->
 ## Project entry
 
-Experimental MNCS compiler implementation, written in mncs-language to pressure-test the language and move compiler semantics into MNCS while Rust remains the Stage-0/bootstrap/reference implementation.
+Experimental compiler written in MNCS. The default bootstrap builds Gen 9 from the retained native seed. The explicit Stage-0 reference supports differential studies and legacy integrations.
 
 ```bash
 tools/bootstrap.sh
@@ -52,23 +57,13 @@ Declared capabilities (declarations do not establish execution health):
 Semantic sources and ownership: `.mncs/projections.json`.
 <!-- MNCS:generated:end -->
 
-Experimental MNCS compiler implementation, written in `mncs-language` to
-pressure-test the language and move compiler semantics into MNCS while Rust
-remains the Stage-0/bootstrap/reference implementation.
+## Compiler development
 
-## Status
-
-`mncs-compiler` is experimental. The Rust compiler in `mncs-language` remains the canonical Stage-0/reference compiler. The lock file pins the exact code-bearing Stage-0 revision exercised by this campaign, `b05dfa2b91541e4bd4a75aecff6abdedd708608e`, at source profile 0.18. All compiler source modules now declare profile 0.18. Older pins named in historical campaign evidence (including `a3ac17df` and the 2026-09-25/26 pins `709ba008` and `843c5bc`) are preserved as measured and are not relabelled.
-
-The repository keeps compiler architecture in MNCS and records compiler-origin pressure here. Generic language/runtime changes are made in a separate `mncs-language` change.
-
-## Executable slices
-
-The existing frontend implements bounded ASCII source processing in MNCS: lexical tokens, byte spans, single-pass global source-span line/column rendering, diagnostics, and header/module parsing. The native compiler unit ABI still accepts four 64-byte chunks (256 bytes total). Unicode and newer current-profile syntax remain reproduced native frontend gaps; see the [current parity ledger](evidence/PARITY.md) and [current pressure results](evidence/pressure-current-results.json).
-
-The declaration vertical extends this to bounded declaration-scale compilation: header, `use`, `record`, payload `enum`, and `fn` declarations with bodies and expressions (256-byte units); function-name symbol collection with duplicate detection; a resolve/span walk; stack IR and semantic proof with FAIL/UNKNOWN obligations and a typed-stack verifier. The semantic twin now passes 131 cases plus eleven proof verdicts twice at the current pin. `flow.mncs` consumes the proof and attaches each typed postfix operation to a source expression in branch, jump, return, and failure blocks, then checks targets and unreachable joins. Four current-profile programs match Rust diagnostics/spans; both positive cases also match Rust SSA branch/return shape. A bounded verified value-SSA slice now covers finite enum matches, enum construction, integer scalar matches, record field projection, and compiler operations (finite/scalar switches, payload extraction, enum construction, sequence repetition, nested nominal payloads, projections, arm result joins, kind-9 operation instructions); see the [current parity ledger](evidence/PARITY.md) and the [project record](evidence/campaign-20261002-project-results.json). Native executable output remains a narrow test-only structural scalar C11 slice with no proof-carrying backend adapter. Current real-family blockers are nested-match parsing (CP-0011 instance) and the per-source size ceiling (CP-0001); the host-intrinsic callee model (CP-0019) now reaches verified SSA.
-
-Run `tools/bootstrap.sh`, then the focused and canonical suites documented in [`evidence/README.md`](evidence/README.md). See [frontend evidence](evidence/FRONTEND.md), [segment evidence](evidence/SEGMENT.md), [declaration evidence](evidence/DECL.md), [semantic evidence](evidence/SEM.md), the [current parity ledger](evidence/PARITY.md), and the [pressure index](pressure/README.md). Production compiler behavior lives in `src/compiler/`; Rust/Python code under `tools/` is a temporary Stage-0 test transport, not a compiler implementation. There is no standalone native driver or coordinator yet.
+The reference source revision lives in `mncs-language.lock.json`. The
+production implementation lives in `src/compiler/`. The native driver
+accepts ordered dependency snapshots and one callable. Use the
+[pressure index](pressure/README.md) and [historical evidence](evidence/README.md)
+for the scope of earlier frontend tests.
 
 Compiler test-suite classification, default backend selection, rationale, and
 VM-driver references now execute from `src/compiler/backend_policy.mncs`.

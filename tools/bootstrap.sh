@@ -4,6 +4,13 @@
 # quota constrained; the default remains local and disposable.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# The default constructor only consumes the qualified Gen 9 product.
+if (( $# == 0 )); then exec python3 tools/bootstrap_gen9.py; fi
+case "$1" in
+    --stage0-reference|--retire-archived-targets) ;;
+    *) echo 'usage: tools/bootstrap.sh [--stage0-reference|--retire-archived-targets]' >&2; exit 2 ;;
+esac
+if (( $# != 1 )); then exit 2; fi
 # Serialize provisioning and retirement for this checkout. Cargo's own target
 # lock still coordinates a clean with a build using an archived target.
 mkdir -p .build

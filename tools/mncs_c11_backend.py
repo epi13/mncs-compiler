@@ -33,12 +33,6 @@ TOOLS_DIR = str(ROOT / "tools")
 if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
-import compiler_diagnosis  # noqa: E402
-import compiler_generations  # noqa: E402
-import run_stage2_family_conformance as conf  # noqa: E402
-import test_native_decl_vm_emit as decl_vm  # noqa: E402
-import test_vm_hosted_vm_emit as hosted  # noqa: E402
-
 BACKEND_ID = "mncs-c11-0.1"
 QUALIFICATION_SCHEMA = "mncs.compiler.non-vm-backend-qualification/1"
 MAX_C11_SEQUENCE_CAP = 4096
@@ -1537,6 +1531,10 @@ def qualify_c11_backend(
     """Run full end-to-end non-VM ISO C11 backend qualification against self-hosted compiler,
     canonical mncs-vm, and independent locked Stage-0 (`6a3f6907`)."""
     t0 = time.monotonic()
+    import compiler_diagnosis  # noqa: E402
+    import compiler_generations  # noqa: E402
+    import run_stage2_family_conformance as conf  # noqa: E402
+    import test_vm_hosted_vm_emit as hosted  # noqa: E402
     ws = compiler_generations.resolve_main_checkout(checkout).parent
     gen_info = compiler_generations.resolve_compiler_generation(
         generation, checkout=checkout, verify_vm_admission=True

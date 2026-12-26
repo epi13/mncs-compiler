@@ -338,7 +338,7 @@ def build_selected_producer(*, checkout: Path, executable: Path, cargo: str = 'c
     # Refusing absent/stale source here prevents its existing recovery path
     # from ever running on a fresh checkout or after a Language repin.
     result = subprocess.run(
-        ['bash', str(checkout / 'tools/bootstrap.sh')], cwd=checkout,
+        ['bash', str(checkout / 'tools/bootstrap.sh'), '--stage0-reference'], cwd=checkout,
         capture_output=True, text=True, timeout=1800, check=False,
         env={**os.environ, 'CARGO': cargo, 'GIT_OPTIONAL_LOCKS': '0'},
     )
@@ -354,7 +354,7 @@ def build_selected_producer(*, checkout: Path, executable: Path, cargo: str = 'c
             'executable_sha256': inspection['executable_sha256'],
             'source_revision': inspection['producer']['receipt'].get('source_revision'),
             'stage0_revision': inspection['producer']['receipt'].get('stage0_revision'),
-            'build_command': ['bash', 'tools/bootstrap.sh'],
+            'build_command': ['bash', 'tools/bootstrap.sh', '--stage0-reference'],
             'build_stderr_tail': result.stderr[-1000:]}
 
 

@@ -73,7 +73,7 @@ SEEDS = [
 
 def ensure_probe():
     if not PROBE.exists():
-        raise SystemExit(f"probe binary missing: {PROBE} (run tools/bootstrap.sh first)")
+        raise SystemExit(f"probe binary missing: {PROBE} (run tools/bootstrap.sh --stage0-reference first)")
 
 
 def ensure_vm():

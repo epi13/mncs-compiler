@@ -7104,20 +7104,7 @@ VM_EMIT_4096_CALLER_TARGET = (
     f"mncs:0.2:function:{VM_EMIT_4096_CALLER_MODULE}::"
     f"{VM_EMIT_4096_CALLER_FN}"
 )
-VM_EMIT_4096_CALLER_SOURCE = (
-    f"mncs 0.19;\n"
-    f"module {VM_EMIT_4096_CALLER_MODULE};\n"
-    f"use mncs.compiler.decl.v1 as compiler_decl;\n"
-    f"use mncs.compiler.project.v1 as compiler_project;\n"
-    f"use {decl_vm.EMITTER} as vm_emit;\n\n"
-    f"fn {VM_EMIT_4096_CALLER_FN}(snapshot: compiler_project.ProjectSnapshot, "
-    f"flat_pages: [[byte; up_to 1024]; up_to 4096], target_source_index: u64, "
-    f"target_callable: compiler_decl.SemanticIdentity) "
-    f"-> (result: vm_emit.VmEmitResult) {{\n"
-    f"    return vm_emit.compile_and_emit_project_vm_callable<4096, 1024>("
-    f"snapshot, flat_pages, target_source_index, target_callable);\n"
-    f"}}\n"
-).encode()
+VM_EMIT_4096_CALLER_SOURCE = (ROOT / "bootstrap" / VM_EMIT_4096_CALLER_NAME).read_bytes()
 
 
 def _build_vm_emit_4096_self_consumption_sources() -> list[tuple[str, Path, bytes]]:
