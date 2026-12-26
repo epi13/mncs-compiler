@@ -42,7 +42,15 @@ class TestC11Backend(unittest.TestCase):
         self.assertIn("[] = {255, 0, 255};", static)
         self.assertNotIn("mncs_arena_alloc(3ULL", static)
         self.assertEqual(static, emit(True))
+        def bounded() -> str:
+            return c11.C11Emitter(mod, static_byte_literals=True).emit_embedded_entry(
+                entry, require_arena_free=True)
+
+        self.assertEqual(static, bounded())
         construct["inputs"][2] = "arg"
+        with self.assertRaises(c11.C11LoweringError) as ctx:
+            bounded()
+        self.assertEqual(ctx.exception.code, "REFUSED_ARENA_REQUIRED")
         self.assertEqual(emit(False), emit(True))
 
     def test_fail_closed_refuses_host_call(self) -> None:

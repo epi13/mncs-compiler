@@ -1338,8 +1338,13 @@ static int64_t mncs_i_op_saturating(const char *op, int64_t a, int64_t b, uint32
         fn_bodies = [self._emit_function(fn) for fn in self.mod.get("functions", [])]
         return fn_protos, fn_bodies
 
-    def emit_embedded_entry(self, entry_fn_id: str) -> str:
-        """One-shot translation unit for a trusted native adapter appended by the caller.
+    def emit_embedded_entry(self, entry_fn_id: str, *, require_arena_free: bool = False) -> str:
+        """Translation unit for a trusted native adapter appended by the caller.
+
+        For repeated sampling require_arena_free rejects any generated function
+        referencing the arena, including unused helpers. This covers the C11
+        arena only. Host I/O and library allocations are outside this check.
+        Treat returned spans as borrowed and read-only.
 
         The adapter supplies typed, live C storage and owns all I/O. The existing
         runtime traps terminate the process and its arena lasts until exit.
@@ -1347,6 +1352,10 @@ static int64_t mncs_i_op_saturating(const char *op, int64_t a, int64_t b, uint32
         require recursive validation of host-created values.
         """
         protos, bodies = self._module_functions()
+        if require_arena_free:
+            for fn, body in zip(self.mod["functions"], bodies, strict=True):
+                if "mncs_arena_" in body:
+                    raise C11LoweringError("REFUSED_ARENA_REQUIRED", fn["identity"])
         entry = self.fn_by_id[entry_fn_id]
         if len(entry.get("outputs", [])) != 1:
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "embedded entry requires one result")
