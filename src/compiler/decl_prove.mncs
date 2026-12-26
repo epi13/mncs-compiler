@@ -1878,14 +1878,18 @@ fn push_construct_job(st: dcore.SemState, job: dcore.ConstructJob, remaining: dc
     return dcore.SemState { ..st, jobs: dcore.JobList.JCons { head: work, tail: st.jobs }, konts: dcore.KontList.QCons { head: kont, tail: st.konts } };
 }
 fn continue_construct_field<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, remaining: dcore.ConstructJobList, job_total: u64, ty: dcore.SemType, params: dcore.BindList, vs: u64, ve: u64, cty: dcore.SemType, cvs: u64, cve: u64, mismatch_kind: u64, shape_ok: bool, is_record: bool, diagnostic_end: u64, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
-    let checked: dcore.SemState = construct_value_check<P, N>(pages, stride, total, st, cty, cvs, cve, mismatch_kind);
+    let checked: dcore.SemState = construct_value_check<P, N>(pages, stride, total, st, cty, cvs, cve, mismatch_kind, is_record);
     return match remaining {
         CJNil => finish_construct_kind<P, N>(pages, stride, total, checked, job_total, ty, params, vs, ve, shape_ok, is_record, diagnostic_end, start, end, exp),
         CJCons { head: job, tail: rest } => push_construct_job(checked, job, rest, job_total, ty, params, vs, ve, shape_ok, is_record, diagnostic_end, start, end, exp)
     };
 }
-fn construct_value_check<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, cty: dcore.SemType, cvs: u64, cve: u64, mismatch_kind: u64) -> (result: dcore.SemState) {
+fn construct_value_check<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, cty: dcore.SemType, cvs: u64, cve: u64, mismatch_kind: u64, is_record: bool) -> (result: dcore.SemState) {
     if dcore.sem_eq<P, N>(pages, stride, total, st.last_ty, cty) { return st; }
+    // Index projections retain their element type. Apply the same
+    // use-site conversions here as for a named record field argument.
+    if is_record && (dcore.seq_borrow_ok<P, N>(pages, stride, total, st.last_ty, cty)
+        || dcore.view_widen_ok_profile<P, N>(pages, stride, total, st.last_ty, cty)) { return st; }
     return dcore.sem_emit(st, mismatch_kind, cvs, cve, 1);
 }
 fn finish_construct_kind<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, job_total: u64, ty: dcore.SemType, params: dcore.BindList, vs: u64, ve: u64, shape_ok: bool, is_record: bool, diagnostic_end: u64, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {

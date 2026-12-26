@@ -22,3 +22,14 @@ test iteration_scope() -> (result: TestResult) {
     return from_assertion(equals_bool(true, count([]) == 0 && count([1,2,3]) == 3
         && count([1,1,3]) == 1 && count([0,1]) == 0, 11901));
 }
+
+record Bytes { data: [byte; up_to 4096] }
+
+test projected_record_view() -> (result: TestResult) {
+    let name: [byte; up_to 16] = [65,66,67];
+    let names: [[byte; up_to 16]; up_to 4] = [name];
+    let record_value: Bytes = Bytes { data: names[0] };
+    let slice: Bytes = Bytes { ..record_value, data: name[1..3] };
+    return from_assertion(equals_bool(true, record_value.data.len == 3
+        && slice.data.len == 2 && slice.data[0] == 66, 11902));
+}
