@@ -3921,7 +3921,7 @@ fn prove_provider_body_with_identity<P: Nat, N: Nat>(pages: [[byte; up_to N]; up
         total: total, profile_011: profile_011, profile_013: profile_013,
         obls: sigs.obls, tops: decl.TopsList.TLNil, ok: true, n: 0
     };
-    let body: decl.BodyWalk = dprove.prove_bodies_step<P, N>(pages, stride, total, initial);
+    let body: decl.BodyWalk = dprove.prove_bodies<P, N>(pages, stride, total, initial);
     let ok: bool = body.ok && body.n == 1 && decl.declared_fn_list_empty(body.rest)
         && !(decl.obl_has_fail<P, N>(pages, stride, total, body.obls));
     let err: decl.ExprSpan = decl.first_fail_span<P, N>(pages, stride, total, body.obls);
