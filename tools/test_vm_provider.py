@@ -88,6 +88,22 @@ class InspectionTests(unittest.TestCase):
                 self.assertEqual(p.inspect()['state'],'ready');p.inspect();self.assertEqual(len(producer_calls),1)
                 (root/'notes.txt').write_text('unrelated authored context')
                 self.assertEqual(p.inspect()['state'],'ready')
+                original_digest = module.file_digest
+                def mutate_after_hash(path):
+                    result = original_digest(path)
+                    if Path(path) == root/'source':
+                        Path(path).write_text('moved')
+                    return result
+                other = module.CompilerProvider(root, executable=exe)
+                with patch.object(module, 'file_digest', mutate_after_hash):
+                    with self.assertRaisesRegex(module.ProviderError, 'moved'):
+                        other.inspect()
+                self.assertEqual(other.inspect()['state'], 'stale')
+                (root/'source').write_text('one')
+                (root/'rustc').write_text('different compiler')
+                self.assertIn('build-tool:rustc', p.inspect()['mismatches'])
+                self.toolchain(root)
+                self.assertEqual(p.inspect()['state'], 'ready')
                 (root/'source').write_text('two')
                 self.assertEqual(p.inspect()['state'],'stale')
                 (root/'source').write_text('one');(root/'mncs-language.lock.json').write_text(json.dumps({'revision':'repinned'}))
@@ -138,6 +154,13 @@ class InspectionTests(unittest.TestCase):
                 self.assertEqual(second['state'], 'ready')
                 self.assertEqual(second['producer']['receipt']['source_revision'], initial_rev)
                 self.assertNotEqual(second['current_source_revision'], initial_rev)
+                nested = root/'src/subdir'
+                nested.mkdir()
+                self.assertEqual(p.inspect()['state'], 'ready')
+                (nested/'new.rs').write_text('pub fn added() {}')
+                self.assertIn('source-input-set', p.inspect()['mismatches'])
+                (nested/'new.rs').unlink()
+                self.assertEqual(p.inspect()['state'], 'ready')
                 (root / 'src/new.rs').write_text('pub fn added() {}')
                 self.assertIn('source-input-set', p.inspect()['mismatches'])
                 (root / 'src/new.rs').unlink()
@@ -169,6 +192,39 @@ class DirectProductTests(unittest.TestCase):
             (root/'helper.mncs').write_text('mncs 0.18; module proof.helper.v1; fn helper() -> (result: i64) { return 2; }')
             changed=p.emit(request,root/'cache');self.assertNotEqual(changed['artifact']['identity'],first['artifact']['identity'])
             self.assertNotEqual(changed['build_receipt']['identity'],first['build_receipt']['identity'])
+
+    def test_waiting_consumer_and_interrupted_publication(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            source = root/'sample.mncs'
+            source.write_text('mncs 0.18; module proof.wait.v1; fn value() -> (result: i64) { return 7; }')
+            provider = module.CompilerProvider(ROOT)
+            request = {'schema_version':'mncs.compiler-vm-request/1',
+                       'source':str(source), 'logical_name':'sample.mncs', 'libraries':[]}
+            cache = root/'cache'
+            first = provider.emit(request, cache)
+            real_lock = fcntl.flock
+
+            def changed_while_waiting(fd, operation):
+                source.write_text(source.read_text().replace('return 7', 'return 9'))
+                return real_lock(fd, operation)
+
+            with patch.object(fcntl, 'flock', changed_while_waiting):
+                current = provider.emit(request, cache)
+            self.assertNotEqual(current['artifact'], first['artifact'])
+            self.assertEqual(current['artifact'], provider.emit(request, cache)['artifact'])
+            product = Path(current['product'])
+            for malformed in ('[]', '{"build_receipt":null}', '{"build_receipt":{"core":[]}}'):
+                product.write_text(malformed)
+                self.assertFalse(provider.emit(request, cache)['cache_reused'])
+            product.unlink()
+            with patch.object(module.os, 'replace', side_effect=InterruptedError):
+                with self.assertRaises(InterruptedError):
+                    provider.emit(request, cache)
+            self.assertFalse(product.exists())
+            self.assertFalse(list(cache.glob('.*.tmp')))
+            self.assertEqual(current['artifact'], provider.emit(request, cache)['artifact'])
 
     def test_adjacent_import_change_invalidates_without_source_change(self):
         with tempfile.TemporaryDirectory() as raw:

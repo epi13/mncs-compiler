@@ -54,3 +54,17 @@ Changes to any of the following should include an RFC update or new RFC:
 - verification authority,
 - service/session isolation,
 - Rust succession policy.
+
+### Interactive compiler verification
+
+The local development definition gives entry a zero ambient test execution budget.
+Environment still evaluates evidence and reports deferred obligations. Run
+`mncs-env verify SESSION` through the selected Environment provider to execute
+the queued suites explicitly. A deferred result supplies no passing evidence.
+Use an Environment revision supporting zero (8f0b7dd or later).
+
+The VM provider selects the product key after acquiring the cache preparation
+lock. Changed source, library inventory, producer, toolchain or provider transport
+invalidates reuse. A failed publication leaves no new receipt. Reissue the
+same request after resolving the reported dependency. This does not rebuild a
+sealed compiler generation.

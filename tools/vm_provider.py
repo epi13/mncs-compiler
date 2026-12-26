@@ -120,7 +120,18 @@ class CompilerProvider:
         roots = receipt.get('source_input_roots')
         if isinstance(roots, list):
             names.extend(r for r in roots if isinstance(r, str))
-        return tuple((name, self._stamp(self.checkout / name)) for name in names) + (
+            # A new nested source need not change any known file or root stamp.
+            try:
+                names.extend(sorted(current_input_paths(roots, self.checkout)))
+            except (OSError, ValueError):
+                return None
+        config = receipt.get('build_configuration') or {}
+        for tool in (config.get('toolchain_executables') or {}).values():
+            if isinstance(tool, dict) and isinstance(tool.get('configured_path'), str):
+                configured = tool['configured_path']
+                names.append(str(Path(shutil.which(configured) or configured).resolve()))
+        names.append('mncs-language.lock.json')
+        return tuple((name, self._stamp(self.checkout / name)) for name in dict.fromkeys(names)) + (
             (str(self.executable), self._stamp(self.executable)),
             ('HEAD', self._git_head_stamp()),
         )
@@ -128,15 +139,17 @@ class CompilerProvider:
     def inspect(self):
         if self._inspection is not None:
             signature = self._inspection_cache_signature(self._inspection['producer']['receipt'])
-            if signature == self._inspection_signature:
+            if signature is not None and signature == self._inspection_signature:
                 return self._inspection
         if not self.executable.is_file():
             return {'schema_version': 'mncs.compiler-vm-provider/1', 'state': 'unavailable', 'executable': str(self.executable)}
+        executable_stamp = self._stamp(self.executable)
         completed = subprocess.run([str(self.executable), '--producer-info'], capture_output=True, text=True, timeout=self.timeout, check=True)
         producer = json.loads(completed.stdout)
         receipt = producer['receipt']
         if producer['identity'] != 'sha256:' + digest(receipt):
             raise ProviderError('producer build receipt identity mismatch')
+        before = self._inspection_cache_signature(receipt)
         mismatches = []
         mismatches.extend(toolchain_mismatches(receipt.get('build_configuration')))
         current_revision = None
@@ -177,8 +190,12 @@ class CompilerProvider:
                 'mismatches': mismatches, 'artifact_schema': 'mncs.vm.artifact/1', 'ssa_schema': '0.5',
                 'vm_contract': 'mncs.vm/0.1', 'source_map_schema': 'mncs.execution-source-map/1',
                 'reference_role': 'pinned Stage-0 bootstrap; no self-hosting claim'}
+        after = self._inspection_cache_signature(receipt)
+        if before is None or before != after or executable_stamp != self._stamp(self.executable):
+            self._inspection = None
+            raise ProviderError('producer inputs moved or unavailable during inspection')
         self._inspection = value
-        self._inspection_signature = self._inspection_cache_signature(receipt)
+        self._inspection_signature = after
         return value
 
     def _inputs(self, request, info):
@@ -226,20 +243,22 @@ class CompilerProvider:
         return value
 
     def emit(self, request, cache: Path):
-        info = self.inspect()
-        if info['state'] != 'ready':
-            raise ProviderError('selected producer unavailable or stale: ' + str(info.get('mismatches', [])))
         if request.get('schema_version') != 'mncs.compiler-vm-request/1':
             raise ProviderError('unsupported compiler request schema')
-        inputs = self._inputs(request, info)
         cache = Path(cache).resolve()
         cache.mkdir(parents=True, exist_ok=True)
-        key = digest(inputs)
-        product_path = cache / f'{key}.json'
         # Serialize preparation across consumers. Artifacts remain ordinary immutable files.
         import fcntl
         with (cache / '.prepare.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
+            # A waiter may observe different provider, source or dependency
+            # identities after another writer publishes. Select the key here.
+            info = self.inspect()
+            if info['state'] != 'ready':
+                raise ProviderError('selected producer unavailable or stale: ' + str(info.get('mismatches', [])))
+            inputs = self._inputs(request, info)
+            key = digest(inputs)
+            product_path = cache / f'{key}.json'
             if product_path.is_file():
                 try:
                     product = json.loads(product_path.read_text())
@@ -253,8 +272,11 @@ class CompilerProvider:
                             and artifact.resolve().is_relative_to(cache) and evidence.resolve().is_relative_to(cache)
                             and file_digest(artifact) == product['artifact']['sha256']
                             and file_digest(evidence) == product['evidence']['sha256']):
-                        return {**product, 'producer':info, 'cache_reused': True, 'cache': str(cache), 'product': str(product_path)}
-                except (ValueError, KeyError, OSError):
+                        current = self.inspect()
+                        if current['state'] != 'ready' or self._inputs(request, current) != inputs:
+                            raise ProviderError('producer or source inputs moved during cache verification')
+                        return {**product, 'producer':current, 'cache_reused': True, 'cache': str(cache), 'product': str(product_path)}
+                except (ValueError, KeyError, TypeError, OSError):
                     pass
             with tempfile.TemporaryDirectory(prefix='request-', dir=cache) as directory:
                 path = Path(directory) / 'request.json'
@@ -266,7 +288,9 @@ class CompilerProvider:
             emitted = json.loads(result.stdout)
             if emitted['status'] != 'emitted':
                 raise ProviderError('compiler refused source: ' + json.dumps(emitted)[:3000])
-            if emitted['producer']['identity'] != info['producer']['identity'] or self._inputs(request, self.inspect()) != inputs:
+            current = self.inspect()
+            if (current['state'] != 'ready' or emitted['producer']['identity'] != info['producer']['identity']
+                    or self._inputs(request, current) != inputs):
                 raise ProviderError('producer or source inputs moved during compilation')
             artifact = emitted.pop('artifact')
             if not ('compiler-producer:' + info['producer']['identity']) in artifact['source']['lowering_refs']:
@@ -296,8 +320,11 @@ class CompilerProvider:
                 if name != product_path.name and destination.is_file() and file_digest(destination) == hashlib.sha256(data).hexdigest():
                     continue
                 temporary = cache / ('.' + name + f'.{os.getpid()}.tmp')
-                temporary.write_bytes(data)
-                os.replace(temporary, destination)
+                try:
+                    temporary.write_bytes(data)
+                    os.replace(temporary, destination)
+                finally:
+                    temporary.unlink(missing_ok=True)
             return {**product, 'cache_reused': False, 'cache': str(cache), 'product': str(product_path)}
 
 
