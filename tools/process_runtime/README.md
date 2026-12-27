@@ -77,3 +77,13 @@ and truncation while draining. For native MNCS workers set MNCS_PROGRAM
 to the absolute launcher and define MNCS_WORKER_APP, MNCS_WORKER_LIB
 and MNCS_WORKER_STD as trusted absolute paths. That profile supplies a
 fixed run-app argument vector without guest flags or nested grants.
+
+### Paired guest HostCalls
+
+Run `python3 -B tools/process_runtime/check_lanes.py FILES VM_REPO LANGUAGE_LIBRARY`
+on the Fedora user bus. FILES is the Gen-10 source-image compiler. The
+pinned guest starts two producers with different stdin, observes the
+second, then reaps in reverse order. Both producers require a live peer
+acknowledgement. The test checks both 4096-byte spools per target,
+the 64-byte guest projections and truncation, exit 17, and cancellation
+and cleanup of both owned children when observe is denied.
