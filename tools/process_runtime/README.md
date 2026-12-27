@@ -33,11 +33,13 @@ The target status is independent of the adapter's successful exit.
 The Fedora integration test checks twelve cases, including five separate
 fast exits, exact-cap binary data, and 65536 stdout plus 131072 stderr
 bytes with both prefixes checked. By default the MNCS consumer retrieves pages
-after reap. For a live first block build with -DMNCS_LIVE and call transact(req,true).
+after reap. For live consumption build with -DMNCS_LIVE and use
+transact(req,true) with a matching owner. Rebuild old live bindings.
 
-The live binding holds the first nonempty read (or EOF for empty streams)
-stable behind ready until the owner creates ack. The owner consumes
-64-byte pages before release and checks that the final streams extend
-those exact prefixes. The acknowledgement wait is bounded. The integration
-test uses this mode and checks the effect ordering. This is one barrier
-per invocation. Additional data drains concurrently through EOF.
+Each 1024 retained bytes across both pipes yields r0 through r7 in order.
+EOF yields eN with N equal to the number of full windows. The owner reads
+64-byte pages, checks prior prefixes and acknowledges each marker via aN.
+An exact 8192-byte capture therefore has nine acknowledgements including
+EOF. The adapter keeps draining past both retention limits. This protocol
+requires a noninteractive target that can reach a window boundary or EOF
+without input from the consumer. Each acknowledgement wait is bounded.

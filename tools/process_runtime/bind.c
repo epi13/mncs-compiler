@@ -28,9 +28,13 @@ static int send_all(int fd, const uint8_t *p, size_t n) {
 #ifdef MNCS_LIVE
 // Publish a stable prefix. Do not consume another pipe block before
 // the supervisor has acknowledged its reads. EOF also yields a barrier.
-static int checkpoint(void) {
-    int fd = open("ready", O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC|O_NOFOLLOW, 0600);
-    return fd >= 0 && close(fd) == 0 && wait_for_release("ack");
+static int checkpoint(int round, int eof) {
+    char marker[] = "r0", ack[] = "a0";
+    marker[0] = eof ? 'e' : 'r';
+    marker[1] += round;
+    ack[1] += round;
+    int fd = open(marker, O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC|O_NOFOLLOW, 0600);
+    return fd >= 0 && close(fd) == 0 && wait_for_release(ack);
 }
 #endif
 
@@ -40,7 +44,8 @@ static int drain(int pipes[2][2], int files[2], uint8_t *flags) {
     struct pollfd p[2] = {{pipes[0][0], POLLIN, 0}, {pipes[1][0], POLLIN, 0}};
     size_t remaining[2] = {4096, 4096};
 #ifdef MNCS_LIVE
-    int sent = 0;
+    int round = 0;
+    size_t pending = 0;
 #endif
     while (p[0].fd >= 0 || p[1].fd >= 0) {
         if (poll(p, 2, -1) < 0) {
@@ -50,7 +55,11 @@ static int drain(int pipes[2][2], int files[2], uint8_t *flags) {
         for (int i = 0; i < 2; ++i) {
             if (!p[i].revents) continue;
             uint8_t buf[4096];
-            ssize_t n = read(p[i].fd, buf, sizeof buf);
+            size_t limit = sizeof buf;
+#ifdef MNCS_LIVE
+            if (remaining[i]) limit = 1024 - pending;
+#endif
+            ssize_t n = read(p[i].fd, buf, limit);
             if (n < 0 && errno == EINTR) continue;
             if (n < 0) return -1;
             if (!n) {
@@ -66,15 +75,16 @@ static int drain(int pipes[2][2], int files[2], uint8_t *flags) {
             if (send_all(files[i], buf, keep)) return -1;
             remaining[i] -= keep;
 #ifdef MNCS_LIVE
-            if (!sent) {
-                if (!checkpoint()) return -1;
-                sent = 1;
+            pending += keep;
+            if (pending == 1024) {
+                if (!checkpoint(round++, 0)) return -1;
+                pending = 0;
             }
 #endif
         }
     }
 #ifdef MNCS_LIVE
-    if (!sent && !checkpoint()) return -1;
+    if (!checkpoint(round, 1)) return -1;
 #endif
     return 0;
 }

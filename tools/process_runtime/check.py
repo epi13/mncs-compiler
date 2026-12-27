@@ -54,7 +54,11 @@ def main():
             if not ("status=Running" in trace[1] and "path:go " in trace[2]
                     and any("status=Exited:cleanup=Some(true)" in e for e in trace)):
                 raise ValueError(trace[:4]+trace[-3:])
-            ack = next(j for j, e in enumerate(trace) if "path:ack " in e)
+            acks = [j for j, e in enumerate(trace) if "path:a" in e and "fs_create_file" in e]
+            rounds = (len(out) + len(err)) // 1024 + 1
+            if len(acks) != rounds or any(f"path:a{k} " not in trace[j] for k,j in enumerate(acks)):
+                raise ValueError((i, rounds, acks))
+            ack = acks[-1]
             reap = next(j for j, e in enumerate(trace) if "process_reap" in e)
             if ack >= reap or ((out or err) and not any("path:out " in e or "path:err " in e for e in trace[:ack])):
                 raise ValueError("no live prefix before reap")
@@ -66,7 +70,7 @@ def main():
                 if (fields[key] != seq(expected)
                         or fields[key+"_truncated"]["boolean"]["value"] != (data == b"b")):
                     raise ValueError((i, key))
-            print(i, name, code, len(out), len(err), ack, reap, trace[reap], flush=True)
+            print(i, name, code, len(out), len(err), rounds, ack, reap, trace[reap], flush=True)
 
 
 if __name__ == "__main__":
