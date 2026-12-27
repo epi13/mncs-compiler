@@ -1,0 +1,140 @@
+mncs 0.19;
+module mncs.compiler.c11_codec_walk.v1;
+
+// Programs reference the forms in c11_codec. A visit suspends the
+// current program until the child's reader or printer has finished.
+// 0 skip, 1 emit, 2 visit, 3 fields, 4 variants, 5 payload fields,
+// 6 start helper, 7 save helper, 8 tail continuation, 9 reset indent,
+// 10 emit at column zero.
+record Action { op: u64, form: [byte; up_to 24], spaces: u64 }
+record Facts {
+    read: bool, boxed: bool, bulk: bool, populated: bool,
+    tails: bool, tail: bool, first: bool, last: bool
+}
+
+fn action(op: u64) -> (result: Action) {
+    return Action { op: op, form: [], spaces: select(op == 5 || op == 9, 8, 0) };
+}
+
+fn line(form: [byte; up_to 24]) -> (result: Action) {
+    return Action { op: 1, form: form, spaces: 0 };
+}
+
+fn outer(form: [byte; up_to 24]) -> (result: Action) {
+    return Action { op: 10, form: form, spaces: 0 };
+}
+
+fn visit(form: [byte; up_to 24], spaces: u64) -> (result: Action) {
+    return Action { op: 2, form: form, spaces: spaces };
+}
+
+fn scalar(kind: [byte; up_to 24], read: bool) -> (result: Action) {
+    // bool
+    let boolean: [byte; up_to 24] = [98,111,111,108];
+    // byte
+    let octet: [byte; up_to 24] = [98,121,116,101];
+    // signed
+    let signed: [byte; up_to 24] = [115,105,103,110,101,100];
+    // unsigned
+    let unsigned: [byte; up_to 24] = [117,110,115,105,103,110,101,100];
+    // float
+    let floating: [byte; up_to 24] = [102,108,111,97,116];
+    // read_bool | write_bool
+    if kind == boolean { return select(read, line([114,101,97,100,95,98,111,111,108]), line([119,114,105,116,101,95,98,111,111,108])); }
+    // read_byte | write_byte
+    if kind == octet { return select(read, line([114,101,97,100,95,98,121,116,101]), line([119,114,105,116,101,95,98,121,116,101])); }
+    // read_signed | write_signed
+    if kind == signed { return select(read, line([114,101,97,100,95,115,105,103,110,101,100]), line([119,114,105,116,101,95,115,105,103,110,101,100])); }
+    // read_unsigned | write_unsigned
+    if kind == unsigned { return select(read, line([114,101,97,100,95,117,110,115,105,103,110,101,100]), line([119,114,105,116,101,95,117,110,115,105,103,110,101,100])); }
+    // read_float | write_float
+    if kind == floating { return select(read, line([114,101,97,100,95,102,108,111,97,116]), line([119,114,105,116,101,95,102,108,111,97,116])); }
+    return action(0);
+}
+
+fn finite_plan(f: Facts) -> (result: [Action; up_to 16]) {
+    let skip: Action = action(0);
+    let save: Action = select(f.boxed, action(7), skip);
+    let start: Action = select(f.boxed, action(6), skip);
+    if f.read {
+        // read_call | tag
+        return [select(f.boxed, line([114,101,97,100,95,99,97,108,108]), skip), start, line([116,97,103]),
+            // read_node | read_value | read_switch
+            select(f.boxed, line([114,101,97,100,95,110,111,100,101]), line([114,101,97,100,95,118,97,108,117,101])), line([114,101,97,100,95,115,119,105,116,99,104]),
+            // read_default | read_return
+            action(4), line([114,101,97,100,95,100,101,102,97,117,108,116]), select(f.boxed, outer([114,101,97,100,95,114,101,116,117,114,110]), skip), save];
+    }
+    // write_null
+    let guard: Action = select(f.boxed, line([119,114,105,116,101,95,110,117,108,108]), skip);
+    // write_call
+    return [select(f.boxed, line([119,114,105,116,101,95,99,97,108,108]), skip), start,
+        // tail_start
+        select(f.tails, outer([116,97,105,108,95,115,116,97,114,116]), guard), select(f.tails, action(9), skip),
+        // write_tag | write_switch
+        line([119,114,105,116,101,95,116,97,103]), select(f.populated, line([119,114,105,116,101,95,115,119,105,116,99,104]), skip),
+        // write_default
+        select(f.populated, action(4), skip), select(f.populated, line([119,114,105,116,101,95,100,101,102,97,117,108,116]), skip),
+        // tail_end | end_record
+        select(f.tails, outer([116,97,105,108,95,101,110,100]), line([101,110,100,95,114,101,99,111,114,100])),
+        // close
+        select(f.boxed, outer([99,108,111,115,101]), skip), save];
+}
+
+fn plan(kind: [byte; up_to 24], f: Facts) -> (result: [Action; up_to 16]) {
+    // sequence
+    let seq: [byte; up_to 24] = [115,101,113,117,101,110,99,101];
+    // record
+    let rec: [byte; up_to 24] = [114,101,99,111,114,100];
+    // field
+    let field: [byte; up_to 24] = [102,105,101,108,100];
+    // finite
+    let finite: [byte; up_to 24] = [102,105,110,105,116,101];
+    // variant
+    let variant: [byte; up_to 24] = [118,97,114,105,97,110,116];
+    // payload
+    let payload: [byte; up_to 24] = [112,97,121,108,111,97,100];
+    let skip: Action = action(0);
+    if kind == seq {
+        // write_seq | write_item | write_end
+        if !f.read { return [line([119,114,105,116,101,95,115,101,113]), visit([119,114,105,116,101,95,105,116,101,109], 4), line([119,114,105,116,101,95,101,110,100])]; }
+        // read_seq | bulk | read_end
+        if f.bulk { return [line([114,101,97,100,95,115,101,113]), line([98,117,108,107]), line([114,101,97,100,95,101,110,100])]; }
+        // read_seq | loop | read_item | end_loop | read_end
+        return [line([114,101,97,100,95,115,101,113]), line([108,111,111,112]), visit([114,101,97,100,95,105,116,101,109], 8), line([101,110,100,95,108,111,111,112]), line([114,101,97,100,95,101,110,100])];
+    }
+    if kind == rec {
+        // read_record
+        if f.read { return [line([114,101,97,100,95,114,101,99,111,114,100]), action(3)]; }
+        // write_record | end_record
+        return [line([119,114,105,116,101,95,114,101,99,111,114,100]), action(3), line([101,110,100,95,114,101,99,111,114,100])];
+    }
+    if kind == field {
+        // read_field
+        if f.read { return [visit([114,101,97,100,95,102,105,101,108,100], 0)]; }
+        // comma | key | write_field
+        return [select(f.first, skip, line([99,111,109,109,97])), line([107,101,121]), visit([119,114,105,116,101,95,102,105,101,108,100], 0)];
+    }
+    if kind == finite { return finite_plan(f); }
+    if kind == variant {
+        // read_case | read_break
+        if f.read { return [line([114,101,97,100,95,99,97,115,101]), action(5), line([114,101,97,100,95,98,114,101,97,107])]; }
+        if !f.populated { return []; }
+        // tail_case
+        if f.tail { return [line([116,97,105,108,95,99,97,115,101]), action(5)]; }
+        // plain_case | tail_break
+        if f.tails { return [line([112,108,97,105,110,95,99,97,115,101]), action(5), line([116,97,105,108,95,98,114,101,97,107])]; }
+        // write_case | write_break
+        return [line([119,114,105,116,101,95,99,97,115,101]), action(5), line([119,114,105,116,101,95,98,114,101,97,107])];
+    }
+    if kind == payload {
+        // read_child | read_payload
+        if f.read { return [select(f.boxed, visit([114,101,97,100,95,99,104,105,108,100], 0), visit([114,101,97,100,95,112,97,121,108,111,97,100], 0))]; }
+        // tail_comma | comma
+        let comma: Action = select(f.tails, line([116,97,105,108,95,99,111,109,109,97]), line([99,111,109,109,97]));
+        // write_payload
+        let child: Action = select(f.tail && f.last, action(8), visit([119,114,105,116,101,95,112,97,121,108,111,97,100], 0));
+        // key
+        return [select(f.first, skip, comma), line([107,101,121]), child];
+    }
+    return [scalar(kind, f.read)];
+}

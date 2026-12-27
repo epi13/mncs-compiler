@@ -99,6 +99,7 @@ class Gen9Provider(CompilerProvider):
                        types_catalogue=file_digest(self.checkout / "bootstrap/c11_types.json"),
                        runtime_catalogue=file_digest(self.checkout / "bootstrap/c11_runtime.json"),
                        codec_catalogue=file_digest(self.checkout / "bootstrap/c11_codec.json"),
+                       codec_walk_catalogue=file_digest(self.checkout / "bootstrap/c11_codec_walk.json"),
                        registration_catalogue=file_digest(self.checkout / "bootstrap/c11_register.json"),
                        declaration_catalogue=file_digest(self.checkout / "bootstrap/c11_declaration.json"),
                        frame_catalogue=file_digest(self.checkout / "bootstrap/c11_frame.json"),

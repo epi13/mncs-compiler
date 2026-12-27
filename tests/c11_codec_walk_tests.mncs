@@ -1,0 +1,33 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_codec_walk;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_codec_walk.v1 as walk;
+
+fn facts() -> (result: walk.Facts) {
+    return walk.Facts { read: false, boxed: false, bulk: false, populated: false,
+        tails: false, tail: false, first: false, last: false };
+}
+
+test sequence_paths() -> (result: TestResult) {
+    let kind: [byte; up_to 24] = [115,101,113,117,101,110,99,101];
+    let base: walk.Facts = facts();
+    let read: walk.Facts = walk.Facts { ..base, read: true };
+    let normal: [walk.Action; up_to 16] = walk.plan(kind, read);
+    let bulk: [walk.Action; up_to 16] = walk.plan(kind, walk.Facts { ..read, bulk: true });
+    let write: [walk.Action; up_to 16] = walk.plan(kind, base);
+    let block: [byte; up_to 24] = [98,117,108,107];
+    return from_assertion(equals_bool(true, normal[2].op == 2 && normal[2].spaces == 8 &&
+        bulk.len == 3 && bulk[1].form == block && write[1].op == 2 && write[1].spaces == 4, 12107));
+}
+
+test recursive_visit() -> (result: TestResult) {
+    let kind: [byte; up_to 24] = [112,97,121,108,111,97,100];
+    let base: walk.Facts = facts();
+    let tail: walk.Facts = walk.Facts { ..base, boxed: true, tails: true, tail: true };
+    let first: [walk.Action; up_to 16] = walk.plan(kind, tail);
+    let last: [walk.Action; up_to 16] = walk.plan(kind, walk.Facts { ..tail, last: true });
+    let helper: [walk.Action; up_to 16] = walk.plan([102,105,110,105,116,101], tail);
+    return from_assertion(equals_bool(true, first[2].op == 2 && last[2].op == 8 &&
+        helper[1].op == 6 && helper[helper.len - 1].op == 7, 12108));
+}

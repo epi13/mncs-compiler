@@ -200,6 +200,21 @@ def _emit_form(lines, indent, key, **values):
     lines.extend(indent + line for line in _form(key, **values).splitlines())
 
 
+@lru_cache(maxsize=1)
+def _codec_bootstrap():
+    return _verified_catalogue("c11_codec_walk", "1907d1bcb277526cbe975b184cc627df95bfc99936edb6a5fb2aed5ca60b607b")["plans"]
+
+
+@lru_cache(maxsize=256)
+def _codec_plan(request, seed):
+    from bootstrap_gen9 import run_tool
+
+    if seed:
+        return tuple(map(tuple, _codec_bootstrap()[request.hex()]))
+    actions = run_tool("c11_codec_walk", request)
+    return tuple((a["op"], bytes(a["form"]).decode("ascii"), a["spaces"]) for a in actions if a["op"])
+
+
 def _codec_kind(ty):
     if ty in ("bool", "Bool"):
         return "bool"
@@ -700,7 +715,7 @@ class C11Emitter:
         # A cold build uses projections for itself and all later emitters.
         # Earlier emitters can already execute. The two ordering seeds need
         # every projection because both participate in compiling the others.
-        chain = ("c11_integer", "c11_scalar", "c11_rule", "c11_constant", "c11_transfer", "c11_frame", "c11_declaration", "c11_register")
+        chain = ("c11_integer", "c11_scalar", "c11_rule", "c11_constant", "c11_transfer", "c11_frame", "c11_declaration", "c11_register", "c11_codec_walk")
         self.ordering_seed = seed_name in ("artifact_order", "c11_schedule")
         self.projections = chain if self.ordering_seed else (
             chain[chain.index(seed_name):] if seed_name in chain else ())
@@ -1118,108 +1133,79 @@ class C11Emitter:
         self._codec(ty, target, lines, indent, "read")
 
     def _codec(self, ty, x, lines, indent, mode):
+        # Suspend the parent at each native visit. No Python recursion is
+        # needed to resume a sequence, record or finite payload.
+        work = [self._codec_steps(ty, x, lines, indent, mode)]
+        while work:
+            child = next(work[-1], None)
+            if child is None:
+                work.pop()
+            else:
+                work.append(self._codec_steps(*child))
+
+    def _codec_steps(self, ty, x, lines, indent, mode):
+        from gen9 import sequence
+
         read = mode == "read"
         ct = self.c_type(ty)
         kind = _codec_kind(ty)
-        if kind == "finite":
-            self._finite_codec(ct, x, lines, indent, mode)
-            return
-        if kind == "sequence":
-            element, child, _ = self.seq_info[ct]
-            args = dict(i=len(lines), x=x, ct=element)
-            _emit_form(lines, indent, mode + "_seq", **args)
-            if read and child in ("byte", "Byte"):
-                _emit_form(lines, indent, "bulk", **args)
-            else:
-                if read:
-                    _emit_form(lines, indent, "loop", **args)
-                self._codec(child, _form(mode + "_item", **args), lines,
-                            indent + ("        " if read else "    "), mode)
-                if read:
-                    _emit_form(lines, indent, "end_loop")
-            _emit_form(lines, indent, mode + "_end", **args)
-            return
-        _emit_form(lines, indent, mode + "_" + kind, x=x, ct=ct)
-        if kind == "record":
-            for index, (field, child) in enumerate(self.record_fields[ct]):
-                if not read:
-                    if index:
-                        _emit_form(lines, indent, "comma")
-                    _emit_form(lines, indent, "key", field=field)
-                self._codec(child, _form(mode + "_field", x=x, field=field), lines, indent, mode)
-            if not read:
-                _emit_form(lines, indent, "end_record")
-
-    def _finite_codec(self, ct, x, lines, indent, mode):
-        read = mode == "read"
         boxed = ct in self.boxed_finites
+        variants = self.finite_variants.get(ct, ())
+        tails = {v["discriminant"] for v in variants if boxed and not read and v["payload"]
+                 and self.c_type(v["payload"][-1]["ty"]) == ct}
+        values = dict(x=x, ct=ct, i=len(lines), base="val->" if boxed else f"({x}).")
+        child = None
+        if kind == "sequence":
+            values["ct"], child, _ = self.seq_info[ct]
         if boxed:
-            name = self.finite_struct_names[ct]
-            helper = ("mncs_read_" if read else "mncs_print_") + name
-            _emit_form(lines, indent, mode + "_call", helper=helper, x=x)
-            # Register before visiting children, including mutual recursion.
-            if helper in self.printed_helpers:
-                return
-            self.printed_helpers.add(helper)
-            protos, bodies = (self.read_protos, self.read_bodies) if read else (self.print_protos, self.print_bodies)
-            protos.append(_form(mode + "_proto", helper=helper, ct=ct))
-            lines, indent = [], "    "
-            _emit_form(lines, "", mode + "_helper", helper=helper, ct=ct, s=name)
-        variants = self.finite_variants[ct]
-        if read:
-            i = len(lines)
-            _emit_form(lines, indent, "tag", i=i)
-            _emit_form(lines, indent, "read_node" if boxed else "read_value", x=x, i=i)
-            _emit_form(lines, indent, "read_switch", i=i)
-            for variant in variants:
-                disc = variant["discriminant"]
-                _emit_form(lines, indent, "read_case", d=disc)
-                for field in variant["payload"]:
-                    child = _form("read_child" if boxed else "read_payload", x=x, d=disc, field=field["name"])
-                    self._codec(field["ty"], child, lines, indent + "        ", mode)
-                _emit_form(lines, indent, "read_break")
-            _emit_form(lines, indent, "read_default")
-            if boxed:
-                _emit_form(lines, "", "read_return")
-        else:
-            base = "val->" if boxed else f"({x})."
-            tails = {v["discriminant"] for v in variants if boxed and v["payload"]
-                     and self.c_type(v["payload"][-1]["ty"]) == ct}
-            if tails:
-                _emit_form(lines, "", "tail_start")
-                indent = "        "
-            elif boxed:
-                _emit_form(lines, indent, "write_null")
-            _emit_form(lines, indent, "write_tag", base=base)
-            payloads = [v for v in variants if v["payload"]]
-            if payloads:
-                _emit_form(lines, indent, "write_switch", base=base)
-                inner = indent + "        "
-                for variant in payloads:
-                    disc, fields = variant["discriminant"], variant["payload"]
-                    tail = disc in tails
-                    case = "tail_case" if tail else "plain_case" if tails else "write_case"
-                    _emit_form(lines, indent, case, d=disc)
+            values["s"] = self.finite_struct_names[ct]
+            values["helper"] = ("mncs_read_" if read else "mncs_print_") + values["s"]
+
+        def plan(node, populated=False, tail=False, first=False, last=False):
+            # Native record fields travel in canonical name order.
+            facts = bytes((boxed, child in ("byte", "Byte"), first, last, populated, read, tail, bool(tails)))
+            return _codec_plan(sequence(node.encode()) + facts, "c11_codec_walk" in self.projections)
+
+        def steps(program, data, margin, nested, fields=(), tail=False):
+            nonlocal lines
+            for op, form, spaces in program:
+                if op in (1, 10):
+                    _emit_form(lines, margin if op == 1 else "", form, **data)
+                elif op == 2:
+                    yield nested, _form(form, **data), lines, margin + " " * spaces, mode
+                elif op == 3:
+                    for pos, (name, field_ty) in enumerate(self.record_fields[ct]):
+                        yield from steps(plan("field", first=pos == 0), dict(data, field=name), margin, field_ty)
+                elif op == 4:
+                    for variant in variants:
+                        disc, payload = variant["discriminant"], variant["payload"]
+                        actions = plan("variant", bool(payload), disc in tails)
+                        yield from steps(actions, dict(data, d=disc), margin, None, payload, disc in tails)
+                elif op == 5:
                     for pos, field in enumerate(fields):
-                        if pos:
-                            _emit_form(lines, inner, "tail_comma" if tails else "comma")
-                        _emit_form(lines, inner, "key", field=field["name"])
-                        child = _form("write_payload", base=base, d=disc, field=field["name"])
-                        if tail and pos == len(fields) - 1:
-                            _emit_form(lines, inner, "tail_next", child=child)
-                        else:
-                            self._codec(field["ty"], child, lines, inner, mode)
-                    if not tail:
-                        _emit_form(lines, indent, "tail_break" if tails else "write_break")
-                _emit_form(lines, indent, "write_default")
-            if tails:
-                _emit_form(lines, "", "tail_end")
-            else:
-                _emit_form(lines, indent, "end_record")
-            if boxed:
-                _emit_form(lines, "", "close")
-        if boxed:
-            bodies.append("\n".join(lines))
+                        actions = plan("payload", tail=tail, first=pos == 0, last=pos + 1 == len(fields))
+                        yield from steps(actions, dict(data, field=field["name"]), margin + " " * spaces, field["ty"])
+                elif op == 6:
+                    # Publish the prototype before a child can refer back to it.
+                    if data["helper"] in self.printed_helpers:
+                        return
+                    self.printed_helpers.add(data["helper"])
+                    protos = self.read_protos if read else self.print_protos
+                    protos.append(_form(mode + "_proto", **data))
+                    lines, margin = [], "    "
+                    _emit_form(lines, "", mode + "_helper", **data)
+                    data["i"] = len(lines)
+                elif op == 7:
+                    bodies = self.read_bodies if read else self.print_bodies
+                    bodies.append("\n".join(lines))
+                elif op == 8:
+                    _emit_form(lines, margin, "tail_next", child=_form("write_payload", **data))
+                elif op == 9:
+                    margin = " " * spaces
+                else:
+                    raise ValueError("invalid native codec action")
+
+        yield from steps(plan(kind, any(v["payload"] for v in variants)), values, indent, child)
 
     def _argument_schema(self, inputs, keys):
         # Intern recursive schema references before exposing their edges.
