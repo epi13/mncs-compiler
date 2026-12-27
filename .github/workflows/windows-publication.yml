@@ -61,7 +61,7 @@ jobs:
         run: git apply ../compiler/bootstrap/gen10/windows-publication.patch
       - name: Exercise structured publication
         working-directory: bootstrap
-        run: cargo test --locked -p mncs-model --lib structured::tests::
+        run: cargo test --locked -p mncs-model --lib structured::tests
       - name: Build the patched Gen-10 CLI
         working-directory: bootstrap
         run: cargo build --locked -p mncs-cli
