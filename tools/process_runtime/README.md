@@ -51,3 +51,15 @@ tagged executable. The check requires overlapping release-to-EOF intervals,
 acknowledgements interleaved with guest polls, both exact 4096-byte tagged
 streams and successful cleanup. The files executable is the direct source
 compiler. Use the matching VM guest cursor implementation.
+
+With a VM supporting explicit window cursors, add -DMNCS_PROMPT alongside
+-DMNCS_LIVE to yield immediately on a short first read. Remaining windows
+are still 1024 bytes, with one terminal EOF acknowledgement. The producer
+in check.py waits for a0 after a single byte, then fills both retained
+streams. This is one initial prompt, not arbitrary bidirectional interaction.
+
+Run `python3 -B tools/process_runtime/check_pair.py "$VM_REPO" "$LANGUAGE_LIBRARY"`
+for the shared-session rendezvous. Each contained child publishes a unique
+marker and waits for the peer before writing distinct results. The fixture
+holds both processes briefly to make launch observation reliable. Unknown
+fast exits stay unconfirmed. The second run cancels and reaps both children.

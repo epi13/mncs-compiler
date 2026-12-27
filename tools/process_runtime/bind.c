@@ -76,6 +76,14 @@ static int drain(int pipes[2][2], int files[2], uint8_t *flags) {
             remaining[i] -= keep;
 #ifdef MNCS_LIVE
             pending += keep;
+            // Opt-in interactive profile. A short first write is observable
+            // even if the producer waits for acknowledgement before continuing.
+#ifdef MNCS_PROMPT
+            if (round == 0 && pending && pending < 1024) {
+                if (!checkpoint(round++, 0)) return -1;
+                pending = 0;
+            }
+#endif
             if (pending == 1024) {
                 if (!checkpoint(round++, 0)) return -1;
                 pending = 0;

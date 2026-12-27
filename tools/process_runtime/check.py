@@ -25,8 +25,10 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         build(root / "producer", "producer.c")
+        build(root / "prompt", "prompt.c")
         block = bytes(range(256))
         cases = [("true", b"", 0, b"", b"")] * 5 + [
+            ("prompt", b"", 0, b"?" + b"X"*4095, b"Y"*4096),
             ("false", b"", 1, b"", b""),
             ("cat", block * 16, 0, block * 16, b""),
             ("producer", b"a", 17, block[:128] * 16, block * 16),
@@ -35,10 +37,10 @@ def main():
             ("producer", b"s", 15, b"", b""),
             ("missing", b"", 0, b"", b"")]
         for i, (name, data, code, out, err) in enumerate(cases):
-            target = (root if name in ("producer", "missing") else Path("/usr/bin")) / name
+            target = (root if name in ("producer", "missing", "prompt") else Path("/usr/bin")) / name
             exe = root / ("bound-" + name)
             if not exe.exists():
-                build(exe, "bind.c", "-DMNCS_LIVE", f'-DMNCS_PROGRAM="{target}"')
+                build(exe, "bind.c", "-DMNCS_LIVE", *(["-DMNCS_PROMPT"] if name == "prompt" else []), f'-DMNCS_PROGRAM="{target}"')
             cwd = root / str(i)
             cwd.mkdir(mode=0o700)
             inputs = root / "args"
