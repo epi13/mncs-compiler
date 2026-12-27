@@ -49,3 +49,14 @@ mncs-gen10 run-app tools/fs_runtime/probe.json --library "$STDLIB_LIBRARY" \
 
 The check uses the Store writer's serialization and reader on temporary
 69- and 134-byte names. It does not instantiate a production Store session.
+
+### Interrupted generation publication
+
+With the same PYTHONPATH as above, run check_recovery.py in place of
+check.py. This opt-in Fedora test uses a real retained StoreSession and
+a private store per case. A test-local substitution routes generation.stage
+publication through the bound provider. Store itself writes the journal
+and HEAD and performs recovery. Two exceptions before HEAD must select
+generation zero. Two after replacement must select generation one.
+Each case checks payloads, staging cleanup, a second open, integrity and
+a follow-up write. These are injected exceptions, not power-loss tests.

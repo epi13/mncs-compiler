@@ -43,3 +43,11 @@ An exact 8192-byte capture therefore has nine acknowledgements including
 EOF. The adapter keeps draining past both retention limits. This protocol
 requires a noninteractive target that can reach a window boundary or EOF
 without input from the consumer. Each acknowledgement wait is bounded.
+
+Run python3 -B tools/process_runtime/check_concurrent.py "$FILES" "$VM_REPO"
+"$LANGUAGE_LIBRARY" on one line to test two simultaneous VM invocations
+using the sealed progress image. Each has its own private workspace and
+tagged executable. The check requires overlapping release-to-EOF intervals,
+acknowledgements interleaved with guest polls, both exact 4096-byte tagged
+streams and successful cleanup. The files executable is the direct source
+compiler. Use the matching VM guest cursor implementation.

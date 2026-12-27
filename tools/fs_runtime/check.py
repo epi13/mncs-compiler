@@ -15,6 +15,25 @@ def seq(data):
     return {"sequence": {"values": [{"byte": {"value": b}} for b in data]}}
 
 
+def invoke(args, root, exe, name, data, expected):
+    with tempfile.TemporaryDirectory(dir=root) as workspace:
+        inputs = root / "args"
+        inputs.write_text(json.dumps([seq(bytes(exe)), seq(os.fsencode(workspace)),
+                                      seq(name.encode()), seq(data)]))
+        cmd = ["mncs-gen10", "call", HERE / "publish.mncs", "--library",
+               args.vm / "src", "--library", args.library, "--module",
+               "mncs.compiler.live.publish", "--function", "publish", "--args", inputs,
+               "--grant-process", f"process_capability={exe}",
+               "--grant-fs", f"fs_root={workspace}", "--step-budget", "10000000"]
+        reply = subprocess.run(cmd, stdout=subprocess.PIPE, timeout=45)
+        if reply.returncode:
+            raise ValueError(reply.stdout[-900:])
+        result = json.loads(reply.stdout)["call"]
+        code = result["returned"][0]["integer"]["value"]
+        if code != expected or (expected == 102 and result.get("effects")):
+            raise ValueError((name, code, expected))
+        print(len(name), name, code, flush=True)
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("vm", type=Path)
@@ -29,23 +48,7 @@ def main():
             directory.mkdir(parents=True, mode=0o700)
 
         def call(exe, name, data, expected):
-            with tempfile.TemporaryDirectory(dir=root) as workspace:
-                inputs = root / "args"
-                inputs.write_text(json.dumps([seq(bytes(exe)), seq(os.fsencode(workspace)),
-                                              seq(name.encode()), seq(data)]))
-                cmd = ["mncs-gen10", "call", HERE / "publish.mncs", "--library",
-                       args.vm / "src", "--library", args.library, "--module",
-                       "mncs.compiler.live.publish", "--function", "publish", "--args", inputs,
-                       "--grant-process", f"process_capability={exe}",
-                       "--grant-fs", f"fs_root={workspace}", "--step-budget", "10000000"]
-                reply = subprocess.run(cmd, stdout=subprocess.PIPE, timeout=45)
-                if reply.returncode:
-                    raise ValueError(reply.stdout[-900:])
-                result = json.loads(reply.stdout)["call"]
-                code = result["returned"][0]["integer"]["value"]
-                if code != expected or (expected == 102 and result.get("effects")):
-                    raise ValueError((name, code, expected))
-                print(len(name), name, code, flush=True)
+            invoke(args, root, exe, name, data, expected)
 
         # Only exercise the existing codec. No production session or HEAD.
         store = object.__new__(EmbeddedStore)
