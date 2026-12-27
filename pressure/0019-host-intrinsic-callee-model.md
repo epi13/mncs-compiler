@@ -190,3 +190,12 @@ rename semantics still need independent qualification. MNCS-LANG-7181F1DBC345
 remains open for observations beyond the 1024-byte provider snapshot and
 for definitive fast-exit status. Raw byte output does not grant C11 host
 effects or close MNCS-LANG-6EADB5B43079.
+
+## Supervised process images
+
+MNCS-LANG-7181F1DBC345 still needs provider-side capture paging and
+definitive transient-unit readiness. The VM now reads 256-byte pages of
+captured data, decodes ordered stdin chunks and supervises overlapping
+children. The compact image path handles short functions with high SSA
+IDs. The direct source tests verify both a split and an unsplit pair.
+General C11 HostCalls under MNCS-LANG-6EADB5B43079 remain separate.

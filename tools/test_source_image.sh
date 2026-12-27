@@ -31,3 +31,10 @@ PINS
 if "$driver" "$1" missing "$work/bad" "$3"; then exit 1; fi
 [[ ! -e $work/bad ]]
 if "$driver" "$1" mncs:0.2:function:mncs.vm.live.children::pair "$work/pair" "$3" "$4"; then exit 1; fi
+
+# The unsplit pair has 42 instructions but SSA IDs reach 74. It requires
+# the compact slot profile even though the instruction count fits wide rows.
+fixture=$(dirname "$0")/../tests/fixtures/gen10_process_pair.mncs
+pin=$("$driver" "$1" mncs:0.2:function:mncs.vm.live.children::pair "$work/compact" "$3" "$fixture")
+[[ $pin == e0a9c2e4eb7d223f975114135679ca7c1dc52be5b8a5bdc8cee76ef9c51943b3 ]]
+echo 'compact pair passed'

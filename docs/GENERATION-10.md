@@ -454,3 +454,14 @@ execute under the native VM, including a replacement with two sync
 barriers and journal recovery after restart. The [qualification record](../evidence/gen10-native/journal-20261227.json)
 distinguishes snapshot replay, translation-unit reconstruction and parent
 reconstruction. Gen-10 remains experimental.
+
+### Direct source entry and process supervision
+
+The [source-file entry](NATIVE-CONSUMERS.md#native-compilation-from-source-files)
+moves fingerprinting and snapshot construction into the image compiler.
+The direct source checks cover seven Platform closures, chunked binary
+input, and two different representations of concurrent process control.
+The unsplit pair exercises high SSA IDs in a short closure. Compact layout
+is retried when wide serialization fails. The same representability
+checks apply to both attempts, with narrower immediates in compact mode.
+See [the measured build and live results](../evidence/gen10-native/supervision-20261227.json).

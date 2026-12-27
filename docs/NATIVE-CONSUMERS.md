@@ -52,8 +52,9 @@ The supported profile is limited to the tested, verified closures and the
 instruction subset accepted by the serializer. It supports at most 32
 functions, 64 blocks, 128 instructions, 512 argument slots, 16 arguments
 per operation, 256 local slots per function and a 4096-byte image.
-The limits apply together. Up to 64 instructions use the original 32-byte
-rows and 64 slots. Larger closures set bit 15 of the instruction count
+The limits apply together. Closures of up to 64 instructions first try the original 32-byte
+rows and 64 slots. Larger closures and short closures needing more slots
+use compact rows. They set bit 15 of the instruction count
 inside the sealed payload. The 18-byte rows store eight one-byte fields
 (opcode, destination, three sources, intent, operation, argument count)
 and five little-endian words (two auxiliaries, argument offset, type,

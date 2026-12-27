@@ -250,15 +250,25 @@ fn finish(s: Image, end: u64, digest: [byte; 32]) -> (result: [byte; up_to 4096]
 }
 
 fn serialize(v: vm.VmEmitResult, target: decl.SemanticIdentity) -> (result: [byte; up_to 4096]) {
+    // Short closures can still need high SSA IDs for block parameters.
+    // Preserve every previously encodable wide image before trying compact.
+    if v.instruction_count <= 64 {
+        let wide: [byte; up_to 4096] = layout(v,target,false);
+        if wide.len != 0 { return wide; }
+    }
+    return layout(v,target,true);
+}
+
+fn layout(v: vm.VmEmitResult, target: decl.SemanticIdentity, compact: bool) -> (result: [byte; up_to 4096]) {
     if !v.ok || v.function_count == 0 || v.function_count > 32 || v.block_count > 64
         || v.instruction_count > 128 || v.record_type_count > 32 || v.finite_type_count > 1 { return []; }
     let blocks: u64 = 52 + v.function_count * 14;
     let code: u64 = blocks + v.block_count * 24;
-    let args: u64 = code + v.instruction_count * select(v.instruction_count > 64,18,32);
+    let args: u64 = code + v.instruction_count * select(compact,18,32);
     let blank: [byte; 4096] = [0;4096];
     let magic: [byte; up_to 8] = [77,78,67,83,86,77,48,49];
     let init: Image = Image { data: copy_span(blank,0,magic,0,8), ok: true, functions: v.functions,
-        nf: 0, nb: 0, ni: 0, na: 0, nt: 0, block_at: blocks, inst_at: code, arg_at: args, slots: select(v.instruction_count > 64,256,64), seen: [false;64], regions: [0;64] };
+        nf: 0, nb: 0, ni: 0, na: 0, nt: 0, block_at: blocks, inst_at: code, arg_at: args, slots: select(compact,256,64), seen: [false;64], regions: [0;64] };
     let raw: Image = write_fn(init,v.functions);
     let call: u64 = args + raw.na * 2;
     let end: u64 = call + 24 + raw.nt * 8;
