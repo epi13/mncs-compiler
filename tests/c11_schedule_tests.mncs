@@ -1,0 +1,23 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_schedule;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_schedule.v1 as sched;
+
+test labels_and_unknown_target() -> (result: TestResult) {
+    let first: sched.Page = sched.emit(4, 0, 0, [false,false], [], [2,3]);
+    let last: sched.Page = sched.emit(4, 2, 0, [true,false], [], [0,3]);
+    let bad: sched.Page = sched.emit(4, 2, 0, [true,false], [], [4]);
+    return from_assertion(equals_bool(true, first.marked[0] && !first.marked[1]
+        && last.marked[0] && last.marked[1] && bad.error == 1, 12085));
+}
+
+test nested_regions() -> (result: TestResult) {
+    let outer: sched.Region = sched.Region { entry: 2, identity: 1 };
+    let inner: sched.Region = sched.Region { entry: 2, identity: 3 };
+    let other: sched.Region = sched.Region { entry: 4, identity: 5 };
+    let page: sched.Page = sched.emit(3, 0, 1, [false,false,false], [outer,inner,other], [2]);
+    let next_page: sched.Page = sched.emit(3, 0, 1, page.marked, [outer,inner,other], [4]);
+    return from_assertion(equals_bool(true, !page.marked[0] && page.marked[1] && !page.marked[2]
+        && !next_page.marked[0] && next_page.marked[1] && next_page.marked[2], 12086));
+}

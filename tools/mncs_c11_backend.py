@@ -306,6 +306,68 @@ def _recursive_roots(adj, roots):
     return recursive
 
 
+@lru_cache(maxsize=4096)
+def _schedule_page(request, frozen):
+    if frozen:
+        # The two seed executables cannot dispatch themselves on a cold
+        # rebuild. Only exact inputs reproduced from their receipts qualify.
+        page = _schedule_catalogue()[request.hex()]
+    else:
+        from bootstrap_gen9 import run_tool
+        page = run_tool("c11_schedule", request)
+    if page["error"] == 1:
+        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "unknown branch target")
+    if page["error"]:
+        raise ValueError("invalid C11 schedule page")
+    return bytes(page["marked"])
+
+
+@lru_cache(maxsize=1)
+def _schedule_catalogue():
+    return _verified_catalogue("c11_schedule", "3ca75ccc11d93f2dd3f8c9ecd8fde36be0100c6147cc79627b4502d6f85f7435")["pages"]
+
+
+def _marks(count, members, frozen, regions=(), owner=0):
+    # Carry marks between member pages. Block and region ordinals are
+    # independent namespaces. No identifier text enters the native request.
+    marks = bytearray()
+    for base in range(0, count, 512):
+        width = min(512, count - base)
+        candidates = regions[base:base + width]
+        rows = struct.pack("<Q", len(candidates)) + b"".join(struct.pack("<QQ", *r) for r in candidates)
+        header = struct.pack("<4Q", count, base, owner, width)
+        prior = bytes(width)
+        for start in range(0, max(1, len(members)), 1024):
+            chunk = members[start:start + 1024]
+            payload = struct.pack(f"<{len(chunk) + 1}Q", len(chunk), *chunk)
+            prior = _schedule_page(header + prior + rows + payload, frozen)
+            if len(prior) != width:
+                raise ValueError("incomplete C11 schedule page")
+        marks.extend(prior)
+    return marks
+
+
+def _control_schedule(blocks, regions, edges, frozen=False):
+    indices = {block["identity"]: i for i, block in enumerate(blocks)}
+    targets = []
+    for block in blocks:
+        tag, body = next(iter(block["terminator"].items()))
+        for edge in edges.get(tag, ()):
+            targets.append(indices.get(body[edge["target"]], len(blocks)))
+    labels = _marks(len(blocks), targets, frozen)
+    entries = {}
+    identities = {reg["identity"]: i for i, reg in enumerate(regions)}
+    # Retain equality even for region metadata naming an unlisted block.
+    slots = indices.copy()
+    candidates = [(slots.setdefault(reg["body_entry"], len(slots)), identities[reg["identity"]])
+                  for reg in regions]
+    for i, reg in enumerate(regions):
+        body = [slots.setdefault(name, len(slots)) for name in reg.get("body_blocks", [])]
+        resets = _marks(len(regions), body, frozen, candidates, identities[reg["identity"]])
+        entries.setdefault(reg["body_entry"], []).append((i, resets))
+    return indices, labels, entries
+
+
 class C11Emitter:
     """Deterministic SSA -> strict ISO C11 lowerer."""
 
@@ -314,7 +376,7 @@ class C11Emitter:
         # Only the hash-checked Gen 9 and 10 compiler rebuilds reproduce the
         # original widening guards and pre-exact-length runtime driver.
         self.bootstrap_compat = bootstrap_compat
-        # Only the pinned sorter seed may consume its already ordered
+        # The pinned sorter and scheduler seeds consume their ordered
         # record layouts directly. Its generated C and ELF are checked.
         self.ordering_seed = ordering_seed
         self.direct_checked_add = direct_checked_add
@@ -569,42 +631,23 @@ class C11Emitter:
 
         # Iteration bound counters
         regions = fn.get("bounded_iterations", [])
-        nested_by_region: list[list[int]] = []
-        for ri, reg in enumerate(regions):
+        for ri in range(len(regions)):
             lines.append(forms["counter"].format(i=ri))
-            body_set = set(reg.get("body_blocks", []))
-            nested = [
-                oi for oi, other in enumerate(regions)
-                if other["identity"] != reg["identity"] and other["body_entry"] in body_set
-            ]
-            nested_by_region.append(nested)
-
-        block_idx_by_id = {b["identity"]: bi for bi, b in enumerate(fn.get("blocks", []))}
-        referenced_blocks: set[int] = set()
-        if fn.get("blocks"):
-            referenced_blocks.add(0)
+        blocks = fn.get("blocks", [])
+        block_idx_by_id, labels, entries = _control_schedule(blocks, regions, edges, self.ordering_seed)
+        if blocks:
             lines.append(forms["entry"])
-        for blk in fn.get("blocks", []):
-            term = blk["terminator"]
-            ttag = next(iter(term.keys()))
-            tbody = term[ttag]
-            for edge in edges.get(ttag, ()):
-                target = tbody[edge["target"]]
-                if target not in block_idx_by_id:
-                    raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "unknown branch target")
-                referenced_blocks.add(block_idx_by_id[target])
 
-        for bi, blk in enumerate(fn.get("blocks", [])):
-            if bi not in referenced_blocks:
+        for bi, blk in enumerate(blocks):
+            if not labels[bi]:
                 continue
             lines.append(forms["label"].format(i=bi))
-            # Region iteration entry accounting
-            for ri, reg in enumerate(regions):
-                if reg["body_entry"] == blk["identity"]:
-                    for ni in nested_by_region[ri]:
+            for ri, resets in entries.get(blk["identity"], ()):
+                for ni, reset in enumerate(resets):
+                    if reset:
                         lines.append(forms["reset"].format(i=ni))
-                    bound = _int_val(reg["bound"])
-                    lines.append(forms["increment"].format(i=ri, bound=bound))
+                bound = _int_val(regions[ri]["bound"])
+                lines.append(forms["increment"].format(i=ri, bound=bound))
 
             byte_literals: dict[str, int] = {}
             for ins in blk.get("instructions", []):

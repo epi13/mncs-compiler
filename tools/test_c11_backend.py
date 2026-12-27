@@ -77,17 +77,32 @@ class TestC11Backend(unittest.TestCase):
                 data.write_bytes(bad)
                 self.assertEqual(subprocess.run([exe, data], capture_output=True).returncode, 42)
 
-    def test_cold_ordering_seed_needs_no_ordering_executable(self):
+    def test_schedule_seed_and_sorter_reproduce_native_pages(self):
         from unittest.mock import patch
         import bootstrap_gen9
         import gen9
-        proof = json.loads((gen9.RECEIPT.parent / "artifact_order.json").read_bytes())
+        pages = c11._schedule_catalogue()
+        for request, result in pages.items():
+            self.assertEqual(bootstrap_gen9.run_tool("c11_schedule", bytes.fromhex(request)), result)
+        c11._schedule_page.cache_clear()
         with tempfile.TemporaryDirectory() as directory, patch.object(
                 bootstrap_gen9, "run_tool", side_effect=AssertionError("recursive bootstrap")):
-            binary = Path(directory) / "artifact_order"
-            bootstrap_gen9.emit_seed(binary, "artifact_order", proof, proof["target"],
-                                     "artifact_order", 1_000_000)
-            self.assertEqual(gen9.digest(binary.read_bytes()), proof["elf_sha256"])
+            for name in ("c11_schedule", "artifact_order"):
+                proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
+                binary = Path(directory) / name
+                bootstrap_gen9.emit_seed(binary, name, proof, proof["target"], name, 1_000_000)
+                self.assertEqual(gen9.digest(binary.read_bytes()), proof["elf_sha256"])
+        self.assertEqual(c11._schedule_page.cache_info().currsize, len(pages))
+
+    def test_schedule_pages_preserve_labels_and_resets(self):
+        targets = [512] * 1024 + [7, 1024]
+        labels = c11._marks(1025, targets, False)
+        self.assertEqual([i for i, mark in enumerate(labels) if mark], [0, 7, 512, 1024])
+        with self.assertRaisesRegex(c11.C11LoweringError, "unknown branch target"):
+            c11._marks(1025, targets + [1025], False)
+        candidates = [(i, i) for i in range(513)]
+        resets = c11._marks(513, [512] * 1024 + [7, 8], False, candidates, 7)
+        self.assertEqual([i for i, mark in enumerate(resets) if mark], [8, 512])
 
     def test_recursive_roots_across_pages_and_batches(self):
         graph = {i: {i + 1} for i in range(520)}

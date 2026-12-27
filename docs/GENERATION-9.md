@@ -205,6 +205,19 @@ from the original storage. The frozen form preserves historical C output.
 The [aggregate replay](../evidence/gen10-native/aggregate-replay.json)
 records both compiler builds and the comparison of all statement forms.
 
+The [C11 scheduler](../src/compiler/c11_schedule.mncs) marks the entry
+label and every branch destination, including targets of unreferenced
+blocks. It also selects which nested counters to reset at each region
+entry. The adapter supplies dense identity numbers and retains declaration
+order. Each page handles up to 512 candidates and 1,024 targets or body
+members. Marks carry forward when a list spans several pages.
+
+The sorter and scheduler use [13 saved pages](../bootstrap/c11_schedule.json)
+to break the bootstrap cycle. Each key is the complete binary input in hex.
+The cold-build test regenerates all answers, then disables native dispatch
+and reproduces both executables. The [schedule replay](../evidence/gen10-native/schedule-replay.json)
+records the C, executable and wire comparisons for the full compiler.
+
 [C11 control flow](../src/compiler/c11_flow.mncs) defines function
 signatures, local initialization, constants, counters, labels, block
 transfers, returns and failure statements. Each [edge description](../bootstrap/c11_flow.json)
@@ -268,9 +281,9 @@ spellings, canonical arguments and SSA name in order. Each native call
 sorts up to 512 keys or merges two sorted windows, stopping at the first
 exhausted input. The adapter supplies fresh windows, applies the returned
 indices and caches up to 1024 small object layouts. The C11 backend uses the same sorter for record and variant layouts,
-cycle graph nodes and compiler names. The pinned ordering seed already
-contains canonical record layouts. Its cold build reads those fields in
-stored order and checks C and executable digests before first use.
+cycle graph nodes and compiler names. The pinned sorter and scheduler seeds
+contain canonical record layouts. Cold builds read those fields in stored
+order and check C and executable digests before first use.
 The [ordering replay](../evidence/gen10-native/order-replay.json)
 covers uneven runs, duplicate keys, Unicode and the frozen compiler artifact.
 
@@ -335,7 +348,7 @@ The driver passes the eight chaining words to the next page and never
 reuses state between messages. Bootstrap trust checks still use an
 independent host digest. See the [digest replay](../evidence/gen10-native/digest-replay.json).
 
-Eighteen executable tools support discovery, packaging and C11 lowering. Their
+Nineteen executable tools support discovery, packaging and C11 lowering. Their
 compressed VM seeds in [artifacts/gen9](../artifacts/gen9) break this cycle. Gen 10 produced
 the seeds for the shared Gen 9 and Gen 10 transport. The
 [encoder receipt](../evidence/gen9-native-20261225/project_wire.json),
@@ -354,8 +367,9 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [ordering receipt](../evidence/gen9-native-20261225/artifact_order.json),
 [schema receipt](../evidence/gen9-native-20261225/artifact_schema.json),
 [symbol receipt](../evidence/gen9-native-20261225/artifact_symbol.json),
-[provenance receipt](../evidence/gen9-native-20261225/artifact_provenance.json) and
-[instruction receipt](../evidence/gen9-native-20261225/artifact_instruction.json)
+[provenance receipt](../evidence/gen9-native-20261225/artifact_provenance.json),
+[instruction receipt](../evidence/gen9-native-20261225/artifact_instruction.json) and
+[scheduler receipt](../evidence/gen9-native-20261225/c11_schedule.json)
 pin the ordered source digests, target, producer, artifact, C11 and ELF.
 The bootstrap checks local compiler sources and the decompressed artifact,
 then reuses the executable only if its digest matches. Rebuilding the
@@ -363,7 +377,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all eighteen
+input reader to reproduce historical bytes. Newly emitted programs and all nineteen
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -435,6 +449,8 @@ std=../mncs-stdlib/library/std
     --dependency src/compiler/artifact_provenance.mncs tests/artifact_provenance_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/artifact_instruction.mncs \
     tests/artifact_instruction_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_schedule.mncs \
+    tests/c11_schedule_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
     --dependency "$std/byte_writer.mncs" --dependency src/compiler/scalar_ops.mncs \
     --dependency src/compiler/artifact_type.mncs \

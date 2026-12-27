@@ -1,0 +1,43 @@
+mncs 0.19;
+module mncs.compiler.c11_schedule.v1;
+
+// Labels include block zero and every branch destination, even when the
+// branch itself occurs in an unused block. This is not a reachability walk.
+// For counter resets, mark every distinct region whose entry lies inside
+// the enclosing body. Candidate order is declaration order in both modes.
+record Region { entry: u64, identity: u64 }
+record Page { error: u64, marked: [bool; up_to 512] }
+
+fn contains(body: [u64; up_to 1024], entry: u64) -> (result: bool) {
+    iterate i over body carrying found: bool = false {
+        if body[i] == entry { return true; }
+        next found = found;
+    }
+    return found;
+}
+
+fn emit(total: u64, base: u64, owner: u64, prior: [bool; up_to 512],
+        regions: [Region; up_to 512], members: [u64; up_to 1024]) -> (result: Page) {
+    let empty: [bool; 512] = [false; 512];
+    if regions.len != 0 {
+        if prior.len != regions.len { return Page { error: 2, marked: [] }; }
+        iterate i over regions carrying resets: [bool; 512] = empty {
+            let other: Region = regions[i];
+            let nested: bool = other.identity != owner && contains(members, other.entry);
+            next resets = replace(resets, i, prior[i] || nested);
+        }
+        return Page { error: 0, marked: resets[0..regions.len] };
+    }
+    if base > total { return Page { error: 2, marked: [] }; }
+    if prior.len > total - base { return Page { error: 2, marked: [] }; }
+    let initial: [bool; 512] = copy_span(empty, 0, prior, 0, prior.len);
+    let start: [bool; 512] = replace(initial, 0, base == 0 || initial[0]);
+    iterate j over members carrying marks: [bool; 512] = start {
+        let target: u64 = members[j];
+        if target >= total { return Page { error: 1, marked: [] }; }
+        let local: bool = target >= base && target < base + prior.len;
+        let pos: u64 = select(local, target, base) - base;
+        next marks = replace(marks, pos, local || marks[pos]);
+    }
+    return Page { error: 0, marked: marks[0..prior.len] };
+}
