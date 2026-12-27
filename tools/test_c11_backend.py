@@ -687,6 +687,20 @@ int main(int argc, char **argv) {
                          ", ".join(map(str, literals.values())) + "};")
         self.assertEqual(rendered[-1], "    seq.data = _sd_4096;")
 
+    def test_named_codec_forms(self):
+        values = dict(x="arg", ct="T", field="{x}", i=22, d=3, helper="H", s="S", base="val->", child="node")
+        forms = [c11._Form(text, values) for text in c11.codec_catalogue().values()]
+        actual = c11._render_forms(forms)
+        for form in forms:
+            self.assertEqual(actual[id(form)], form.text.format(**values))
+
+    def test_nested_codec_references_cross_pages(self):
+        field = "Ω{x}\0base\0" * 400
+        path = c11._Form("{x}.f_{field}", dict(x="a", field=field))
+        rows = [path] + [c11._Form("{x}", dict(x=path)) for _ in range(4096)]
+        rows.append(c11._Form("{{{x}}}", dict(x=rows[-1])))
+        self.assertEqual(c11._render_forms(rows)[id(rows[-1])], "{a.f_" + field + "}")
+
     def test_declaration_members_cross_renderer_pages(self):
         layout = c11._declaration("record", 0, False, False, True, False)
         names = [str(i) for i in range(2050)] + ["Ω{type}" * 1000]

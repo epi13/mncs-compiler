@@ -141,6 +141,14 @@ its element type in the type slot. The adapter inserts field identifiers
 unchanged between fragments, so braces in those names are never parsed.
 Member lists can span requests without changing the order of definitions.
 
+Part 7 resolves named slots using the binding table alone. Unknown
+names fail even if they coincide with positional operands. The host
+queues nested forms before their uses. For a deferred expression or a
+value exceeding 128 bytes, the slot carries its name between NUL bytes.
+Literal C templates contain no NUL. Values containing NUL also travel
+by reference. The adapter expands each reference once after rendering,
+so substituted bytes cannot introduce more slots or references.
+
 Each result fragment occupies at most 2,048 bytes including the delimiter.
 The byte writer replaces its final LF with 255, which cannot appear in
 UTF-8. This preserves embedded newlines. The adapter rejoins fragments

@@ -415,8 +415,12 @@ for scalar reads, aggregate traversal, variant dispatch and JSON output.
 The [codec traversal planner](../src/compiler/c11_codec_walk.mncs) chooses
 forms and child visits from type facts. Its actions cover byte reads,
 field separators, finite payload cases, helper registration and tail
-continuations. The host keeps a stack of suspended visits and binds
-field names and temporary indices. The [traversal replay](../evidence/gen10-native/codec-walk-replay.json)
+continuations. The host keeps a stack of suspended visits and queues
+expressions before their uses. The [renderer](../src/compiler/c11_render.mncs)
+binds named slots in all 57 forms, type names and driver templates.
+The adapter resolves references to earlier expressions and opaque long
+values after each page. The [named binding replay](../evidence/gen10-native/c11-named-replay.json)
+compares 112 reader and printer outputs against the previous formatter. The [traversal replay](../evidence/gen10-native/codec-walk-replay.json)
 compares 162 reader and printer outputs including nested sequences,
 recursive lists and mutually recursive variants. For recursive
 inputs the host registers the reader prototype before visiting payload fields.

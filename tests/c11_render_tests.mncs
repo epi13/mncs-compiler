@@ -125,3 +125,14 @@ test declaration_splices() -> (result: TestResult) {
         renderer.render(renderer.Statement { ..item, part: 1, indent: false }) == c &&
         renderer.render(renderer.Statement { ..item, part: 2, indent: false }) == d, 12933));
 }
+
+test named_slots() -> (result: TestResult) {
+    // {x}{{{x}}} with an opaque value containing braces.
+    let base: renderer.Statement = row([123,120,125,123,123,123,120,125,125,125]);
+    let value: renderer.Span = renderer.Span { key: [120], text: [123,105,125] };
+    let named: renderer.Statement = renderer.Statement { ..base, indent: false, part: 7, bindings: [value] };
+    let missing: renderer.Statement = renderer.Statement { ..named, bindings: [] };
+    let expected: [byte; up_to 2048] = [123,105,125,123,123,105,125,125,10];
+    let failed: [byte; up_to 2048] = renderer.render(missing);
+    return from_assertion(equals_bool(true, renderer.render(named) == expected && failed.len == 0, 12934));
+}

@@ -208,12 +208,42 @@ def codec_catalogue():
     return _verified_catalogue("c11_codec", "c89a6556ff06e97ae632345bd140c9b6987b4d42c75ff6986ba7766b0f4b4a0f")["forms"]
 
 
-def _form(key, **values):
-    return codec_catalogue()[key].format(**values)
+class _Form(NamedTuple):
+    text: str
+    values: dict
+    margin: str = ""
 
 
-def _emit_form(lines, indent, key, **values):
-    lines.extend(indent + line for line in _form(key, **values).splitlines())
+def _render_forms(forms):
+    """Batch dependent forms in creation order, including nested access paths."""
+    from gen9 import sequence, u64
+
+    def requests():
+        for form in forms:
+            pairs = []
+            for key, value in form.values.items():
+                raw = b"" if isinstance(value, _Form) else str(value).encode("utf-8", "surrogatepass")
+                # Carry a reference for paths that have yet to be rendered
+                # or exceed a slot. No literal C template contains NUL.
+                if isinstance(value, _Form) or len(raw) > 128 or b"\0" in raw:
+                    raw = b"\0" + key.encode() + b"\0"
+                pairs.append(sequence(key.encode()) + sequence(raw))
+            yield [_Statement(form.text, part=7, bindings=u64(len(pairs)) + b"".join(pairs))]
+
+    results = {}
+    for form, text in zip(forms, _render_functions(requests()), strict=True):
+        parts = text.split("\0")
+        for i in range(1, len(parts), 2):
+            value = form.values[parts[i]]
+            parts[i] = results[id(value)] if isinstance(value, _Form) else str(value)
+        results[id(form)] = form.margin + "".join(parts)
+    return results
+
+
+@lru_cache(maxsize=8192)
+def _named(text, **values):
+    form = _Form(text, values)
+    return _render_forms([form])[id(form)]
 
 
 @lru_cache(maxsize=1)
@@ -1112,7 +1142,7 @@ class C11Emitter:
         fields = norm_fields if self.ordering_seed else _ordered(norm_fields, key=lambda p: p[0])
         field_ctys = [(fname, self.c_type(fty)) for fname, fty in fields]
         layout = self._layout("record", populated=bool(fields))
-        cname = layout.name.format(i=len(self.type_names))
+        cname = _named(layout.name, i=len(self.type_names))
         self.type_names[key] = cname
         self.record_fields[cname] = fields
         self.type_defs.append(layout.define(cname, layout.fields(field_ctys)))
@@ -1146,8 +1176,8 @@ class C11Emitter:
         layout = self._layout("finite", boxed=is_boxed, populated=any(v["payload"] for v in variants))
         if layout.pointer:
             # Register the pointer before descending into recursive payloads.
-            struct_name = layout.name.format(i=len(self.type_names))
-            cname = layout.pointer.format(name=struct_name)
+            struct_name = _named(layout.name, i=len(self.type_names))
+            cname = _named(layout.pointer, name=struct_name)
             self.type_names[key] = cname
             self.boxed_finites.add(cname)
             self.forward_decls.append([_Statement(layout.forward, out=struct_name, a=cname)])
@@ -1158,7 +1188,7 @@ class C11Emitter:
             fields = member.fields((f["name"], self.c_type(f["ty"])) for f in payload)
             members.extend(member.define(variant["discriminant"], fields))
         if not layout.pointer:
-            struct_name = cname = layout.name.format(i=len(self.type_names))
+            struct_name = cname = _named(layout.name, i=len(self.type_names))
             self.type_names[key] = cname
         self.finite_struct_names[cname] = struct_name
         self.finite_variants[cname] = variants
@@ -1176,7 +1206,7 @@ class C11Emitter:
         if key in self.type_names:
             return self.type_names[key]
         layout = self._layout("sequence")
-        cname = layout.name.format(i=len(self.type_names))
+        cname = _named(layout.name, i=len(self.type_names))
         self.type_names[key] = cname
         self.seq_info[cname] = (elem_ct, elem_ty, cap)
         self.type_defs.append(layout.define(cname, (), elem_ct))
@@ -1397,16 +1427,34 @@ class C11Emitter:
     def _codec(self, ty, x, lines, indent, mode):
         # Suspend the parent at each native visit. No Python recursion is
         # needed to resume a sequence, record or finite payload.
-        work = [self._codec_steps(ty, x, lines, indent, mode)]
+        forms, groups = [], []
+        start = len(lines)
+        work = [self._codec_steps(ty, x, lines, indent, mode, forms, groups)]
         while work:
             child = next(work[-1], None)
             if child is None:
                 work.pop()
             else:
-                work.append(self._codec_steps(*child))
+                work.append(self._codec_steps(*child, forms, groups))
+        rendered = _render_forms(forms)
+        lines[start:] = [rendered[id(row)] for row in lines[start:]]
+        for dest, group in groups:
+            dest.append("\n".join(rendered[id(row)] for row in group))
 
-    def _codec_steps(self, ty, x, lines, indent, mode):
+    def _codec_steps(self, ty, x, lines, indent, mode, forms, groups):
         from gen9 import sequence
+
+        def queue(text, margin="", **data):
+            row = _Form(text, data, margin)
+            forms.append(row)
+            return row
+
+        def expression(key, **data):
+            return queue(codec_catalogue()[key], **data)
+
+        def emit(margin, key, **data):
+            for text in codec_catalogue()[key].splitlines():
+                lines.append(queue(text, margin, **data))
 
         read = mode == "read"
         ct = self.c_type(ty)
@@ -1415,7 +1463,7 @@ class C11Emitter:
         variants = self.finite_variants.get(ct, ())
         tails = {v["discriminant"] for v in variants if boxed and not read and v["payload"]
                  and self.c_type(v["payload"][-1]["ty"]) == ct}
-        values = dict(x=x, ct=ct, i=len(lines), base="val->" if boxed else f"({x}).")
+        values = dict(x=x, ct=ct, i=len(lines), base="val->" if boxed else queue("({x}).", x=x))
         child = None
         if kind == "sequence":
             values["ct"], child, _ = self.seq_info[ct]
@@ -1432,9 +1480,9 @@ class C11Emitter:
             nonlocal lines
             for op, form, spaces in program:
                 if op in (1, 10):
-                    _emit_form(lines, margin if op == 1 else "", form, **data)
+                    emit(margin if op == 1 else "", form, **data)
                 elif op == 2:
-                    yield nested, _form(form, **data), lines, margin + " " * spaces, mode
+                    yield nested, expression(form, **data), lines, margin + " " * spaces, mode
                 elif op == 3:
                     for pos, (name, field_ty) in enumerate(self.record_fields[ct]):
                         yield from steps(plan("field", first=pos == 0), dict(data, field=name), margin, field_ty)
@@ -1453,15 +1501,15 @@ class C11Emitter:
                         return
                     self.printed_helpers.add(data["helper"])
                     protos = self.read_protos if read else self.print_protos
-                    protos.append(_form(mode + "_proto", **data))
+                    groups.append((protos, [expression(mode + "_proto", **data)]))
                     lines, margin = [], "    "
-                    _emit_form(lines, "", mode + "_helper", **data)
+                    emit("", mode + "_helper", **data)
                     data["i"] = len(lines)
                 elif op == 7:
                     bodies = self.read_bodies if read else self.print_bodies
-                    bodies.append("\n".join(lines))
+                    groups.append((bodies, lines))
                 elif op == 8:
-                    _emit_form(lines, margin, "tail_next", child=_form("write_payload", **data))
+                    emit(margin, "tail_next", child=expression("write_payload", **data))
                 elif op == 9:
                     margin = " " * spaces
                 else:
@@ -1600,13 +1648,13 @@ class C11Emitter:
             ty = inp["ty"]
             ct = self.c_type(ty)
             item = self._driver(embedded=True, ty=ty)
-            arg = item["name"].format(i=i)
-            aliases.append(item["alias"].format(type=ct, i=i))
-            params.append(item["parameter"].format(i=i, arg=arg))
+            arg = _named(item["name"], i=i)
+            aliases.append(_named(item["alias"], type=ct, i=i))
+            params.append(_named(item["parameter"], i=i, arg=arg))
             args.append(arg)
             if item["check"]:
-                checks.append(item["check"].format(arg=arg, bound=_bound_ceiling(ty["sequence"]["bound"])))
-        wrapper = plan["wrapper"].format(result=result, aliases="".join(aliases), params=", ".join(params) or "void",
+                checks.append(_named(item["check"], arg=arg, bound=_bound_ceiling(ty["sequence"]["bound"])))
+        wrapper = _named(plan["wrapper"], result=result, aliases="".join(aliases), params=", ".join(params) or "void",
                                          checks="".join(checks), entry=self.fn_c_names[entry_fn_id], args=", ".join(args))
         return self._translation_unit(plan, protos, bodies, wrapper)
 
@@ -1636,13 +1684,13 @@ class C11Emitter:
         call_args = []
         for ai, inp in enumerate(entry_fn.get("inputs", [])):
             ct = self.c_type(inp["ty"])
-            aname = plan["name"].format(i=ai)
-            driver.append(argument.format(type=ct, name=aname))
+            aname = _named(plan["name"], i=ai)
+            driver.append(_named(argument, type=ct, name=aname))
             self._emit_bin_reader_for_type(inp["ty"], aname, driver, indent="    ")
             call_args.append(aname)
         driver[1:1] = self.read_protos + self.read_bodies
         driver.extend(checks)
-        driver.append(invoke.format(type=ret_ct, entry=entry_cname, args=", ".join(call_args)))
+        driver.append(_named(invoke, type=ret_ct, entry=entry_cname, args=", ".join(call_args)))
         for section in plan["output"]:
             if section == 16:
                 self._emit_json_printer(ret_ty, "res", driver, indent="    ")

@@ -62,6 +62,14 @@ fn indexed(s: Cursor, row: Statement, i: u64, key: [byte; up_to 1024]) -> (resul
 
 fn close(s: Cursor, row: Statement, i: u64) -> (result: Cursor) {
     let key: [byte; up_to 1024] = row.text[s.start..i];
+    // Named forms have their own namespace. A missing slot must never
+    // fall through to a positional operand with the same spelling.
+    if row.part == 7 {
+        if key.len == 0 || key.len > 16 { return Cursor { ..s, ok: false }; }
+        let name_key: [byte; up_to 16] = key[0..key.len];
+        let bound_value: Cursor = lookup(s, row, name_key);
+        return Cursor { ..bound_value, start: i + 1, hole: false };
+    }
     let out: [byte; up_to 1024] = [111,117,116];
     let ty: [byte; up_to 1024] = [116,121,112,101];
     let value: [byte; up_to 1024] = [118,97,108,117,101];
@@ -172,7 +180,7 @@ fn assemble(row: Statement) -> (result: [byte; up_to 2048]) {
 // fragments. Emit either side of the splice without bounding the full
 // argument list or counting its fragments as separate lines in the body.
 fn render(row: Statement) -> (result: [byte; up_to 2048]) {
-    if row.part == 0 { return line_bytes(row); }
+    if row.part == 0 || row.part == 7 { return line_bytes(row); }
     if row.part >= 3 && row.part <= 6 { return assemble(row); }
     if row.part > 2 { return []; }
     let args: [byte; up_to 1024] = [123,97,114,103,115,125];
