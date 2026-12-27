@@ -229,7 +229,14 @@ covers backedge swaps, nested loop counters and compiler output parity.
 [C11 runtime profiles](../src/compiler/c11_runtime.mncs) select the arena,
 numeric helpers, binary input driver and JSON result framing. Only the
 frozen profile includes the historical arithmetic functions. The current
-profile checks for unread bytes before calling the entry point. The host
+profile checks for unread bytes before calling the entry point. The
+runtime also supplies argument initialization and the entry call template.
+The current JSON driver returns failure on a short write or failed flush.
+The frozen compiler retains its original unchecked output status for
+reproducibility. Verify its complete output independently. The
+[output replay](../evidence/gen10-native/output-replay.json) covers both
+profiles, small and large writes to `/dev/full`, and the streamed compiler
+result. The byte-page writer already checks its writes. The host
 still walks the argument and result schemas to emit typed reads and writes.
 The [runtime replay](../evidence/gen10-native/runtime-replay.json) compares
 both compiler profiles and all seven bootstrap tools with their pinned C.

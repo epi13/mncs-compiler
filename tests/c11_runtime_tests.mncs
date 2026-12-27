@@ -11,5 +11,5 @@ test runtime_profiles() -> (result: TestResult) {
     return from_assertion(equals_bool(true, current.header.len == 3 && frozen.header.len == 7
         && current.driver.len == 3 && frozen.driver.len == 2 && current.driver[2] == 9
         && current.driver[0] == frozen.driver[0] && current.driver[1] == frozen.driver[1]
-        && strict.chunks[0].len > 0, 12039));
+        && current.output[1] == 13 && frozen.output[1] == 11 && strict.chunks[0].len > 0, 12039));
 }

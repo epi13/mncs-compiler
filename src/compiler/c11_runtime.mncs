@@ -4,11 +4,11 @@ module mncs.compiler.c11_runtime.v1;
 // Section indices are shared by both profiles. Only frozen compiler
 // rebuilds include the old arithmetic helpers and omit the EOF check.
 record Section { chunks: [[byte; up_to 512]; up_to 16] }
-record Profile { header: [u64; up_to 7], driver: [u64; up_to 3] }
+record Profile { header: [u64; up_to 7], driver: [u64; up_to 3], output: [u64; 5] }
 
 fn profile(frozen: bool) -> (result: Profile) {
-    if frozen { return Profile { header: [0,1,2,3,4,5,6], driver: [7,8] }; }
-    return Profile { header: [0,2,4], driver: [7,8,9] };
+    if frozen { return Profile { header: [0,1,2,3,4,5,6], driver: [7,8], output: [10,11,12,14,15] }; }
+    return Profile { header: [0,2,4], driver: [7,8,9], output: [10,13,12,14,15] };
 }
 
 fn arena_0() -> (result: [byte; up_to 512]) {
@@ -454,9 +454,28 @@ fn byte_page() -> (result: Section) {
     return Section { chunks: [[32,32,32,32,105,102,32,40,102,112,117,116,99,40,114,101,115,46,102,95,97,102,116,101,114,32,63,32,49,32,58,32,48,44,32,115,116,100,111,117,116,41,32,61,61,32,69,79,70,41,32,114,101,116,117,114,110,32,49,59,10,32,32,32,32,102,111,114,32,40,117,105,110,116,54,52,95,116,32,105,32,61,32,48,59,32,105,32,60,32,114,101,115,46,102,95,98,108,111,99,107,115,46,108,101,110,59,32,43,43,105,41,32,123,10,32,32,32,32,32,32,32,32,102,111,114,32,40,117,105,110,116,54,52,95,116,32,106,32,61,32,48,59,32,106,32,60,32,114,101,115,46,102,95,98,108,111,99,107,115,46,100,97,116,97,91,105,93,46,102,95,99,104,117,110,107,115,46,108,101,110,59,32,43,43,106,41,32,123,10,32,32,32,32,32,32,32,32,32,32,32,32,115,105,122,101,95,116,32,110,32,61,32,114,101,115,46,102,95,98,108,111,99,107,115,46,100,97,116,97,91,105,93,46,102,95,99,104,117,110,107,115,46,100,97,116,97,91,106,93,46,108,101,110,59,10,32,32,32,32,32,32,32,32,32,32,32,32,105,102,32,40,110,32,38,38,32,102,119,114,105,116,101,40,114,101,115,46,102,95,98,108,111,99,107,115,46,100,97,116,97,91,105,93,46,102,95,99,104,117,110,107,115,46,100,97,116,97,91,106,93,46,100,97,116,97,44,32,49,44,32,110,44,32,115,116,100,111,117,116,41,32,33,61,32,110,41,32,114,101,116,117,114,110,32,49,59,10,32,32,32,32,32,32,32,32,125,10,32,32,32,32,125,10,32,32,32,32,102,114,101,101,40,114,97,119,41,59,10,32,32,32,32,114,101,116,117,114,110,32,102,102,108,117,115,104,40,115,116,100,111,117,116,41,32,61,61,32,69,79,70,59,10,125,10]] };
 }
 
-record Catalogue { current: Profile, frozen: Profile, sections: [Section; 13] }
+// Observe both buffered flush failure and earlier short writes.
+fn checked_end() -> (result: Section) {
+    //     fputs("}\n", stdout);
+    //     free(raw);
+    //     return fflush(stdout) == EOF || ferror(stdout);
+    // }
+    return Section { chunks: [[32,32,32,32,102,112,117,116,115,40,34,125,92,110,34,44,32,115,116,100,111,117,116,41,59,10,32,32,32,32,102,114,101,101,40,114,97,119,41,59,10,32,32,32,32,114,101,116,117,114,110,32,102,102,108,117,115,104,40,115,116,100,111,117,116,41,32,61,61,32,69,79,70,32,124,124,32,102,101,114,114,111,114,40,115,116,100,111,117,116,41,59,10,125]] };
+}
+
+fn argument() -> (result: Section) {
+    //     {type} {name}; memset(&{name}, 0, sizeof({name}));
+    return Section { chunks: [[32,32,32,32,123,116,121,112,101,125,32,123,110,97,109,101,125,59,32,109,101,109,115,101,116,40,38,123,110,97,109,101,125,44,32,48,44,32,115,105,122,101,111,102,40,123,110,97,109,101,125,41,41,59]] };
+}
+
+fn invoke() -> (result: Section) {
+    //     {type} res = {entry}({args});
+    return Section { chunks: [[32,32,32,32,123,116,121,112,101,125,32,114,101,115,32,61,32,123,101,110,116,114,121,125,40,123,97,114,103,115,125,41,59]] };
+}
+
+record Catalogue { current: Profile, frozen: Profile, sections: [Section; 16] }
 
 fn catalogue() -> (result: Catalogue) {
     return Catalogue { current: profile(false), frozen: profile(true),
-        sections: [arena(), intrinsics(), bits(), operations(), conversions(), unsigned_ops(), signed_ops(), reader(), driver(), strict(), output_start(), output_end(), byte_page()] };
+        sections: [arena(), intrinsics(), bits(), operations(), conversions(), unsigned_ops(), signed_ops(), reader(), driver(), strict(), output_start(), output_end(), byte_page(), checked_end(), argument(), invoke()] };
 }

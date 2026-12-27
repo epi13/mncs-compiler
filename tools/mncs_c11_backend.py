@@ -217,7 +217,7 @@ def _codec_kind(ty):
 
 @lru_cache(maxsize=1)
 def runtime_catalogue():
-    return _verified_catalogue("c11_runtime", "1b5507d18a57deca810faece6b7674a93f61d96b98cedd31ce4b4e627be26b32")
+    return _verified_catalogue("c11_runtime", "1a5ad33b167f897d42e6450e87aefa8ce36730a16f64d3c8e5a20d67ef0c14a7")
 
 
 @lru_cache(maxsize=1)
@@ -1187,19 +1187,19 @@ class C11Emitter:
         ret_ct = self.c_type(ret_ty)
 
         reader, main, *checks = self._runtime_parts("driver")
+        output_start, output_end, page_output, argument, invoke = self._runtime_parts("output")
         # Preserve logical line indices used to name generated temporaries.
         driver = [reader, *main.splitlines()]
         call_args = []
         for ai, inp in enumerate(entry_fn.get("inputs", [])):
             ct = self.c_type(inp["ty"])
             aname = f"a_{ai}"
-            driver.append(f"    {ct} {aname}; memset(&{aname}, 0, sizeof({aname}));")
+            driver.append(argument.format(type=ct, name=aname))
             self._emit_bin_reader_for_type(inp["ty"], aname, driver, indent="    ")
             call_args.append(aname)
         driver[1:1] = self.read_protos + self.read_bodies
         driver.extend(checks)
-        driver.append(f"    {ret_ct} res = {entry_cname}({', '.join(call_args)});")
-        output_start, output_end, page_output = runtime_catalogue()["sections"][10:13]
+        driver.append(invoke.format(type=ret_ct, entry=entry_cname, args=", ".join(call_args)))
         if byte_page:
             driver.append(page_output)
         else:

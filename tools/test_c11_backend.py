@@ -490,6 +490,16 @@ int main(int argc, char **argv) {
                     else:
                         self.assertEqual(reply["status"], "trap")
 
+    @unittest.skipUnless(shutil.which("cc") and Path("/dev/full").exists(), "requires cc and /dev/full")
+    def test_runtime_reports_buffered_output_failure(self):
+        source = c11.C11Emitter(self.add_one_module()).emit_runtime_binary("mncs:0.2:function:t::add1")
+        with tempfile.TemporaryDirectory() as directory:
+            exe, data = Path(directory) / "program", Path(directory) / "input"
+            subprocess.run(["cc", "-std=c11", "-x", "c", "-", "-lm", "-o", exe],
+                           input=source.encode(), check=True)
+            data.write_bytes((41).to_bytes(8, "little"))
+            self.assertEqual(subprocess.run([exe, data, "/dev/full"]).returncode, 1)
+
     def unsigned_increment(self, bits, intent="checked"):
         module = self.add_one_module()
         fn = module["functions"][0]

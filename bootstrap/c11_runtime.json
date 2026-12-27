@@ -1,6 +1,6 @@
 {
-  "source_sha256": "37856720223691e5f45d2d6a4df941ff55a6fd357fbc78032d1c4062d00b14ba",
-  "artifact_id": "sha256:6be5e525dfec903e45cd0e62d4153599ca446fbbd159d6954d91a6932a1fd18d",
+  "source_sha256": "1e0c32e7579327b74ca03402742fb06fc9ea59ef5ef3684ccd89a1f9b3de2931",
+  "artifact_id": "sha256:f1e0592d7fb40d216097b2df84eb59f1e82a4ad470dc7c11d9b2815364bef13b",
   "current": {
     "driver": [
       7,
@@ -11,6 +11,13 @@
       0,
       2,
       4
+    ],
+    "output": [
+      10,
+      13,
+      12,
+      14,
+      15
     ]
   },
   "frozen": {
@@ -26,6 +33,13 @@
       4,
       5,
       6
+    ],
+    "output": [
+      10,
+      11,
+      12,
+      14,
+      15
     ]
   },
   "sections": [
@@ -41,6 +55,9 @@
     "    if (rb.pos != rb.len) mncs_trap(\"trailing bytes after arguments\");",
     "    fputs(\"{\\\"status\\\":\\\"ok\\\",\\\"value\\\":\", stdout);",
     "    fputs(\"}\\n\", stdout);\n    fflush(stdout);\n    free(raw);\n    return 0;\n}",
-    "    if (fputc(res.f_after ? 1 : 0, stdout) == EOF) return 1;\n    for (uint64_t i = 0; i < res.f_blocks.len; ++i) {\n        for (uint64_t j = 0; j < res.f_blocks.data[i].f_chunks.len; ++j) {\n            size_t n = res.f_blocks.data[i].f_chunks.data[j].len;\n            if (n && fwrite(res.f_blocks.data[i].f_chunks.data[j].data, 1, n, stdout) != n) return 1;\n        }\n    }\n    free(raw);\n    return fflush(stdout) == EOF;\n}\n"
+    "    if (fputc(res.f_after ? 1 : 0, stdout) == EOF) return 1;\n    for (uint64_t i = 0; i < res.f_blocks.len; ++i) {\n        for (uint64_t j = 0; j < res.f_blocks.data[i].f_chunks.len; ++j) {\n            size_t n = res.f_blocks.data[i].f_chunks.data[j].len;\n            if (n && fwrite(res.f_blocks.data[i].f_chunks.data[j].data, 1, n, stdout) != n) return 1;\n        }\n    }\n    free(raw);\n    return fflush(stdout) == EOF;\n}\n",
+    "    fputs(\"}\\n\", stdout);\n    free(raw);\n    return fflush(stdout) == EOF || ferror(stdout);\n}",
+    "    {type} {name}; memset(&{name}, 0, sizeof({name}));",
+    "    {type} res = {entry}({args});"
   ]
 }
