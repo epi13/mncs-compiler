@@ -100,11 +100,17 @@ Independent builder seeds remain available for qualification. The combined
 entry needs a 2,000,000-byte decompression limit and no cold projection.
 
 The combined entry resumes the walker against the same tables until it
-finishes, fills 32 pages or has fewer than 128 free stack slots. Every
-page removes up to 128 frames and can replace them with up to 256. If
-the stack contains fewer than 128 frames, a full result still fits.
-Failure discards the batch and reports an invalid item relative to its
-start. The host adds the size of previously completed batches.
+finishes or fills 32 pages. A page consumes up to 128 tail frames and
+returns up to 256. When the result crosses the 4,096-frame boundary,
+MNCS saves a full block and keeps the remainder in the tail. Emptying
+the tail immediately restores the newest saved block. Thus a returned
+empty tail signals completion. The 4,096 saved blocks plus the tail
+cover the maximum node count and an extra case frame.
+
+The continuation includes the cumulative item count for the current
+group of roots. The encoder uses it to locate invalid items across
+calls and discards the failed batch. Python serializes the complete
+continuation without choosing which ancestors to retain.
 
 **Repeated array limit.** The first continuation implementation used a
 flat buffer initialized with `[empty; 8192]`. The qualified VM emitter
@@ -141,8 +147,7 @@ partial byte runs that resume on another page. Schema indices use 24 bits,
 so frame schema 16777216 is reserved for embedded case sequencing.
 An empty stack starts a batch. Its first ordinal, root count and suite
 size determine whether to emit the switch header and default branch.
-The host keeps spilled frames and joins finished chunks.
-Building a standalone
+The host relays continuations and joins finished chunks. Building a standalone
 runtime needs no case inputs, so this tool requires no bootstrap projection.
 
 **Open compiler pressure on record equality.** In the Gen 10 closure

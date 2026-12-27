@@ -317,9 +317,12 @@ branches of a compiled byte echo program.
 Each table holds at most 4,096 blocks of 4,096 nodes. The combined
 encoder reuses those tables for up to 32 walker pages per call. Each
 page takes up to 512 steps and emits up to 256 chunks. MNCS keeps
-older frames on a 4,096-frame stack while the walker processes the
-newest 128. The adapter passes up to 2,048 frames on resumption and
-retains any older ancestors. A new call rebuilds both tables.
+the active stack in a tail of up to 4,096 frames and spills complete
+blocks as it descends. The walker processes up to 128 frames from the
+tail. The adapter returns the continuation unchanged on each new call,
+which rebuilds both input tables. Deep continuations therefore increase
+transport cost. The [stack replay](../evidence/gen10-native/argument-stack-replay.json)
+checks block boundaries and a recursive input 9,000 levels deep.
 
 The [continuation replay](../evidence/gen10-native/argument-continuation-replay.json)
 checks a 5,000-level recursive input. A sequence of 4,096 booleans now

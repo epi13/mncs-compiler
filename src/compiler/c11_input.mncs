@@ -90,50 +90,95 @@ fn values_table(facts: [[values.Fact; up_to 4096]; up_to 4096], shape: Shape) ->
 // Resume up to 32 walker pages against the same two tables. Each page
 // sees the newest 128 frames and can return 256. The first page may
 // start empty, in which case the wire encoder creates the root.
+record Resume {
+    blocks: [[walk.Frame; up_to 4096]; up_to 4096], offset: u64, tail: [walk.Frame; up_to 4096]
+}
 record Batch {
-    frames: [walk.Frame; up_to 4096], pages: [[args.Chunk; up_to 256]; up_to 32],
-    error: u64, invalid: u64
+    resume: Resume, pages: [[args.Chunk; up_to 256]; up_to 32], error: u64, invalid: u64
+}
+record Stack {
+    blocks: [[walk.Frame; up_to 4096]; 4096], used: u64, tail: [walk.Frame; 4096], depth: u64
 }
 record Pending {
-    stack: [walk.Frame; 4096], depth: u64, pages: [[args.Chunk; up_to 256]; 32], used: u64, size: u64
+    stack: Stack, pages: [[args.Chunk; up_to 256]; 32], used: u64, size: u64
+}
+
+fn start() -> (result: Resume) {
+    return Resume { blocks: [], offset: 0, tail: [] };
+}
+
+fn restore(r: Resume) -> (result: Stack) {
+    let zero: walk.Frame = walk.Frame { node: 0, schema: 0, step: 0 };
+    let tail: [walk.Frame; 4096] = [zero; 4096];
+    let empty: [walk.Frame; up_to 4096] = [];
+    let blocks: [[walk.Frame; up_to 4096]; 4096] = [empty; 4096];
+    return Stack { blocks: copy_span(blocks, 0, r.blocks, 0, r.blocks.len), used: r.blocks.len,
+        tail: copy_span(tail, 0, r.tail, 0, r.tail.len), depth: r.tail.len };
+}
+
+// Only complete blocks are spilled. Reload the newest block as soon
+// as the tail empties, so an empty tail always means traversal is done.
+fn update(s: Stack, base: u64, frames: [walk.Frame; up_to 256]) -> (result: Stack) {
+    let depth: u64 = base + frames.len;
+    if depth == 0 && s.used != 0 {
+        let saved: [walk.Frame; up_to 4096] = s.blocks[s.used - 1];
+        return Stack { ..s, used: s.used - 1, tail: copy_span(s.tail, 0, saved, 0, 4096), depth: 4096 };
+    }
+    if depth <= 4096 {
+        return Stack { ..s, tail: copy_span(s.tail, base, frames, 0, frames.len), depth: depth };
+    }
+    let room: u64 = 4096 - base;
+    let full: [walk.Frame; 4096] = copy_span(s.tail, base, frames, 0, room);
+    let rest: u64 = depth - 4096;
+    return Stack { blocks: replace(s.blocks, s.used, full[0..4096]), used: s.used + 1,
+        tail: copy_span(s.tail, 0, frames, room, rest), depth: rest };
 }
 
 fn finish(s: Pending) -> (result: Batch) {
-    let stack: [walk.Frame; 4096] = s.stack;
+    let stack: Stack = s.stack;
+    let blocks: [[walk.Frame; up_to 4096]; 4096] = stack.blocks;
+    let tail: [walk.Frame; 4096] = stack.tail;
     let pages: [[args.Chunk; up_to 256]; 32] = s.pages;
-    return Batch { frames: stack[0..s.depth], pages: pages[0..s.used], error: 0, invalid: 0 };
+    let r: Resume = Resume { blocks: blocks[0..stack.used], offset: s.size, tail: tail[0..stack.depth] };
+    return Batch { resume: r, pages: pages[0..s.used], error: 0, invalid: 0 };
 }
 
 fn encode(types: [[walk.Node; up_to 4096]; up_to 4096], nodes: [[walk.Node; up_to 4096]; up_to 4096],
-        runs: [[wire.Run; up_to 4096]; up_to 4096], frames: [walk.Frame; up_to 2048],
+        runs: [[wire.Run; up_to 4096]; up_to 4096], r: Resume,
         literal: bool, first: u64, total: u64, count: u64) -> (result: Batch) {
     let zero: walk.Frame = walk.Frame { node: 0, schema: 0, step: 0 };
-    let stack: [walk.Frame; 4096] = [zero; 4096];
     let window: [walk.Frame; 128] = [zero; 128];
     let empty: [args.Chunk; up_to 256] = [];
-    let init: Pending = Pending { stack: copy_span(stack, 0, frames, 0, frames.len),
-        depth: frames.len, pages: [empty; 32], used: 0, size: 0 };
+    let init: Pending = Pending { stack: restore(r), pages: [empty; 32], used: 0, size: r.offset };
     iterate i up_to 32 carrying s: Pending = init {
-        if (i != 0 && s.depth == 0) || s.depth > 3968 { return finish(s); }
-        let n: u64 = select(s.depth > 128, 128, s.depth);
-        let base: u64 = s.depth - n;
-        let active: [walk.Frame; 128] = copy_span(window, 0, s.stack, base, n);
+        let stack: Stack = s.stack;
+        if i != 0 && stack.depth == 0 { return finish(s); }
+        let n: u64 = select(stack.depth > 128, 128, stack.depth);
+        let base: u64 = stack.depth - n;
+        let active: [walk.Frame; 128] = copy_span(window, 0, stack.tail, base, n);
         let page: wire.Page = wire.emit(types, nodes, runs, active[0..n], literal, first, total, count);
         if page.error != 0 || page.invalid != 0 {
-            return Batch { frames: [], pages: [], error: page.error,
+            return Batch { resume: start(), pages: [], error: page.error,
                 invalid: select(page.invalid == 0, 0, s.size + page.invalid) };
         }
-        next s = Pending { stack: copy_span(s.stack, base, page.frames, 0, page.frames.len),
-            depth: base + page.frames.len, pages: replace(s.pages, i, page.chunks), used: i + 1,
-            size: s.size + page.chunks.len };
+        if stack.used == 4096 && base + page.frames.len > 4096 {
+            return Batch { resume: start(), pages: [], error: 6, invalid: 0 };
+        }
+        next s = Pending { stack: update(stack, base, page.frames),
+            pages: replace(s.pages, i, page.chunks), used: i + 1, size: s.size + page.chunks.len };
     }
     return finish(s);
 }
 
 fn emit(types: [[schema.Fact; up_to 4096]; up_to 4096], declarations: u64,
         nodes: [[values.Fact; up_to 4096]; up_to 4096], runs: [[wire.Run; up_to 4096]; up_to 4096],
-        frames: [walk.Frame; up_to 2048], literal: bool, first: u64, total: u64, count: u64) -> (result: Batch) {
-    let bad: Batch = Batch { frames: [], pages: [], error: 5, invalid: 0 };
+        resume: Resume, literal: bool, first: u64, total: u64, count: u64) -> (result: Batch) {
+    let bad: Batch = Batch { resume: start(), pages: [], error: 5, invalid: 0 };
+    if resume.blocks.len != 0 && resume.tail.len == 0 { return Batch { ..bad, error: 6 }; }
+    iterate i over resume.blocks carrying valid: bool = true {
+        if resume.blocks[i].len != 4096 { return Batch { ..bad, error: 6 }; }
+        next valid = true;
+    }
     if types.len == 0 { return bad; }
     if types[0].len == 0 { return bad; }
     if first > total || count > total - first { return Batch { ..bad, error: 6 }; }
@@ -154,5 +199,5 @@ fn emit(types: [[schema.Fact; up_to 4096]; up_to 4096], declarations: u64,
     if b.error != 0 { return Batch { ..bad, error: 5 + b.error }; }
     let left: [[walk.Node; up_to 4096]; 4096] = a.blocks;
     let right: [[walk.Node; up_to 4096]; 4096] = b.blocks;
-    return encode(left[0..types.len], right[0..nodes.len], runs, frames, literal, first, total, count);
+    return encode(left[0..types.len], right[0..nodes.len], runs, resume, literal, first, total, count);
 }

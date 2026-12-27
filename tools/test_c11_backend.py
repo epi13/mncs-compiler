@@ -1125,9 +1125,11 @@ int main(int argc, char **argv) {
         fn = dict(identity="f", semantic_identity="m::f", inputs=[dict(ty=ref)])
         emitter = c11.C11Emitter(dict(functions=[fn], finite_types=[schema]))
         value = {"finite": {"discriminant": 7}}
-        for i in range(600):
+        # Cross two full native stack blocks before unwinding.
+        depth = 9000
+        for i in range(depth):
             value = {"finite": {"discriminant": 12, "payload": [["byte", i % 256], ["tail", value]]}}
-        expected = struct.pack("<Q", 12) * 600 + struct.pack("<Q", 7) + bytes(i % 256 for i in range(600))
+        expected = struct.pack("<Q", 12) * depth + struct.pack("<Q", 7) + bytes(i % 256 for i in range(depth))
         self.assertEqual(emitter.encode_wire_args_binary("f", [value]), expected)
         with self.assertRaisesRegex(c11.C11LoweringError, "unknown argument variant"):
             emitter.encode_wire_args_binary("f", [{"finite": {"discriminant": 9}}])

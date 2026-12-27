@@ -692,17 +692,22 @@ def _argument_values(roots, keys):
     return _argument_blocks(facts) + _argument_blocks(runs)
 
 
+def _resume_bytes(resume):
+    from gen9 import u64
+
+    def frames(items):
+        return u64(len(items)) + b"".join(struct.pack("<3Q", f["node"], f["schema"], f["step"]) for f in items)
+
+    blocks = resume["blocks"]
+    return u64(len(blocks)) + b"".join(map(frames, blocks)) + u64(resume["offset"]) + frames(resume["tail"])
+
+
 def _wire_pages(tables, literal, first, total, count):
     from bootstrap_gen9 import run_tool
 
     out = bytearray()
-    offset = 0
-    frames = []
+    request = bytes(24)  # Empty block list, zero output offset, empty tail.
     while True:
-        # Keep only ancestors outside the native batch window here.
-        active = frames[-2048:]
-        del frames[-2048:]
-        request = struct.pack("<Q", len(active)) + b"".join(struct.pack("<3Q", *f) for f in active)
         page = run_tool("c11_input", tables + request + struct.pack("<?QQQ", literal, first, total, count))
         if page["error"] == 5:
             position = max(0, page["invalid"] - 1)
@@ -712,16 +717,15 @@ def _wire_pages(tables, literal, first, total, count):
                        3: "missing argument field", 4: "argument sequence bound mismatch",
                        6: "invalid wire argument shape", 7: "entry argument count mismatch"}
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", message[page["error"]])
-        frames.extend((f["node"], f["schema"], f["step"]) for f in page["frames"])
         if page["invalid"]:
-            position = offset + page["invalid"] - 1
+            position = page["invalid"] - 1
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"invalid wire argument item {position}")
         for chunks in page["pages"]:
             for chunk in chunks:
                 out.extend(chunk["data"])
-            offset += len(chunks)
-        if not frames:
+        if not page["resume"]["tail"]:
             return bytes(out)
+        request = _resume_bytes(page["resume"])
 
 
 @lru_cache(maxsize=1)
