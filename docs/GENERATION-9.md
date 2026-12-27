@@ -228,8 +228,13 @@ covers all 22 rules and invalid requests. The [binding compiler](../src/compiler
 selects the source of fields, capacity, storage and discriminants for each
 operation. It compiles each statement into literal spans and named slots
 and resolves doubled braces before any identifiers are supplied. The host
-looks up the selected operands and appends the [projected parts](../bootstrap/c11_bind.json)
-in order. Constructors repeat the item statement once per input.
+supplies [projected parts](../bootstrap/c11_bind.json), operand bindings
+and constructor items. The MNCS renderer resolves slots, copies literal
+spans and separates call arguments and static byte values. Field names
+travel as opaque byte fragments without separators. The adapter repeats
+constructor items in input order and rejoins fragments at their original
+logical line. The [assembly replay](../evidence/gen10-native/c11-assembly-replay.json)
+compares all 22 rules with the previous host assembly path.
 The [binding replay](../evidence/gen10-native/c11-bind-replay.json)
 compares 5,908 lines across 172 cases covering all 22 rules.
 The current copy rule checks the
@@ -257,11 +262,11 @@ transfers, returns and failure statements. Each [edge description](../bootstrap/
 identifies the same target during label discovery and branch emission.
 The [statement renderer](../src/compiler/c11_render.mncs) binds constants,
 integer and scalar operations, conversions, local declarations, input
-assignments and loop increments. The adapter queues a row at its original
+assignments, loop increments and aggregate statements. The adapter queues a row at its original
 line number and batches up to 4,096 rows across function boundaries.
 MNCS inserts names, types, indentation and literal braces. It rejects
 a page with a missing operand, unknown placeholder or oversized result.
-The host checks the returned line count before replacing any queued row.
+The host checks the returned fragment count before replacing any queued row.
 The [statement replay](../evidence/gen10-native/c11-render-replay.json)
 compares 11,320 lines with the earlier formatting path and checks both
 compiler profiles.

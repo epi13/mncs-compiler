@@ -5,7 +5,7 @@ use mncs.test.suite;
 use mncs.compiler.c11_render.v1 as renderer;
 
 fn row(text: [byte; up_to 1024]) -> (result: renderer.Statement) {
-    return renderer.Statement { moves: [], part: 0, text: text, indent: true, out: [121], ty: [84], a: [120], b: [122] };
+    return renderer.Statement { moves: [], spans: [], bindings: [], items: [], part: 0, text: text, indent: true, out: [121], ty: [84], a: [120], b: [122] };
 }
 
 test typed_operands() -> (result: TestResult) {
@@ -36,7 +36,7 @@ test block_boundary() -> (result: TestResult) {
     let item: renderer.Statement = row([123,118,97,108,117,101,125]);
     let rows: [renderer.Statement; 65] = [item; 65];
     let page: renderer.Page = renderer.emit(rows);
-    let expected: [byte; up_to 2048] = [32,32,32,32,121,10];
+    let expected: [byte; up_to 2048] = [32,32,32,32,121,255];
     return from_assertion(equals_bool(true, !page.after && page.blocks.len == 2
         && page.blocks[0].chunks.len == 64 && page.blocks[1].chunks.len == 1
         && page.blocks[1].chunks[0] == expected, 12953));
@@ -75,4 +75,38 @@ test conditional_jump() -> (result: TestResult) {
     let branch: renderer.Statement = row([105,102,32,40,123,99,111,110,100,105,116,105,111,110,125,41,32,123,123,32,103,111,116,111,32,98,108,107,95,123,105,125,59,32,125,125]);
     let expected: [byte; up_to 2048] = [32,32,32,32,105,102,32,40,120,41,32,123,32,103,111,116,111,32,98,108,107,95,121,59,32,125,10];
     return from_assertion(equals_bool(true, renderer.render(branch) == expected, 12943));
+}
+
+test aggregate_binding() -> (result: TestResult) {
+    let base: renderer.Statement = row([]);
+    let out: renderer.Span = renderer.Span { key: [111,117,116], text: [32] };
+    let value: renderer.Span = renderer.Span { key: [111,117,116], text: [123,97,125] };
+    let line: renderer.Statement = renderer.Statement { ..base, part: 3, spans: [out], bindings: [value] };
+    let missing: renderer.Statement = renderer.Statement { ..line, bindings: [] };
+    let bad: [byte; up_to 2048] = renderer.render(missing);
+    let expected: [byte; up_to 2048] = [32,123,97,125,10];
+    return from_assertion(equals_bool(true, renderer.render(line) == expected && bad.len == 0, 12930));
+}
+
+test continued_list() -> (result: TestResult) {
+    let base: renderer.Statement = row([]);
+    let args: renderer.Span = renderer.Span { key: [97,114,103,115], text: [40] };
+    let end: renderer.Span = renderer.Span { key: [], text: [41] };
+    let first: renderer.Statement = renderer.Statement { ..base, part: 4, spans: [args,end], items: [[97],[98]] };
+    let last: renderer.Statement = renderer.Statement { ..first, part: 6, items: [[99]] };
+    let a: [byte; up_to 2048] = [40,97,44,32,98,10];
+    let b: [byte; up_to 2048] = [44,32,99,41,10];
+    return from_assertion(equals_bool(true, renderer.render(first) == a && renderer.render(last) == b, 12931));
+}
+
+test field_chunks_and_empty_list() -> (result: TestResult) {
+    let base: renderer.Statement = row([]);
+    let name: renderer.Span = renderer.Span { key: [102,105,101,108,100], text: [46] };
+    let args: renderer.Span = renderer.Span { key: [97,114,103,115], text: [40] };
+    let end: renderer.Span = renderer.Span { key: [], text: [41] };
+    let field: renderer.Statement = renderer.Statement { ..base, part: 3, spans: [name], items: [[97],[98]] };
+    let empty: renderer.Statement = renderer.Statement { ..base, part: 3, spans: [args,end] };
+    let a: [byte; up_to 2048] = [46,97,98,10];
+    let b: [byte; up_to 2048] = [40,41,10];
+    return from_assertion(equals_bool(true, renderer.render(field) == a && renderer.render(empty) == b, 12932));
 }

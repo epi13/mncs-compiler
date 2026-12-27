@@ -665,11 +665,35 @@ int main(int argc, char **argv) {
         lines = []
         emitter._emit_aggregate(lines, "RecordConstruct", {"field_names": ["{value}"]},
                                 ["x"], {"x": "v_{out}"}, {}, "r", "T", {})
-        self.assertEqual(lines[-1], "    r.f_{value} = v_{out};")
+        self.assertEqual(next(c11._render_functions([lines])).splitlines()[-1], "    r.f_{value} = v_{out};")
         emitter.seq_info["S"] = ("uint8_t", "byte", 2)
         emitter._emit_aggregate(lines, "SequenceConstruct", {"length": 2},
                                 ["x", "y"], {"x": "a", "y": "b"}, {}, "s", "S", {"x": 0, "y": 255})
-        self.assertEqual(lines[3], "    static uint8_t _sd_2[] = {0, 255};")
+        self.assertEqual(next(c11._render_functions([lines])).splitlines()[3], "    static uint8_t _sd_2[] = {0, 255};")
+
+    def test_aggregate_fragments_cross_pages(self):
+        emitter = c11.C11Emitter({"functions": []})
+        emitter.fn_c_names["f"] = "call_f"
+        names = {i: f"v_{i}" for i in range(4097)}
+        rows = [c11._Statement("x")] * 4095
+        emitter._emit_aggregate(rows, "Call", {"function": "f"}, list(names), names, {}, "result", "T", {})
+        emitter.seq_info["S"] = ("uint8_t", "byte", len(names))
+        literals = {i: i % 256 for i in names}
+        emitter._emit_aggregate(rows, "SequenceConstruct", {"length": len(names)},
+                                list(names), names, {}, "seq", "S", literals)
+        rendered = next(c11._render_functions([rows])).splitlines()
+        self.assertEqual(rendered[4095], "    result = call_f(" + ", ".join(names.values()) + ");")
+        self.assertEqual(rendered[4097], "    static uint8_t _sd_4096[] = {" +
+                         ", ".join(map(str, literals.values())) + "};")
+        self.assertEqual(rendered[-1], "    seq.data = _sd_4096;")
+
+    def test_aggregate_field_is_opaque_across_fragments(self):
+        emitter = c11.C11Emitter({"functions": []})
+        field = "z" * 1023 + "Ω{value}\n" * 200
+        lines = []
+        emitter._emit_aggregate(lines, "RecordProject", {"field": field},
+                                ["r"], {"r": "record"}, {}, "v", "T", {})
+        self.assertEqual(next(c11._render_functions([lines])), "    v = record.f_" + field + ";")
 
     def test_aggregate_arity_rejected_before_emission(self):
         emitter = c11.C11Emitter({"functions": []})

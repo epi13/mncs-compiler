@@ -296,10 +296,21 @@ def _scalar_statement(tag, name, arity, outputs, byte_inputs, bool_output, src, 
 
 
 def _binding_line(line):
+    from gen9 import sequence, u64
+
     if not line["valid"]:
         raise ValueError("invalid C11 binding template")
-    return tuple((bytes(p["text"]).decode("ascii"), bytes(p["key"]).decode("ascii"))
-                 for p in line["parts"])
+    if not line["parts"]:
+        return None
+    encoded = bytearray(u64(len(line["parts"])))
+    stream = ""
+    for part in line["parts"]:
+        key = bytes(part["key"])
+        encoded.extend(sequence(key))
+        encoded.extend(sequence(bytes(part["text"])))
+        if key in (b"field", b"args", b"values"):
+            stream = key.decode("ascii")
+    return bytes(encoded), stream
 
 
 @lru_cache(maxsize=1)
@@ -689,6 +700,37 @@ class _Statement(NamedTuple):
     indent: bool = False
     moves: tuple[tuple[int, str, str, str], ...] = ()
     part: int = 0
+    spans: bytes = bytes(8)
+    bindings: bytes = bytes(8)
+    items: tuple[bytes, ...] = ()
+
+
+def _aggregate_line(line, values):
+    from gen9 import sequence, u64
+
+    spans, stream = line
+    fixed = [(key, value) for key, value in values.items() if key not in ("field", "args", "values")]
+    bindings = u64(len(fixed)) + b"".join(sequence(key.encode()) + sequence(str(value).encode())
+                                      for key, value in fixed)
+    items = ()
+    if stream == "field":
+        raw = values[stream].encode("utf-8", "surrogatepass")
+        items = tuple(raw[i:i + 128] for i in range(0, len(raw), 128))
+    elif stream:
+        items = values[stream]
+    return _Statement("", part=3, spans=spans, bindings=bindings, items=items)
+
+
+def _fragments(lines):
+    for i, row in enumerate(lines):
+        if isinstance(row, str):
+            continue
+        if len(row.items) <= 8:
+            yield i, row
+            continue
+        for start in range(0, len(row.items), 8):
+            part = 4 if not start else 6 if start + 8 >= len(row.items) else 5
+            yield i, row._replace(part=part, items=row.items[start:start + 8])
 
 
 def _render_functions(functions, separator="\n"):
@@ -697,29 +739,40 @@ def _render_functions(functions, separator="\n"):
     from gen9 import sequence, u64
 
     slots = []
+    carry = bytearray()
     payload = bytearray()
 
     def flush():
         raw = run_tool("c11_render", u64(len(slots)) + payload)
         if raw[0]:
             raise ValueError("invalid C11 statement binding")
-        rows = raw[1:].decode("ascii").split("\n")
+        rows = raw[1:].split(b"\xff")
         if len(rows) != len(slots) + 1 or rows[-1]:
             raise ValueError("incomplete C11 statement page")
-        for (lines, i), text in zip(slots, rows):
-            lines[i] = text
+        for (lines, i, part), text in zip(slots, rows):
+            if part in (4, 5):
+                carry.extend(text)
+                continue
+            if part == 6:
+                carry.extend(text)
+                text = carry
+            lines[i] = text.decode("utf-8", "surrogatepass")
+            if part == 6:
+                carry.clear()
         slots.clear()
         payload.clear()
 
     pending = []
     for lines in functions:
-        for i, row in enumerate(lines):
-            if isinstance(row, str):
-                continue
-            slots.append((lines, i))
+        for i, row in _fragments(lines):
+            slots.append((lines, i, row.part))
             payload.extend(sequence(row.a.encode("ascii")))
             payload.extend(sequence(row.b.encode("ascii")))
+            payload.extend(row.bindings)
             payload.append(row.indent)
+            payload.extend(u64(len(row.items)))
+            for item in row.items:
+                payload.extend(sequence(item))
             payload.extend(u64(len(row.moves)))
             for index, arg, param, ty in row.moves:
                 payload.extend(sequence(arg.encode("ascii")))
@@ -728,6 +781,7 @@ def _render_functions(functions, separator="\n"):
                 payload.extend(sequence(ty.encode("ascii")))
             payload.extend(sequence(row.out.encode("ascii")))
             payload.extend(u64(row.part))
+            payload.extend(row.spans)
             payload.extend(sequence(row.text.encode("ascii")))
             payload.extend(sequence(row.ty.encode("ascii")))
             if len(slots) == 4096:
@@ -1277,7 +1331,7 @@ class C11Emitter:
                                out is None, self.bootstrap_compat, "c11_rule" in self.projections)
 
         if plan["call"]:
-            values.update(callee=self.fn_c_names[body["function"]], args=", ".join(names[x] for x in inputs))
+            values.update(callee=self.fn_c_names[body["function"]], args=tuple(names[x].encode() for x in inputs))
         if plan["disc"]:
             values["disc"] = _int_val(body["discriminant"])
         if plan["field"]:
@@ -1290,22 +1344,19 @@ class C11Emitter:
         if plan["element"]:
             values["element"] = storage[0]
         if literal:
-            values["values"] = ", ".join(str(literals[x]) for x in inputs)
+            values["values"] = tuple(str(literals[x]).encode() for x in inputs)
         if rule["arity"]:
             values.update((f"a{i}", names[x]) for i, x in enumerate(inputs))
 
-        def bind(parts):
-            return "".join(str(values[key]) if key else text for text, key in parts)
-
-        lines.extend(bind(line) for line in rule["prefix"])
+        lines.extend(_aggregate_line(line, values) for line in rule["prefix"])
         if rule["item"]:
             for i, x in enumerate(inputs):
                 values.update(idx=i, value=names[x])
                 if fields is not None:
                     values["field"] = fields[i]
-                lines.append(bind(rule["item"]))
+                lines.append(_aggregate_line(rule["item"], values))
         if rule["suffix"]:
-            lines.append(bind(rule["suffix"]))
+            lines.append(_aggregate_line(rule["suffix"], values))
 
     def _emit_convert(
         self,

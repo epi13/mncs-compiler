@@ -125,13 +125,20 @@ The cold-build test forbids dispatching the planner during all thirteen
 builds and compares every recorded plan with live native output. The
 provider includes the projection digest in its cache identity.
 
-The statement renderer binds up to 4,096 logical lines per request.
-Each template holds up to 1,024 bytes. Generated identifiers, scalar
-types and decimal bounds occupy at most 128 bytes per slot. Each
-result has room for 2,048 bytes including its newline. The renderer
-returns status one and no chunks on a binding error. The adapter
-retains original positions so deferred rendering preserves the line
-numbers used to name aggregate temporaries.
+The statement renderer binds up to 4,096 fragments per request.
+Ordinary templates hold up to 1,024 bytes, with 128 bytes per generated
+identifier, type or decimal bound. Aggregate fragments use the compiled
+spans and up to 16 named bindings. Each fragment carries up to eight
+128-byte items. Parts 3, 4, 5 and 6 indicate a whole line, its first
+fragment, a continuation or its last fragment. MNCS writes the prefix
+once, inserts comma-space only between list items and writes the suffix
+once. Field bytes concatenate directly, even across a UTF-8 boundary.
+
+Each result fragment occupies at most 2,048 bytes including the delimiter.
+The byte writer replaces its final LF with 255, which cannot appear in
+UTF-8. This preserves embedded newlines. The adapter rejoins fragments
+before decoding and retains original line positions for temporary names.
+A binding error produces status one with no partial chunks.
 
 The renderer participates in compiling itself. Cold builds verify its
 [compressed C projection](../bootstrap/c11_render.c.gz) against the

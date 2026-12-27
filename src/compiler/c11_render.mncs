@@ -3,11 +3,16 @@ module mncs.compiler.c11_render.v1;
 
 // The statement emitters leave only generated names and types unbound.
 // An input row is one logical line. Never rescan a substituted identifier.
-// The byte-page writer concatenates the lines, each terminated by LF.
+// A rendered row ends in LF. The byte-page transport replaces that LF
+// with 255, which cannot occur inside the UTF-8 text of a binding.
 // A transfer page has at most six moves. Their ordinals are absolute
 // within the edge, including when a page crosses from capture to commit.
 record Move { index: u64, ty: [byte; up_to 128], arg: [byte; up_to 128], param: [byte; up_to 128] }
+// A compiled aggregate line consists of literal spans and named slots.
+// Lists and long fields cross fragment boundaries without rescanning.
+record Span { key: [byte; up_to 16], text: [byte; up_to 256] }
 record Statement {
+    spans: [Span; up_to 32], bindings: [Span; up_to 16], items: [[byte; up_to 128]; up_to 8],
     moves: [Move; up_to 6], part: u64,
     text: [byte; up_to 1024], indent: bool, out: [byte; up_to 128],
     ty: [byte; up_to 128], a: [byte; up_to 128], b: [byte; up_to 128]
@@ -106,11 +111,65 @@ fn line_bytes(row: Statement) -> (result: [byte; up_to 2048]) {
     return line[0..s.used + tail + 1];
 }
 
+fn extend(s: Cursor, text: [byte; up_to 256]) -> (result: Cursor) {
+    if !s.ok || s.used + text.len >= 2048 { return Cursor { ..s, ok: false }; }
+    return Cursor { ..s, buf: copy_span(s.buf, s.used, text, 0, text.len), used: s.used + text.len };
+}
+
+fn lookup(s: Cursor, row: Statement, key: [byte; up_to 16]) -> (result: Cursor) {
+    iterate i over row.bindings carrying missing: Cursor = Cursor { ..s, ok: false } {
+        if row.bindings[i].key == key { return extend(s, row.bindings[i].text); }
+        next missing = missing;
+    }
+    return missing;
+}
+
+fn insert_items(s: Cursor, row: Statement, separated: bool, first: bool) -> (result: Cursor) {
+    iterate i over row.items carrying out: Cursor = s {
+        let comma: bool = separated && (!first || i > 0);
+        let prefix: Cursor = select(comma, extend(out, [44,32]), out);
+        next out = extend(prefix, row.items[i]);
+    }
+    return out;
+}
+
+fn append_span(s: Cursor, row: Statement, span: Span, active: bool, wide: bool,
+               separated: bool, first: bool) -> (result: Cursor) {
+    let text: Cursor = select(active, extend(s, span.text), s);
+    if wide { return insert_items(text, row, separated, first); }
+    if !active || span.key.len == 0 { return text; }
+    return lookup(text, row, span.key);
+}
+
+// Parts 3 through 6 denote whole, first, middle and last fragments.
+// Only the first writes the prefix and only the last writes the suffix.
+fn assemble(row: Statement) -> (result: [byte; up_to 2048]) {
+    let first: bool = row.part == 3 || row.part == 4;
+    let last: bool = row.part == 3 || row.part == 6;
+    let args: [byte; up_to 16] = [97,114,103,115];
+    let values: [byte; up_to 16] = [118,97,108,117,101,115];
+    let field: [byte; up_to 16] = [102,105,101,108,100];
+    let init: Cursor = Cursor { buf: [0; 2048], used: 0, start: 0, hole: false, ok: true };
+    iterate i over row.spans carrying s: Cursor = init {
+        let span: Span = row.spans[i];
+        let list: bool = span.key == args || span.key == values;
+        let active: bool = select(s.hole, last, first);
+        let wide: bool = list || span.key == field;
+        if !s.ok || (wide && s.hole) { return []; }
+        let result_row: Cursor = append_span(s, row, span, active, wide, list, first);
+        next s = Cursor { ..result_row, hole: s.hole || wide };
+    }
+    if !s.ok || (!s.hole && (row.part != 3 || row.items.len != 0)) { return []; }
+    let line: [byte; 2048] = replace(s.buf, s.used, 10);
+    return line[0..s.used + 1];
+}
+
 // Signature and function opening templates surround variable-length
 // fragments. Emit either side of the splice without bounding the full
 // argument list or counting its fragments as separate lines in the body.
 fn render(row: Statement) -> (result: [byte; up_to 2048]) {
     if row.part == 0 { return line_bytes(row); }
+    if row.part >= 3 && row.part <= 6 { return assemble(row); }
     if row.part > 2 { return []; }
     let args: [byte; up_to 1024] = [123,97,114,103,115,125];
     let signature: [byte; up_to 1024] = [123,115,105,103,110,97,116,117,114,101,125];
@@ -136,7 +195,10 @@ fn chunk(rows: [Statement; up_to 4096], start: u64) -> (result: Block) {
         if start + i >= rows.len { return Block { chunks: lines[0..i] }; }
         let line: [byte; up_to 2048] = render(rows[start + i]);
         if line.len == 0 { return Block { chunks: [] }; }
-        next lines = replace(lines, i, line);
+        let blank: [byte; 2048] = [0; 2048];
+        let data: [byte; 2048] = copy_span(blank, 0, line, 0, line.len - 1);
+        let framed: [byte; 2048] = replace(data, line.len - 1, 255);
+        next lines = replace(lines, i, framed[0..line.len]);
     }
     return Block { chunks: lines };
 }
