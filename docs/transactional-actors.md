@@ -15,3 +15,11 @@ and the grant layout currently follow the Fabric deployment. This is an OS
 and storage provider with compiled MNCS policy, not a self-hosting claim.
 The integration fixture lives in Fabric's maintenance checkout. It exercises
 mutual TLS, replay, authorization, transfer and restart against the ELF.
+
+The actor also requires GLib 2.68+ for timezone conversion. On Fedora install
+glib2-devel. The random_token scalar uses OpenSSL's cryptographic RNG and is
+never marked deterministic. The public_key scalar admits canonical public
+SubjectPublicKeyInfo only. Event 10 looks up a CA-verified peer public key
+when no static leaf pin matches. It must return one authorized name before
+application data may be read. The basic socket adapters still require their
+configured pin. Dynamic authorization is opt-in for the actor listener.

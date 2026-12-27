@@ -57,7 +57,15 @@ with caller, accepted:
             for b in len(msg).to_bytes(4,"big")+msg:
                 caller.sendall(bytes([b]))
             expected=len(reply).to_bytes(4,"big")+reply
-            if caller.recv(len(expected),socket.MSG_WAITALL)!=expected:
+            # A timeout puts the fd in nonblocking mode. Even MSG_WAITALL
+            # can return just the length prefix before the body is written.
+            received = bytearray()
+            while len(received) < len(expected):
+                part = caller.recv(len(expected) - len(received))
+                if not part:
+                    raise RuntimeError("truncated persistent response")
+                received.extend(part)
+            if received != expected:
                 raise RuntimeError("bad persistent response")
         if service.wait(timeout=4):
             raise RuntimeError("service failed")

@@ -59,9 +59,9 @@ static inline int mn_tls_wait(mn_stream *s, int rc, int64_t end) {
 }
 /* Take ownership of a connected stream. Verify the actual socket domain,
  * kernel credentials or certificate chain and pinned leaf before any data. */
-static inline int mn_attach_pins(mn_stream *s, int fd, int server,
+static inline int mn_attach_authorized(mn_stream *s, int fd, int server,
                             const unsigned char *pins, size_t count_pins, size_t *matched,
-                            const mn_tls_grant *grant, int64_t end) {
+                            const mn_tls_grant *grant, int64_t end, int (*authorize)(X509 *,void *),void *arg) {
     *s = (mn_stream){fd, NULL};
     int domain, type;
     socklen_t len = sizeof(domain);
@@ -101,7 +101,7 @@ static inline int mn_attach_pins(mn_stream *s, int fd, int server,
     unsigned count = 0;
     if (!peer || SSL_get_verify_result(s->tls) != X509_V_OK ||
         X509_digest(peer,EVP_sha256(),digest,&count) != 1 || count != 32 ||
-        mn_left(end) < 0 || !pins || !count_pins || count_pins > 256) goto fail;
+        mn_left(end) < 0 || !pins || (!count_pins && !authorize) || count_pins > 256) goto fail;
     size_t hits=0;
     for (size_t i=0;i<count_pins;i++) {
         if (!CRYPTO_memcmp(digest,pins+32*i,32)) {
@@ -109,11 +109,16 @@ static inline int mn_attach_pins(mn_stream *s, int fd, int server,
             hits++;
         }
     }
+    if (!hits && server && authorize && authorize(peer,arg)) return 0;
     if (hits!=1) goto fail;
     return 0;
 fail:
     mn_close(s);
     return -1;
+}
+static inline int mn_attach_pins(mn_stream *s,int fd,int server,const unsigned char *pins,
+                   size_t count,size_t *matched,const mn_tls_grant *grant,int64_t end){
+    return mn_attach_authorized(s,fd,server,pins,count,matched,grant,end,NULL,NULL);
 }
 static inline int mn_attach(mn_stream *s,int fd,int server,const mn_tls_grant *grant,int64_t end) {
     return mn_attach_pins(s,fd,server,grant ? grant->peer_sha256 : NULL,1,NULL,grant,end);
