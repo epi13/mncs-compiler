@@ -134,6 +134,13 @@ fragment, a continuation or its last fragment. MNCS writes the prefix
 once, inserts comma-space only between list items and writes the suffix
 once. Field bytes concatenate directly, even across a UTF-8 boundary.
 
+Parts 1 and 2 select the prefix and suffix around a signature, argument
+list, member list or field identifier. A declaration carries its name
+or discriminant in the output slot, its pointer alias in operand A and
+its element type in the type slot. The adapter inserts field identifiers
+unchanged between fragments, so braces in those names are never parsed.
+Member lists can span requests without changing the order of definitions.
+
 Each result fragment occupies at most 2,048 bytes including the delimiter.
 The byte writer replaces its final LF with 255, which cannot appear in
 UTF-8. This preserves embedded newlines. The adapter rejoins fragments

@@ -429,8 +429,14 @@ storage classes and declaration forms for records, finite types and sequences.
 The [declaration emitter](../src/compiler/c11_declaration.mncs) selects the
 first fitting integer storage class, checks double precision and builds
 the declaration templates. These include empty records, tag-only finite
-types, boxed payloads, forward declarations and sequence storage. Python
-binds names and traverses child types. The [declaration replay](../evidence/gen10-native/declaration-replay.json)
+types, boxed payloads, forward declarations and sequence storage. The
+[renderer](../src/compiler/c11_render.mncs) binds structure names, pointer
+aliases, element types and discriminants. It emits both sides of member
+lists and field identifiers. Python assigns type indices, walks child
+types and queues the intervening fragments in declaration order.
+The [rendering replay](../evidence/gen10-native/c11-declarations-replay.json)
+compares 24 declarations with the former formatter, including empty
+and boxed types and lists of 2,049 fields. The [declaration replay](../evidence/gen10-native/declaration-replay.json)
 compares 155 cases with the preceding backend, including a recursive type.
 
 [Recursive type detection](../src/compiler/c11_cycles.mncs) propagates up to

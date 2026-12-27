@@ -368,7 +368,20 @@ class _Declaration(NamedTuple):
     item: str
 
     def fields(self, fields):
-        return "".join(self.item.format(type=ty, field=name) + "\n" for name, ty in fields)
+        for name, ty in fields:
+            # Field identifiers are opaque, variable-length source data.
+            yield _Statement(self.item, ty=ty, part=1)
+            yield name
+            yield _Statement(self.item, ty=ty, part=2)
+            yield "\n"
+
+    def define(self, name, members, ty=""):
+        if not self.definition:
+            return []
+        row = _Statement(self.definition, out=str(name), ty=ty)
+        if "{members}" not in self.definition:
+            return [row]
+        return [row._replace(part=1), *members, row._replace(part=2)]
 
 
 @lru_cache(maxsize=1)
@@ -969,8 +982,8 @@ class C11Emitter:
         self.direct_checked_add = direct_checked_add
         self.mod = ssa_module
         self.type_names: dict[str, str] = {}
-        self.forward_decls: list[str] = []
-        self.type_defs: list[str] = []
+        self.forward_decls: list[list[_Statement]] = []
+        self.type_defs: list[list[str | _Statement]] = []
         self.record_fields: dict[str, list[tuple[str, Any]]] = {}
         self.finite_variants: dict[str, list[dict[str, Any]]] = {}
         self.boxed_finites: set[str] = set()
@@ -1102,7 +1115,7 @@ class C11Emitter:
         cname = layout.name.format(i=len(self.type_names))
         self.type_names[key] = cname
         self.record_fields[cname] = fields
-        self.type_defs.append(layout.definition.format(name=cname, members=layout.fields(field_ctys)).rstrip("\n"))
+        self.type_defs.append(layout.define(cname, layout.fields(field_ctys)))
         return cname
 
     def _register_finite(self, ty: dict[str, Any]) -> str:
@@ -1137,19 +1150,19 @@ class C11Emitter:
             cname = layout.pointer.format(name=struct_name)
             self.type_names[key] = cname
             self.boxed_finites.add(cname)
-            self.forward_decls.append(layout.forward.format(name=struct_name, ptr=cname))
+            self.forward_decls.append([_Statement(layout.forward, out=struct_name, a=cname)])
         members = []
         for variant in variants:
             payload = variant["payload"]
             member = self._layout("variant", populated=bool(payload))
             fields = member.fields((f["name"], self.c_type(f["ty"])) for f in payload)
-            members.append(member.definition.format(members=fields, disc=variant["discriminant"]))
+            members.extend(member.define(variant["discriminant"], fields))
         if not layout.pointer:
             struct_name = cname = layout.name.format(i=len(self.type_names))
             self.type_names[key] = cname
         self.finite_struct_names[cname] = struct_name
         self.finite_variants[cname] = variants
-        self.type_defs.append(layout.definition.format(name=struct_name, members="".join(members)).rstrip("\n"))
+        self.type_defs.append(layout.define(struct_name, members))
         return cname
 
     def _register_sequence(self, ty: dict[str, Any]) -> str:
@@ -1166,7 +1179,7 @@ class C11Emitter:
         cname = layout.name.format(i=len(self.type_names))
         self.type_names[key] = cname
         self.seq_info[cname] = (elem_ct, elem_ty, cap)
-        self.type_defs.append(layout.definition.format(name=cname, type=elem_ct).rstrip("\n"))
+        self.type_defs.append(layout.define(cname, (), elem_ct))
         return cname
 
     def _frame(self, kind, index=0):
@@ -1531,7 +1544,9 @@ class C11Emitter:
         return "".join(sections[i] for i in (plan or self._driver())["header"])
 
     def _translation_unit(self, plan, protos, bodies, driver):
-        groups = ([self._runtime_c_header(plan)], self.forward_decls, self.type_defs, self.print_protos,
+        forwards = _render_functions(self.forward_decls, separator="")
+        definitions = (text.rstrip("\n") for text in _render_functions(self.type_defs, separator=""))
+        groups = ([self._runtime_c_header(plan)], forwards, definitions, self.print_protos,
                   protos, self.print_bodies, bodies, [driver])
         return "\n\n".join(part for i in plan["order"] for part in groups[i]) + "\n"
 

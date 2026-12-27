@@ -110,3 +110,18 @@ test field_chunks_and_empty_list() -> (result: TestResult) {
     let b: [byte; up_to 2048] = [40,41,10];
     return from_assertion(equals_bool(true, renderer.render(field) == a && renderer.render(empty) == b, 12932));
 }
+
+test declaration_splices() -> (result: TestResult) {
+    // {name}{{{members}}}{disc} and {type} {field};
+    let def: renderer.Statement = row([123,110,97,109,101,125,123,123,123,109,101,109,98,101,114,115,125,125,125,123,100,105,115,99,125]);
+    let item: renderer.Statement = row([123,116,121,112,101,125,32,123,102,105,101,108,100,125,59]);
+    let a: [byte; up_to 2048] = [121,123,10];
+    let b: [byte; up_to 2048] = [125,121,10];
+    let c: [byte; up_to 2048] = [84,32,10];
+    let d: [byte; up_to 2048] = [59,10];
+    return from_assertion(equals_bool(true,
+        renderer.render(renderer.Statement { ..def, part: 1, indent: false }) == a &&
+        renderer.render(renderer.Statement { ..def, part: 2, indent: false }) == b &&
+        renderer.render(renderer.Statement { ..item, part: 1, indent: false }) == c &&
+        renderer.render(renderer.Statement { ..item, part: 2, indent: false }) == d, 12933));
+}

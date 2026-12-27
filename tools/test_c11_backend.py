@@ -687,6 +687,13 @@ int main(int argc, char **argv) {
                          ", ".join(map(str, literals.values())) + "};")
         self.assertEqual(rendered[-1], "    seq.data = _sd_4096;")
 
+    def test_declaration_members_cross_renderer_pages(self):
+        layout = c11._declaration("record", 0, False, False, True, False)
+        names = [str(i) for i in range(2050)] + ["Ω{type}" * 1000]
+        rows = layout.define("R", layout.fields((name, "T") for name in names))
+        expected = "typedef struct R {\n" + "".join("    T f_" + n + ";\n" for n in names) + "} R;\n"
+        self.assertEqual(list(c11._render_functions([rows], separator="")), [expected])
+
     def test_aggregate_field_is_opaque_across_fragments(self):
         emitter = c11.C11Emitter({"functions": []})
         field = "z" * 1023 + "Ω{value}\n" * 200

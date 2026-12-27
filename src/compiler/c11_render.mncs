@@ -69,6 +69,10 @@ fn close(s: Cursor, row: Statement, i: u64) -> (result: Cursor) {
     let condition: [byte; up_to 1024] = [99,111,110,100,105,116,105,111,110];
     let result_type: [byte; up_to 1024] = [114,101,115,117,108,116];
     let name: [byte; up_to 1024] = [110,97,109,101];
+    let ptr: [byte; up_to 1024] = [112,116,114];
+    let disc: [byte; up_to 1024] = [100,105,115,99];
+    if key == ptr { return bind(s, i, row.a); }
+    if key == disc { return bind(s, i, row.out); }
     if key == result_type { return bind(s, i, row.ty); }
     if key == name { return bind(s, i, row.out); }
     if key == condition { return bind(s, i, row.a); }
@@ -164,7 +168,7 @@ fn assemble(row: Statement) -> (result: [byte; up_to 2048]) {
     return line[0..s.used + 1];
 }
 
-// Signature and function opening templates surround variable-length
+// Declaration, signature and function opening templates surround variable-length
 // fragments. Emit either side of the splice without bounding the full
 // argument list or counting its fragments as separate lines in the body.
 fn render(row: Statement) -> (result: [byte; up_to 2048]) {
@@ -173,12 +177,18 @@ fn render(row: Statement) -> (result: [byte; up_to 2048]) {
     if row.part > 2 { return []; }
     let args: [byte; up_to 1024] = [123,97,114,103,115,125];
     let signature: [byte; up_to 1024] = [123,115,105,103,110,97,116,117,114,101,125];
+    let members: [byte; up_to 1024] = [123,109,101,109,98,101,114,115,125];
+    let field: [byte; up_to 1024] = [123,102,105,101,108,100,125];
     iterate i over row.text carrying missing: [byte; up_to 2048] = [] {
         if row.text[i] == 123 {
             let end_args: u64 = select(i + args.len <= row.text.len, i + args.len, i);
             let end_sig: u64 = select(i + signature.len <= row.text.len, i + signature.len, i);
+            let end_members: u64 = select(i + members.len <= row.text.len, i + members.len, i);
+            let end_field: u64 = select(i + field.len <= row.text.len, i + field.len, i);
+            let declaration: u64 = select(row.text[i..end_members] == members, end_members,
+                select(row.text[i..end_field] == field, end_field, i));
             let end: u64 = select(row.text[i..end_args] == args, end_args,
-                select(row.text[i..end_sig] == signature, end_sig, i));
+                select(row.text[i..end_sig] == signature, end_sig, declaration));
             if end > i {
                 let text: [byte; up_to 1024] = select(row.part == 1, row.text[0..i], row.text[end..row.text.len]);
                 return line_bytes(Statement { ..row, text: text });
