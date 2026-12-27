@@ -10,6 +10,8 @@
 #include <sys/stat.h>
 #include <stdatomic.h>
 #include <signal.h>
+#include <openssl/rand.h>
+#include <glib.h>
 #include <strings.h>
 #include <ctype.h>
 
@@ -69,6 +71,45 @@ static char *encode(const char *text){
     if(!ok || !v){json_object_put(v);return NULL;}
     sqlite3_str *buf=sqlite3_str_new(NULL);
     canonical(buf,v);json_object_put(v);return sqlite3_str_finish(buf);
+}
+// Convert an instant to a local weekday and minute without changing process TZ.
+static void local_minute(sqlite3_context *ctx,int n,sqlite3_value **v){
+    (void)n;
+    const char *zone=(const char *)sqlite3_value_text(v[0]);
+    if(!zone || strlen(zone)>96 || zone[0]=='/' || strstr(zone,"..") ||
+       sqlite3_value_type(v[1])!=SQLITE_INTEGER)return;
+    GTimeZone *tz=g_time_zone_new_identifier(zone);
+    if(!tz)return;
+    GDateTime *utc=g_date_time_new_from_unix_utc(sqlite3_value_int64(v[1]));
+    GDateTime *local=utc?g_date_time_to_timezone(utc,tz):NULL;
+    if(local){
+        sqlite3_result_int(ctx,(g_date_time_get_day_of_week(local)-1)*1440+
+            g_date_time_get_hour(local)*60+g_date_time_get_minute(local));
+        g_date_time_unref(local);
+    }
+    if(utc)g_date_time_unref(utc);
+    g_time_zone_unref(tz);
+}
+static void random_token(sqlite3_context *ctx,int n,sqlite3_value **v){
+    (void)n;(void)v;
+    unsigned char bytes[32];char buf[65];
+    if(RAND_bytes(bytes,sizeof bytes)!=1){sqlite3_result_error(ctx,"entropy unavailable",-1);return;}
+    for(int i=0;i<32;i++)snprintf(buf+i*2,3,"%02x",bytes[i]);
+    sqlite3_result_text(ctx,buf,64,SQLITE_TRANSIENT);
+}
+static void public_key(sqlite3_context *ctx,int n,sqlite3_value **v){
+    (void)n;
+    const char *pem=(const char *)sqlite3_value_text(v[0]);
+    int len=sqlite3_value_bytes(v[0]);
+    if(!pem || len>16384 || len<40 || strncmp(pem,"-----BEGIN PUBLIC KEY-----",26))return;
+    BIO *bio=BIO_new_mem_buf(pem,len);
+    EVP_PKEY *key=bio?PEM_read_bio_PUBKEY(bio,NULL,NULL,NULL):NULL;
+    BIO *out=BIO_new(BIO_s_mem());
+    if(key && out && PEM_write_bio_PUBKEY(out,key)){
+        char *data=NULL;long size=BIO_get_mem_data(out,&data);
+        if(size==len && !memcmp(data,pem,len))sqlite3_result_int(ctx,1);
+    }
+    BIO_free(out);EVP_PKEY_free(key);BIO_free(bio);
 }
 static void scalar(sqlite3_context *ctx,int n,sqlite3_value **v){
     const char *op=sqlite3_user_data(ctx);
@@ -149,13 +190,34 @@ static int receive_doc(mn_stream *s,char *buf,int ms){
     return ok;
 }
 typedef struct {int fd,role;} accepted;
+// This callback runs only after OpenSSL has verified the peer chain.
+static int approved_key(X509 *cert,void *out){
+    BIO *bio=BIO_new(BIO_s_mem());
+    if(!bio)return 0;
+    int ok=0;
+    if(PEM_write_bio_PUBKEY(bio,X509_get0_pubkey(cert))){
+        char *pem=NULL;long size=BIO_get_mem_data(bio,&pem);
+        json_object *obj=json_object_new_string_len(pem,size);
+        char *reply=event(10,"",0,json_object_to_json_string(obj),NULL);
+        json_object_put(obj);
+        if(reply){
+            json_object *doc=json_tokener_parse(reply);
+            const char *name=doc?field(doc,"name"):NULL;
+            if(name && strlen(name)>0 && strlen(name)<=128){strcpy(out,name);ok=1;}
+            json_object_put(doc);sqlite3_free(reply);
+        }
+    }
+    BIO_free(bio);return ok;
+}
 static void *session(void *p){
     accepted a=*(accepted *)p;free(p);
     int64_t link=atomic_fetch_add(&serial,1);
     mn_stream s={-1,NULL};size_t idx=0;
     int net=a.role==3;
-    if(mn_attach_pins(&s,a.fd,1,&pins[0][0],peers,&idx,net?&tls:NULL,mn_now()+5000))goto done;
-    const char *peer=net?names[idx]:"";
+    char online[129]={0};
+    if(mn_attach_authorized(&s,a.fd,1,&pins[0][0],peers,&idx,net?&tls:NULL,
+                            mn_now()+5000,net?approved_key:NULL,online))goto done;
+    const char *peer=online[0]?online:net?names[idx]:"";
     char *buf=malloc(4194305);
     if(!buf)goto done;
     int kind=a.role;
@@ -250,6 +312,10 @@ int main(int argc,char **argv){
     const char *ops[]={"canon","digest","debase","step6"};
     for(int i=0;i<4;i++)if(sqlite3_create_function(db,ops[i],i==3?6:1,SQLITE_UTF8|SQLITE_DETERMINISTIC|SQLITE_INNOCUOUS,(void *)ops[i],scalar,NULL,NULL))die("function");
     sql("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;");
+    int flags=SQLITE_UTF8|SQLITE_INNOCUOUS;
+    if(sqlite3_create_function(db,"random_token",0,flags,NULL,random_token,NULL,NULL) ||
+       sqlite3_create_function(db,"public_key",1,flags,NULL,public_key,NULL,NULL) ||
+       sqlite3_create_function(db,"local_minute",2,flags,NULL,local_minute,NULL,NULL))die("provider");
     sql(schema);
     if(sqlite3_prepare_v2(db,"INSERT INTO input VALUES(?,?,?,?)",-1,&insert,NULL)||
        sqlite3_prepare_v2(db,"SELECT body,wait FROM output",-1,&readout,NULL))die("prepare");
@@ -257,7 +323,7 @@ int main(int argc,char **argv){
     if(!ready)return 3;
     sqlite3_free(ready);
     struct pollfd listeners[3]={{local_listener("controller.sock"),POLLIN,0},{local_listener("controller-admin.sock"),POLLIN,0},{-1,POLLIN,0}};
-    if(peers){
+    if(peers || field(cfg,"ca")){
         tls.ca=field(cfg,"ca");tls.cert=field(cfg,"cert");tls.key=field(cfg,"key");
         if(!tls.ca||!tls.cert||!tls.key)return 2;
         int port=json_object_get_int(json_object_object_get(cfg,"port"));
