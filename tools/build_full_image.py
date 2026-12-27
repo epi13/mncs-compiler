@@ -1,0 +1,72 @@
+"""Build the experimental Gen-10 MNCSVM01 serializer from its pinned parent."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+import gen9
+import mncs_c11_backend as c11
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = "mncs:0.2:function:mncs.compiler.full_image.v1::compile_image"
+
+
+def closure(std):
+    labels = [s["source_id"] for s in json.loads(gen9.GEN10.read_bytes())["sources"]]
+    src = ROOT / "src/compiler"
+    files = [(label, ((std if i < 3 else src) / label[3:]).read_bytes())
+             for i, label in enumerate(labels[:-1])]
+    for name, base in [("10_encoding.mncs", std), ("10_sha256.mncs", std),
+                       ("11_image_fields.mncs", src), ("12_full_image.mncs", src)]:
+        files.append((name, (base / name[3:]).read_bytes()))
+    return files
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("compiler", "vm", "stdlib", "output"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    args = parser.parse_args()
+    parent = json.loads((ROOT / "evidence/gen10-native/session-20261227.json").read_bytes())
+    expected = parent["self_rebuild"]["sha256"]["candidate.elf"]
+    binary = args.compiler.read_bytes()
+    if gen9.digest(binary) != expected:
+        parser.error("compiler does not match the verified session parent")
+    files = closure(args.stdlib)
+    request, hashes = gen9.project_snapshot(files, TARGET)
+    entry = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]["entry_id"]
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        exe, wire, source = work / "parent", work / "wire", work / "source"
+        exe.write_bytes(binary)
+        exe.chmod(0o500)
+        source.write_bytes(request)
+        subprocess.run([exe, source, wire], check=True)
+        value = json.loads(wire.read_bytes(), object_hook=gen9.decode)["value"]
+        if not value["ok"]:
+            raise ValueError(f"compiler refused serializer with code {value['error_code']}")
+        product = gen9.package_native_vm_artifact(
+            value, files[-1][1], allow_multi_module=True, closure_source_digests=hashes,
+            producer_identity="sha256:" + expected, producer_entry=entry,
+            ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context")
+        del value
+        artifact = work / "image.json"
+        artifact.write_bytes(gen9.artifact_bytes(product, sort_keys=True))
+        admission = json.loads(subprocess.check_output([args.vm, "admit", "--artifact", artifact]))
+        if admission["status"] != "admitted" or admission["artifact_id"] != product["artifact_id"]:
+            raise ValueError("serializer identity was not admitted")
+        emitter = c11.C11Emitter(c11.decode_dag_ssa_module(product), bootstrap_compat=True, seed_name="full")
+        code = work / "full.c"
+        code.write_text(emitter.emit_runtime_binary(TARGET))
+        native = work / "full"
+        subprocess.run(["gcc", "-std=c11", "-O1", code, "-o", native, "-lm"], check=True)
+        with args.output.open("xb") as stream:
+            stream.write(native.read_bytes())
+        args.output.chmod(0o700)
+        print(json.dumps(dict(artifact=product["artifact_id"], sha256=gen9.digest(native.read_bytes()),
+                              parent=expected, closure=hashes)))
+
+
+if __name__ == "__main__":
+    main()

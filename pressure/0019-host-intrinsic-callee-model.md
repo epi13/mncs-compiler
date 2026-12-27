@@ -169,3 +169,13 @@ MNCS-LANG-7181F1DBC345. The compiled Platform targets exercised real
 effects with an experimental binding on the archived runner. Native VM
 provider integration and the mediated compiled backend remain open.
 MNCS-LANG-6EADB5B43079 still applies. The C11 refusal is unchanged.
+
+## Native consumer follow-up
+
+The native serializer and VM now carry complete Platform create/read and
+bounded process closures. See docs/NATIVE-CONSUMERS.md for the supported
+profile. Commons still lists MNCS-LANG-270D33E72EA5 (filesystem) and
+MNCS-LANG-6EADB5B43079 (compiled structured artifacts) as unresolved and
+needing revalidation. These results are scoped provider evidence and do
+not close either pressure. The resident descriptor adapter supplies a
+bounded snapshot to a pure handler. It does not enable ambient C11 effects.

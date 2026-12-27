@@ -1,0 +1,91 @@
+# Gen-10 complete consumer images
+
+This experimental path compiles a project snapshot into a sealed MNCSVM01
+image. The native entry in full_image.mncs calls the existing project SSA
+and VM emitter. It walks the resulting typed function list directly.
+No host-side instruction map, target-specific literal wrapper or second
+implementation of the source language is involved. The compiler uses its
+normal binary input ABI. Its outer driver currently prints a JSON byte
+array. The offline command below strips that envelope, checks the payload
+digest and writes the binary image.
+
+## Reproduction
+
+Run in the compiler checkout. Set PARENT to the candidate.elf from the
+indexed qualification, VM to the archival admission executable, STD to
+mncs-stdlib/library/std and PLATFORM to the directory containing
+fs_durable.mncs and process_live.mncs. Set PROCESS to the qualified
+mncs-language/library/std/process.mncs. Choose new output paths.
+
+```sh
+python3 tools/build_full_image.py --compiler "$PARENT" --vm "$VM" \
+  --stdlib "$STD" --output ./image-compiler
+python3 tools/test_full_image.py --compiler ./image-compiler \
+  --platform "$PLATFORM" --process "$PROCESS"
+python3 tools/emit_full_image.py --compiler ./image-compiler \
+  --target mncs:0.2:function:mncs.platform.fs_durable.v1::fs_durable_create \
+  --output ./create.bin "$PLATFORM/fs_durable.mncs"
+```
+
+The snapshot, packaging and admission tools, Python, C11 emitter and GCC
+remain build dependencies. The compiler executable needs only its snapshot
+and output path to serialize the image. The verified parent self-rebuild
+and the new image compiler are separate products. No seed is replaced.
+
+## Image contract
+
+The loader checks a SHA-256 digest over bytes 40 through the end. Pin the
+expected digest independently before authorizing any operation. The image
+has one exported function with local ID 42. Its function index is resolved
+from the full target identity. Internal calls use exact declaration
+identity. The serializer assigns global block indices, reverses branch
+arguments to match descending SSA parameter IDs, and binds dense slots
+without reordering record fields. A pre-tested bounded loop gets one extra
+header visit for exit. Each function can have at most one such loop.
+
+The supported profile is limited to the tested, verified closures and the
+instruction subset accepted by the serializer. It supports at most 32
+functions, 64 blocks, 64 instructions, 512 argument slots, 16 arguments
+per operation, 64 local slots per function and a 4096-byte image.
+Unsupported programs return no bytes. This profile does not yet include
+general generic specialization, complete schema metadata or full
+failure-edge encoding. The fixed local IDs are 7 for fs_root and 8 for
+process_capability. Neither confers authority. The trusted caller chooses
+the corresponding VM provider, exact image and allowed operations.
+
+The regression checks full closures for create, regular-file read,
+one-argument process execution and start/cancel/reap. Replacement,
+journal append and recovery currently exceed the instruction limit. Keep
+the earlier archived runner evidence for those consumers separate from
+the native loader results.
+
+## Resident stdin and stdout
+
+The standalone service links the compiled MNCS frame reducer and a pure
+MNCS application handler. Its C adapter owns descriptor I/O, short reads,
+partial writes, arena release and transport errors. The same MNCS policy
+checks incoming frames and outgoing replies. Each handler receives one
+complete frame of up to 1024 bytes and up to 64 bytes read at offset zero
+from a caller-opened regular file on descriptor 3. Use a read-only
+descriptor for the selected workspace source. The adapter never opens
+paths supplied by a request. The snapshot follows the opened inode.
+Reopen it after replacement. This is a trusted service, not a sandbox.
+
+With the qualified stage3.elf under .build/gen10, run the echo fixture.
+
+```sh
+python3 tools/build_stdio.py --vm "$VM" \
+  --target mncs:0.2:function:mncs.stdio.test.v1::handle \
+  --output ./resident tools/stdio_runtime/echo.mncs
+python3 tools/stdio_runtime/check.py ./resident
+```
+
+For an application use dependency-first source paths and an entry with
+two bounded byte views (1024 and 64) returning a 1024-byte bounded view.
+The reply must be a single valid Content-Length frame. No Python process,
+VM subprocess, JSONL transport or socket is needed at runtime. Exit 0
+means clean EOF, 2 means malformed or truncated input and 3 means an
+invalid descriptor, transport error or invalid reply. The loop is serial
+and blocking. Use supervisor deadlines for untrusted peers. There is no
+in-flight cancellation or general LSP implementation. The Platform probe
+used a private pure handler adapted from its corrected response functions.

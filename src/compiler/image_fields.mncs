@@ -1,0 +1,31 @@
+mncs 0.19;
+module mncs.compiler.image_fields.v1;
+use mncs.compiler.vm_emit.v1 as vm;
+
+fn process_grant(names: vm.VmNameList) -> (result: bool) {
+    return match names {
+        VNNil => false,
+        VNCons { head: h, tail: t } => h.valid && h.len == 18 && h.bytes[0..18] == [112,114,111,99,101,115,115,95,99,97,112,97,98,105,108,105,116,121] && vm.vm_name_list_empty(t)
+    };
+}
+
+fn record_index(ref: vm.VmIdentityRef) -> (result: u64) {
+    return match ref {
+        VINone => 65536,
+        VISome { value: name } => 65536,
+        VIIndex { index: i } => i
+    };
+}
+
+fn field(x: vm.VmInstruction) -> (result: u64) {
+    if x.opcode == 16 { return record_index(x.ty.nominal_identity); }
+    if x.opcode == 18 { return x.op_code; }
+    if x.opcode == 19 && x.ty.kind == 4 && x.ty.bits == 0 { return 2; }
+    if x.opcode == 19 && x.ty.kind == 6 && x.ty.bits == 0 { return 7; }
+    if x.opcode == 19 && x.ty.kind == 8 { return 5; }
+    if x.opcode == 19 {
+        return 65536;
+    }
+    return 0;
+}
+

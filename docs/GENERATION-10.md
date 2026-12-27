@@ -436,3 +436,11 @@ declaration. Linux ran the images without a C compiler, assembler, dynamic
 loader or linker in their construction path. The status checks observe
 only the low byte. This is separate from the general compiler closure,
 which still uses Python packaging, C11 and GCC. No promotion occurred.
+
+## Full Platform closures and resident I/O
+
+See [native consumer images](NATIVE-CONSUMERS.md) and the
+[qualification record](../evidence/gen10-native/consumers-20261227.json).
+The native serializer supersedes the private wire converter for the four
+qualified closures. The resident stdio entry runs compiled handlers in
+process. The canonical seed and general C11 effect policy are unchanged.

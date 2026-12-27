@@ -1,0 +1,266 @@
+mncs 0.19;
+module mncs.compiler.full_image.v1;
+use mncs.compiler.vm_emit.v1 as vm;
+use mncs.compiler.ssa.v1 as ssa;
+use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.project.v1 as project;
+use mncs.compiler.image_fields.v1 as fields;
+use mncs.std.sha256.v1 as sha;
+
+// Serialize only verified closures. Table offsets follow the MNCSVM01
+// loader contract. Count all rows before writing their final offsets.
+record Image {
+    data: [byte; 4096], ok: bool, functions: vm.VmFunctionList,
+    nf: u64, nb: u64, ni: u64, na: u64, nt: u64,
+    block_at: u64, inst_at: u64, arg_at: u64,
+    regions: [u64; 64]
+}
+
+fn put(s: Image, pos: u64, v: u64) -> (result: Image) {
+    if pos > 4094 || v > 65535 { return Image { ..s, ok: false }; }
+    let lo: [byte; 4096] = replace(s.data, pos, (v & 255) as byte);
+    return Image { ..s, data: replace(lo, pos + 1, (v >> 8) as byte) };
+}
+
+fn row(s: Image, pos: u64, values: [u64; up_to 12]) -> (result: Image) {
+    iterate j up_to 12 carrying out: Image = s {
+        if j >= values.len || !out.ok { return out; }
+        next out = put(out, pos + j * 2, values[j]);
+    }
+    return out;
+}
+
+record Args { rest: ssa.IdList, ids: [u64; 16], n: u64 }
+fn pop(a: Args) -> (result: Args) {
+    return match a.rest {
+        INil => a,
+        ICons { head: h, tail: t } => Args { rest: t, ids: replace(a.ids, a.n, h.value), n: a.n + 1 }
+    };
+}
+
+fn collect(ids: ssa.IdList) -> (result: Args) {
+    iterate i up_to 16 carrying a: Args = Args { rest: ids, ids: [0; 16], n: 0 } {
+        if ssa.id_list_empty(a.rest) { return a; }
+        next a = pop(a);
+    }
+    return a;
+}
+
+fn append_args(s: Image, a: Args, reverse: bool) -> (result: Image) {
+    if !ssa.id_list_empty(a.rest) || s.na + a.n > 512 { return Image { ..s, ok: false }; }
+    iterate j up_to 16 carrying out: Image = s {
+        if j >= a.n { return out; }
+        let v: u64 = a.ids[select(reverse, a.n - 1 - j, j)];
+        if v >= 64 { return Image { ..s, ok: false }; }
+        let written: Image = put(out, out.arg_at + out.na * 2, v);
+        next out = Image { ..written, na: out.na + 1 };
+    }
+    return out;
+}
+
+record Search { rest: vm.VmFunctionList, index: u64, found: u64 }
+fn search_one(s: Search, name: decl.SemanticIdentity) -> (result: Search) {
+    return match s.rest {
+        VFNil => s,
+        VFCons { head: f, tail: t } => Search { rest: t, index: s.index + 1,
+            found: select(decl.semantic_identity_equal(f.identity, name), s.index, s.found) }
+    };
+}
+
+fn resolve(fs: vm.VmFunctionList, name: decl.SemanticIdentity) -> (result: u64) {
+    iterate i up_to 32 carrying s: Search = Search { rest: fs, index: 0, found: 65536 } {
+        if vm.vm_fn_list_empty(s.rest) { return s.found; }
+        next s = search_one(s, name);
+    }
+    return s.found;
+}
+
+fn callee(fs: vm.VmFunctionList, ref: vm.VmIdentityRef) -> (result: u64) {
+    return match ref {
+        VINone => 65536,
+        VISome { value: name } => resolve(fs, name),
+        VIIndex { index: i } => 65536
+    };
+}
+
+fn root(names: vm.VmNameList) -> (result: bool) {
+    return match names {
+        VNNil => false,
+        VNCons { head: h, tail: t } => h.valid && h.len == 7 && h.bytes[0..7] == [102,115,95,114,111,111,116] && vm.vm_name_list_empty(t)
+    };
+}
+
+fn auxiliary(s: Image, x: vm.VmInstruction) -> (result: u64) {
+    if x.opcode == 31 { return select(x.op_code >= 32,8,7); }
+    if x.opcode == 13 { return callee(s.functions,x.callee_identity); }
+    return fields.field(x);
+}
+
+fn instruction(s: Image, x: vm.VmInstruction) -> (result: Image) {
+    let op: u64 = x.opcode;
+    let a: Args = collect(x.inputs);
+    let indirect: bool = op == 13 || op == 16 || op == 19 || op == 31;
+    if x.result >= 64 || s.ni >= 64 || !ssa.id_list_empty(a.rest) || !vm.vm_nat_list_empty(x.callee_nat_args)
+        || !(indirect || (op >= 1 && op <= 5) || op == 10 || op == 12 || op == 14 || op == 15 || op == 18)
+        || (!indirect && (a.n > 3 || a.ids[0] >= 64 || a.ids[1] >= 64 || a.ids[2] >= 64)) {
+        return Image { ..s, ok: false };
+    }
+    if op == 31 && x.op_code >= 32 && (x.op_code > 36 || !fields.process_grant(x.field_names)) { return Image { ..s, ok: false }; }
+    if op == 31 && x.op_code < 32 && (!root(x.field_names) || !(x.op_code == 0 || x.op_code == 3 || x.op_code == 4
+        || (x.op_code >= 14 && x.op_code <= 20) || x.op_code == 23 || x.op_code == 24 || x.op_code == 30 || x.op_code == 31)) {
+        return Image { ..s, ok: false };
+    }
+    let aux: u64 = auxiliary(s,x);
+    let extra: u64 = select(op == 31,x.op_code,select(op == 19,x.ty.bound_value,0));
+    let pos: u64 = s.inst_at + s.ni * 32;
+    let ty: u64 = x.ty.kind + 16 * x.ty.bits + select(x.ty.signed, 2048, 0);
+    let words: [u64; up_to 12] = [op,x.result,select(indirect,0,a.ids[0]),select(indirect,0,a.ids[1]),
+        select(indirect,0,a.ids[2]),x.op_code,x.intent,aux,extra,
+        select(indirect,s.na,0),select(indirect,a.n,0),ty];
+    let header: Image = row(s, pos, words);
+    let v: u64 = select(op == 2, select(x.imm_bool,1,0), x.imm_u64);
+    let body: Image = row(header, pos + 24, [v & 65535,(v >> 16) & 65535,(v >> 32) & 65535,v >> 48]);
+    let done: Image = Image { ..body, ni: s.ni + 1 };
+    if indirect { return append_args(done, a, false); }
+    return done;
+}
+
+record Params { rest: vm.VmValueList, start: u64, n: u64, ok: bool }
+fn param(p: Params, id: u64, rest: vm.VmValueList, ascending: bool) -> (result: Params) {
+    let good: bool = select(ascending, id == p.n, p.n == 0 || id + 1 == p.start);
+    return Params { rest: rest, start: id, n: p.n + 1, ok: id < 64 && good };
+}
+fn params(values: vm.VmValueList, ascending: bool) -> (result: Params) {
+    iterate i up_to 16 carrying p: Params = Params { rest: values, start: 0, n: 0, ok: true } {
+        if vm.vm_value_list_empty(p.rest) || !p.ok { return p; }
+        next p = match p.rest { VVNil => p, VVCons { head: h, tail: t } => param(p, h.id, t, ascending) };
+    }
+    return Params { ..p, ok: p.ok && vm.vm_value_list_empty(p.rest) };
+}
+
+fn branch(s: Image, pos: u64, base: u64, cond: u64, yes: u64, no: u64, a: Args, b: Args, two: bool) -> (result: Image) {
+    let x: Image = append_args(s, a, true);
+    let y: Image = append_args(x, b, true);
+    return row(y, pos, [select(two,2,1),cond,base + yes,select(two,base + no,0),s.na,a.n,select(two,x.na,0),b.n]);
+}
+fn term(s: Image, pos: u64, base: u64, t: vm.VmTerminator) -> (result: Image) {
+    return match t {
+        VmReturn { value: v } => row(s, pos, [0,256 + v]),
+        VmFailure => put(s, pos, 3),
+        VmBranch { target: dst, arguments: a } => branch(s,pos,base,0,dst,0,collect(a),collect(ssa.IdList.INil),false),
+        VmCondBranch { condition: c, then_target: y, then_arguments: a, else_target: n, else_arguments: b } =>
+            branch(s,pos,base,c,y,n,collect(a),collect(b),true)
+    };
+}
+
+record Instructions { rest: vm.VmInstructionList, image: Image }
+fn write_inst(s: Image, items: vm.VmInstructionList) -> (result: Image) {
+    iterate i up_to 64 carrying w: Instructions = Instructions { rest: items, image: s } {
+        if vm.vm_inst_list_empty(w.rest) || !w.image.ok { return w.image; }
+        next w = match w.rest {
+            VINil => w,
+            VICons { head: h, tail: t } => Instructions { rest: t, image: instruction(w.image, h) }
+        };
+    }
+    return Image { ..w.image, ok: w.image.ok && vm.vm_inst_list_empty(w.rest) };
+}
+
+record Blocks { rest: vm.VmBlockList, image: Image }
+fn write_block(s: Image, items: vm.VmBlockList, base: u64, argc: u64) -> (result: Image) {
+    iterate i up_to 64 carrying w: Blocks = Blocks { rest: items, image: s } {
+        if vm.vm_block_list_empty(w.rest) || !w.image.ok { return w.image; }
+        next w = match w.rest {
+            VBNil => w,
+            VBCons { head: h, tail: t } => Blocks { rest: t, image: block(w.image, h, base, argc) }
+        };
+    }
+    return Image { ..w.image, ok: w.image.ok && vm.vm_block_list_empty(w.rest) };
+}
+
+record Functions { rest: vm.VmFunctionList, image: Image }
+fn write_fn(s: Image, items: vm.VmFunctionList) -> (result: Image) {
+    iterate i up_to 64 carrying w: Functions = Functions { rest: items, image: s } {
+        if vm.vm_fn_list_empty(w.rest) || !w.image.ok { return w.image; }
+        next w = match w.rest {
+            VFNil => w,
+            VFCons { head: h, tail: t } => Functions { rest: t, image: function(w.image, h) }
+        };
+    }
+    return Image { ..w.image, ok: w.image.ok && vm.vm_fn_list_empty(w.rest) };
+}
+
+fn block(s: Image, b: vm.VmBlock, base: u64, argc: u64) -> (result: Image) {
+    let p: Params = params(b.parameters, false);
+    if !p.ok || b.id + base != s.nb || s.nb >= 64 || (b.id == 0 && p.n != 0) { return Image { ..s, ok: false }; }
+    let code: Image = write_inst(s, b.instructions);
+    let pos: u64 = s.block_at + s.nb * 24;
+    let header: Image = row(code, pos, [p.start,select(b.id == 0,argc,p.n),s.ni,code.ni - s.ni]);
+    return term(Image { ..header, nb: s.nb + 1 }, pos + 8, base, b.terminator);
+}
+
+fn region(s: Image, h: vm.VmBoundedIteration, rest: vm.VmBoundedIterationList) -> (result: Image) {
+    if !vm.vm_bounded_iter_list_empty(rest) || s.nt >= 32 || h.bound >= 65535 || h.domain_kind != 1 {
+        return Image { ..s, ok: false };
+    }
+    let a: [u64; 64] = replace(s.regions, s.nt * 2, s.nb + h.header_block);
+    return Image { ..s, nt: s.nt + 1, regions: replace(a, s.nt * 2 + 1, h.bound + 1) };
+}
+
+fn function(s: Image, f: vm.VmFunction) -> (result: Image) {
+    let p: Params = params(f.inputs, true);
+    if !p.ok || !vm.vm_nat_list_empty(f.nat_args) || s.nf >= 32 || f.block_count == 0 { return Image { ..s, ok: false }; }
+    let r: Image = match f.bounded_iterations {
+        VBINil => s,
+        VBICons { head: h, tail: t } => region(s, h, t)
+    };
+    let hdr: Image = row(r, 52 + s.nf * 14, [s.nb,p.n,64,s.nb,f.block_count,s.nt,r.nt - s.nt]);
+    let out: Image = write_block(hdr, f.blocks, s.nb, p.n);
+    return Image { ..out, nf: s.nf + 1, ok: out.ok && out.nb == s.nb + f.block_count && out.ni == s.ni + f.instruction_count };
+}
+
+fn seal(s: Image, end: u64) -> (result: [byte; up_to 4096]) {
+    let k: [u32; 64] = sha.standard_round_constants();
+    iterate i up_to 64 carrying hash: sha.DigestState = sha.init() {
+        if 40 + i * 64 >= end { return finish(s, end, sha.finalize(hash,k)); }
+        let start: u64 = 40 + i * 64;
+        let stop: u64 = select(start + 64 > end,end,start + 64);
+        let chunk: [byte; up_to 64] = s.data[start..stop];
+        next hash = sha.update(hash,chunk,chunk.len,k);
+    }
+    return finish(s,end,sha.finalize(hash,k));
+}
+fn finish(s: Image, end: u64, digest: [byte; 32]) -> (result: [byte; up_to 4096]) {
+    iterate j up_to 32 carrying data: [byte; 4096] = s.data {
+        next data = replace(data,8+j,digest[j]);
+    }
+    return data[0..end];
+}
+
+fn serialize(v: vm.VmEmitResult, target: decl.SemanticIdentity) -> (result: [byte; up_to 4096]) {
+    if !v.ok || v.function_count == 0 || v.function_count > 32 || v.block_count > 64
+        || v.instruction_count > 64 || v.record_type_count > 32 || v.finite_type_count > 1 { return []; }
+    let blocks: u64 = 52 + v.function_count * 14;
+    let code: u64 = blocks + v.block_count * 24;
+    let args: u64 = code + v.instruction_count * 32;
+    let blank: [byte; 4096] = [0;4096];
+    let magic: [byte; up_to 8] = [77,78,67,83,86,77,48,49];
+    let init: Image = Image { data: copy_span(blank,0,magic,0,8), ok: true, functions: v.functions,
+        nf: 0, nb: 0, ni: 0, na: 0, nt: 0, block_at: blocks, inst_at: code, arg_at: args, regions: [0;64] };
+    let raw: Image = write_fn(init,v.functions);
+    let call: u64 = args + raw.na * 2;
+    let end: u64 = call + 24 + raw.nt * 8;
+    if !raw.ok || raw.nf != v.function_count || raw.nb != v.block_count || raw.ni != v.instruction_count || end > 4096 { return []; }
+    let sizes: Image = row(raw,40,[raw.nf,raw.nb,raw.ni,raw.na,1,raw.nt]);
+    let entry: Image = row(sizes,call + 8,[42,0,0,0,resolve(v.functions,target)]);
+    if !entry.ok { return []; }
+    iterate i up_to 32 carrying out: Image = entry {
+        if i >= raw.nt { return seal(out,end); }
+        next out = row(out,call + 24 + i * 8,[raw.regions[i*2],raw.regions[i*2+1]]);
+    }
+    return seal(out,end);
+}
+
+fn compile_image(snapshot: project.ProjectSnapshot, pages: [[byte; up_to 1024]; up_to 4096], index: u64, target: decl.SemanticIdentity) -> (result: [byte; up_to 4096]) {
+    let v: vm.VmEmitResult = vm.compile_and_emit_project_vm_callable<4096,1024>(snapshot,pages,index,target);
+    return serialize(v,target);
+}
