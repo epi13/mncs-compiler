@@ -87,3 +87,10 @@ second, then reaps in reverse order. Both producers require a live peer
 acknowledgement. The test checks both 4096-byte spools per target,
 the 64-byte guest projections and truncation, exit 17, and cancellation
 and cleanup of both owned children when observe is denied.
+
+The fixed worker launcher in worker.c accepts an optional build-time
+MNCS_WORKER_PROFILE string. It becomes one application argument after
+the launcher separator. The executable still rejects any caller-supplied
+arguments. Without the macro, the application receives no arguments.
+The Index page worker uses this to distinguish continuation frames from
+legacy unframed bytes without interpreting document contents as commands.

@@ -7,7 +7,11 @@ int main(int argc, char **argv) {
         MNCS_WORKER_LIB[0] != '/' || MNCS_WORKER_STD[0] != '/') return 64;
     char *args[] = {MNCS_PROGRAM, "run-app", MNCS_WORKER_APP,
         "--library", MNCS_WORKER_LIB, "--library", MNCS_WORKER_STD,
-        "--step-budget", "10000000", "--", NULL};
+        "--step-budget", "10000000", "--",
+#ifdef MNCS_WORKER_PROFILE
+        MNCS_WORKER_PROFILE,
+#endif
+        NULL};
     execv(MNCS_PROGRAM, args);
     return 126;
 }
