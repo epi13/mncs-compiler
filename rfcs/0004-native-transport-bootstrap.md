@@ -102,11 +102,11 @@ registrar itself. Capture the exact requests while rebuilding all ten
 binaries, check their ELF digests, then verify each recorded slot list
 with the qualified registrar. Ordinary builds invoke the native tool.
 
-The [codec traversal projection](../bootstrap/c11_codec_walk.json) holds
-15 action lists for the ten preceding seeds and the planner itself.
-The key includes a node kind and eight Boolean facts serialized in
-canonical field order. Verify all requests against the native planner
-and reproduce all eleven cold builds when changing these seeds.
+The [historical codec traversal projection](../bootstrap/c11_codec_walk.json)
+retains 15 reference action lists for regression tests. The walker imports
+the planner directly, including during cold builds. Its receipt covers
+both source files. Compare the reference actions with the standalone
+planner and reproduce all eleven cold builds when changing these seeds.
 
 The [driver projection](../bootstrap/c11_driver.json) contains the single
 standalone driver plan shared by the eleven preceding seeds and the
@@ -187,16 +187,19 @@ during cold emission of the ordering seeds. The walker also uses a
 [verified C projection](../bootstrap/c11_codec_visit.c.gz) because emitting
 its own input reader and output printer requires the walker itself.
 
-The walker consumes blocks of up to 4,096 nodes. Each node supplies an
-action list, a contiguous member range, a child target and the publication
-state of its helper. Each page executes at most 512 transitions. Frame
-fields preserve the node, next action and member position. When the
-256-frame stack fills, the adapter saves the prefix and sends up to 128
-active frames on the next call. A page records newly registered helpers
-before descending. The adapter carries those registrations into later
-pages. Each event encodes a node index above five low bits. Values 0
-through 15 select actions, 16 returns to the parent, 17 enters a member
-and 25 enters an indented payload. An invalid graph fails the page.
+The walker consumes blocks of up to 4,096 nodes. Each node supplies a
+type or member kind, a contiguous member range, a child target, boxing
+and helper publication flags. The walker checks sequence targets for
+byte storage and scans one variant per transition to detect populated
+payloads and final self references. These decisions and the current
+member position survive suspension in the frame. Each page executes
+at most 512 transitions. When the 256-frame stack fills, the adapter
+saves the prefix and sends up to 128 active frames on the next call.
+A page records newly registered helpers before descending. The adapter
+carries registrations into later pages. Each event contains a graph
+index and the selected action, form and indentation. Operation 16
+returns to the parent and 17 enters a member. Invalid graph references
+fail the page without returning partial events.
 
 The [combined input entry](../src/compiler/c11_input.mncs) imports the
 schema, value and wire modules. The host sends declarations, observations,

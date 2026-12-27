@@ -263,30 +263,24 @@ class TestC11Backend(unittest.TestCase):
         import gen9
         from unittest.mock import patch
         run = bootstrap_gen9.run_tool
-        page = c11._codec_plan
-        requests = {}
-
+        # The integrated walker must bootstrap without dispatching a
+        # separate planner. Check the historical projection independently.
         def dispatch(name, data):
             self.assertNotEqual(name, "c11_codec_walk", "recursive codec bootstrap")
             return run(name, data)
 
-        def capture(request, seed):
-            result = page(request, seed)
-            if seed:
-                requests[request] = result
-            return result
-
-        with tempfile.TemporaryDirectory() as directory, patch.object(bootstrap_gen9, "run_tool", dispatch), \
-                patch.object(c11, "_codec_plan", capture):
+        with tempfile.TemporaryDirectory() as directory, patch.object(bootstrap_gen9, "run_tool", dispatch):
             for name in ("c11_codec_walk", "c11_register", "c11_declaration", "c11_frame", "c11_transfer", "c11_constant",
                          "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule"):
                 proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
                 binary = Path(directory) / name
                 bootstrap_gen9.emit_seed(binary, name, proof, proof["target"], name, 3_000_000)
                 self.assertEqual(gen9.digest(binary.read_bytes()), proof["elf_sha256"])
-        self.assertEqual(len(requests), len(c11._codec_bootstrap()))
-        for request, expected in requests.items():
-            self.assertEqual(page(request, False), expected)
+        plans = c11._verified_catalogue("c11_codec_walk", "1907d1bcb277526cbe975b184cc627df95bfc99936edb6a5fb2aed5ca60b607b")["plans"]
+        for request, expected in plans.items():
+            actions = run("c11_codec_walk", bytes.fromhex(request))
+            actual = [[a["op"], bytes(a["form"]).decode("ascii"), a["spaces"]] for a in actions if a["op"]]
+            self.assertEqual(actual, expected)
 
     def test_registration_seed_pages_and_cold_build(self):
         import bootstrap_gen9
@@ -733,14 +727,23 @@ int main(int argc, char **argv) {
         self.assertEqual(pages, [4096, 2])
 
     def test_codec_visit_resumes_deep_and_wide_graphs(self):
-        visit = ((2, "child", 0),)
-        leaf = c11._CodecNode(((1, "scalar", 0),), {})
-        chain = [c11._CodecNode(visit, {}, i + 1) for i in range(600)] + [leaf]
-        events = [code for _, code in c11._codec_events(chain, set())]
-        self.assertEqual(events, [0] * 601 + [16] * 601)
-        root = c11._CodecNode(((3, "", 0),), {}, base=1, count=4097)
-        events = [code for _, code in c11._codec_events([root] + [leaf] * 4097, set())]
-        self.assertEqual(events, [17, 0, 16] * 4097 + [16])
+        leaf = c11._CodecNode("byte", {})
+        chain = [c11._CodecNode("sequence", {}, i + 1) for i in range(600)] + [leaf]
+        ops = [op for _, op, _, _ in c11._codec_events(chain, set(), False)]
+        self.assertEqual(ops, [1, 2] * 600 + [1, 16] + [1, 16] * 600)
+        root = c11._CodecNode("record", {}, base=1, count=4097)
+        field = c11._CodecNode("field", {}, target=4098)
+        graph = [root] + [field] * 4097 + [leaf]
+        ops = [op for _, op, _, _ in c11._codec_events(graph, set(), True)]
+        self.assertEqual(ops, [1] + [17, 2, 1, 16, 16] * 4097 + [16])
+
+    def test_codec_scan_resumes_before_tail_variant(self):
+        root = c11._CodecNode("finite", {"helper": "H"}, base=1, count=520)
+        graph = [root] + [c11._CodecNode("variant", {})] * 519
+        graph += [c11._CodecNode("variant", {}, base=521, count=1), c11._CodecNode("payload", {}, target=0)]
+        events = list(c11._codec_events(graph, set(), False))
+        self.assertIn("tail_start", [form for _, _, form, _ in events])
+        self.assertEqual(sum(op == 8 for _, op, _, _ in events), 1)
 
     def test_spill_schedule_tracks_only_used_slots(self):
         root = c11._Form("{x}", dict(x="wide"))

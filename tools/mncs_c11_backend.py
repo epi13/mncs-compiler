@@ -336,51 +336,40 @@ def _named(text, **values):
     return _render_forms([form])[id(form)]
 
 
-@lru_cache(maxsize=1)
-def _codec_bootstrap():
-    return _verified_catalogue("c11_codec_walk", "1907d1bcb277526cbe975b184cc627df95bfc99936edb6a5fb2aed5ca60b607b")["plans"]
-
-
-@lru_cache(maxsize=256)
-def _codec_plan(request, seed):
-    from bootstrap_gen9 import run_tool
-
-    if seed:
-        return tuple(map(tuple, _codec_bootstrap()[request.hex()]))
-    actions = run_tool("c11_codec_walk", request)
-    return tuple((a["op"], bytes(a["form"]).decode("ascii"), a["spaces"]) for a in actions if a["op"])
-
-
 class _CodecNode(NamedTuple):
-    program: tuple
+    kind: str
     data: dict
     target: int = 0
     base: int = 0
     count: int = 0
 
 
-def _codec_events(nodes, published):
-    """Exchange bounded continuations with the native graph walker."""
+def _codec_events(nodes, published, read):
+    """Exchange type facts and bounded continuations with the native graph walker."""
     from bootstrap_gen9 import run_tool
     from gen9 import sequence, u64
 
     def encode(node):
-        return (struct.pack("<QQ", node.base, node.count) + sequence(bytes(op for op, _, _ in node.program))
-                + struct.pack("<?Q", node.data.get("helper") in published, node.target))
+        helper = node.data.get("helper")
+        return (struct.pack("<Q?Q", node.base, helper is not None, node.count) + sequence(node.kind.encode("ascii"))
+                + struct.pack("<?Q", helper in published, node.target))
 
-    frames = [(0, 0, 0)]
+    # Canonical record order for Frame and its nested Facts.
+    fields = ("boxed", "bulk", "first", "last", "populated", "read", "tail", "tails")
+    frames = [struct.pack("<Q8?Q?Q", 0, False, False, False, False, False, read, False, False, 0, False, 0)]
     while frames:
-        # Keep room for at least one descent. Older frames are opaque
-        # until the active suffix has returned.
         tail = frames[-128:]
         del frames[-128:]
-        stack = u64(len(tail)) + b"".join(struct.pack("<QQQ", *f) for f in tail)
+        stack = u64(len(tail)) + b"".join(tail)
         page = run_tool("c11_codec_visit", _argument_blocks([encode(n) for n in nodes]) + stack)
         if page["error"]:
             raise ValueError("invalid native codec traversal")
         for event in page["events"]:
-            yield nodes[event // 32], event % 32
-        frames.extend((f["edge"], f["node"], f["step"]) for f in page["frames"])
+            action = event["action"]
+            yield nodes[event["node"]], action["op"], bytes(action["form"]).decode("ascii"), action["spaces"]
+        for f in page["frames"]:
+            frames.append(struct.pack("<Q8?Q?Q", f["edge"], *(f["facts"][k] for k in fields),
+                                      f["node"], f["ready"], f["step"]))
 
 
 def _codec_kind(ty):
@@ -1547,8 +1536,6 @@ class C11Emitter:
         self._codec(ty, target, lines, indent, "read")
 
     def _codec_graph(self, root, read):
-        from gen9 import sequence
-
         nodes, types, pending = [], {}, []
 
         def reserve(count):
@@ -1568,8 +1555,6 @@ class C11Emitter:
         for index, kind, ct in pending:
             boxed = ct in self.boxed_finites
             variants = self.finite_variants.get(ct, ())
-            tails = {v["discriminant"] for v in variants if boxed and not read and v["payload"]
-                     and self.c_type(v["payload"][-1]["ty"]) == ct}
             data = dict(ct=ct)
             child = None
             if kind == "sequence":
@@ -1578,26 +1563,19 @@ class C11Emitter:
                 data["s"] = self.finite_struct_names[ct]
                 data["helper"] = ("mncs_read_" if read else "mncs_print_") + data["s"]
 
-            def plan(node, populated=False, tail=False, first=False, last=False):
-                facts = bytes((boxed, child in ("byte", "Byte"), first, last, populated, read, tail, bool(tails)))
-                return _codec_plan(sequence(node.encode()) + facts, "c11_codec_walk" in self.projections)
-
-            program = plan(kind, any(v["payload"] for v in variants))
             fields = self.record_fields.get(ct, ())
             base = reserve(len(fields) + len(variants))
-            nodes[index] = _CodecNode(program, data, register(child) if any(op == 2 for op, _, _ in program) else 0,
+            nodes[index] = _CodecNode(kind, data, register(child) if child is not None else 0,
                                       base, len(fields) + len(variants))
             for pos, (name, ty) in enumerate(fields):
-                nodes[base + pos] = _CodecNode(plan("field", first=pos == 0), dict(field=name), register(ty))
+                nodes[base + pos] = _CodecNode("field", dict(field=name), register(ty))
             for pos, variant in enumerate(variants):
                 disc, payload = variant["discriminant"], variant["payload"]
-                tail = disc in tails
                 start = reserve(len(payload))
-                nodes[base + pos] = _CodecNode(plan("variant", bool(payload), tail), dict(d=disc),
+                nodes[base + pos] = _CodecNode("variant", dict(d=disc),
                                                 base=start, count=len(payload))
                 for offset, field in enumerate(payload):
-                    ops = plan("payload", tail=tail, first=offset == 0, last=offset + 1 == len(payload))
-                    nodes[start + offset] = _CodecNode(ops, dict(field=field["name"]), register(field["ty"]))
+                    nodes[start + offset] = _CodecNode("payload", dict(field=field["name"]), register(field["ty"]))
         return nodes
 
     def _codec(self, ty, x, lines, indent, mode):
@@ -1623,15 +1601,14 @@ class C11Emitter:
             contexts.append((dict(node.data, x=value, i=len(dest), base=base), dest, margin))
 
         enter(nodes[0], x, lines, indent)
-        for node, code in _codec_events(nodes, self.printed_helpers):
+        for node, op, form, spaces in _codec_events(nodes, self.printed_helpers, read):
             data, dest, margin = contexts[-1]
-            if code == 16:
+            if op == 16:
                 contexts.pop()
                 continue
-            if code in (17, 25):
-                contexts.append(({**data, **node.data}, dest, margin + " " * (code - 17)))
+            if op == 17:
+                contexts.append(({**data, **node.data}, dest, margin + " " * spaces))
                 continue
-            op, form, spaces = node.program[code]
             if op in (1, 10):
                 emit(dest, margin if op == 1 else "", form, **data)
             elif op == 2:

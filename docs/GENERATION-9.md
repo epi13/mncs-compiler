@@ -416,7 +416,11 @@ The [codec traversal planner](../src/compiler/c11_codec_walk.mncs) chooses
 forms and child visits from type facts. Its actions cover byte reads,
 field separators, finite payload cases, helper registration and tail
 continuations. The [native walker](../src/compiler/c11_codec_visit.mncs)
-executes these plans on a dense graph, suspends parents, visits fields
+imports the planner directly. It derives bulk reads, field positions,
+payload presence and recursive tail cases from graph edges. The
+[graph replay](../evidence/gen10-native/c11-codec-graph-replay.json)
+checks the generated code against the previous two-stage implementation.
+The walker suspends parents, visits fields
 and variants in order and suppresses duplicate recursive helper bodies.
 Python supplies type metadata, stores continuation pages and binds the
 resulting events to expression and output buffers. The
@@ -680,7 +684,7 @@ std=../mncs-stdlib/library/std
     --dependency src/compiler/c11_declaration.mncs tests/c11_declaration_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_register.mncs \
     tests/c11_register_tests.mncs
-../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_codec_visit.mncs \
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_codec_walk.mncs --dependency src/compiler/c11_codec_visit.mncs \
     tests/c11_codec_visit_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_codec_walk.mncs \
     tests/c11_codec_walk_tests.mncs

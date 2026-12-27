@@ -4,30 +4,49 @@ use mncs.test.assertions;
 use mncs.test.suite;
 use mncs.compiler.c11_codec_visit.v1 as walk;
 
+fn node(kind: [byte; up_to 24]) -> (result: walk.Node) {
+    return walk.Node { base: 0, count: 0, target: 0, boxed: false, published: false, kind: kind };
+}
+
 test recursive_helper() -> (result: TestResult) {
-    let helper: walk.Node = walk.Node { base: 0, count: 0, target: 0, published: false, ops: [1,6,2,7] };
-    let f: walk.Frame = walk.Frame { node: 0, edge: 0, step: 0 };
-    let page: walk.Page = walk.emit([[helper]], [f]);
-    return from_assertion(equals_bool(true, !page.error && page.frames.len == 0 && page.events.len == 7
-        && page.events[0] == 0 && page.events[1] == 1 && page.events[2] == 2
-        && page.events[3] == 0 && page.events[4] == 16 && page.events[5] == 3
-        && page.events[6] == 16, 12938));
+    let base: walk.Node = node([102,105,110,105,116,101]);
+    let helper: walk.Node = walk.Node { ..base, boxed: true, base: 1, count: 1 };
+    let variant: walk.Node = walk.Node { ..base, kind: [118,97,114,105,97,110,116], base: 2, count: 1 };
+    let field: walk.Node = node([112,97,121,108,111,97,100]);
+    let f: walk.Frame = walk.root(0, true);
+    let page: walk.Page = walk.emit([[helper,variant,field]], [f]);
+    return from_assertion(equals_bool(true, !page.error && page.frames.len == 0 && page.events.len == 18
+        && page.events[1].action.op == 6 && page.events[8].action.op == 2
+        && page.events[10].action.op == 16 && page.events[16].action.op == 7, 12938));
 }
 
 test member_order() -> (result: TestResult) {
-    let owner: walk.Node = walk.Node { base: 1, count: 2, target: 0, published: false, ops: [5,1] };
-    let child: walk.Node = walk.Node { ..owner, ops: [1] };
-    let f: walk.Frame = walk.Frame { node: 0, edge: 0, step: 0 };
-    let page: walk.Page = walk.emit([[owner,child,child]], [f]);
-    return from_assertion(equals_bool(true, !page.error && page.events.len == 8
-        && page.events[0] == 57 && page.events[1] == 32 && page.events[2] == 48
-        && page.events[3] == 89 && page.events[4] == 64 && page.events[5] == 80
-        && page.events[6] == 1 && page.events[7] == 16, 12939));
+    let base: walk.Node = node([114,101,99,111,114,100]);
+    let owner: walk.Node = walk.Node { ..base, base: 1, count: 2 };
+    let field: walk.Node = walk.Node { ..base, kind: [102,105,101,108,100], target: 3 };
+    let child: walk.Node = node([98,121,116,101]);
+    let f: walk.Frame = walk.root(0, true);
+    let page: walk.Page = walk.emit([[owner,field,field,child]], [f]);
+    return from_assertion(equals_bool(true, !page.error && page.events.len == 12
+        && page.events[1].node == 1 && page.events[1].action.op == 17
+        && page.events[6].node == 2 && page.events[11].action.op == 16, 12939));
 }
 
 test invalid_target() -> (result: TestResult) {
-    let owner: walk.Node = walk.Node { base: 0, count: 0, target: 1, published: false, ops: [2] };
-    let f: walk.Frame = walk.Frame { node: 0, edge: 0, step: 0 };
+    let base: walk.Node = node([115,101,113,117,101,110,99,101]);
+    let owner: walk.Node = walk.Node { ..base, target: 1 };
+    let f: walk.Frame = walk.root(0, true);
     let page: walk.Page = walk.emit([[owner]], [f]);
     return from_assertion(equals_bool(true, page.error && page.events.len == 0, 12940));
+}
+
+test bulk_byte_reader() -> (result: TestResult) {
+    let base: walk.Node = node([115,101,113,117,101,110,99,101]);
+    let owner: walk.Node = walk.Node { ..base, target: 1 };
+    let child: walk.Node = node([98,121,116,101]);
+    let f: walk.Frame = walk.root(0, true);
+    let page: walk.Page = walk.emit([[owner,child]], [f]);
+    let bulk: [byte; up_to 24] = [98,117,108,107];
+    return from_assertion(equals_bool(true, !page.error && page.events.len == 4
+        && page.events[1].action.form == bulk, 12941));
 }
