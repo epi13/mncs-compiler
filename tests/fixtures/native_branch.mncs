@@ -21,3 +21,9 @@ fn flags(a: u64, b: u64) -> (result: u64) {
     let le: u64 = select(a <= b,2,0);
     return neq +% le;
 }
+fn fold(a: u64, b: u64) -> (result: u64) {
+    iterate i up_to 7 carrying x: u64 = a {
+        next x = (x *% b) +% i;
+    }
+    return x;
+}

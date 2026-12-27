@@ -18,6 +18,7 @@ PINS = {
 
 
 BRANCH = {
+    "fold": "4ee5188e9dab4fb8b84445ee5880e7f3acee70d10e60a97fbfb37a143db9f4b2",
     "distance": "95b633cc6a5a7c2471cc17f9dc500638f05180f0904f3ab2126047ca35c78357",
     "maximum": "9e77b643590f6c37f67fb943f2ff2f399979b97684c63dc2e7225afd1a3259de",
     "classify": "0cbbdd617ad0715aa7d3e3e4f48004ca821deaa0335b933f0087150e3268f85e",
@@ -26,6 +27,8 @@ BRANCH = {
 
 
 EXPECTED = {
+    "fold": "058b86f45b3a302363b1c06af9a22bb35ece83d8c21b9a955f17d1340e688ab0",
+    "checked": "93f77406ab1d971523c2b6dd03115f0be1418cac191df0debf8f8aaf259cdc92",
     "distance": "5283d774dedd1ca8884fa0ce63100f514a0577ba7a56a153a3b392e18dea91cc",
     "maximum": "a301f594ee71955b42ca87c11ac2ea21597e6cbdeec4bdd5861311d8bf8f1c04",
     "classify": "3131e4f98a3938b983b654f744069f60a8bcd1556724cd36d5e73386fda9554d",
@@ -37,11 +40,6 @@ EXPECTED = {
 
 
 def qualify(name, code, folder):
-    if name == "checked":
-        if code:
-            raise ValueError("checked arithmetic admitted")
-        print("checked refused", flush=True)
-        return
     digest = hashlib.sha256(code).hexdigest()
     if digest != EXPECTED[name]:
         raise ValueError((name, len(code), digest))
@@ -54,7 +52,15 @@ def qualify(name, code, folder):
     rng = random.Random(20)
     pairs.extend((rng.getrandbits(64), rng.getrandbits(64)) for _ in range(1024))
     for a, b in pairs:
+        if name == "checked" and a+b > mask:
+            failed = subprocess.run([exe], input=struct.pack("<QQ", a, b),
+                                    capture_output=True, timeout=3)
+            if failed.returncode != 2 or failed.stdout:
+                raise ValueError(("overflow", a, b, failed))
+            continue
         value = {
+            "checked": a+b,
+            "fold": a,
             "mix": (a+b)*37-a,
             "reuse": ((a-b)**2+b+19)*(a-b),
             "distance": abs(a-b),
@@ -62,6 +68,9 @@ def qualify(name, code, folder):
             "classify": 10 if a == b else 20 if a > b else 30,
             "flags": int(a != b) + 2*int(a <= b),
         }[name]
+        if name == "fold":
+            for i in range(7):
+                value = (value*b + i) & mask
         out = subprocess.check_output([exe], input=struct.pack("<QQ", a, b), timeout=3)
         if out != struct.pack("<Q", value & mask):
             raise ValueError((a, b, out))
@@ -118,6 +127,27 @@ def check_edges(emit, raw, work):
     print("8 malformed images refused and 3 overlapping transfers verified", flush=True)
 
 
+def check_loop(emit, raw, work):
+    # The last eight bytes declare the sole region. Reseal each mutation.
+    def changed(offset, value):
+        data = bytearray(raw)
+        struct.pack_into("<H", data, offset, value)
+        data[8:40] = hashlib.sha256(data[40:]).digest()
+        return emit(bytes(data), bytes(data[8:40]))
+
+    assert struct.unpack_from("<4H", raw, -8) == (1, 8, 0, 0)
+    for offset, value in [(-8, 0), (-8, 2), (-6, 0), (-2, 1), (64, 0)]:
+        if changed(offset, value):
+            raise ValueError(("invalid region", offset, value))
+    exe = work / "exhausted"
+    exe.write_bytes(changed(-6, 7))
+    exe.chmod(0o500)
+    failed = subprocess.run([exe], input=bytes(16), capture_output=True, timeout=3)
+    if failed.returncode != 3 or failed.stdout:
+        raise ValueError(("iteration budget", failed))
+    print("5 invalid regions refused and header budget enforced", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("compiler", "vm", "library"):
@@ -162,9 +192,11 @@ def main():
             if name == "mix":
                 if emit(raw, bytes(32)) or emit(raw[:-1], pin) or emit(raw[:-1]+bytes([raw[-1]^1]), pin):
                     raise ValueError("foreign pin or truncated input admitted")
+            if name == "fold":
+                check_loop(emit, raw, work)
             if name == "distance":
                 check_edges(emit, raw, work)
-        print("foreign pin, truncation, malformed edges and checked arithmetic refused")
+        print("foreign pin, truncation, malformed edges refused")
 
 
 if __name__ == "__main__":

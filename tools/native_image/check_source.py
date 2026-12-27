@@ -19,7 +19,7 @@ def main():
                         help="use the grant-free source application and exclusive output transport")
     parser.add_argument("--wrong-pin", action="store_true")
     args = parser.parse_args()
-    if args.wrong_pin and (not args.application or args.name == "checked"):
+    if args.wrong_pin and not args.application:
         parser.error("--wrong-pin requires --application and an otherwise supported operation")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -34,10 +34,10 @@ def main():
             result = subprocess.run(command, capture_output=True, timeout=1200)
             if result.stdout:
                 raise ValueError("transport emitted unexpected stdout")
-            if args.wrong_pin or name == "checked":
+            if args.wrong_pin:
                 if result.returncode != 4 or result.stderr != b"E" or output.exists():
                     raise ValueError((result.returncode, result.stderr[:500]))
-                print("foreign pin refused" if args.wrong_pin else "checked refused")
+                print("foreign pin refused")
                 return
             if result.returncode:
                 raise ValueError((result.returncode, result.stderr[:500]))

@@ -5,12 +5,12 @@ on Linux x86-64. The existing source compiler produces pinned MNCSVM01.
 The native MNCS emitter imports the VM decoder and shared ELF leaf encoder.
 It accepts one nongeneric function with two u64 inputs and a u64
 return, up to 110 instructions, 64 slots and 64 blocks. Supported operations
-are unsigned u64 constants, wrapping arithmetic, unsigned comparisons and
-u64 selection. Branch targets must be forward and transfer exactly the
+are unsigned u64 constants, wrapping arithmetic, checked addition, unsigned comparisons and
+u64 selection. Branches transfer exactly the
 destination block's u64 parameters. The emitter snapshots the arguments in
 separate stack slots before writing any parameters. Every block starts with
 only its parameters live. A condition requires a Boolean defined inside that
-block. Reachable failure blocks, loops, calls, effects, implicit cross-block
+block. Reachable failure blocks, calls, effects, implicit cross-block
 values and unsupported arithmetic are refused. Empty unreachable failure
 blocks are permitted. The input signature is an operator obligation of the trusted
 pin because bytecode does not carry complete parameter types.
@@ -22,7 +22,18 @@ linking, compiler, assembler or external linker are needed to execute it.
 The build harness still needs the source compiler and research toolchain.
 Cache per verified image digest, ABI, loader and emitter revision. Emission
 is pure and bounded by the fixed image buffer. No partial outputs escape
-on refusal. The qualification covers 7008 input pairs per interface and refusal cases.
+on refusal. The qualification covers 9344 input pairs per interface and refusal cases.
+
+## Bounded iteration and checked addition
+
+One nonnested iteration region is supported. Only its declared non-entry
+header can be the target of a backward edge. Every visit charges the
+16-bit image limit before executing the block, including the final test.
+The fold fixture requires eight visits for seven updates. The executable
+exits with status 3 on budget exhaustion and 2 on unsigned addition
+overflow. Both paths leave stdout empty. The checked fixture now builds
+successfully and tests both outcomes. Run check_source.py with fold
+and --application for the direct loop experiment.
 
 ## Grant-free binary application
 
@@ -40,7 +51,7 @@ mncs-gen10 run-app tools/native_image/filter.json --library src \
 
 Exit 2 indicates an invalid argument or short header, 3 a pin mismatch,
 4 a rejected image or output bound. Rejection writes no executable bytes.
-Run the check.py invocation above with --application for all 7008 comparisons,
+Run the check.py invocation above with --application for all 9344 comparisons,
 foreign pin, truncated image, altered payload, checked arithmetic and short
 record tests. The files compiler is used only to produce qualification inputs.
 The command above uses no Python, assembler, C compiler, linker or guest
@@ -132,13 +143,13 @@ python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" 
 ## Conditional regression cases
 
 The tests compile native_branch.mncs with the reviewed files compiler,
-check the four bytecode identities and then check independently pinned
+check the five bytecode identities and then check independently pinned
 ELF hashes. The cases exercise unsigned order across the sign boundary,
 all six comparisons, data selection and nested control flow. Both the
 typed emitter and the binary application are exercised by check.py.
 Resealed test images cover overlapping parameter transfers, invalid
-types, malformed argument lists, out-of-range targets and back edges.
-The staged harness also runs all four cases.
+types, malformed argument lists, out-of-range targets and undeclared back edges.
+The staged harness also runs all five cases.
 
 To repeat direct source construction for the three-way classifier, use
 the isolated resource settings described in pressure/0040 and run

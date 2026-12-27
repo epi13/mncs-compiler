@@ -49,13 +49,38 @@ fn lower(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
         let mov: Code = append(append(s,[72,184]),imm[0..8]);
         return slot(Code { ..mov, live: replace(s.live,x.dst,3) },137,132,x.dst);
     }
-    if x.opcode != 3 || x.intent != 2 || x.src0 >= slots || x.src1 >= slots { return bad; }
+    if x.opcode != 3 || (x.intent != 2 && (x.intent != 1 || x.op_code != 1)) || x.src0 >= slots || x.src1 >= slots { return bad; }
     if s.live[x.src0] != 3 || s.live[x.src1] != 3 { return bad; }
     let op: [byte; up_to 9] = elf.instruction(x.op_code);
     if op.len == 0 { return bad; }
     let args: Code = slot(slot(s,139,188,x.src0),139,180,x.src1);
-    let body: Code = append(args,op[0..op.len-1]);
+    let arithmetic: Code = append(args,op[0..op.len-1]);
+    let body: Code = checked_result(arithmetic,x.intent);
     return slot(Code { ..body, live: replace(s.live,x.dst,3) },137,132,x.dst);
+}
+
+// Unsigned checked addition leaves carry set on overflow. Exit without output.
+fn checked_result(s: Code, intent: u64) -> (result: Code) {
+    if intent == 2 { return s; }
+    return append(s,[115,12,191,2,0,0,0,184,60,0,0,0,15,5]);
+}
+
+// r8d counts remaining header entries, including the final condition test.
+// The scalar operations use rax, rdi and rsi only.
+fn budget(s: Code, p: bc.VmProgram) -> (result: Code) {
+    if p.iter_count == 0 { return s; }
+    let region: bc.IterRegionDef = p.iters[0];
+    let n: u64 = region.max_iterations;
+    if region.has_parent || region.header_block == 0 || n == 0 || n > 65535 {
+        return Code { ..s, ok: false };
+    }
+    return append(s,[65,184,(n & 255) as byte,(n >> 8) as byte,0,0]);
+}
+
+fn enter(s: Code, p: bc.VmProgram, i: u64) -> (result: Code) {
+    if p.iter_count == 0 || p.iters[0].header_block != i { return s; }
+    // sub r8d,1, jnc past exit(3)
+    return append(s,[65,131,232,1,115,12,191,3,0,0,0,184,60,0,0,0,15,5]);
 }
 
 fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
@@ -63,9 +88,9 @@ fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096
     let p: bc.VmProgram = d.program;
     if !d.ok || p.artifact_digest != pin || p.function_count != 1 || p.callable_count != 1
         || p.callables[0].is_generic || p.callables[0].fn_index != 0 || p.callables[0].fn_id_hash != 42
-        || p.required_cap_count != 0 || p.iter_count != 0 || p.arg_slot_count > 512 { return []; }
+        || p.required_cap_count != 0 || p.iter_count > 1 || p.arg_slot_count > 512 { return []; }
     let f: bc.FunctionDef = p.functions[0];
-    if f.param_count != 2 || f.slot_count < 2 || f.slot_count > 64 || f.entry_block != 0
+    if f.iter_start != 0 || f.iter_count != p.iter_count || f.param_count != 2 || f.slot_count < 2 || f.slot_count > 64 || f.entry_block != 0
         || f.block_start != 0 || f.block_count != p.block_count || p.block_count == 0 || p.block_count > 64 { return []; }
     let block: bc.BlockDef = p.blocks[0];
     if block.param_count != 2 || block.param_slot_start != 0 || block.instr_start != 0
@@ -76,7 +101,7 @@ fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096
     let prologue: [byte; up_to 64] = [72,129,236,0,high,0,0,49,192,49,255,72,137,230,186,16,0,0,0,15,5,
         72,131,248,16,116,12,191,1,0,0,0,184,60,0,0,0,15,5];
     let reachable: [bool;64] = [false;64];
-    let init: Flow = Flow { code: append(start,prologue), labels: [0;64], reached: replace(reachable,0,true),
+    let init: Flow = Flow { code: budget(append(start,prologue),p), labels: [0;64], reached: replace(reachable,0,true),
         patches: [0;128], targets: [0;128], count: 0, next_inst: 0 };
     iterate i up_to 64 carrying flow: Flow = init {
         if !flow.code.ok { return []; }
@@ -109,7 +134,7 @@ fn emit_block(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
         next live = replace(live,k,select(k >= b.param_slot_start && k < b.param_slot_start+b.param_count,3,0) as byte);
     }
     let head: Flow = Flow { ..f, labels: replace(f.labels,i,f.code.n), next_inst: b.instr_start+b.instr_count };
-    iterate j up_to 110 carrying code: Code = Code { ..f.code, live: live } {
+    iterate j up_to 110 carrying code: Code = Code { ..enter(f.code,p,i), live: live } {
         if !code.ok { return reject(f); }
         if j >= b.instr_count { return terminate(Flow { ..head, code: code },p,i,slots); }
         next code = lower(code,p.instrs[b.instr_start+j],slots);
@@ -138,7 +163,9 @@ fn terminate(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
 }
 
 fn edge(f: Flow, p: bc.VmProgram, i: u64, target: u64, at: u64, count: u64, slots: u64) -> (result: Flow) {
-    if target <= i || target >= p.block_count || at+count > p.arg_slot_count || f.count >= 128 { return reject(f); }
+    if target >= p.block_count { return reject(f); }
+    if target <= i && (p.iter_count != 1 || p.iters[0].header_block != target || !f.reached[target]) { return reject(f); }
+    if at+count > p.arg_slot_count || f.count >= 128 { return reject(f); }
     let b: bc.BlockDef = p.blocks[target];
     if count != b.param_count || b.param_slot_start+count > slots { return reject(f); }
     let moved: Code = transfer(f.code,p,at,count,b.param_slot_start,slots);
@@ -167,12 +194,14 @@ fn restore(s: Code, dst: u64, count: u64) -> (result: Code) {
     return code;
 }
 
-// Displacements are forward and bounded by the 4096-byte output buffer.
+// Patch signed rel32 offsets in either direction within the output buffer.
 fn fix(s: Code, at: u64, dest: u64) -> (result: Code) {
-    if at+4 > dest || dest > s.n { return Code { ..s, ok: false }; }
-    let rel: u64 = dest-at-4;
+    if at+4 > s.n || dest > s.n { return Code { ..s, ok: false }; }
+    let rel: u64 = dest -% (at+4);
     let lo: [byte;4096] = replace(s.bytes,at,(rel & 255) as byte);
-    return Code { ..s, bytes: replace(lo,at+1,(rel >> 8) as byte) };
+    let mid: [byte;4096] = replace(lo,at+1,((rel >> 8) & 255) as byte);
+    let hi: [byte;4096] = replace(mid,at+2,((rel >> 16) & 255) as byte);
+    return Code { ..s, bytes: replace(hi,at+3,((rel >> 24) & 255) as byte) };
 }
 
 fn seal(f: Flow, instructions: u64) -> (result: [byte; up_to 4096]) {
