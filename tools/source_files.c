@@ -6,29 +6,11 @@
 #undef main
 #include <errno.h>
 #include <fcntl.h>
-#include <openssl/sha.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
-// Cooperative launch in a fresh, private working directory. The supervisor
-// creates go only after acquiring the contained child. Never execute a command.
-static int released(void) {
-    struct timespec pause = {0, 10000000};
-    for (int i = 0; i < 500; ++i) {
-        int fd = open("go", O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-        if (fd >= 0) {
-            struct stat st;
-            char b[2];
-            int ok = !fstat(fd, &st) && S_ISREG(st.st_mode) &&
-                     read(fd, b, sizeof b) == 1 && b[0] == 1;
-            close(fd);
-            if (ok) return 1;
-        } else if (errno != ENOENT) return 0;
-        nanosleep(&pause, NULL);
-    }
-    return 0;
-}
+#include "process_runtime/release.h"
 
 int main(int argc, char **argv) {
     if (argc < 4 || argc > 67 || !*argv[1] || strlen(argv[1]) > 512) return 2;
@@ -59,9 +41,17 @@ int main(int argc, char **argv) {
     }
     mncs_seq_0 image = mncs_fn_0((mncs_seq_2){argc-3, files},
         (mncs_seq_3){count, pages}, (mncs_seq_0){strlen(argv[1]), (uint8_t *)argv[1]});
-    unsigned char pin[32];
-    if (image.len < 52 || image.len > 4096 || memcmp(image.data, "MNCSVM01", 8)
-        || !SHA256(image.data+40, image.len-40, pin) || memcmp(pin, image.data+8, 32)) return 1;
+    // Reuse std.sha256 from the pinned --sources export (constants,
+    // init, update, finalize). Check these ABI slots on regeneration.
+    if (image.len < 52 || image.len > 4096 || memcmp(image.data, "MNCSVM01", 8)) return 1;
+    mncs_seq_11 constants = mncs_fn_7();
+    mncs_rec_12 digest = mncs_fn_8();
+    for (size_t i = 40; i < image.len; i += 64) {
+        size_t n = image.len - i < 64 ? image.len - i : 64;
+        digest = mncs_fn_11(digest, (mncs_seq_0){n, image.data+i}, n, constants);
+    }
+    mncs_seq_0 pin = mncs_fn_28(digest, constants);
+    if (pin.len != 32 || memcmp(pin.data, image.data+8, 32)) return 1;
     const char *out = owned ? "image" : argv[2];
     char *tmp = malloc(strlen(out)+16);
     if (!tmp) return 1;
@@ -71,6 +61,6 @@ int main(int argc, char **argv) {
     ssize_t written = write(fd, image.data, image.len);
     int failed = close(fd) || written != (ssize_t)image.len || link(tmp, out);
     if (unlink(tmp) || failed) return 1;
-    for (int i = 0; i < 32; ++i) printf("%02x", pin[i]);
+    for (int i = 0; i < 32; ++i) printf("%02x", pin.data[i]);
     return puts("") < 0 || fflush(stdout) || ferror(stdout);
 }

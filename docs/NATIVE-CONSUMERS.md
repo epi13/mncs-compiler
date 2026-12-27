@@ -140,7 +140,7 @@ The following command links the generated entry to a replaceable file
 adapter tied to that generated ABI. Use a trusted, isolated include directory.
 
 ```sh
-clang -std=c11 -O1 -IDIR tools/source_files.c -o files -lm -lcrypto
+clang -std=c11 -O1 -IDIR tools/source_files.c -o files -lm
 ./files mncs:0.2:function:mncs.vm.live.children::pair ./pair.bin \
   "$PROCESS" "$VM_REPO/tests/live/children.mncs"
 MNCS_DIRECT_FILES=1 tools/test_source_image.sh ./files "$PLATFORM" "$PROCESS" \
@@ -151,7 +151,10 @@ python3 tools/test_owned_compile.py ./files "$LANGUAGE_LIBRARY" \
 
 The executable snapshots up to 64 regular files (1 MiB each, 4096
 1024-byte pages total) into the native descriptor ABI. It verifies
-the sealed result with libcrypto and publishes by exclusive hard link.
+the sealed result with the exported MNCS standard SHA-256 routines and
+publishes by exclusive hard link. The pinned translation unit uses slots
+7, 8, 11 and 28 for constants, initialization, update and finalization.
+Recheck that mapping and run the independent payload pins on regeneration.
 No shell, dd, Python, binary request file or compiler subprocess runs
 during ordinary compilation. The export still depends on the pinned
 parent, archival VM, Python and C11 construction. Replace this adapter
