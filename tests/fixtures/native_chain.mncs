@@ -1,0 +1,19 @@
+mncs 0.19;
+module mncs.compiler.live.native_chain;
+
+fn mix(a: u64, b: u64) -> (result: u64) {
+    let sum: u64 = a +% b;
+    let product: u64 = sum *% 37;
+    return product -% a;
+}
+
+fn checked(a: u64, b: u64) -> (result: u64) {
+    return a + b;
+}
+
+fn reuse(a: u64, b: u64) -> (result: u64) {
+    let delta: u64 = a -% b;
+    let offset: u64 = b +% 19;
+    let square: u64 = delta *% delta;
+    return (square +% offset) *% delta;
+}

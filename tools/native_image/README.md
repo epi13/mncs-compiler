@@ -1,0 +1,19 @@
+# Sealed scalar image to static AMD64
+
+Run python3 -B tools/native_image/check.py "$FILES" "$VM_REPO" "$LANGUAGE_LIBRARY"
+on Linux x86-64. The existing source compiler produces pinned MNCSVM01.
+The native MNCS emitter imports the VM decoder and shared ELF leaf encoder.
+It accepts one nongeneric function with two u64 inputs, a straight-line
+return, up to 110 instructions and 64 slots. Only unsigned u64 constants
+and supported wrapping operations are selected. An unused failure block
+is permitted. The input signature is an operator obligation of the trusted
+pin because bytecode does not carry complete parameter types.
+
+The static ELF reads a single 16-byte little-endian stdin record, writes
+eight bytes to stdout and exits nonzero on short I/O. The fixed host I/O
+belongs to this standalone filter profile. No guest effects, dynamic
+linking, compiler, assembler or external linker are needed to execute it.
+The build harness still needs the source compiler and research toolchain.
+Cache per verified image digest, ABI, loader and emitter revision. Emission
+is pure and bounded by the fixed image buffer. No partial outputs escape
+on refusal. The qualification covers 288 input pairs and refusal cases.
