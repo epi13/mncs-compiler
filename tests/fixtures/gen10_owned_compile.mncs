@@ -14,8 +14,11 @@ fn compile(program: [byte; up_to 1024], cwd: [byte; up_to 1024],
     effect fs_write authorized_by fs_root
 {
     if fs_list_count() != 0 { return [1]; }
+    let owned: [byte; up_to 1024] = [45,45,111,119,110,101,100];
+    let args: [[byte; up_to 1024]; up_to 256] = [target,owned,select(std.len == 0,source,std),source];
+    let count: u64 = select(std.len == 0,3,4);
     let req: proc.ProcessRequest = proc.ProcessRequest {
-        program: program, argv: [target,[45,45,111,119,110,101,100],std,source], argv_count: 4,
+        program: program, argv: args[0..count], argv_count: count,
         current_dir: cwd, environment: [], environment_count: 0,
         resources: proc.ProcessResourceEnvelope { memory_high_bytes: 0, memory_max_bytes: 0,
             swap_max_bytes: 0, has_swap_max: false, process_max: 0 },

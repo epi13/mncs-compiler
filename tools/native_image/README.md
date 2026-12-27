@@ -60,3 +60,22 @@ Gen-10 still elaborates and runs the construction entry on research
 bytecode. See pressure/0040-native-construction.md for the high memory
 cost and the scope of the measured result. Only mix is qualified through
 this combined path. The harness imposes a 900-second timeout.
+
+### Staged low-memory profile
+
+Run `python3 -B tools/native_image/check_staged.py "$FILES" "$VM_REPO" "$LANGUAGE_LIBRARY"`
+with the reviewed Linux files compiler from the Gen-10 multi-consumer
+bundle. The harness checks the executable digest and grants that exact
+program and a fresh private workspace. The MNCS staged_source.construct
+entry retains ownership through readiness, compilation, reap, bounded
+image read, digest verification and native emission. Use trusted source
+paths and operator-pinned callable signatures. Never grant the compiler to
+untrusted callers. Use one workspace per invocation.
+
+The four serial cases (mix, reuse, checked and wrong pin) took 27.75 s
+with 564756 KiB maximum RSS reported by GNU time for the test process
+tree. This excludes separate systemd worker units. Both successful ELFs
+matched the existing pins and passed 144 comparisons each. The original
+two-source grant retained its 2056-byte image. The staged mode depends
+on a reviewed compiler executable. It does not reduce the monolithic
+source entry's measured cost or establish bootstrap independence.

@@ -1,0 +1,21 @@
+mncs 0.19;
+module mncs.compiler.staged_source.v1;
+use mncs.compiler.live.owned as producer;
+use mncs.compiler.native_image.v1 as native;
+
+// Keep project elaboration in the operator-pinned files compiler. Only
+// the bounded sealed result crosses into the decoder and machine emitter.
+fn construct(program: [byte; up_to 1024], cwd: [byte; up_to 1024],
+             target: [byte; up_to 1024], source: [byte; up_to 1024],
+             pin: [byte;32]) -> (result: [byte; up_to 4096])
+    capability process_capability
+    capability fs_root
+    effect process_run authorized_by process_capability
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    let image: [byte; up_to 4096] = producer.compile(program,cwd,target,[],source);
+    if image.len < 52 { return []; }
+    return native.emit(image,pin);
+}
