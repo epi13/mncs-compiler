@@ -38,14 +38,22 @@ for compatibility with the qualified seed.
 
 ## Reproduction
 
-Run in this candidate checkout. Supply the directory containing sibling
-mncs-compiler, mncs-stdlib, mncs-vm and mncs-language checkouts. The first
-checkout must already contain the qualified Gen 10 executable. Use a
-temporary filesystem with room for the two full compiler artifacts.
+From a compiler checkout, create a detached worktree at the revision that
+produced these receipts. The replay verifies generated C and ELF bytes as
+well as VM artifact identities. Later C11 emitters can produce different
+source for the same bytecode. Keep the qualified Gen 10 executable in
+the original mncs-compiler checkout beside mncs-stdlib, mncs-vm and
+mncs-language. Allow space for two full compiler artifacts.
 
     projects=/home/epi13/Documents/Projects
+    work=$(mktemp -d /var/tmp/mncs-divmod.XXXXXXXX)
+    git worktree add --detach "$work/candidate" 63aa0b4dcfcc0f5b9a69d25750754469971d8f5b
+    cd "$work/candidate"
     "$projects/mncs-language/target/release/mncs" compile pressure/repro/alpine-divmod.mncs --emit ssa --output-dir "$(mktemp -d)" --quiet --omit-result
-    TMPDIR=/var/tmp python3 -B evidence/alpine-divmod/replay.py "$projects"
+    TMPDIR="$work" python3 -B evidence/alpine-divmod/replay.py "$projects"
+    cd -
+    git worktree remove "$work/candidate"
+    rmdir "$work"
 
 The [replay](../evidence/alpine-divmod/replay.py) uses the qualified parent
 to build the changed source closure. The resulting candidate rebuilds that
