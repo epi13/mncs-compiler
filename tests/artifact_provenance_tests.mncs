@@ -1,0 +1,20 @@
+mncs 0.19;
+module mncs.compiler.tests.artifact_provenance;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.artifact_provenance.v1 as ids;
+
+test generic_reference() -> (result: TestResult) {
+    let a: ids.Arg = ids.Arg { text: [49] };
+    let b: ids.Arg = ids.Arg { text: [50] };
+    let row: ids.Item = ids.Item { args: [a,b], first: [109], kind: 7, second: [102] };
+    let r: ids.Ref = ids.reference(row, true);
+    let tail: [byte; up_to 4096] = [109,58,58,102,60,49,44,50,62];
+    return from_assertion(equals_bool(true, !r.attached && r.text[23..r.text.len] == tail, 12078));
+}
+
+test source_precedence() -> (result: TestResult) {
+    let ids1: ids.Identity = ids.identity([109], [97], [98]);
+    let ids2: ids.Identity = ids.identity([109], [98], []);
+    return from_assertion(equals_bool(true, ids1.hir[7] == 98 && ids1.ssa == ids2.ssa, 12079));
+}

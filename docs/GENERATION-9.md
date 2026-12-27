@@ -62,12 +62,22 @@ the test declaration digest. The [callable replay](../evidence/gen10-native/call
 compares dispatch counts on the same compiler input. The [identity replay](../evidence/gen10-native/identity-replay.json)
 covers the 512-byte input boundary and full compiler artifact admission.
 
+The [provenance emitter](../src/compiler/artifact_provenance.mncs) derives
+the semantic and SSA module IDs from the UTF-8 root and the tagged closure
+or source digest. It supplies single-module and project producer defaults,
+formats lowering references and joins generic argument spellings. Input
+pages hold up to 256 requests. A continuation flag keeps the declaring
+module list intact across page boundaries. Python supplies the ordered
+fields, hashes the serialized closure with the native digest tool and binds
+the returned references. The historical transport label is part of the
+sealed bytes. The [provenance replay](../evidence/gen10-native/provenance-replay.json)
+records the compiler comparison and VM admission.
+
 The [symbol emitter](../src/compiler/artifact_symbol.mncs) constructs SSA
 value, block, instruction, iteration and result identifiers and the host
 capability and effect names of specialized functions. Python groups repeated
 requests into pages of up to 1,024 distinct symbols and binds the returned
-strings into the artifact. Module IDs and lowering references still use
-host code. The [symbol replay](../evidence/gen10-native/symbol-replay.json)
+strings into the artifact. The [symbol replay](../evidence/gen10-native/symbol-replay.json)
 records the complete compiler byte comparison and independent admission.
 
 The [nominal schema planner](../src/compiler/artifact_schema.mncs) consumes
@@ -304,7 +314,7 @@ The driver passes the eight chaining words to the next page and never
 reuses state between messages. Bootstrap trust checks still use an
 independent host digest. See the [digest replay](../evidence/gen10-native/digest-replay.json).
 
-Sixteen executable tools support discovery, packaging and C11 lowering. Their
+Seventeen executable tools support discovery, packaging and C11 lowering. Their
 compressed VM seeds in [artifacts/gen9](../artifacts/gen9) break this cycle. Gen 10 produced
 the seeds for the shared Gen 9 and Gen 10 transport. The
 [encoder receipt](../evidence/gen9-native-20261225/project_wire.json),
@@ -321,8 +331,9 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [traversal receipt](../evidence/gen9-native-20261225/artifact_walk.json),
 [JSON writer receipt](../evidence/gen9-native-20261225/artifact_json.json),
 [ordering receipt](../evidence/gen9-native-20261225/artifact_order.json),
-[schema receipt](../evidence/gen9-native-20261225/artifact_schema.json) and
-[symbol receipt](../evidence/gen9-native-20261225/artifact_symbol.json)
+[schema receipt](../evidence/gen9-native-20261225/artifact_schema.json),
+[symbol receipt](../evidence/gen9-native-20261225/artifact_symbol.json) and
+[provenance receipt](../evidence/gen9-native-20261225/artifact_provenance.json)
 pin the ordered source digests, target, producer, artifact, C11 and ELF.
 The bootstrap checks local compiler sources and the decompressed artifact,
 then reuses the executable only if its digest matches. Rebuilding the
@@ -330,7 +341,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all sixteen
+input reader to reproduce historical bytes. Newly emitted programs and all seventeen
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -395,6 +406,11 @@ std=../mncs-stdlib/library/std
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 \
     --dependency ../mncs-stdlib/library/std/json_emit.mncs \
     --dependency src/compiler/artifact_symbol.mncs tests/artifact_symbol_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 \
+    --dependency ../mncs-stdlib/library/std/encoding.mncs \
+    --dependency ../mncs-stdlib/library/std/sha256.mncs \
+    --dependency ../mncs-stdlib/library/std/json_emit.mncs \
+    --dependency src/compiler/artifact_provenance.mncs tests/artifact_provenance_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency "$std/json_emit.mncs" \
     --dependency "$std/byte_writer.mncs" --dependency src/compiler/artifact_type.mncs \
     tests/artifact_type_tests.mncs

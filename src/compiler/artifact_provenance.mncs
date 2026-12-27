@@ -1,0 +1,122 @@
+mncs 0.19;
+module mncs.compiler.artifact_provenance.v1;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.json_emit.v1 as json;
+
+// The module digest covers semantic ID, colon and the tagged HIR fingerprint.
+// The closure digest takes precedence over the root source digest.
+record Identity { semantic: [byte; up_to 544], hir: [byte; up_to 71], ssa: [byte; up_to 84] }
+
+fn identity(root: [byte; up_to 512], source: [byte; up_to 64], closure: [byte; up_to 64]) -> (result: Identity) {
+    let zero71: [byte; 71] = [0; 71];
+    let zero544: [byte; 544] = [0; 544];
+    let zero1024: [byte; 1024] = [0; 1024];
+    let zero84: [byte; 84] = [0; 84];
+    // mncs:0.2:module:
+    let sem: [byte; up_to 544] = [109,110,99,115,58,48,46,50,58,109,111,100,117,108,101,58];
+    // mncs:0.4:ssa:module:
+    let tag: [byte; up_to 84] = [109,110,99,115,58,48,46,52,58,115,115,97,58,109,111,100,117,108,101,58];
+    // sha256:
+    let hash: [byte; up_to 71] = [115,104,97,50,53,54,58];
+    let digest: [byte; up_to 64] = select(closure.len == 0, source, closure);
+    let h: [byte; 71] = copy_span(copy_span(zero71, 0, hash, 0, 7), 7, digest, 0, digest.len);
+    let name: [byte; 544] = copy_span(copy_span(zero544, 0, sem, 0, sem.len), sem.len, root, 0, root.len);
+    let n: u64 = sem.len + root.len;
+    let buf: [byte; 1024] = replace(copy_span(zero1024, 0, name, 0, n), n, 58);
+    let data: [byte; 1024] = copy_span(buf, n + 1, h, 0, 7 + digest.len);
+    let raw: [byte; 32] = sha.digest_standard(data[0..n + 8 + digest.len]);
+    iterate i over raw carrying out: [byte; 84] = copy_span(zero84, 0, tag, 0, tag.len) {
+        let v: u64 = raw[i] as u64;
+        let pos: u64 = tag.len + i * 2;
+        next out = replace(replace(out, pos, json.hexchar(v / 16)), pos + 1, json.hexchar(v % 16));
+    }
+    return Identity { semantic: name[0..n], hir: h[0..7 + digest.len], ssa: out[0..84] };
+}
+
+record Buffer { buf: [byte; 4096], pos: u64 }
+record Arg { text: [byte; up_to 20] }
+// A page may split the declaring-module list. Continuations attach to
+// the previous reference. Generic arguments stay with their function.
+record Item { args: [Arg; up_to 64], first: [byte; up_to 2048], kind: u64, second: [byte; up_to 544] }
+record Ref { text: [byte; up_to 4096], attached: bool }
+
+fn prefix(kind: u64) -> (result: [byte; up_to 64]) {
+    // executable-program-producer:
+    if kind == 0 { return [101,120,101,99,117,116,97,98,108,101,45,112,114,111,103,114,97,109,45,112,114,111,100,117,99,101,114,58]; }
+    // native-ssa-producer:
+    if kind == 1 { return [110,97,116,105,118,101,45,115,115,97,45,112,114,111,100,117,99,101,114,58]; }
+    // transport-codec:tools/native_vm_artifact.py
+    if kind == 2 { return [116,114,97,110,115,112,111,114,116,45,99,111,100,101,99,58,116,111,111,108,115,47,110,97,116,105,118,101,95,118,109,95,97,114,116,105,102,97,99,116,46,112,121]; }
+    // independent-admission:mncs-vm
+    if kind == 3 { return [105,110,100,101,112,101,110,100,101,110,116,45,97,100,109,105,115,115,105,111,110,58,109,110,99,115,45,118,109]; }
+    // root-source-sha256:
+    if kind == 4 { return [114,111,111,116,45,115,111,117,114,99,101,45,115,104,97,50,53,54,58]; }
+    // declaring-modules:
+    if kind == 5 { return [100,101,99,108,97,114,105,110,103,45,109,111,100,117,108,101,115,58]; }
+    // ,
+    if kind == 6 { return [44]; }
+    // generic-specialization:
+    if kind == 7 { return [103,101,110,101,114,105,99,45,115,112,101,99,105,97,108,105,122,97,116,105,111,110,58]; }
+    // closure-source:
+    if kind == 8 { return [99,108,111,115,117,114,101,45,115,111,117,114,99,101,58]; }
+    // emitter-source-sha256:
+    if kind == 9 { return [101,109,105,116,116,101,114,45,115,111,117,114,99,101,45,115,104,97,50,53,54,58]; }
+    // compiler-revision:
+    if kind == 10 { return [99,111,109,112,105,108,101,114,45,114,101,118,105,115,105,111,110,58]; }
+    // compiler-producer:
+    if kind == 11 { return [99,111,109,112,105,108,101,114,45,112,114,111,100,117,99,101,114,58]; }
+    // stage0-host-execution-lock:
+    return [115,116,97,103,101,48,45,104,111,115,116,45,101,120,101,99,117,116,105,111,110,45,108,111,99,107,58];
+}
+
+fn reference(item: Item, multi: bool) -> (result: Ref) {
+    let tag: [byte; up_to 64] = prefix(item.kind);
+    let zero4096: [byte; 4096] = [0; 4096];
+    let base: [byte; 4096] = copy_span(zero4096, 0, tag, 0, tag.len);
+    if item.kind < 2 && item.first.len == 0 {
+        // mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module
+        let p: [byte; up_to 64] = [109,110,99,115,46,99,111,109,112,105,108,101,114,46,118,109,95,101,109,105,116,46,118,49,58,58,99,111,109,112,105,108,101,95,97,110,100,95,101,109,105,116,95,112,114,111,106,101,99,116,95,118,109,95,109,111,100,117,108,101];
+        // mncs.compiler.vm_emit.v1::compile_and_emit_vm_module
+        let s: [byte; up_to 64] = [109,110,99,115,46,99,111,109,112,105,108,101,114,46,118,109,95,101,109,105,116,46,118,49,58,58,99,111,109,112,105,108,101,95,97,110,100,95,101,109,105,116,95,118,109,95,109,111,100,117,108,101];
+        // mncs.compiler.project.v1::compile_project
+        let a: [byte; up_to 64] = [109,110,99,115,46,99,111,109,112,105,108,101,114,46,112,114,111,106,101,99,116,46,118,49,58,58,99,111,109,112,105,108,101,95,112,114,111,106,101,99,116];
+        // mncs.compiler.ssa.v1::lower_value_ssa
+        let b: [byte; up_to 64] = [109,110,99,115,46,99,111,109,112,105,108,101,114,46,115,115,97,46,118,49,58,58,108,111,119,101,114,95,118,97,108,117,101,95,115,115,97];
+        let entry: [byte; up_to 64] = select(item.kind == 0, select(multi, p, s), select(multi, a, b));
+        let full: [byte; 4096] = copy_span(base, tag.len, entry, 0, entry.len);
+        return Ref { text: full[0..tag.len + entry.len], attached: false };
+    }
+    if item.kind > 12 || (item.kind >= 9 && item.first.len == 0) || (item.kind == 5 && !multi) {
+        return Ref { text: [], attached: false };
+    }
+    let head: [byte; 4096] = copy_span(base, tag.len, item.first, 0, item.first.len);
+    let n: u64 = tag.len + item.first.len;
+    if item.kind == 7 || item.kind == 8 {
+        // =sha256:
+        let eq: [byte; up_to 8] = [61,115,104,97,50,53,54,58];
+        // ::
+        let sep: [byte; up_to 8] = [58,58];
+        let op: [byte; up_to 8] = select(item.kind == 7, sep, eq);
+        let stem: [byte; 4096] = copy_span(copy_span(head, n, op, 0, op.len), n + op.len, item.second, 0, item.second.len);
+        let end: u64 = n + op.len + item.second.len;
+        if item.kind == 8 { return Ref { text: stem[0..end], attached: false }; }
+        iterate i over item.args carrying state: Buffer = Buffer { buf: replace(stem, end, 60), pos: end + 1 } {
+            let arg: [byte; up_to 20] = item.args[i].text;
+            let start: u64 = select(i == 0, state.pos, state.pos + 1);
+            let bytes: [byte; 4096] = select(i == 0, state.buf, replace(state.buf, state.pos, 44));
+            next state = Buffer { buf: copy_span(bytes, start, arg, 0, arg.len), pos: start + arg.len };
+        }
+        let closed: [byte; 4096] = replace(state.buf, state.pos, 62);
+        return Ref { text: closed[0..state.pos + 1], attached: false };
+    }
+    return Ref { text: head[0..n], attached: item.kind == 6 };
+}
+
+record Page { ids: Identity, refs: [Ref; up_to 256] }
+fn emit(root: [byte; up_to 512], source: [byte; up_to 64], closure: [byte; up_to 64], multi: bool, items: [Item; up_to 256]) -> (result: Page) {
+    let empty: Ref = Ref { text: [], attached: false };
+    iterate i over items carrying refs: [Ref; 256] = [empty; 256] {
+        next refs = replace(refs, i, reference(items[i], multi));
+    }
+    return Page { ids: identity(root, source, closure), refs: refs[0..items.len] };
+}

@@ -942,6 +942,45 @@ def _nominal_table(emitted, kind, long_ids=None):
     return names, by_index, declarations, metadata
 
 
+def _provenance(root, source, closure, multi, modules, generics, producer, ssa_producer,
+                emitter, revision, product, stage0):
+    from bootstrap_gen9 import run_tool
+    from gen9 import sequence, u64
+
+    def field(value):
+        return sequence((value or "").encode())
+
+    def item(kind, first="", second="", args=()):
+        return u64(len(args)) + b"".join(map(field, args)) + field(first) + u64(kind) + field(second)
+
+    closure = list(closure or ())
+    digest = _sha256_hex(artifact_bytes(closure)) if closure else ""
+    header = field(root) + field(source) + field(digest) + struct.pack("<?", multi)
+    items = [item(0, producer), item(1, ssa_producer), item(2), item(3), item(4, source)]
+    owners = iter(modules)
+    items.append(item(5, next(owners, "")))
+    if multi:
+        items.extend(item(6, owner) for owner in owners)
+    items.extend(item(7, row["generic_module"], row["generic_function"], row["args_spellings"])
+                 for row in generics)
+    items.extend(item(8, label, sha) for label, sha in closure)
+    items.extend(item(i, value) for i, value in enumerate((emitter, revision, product, stage0), 9))
+    refs = []
+    for start in range(0, len(items), 256):
+        page = items[start:start + 256]
+        result = run_tool("artifact_provenance", header + u64(len(page)) + b"".join(page))
+        if len(result["refs"]) != len(page):
+            raise ValueError("incomplete native provenance page")
+        for row in result["refs"]:
+            if row["text"]:
+                if not row["attached"]:
+                    refs.append([])
+                refs[-1].append(bytes(row["text"]))
+    ids = result["ids"]
+    return (bytes(ids["semantic"]).decode(), bytes(ids["hir"]).decode(), bytes(ids["ssa"]).decode(),
+            [b"".join(parts).decode() for parts in refs])
+
+
 def package_native_vm_artifact(
     vm_emit_result,
     source_bytes,
@@ -1110,15 +1149,10 @@ def package_native_vm_artifact(
         )
     )
 
-    module_sem_id = f"mncs:0.2:module:{root_module_name}"
-    if closure_source_digests:
-        closure_digest = _sha256_hex(
-            artifact_bytes(list(closure_source_digests))
-        )
-        hir_fingerprint = f"sha256:{closure_digest}"
-    else:
-        hir_fingerprint = f"sha256:{source_sha256}"
-    ssa_module_id = f"mncs:0.4:ssa:module:{_sha256_hex(f'{module_sem_id}:{hir_fingerprint}'.encode())}"
+    module_sem_id, hir_fingerprint, ssa_module_id, lowering_refs = _provenance(
+        root_module_name, source_sha256, closure_source_digests, allow_multi_module,
+        declaring_modules, generic_entrypoints, producer_entry, ssa_producer_entry,
+        emitter_source_sha256, compiler_revision, producer_identity, stage0_revision)
 
     ssa_module = _fragment(1, dict(identity=ssa_module_id, semantic=module_sem_id, hir=hir_fingerprint,
                                    records=ssa_record_types, finites=ssa_finite_types, functions=ssa_functions),
@@ -1127,42 +1161,6 @@ def package_native_vm_artifact(
         artifact_bytes(ssa_module)
     )
     dag_module = dag_encode(ssa_module)
-
-    effective_producer = producer_entry or (
-        "mncs.compiler.vm_emit.v1::compile_and_emit_project_vm_module"
-        if allow_multi_module
-        else "mncs.compiler.vm_emit.v1::compile_and_emit_vm_module"
-    )
-    effective_ssa_producer = ssa_producer_entry or (
-        "mncs.compiler.project.v1::compile_project"
-        if allow_multi_module
-        else "mncs.compiler.ssa.v1::lower_value_ssa"
-    )
-    lowering_refs = [
-        f"executable-program-producer:{effective_producer}",
-        f"native-ssa-producer:{effective_ssa_producer}",
-        "transport-codec:tools/native_vm_artifact.py",
-        "independent-admission:mncs-vm",
-        f"root-source-sha256:{source_sha256}",
-    ]
-    if allow_multi_module:
-        lowering_refs.append(f"declaring-modules:{','.join(declaring_modules)}")
-    if generic_entrypoints:
-        for ge in generic_entrypoints:
-            lowering_refs.append(
-                f"generic-specialization:{ge['generic_module']}::{ge['generic_function']}<{','.join(ge['args_spellings'])}>"
-            )
-    if closure_source_digests:
-        for src_id, src_sha in closure_source_digests:
-            lowering_refs.append(f"closure-source:{src_id}=sha256:{src_sha}")
-    if emitter_source_sha256:
-        lowering_refs.append(f"emitter-source-sha256:{emitter_source_sha256}")
-    if compiler_revision:
-        lowering_refs.append(f"compiler-revision:{compiler_revision}")
-    if producer_identity:
-        lowering_refs.append(f"compiler-producer:{producer_identity}")
-    if stage0_revision:
-        lowering_refs.append(f"stage0-host-execution-lock:{stage0_revision}")
 
     # Keys inside `target` must be sorted because Rust deserializes `target`
     # into `serde_json::Value` (BTreeMap) before recomputing `canonical_bytes()`.

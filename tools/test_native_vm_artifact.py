@@ -12,6 +12,35 @@ if str(TOOLS_DIR) not in sys.path:
 import native_vm_artifact as nva  # noqa: E402
 
 
+class ProvenanceTests(unittest.TestCase):
+    def test_single_source(self):
+        import hashlib
+        sem, hir, ssa, refs = nva._provenance("λ", "a" * 64, None, False, ["λ"], [],
+                                             None, None, None, None, None, None)
+        self.assertEqual(sem, "mncs:0.2:module:λ")
+        self.assertEqual(hir, "sha256:" + "a" * 64)
+        self.assertEqual(ssa, "mncs:0.4:ssa:module:" + hashlib.sha256(f"{sem}:{hir}".encode()).hexdigest())
+        self.assertEqual(refs, ["executable-program-producer:mncs.compiler.vm_emit.v1::compile_and_emit_vm_module",
+                                "native-ssa-producer:mncs.compiler.ssa.v1::lower_value_ssa",
+                                "transport-codec:tools/native_vm_artifact.py", "independent-admission:mncs-vm",
+                                "root-source-sha256:" + "a" * 64])
+
+    def test_cross_page_modules_and_closure(self):
+        import hashlib
+        modules = [f"m{i}" for i in range(512)]
+        args = [str(2**64 - 1)] * 64
+        generic = dict(generic_module="m", generic_function="f", args_spellings=args)
+        closure = [("a", "b" * 64)]
+        _, hir, _, refs = nva._provenance("m", "a" * 64, closure, True, modules, [generic],
+                                          "p", "s", "e", "r", "id", "lock")
+        self.assertEqual(hir, "sha256:" + hashlib.sha256(nva.artifact_bytes(closure)).hexdigest())
+        self.assertEqual(refs[:2], ["executable-program-producer:p", "native-ssa-producer:s"])
+        self.assertEqual(refs[5:], ["declaring-modules:" + ",".join(modules),
+                                    "generic-specialization:m::f<" + ",".join(args) + ">",
+                                    "closure-source:a=sha256:" + "b" * 64, "emitter-source-sha256:e",
+                                    "compiler-revision:r", "compiler-producer:id", "stage0-host-execution-lock:lock"])
+
+
 class SymbolTests(unittest.TestCase):
     def test_page_boundary_and_nested_references(self):
         owner = "mncs:0.4:ssa:function:m::λ_2"
