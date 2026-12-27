@@ -1,0 +1,75 @@
+mncs 0.19;
+module mncs.compiler.live.recovery;
+use mncs.std.process.v1 as proc;
+use mncs.vm.process_stream.v1 as stream;
+
+record Inspection { status: u64, identity: [byte;32], data: [byte; up_to 4096] }
+
+fn failure(status: u64) -> (result: Inspection) {
+    return Inspection { status: status, identity: [0;32], data: [] };
+}
+
+fn exchange(program: [byte; up_to 1024], cwd: [byte; up_to 1024],
+            name: [byte; up_to 255], expected: [byte;32], retire_file: bool) -> (result: Inspection)
+    capability process_capability
+    capability fs_root
+    effect process_run authorized_by process_capability
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    if name.len == 0 || name == [46] || name == [46,46] { return failure(3); }
+    iterate i up_to 255 carrying valid: bool = true {
+        if i < name.len {
+            if name[i] == 0 || name[i] == 47 { return failure(3); }
+        }
+        next valid = valid;
+    }
+    let op: byte = select(retire_file,2,1) as byte;
+    let blank: [byte;289] = [0;289];
+    let header: [byte;289] = replace(replace(blank,0,op),1,name.len as byte);
+    let named: [byte;289] = copy_span(header,2,name,0,name.len);
+    let frame: [byte;289] = copy_span(named,2+name.len,expected,0,32);
+    let size: u64 = 2 + name.len + select(retire_file,32,0);
+    let req: proc.ProcessRequest = proc.ProcessRequest {
+        program: program, argv: [], argv_count: 0,
+        current_dir: cwd, environment: [], environment_count: 0,
+        resources: proc.ProcessResourceEnvelope { memory_high_bytes: 0, memory_max_bytes: 0,
+            swap_max_bytes: 0, has_swap_max: false, process_max: 0 },
+        stdin: frame[0..size], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 4096, stderr_limit: 32, deadline_ms: 10000 };
+    let r: stream.Capture = stream.transact(req,true);
+    if r.error != 0 || r.signalled || r.stdout_truncated || r.stderr_truncated || r.code > 6 {
+        return failure(select(retire_file,5,4));
+    }
+    if r.code != 0 || retire_file { return failure(r.code as u64); }
+    if r.stderr.len != 32 { return failure(4); }
+    let empty: [byte;32] = [0;32];
+    let token: [byte;32] = copy_span(empty,0,r.stderr,0,32);
+    return Inspection { status: 0, identity: token, data: r.stdout };
+}
+
+fn inspect(program: [byte; up_to 1024], cwd: [byte; up_to 1024],
+           name: [byte; up_to 255]) -> (result: Inspection)
+    capability process_capability
+    capability fs_root
+    effect process_run authorized_by process_capability
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    return exchange(program,cwd,name,[0;32],false);
+}
+
+fn retire(program: [byte; up_to 1024], cwd: [byte; up_to 1024],
+          name: [byte; up_to 255], expected: [byte;32]) -> (result: u64)
+    capability process_capability
+    capability fs_root
+    effect process_run authorized_by process_capability
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    let reply: Inspection = exchange(program,cwd,name,expected,true);
+    return reply.status;
+}

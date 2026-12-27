@@ -60,3 +60,73 @@ and HEAD and performs recovery. Two exceptions before HEAD must select
 generation zero. Two after replacement must select generation one.
 Each case checks payloads, staging cleanup, a second open, integrity and
 a follow-up write. These are injected exceptions, not power-loss tests.
+
+### Exact binding recovery on Linux
+
+Build once per trusted, stable bindings directory. Use Clang and the OpenSSL
+development library. Keep the pair in a private directory outside Store and
+outside the guest workspace. Only grant the adapter to trusted recovery code.
+The adapter can inspect and conditionally unlink **any** eligible file in
+that directory. Store alone selects generations and authorizes orphans.
+
+```sh
+PRIVATE=$(mktemp -d)
+python3 -B tools/fs_runtime/build.py "$STORE_ROOT/bindings" "$PRIVATE/recover" --recovery
+```
+
+Use the following entries in `mncs.compiler.live.recovery` from
+`tools/fs_runtime/recovery.mncs`. Both use the same capabilities and effects
+as publish. Supply the VM src and Language library as libraries.
+
+```mncs
+record Inspection { status: u64, identity: [byte;32], data: [byte; up_to 4096] }
+fn inspect(program: [byte; up_to 1024], cwd: [byte; up_to 1024],
+           name: [byte; up_to 255]) -> (result: Inspection)
+fn retire(program: [byte; up_to 1024], cwd: [byte; up_to 1024],
+          name: [byte; up_to 255], expected: [byte;32]) -> (result: u64)
+```
+
+For each call create a fresh empty private mode 0700 workspace. Pass its
+absolute path as cwd and `--grant-fs "fs_root=$WORK"`. Use the absolute
+adapter path as program and `--grant-process "process_capability=$PRIVATE/recover"`.
+Keep the adjacent .target private. Names travel as length-delimited bytes
+over stdin. No UTF-8 conversion, enumeration or shell is involved. Only
+single-link regular files of 0–4096 bytes are eligible.
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Complete read and identity, or unlink followed by directory fsync |
+| 1 | Absent. Retirement also completed a directory fsync |
+| 2 | Stale identity or changed directory. Stop and reverify |
+| 3 | Invalid request or component |
+| 4 | Unsafe type, lookup or I/O failure, or failed inspection transport |
+| 5 | Retirement outcome or durability uncertain. Preserve recovery evidence |
+| 6 | File exceeds the read bound |
+
+Only use data and identity on inspection success. The opaque local SHA-256
+token covers parent and file device/inode, size, ctime and mtime including
+nanoseconds, name length, exact name and contents. Compare the bytes against
+Store's verified candidate and committed references before passing identity
+as expected. Never refresh a mismatched token just to retry deletion.
+After interruption, reverify under locks. If still authorized, retry retirement
+with the original token. Even an absent retry syncs the directory. Inspection
+alone cannot resolve an uncertain directory barrier.
+
+The synchronous Store owner keeps its shared meta flock for its lifetime
+and enters its exclusive publication.lock flock before verification. Keep both
+open through all calls, final reap, recovery and journal decisions. The helper
+does not reopen the locks. Serialize threads too. As with other cooperative
+Store writers, require quiescence of any surviving helpers before restarting
+after owner failure. Use a supervisor that drains the operation before
+admitting another writer. Linux has no atomic compare-inode-and-unlink.
+The final no-follow stat and unlinkat rely on this exclusion and trusted
+stable ancestor directories. Uncooperative directory writers are out of scope.
+
+Run this disposable example from the compiler root with Gen-10 on PATH.
+It uses Store's actual binding codec and locks, including a test-only build
+that simulates directory sync failure after unlink. It never opens a user store.
+
+```sh
+PYTHONPATH="$STORE/python" python3 -B tools/fs_runtime/check_binding_recovery.py \
+  "$VM_REPO" "$LANGUAGE_LIBRARY"
+```

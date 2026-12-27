@@ -17,7 +17,9 @@ def root(label, path):
             f"#define {label}_DEV {st.st_dev}ULL\n#define {label}_INO {st.st_ino}ULL\n")
 
 
-def build(dest, output, source=None):
+def build(dest, output, source=None, *, recovery=False, test_sync_failure=False):
+    if recovery and (source is not None or dest.is_symlink()):
+        raise ValueError("expected one real recovery directory")
     header = root("DEST", dest)
     if source is not None:
         if source.name in ("", ".", "..") or source.is_symlink() or not source.is_file():
@@ -30,7 +32,12 @@ def build(dest, output, source=None):
         work = Path(tmp)
         (work / "roots.h").write_text(header)
         flags = ["clang", "-std=c11", "-Wall", "-Wextra", "-Werror"]
-        subprocess.run([*flags, "-I", tmp, HERE / "publish.c", "-o", work / "publish"], check=True)
+        provider = [HERE / "publish.c"]
+        if recovery:
+            provider = [HERE / "recovery.c", "-lcrypto"]
+            if test_sync_failure:
+                provider.append("-DMNCS_TEST_SYNC_FAILURE")
+        subprocess.run([*flags, "-I", tmp, *provider, "-o", work / "publish"], check=True)
         # Both files must stay together at their final absolute paths.
         output = output.absolute()
         target = output.with_name(output.name + ".target")
@@ -48,6 +55,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dest", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--source", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--recovery", action="store_true")
+    mode.add_argument("--source", type=Path)
     args = parser.parse_args()
-    build(args.dest, args.output, args.source)
+    build(args.dest, args.output, args.source, recovery=args.recovery)
