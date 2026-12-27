@@ -15,9 +15,11 @@ test recursive_helper() -> (result: TestResult) {
     let field: walk.Node = node([112,97,121,108,111,97,100]);
     let f: walk.Frame = walk.root(0, true);
     let page: walk.Page = walk.emit([[helper,variant,field]], [f]);
-    return from_assertion(equals_bool(true, !page.error && page.frames.len == 0 && page.events.len == 18
-        && page.events[1].action.op == 6 && page.events[8].action.op == 2
-        && page.events[10].action.op == 16 && page.events[16].action.op == 7, 12938));
+    return from_assertion(equals_bool(true, !page.error && page.frames.len == 0 && page.events.len == 12
+        && page.events[1].op == 6 && page.events[1].auxiliary.len > 0 && page.events[6].op == 2
+        && page.events[6].context.variant == 1 && page.events[6].context.field == 2
+        && page.events[7].context.body == 1 && page.events[7].context.margin == 12
+        && page.events[11].op == 7, 12938));
 }
 
 test member_order() -> (result: TestResult) {
@@ -27,9 +29,9 @@ test member_order() -> (result: TestResult) {
     let child: walk.Node = node([98,121,116,101]);
     let f: walk.Frame = walk.root(0, true);
     let page: walk.Page = walk.emit([[owner,field,field,child]], [f]);
-    return from_assertion(equals_bool(true, !page.error && page.events.len == 12
-        && page.events[1].node == 1 && page.events[1].action.op == 17
-        && page.events[6].node == 2 && page.events[11].action.op == 16, 12939));
+    return from_assertion(equals_bool(true, !page.error && page.events.len == 5
+        && page.events[1].context.field == 1 && page.events[1].op == 2
+        && page.events[3].context.field == 2 && page.events[4].context.slot == 1, 12939));
 }
 
 test invalid_target() -> (result: TestResult) {
@@ -46,7 +48,7 @@ test bulk_byte_reader() -> (result: TestResult) {
     let child: walk.Node = node([98,121,116,101]);
     let f: walk.Frame = walk.root(0, true);
     let page: walk.Page = walk.emit([[owner,child]], [f]);
-    let bulk: [byte; up_to 24] = [98,117,108,107];
-    return from_assertion(equals_bool(true, !page.error && page.events.len == 4
-        && page.events[1].action.form == bulk, 12941));
+    return from_assertion(equals_bool(true, !page.error && page.events.len == 3
+        && page.events[1].op == 1 && page.events[1].text.len > 0
+        && page.events[1].context.slot == 0, 12941));
 }

@@ -399,7 +399,7 @@ reproducibility. Verify its complete output independently. The
 [output replay](../evidence/gen10-native/output-replay.json) covers both
 profiles, small and large writes to `/dev/full`, and the streamed compiler
 result. The byte-page writer already checks its writes. The host
-still walks the argument and result schemas to emit typed reads and writes.
+supplies the type graph for native reader and printer traversal.
 The [runtime replay](../evidence/gen10-native/runtime-replay.json) compares
 both compiler profiles and all seven bootstrap tools with their pinned C.
 
@@ -422,8 +422,12 @@ payload presence and recursive tail cases from graph edges. The
 checks the generated code against the previous two-stage implementation.
 The walker suspends parents, visits fields
 and variants in order and suppresses duplicate recursive helper bodies.
-Python supplies type metadata, stores continuation pages and binds the
-resulting events to expression and output buffers. The
+The walker imports all 57 forms and returns the selected text, type,
+variant, field, expression slot, indentation and destination body.
+Python supplies graph metadata, stores continuation pages and collects
+the resulting expressions and output buffers. The
+[context replay](../evidence/gen10-native/c11-codec-context-replay.json)
+compares 112 fixed and 256 randomized outputs and a recursive case. The
 [walker replay](../evidence/gen10-native/c11-codec-visit-replay.json)
 compares 112 reader and printer outputs and a 570-field recursive case. The [renderer](../src/compiler/c11_render.mncs)
 binds named slots in all 57 forms, type names and driver templates.
@@ -684,7 +688,7 @@ std=../mncs-stdlib/library/std
     --dependency src/compiler/c11_declaration.mncs tests/c11_declaration_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_register.mncs \
     tests/c11_register_tests.mncs
-../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_codec_walk.mncs --dependency src/compiler/c11_codec_visit.mncs \
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_codec.mncs --dependency src/compiler/c11_codec_walk.mncs --dependency src/compiler/c11_codec_visit.mncs \
     tests/c11_codec_visit_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_codec_walk.mncs \
     tests/c11_codec_walk_tests.mncs

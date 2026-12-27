@@ -112,7 +112,7 @@ class TestAdmission(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             exe = Path(directory) / "renderer"
             with patch.object(bootstrap_gen9, "run_tool", side_effect=AssertionError("recursive codec walker")):
-                bootstrap_gen9.emit_seed(exe, name, proof, proof["target"], name, 1_000_000)
+                bootstrap_gen9.emit_seed(exe, name, proof, proof["target"], name, 2_000_000)
             self.assertEqual(gen9.digest(exe.read_bytes()), proof["elf_sha256"])
         seed = gzip.decompress((ROOT / "artifacts/gen9/c11_codec_visit.artifact.json.gz").read_bytes())
         module = c11.decode_dag_ssa_module(json.loads(seed))
@@ -700,7 +700,8 @@ int main(int argc, char **argv) {
 
     def test_named_codec_forms(self):
         values = dict(x="arg", ct="T", field="{x}", i=22, d=3, helper="H", s="S", base="val->", child="node")
-        forms = [c11._Form(text, values) for text in c11.codec_catalogue().values()]
+        catalogue = c11._verified_catalogue("c11_codec", "c89a6556ff06e97ae632345bd140c9b6987b4d42c75ff6986ba7766b0f4b4a0f")
+        forms = [c11._Form(text, values) for text in catalogue["forms"].values()]
         actual = c11._render_forms(forms)
         for form in forms:
             self.assertEqual(actual[id(form)], form.text.format(**values))
@@ -729,21 +730,28 @@ int main(int argc, char **argv) {
     def test_codec_visit_resumes_deep_and_wide_graphs(self):
         leaf = c11._CodecNode("byte", {})
         chain = [c11._CodecNode("sequence", {}, i + 1) for i in range(600)] + [leaf]
-        ops = [op for _, op, _, _ in c11._codec_events(chain, set(), False)]
-        self.assertEqual(ops, [1, 2] * 600 + [1, 16] + [1, 16] * 600)
+        events = list(c11._codec_events(chain, set(), False))
+        self.assertEqual([e["op"] for e in events], [1, 2] * 600 + [1] * 601)
+        self.assertEqual(events[1200]["context"]["slot"], 600)
+        self.assertEqual(events[1200]["context"]["margin"], 2400)
+        self.assertEqual(events[-1]["context"]["margin"], 0)
         root = c11._CodecNode("record", {}, base=1, count=4097)
         field = c11._CodecNode("field", {}, target=4098)
         graph = [root] + [field] * 4097 + [leaf]
-        ops = [op for _, op, _, _ in c11._codec_events(graph, set(), True)]
-        self.assertEqual(ops, [1] + [17, 2, 1, 16, 16] * 4097 + [16])
+        events = list(c11._codec_events(graph, set(), True))
+        self.assertEqual([e["op"] for e in events], [1] + [2, 1] * 4097)
+        self.assertEqual([e["context"]["field"] for e in events[1::2]], list(range(1, 4098)))
 
     def test_codec_scan_resumes_before_tail_variant(self):
         root = c11._CodecNode("finite", {"helper": "H"}, base=1, count=520)
         graph = [root] + [c11._CodecNode("variant", {})] * 519
         graph += [c11._CodecNode("variant", {}, base=521, count=1), c11._CodecNode("payload", {}, target=0)]
         events = list(c11._codec_events(graph, set(), False))
-        self.assertIn("tail_start", [form for _, _, form, _ in events])
-        self.assertEqual(sum(op == 8 for _, op, _, _ in events), 1)
+        self.assertTrue(any(b"_close_depth" in bytes(e["text"]) for e in events))
+        tail, = [e for e in events if e["op"] == 8]
+        self.assertEqual(tail["context"], dict(body=1, field=521, variant=520, slot=0, owner=0,
+                                               absolute=True, margin=16))
+        self.assertIn(b"{field}", bytes(tail["auxiliary"]))
 
     def test_spill_schedule_tracks_only_used_slots(self):
         root = c11._Form("{x}", dict(x="wide"))

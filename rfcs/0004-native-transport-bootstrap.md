@@ -20,7 +20,7 @@ then checks C11 and executable digests before publishing the executable
 by atomic replacement. Concurrent compilers may duplicate this work. All
 published bytes must agree. A failed build leaves the previous file intact.
 The Gen 9 selected-product provider includes all forty receipt digests and
-the generated scalar, conversion, aggregate, control flow, type layout, runtime, typed codec, C11 admission, DAG admission and provider product catalogue digests in its producer identity. A changed
+the generated scalar, conversion, aggregate, control flow, type layout, runtime, C11 admission, DAG admission and provider product catalogue digests in its producer identity. A changed
 receipt invalidates selected products. The provider also includes the
 digest of the frozen scheduler pages. Only the sorter and scheduler cold
 builds use these exact request and response pairs. A missing input fails
@@ -104,8 +104,9 @@ with the qualified registrar. Ordinary builds invoke the native tool.
 
 The [historical codec traversal projection](../bootstrap/c11_codec_walk.json)
 retains 15 reference action lists for regression tests. The walker imports
-the planner directly, including during cold builds. Its receipt covers
-both source files. Compare the reference actions with the standalone
+the planner and the 57 codec forms directly, including during cold
+builds. Its receipt covers all three source files. The historical
+codec form catalogue is now a test fixture. Compare the reference actions with the standalone
 planner and reproduce all eleven cold builds when changing these seeds.
 
 The [driver projection](../bootstrap/c11_driver.json) contains the single
@@ -196,10 +197,19 @@ member position survive suspension in the frame. Each page executes
 at most 512 transitions. When the 256-frame stack fills, the adapter
 saves the prefix and sends up to 128 active frames on the next call.
 A page records newly registered helpers before descending. The adapter
-carries registrations into later pages. Each event contains a graph
-index and the selected action, form and indentation. Operation 16
-returns to the parent and 17 enters a member. Invalid graph references
-fail the page without returning partial events.
+carries registrations into later pages. Each frame carries its type owner, variant and
+field indices, expression slot, output body and indentation. A type
+visit advances the expression slot. Members retain the parent slot.
+Body zero selects the caller. A helper uses its graph index plus one.
+An absolute margin excludes the caller's indentation. The walker
+handles entry, return and indentation changes internally.
+
+Each output event contains that context and the chosen C text. Operations
+1 and 2 emit lines and child expressions. Operation 6 opens a helper and
+includes its prototype. Operation 7 closes the body. Operation 8 pairs a
+tail continuation with the expression to substitute. The adapter stores
+expressions and bodies by index and preserves logical line numbers.
+Invalid references fail the page without returning partial events.
 
 The [combined input entry](../src/compiler/c11_input.mncs) imports the
 schema, value and wire modules. The host sends declarations, observations,
@@ -279,7 +289,7 @@ The layout cache holds up to 32 immutable JSON fragments keyed by section
 and presence flags. Nominal schema references stay local to the current artifact.
 Restart the process on tool upgrades.
 
-The operator, conversion, aggregate, control flow, type layout, runtime, typed codec, C11 admission, DAG admission and provider product catalogues have no runtime inputs. Their VM
+The operator, conversion, aggregate, control flow, type layout, runtime, C11 admission, DAG admission and provider product catalogues have no runtime inputs. Their VM
 outputs are projected into checked-in JSON so the C11 bootstrap can select operations
 without invoking the very backend being constructed. Each projection pins
 the source and VM artifact identities. The consuming code checks its SHA-256

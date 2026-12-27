@@ -203,11 +203,6 @@ def _instruction_rule(tag):
     return next((rule for rule in _PREFIX if tag.startswith(rule["tag"])), None)
 
 
-@lru_cache(maxsize=1)
-def codec_catalogue():
-    return _verified_catalogue("c11_codec", "c89a6556ff06e97ae632345bd140c9b6987b4d42c75ff6986ba7766b0f4b4a0f")["forms"]
-
-
 class _Form(NamedTuple):
     text: str
     values: dict
@@ -356,7 +351,9 @@ def _codec_events(nodes, published, read):
 
     # Canonical record order for Frame and its nested Facts.
     fields = ("boxed", "bulk", "first", "last", "populated", "read", "tail", "tails")
-    frames = [struct.pack("<Q8?Q?Q", 0, False, False, False, False, False, read, False, False, 0, False, 0)]
+    context = ("absolute", "body", "field", "margin", "owner", "slot", "variant")
+    frame = struct.Struct("<?7Q8?Q?Q")
+    frames = [frame.pack(False, *([0] * 7), *(k == "read" and read for k in fields), 0, False, 0)]
     while frames:
         tail = frames[-128:]
         del frames[-128:]
@@ -364,12 +361,10 @@ def _codec_events(nodes, published, read):
         page = run_tool("c11_codec_visit", _argument_blocks([encode(n) for n in nodes]) + stack)
         if page["error"]:
             raise ValueError("invalid native codec traversal")
-        for event in page["events"]:
-            action = event["action"]
-            yield nodes[event["node"]], action["op"], bytes(action["form"]).decode("ascii"), action["spaces"]
+        yield from page["events"]
         for f in page["frames"]:
-            frames.append(struct.pack("<Q8?Q?Q", f["edge"], *(f["facts"][k] for k in fields),
-                                      f["node"], f["ready"], f["step"]))
+            frames.append(frame.pack(*(f["context"][k] for k in context), f["edge"],
+                                     *(f["facts"][k] for k in fields), f["node"], f["ready"], f["step"]))
 
 
 def _codec_kind(ty):
@@ -1581,55 +1576,48 @@ class C11Emitter:
     def _codec(self, ty, x, lines, indent, mode):
         read = mode == "read"
         nodes = self._codec_graph(ty, read)
-        forms, groups, contexts = [], [], []
+        forms, groups = [], []
         start = len(lines)
+        bodies = {0: lines}
+        slots = {0: (x, start)}
+        protos = self.read_protos if read else self.print_protos
+        helpers = self.read_bodies if read else self.print_bodies
 
         def queue(text, margin="", **data):
             row = _Form(text, data, margin)
             forms.append(row)
             return row
 
-        def expression(key, **data):
-            return queue(codec_catalogue()[key], **data)
-
-        def emit(dest, margin, key, **data):
-            for text in codec_catalogue()[key].splitlines():
-                dest.append(queue(text, margin, **data))
-
-        def enter(node, value, dest, margin):
-            base = "val->" if "helper" in node.data else queue("({x}).", x=value)
-            contexts.append((dict(node.data, x=value, i=len(dest), base=base), dest, margin))
-
-        enter(nodes[0], x, lines, indent)
-        for node, op, form, spaces in _codec_events(nodes, self.printed_helpers, read):
-            data, dest, margin = contexts[-1]
-            if op == 16:
-                contexts.pop()
+        for event in _codec_events(nodes, self.printed_helpers, read):
+            ctx, op = event["context"], event["op"]
+            body, slot = ctx["body"], ctx["slot"]
+            if op == 7:
+                groups.append((helpers, bodies.pop(body)))
                 continue
-            if op == 17:
-                contexts.append(({**data, **node.data}, dest, margin + " " * spaces))
+            value, index = slots[slot]
+            owner = nodes[ctx["owner"]].data
+            data = {**owner, **nodes[ctx["variant"]].data, **nodes[ctx["field"]].data,
+                    "x": value, "i": index}
+            data["base"] = "val->" if "helper" in owner else queue("({x}).", x=value)
+            text = bytes(event["text"]).decode("ascii")
+            if op == 2:
+                slots[slot + 1] = (queue(text, **data), len(bodies[body]))
                 continue
-            if op in (1, 10):
-                emit(dest, margin if op == 1 else "", form, **data)
-            elif op == 2:
-                enter(nodes[node.target], expression(form, **data), dest, margin + " " * spaces)
-            elif op == 6:
+            if op == 6:
                 self.printed_helpers.add(data["helper"])
-                protos = self.read_protos if read else self.print_protos
-                groups.append((protos, [expression(mode + "_proto", **data)]))
-                body = []
-                emit(body, "", mode + "_helper", **data)
-                contexts[-1] = (dict(data, i=len(body)), body, "    ")
-            elif op == 7:
-                groups.append((self.read_bodies if read else self.print_bodies, dest))
+                groups.append((protos, [queue(bytes(event["auxiliary"]).decode("ascii"), **data)]))
+                bodies[body] = []
             elif op == 8:
-                emit(dest, margin, "tail_next", child=expression("write_payload", **data))
-            elif op == 9:
-                contexts[-1] = (data, dest, " " * spaces)
-            else:
+                data = dict(child=queue(bytes(event["auxiliary"]).decode("ascii"), **data))
+            elif op != 1:
                 raise ValueError("invalid native codec action")
-        if contexts:
-            raise ValueError("incomplete native codec traversal")
+            margin = ("" if ctx["absolute"] else indent) + " " * ctx["margin"]
+            dest = bodies[body]
+            dest.extend(queue(line, margin, **data) for line in text.splitlines())
+            if op == 6:
+                slots[slot] = (value, len(dest))
+        if len(bodies) != 1:
+            raise ValueError("incomplete native codec helper")
         rendered = _render_forms(forms)
         lines[start:] = [rendered[id(row)] for row in lines[start:]]
         for dest, group in groups:

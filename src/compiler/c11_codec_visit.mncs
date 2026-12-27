@@ -1,12 +1,21 @@
 mncs 0.19;
 module mncs.compiler.c11_codec_visit.v1;
 use mncs.compiler.c11_codec_walk.v1 as codec;
+use mncs.compiler.c11_codec.v1 as forms;
 
 // Each record, finite type or variant owns a contiguous member range.
 // Type targets are shared graph indices. No host-supplied action lists.
 record Node { base: u64, count: u64, kind: [byte; up_to 24], boxed: bool, published: bool, target: u64 }
-record Frame { node: u64, step: u64, edge: u64, facts: codec.Facts, ready: bool }
-record Event { node: u64, action: codec.Action }
+// The expression slot follows type visits, while member programs
+// inherit their owner's expression and select graph rows for bindings.
+// Body zero is the caller. A helper owns body (node + 1).
+record Context {
+    owner: u64, variant: u64, field: u64, slot: u64, body: u64, margin: u64, absolute: bool
+}
+record Frame { context: Context, node: u64, step: u64, edge: u64, facts: codec.Facts, ready: bool }
+record Event {
+    context: Context, op: u64, text: [byte; up_to 256], auxiliary: [byte; up_to 256]
+}
 record State {
     stack: [Frame; 256], depth: u64, events: [Event; 512], size: u64,
     seen: [u64; 512], helpers: u64, error: bool
@@ -16,7 +25,9 @@ record Page { frames: [Frame; up_to 256], events: [Event; up_to 512], error: boo
 fn root(node: u64, read: bool) -> (result: Frame) {
     let facts: codec.Facts = codec.Facts { read: read, boxed: false, populated: false,
         first: false, last: false, bulk: false, tail: false, tails: false };
-    return Frame { node: node, facts: facts, ready: false, step: 0, edge: 0 };
+    let context: Context = Context { owner: node, variant: node, field: node, slot: 0,
+        body: 0, margin: 0, absolute: false };
+    return Frame { context: context, node: node, facts: facts, ready: false, step: 0, edge: 0 };
 }
 
 fn valid(nodes: [[Node; up_to 4096]; up_to 4096], index: u64) -> (result: bool) {
@@ -28,8 +39,33 @@ fn at(nodes: [[Node; up_to 4096]; up_to 4096], index: u64) -> (result: Node) {
     return nodes[index / 4096][index % 4096];
 }
 
-fn event(s: State, node: u64, action: codec.Action) -> (result: State) {
-    let entry: Event = Event { node: node, action: action };
+fn lookup(groups: [forms.Group; 7], key: [byte; up_to 24]) -> (result: [byte; up_to 256]) {
+    iterate i over groups carrying empty: [byte; up_to 256] = [] {
+        let entries: [forms.Form; up_to 12] = groups[i].forms;
+        iterate j over entries carrying missing: [byte; up_to 256] = [] {
+            if entries[j].name == key { return entries[j].text; }
+            next missing = missing;
+        }
+        next empty = missing;
+    }
+    return empty;
+}
+
+fn event(s: State, f: Frame, a: codec.Action, groups: [forms.Group; 7]) -> (result: State) {
+    let read: bool = f.facts.read;
+    // read_proto / write_proto, read_helper / write_helper, tail_next / write_payload
+    let proto: [byte; up_to 24] = select(read, [114,101,97,100,95,112,114,111,116,111], [119,114,105,116,101,95,112,114,111,116,111]);
+    let helper: [byte; up_to 24] = select(read, [114,101,97,100,95,104,101,108,112,101,114], [119,114,105,116,101,95,104,101,108,112,101,114]);
+    let tail: [byte; up_to 24] = [116,97,105,108,95,110,101,120,116];
+    let payload: [byte; up_to 24] = [119,114,105,116,101,95,112,97,121,108,111,97,100];
+    let key: [byte; up_to 24] = select(a.op == 6, helper, select(a.op == 8, tail, a.form));
+    let extra: [byte; up_to 24] = select(a.op == 6, proto, select(a.op == 8, payload, []));
+    let text: [byte; up_to 256] = lookup(groups, key);
+    let aux: [byte; up_to 256] = lookup(groups, extra);
+    if (a.op != 7 && text.len == 0) || (extra.len > 0 && aux.len == 0) { return State { ..s, error: true }; }
+    let outer: Context = Context { ..f.context, absolute: true, margin: 0 };
+    let context: Context = select(a.op == 10 || a.op == 6, outer, f.context);
+    let entry: Event = Event { context: context, op: select(a.op == 10, 1, a.op), text: text, auxiliary: aux };
     return State { ..s, events: replace(s.events, s.size, entry), size: s.size + 1 };
 }
 
@@ -96,12 +132,15 @@ fn member(nodes: [[Node; up_to 4096]; up_to 4096], s: State, f: Frame, n: Node, 
     let tail: bool = select(a.op == 4, is_tail(nodes, f, row), f.facts.tail);
     let facts: codec.Facts = codec.Facts { ..f.facts, first: f.edge == 0, last: f.edge + 1 == n.count,
         populated: row.count > 0, tail: tail };
-    let nested: Frame = Frame { node: child, step: 0, edge: 0, facts: facts, ready: true };
+    let c: Context = f.context;
+    let context: Context = Context { ..c, margin: c.margin + a.spaces,
+        variant: select(a.op == 4, child, c.variant), field: select(a.op == 4, c.field, child) };
+    let nested: Frame = Frame { context: context, node: child, step: 0, edge: 0, facts: facts, ready: true };
     let saved: State = save(s, Frame { ..f, edge: f.edge + 1 });
-    return event(push(saved, nested), child, codec.Action { ..a, op: 17 });
+    return push(saved, nested);
 }
 
-fn advance(nodes: [[Node; up_to 4096]; up_to 4096], s: State) -> (result: State) {
+fn advance(groups: [forms.Group; 7], nodes: [[Node; up_to 4096]; up_to 4096], s: State) -> (result: State) {
     let f: Frame = s.stack[s.depth - 1];
     let bad: State = State { ..s, error: true };
     if !valid(nodes, f.node) { return bad; }
@@ -111,7 +150,7 @@ fn advance(nodes: [[Node; up_to 4096]; up_to 4096], s: State) -> (result: State)
     let program: [codec.Action; up_to 16] = codec.plan(n.kind, f.facts);
     if f.step > program.len { return bad; }
     let pop: State = State { ..s, depth: s.depth - 1 };
-    if f.step == program.len { return event(pop, f.node, codec.action(16)); }
+    if f.step == program.len { return pop; }
     let a: codec.Action = program[f.step];
     let resume: State = save(s, Frame { ..f, step: f.step + 1, edge: 0 });
     if a.op == 0 { return resume; }
@@ -121,20 +160,31 @@ fn advance(nodes: [[Node; up_to 4096]; up_to 4096], s: State) -> (result: State)
     }
     if a.op == 2 {
         if !valid(nodes, n.target) { return bad; }
-        return event(push(resume, root(n.target, f.facts.read)), f.node, a);
+        let child: Frame = root(n.target, f.facts.read);
+        let c: Context = f.context;
+        let context: Context = Context { ..child.context, margin: c.margin + a.spaces,
+            absolute: c.absolute, body: c.body, slot: c.slot + 1 };
+        return event(push(resume, Frame { ..child, context: context }), f, a, groups);
     }
     if a.op == 6 {
-        if n.published || seen(s, f.node) { return event(pop, f.node, codec.action(16)); }
+        if n.published || seen(s, f.node) { return pop; }
         let registered: State = State { ..resume, seen: replace(s.seen, s.helpers, f.node), helpers: s.helpers + 1 };
-        return event(registered, f.node, a);
+        let body: Context = Context { ..f.context, body: f.node + 1, margin: 4, absolute: true };
+        let active: Frame = Frame { ..f, context: body };
+        return event(save(registered, Frame { ..active, step: f.step + 1 }), active, a, groups);
     }
-    return event(resume, f.node, a);
+    if a.op == 9 {
+        let aligned: Context = Context { ..f.context, absolute: true, margin: a.spaces };
+        return save(resume, Frame { ..f, step: f.step + 1, context: aligned });
+    }
+    return event(resume, f, a, groups);
 }
 
 fn emit(nodes: [[Node; up_to 4096]; up_to 4096], frames: [Frame; up_to 256]) -> (result: Page) {
     let empty: Frame = root(0, false);
     let blank: [Frame; 256] = [empty; 256];
-    let no_event: Event = Event { node: 0, action: codec.action(0) };
+    let groups: [forms.Group; 7] = forms.catalogue();
+    let no_event: Event = Event { context: empty.context, op: 0, text: [], auxiliary: [] };
     let init: State = State { stack: copy_span(blank, 0, frames, 0, frames.len), depth: frames.len,
         events: [no_event; 512], size: 0, seen: [0; 512], helpers: 0, error: false };
     iterate i up_to 512 carrying s: State = init {
@@ -142,7 +192,7 @@ fn emit(nodes: [[Node; up_to 4096]; up_to 4096], frames: [Frame; up_to 256]) -> 
         if s.depth == 0 || s.depth == 256 {
             return Page { error: false, frames: s.stack[0..s.depth], events: s.events[0..s.size] };
         }
-        next s = advance(nodes, s);
+        next s = advance(groups, nodes, s);
     }
     if s.error { return Page { error: true, frames: [], events: [] }; }
     return Page { error: false, frames: s.stack[0..s.depth], events: s.events[0..s.size] };
