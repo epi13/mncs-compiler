@@ -415,8 +415,13 @@ for scalar reads, aggregate traversal, variant dispatch and JSON output.
 The [codec traversal planner](../src/compiler/c11_codec_walk.mncs) chooses
 forms and child visits from type facts. Its actions cover byte reads,
 field separators, finite payload cases, helper registration and tail
-continuations. The host keeps a stack of suspended visits and queues
-expressions before their uses. The [renderer](../src/compiler/c11_render.mncs)
+continuations. The [native walker](../src/compiler/c11_codec_visit.mncs)
+executes these plans on a dense graph, suspends parents, visits fields
+and variants in order and suppresses duplicate recursive helper bodies.
+Python supplies type metadata, stores continuation pages and binds the
+resulting events to expression and output buffers. The
+[walker replay](../evidence/gen10-native/c11-codec-visit-replay.json)
+compares 112 reader and printer outputs and a 570-field recursive case. The [renderer](../src/compiler/c11_render.mncs)
 binds named slots in all 57 forms, type names and driver templates.
 MNCS reuses completed expressions of up to 128 bytes inside a page,
 including across 64-row block boundaries. The adapter carries results
@@ -434,7 +439,7 @@ compares 112 reader and printer outputs and 256 randomized forms. The
 compares 112 reader and printer outputs against the previous formatter. The [traversal replay](../evidence/gen10-native/codec-walk-replay.json)
 compares 162 reader and printer outputs including nested sequences,
 recursive lists and mutually recursive variants. For recursive
-inputs the host registers the reader prototype before visiting payload fields.
+inputs the walker requests a prototype before visiting payload fields.
 This terminates code generation for cyclic schemas. Reading a nested value
 uses C stack space proportional to its depth. The [codec replay](../evidence/gen10-native/codec-replay.json)
 includes a compiled recursive list round trip and malformed input checks.
@@ -597,6 +602,7 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [function frame receipt](../evidence/gen9-native-20261225/c11_frame.json),
 [declaration receipt](../evidence/gen9-native-20261225/c11_declaration.json),
 [SSA registration receipt](../evidence/gen9-native-20261225/c11_register.json),
+[codec walker receipt](../evidence/gen9-native-20261225/c11_codec_visit.json),
 [codec traversal receipt](../evidence/gen9-native-20261225/c11_codec_walk.json),
 [driver receipt](../evidence/gen9-native-20261225/c11_driver.json),
 [wire encoder receipt](../evidence/gen9-native-20261225/c11_wire.json),
@@ -610,7 +616,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all thirty-nine
+input reader to reproduce historical bytes. Newly emitted programs and all forty
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -674,6 +680,8 @@ std=../mncs-stdlib/library/std
     --dependency src/compiler/c11_declaration.mncs tests/c11_declaration_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_register.mncs \
     tests/c11_register_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_codec_visit.mncs \
+    tests/c11_codec_visit_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_codec_walk.mncs \
     tests/c11_codec_walk_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_runtime.mncs \

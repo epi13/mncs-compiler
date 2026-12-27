@@ -1,0 +1,33 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_codec_visit;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_codec_visit.v1 as walk;
+
+test recursive_helper() -> (result: TestResult) {
+    let helper: walk.Node = walk.Node { base: 0, count: 0, target: 0, published: false, ops: [1,6,2,7] };
+    let f: walk.Frame = walk.Frame { node: 0, edge: 0, step: 0 };
+    let page: walk.Page = walk.emit([[helper]], [f]);
+    return from_assertion(equals_bool(true, !page.error && page.frames.len == 0 && page.events.len == 7
+        && page.events[0] == 0 && page.events[1] == 1 && page.events[2] == 2
+        && page.events[3] == 0 && page.events[4] == 16 && page.events[5] == 3
+        && page.events[6] == 16, 12938));
+}
+
+test member_order() -> (result: TestResult) {
+    let owner: walk.Node = walk.Node { base: 1, count: 2, target: 0, published: false, ops: [5,1] };
+    let child: walk.Node = walk.Node { ..owner, ops: [1] };
+    let f: walk.Frame = walk.Frame { node: 0, edge: 0, step: 0 };
+    let page: walk.Page = walk.emit([[owner,child,child]], [f]);
+    return from_assertion(equals_bool(true, !page.error && page.events.len == 8
+        && page.events[0] == 57 && page.events[1] == 32 && page.events[2] == 48
+        && page.events[3] == 89 && page.events[4] == 64 && page.events[5] == 80
+        && page.events[6] == 1 && page.events[7] == 16, 12939));
+}
+
+test invalid_target() -> (result: TestResult) {
+    let owner: walk.Node = walk.Node { base: 0, count: 0, target: 1, published: false, ops: [2] };
+    let f: walk.Frame = walk.Frame { node: 0, edge: 0, step: 0 };
+    let page: walk.Page = walk.emit([[owner]], [f]);
+    return from_assertion(equals_bool(true, page.error && page.events.len == 0, 12940));
+}

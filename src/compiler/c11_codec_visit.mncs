@@ -1,0 +1,83 @@
+mncs 0.19;
+module mncs.compiler.c11_codec_visit.v1;
+
+// Execute the plans from c11_codec_walk over a dense type graph.
+// A node owns a contiguous range of field, variant or payload programs.
+// A visit suspends the parent. Only boxed helpers may close a cycle.
+record Node { base: u64, count: u64, ops: [byte; up_to 16], published: bool, target: u64 }
+record Frame { node: u64, step: u64, edge: u64 }
+record State {
+    stack: [Frame; 256], depth: u64, events: [u64; 512], size: u64,
+    seen: [u64; 512], helpers: u64, error: bool
+}
+record Page { frames: [Frame; up_to 256], events: [u64; up_to 512], error: bool }
+
+// Low five bits denote a program counter, 16 for return, 17 for
+// entering a member program, or 25 for an indented payload program.
+fn event(s: State, node: u64, code: u64) -> (result: State) {
+    return State { ..s, events: replace(s.events, s.size, node * 32 + code), size: s.size + 1 };
+}
+
+fn seen(s: State, node: u64) -> (result: bool) {
+    let ids: [u64; up_to 512] = s.seen[0..s.helpers];
+    iterate i over ids carrying absent: bool = false {
+        if ids[i] == node { return true; }
+        next absent = absent;
+    }
+    return absent;
+}
+
+fn push(s: State, parent: Frame, child: u64) -> (result: State) {
+    let stack: [Frame; 256] = replace(s.stack, s.depth - 1, parent);
+    let f: Frame = Frame { node: child, step: 0, edge: 0 };
+    return State { ..s, stack: replace(stack, s.depth, f), depth: s.depth + 1 };
+}
+
+fn advance(nodes: [[Node; up_to 4096]; up_to 4096], s: State) -> (result: State) {
+    let f: Frame = s.stack[s.depth - 1];
+    let bad: State = State { ..s, error: true };
+    if f.node / 4096 >= nodes.len { return bad; }
+    let block: [Node; up_to 4096] = nodes[f.node / 4096];
+    if f.node % 4096 >= block.len { return bad; }
+    let n: Node = block[f.node % 4096];
+    if f.step > n.ops.len || f.edge > n.count { return bad; }
+    let pop: State = State { ..s, depth: s.depth - 1 };
+    if f.step == n.ops.len { return event(pop, f.node, 16); }
+    let op: byte = n.ops[f.step];
+    if op == 0 || op > 10 { return bad; }
+    let parent: Frame = Frame { ..f, step: f.step + 1, edge: 0 };
+    let resume: State = State { ..s, stack: replace(s.stack, s.depth - 1, parent) };
+    if op >= 3 && op <= 5 {
+        if f.edge == n.count { return resume; }
+        if n.base >= 16777216 || f.edge >= 16777216 - n.base { return bad; }
+        let child: u64 = n.base + f.edge;
+        let saved: Frame = Frame { ..f, edge: f.edge + 1 };
+        return event(push(s, saved, child), child, select(op == 5, 25, 17));
+    }
+    if op == 2 {
+        if n.target >= 16777216 { return bad; }
+        return event(push(s, parent, n.target), f.node, f.step);
+    }
+    if op == 6 {
+        if n.published || seen(s, f.node) { return event(pop, f.node, 16); }
+        let registered: State = State { ..resume, seen: replace(s.seen, s.helpers, f.node), helpers: s.helpers + 1 };
+        return event(registered, f.node, f.step);
+    }
+    return event(resume, f.node, f.step);
+}
+
+fn emit(nodes: [[Node; up_to 4096]; up_to 4096], frames: [Frame; up_to 256]) -> (result: Page) {
+    let empty: Frame = Frame { node: 0, step: 0, edge: 0 };
+    let blank: [Frame; 256] = [empty; 256];
+    let init: State = State { stack: copy_span(blank, 0, frames, 0, frames.len), depth: frames.len,
+        events: [0; 512], size: 0, seen: [0; 512], helpers: 0, error: false };
+    iterate i up_to 512 carrying s: State = init {
+        if s.error { return Page { error: true, frames: [], events: [] }; }
+        if s.depth == 0 || s.depth == 256 {
+            return Page { error: false, frames: s.stack[0..s.depth], events: s.events[0..s.size] };
+        }
+        next s = advance(nodes, s);
+    }
+    if s.error { return Page { error: true, frames: [], events: [] }; }
+    return Page { error: false, frames: s.stack[0..s.depth], events: s.events[0..s.size] };
+}

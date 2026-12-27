@@ -78,8 +78,8 @@ def emit_seed(destination, name, proof, entry, stem, limit):
         return
     with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
         source = Path(directory) / (stem + ".c")
-        if name in ("artifact_decode", "c11_render"):
-            # The decoder and statement renderer participate in emitting
+        if name in ("artifact_decode", "c11_render", "c11_codec_visit"):
+            # These tools participate in emitting
             # their own C. Verify the independently reproduced projections.
             source.write_bytes(_verify_seed(ROOT / "bootstrap" / (name + ".c.gz"),
                                             name, proof["c_sha256"], 1_000_000))

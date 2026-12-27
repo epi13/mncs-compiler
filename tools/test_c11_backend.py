@@ -102,6 +102,23 @@ class TestAdmission(unittest.TestCase):
         source = c11.C11Emitter(module).emit_runtime_binary(proof["target"], byte_page=True).encode()
         self.assertEqual(source, gzip.decompress((ROOT / "bootstrap/c11_render.c.gz").read_bytes()))
 
+    def test_codec_visit_bootstrap_projection(self):
+        import gzip
+        import bootstrap_gen9
+        import gen9
+        from unittest.mock import patch
+        name = "c11_codec_visit"
+        proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
+        with tempfile.TemporaryDirectory() as directory:
+            exe = Path(directory) / "renderer"
+            with patch.object(bootstrap_gen9, "run_tool", side_effect=AssertionError("recursive codec walker")):
+                bootstrap_gen9.emit_seed(exe, name, proof, proof["target"], name, 1_000_000)
+            self.assertEqual(gen9.digest(exe.read_bytes()), proof["elf_sha256"])
+        seed = gzip.decompress((ROOT / "artifacts/gen9/c11_codec_visit.artifact.json.gz").read_bytes())
+        module = c11.decode_dag_ssa_module(json.loads(seed))
+        source = c11.C11Emitter(module).emit_runtime_binary(proof["target"], byte_page=False).encode()
+        self.assertEqual(source, gzip.decompress((ROOT / "bootstrap/c11_codec_visit.c.gz").read_bytes()))
+
     def test_limits(self):
         chain = ["N"] + [{"A": [i]} for i in range(128)]
         self.decode(chain[:-1])
@@ -487,7 +504,7 @@ class TestC11Backend(unittest.TestCase):
         run = bootstrap_gen9.run_tool
 
         def bootstrap_only(tool, request):
-            self.assertIn(tool, ("artifact_decode", "c11_render"), "recursive ordering bootstrap")
+            self.assertIn(tool, ("artifact_decode", "c11_render", "c11_codec_visit"), "recursive ordering bootstrap")
             return run(tool, request)
 
         with tempfile.TemporaryDirectory() as directory, patch.object(
@@ -714,6 +731,16 @@ int main(int argc, char **argv) {
             output = c11._render_forms(rows)
         self.assertEqual(output[id(rows[-1])], "(λ{field}:λ{field})")
         self.assertEqual(pages, [4096, 2])
+
+    def test_codec_visit_resumes_deep_and_wide_graphs(self):
+        visit = ((2, "child", 0),)
+        leaf = c11._CodecNode(((1, "scalar", 0),), {})
+        chain = [c11._CodecNode(visit, {}, i + 1) for i in range(600)] + [leaf]
+        events = [code for _, code in c11._codec_events(chain, set())]
+        self.assertEqual(events, [0] * 601 + [16] * 601)
+        root = c11._CodecNode(((3, "", 0),), {}, base=1, count=4097)
+        events = [code for _, code in c11._codec_events([root] + [leaf] * 4097, set())]
+        self.assertEqual(events, [17, 0, 16] * 4097 + [16])
 
     def test_spill_schedule_tracks_only_used_slots(self):
         root = c11._Form("{x}", dict(x="wide"))

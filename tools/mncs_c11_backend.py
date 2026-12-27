@@ -351,6 +351,38 @@ def _codec_plan(request, seed):
     return tuple((a["op"], bytes(a["form"]).decode("ascii"), a["spaces"]) for a in actions if a["op"])
 
 
+class _CodecNode(NamedTuple):
+    program: tuple
+    data: dict
+    target: int = 0
+    base: int = 0
+    count: int = 0
+
+
+def _codec_events(nodes, published):
+    """Exchange bounded continuations with the native graph walker."""
+    from bootstrap_gen9 import run_tool
+    from gen9 import sequence, u64
+
+    def encode(node):
+        return (struct.pack("<QQ", node.base, node.count) + sequence(bytes(op for op, _, _ in node.program))
+                + struct.pack("<?Q", node.data.get("helper") in published, node.target))
+
+    frames = [(0, 0, 0)]
+    while frames:
+        # Keep room for at least one descent. Older frames are opaque
+        # until the active suffix has returned.
+        tail = frames[-128:]
+        del frames[-128:]
+        stack = u64(len(tail)) + b"".join(struct.pack("<QQQ", *f) for f in tail)
+        page = run_tool("c11_codec_visit", _argument_blocks([encode(n) for n in nodes]) + stack)
+        if page["error"]:
+            raise ValueError("invalid native codec traversal")
+        for event in page["events"]:
+            yield nodes[event // 32], event % 32
+        frames.extend((f["edge"], f["node"], f["step"]) for f in page["frames"])
+
+
 def _codec_kind(ty):
     if ty in ("bool", "Bool"):
         return "bool"
@@ -1514,25 +1546,65 @@ class C11Emitter:
     def _emit_bin_reader_for_type(self, ty, target, lines, indent="    "):
         self._codec(ty, target, lines, indent, "read")
 
-    def _codec(self, ty, x, lines, indent, mode):
-        # Suspend the parent at each native visit. No Python recursion is
-        # needed to resume a sequence, record or finite payload.
-        forms, groups = [], []
-        start = len(lines)
-        work = [self._codec_steps(ty, x, lines, indent, mode, forms, groups)]
-        while work:
-            child = next(work[-1], None)
-            if child is None:
-                work.pop()
-            else:
-                work.append(self._codec_steps(*child, forms, groups))
-        rendered = _render_forms(forms)
-        lines[start:] = [rendered[id(row)] for row in lines[start:]]
-        for dest, group in groups:
-            dest.append("\n".join(rendered[id(row)] for row in group))
-
-    def _codec_steps(self, ty, x, lines, indent, mode, forms, groups):
+    def _codec_graph(self, root, read):
         from gen9 import sequence
+
+        nodes, types, pending = [], {}, []
+
+        def reserve(count):
+            base = len(nodes)
+            nodes.extend([None] * count)
+            return base
+
+        def register(ty):
+            ct = self.c_type(ty)
+            key = (_codec_kind(ty), ct)
+            if key not in types:
+                types[key] = reserve(1)
+                pending.append((types[key], *key))
+            return types[key]
+
+        register(root)
+        for index, kind, ct in pending:
+            boxed = ct in self.boxed_finites
+            variants = self.finite_variants.get(ct, ())
+            tails = {v["discriminant"] for v in variants if boxed and not read and v["payload"]
+                     and self.c_type(v["payload"][-1]["ty"]) == ct}
+            data = dict(ct=ct)
+            child = None
+            if kind == "sequence":
+                data["ct"], child, _ = self.seq_info[ct]
+            if boxed:
+                data["s"] = self.finite_struct_names[ct]
+                data["helper"] = ("mncs_read_" if read else "mncs_print_") + data["s"]
+
+            def plan(node, populated=False, tail=False, first=False, last=False):
+                facts = bytes((boxed, child in ("byte", "Byte"), first, last, populated, read, tail, bool(tails)))
+                return _codec_plan(sequence(node.encode()) + facts, "c11_codec_walk" in self.projections)
+
+            program = plan(kind, any(v["payload"] for v in variants))
+            fields = self.record_fields.get(ct, ())
+            base = reserve(len(fields) + len(variants))
+            nodes[index] = _CodecNode(program, data, register(child) if any(op == 2 for op, _, _ in program) else 0,
+                                      base, len(fields) + len(variants))
+            for pos, (name, ty) in enumerate(fields):
+                nodes[base + pos] = _CodecNode(plan("field", first=pos == 0), dict(field=name), register(ty))
+            for pos, variant in enumerate(variants):
+                disc, payload = variant["discriminant"], variant["payload"]
+                tail = disc in tails
+                start = reserve(len(payload))
+                nodes[base + pos] = _CodecNode(plan("variant", bool(payload), tail), dict(d=disc),
+                                                base=start, count=len(payload))
+                for offset, field in enumerate(payload):
+                    ops = plan("payload", tail=tail, first=offset == 0, last=offset + 1 == len(payload))
+                    nodes[start + offset] = _CodecNode(ops, dict(field=field["name"]), register(field["ty"]))
+        return nodes
+
+    def _codec(self, ty, x, lines, indent, mode):
+        read = mode == "read"
+        nodes = self._codec_graph(ty, read)
+        forms, groups, contexts = [], [], []
+        start = len(lines)
 
         def queue(text, margin="", **data):
             row = _Form(text, data, margin)
@@ -1542,70 +1614,49 @@ class C11Emitter:
         def expression(key, **data):
             return queue(codec_catalogue()[key], **data)
 
-        def emit(margin, key, **data):
+        def emit(dest, margin, key, **data):
             for text in codec_catalogue()[key].splitlines():
-                lines.append(queue(text, margin, **data))
+                dest.append(queue(text, margin, **data))
 
-        read = mode == "read"
-        ct = self.c_type(ty)
-        kind = _codec_kind(ty)
-        boxed = ct in self.boxed_finites
-        variants = self.finite_variants.get(ct, ())
-        tails = {v["discriminant"] for v in variants if boxed and not read and v["payload"]
-                 and self.c_type(v["payload"][-1]["ty"]) == ct}
-        values = dict(x=x, ct=ct, i=len(lines), base="val->" if boxed else queue("({x}).", x=x))
-        child = None
-        if kind == "sequence":
-            values["ct"], child, _ = self.seq_info[ct]
-        if boxed:
-            values["s"] = self.finite_struct_names[ct]
-            values["helper"] = ("mncs_read_" if read else "mncs_print_") + values["s"]
+        def enter(node, value, dest, margin):
+            base = "val->" if "helper" in node.data else queue("({x}).", x=value)
+            contexts.append((dict(node.data, x=value, i=len(dest), base=base), dest, margin))
 
-        def plan(node, populated=False, tail=False, first=False, last=False):
-            # Native record fields travel in canonical name order.
-            facts = bytes((boxed, child in ("byte", "Byte"), first, last, populated, read, tail, bool(tails)))
-            return _codec_plan(sequence(node.encode()) + facts, "c11_codec_walk" in self.projections)
-
-        def steps(program, data, margin, nested, fields=(), tail=False):
-            nonlocal lines
-            for op, form, spaces in program:
-                if op in (1, 10):
-                    emit(margin if op == 1 else "", form, **data)
-                elif op == 2:
-                    yield nested, expression(form, **data), lines, margin + " " * spaces, mode
-                elif op == 3:
-                    for pos, (name, field_ty) in enumerate(self.record_fields[ct]):
-                        yield from steps(plan("field", first=pos == 0), dict(data, field=name), margin, field_ty)
-                elif op == 4:
-                    for variant in variants:
-                        disc, payload = variant["discriminant"], variant["payload"]
-                        actions = plan("variant", bool(payload), disc in tails)
-                        yield from steps(actions, dict(data, d=disc), margin, None, payload, disc in tails)
-                elif op == 5:
-                    for pos, field in enumerate(fields):
-                        actions = plan("payload", tail=tail, first=pos == 0, last=pos + 1 == len(fields))
-                        yield from steps(actions, dict(data, field=field["name"]), margin + " " * spaces, field["ty"])
-                elif op == 6:
-                    # Publish the prototype before a child can refer back to it.
-                    if data["helper"] in self.printed_helpers:
-                        return
-                    self.printed_helpers.add(data["helper"])
-                    protos = self.read_protos if read else self.print_protos
-                    groups.append((protos, [expression(mode + "_proto", **data)]))
-                    lines, margin = [], "    "
-                    emit("", mode + "_helper", **data)
-                    data["i"] = len(lines)
-                elif op == 7:
-                    bodies = self.read_bodies if read else self.print_bodies
-                    groups.append((bodies, lines))
-                elif op == 8:
-                    emit(margin, "tail_next", child=expression("write_payload", **data))
-                elif op == 9:
-                    margin = " " * spaces
-                else:
-                    raise ValueError("invalid native codec action")
-
-        yield from steps(plan(kind, any(v["payload"] for v in variants)), values, indent, child)
+        enter(nodes[0], x, lines, indent)
+        for node, code in _codec_events(nodes, self.printed_helpers):
+            data, dest, margin = contexts[-1]
+            if code == 16:
+                contexts.pop()
+                continue
+            if code in (17, 25):
+                contexts.append(({**data, **node.data}, dest, margin + " " * (code - 17)))
+                continue
+            op, form, spaces = node.program[code]
+            if op in (1, 10):
+                emit(dest, margin if op == 1 else "", form, **data)
+            elif op == 2:
+                enter(nodes[node.target], expression(form, **data), dest, margin + " " * spaces)
+            elif op == 6:
+                self.printed_helpers.add(data["helper"])
+                protos = self.read_protos if read else self.print_protos
+                groups.append((protos, [expression(mode + "_proto", **data)]))
+                body = []
+                emit(body, "", mode + "_helper", **data)
+                contexts[-1] = (dict(data, i=len(body)), body, "    ")
+            elif op == 7:
+                groups.append((self.read_bodies if read else self.print_bodies, dest))
+            elif op == 8:
+                emit(dest, margin, "tail_next", child=expression("write_payload", **data))
+            elif op == 9:
+                contexts[-1] = (data, dest, " " * spaces)
+            else:
+                raise ValueError("invalid native codec action")
+        if contexts:
+            raise ValueError("incomplete native codec traversal")
+        rendered = _render_forms(forms)
+        lines[start:] = [rendered[id(row)] for row in lines[start:]]
+        for dest, group in groups:
+            dest.append("\n".join(rendered[id(row)] for row in group))
 
     def _argument_schema(self, inputs, keys):
         # Intern by source identity before following recursive references.

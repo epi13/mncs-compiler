@@ -9,7 +9,7 @@ require the same transport that the build is trying to obtain.
 
 ## Decision
 
-Keep a compressed VM seed and a receipt for each of the thirty-nine MNCS entry
+Keep a compressed VM seed and a receipt for each of the forty MNCS entry
 points. The Gen 10 producer and its ordered source closure determine each
 seed. Using the seeds does not add a dependency on an installed Gen 10
 executable to the Gen 9 bootstrap. Requalification requires the producer,
@@ -19,7 +19,7 @@ A cold build checks compiler source and uncompressed artifact identities,
 then checks C11 and executable digests before publishing the executable
 by atomic replacement. Concurrent compilers may duplicate this work. All
 published bytes must agree. A failed build leaves the previous file intact.
-The Gen 9 selected-product provider includes all thirty-nine receipt digests and
+The Gen 9 selected-product provider includes all forty receipt digests and
 the generated scalar, conversion, aggregate, control flow, type layout, runtime, typed codec, C11 admission, DAG admission and provider product catalogue digests in its producer identity. A changed
 receipt invalidates selected products. The provider also includes the
 digest of the frozen scheduler pages. Only the sorter and scheduler cold
@@ -182,8 +182,21 @@ The renderer participates in compiling itself. Cold builds verify its
 [compressed C projection](../bootstrap/c11_render.c.gz) against the
 receipt before compilation. The bootstrap test rebuilds the executable
 without tool dispatch, then re-emits C from the admitted VM seed and
-compares the exact bytes. Only the decoder and renderer can run during
-the ordering seeds' cold emission.
+compares the exact bytes. The decoder, renderer and codec walker can run
+during cold emission of the ordering seeds. The walker also uses a
+[verified C projection](../bootstrap/c11_codec_visit.c.gz) because emitting
+its own input reader and output printer requires the walker itself.
+
+The walker consumes blocks of up to 4,096 nodes. Each node supplies an
+action list, a contiguous member range, a child target and the publication
+state of its helper. Each page executes at most 512 transitions. Frame
+fields preserve the node, next action and member position. When the
+256-frame stack fills, the adapter saves the prefix and sends up to 128
+active frames on the next call. A page records newly registered helpers
+before descending. The adapter carries those registrations into later
+pages. Each event encodes a node index above five low bits. Values 0
+through 15 select actions, 16 returns to the parent, 17 enters a member
+and 25 enters an indented payload. An invalid graph fails the page.
 
 The [combined input entry](../src/compiler/c11_input.mncs) imports the
 schema, value and wire modules. The host sends declarations, observations,
@@ -281,7 +294,7 @@ consumption. The pinned compiler hashes remain unchanged.
 ## Qualification and limits
 
 Follow the [transport checks](../docs/GENERATION-9.md#native-project-encoding-and-specialization)
-to reproduce all thirty-nine seeds. Compare each artifact to its receipt and run the
+to reproduce all forty seeds. Compare each artifact to its receipt and run the
 Gen 10 two-stage rebuild. Check the historical producer-specific artifact
 hashes independently and require identical C11 and executable bytes.
 
