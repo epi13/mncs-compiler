@@ -24,6 +24,9 @@ fn slot(s: Code, action: byte, reg: byte, id: u64) -> (result: Code) {
 fn lower(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
     let bad: Code = Code { ..s, ok: false };
     if x.dst >= slots || x.arg_count != 0 { return bad; }
+    if x.opcode == 2 || x.opcode == 8 || x.opcode == 10 {
+        return boolean(s,x,slots);
+    }
     if x.opcode == 4 {
         if x.result_ty.kind != 1 || x.result_ty.bits != 1 || x.result_ty.signed
             || x.src0 >= slots || x.src1 >= slots || x.op_code < 1 || x.op_code > 6 { return bad; }
@@ -49,24 +52,61 @@ fn lower(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
         let mov: Code = append(append(s,[72,184]),imm[0..8]);
         return slot(Code { ..mov, live: replace(s.live,x.dst,3) },137,132,x.dst);
     }
-    if x.opcode != 3 || (x.intent != 2 && (x.intent != 1 || x.op_code != 1)) || x.src0 >= slots || x.src1 >= slots { return bad; }
+    if x.opcode != 3 || x.src0 >= slots || x.src1 >= slots { return bad; }
     if s.live[x.src0] != 3 || s.live[x.src1] != 3 { return bad; }
-    let op: [byte; up_to 9] = elf.instruction(x.op_code);
-    if op.len == 0 { return bad; }
     let args: Code = slot(slot(s,139,188,x.src0),139,180,x.src1);
-    let arithmetic: Code = append(args,op[0..op.len-1]);
-    let body: Code = checked_result(arithmetic,x.intent);
+    let body: Code = arithmetic(args,x.op_code,x.intent);
     return slot(Code { ..body, live: replace(s.live,x.dst,3) },137,132,x.dst);
 }
 
-// Unsigned checked addition leaves carry set on overflow. Exit without output.
-fn checked_result(s: Code, intent: u64) -> (result: Code) {
-    if intent == 2 { return s; }
-    return append(s,[115,12,191,2,0,0,0,184,60,0,0,0,15,5]);
+fn boolean(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    if x.result_ty.kind != 1 || x.result_ty.bits != 1 || x.result_ty.signed { return bad; }
+    let out: Code = Code { ..s, live: replace(s.live,x.dst,1) };
+    if x.opcode == 2 {
+        let value: byte = select(x.imm_bool,1,0) as byte;
+        return slot(append(out,[184,value,0,0,0]),137,132,x.dst);
+    }
+    if x.src0 >= slots || s.live[x.src0] != 1 { return bad; }
+    let lhs: Code = slot(out,139,132,x.src0);
+    if x.opcode == 10 {
+        return slot(append(lhs,[72,131,240,1]),137,132,x.dst);
+    }
+    if x.src1 >= slots || s.live[x.src1] != 1 || x.op_code < 11 || x.op_code > 13 { return bad; }
+    let ops: [byte;3] = [33,9,49];
+    let args: Code = slot(lhs,139,180,x.src1);
+    return slot(append(args,[72,ops[x.op_code-11],240]),137,132,x.dst);
+}
+
+fn arithmetic(s: Code, op: u64, intent: u64) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    if intent == 2 {
+        let ins: [byte; up_to 9] = elf.instruction(op);
+        if ins.len == 0 { return bad; }
+        return append(s,ins[0..ins.len-1]);
+    }
+    if intent != 1 && intent != 3 { return bad; }
+    if op == 4 || op == 5 {
+        if intent != 1 { return bad; }
+        // Test divisor before div rsi. A zero high half prevents quotient overflow.
+        let nz: Code = append(s,[72,133,246,117,12,191,2,0,0,0,184,60,0,0,0,15,5]);
+        let divided: Code = append(nz,[72,137,248,49,210,72,247,246]);
+        if op == 5 { return append(divided,[72,137,208]); }
+        return divided;
+    }
+    if op < 1 || op > 3 { return bad; }
+    // Unsigned mul sets carry iff the high half is nonzero. The wrapping
+    // leaf uses imul, whose signed overflow flag would be wrong here.
+    let opcodes: [byte;3] = [1,41,247];
+    let c: Code = append(s,[72,137,248,72,opcodes[op-1],select(op == 3,230,240) as byte]);
+    if intent == 1 { return append(c,[115,12,191,2,0,0,0,184,60,0,0,0,15,5]); }
+    // On carry, saturate subtraction to zero and addition/product to MAX.
+    let fill: byte = select(op == 2,0,255) as byte;
+    return append(c,[115,7,72,199,192,fill,fill,fill,fill]);
 }
 
 // r8d counts remaining header entries, including the final condition test.
-// The scalar operations use rax, rdi and rsi only.
+// Scalar instructions and helpers preserve r8d.
 fn budget(s: Code, p: bc.VmProgram) -> (result: Code) {
     if p.iter_count == 0 { return s; }
     let region: bc.IterRegionDef = p.iters[0];

@@ -34,13 +34,39 @@ CALLS = {
 }
 
 
+ARITH = {
+    "clamp": "6a2c95f646190edf7c41640dea9ba173cd4c4978a8d12f95901984042bca0baa",
+    "difference": "4af0c86bc7577f6e2f6571d425ca30e0d3973fa005f692fc4535e34edd270676",
+    "mask": "b1c3632a70393f62b27810f4cfca298616c6740b7e69a2fedf02c3e3fc63d988",
+    "predicate": "0cbe30b94818994713904fef314531b0b66336bc5b4eec3ec26f72b24fa7c9ff",
+    "product": "d50c28ed4ec3e6831f7a14bb0bf78f7e9dc1aa18df51576f13362bcde16ced67",
+    "quotient": "3ffc4053713502d9843dd23f8d8c0546e1ee9bd7360e431587a9a0aac1d2e34a",
+    "remainder": "007d9b378964d2b02cebf40c9166e6a40c17c3128f3bf237d4a1955511d22f06",
+    "shift": "0f8087a2267bed9119ef81e339d5dfc3fed266ee790bf92e2c658d28363e081b",
+    "truth": "12225a285f4625e561c34ab928791d6d349001d1fd670bbe216854571728f9e9",
+}
+
+IMAGES = PINS | BRANCH | CALLS | ARITH
+
+
 def fixture(name):
+    if name in ARITH:
+        return "arith"
     if name in CALLS:
         return "calls"
     return "native_branch" if name in BRANCH else "native_chain"
 
 
 EXPECTED = {
+    "clamp": "ef898c350219ea4f08f6547d80e273a712fe8ee967859bad3bae3b3985068d86",
+    "difference": "e52cf71afdcfde8f808bb5b45490b752641e19184390125f518efbf2edd6fe30",
+    "mask": "e5c8743e025a63ff9e7ef7c0c5b175e9dffd13c8956cea6cd7d4f437e5659e75",
+    "predicate": "aa7a1cf50de6544715bb35cfe3a7fb6c062bfbbc15e88154287145b681bfdec2",
+    "product": "420dfc66712ee9f5f82e23a90f92090ac5f14f334382d4bfa3077a5155bb6f42",
+    "quotient": "e09d021deb49016acbe031460211e3457bd1584642e955048a5de68a1884724e",
+    "remainder": "164ecb02bbc46bf2ae8d7db5674a66ef36c2861539951a098e0337265c1a7891",
+    "shift": "7816ad10481e4fbb7d6650879771424f52f29dd3ea0c0ab6a459b85f06e6db1e",
+    "truth": "994168ec0b46fd77b46efa0185cc56d37cf240751a7ebbeb77a9252af7c3d1ae",
     "power": "22a8fc8c36130171982593c9b83b791b6ec43a32270d432c0a69b292af2f050e",
     "combine": "ee70346b50c590832c8cfc53619ab566ac64df02361d67db3d77e30b677c6397",
     "nested": "31c80d9fbb03857698be877116b3b3d6142b3349b598f586189a552dcbd48b20",
@@ -70,13 +96,25 @@ def qualify(name, code, folder):
     rng = random.Random(20)
     pairs.extend((rng.getrandbits(64), rng.getrandbits(64)) for _ in range(1024))
     for a, b in pairs:
-        if name == "checked" and a+b > mask:
+        if ((name == "checked" and a+b > mask)
+                or (name == "difference" and a < b)
+                or (name == "product" and a*b > mask)
+                or (name in ("quotient", "remainder") and b == 0)):
             failed = subprocess.run([exe], input=struct.pack("<QQ", a, b),
                                     capture_output=True, timeout=3)
             if failed.returncode != 2 or failed.stdout:
-                raise ValueError(("overflow", a, b, failed))
+                raise ValueError(("arithmetic failure", name, a, b, failed))
             continue
         value = {
+            "difference": a-b,
+            "product": a*b,
+            "quotient": a//b if b else None,
+            "remainder": a%b if b else None,
+            "clamp": min(mask,a+b) ^ max(0,a-b) ^ min(mask,a*b),
+            "mask": a ^ b,
+            "shift": (a << (b%64)) | (a >> (b%64)),
+            "predicate": a if a >= b and (b or a == 0) else b,
+            "truth": a if a == 0 else b,
             "checked": a+b,
             "fold": a,
             "power": a*b**6,
@@ -147,6 +185,23 @@ def check_edges(emit, raw, work):
         if out != struct.pack("<Q", abs(a-b)):
             raise ValueError(("overlap", a, b, out))
     print("8 malformed images refused and 3 overlapping transfers verified", flush=True)
+
+
+def check_scalar(emit, raw):
+    # The predicate fixture starts with compare, not, constant, compare.
+    start = 52 + 14 + 2*24
+    for offset, value in [
+        (32+4, 0),        # Boolean not on a u64
+        (32+22, 1027),    # Boolean not with integer result
+        (6*32+10, 1),     # invalid Boolean operator
+        (6*32+6, 1),      # integer argument to Boolean or
+    ]:
+        data = bytearray(raw)
+        struct.pack_into("<H", data, start+offset, value)
+        data[8:40] = hashlib.sha256(data[40:]).digest()
+        if emit(bytes(data), bytes(data[8:40])):
+            raise ValueError(("invalid predicate", offset, value))
+    print("4 malformed Boolean expressions refused", flush=True)
 
 
 def check_calls(emit, raw):
@@ -227,7 +282,7 @@ def main():
             return bytes(b["byte"]["value"] for b in call["returned"][0]["sequence"]["values"])
 
         (work / "executables").mkdir()
-        for name, digest in (PINS | BRANCH | CALLS).items():
+        for name, digest in IMAGES.items():
             stem = fixture(name)
             path = work / name
             subprocess.run([args.compiler.resolve(), f"mncs:0.2:function:mncs.compiler.live.{stem}::{name}",
@@ -241,6 +296,8 @@ def main():
             if name == "mix":
                 if emit(raw, bytes(32)) or emit(raw[:-1], pin) or emit(raw[:-1]+bytes([raw[-1]^1]), pin):
                     raise ValueError("foreign pin or truncated input admitted")
+            if name == "predicate":
+                check_scalar(emit, raw)
             if name == "combine":
                 check_calls(emit, raw)
             if name == "fold":

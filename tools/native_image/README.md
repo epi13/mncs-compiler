@@ -6,8 +6,8 @@ The native MNCS emitter imports the VM decoder and shared ELF leaf encoder.
 It accepts one nongeneric public entry and up to seven internal helpers.
 Each takes two u64 inputs and returns a u64. The image has at most
 110 instructions and 64 blocks, with 64 slots per function. Supported operations
-are unsigned u64 constants, wrapping arithmetic, checked addition, unsigned comparisons and
-u64 selection. Branches transfer exactly the
+include unsigned u64 constants, arithmetic, bitwise operations, comparisons,
+Boolean literals and logic, and u64 selection. Branches transfer exactly the
 destination block's u64 parameters. The emitter snapshots the arguments in
 separate stack slots before writing any parameters. Every block starts with
 only its parameters live. A condition requires a Boolean defined inside that
@@ -23,7 +23,7 @@ linking, compiler, assembler or external linker are needed to execute it.
 The build harness still needs the source compiler and research toolchain.
 Cache per verified image digest, ABI, loader and emitter revision. Emission
 is pure and bounded by the fixed image buffer. No partial outputs escape
-on refusal. The qualification covers 14,016 input pairs per interface and refusal cases.
+on refusal. The qualification covers 24,528 input pairs per interface and refusal cases.
 
 ## Direct calls
 
@@ -38,6 +38,17 @@ The calls.mncs fixture covers repeated and nested calls, a helper with
 two return paths and a call inside a bounded loop. The qualification
 also reseals malformed images to check callee indices, cycles, argument
 slots, result types and attempts to bypass a frame boundary.
+
+## Unsigned arithmetic and predicates
+
+The arith.mncs fixture covers checked subtraction and multiplication,
+quotient and remainder, saturating addition, subtraction and multiplication,
+wrapping shifts, bitwise operations and Boolean logic. Multiplication
+checks the high half of the unsigned product. A zero divisor is detected
+before div. Checked overflow, underflow and division by zero exit with
+status 2 and no output. Saturation clamps to 0 or the u64 maximum. The
+wrapping shift count uses the low six bits. Boolean operands must be
+live Boolean values. This profile does not admit signed arithmetic.
 
 ## Bounded iteration and checked addition
 
@@ -66,7 +77,7 @@ mncs-gen10 run-app tools/native_image/filter.json --library src \
 
 Exit 2 indicates an invalid argument or short header, 3 a pin mismatch,
 4 a rejected image or output bound. Rejection writes no executable bytes.
-Run the check.py invocation above with --application for all 14,016 comparisons,
+Run the check.py invocation above with --application for all 24,528 comparisons,
 foreign pin, truncated image, altered payload, checked arithmetic and short
 record tests. The files compiler is used only to produce qualification inputs.
 The command above uses no Python, assembler, C compiler, linker or guest

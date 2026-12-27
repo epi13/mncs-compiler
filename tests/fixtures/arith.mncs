@@ -1,0 +1,40 @@
+mncs 0.19;
+module mncs.compiler.live.arith;
+
+fn difference(a: u64, b: u64) -> (result: u64) {
+    return a - b;
+}
+
+fn product(a: u64, b: u64) -> (result: u64) {
+    return a * b;
+}
+
+fn quotient(a: u64, b: u64) -> (result: u64) {
+    return a / b;
+}
+
+fn remainder(a: u64, b: u64) -> (result: u64) {
+    return a % b;
+}
+
+fn predicate(a: u64, b: u64) -> (result: u64) {
+    let take: bool = !(a < b) && (b != 0 || a == 0);
+    return select(take,a,b);
+}
+
+fn mask(a: u64, b: u64) -> (result: u64) {
+    return (a & b) ^ (a | b);
+}
+
+fn clamp(a: u64, b: u64) -> (result: u64) {
+    return (a +| b) ^ (a -| b) ^ (a *| b);
+}
+
+fn shift(a: u64, b: u64) -> (result: u64) {
+    return (a << b) | (a >> b);
+}
+
+fn truth(a: u64, b: u64) -> (result: u64) {
+    let yes: bool = true;
+    return select(yes && (a == 0),a,b);
+}
