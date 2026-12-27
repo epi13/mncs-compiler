@@ -1,0 +1,117 @@
+mncs 0.19;
+module mncs.compiler.c11_transfer.v1;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.c11_flow.v1 as flow;
+
+// A page contains at most six moves. The cursor spans both phases, so
+// even a wide backedge reads every source before writing any destination.
+record Page { error: u64, cursor: u64, text: [byte; up_to 1024] }
+record Scan { out: w.ByteWriter, skip: u64 }
+
+fn reject_page(code: u64) -> (result: Page) {
+    return Page { error: code, cursor: 0, text: [] };
+}
+
+fn finish(out: w.ByteWriter, cursor: u64) -> (result: Page) {
+    if !out.ok { return reject_page(4); }
+    return Page { error: 0, cursor: cursor, text: w.finish(out) };
+}
+
+fn line(out: w.ByteWriter, text: [byte; up_to 128]) -> (result: w.ByteWriter) {
+    iterate i over text carrying buf: w.ByteWriter = out {
+        next buf = w.put(buf, text[i]);
+    }
+    return w.put(buf, 10);
+}
+
+fn indent(out: w.ByteWriter, edge: flow.Edge) -> (result: w.ByteWriter) {
+    iterate i over edge.indent carrying buf: w.ByteWriter = out {
+        next buf = w.put(buf, edge.indent[i]);
+    }
+    return buf;
+}
+
+// Expand move indices and leave indexed bindings for generated names.
+fn step(s: Scan, text: [byte; up_to 128], i: u64, index: u64, capture: bool) -> (result: Scan) {
+    if s.skip > 0 { return Scan { ..s, skip: s.skip - 1 }; }
+    let ordinal: [byte; up_to 128] = [123,105,125];
+    let ty: [byte; up_to 128] = [123,116,121,112,101,125];
+    let value: [byte; up_to 128] = [123,118,97,108,117,101,125];
+    if i + 3 <= text.len {
+        if text[i..i + 3] == ordinal { return Scan { out: w.put_u64(s.out, index), skip: 2 }; }
+    }
+    if i + 6 <= text.len {
+        if text[i..i + 6] == ty {
+            return Scan { out: w.append(w.put_u64(w.append(s.out, [123,116,121,112,101,115,91]), index), [93,125]), skip: 5 };
+        }
+    }
+    if i + 7 <= text.len {
+        if text[i..i + 7] == value {
+            let prefix: w.ByteWriter = select(capture, w.append(s.out, [123,97,114,103,115,91]), w.append(s.out, [123,112,97,114,97,109,115,91]));
+            return Scan { out: w.append(w.put_u64(prefix, index), [93,125]), skip: 6 };
+        }
+    }
+    return Scan { out: w.put(s.out, text[i]), skip: 0 };
+}
+
+fn move_line(out: w.ByteWriter, text: [byte; up_to 128], index: u64, capture: bool) -> (result: w.ByteWriter) {
+    iterate i over text carrying s: Scan = Scan { out: out, skip: 0 } {
+        next s = step(s, text, i, index, capture);
+    }
+    return w.put(s.out, 10);
+}
+
+fn open_edge(edge: flow.Edge, count: u64, cursor: u64, opening: [byte; up_to 128]) -> (result: w.ByteWriter) {
+    if cursor != 0 { return w.open(); }
+    iterate i over edge.opening carrying buf: w.ByteWriter = w.open() {
+        next buf = w.put(buf, edge.opening[i]);
+    }
+    let start: w.ByteWriter = select(edge.opening.len == 0, buf, w.put(buf, 10));
+    if count == 0 { return start; }
+    return line(indent(start, edge), opening);
+}
+
+fn move_at(buf: w.ByteWriter, edge: flow.Edge, forms: [flow.Form; 24], count: u64, cursor: u64, i: u64) -> (result: w.ByteWriter) {
+    if i >= count * 2 - cursor { return buf; }
+    let pos: u64 = cursor + i;
+    let capture: bool = pos < count;
+    let index: u64 = pos % count;
+    let text: [byte; up_to 128] = select(capture, forms[11].text, forms[12].text);
+    return move_line(indent(buf, edge), text, index, capture);
+}
+
+fn transfer_edge(edge: flow.Edge, forms: [flow.Form; 24], count: u64, cursor: u64) -> (result: Page) {
+    if count > 9223372036854775807 || cursor > count * 2 { return reject_page(4); }
+    let start: w.ByteWriter = open_edge(edge, count, cursor, forms[14].text);
+    iterate i up_to 6 carrying buf: w.ByteWriter = start {
+        next buf = move_at(buf, edge, forms, count, cursor, i);
+    }
+    if count * 2 - cursor > 6 { return finish(buf, cursor + 6); }
+    let end: w.ByteWriter = select(count == 0, buf, line(indent(buf, edge), forms[15].text));
+    let jump: w.ByteWriter = line(indent(end, edge), forms[13].text);
+    iterate j over edge.closing carrying closed: w.ByteWriter = jump {
+        next closed = w.put(closed, edge.closing[j]);
+    }
+    return finish(closed, 0);
+}
+
+// Codes 1, 2 and 3 report unknown terminators, branch arity and return arity.
+fn emit(tag: [byte; up_to 24], edge_id: u64, actual: u64, expected: u64, cursor: u64) -> (result: Page) {
+    let ret: [byte; up_to 24] = [82,101,116,117,114,110];
+    let failure_tag: [byte; up_to 24] = [70,97,105,108,117,114,101];
+    let c: flow.Catalogue = flow.catalogue();
+    if tag == ret {
+        if actual != expected || actual > 1 { return reject_page(3); }
+        return finish(line(w.open(), select(actual == 0, c.forms[17].text, c.forms[16].text)), 0);
+    }
+    if tag == failure_tag { return finish(line(w.open(), c.forms[18].text), 0); }
+    iterate i over c.edges carrying seen: u64 = 0 {
+        let same: bool = c.edges[i].tag == tag;
+        if same && seen == edge_id {
+            if actual != expected { return reject_page(2); }
+            return transfer_edge(c.edges[i], c.forms, actual, cursor);
+        }
+        next seen = seen + select(same, 1, 0);
+    }
+    return reject_page(1);
+}

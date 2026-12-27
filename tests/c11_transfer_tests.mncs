@@ -1,0 +1,25 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_transfer;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_transfer.v1 as transfer;
+
+test wide_backedge() -> (result: TestResult) {
+    let tag: [byte; up_to 24] = [66,114,97,110,99,104];
+    let first: transfer.Page = transfer.emit(tag, 0, 7, 7, 0);
+    let second: transfer.Page = transfer.emit(tag, 0, 7, 7, first.cursor);
+    let last: transfer.Page = transfer.emit(tag, 0, 7, 7, second.cursor);
+    let capture: [byte; up_to 1024] = [32,32,32,32,32,32,32,32,123,116,121,112,101,115,91,54,93,125,32,95,98,95,54,32,61,32,123,97,114,103,115,91,54,93,125,59];
+    let commit: [byte; up_to 1024] = [32,32,32,32,32,32,32,32,123,112,97,114,97,109,115,91,48,93,125,32,61,32,95,98,95,48,59];
+    let start: u64 = capture.len + 1;
+    return from_assertion(equals_bool(true, first.cursor == 6 && second.cursor == 12 &&
+        second.text[0..capture.len] == capture && second.text[start..start + commit.len] == commit &&
+        last.error == 0 && last.cursor == 0, 12099));
+}
+
+test invalid_transfers() -> (result: TestResult) {
+    let bad: transfer.Page = transfer.emit([67,111,110,100,105,116,105,111,110,97,108,66,114,97,110,99,104], 1, 2, 3, 0);
+    let ret: transfer.Page = transfer.emit([82,101,116,117,114,110], 0, 2, 2, 0);
+    let unknown: transfer.Page = transfer.emit([85,110,107,110,111,119,110], 0, 0, 0, 0);
+    return from_assertion(equals_bool(true, bad.error == 2 && ret.error == 3 && unknown.error == 1, 12100));
+}

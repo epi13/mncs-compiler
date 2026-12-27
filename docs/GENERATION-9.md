@@ -244,8 +244,13 @@ records the C, executable and wire comparisons for the full compiler.
 signatures, local initialization, constants, counters, labels, block
 transfers, returns and failure statements. Each [edge description](../bootstrap/c11_flow.json)
 identifies the same target during label discovery and branch emission.
-The adapter checks argument counts and captures all incoming values before
-assigning any block parameter. The [control flow replay](../evidence/gen10-native/flow-replay.json)
+The [transfer emitter](../src/compiler/c11_transfer.mncs) checks branch
+and return arity and emits conditional arms, jumps, returns and failures.
+Each page carries up to six moves. A single cursor spans both phases, so
+the final capture precedes the first assignment even across pages.
+Python binds generated type names, variables and target block indices.
+The [transfer replay](../evidence/gen10-native/transfer-replay.json)
+compares reversed arguments through 256 parameters and checks refusals. The [control flow replay](../evidence/gen10-native/flow-replay.json)
 covers backedge swaps, nested loop counters and compiler output parity.
 
 The [constant emitter](../src/compiler/c11_constant.mncs) selects a control
@@ -411,7 +416,7 @@ The driver passes the eight chaining words to the next page and never
 reuses state between messages. Bootstrap trust checks still use an
 independent host digest. See the [digest replay](../evidence/gen10-native/digest-replay.json).
 
-Twenty-five executable tools support discovery, packaging and C11 lowering. Their
+Twenty-six executable tools support discovery, packaging and C11 lowering. Their
 compressed VM seeds in [artifacts/gen9](../artifacts/gen9) break this cycle. Gen 10 produced
 the seeds for the shared Gen 9 and Gen 10 transport. The
 [encoder receipt](../evidence/gen9-native-20261225/project_wire.json),
@@ -437,8 +442,9 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [argument walker receipt](../evidence/gen9-native-20261225/c11_argument_walk.json),
 [integer receipt](../evidence/gen9-native-20261225/c11_integer.json),
 [scalar emitter receipt](../evidence/gen9-native-20261225/c11_scalar.json),
-[aggregate selector receipt](../evidence/gen9-native-20261225/c11_rule.json) and
-[constant emitter receipt](../evidence/gen9-native-20261225/c11_constant.json)
+[aggregate selector receipt](../evidence/gen9-native-20261225/c11_rule.json),
+[constant emitter receipt](../evidence/gen9-native-20261225/c11_constant.json) and
+[transfer emitter receipt](../evidence/gen9-native-20261225/c11_transfer.json)
 pin the ordered source digests, target, producer, artifact, C11 and ELF.
 The bootstrap checks local compiler sources and the decompressed artifact,
 then reuses the executable only if its digest matches. Rebuilding the
@@ -446,7 +452,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all twenty-five
+input reader to reproduce historical bytes. Newly emitted programs and all twenty-six
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -491,6 +497,9 @@ std=../mncs-stdlib/library/std
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
     --dependency "$std/byte_writer.mncs" --dependency src/compiler/c11_flow.mncs \
     --dependency src/compiler/c11_constant.mncs tests/c11_constant_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
+    --dependency "$std/byte_writer.mncs" --dependency src/compiler/c11_flow.mncs \
+    --dependency src/compiler/c11_transfer.mncs tests/c11_transfer_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_types.mncs \
     tests/c11_types_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_runtime.mncs \

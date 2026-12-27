@@ -288,6 +288,46 @@ def _layout(kind, **values):
 
 
 @lru_cache(maxsize=1)
+def _transfer_bootstrap():
+    data = _verified_catalogue("c11_transfer", "63f2ac21b0aa3ce6d7d6612e9b819cad1b87f57a5cf2ebacb1b528596dc045a9")
+    if data["flow_sha256"] != hashlib.sha256((ROOT / "src/compiler/c11_flow.mncs").read_bytes()).hexdigest():
+        raise ValueError("stale transfer form source")
+    return data["pages"]
+
+
+@lru_cache(maxsize=8192)
+def _transfer_page(request, seed):
+    from bootstrap_gen9 import run_tool
+
+    if seed:
+        return tuple(_transfer_bootstrap()[request.hex()])
+    page = run_tool("c11_transfer", request)
+    return page["error"], page["cursor"], bytes(page["text"]).decode("ascii")
+
+
+def _transfer_template(tag, arm, actual, expected, seed):
+    from gen9 import sequence
+
+    if len(tag.encode()) > 24:
+        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"unsupported terminator {tag}")
+    header = sequence(tag.encode()) + struct.pack("<QQQ", arm, actual, expected)
+    cursor = 0
+    parts = []
+    while True:
+        error, following, text = _transfer_page(header + struct.pack("<Q", cursor), seed)
+        if error:
+            message = {1: f"unsupported terminator {tag}", 2: "branch argument count mismatch",
+                       3: "return value count mismatch"}.get(error, "invalid transfer page")
+            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", message)
+        parts.append(text)
+        if not following:
+            return "".join(parts)
+        if not cursor < following <= 2 * actual:
+            raise ValueError("invalid transfer cursor")
+        cursor = following
+
+
+@lru_cache(maxsize=1)
 def _constant_bootstrap():
     data = _verified_catalogue("c11_constant", "5191e591d2780dbe8a679d558934fee1de003250830ba5af65c180ce01fe9722")
     if data["flow_sha256"] != hashlib.sha256((ROOT / "src/compiler/c11_flow.mncs").read_bytes()).hexdigest():
@@ -567,7 +607,7 @@ def _encode_arguments(items, literal):
 class C11Emitter:
     """Deterministic SSA -> strict ISO C11 lowerer."""
 
-    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False, static_byte_literals: bool = False, bootstrap_compat: bool = False, ordering_seed: bool = False, integer_seed: bool = False, scalar_seed: bool = False, rule_seed: bool = False, constant_seed: bool = False):
+    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False, static_byte_literals: bool = False, bootstrap_compat: bool = False, ordering_seed: bool = False, integer_seed: bool = False, scalar_seed: bool = False, rule_seed: bool = False, constant_seed: bool = False, transfer_seed: bool = False):
         self.static_byte_literals = static_byte_literals
         # Only the hash-checked Gen 9 and 10 compiler rebuilds reproduce the
         # original widening guards and pre-exact-length runtime driver.
@@ -579,6 +619,7 @@ class C11Emitter:
         self.scalar_seed = scalar_seed or self.integer_seed
         self.rule_seed = rule_seed or self.scalar_seed
         self.constant_seed = constant_seed or self.rule_seed
+        self.transfer_seed = transfer_seed or self.constant_seed
         self.direct_checked_add = direct_checked_add
         self.mod = ssa_module
         self.type_names: dict[str, str] = {}
@@ -853,40 +894,22 @@ class C11Emitter:
             for ins in blk.get("instructions", []):
                 self._emit_inst(lines, ins, val_var, val_ty, val_ct, byte_literals)
 
-            # Terminator
-            term = blk["terminator"]
-            ttag = next(iter(term.keys()))
-            tbody = term[ttag]
-            if ttag in edges:
-                for edge in edges[ttag]:
-                    if edge["opening"]:
-                        lines.append(edge["opening"].format(condition=val_var[tbody["condition"]]))
-                    target = block_idx_by_id[tbody[edge["target"]]]
-                    params = fn["blocks"][target].get("parameters", [])
-                    args = tbody.get(edge["arguments"], [])
-                    if len(args) != len(params):
-                        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "branch argument count mismatch")
-                    indent = edge["indent"]
-                    if params:
-                        lines.append(indent + forms["begin_moves"].format())
-                        for i, (param, arg) in enumerate(zip(params, args)):
-                            lines.append(indent + forms["capture"].format(
-                                type=val_ct[param["identity"]], i=i, value=val_var[arg]))
-                        for i, param in enumerate(params):
-                            lines.append(indent + forms["commit"].format(value=val_var[param["identity"]], i=i))
-                        lines.append(indent + forms["end_moves"].format())
-                    lines.append(indent + forms["jump"].format(i=target))
-                    if edge["closing"]:
-                        lines.append(edge["closing"].format())
-            elif ttag == "Return":
-                vals = tbody.get("values", [])
-                if len(vals) != len(fn.get("outputs", [])) or len(vals) > 1:
-                    raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "return value count mismatch")
-                lines.append(forms["Return"].format(value=val_var[vals[0]]) if vals else forms["void_return"])
-            elif ttag == "Failure":
-                lines.append(forms["Failure"])
+            tag, body = next(iter(blk["terminator"].items()))
+            if tag in edges:
+                for arm, edge in enumerate(edges[tag]):
+                    target = block_idx_by_id[body[edge["target"]]]
+                    params = blocks[target].get("parameters", [])
+                    args = body.get(edge["arguments"], [])
+                    template = _transfer_template(tag, arm, len(args), len(params), self.transfer_seed)
+                    names = [p["identity"] for p in params]
+                    text = template.format(i=target, condition=val_var[body["condition"]] if edge["opening"] else "",
+                                           types=[val_ct[p] for p in names], params=[val_var[p] for p in names],
+                                           args=[val_var[arg] for arg in args])
+                    lines.extend(text.splitlines())
             else:
-                raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"unsupported terminator {ttag}")
+                vals = body.get("values", []) if isinstance(body, dict) else []
+                template = _transfer_template(tag, 0, len(vals), len(fn.get("outputs", [])), self.transfer_seed)
+                lines.append(template.format(value=val_var[vals[0]] if vals else "").rstrip("\n"))
 
         lines.append(forms["end"].format())
         return "\n".join(lines)
