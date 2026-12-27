@@ -28,3 +28,11 @@ rm b
 ../tree . 1
 test ! -e ../view/+b
 echo 'unsafe entries, overflow, unchanged prior view and refresh passed'
+touch f{1..63}
+touch ../view/.idx-test-{1..957}
+../tree . 8
+test -e ../view/+f63
+touch ../view/.idx-test-958
+reject
+test -e ../view/+f63
+echo '64 documents plus metadata admitted, publication space preserved'

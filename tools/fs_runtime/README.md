@@ -161,8 +161,9 @@ transaction across a moving source tree.
 
 Keys start with + and encode / as colon. Allow printable ASCII except colon,
 backslash and double quote. Reject paths beyond 32 bytes, links, special files,
-files over 4096 bytes, more than 256 visited entries or 64 view entries including
-metadata. Sort before dispatch. One to eight pthreads claim unique jobs from a
+files over 4096 bytes, more than 256 visited entries or 64 input files.
+The projected view including metadata is limited to 1022 entries so the
+generation and temporary HEAD can both fit in the 1024-entry provider. Sort before dispatch. One to eight pthreads claim unique jobs from a
 sealed bounded array using an atomic cursor. Each gets one initial job when
 available. A failed read cancels further admission, workers join before any
 writes, and publication order is independent of scheduling. Diagnostics report

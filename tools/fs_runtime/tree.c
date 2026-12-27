@@ -13,7 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-enum { VIEW = 9, LIMIT = 64, MAX_BYTES = 4096, MAX_THREADS = 8 };
+enum { VIEW = 9, LIMIT = 64, VIEW_LIMIT = 1024, PUBLICATION_SLOTS = 2, MAX_BYTES = 4096, MAX_THREADS = 8 };
 struct item {
     char key[34];
     struct stat st;
@@ -132,7 +132,8 @@ static int project(int argc, char **argv) {
         if (dot(name)) continue;
         if (*name != '+') {
             if (strcmp(name, ".tree-view") && strncmp(name, ".idx-", 5)) return 4;
-            if (++other + count > LIMIT) return 4;
+            // The generation and temporary HEAD must both fit before publication.
+            if (++other + count > VIEW_LIMIT - PUBLICATION_SLOTS) return 4;
             continue;
         }
         struct stat st;
