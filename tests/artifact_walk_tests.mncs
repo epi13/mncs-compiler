@@ -1,0 +1,20 @@
+mncs 0.19;
+module mncs.compiler.tests.artifact_walk;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.artifact_walk.v1 as walk;
+
+test split_tree() -> (result: TestResult) {
+    let a: walk.Page = walk.plan(walk.initial(), [1, 0, 1]);
+    let b: walk.Page = walk.plan(a.state, [0, 2, 2]);
+    return from_assertion(equals_bool(true, a.state.ok && !a.state.done && a.state.depth == 2
+        && b.state.done && b.state.ok && b.state.count == 4 && b.blocks[0][0] == 131584
+        && b.blocks[0][1] == 196865 && b.blocks[0][2] == 262146, 12058));
+}
+
+test invalid_events() -> (result: TestResult) {
+    let close: walk.Page = walk.plan(walk.initial(), [2]);
+    let multiple: walk.Page = walk.plan(walk.initial(), [0, 0]);
+    let unknown: walk.Page = walk.plan(walk.initial(), [3]);
+    return from_assertion(equals_bool(true, !close.state.ok && !multiple.state.ok && !unknown.state.ok, 12059));
+}

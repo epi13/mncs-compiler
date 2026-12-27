@@ -8,10 +8,20 @@ use serde::de::{
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::HashMap;
 
-// The Gen8 self-hosted compiler expands to 8,504,840 nodes (depth 15).
-// Keep a finite margin for verified compiler closures while refusing
-// exponential DAGs; this decoder bound is independent of VM execution budgets.
-const MAX_EXPANDED_NODES: u32 = 9_000_000;
+#[derive(Deserialize)]
+struct Admission {
+    depth: u8,
+    nodes: u32,
+    keys: [u8; 8],
+}
+
+fn admission() -> &'static Admission {
+    static RULES: std::sync::OnceLock<Admission> = std::sync::OnceLock::new();
+    RULES.get_or_init(|| {
+        serde_json::from_slice(include_bytes!("../../../bootstrap/artifact_admission.json"))
+            .expect("MNCS artifact admission catalogue")
+    })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 enum Node {
@@ -469,6 +479,7 @@ impl Graph {
         if self.nodes.is_empty() || self.root as usize != self.nodes.len() - 1 {
             return Err("DAG root must be the final node".into());
         }
+        let rules = admission();
         // Bound expansion before typed decoding. Shared nodes cannot create
         // exponential expansion, host stack overflow, or unbounded allocation.
         // These are decoder limits, independent of VM execution budgets.
@@ -495,19 +506,24 @@ impl Graph {
                 }
                 _ => {}
             }
-            if depth > 128 || size > MAX_EXPANDED_NODES {
+            if depth > rules.depth || size > rules.nodes {
                 return Err("DAG expansion exceeds decoder limits".into());
             }
             if let Node::O(o) = n {
                 let mut prev: Option<&str> = None;
                 for (k, _) in o {
-                    let Node::S(key) = &self.nodes[*k as usize] else {
-                        return Err("object key must be a string node".into());
+                    let key = match &self.nodes[*k as usize] {
+                        Node::S(text) => Some(text.as_str()),
+                        _ => None,
                     };
-                    if prev.is_some_and(|p| p >= key.as_str()) {
-                        return Err("object keys must be unique and sorted".into());
+                    let facts = key.is_some() as usize
+                        | ((prev.is_some() as usize) << 1)
+                        | ((prev.zip(key).is_some_and(|(a, b)| a < b) as usize) << 2);
+                    match rules.keys[facts] {
+                        0 => prev = key,
+                        1 => return Err("object key must be a string node".into()),
+                        _ => return Err("object keys must be unique and sorted".into()),
                     }
-                    prev = Some(key);
                 }
             }
             sizes.push(size);

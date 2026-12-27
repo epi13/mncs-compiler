@@ -1,0 +1,77 @@
+mncs 0.19;
+module mncs.compiler.tests.scalar_ops;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.scalar_ops.v1 as ops;
+
+test integer_and_byte_subsets() -> (result: TestResult) {
+    let table: [ops.Family; 12] = ops.catalogue();
+    let arithmetic: ops.Family = table[0];
+    let bitwise: ops.Family = table[3];
+    let shift: ops.Family = table[4];
+    let first: ops.Op = bitwise.ops[0];
+    let last: ops.Op = shift.ops[1];
+    let token: [byte; up_to 2] = [62,62];
+    return from_assertion(equals_bool(true, arithmetic.opcode == 3 && arithmetic.integer
+        && arithmetic.ops.len == 10 && arithmetic.intents.len == 3 && bitwise.opcode == 6
+        && bitwise.ops.len == 3 && first.code == 6 && shift.opcode == 7 && shift.ops.len == 2
+        && last.code == 10 && last.token == token, 12007));
+}
+
+test comparison_domains() -> (result: TestResult) {
+    let table: [ops.Family; 12] = ops.catalogue();
+    let values: ops.Family = table[1];
+    let flags: ops.Family = table[6];
+    let bytes: ops.Family = table[11];
+    let ne: ops.Op = flags.ops[1];
+    let ge: ops.Op = bytes.ops[5];
+    let not_equal: [byte; up_to 2] = [33,61];
+    let greater_equal: [byte; up_to 2] = [62,61];
+    return from_assertion(equals_bool(true, flags.opcode == 9 && flags.ops.len == 2 && ne.token == not_equal
+        && bytes.opcode == 30 && bytes.ops.len == 6 && ge.token == greater_equal
+        && values.ops.len == 6 && values.field == bytes.field, 12008));
+}
+
+test wrapping_expressions() -> (result: TestResult) {
+    let table: [ops.Family; 12] = ops.catalogue();
+    let arithmetic: ops.Family = table[0];
+    let float_ops: ops.Family = table[8];
+    let sum: [byte; up_to 64] = [123,97,125,32,43,32,123,98,125];
+    return from_assertion(equals_bool(true, arithmetic.wrapping.len == arithmetic.ops.len
+        && arithmetic.wrapping[0] == sum && float_ops.wrapping.len == 0, 12022));
+}
+
+test nonwrapping_guards() -> (result: TestResult) {
+    let table: [ops.Family; 12] = ops.catalogue();
+    let arithmetic: ops.Family = table[0];
+    let comparison: ops.Family = table[1];
+    return from_assertion(equals_bool(true, arithmetic.checked.len == 5 && arithmetic.saturating.len == 5
+        && arithmetic.checked[0] != arithmetic.saturating[0]
+        && arithmetic.checked[3] == arithmetic.saturating[3]
+        && arithmetic.checked[4] == arithmetic.saturating[4]
+        && comparison.checked.len == 0 && comparison.saturating.len == 0, 12024));
+}
+
+test signed_integer_domains() -> (result: TestResult) {
+    let rows: [ops.Family; 12] = ops.catalogue();
+    let integer: ops.Family = rows[0];
+    let floating: ops.Family = rows[8];
+    return from_assertion(equals_bool(true, integer.signed_checked.len == 5
+        && integer.signed_saturating.len == 5 && integer.signed_wrapping.len == 10
+        && integer.signed_saturating[2] != integer.signed_checked[2]
+        && integer.signed_saturating[3] == integer.signed_checked[3]
+        && floating.signed_wrapping.len == 0, 12025));
+}
+
+test statement_operands() -> (result: TestResult) {
+    let rows: [ops.Family; 12] = ops.catalogue();
+    let shift: ops.Family = rows[4];
+    let negate: ops.Family = rows[7];
+    let floating: ops.Family = rows[8];
+    let intrinsic: ops.Family = rows[10];
+    let prefix: ops.Family = rows[11];
+    return from_assertion(equals_bool(true, shift.arity == 2 && negate.arity == 1
+        && floating.expressions.len == floating.ops.len && floating.arity == 2
+        && intrinsic.expressions.len == intrinsic.ops.len && intrinsic.arity == 1
+        && prefix.statement.len > 0 && negate.statement.len > 0, 12026));
+}

@@ -1,0 +1,50 @@
+mncs 0.19;
+module mncs.compiler.tests.project_wire;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.project_wire.v1 as wire;
+
+test split_page_and_root_last() -> (result: TestResult) {
+    let a: wire.Input = wire.Input { key: [97], size: 1025 };
+    let b: wire.Input = wire.Input { key: [97,98], size: 1024 };
+    let inputs: [wire.Input; up_to 64] = [a,b];
+    let name: [byte; up_to 512] = [120];
+    let digest: [byte; 64] = [48; 64];
+    let plan: wire.Plan = wire.plan(inputs, name, digest);
+    let first: [byte; up_to 560] = plan.rows[0];
+    let second: [byte; up_to 560] = plan.rows[1];
+    let ok: bool = plan.error == 0 && plan.pages == 3 && plan.header.len == 80
+        && plan.header[0] == 64 && plan.header[71] == 48 && plan.header[72] == 2
+        && first.len == 50 && first[0] == 2 && first[8] == 0 && first[24] == 97 && first[33] == 97
+        && second.len == 52 && second[0] == 1 && second[8] == 2 && second[37] == 4
+        && plan.page_count[0] == 3 && plan.target.len == 537 && plan.target[0] == 1
+        && plan.target[9] == 2 && plan.target[16] == 120 && plan.target[527] == 0
+        && plan.target[528] == 1 && plan.target[536] == 1;
+    return from_assertion(equals_bool(true, ok, 12001));
+}
+
+test duplicate_key_refuses_partial_rows() -> (result: TestResult) {
+    let a: wire.Input = wire.Input { key: [97], size: 10 };
+    let inputs: [wire.Input; up_to 64] = [a,a];
+    let name: [byte; up_to 512] = [120];
+    let digest: [byte; 64] = [48; 64];
+    let plan: wire.Plan = wire.plan(inputs, name, digest);
+    let first: [byte; up_to 560] = plan.rows[0];
+    return from_assertion(equals_bool(true, plan.error == 2 && plan.pages == 0 && first.len == 0, 12002));
+}
+
+test framed_and_unframed_digests() -> (result: TestResult) {
+    let a: wire.Input = wire.Input { key: [97], size: 3 };
+    let snapshot: wire.Snapshot = wire.snapshot([a], [120], [[97,98,99]]);
+    let header: [byte; up_to 560] = snapshot.plan.header;
+    let hash: [byte; 32] = snapshot.hashes[0];
+    return from_assertion(equals_bool(true, snapshot.plan.error == 0
+        && header[8] == 99 && header[9] == 51 && header[71] == 102
+        && hash[0] == 186 && hash[1] == 120 && hash[31] == 173, 12048));
+}
+
+test inconsistent_live_page() -> (result: TestResult) {
+    let a: wire.Input = wire.Input { key: [97], size: 3 };
+    let snapshot: wire.Snapshot = wire.snapshot([a], [120], [[97,98]]);
+    return from_assertion(equals_bool(true, snapshot.plan.error == 4, 12049));
+}

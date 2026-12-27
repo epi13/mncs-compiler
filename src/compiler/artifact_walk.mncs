@@ -1,0 +1,54 @@
+mncs 0.19;
+module mncs.compiler.artifact_walk.v1;
+use mncs.compiler.artifact_admission.v1 as admission;
+
+// Events are scalar (0), open (1), close (2). Each open frame holds
+// the height of its tallest completed child plus one, or zero if empty.
+// Slot zero is the root sink. A completed node is appended to its parent
+// slot and assigned the next postorder ID. Zero output means open only.
+record State { heights: [u8; 128], depth: u64, count: u64, done: bool, ok: bool }
+record Block { rows: [u64; 64], state: State }
+record Page { blocks: [[u64; 64]; 64], state: State }
+
+fn initial() -> (result: State) {
+    return State { heights: [0; 128], depth: 0, count: 0, done: false, ok: true };
+}
+
+fn step(part: Block, event: byte, i: u64) -> (result: Block) {
+    let s: State = part.state;
+    if s.done || event > 2 || (event == 2 && s.depth == 0) || (event != 2 && s.depth >= admission.max_depth()) {
+        return Block { ..part, state: State { ..s, ok: false } };
+    }
+    if event == 1 {
+        return Block { ..part, state: State { ..s, depth: s.depth + 1, heights: replace(s.heights, s.depth, 0) } };
+    }
+    let parent: u64 = s.depth - select(event == 2, 1, 0);
+    let height: u64 = select(event == 2, s.heights[parent] as u64, 0);
+    if s.count >= admission.max_nodes() { return Block { ..part, state: State { ..s, ok: false } }; }
+    let row: u64 = ((s.count + 1) << 16) | (parent << 8) | height;
+    let advanced: State = State { ..s, depth: parent, count: s.count + 1, done: parent == 0 };
+    if parent == 0 { return Block { rows: replace(part.rows, i, row), state: advanced }; }
+    if (s.heights[parent - 1] as u64) > height {
+        return Block { rows: replace(part.rows, i, row), state: advanced };
+    }
+    return Block { rows: replace(part.rows, i, row),
+        state: State { ..advanced, heights: replace(s.heights, parent - 1, (height + 1) as u8) } };
+}
+
+fn chunk(s: State, events: [byte; up_to 4096], start: u64) -> (result: Block) {
+    iterate i up_to 64 carrying part: Block = Block { rows: [0; 64], state: s } {
+        if start + i >= events.len || !part.state.ok { return part; }
+        next part = step(part, events[start + i], i);
+    }
+    return part;
+}
+
+fn plan(s: State, events: [byte; up_to 4096]) -> (result: Page) {
+    let empty: [u64; 64] = [0; 64];
+    iterate i up_to 64 carrying page: Page = Page { blocks: [empty; 64], state: s } {
+        if i * 64 >= events.len || !page.state.ok { return page; }
+        let part: Block = chunk(page.state, events, i * 64);
+        next page = Page { blocks: replace(page.blocks, i, part.rows), state: part.state };
+    }
+    return page;
+}

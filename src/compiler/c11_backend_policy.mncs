@@ -1,4 +1,4 @@
-mncs 0.18;
+mncs 0.19;
 
 // Machine-native target capability and fail-closed admission policy for the
 // portable ISO C11 non-VM backend (`mncs-c11-0.1`).
@@ -49,6 +49,8 @@ fn c11_target_capabilities() -> (caps: C11TargetCapabilities) {
     };
 }
 
+fn max_integer_width() -> (result: u64) { return 64; }
+
 fn evaluate_c11_admission(req: C11LoweringRequest) -> (decision: C11CapabilityDecision) {
     let caps: C11TargetCapabilities = c11_target_capabilities();
     if req.uses_host_call || req.uses_effects {
@@ -60,7 +62,7 @@ fn evaluate_c11_admission(req: C11LoweringRequest) -> (decision: C11CapabilityDe
     if req.max_observed_sequence_cap > caps.max_sequence_capacity {
         return C11CapabilityDecision.REFUSED_EXCESS_SEQUENCE_BOUND;
     }
-    if req.max_integer_bits > 64 {
+    if req.max_integer_bits > max_integer_width() {
         return C11CapabilityDecision.REFUSED_NON_PORTABLE_ABI;
     }
     return C11CapabilityDecision.ADMITTED;
@@ -74,4 +76,99 @@ fn c11_decision_code(d: C11CapabilityDecision) -> (code: u64) {
         C11CapabilityDecision.REFUSED_EXCESS_SEQUENCE_BOUND => 3,
         C11CapabilityDecision.REFUSED_NON_PORTABLE_ABI => 4
     };
+}
+
+// The bootstrap enumerates all combinations of host calls, effects,
+// SIMD, unsupported operations, capacity overflow and ABI overflow.
+// The same evaluator handles live requests and the frozen projection.
+fn observation(mask: u64) -> (result: u64) {
+    let limit: u64 = c11_target_capabilities().max_sequence_capacity;
+    let req: C11LoweringRequest = C11LoweringRequest {
+        uses_host_call: (mask & 1) != 0, uses_effects: (mask & 2) != 0,
+        uses_simd: (mask & 4) != 0, uses_unsupported_op: (mask & 8) != 0,
+        max_observed_sequence_cap: limit + ((mask >> 4) & 1),
+        max_integer_bits: max_integer_width() + ((mask >> 5) & 1)
+    };
+    return c11_decision_code(evaluate_c11_admission(req));
+}
+
+record Rule { tag: [byte; up_to 32], prefix: bool, fact: u64, intrinsic: bool }
+record Catalogue {
+    decisions: [u64; 64], rules: [Rule; 6], codes: [[byte; up_to 40]; 5],
+    declaration: [byte; up_to 2048], capacity: u64, bits: u64
+}
+
+fn rules() -> (result: [Rule; 6]) {
+    return [
+        // HostCall
+        Rule { tag: [72,111,115,116,67,97,108,108], prefix: false, fact: 1, intrinsic: false },
+        // Effect
+        Rule { tag: [69,102,102,101,99,116], prefix: false, fact: 2, intrinsic: false },
+        // Vector
+        Rule { tag: [86,101,99,116,111,114], prefix: true, fact: 4, intrinsic: false },
+        // Mask
+        Rule { tag: [77,97,115,107], prefix: true, fact: 4, intrinsic: false },
+        // RuntimeCheck
+        Rule { tag: [82,117,110,116,105,109,101,67,104,101,99,107], prefix: false, fact: 8, intrinsic: false },
+        // FloatIntrinsic
+        Rule { tag: [70,108,111,97,116,73,110,116,114,105,110,115,105,99], prefix: false, fact: 8, intrinsic: true }
+    ];
+}
+
+fn codes() -> (result: [[byte; up_to 40]; 5]) {
+    return [
+        // ADMITTED
+        [65,68,77,73,84,84,69,68],
+        // REFUSED_HOST_EFFECT
+        [82,69,70,85,83,69,68,95,72,79,83,84,95,69,70,70,69,67,84],
+        // REFUSED_UNSUPPORTED_OP
+        [82,69,70,85,83,69,68,95,85,78,83,85,80,80,79,82,84,69,68,95,79,80],
+        // REFUSED_EXCESS_SEQUENCE_BOUND
+        [82,69,70,85,83,69,68,95,69,88,67,69,83,83,95,83,69,81,85,69,78,67,69,95,66,79,85,78,68],
+        // REFUSED_NON_PORTABLE_ABI
+        [82,69,70,85,83,69,68,95,78,79,78,95,80,79,82,84,65,66,76,69,95,65,66,73]
+    ];
+}
+
+fn declaration() -> (result: [byte; up_to 2048]) {
+    // {
+    //   "backend_id": "mncs-c11-0.1",
+    //   "policy_module": "mncs.compiler.c11_backend_policy.v1",
+    //   "target_standard": "ISO/IEC 9899:2011 (C11)",
+    //   "portable_targets": [
+    //     "x86_64-linux-gnu",
+    //     "x86_64-linux-musl",
+    //     "aarch64-linux-gnu",
+    //     "armv7-linux-gnueabihf",
+    //     "x86_64-windows-msvc"
+    //   ],
+    //   "requires_mncs_vm_at_runtime": false,
+    //   "supported_features": [
+    //     "integers_1_to_64_bits_signed_and_unsigned",
+    //     "ieee754_binary64_float",
+    //     "booleans_and_bytes",
+    //     "nominal_records",
+    //     "nominal_finite_enums_with_payloads",
+    //     "bounded_exact_and_upto_sequences_and_views",
+    //     "bounded_iterations_with_runtime_bound_enforcement",
+    //     "multi_function_direct_calls",
+    //     "checked_wrapping_saturating_trapping_integer_arithmetic",
+    //     "structured_runtime_traps"
+    //   ],
+    //   "unsupported_features_fail_closed": [
+    //     "host_calls_and_effects",
+    //     "simd_vectors_and_masks",
+    //     "integers_wider_than_64_bits",
+    //     "sequences_exceeding_4096_elements"
+    //   ]
+    // }
+    return [123,34,98,97,99,107,101,110,100,95,105,100,34,58,34,109,110,99,115,45,99,49,49,45,48,46,49,34,44,34,112,111,108,105,99,121,95,109,111,100,117,108,101,34,58,34,109,110,99,115,46,99,111,109,112,105,108,101,114,46,99,49,49,95,98,97,99,107,101,110,100,95,112,111,108,105,99,121,46,118,49,34,44,34,116,97,114,103,101,116,95,115,116,97,110,100,97,114,100,34,58,34,73,83,79,47,73,69,67,32,57,56,57,57,58,50,48,49,49,32,40,67,49,49,41,34,44,34,112,111,114,116,97,98,108,101,95,116,97,114,103,101,116,115,34,58,91,34,120,56,54,95,54,52,45,108,105,110,117,120,45,103,110,117,34,44,34,120,56,54,95,54,52,45,108,105,110,117,120,45,109,117,115,108,34,44,34,97,97,114,99,104,54,52,45,108,105,110,117,120,45,103,110,117,34,44,34,97,114,109,118,55,45,108,105,110,117,120,45,103,110,117,101,97,98,105,104,102,34,44,34,120,56,54,95,54,52,45,119,105,110,100,111,119,115,45,109,115,118,99,34,93,44,34,114,101,113,117,105,114,101,115,95,109,110,99,115,95,118,109,95,97,116,95,114,117,110,116,105,109,101,34,58,102,97,108,115,101,44,34,115,117,112,112,111,114,116,101,100,95,102,101,97,116,117,114,101,115,34,58,91,34,105,110,116,101,103,101,114,115,95,49,95,116,111,95,54,52,95,98,105,116,115,95,115,105,103,110,101,100,95,97,110,100,95,117,110,115,105,103,110,101,100,34,44,34,105,101,101,101,55,53,52,95,98,105,110,97,114,121,54,52,95,102,108,111,97,116,34,44,34,98,111,111,108,101,97,110,115,95,97,110,100,95,98,121,116,101,115,34,44,34,110,111,109,105,110,97,108,95,114,101,99,111,114,100,115,34,44,34,110,111,109,105,110,97,108,95,102,105,110,105,116,101,95,101,110,117,109,115,95,119,105,116,104,95,112,97,121,108,111,97,100,115,34,44,34,98,111,117,110,100,101,100,95,101,120,97,99,116,95,97,110,100,95,117,112,116,111,95,115,101,113,117,101,110,99,101,115,95,97,110,100,95,118,105,101,119,115,34,44,34,98,111,117,110,100,101,100,95,105,116,101,114,97,116,105,111,110,115,95,119,105,116,104,95,114,117,110,116,105,109,101,95,98,111,117,110,100,95,101,110,102,111,114,99,101,109,101,110,116,34,44,34,109,117,108,116,105,95,102,117,110,99,116,105,111,110,95,100,105,114,101,99,116,95,99,97,108,108,115,34,44,34,99,104,101,99,107,101,100,95,119,114,97,112,112,105,110,103,95,115,97,116,117,114,97,116,105,110,103,95,116,114,97,112,112,105,110,103,95,105,110,116,101,103,101,114,95,97,114,105,116,104,109,101,116,105,99,34,44,34,115,116,114,117,99,116,117,114,101,100,95,114,117,110,116,105,109,101,95,116,114,97,112,115,34,93,44,34,117,110,115,117,112,112,111,114,116,101,100,95,102,101,97,116,117,114,101,115,95,102,97,105,108,95,99,108,111,115,101,100,34,58,91,34,104,111,115,116,95,99,97,108,108,115,95,97,110,100,95,101,102,102,101,99,116,115,34,44,34,115,105,109,100,95,118,101,99,116,111,114,115,95,97,110,100,95,109,97,115,107,115,34,44,34,105,110,116,101,103,101,114,115,95,119,105,100,101,114,95,116,104,97,110,95,54,52,95,98,105,116,115,34,44,34,115,101,113,117,101,110,99,101,115,95,101,120,99,101,101,100,105,110,103,95,52,48,57,54,95,101,108,101,109,101,110,116,115,34,93,125];
+}
+
+fn catalogue() -> (result: Catalogue) {
+    iterate i up_to 64 carrying table: [u64; 64] = [0; 64] {
+        next table = replace(table, i, observation(i));
+    }
+    return Catalogue { decisions: table, rules: rules(), codes: codes(), declaration: declaration(),
+        capacity: c11_target_capabilities().max_sequence_capacity, bits: max_integer_width() };
 }

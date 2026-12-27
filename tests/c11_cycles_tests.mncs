@@ -1,0 +1,17 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_cycles;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_cycles.v1 as cycles;
+
+test nonempty_paths() -> (result: TestResult) {
+    let edges: [cycles.Edge; up_to 1024] = [
+        cycles.Edge { from_node: 2, dest: 1 },
+        cycles.Edge { from_node: 1, dest: 2 },
+        cycles.Edge { from_node: 0, dest: 1 },
+        cycles.Edge { from_node: 3, dest: 3 }
+    ];
+    let masks: [u64; up_to 1024] = cycles.solve([0,0,0,0], [1,2,4,8], edges);
+    return from_assertion(equals_bool(true, masks[0] == 0 && masks[1] == 7
+        && masks[2] == 7 && masks[3] == 8, 12037));
+}

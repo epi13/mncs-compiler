@@ -1,0 +1,542 @@
+{
+  "source_sha256": "acb07a22751000611cc42bcd711d01308e1d926d5e90042097588896dfb3cc55",
+  "artifact_id": "sha256:c5fabb8fda4c88f10a24fbb2cfa1a3b91ef032e64424bf0936c41ae0f41d469b",
+  "families": [
+    {
+      "arity": 2,
+      "checked": [
+        "{b} > {max} - {a} ? (mncs_trap(\"uint add overflow\"), 0ULL) : {a} + {b}",
+        "{b} > {a} ? (mncs_trap(\"uint sub underflow\"), 0ULL) : {a} - {b}",
+        "{a} && {b} > {max} / {a} ? (mncs_trap(\"uint mul overflow\"), 0ULL) : {a} * {b}",
+        "!{b} ? (mncs_trap(\"div by zero\"), 0ULL) : {a} / {b}",
+        "!{b} ? (mncs_trap(\"mod by zero\"), 0ULL) : {a} % {b}"
+      ],
+      "expressions": [],
+      "field": "operator",
+      "integer": true,
+      "intents": [
+        {
+          "code": 1,
+          "name": "checked",
+          "token": ""
+        },
+        {
+          "code": 2,
+          "name": "wrapping",
+          "token": ""
+        },
+        {
+          "code": 3,
+          "name": "saturating",
+          "token": ""
+        }
+      ],
+      "opcode": 3,
+      "ops": [
+        {
+          "code": 1,
+          "name": "add",
+          "token": ""
+        },
+        {
+          "code": 2,
+          "name": "sub",
+          "token": ""
+        },
+        {
+          "code": 3,
+          "name": "mul",
+          "token": ""
+        },
+        {
+          "code": 4,
+          "name": "div",
+          "token": ""
+        },
+        {
+          "code": 5,
+          "name": "mod",
+          "token": ""
+        },
+        {
+          "code": 6,
+          "name": "and",
+          "token": "&"
+        },
+        {
+          "code": 7,
+          "name": "or",
+          "token": "|"
+        },
+        {
+          "code": 8,
+          "name": "xor",
+          "token": "^"
+        },
+        {
+          "code": 9,
+          "name": "shl",
+          "token": "<<"
+        },
+        {
+          "code": 10,
+          "name": "shr",
+          "token": ">>"
+        }
+      ],
+      "saturating": [
+        "{b} > {max} - {a} ? {max} : {a} + {b}",
+        "{b} > {a} ? 0ULL : {a} - {b}",
+        "{a} && {b} > {max} / {a} ? {max} : {a} * {b}",
+        "!{b} ? (mncs_trap(\"div by zero\"), 0ULL) : {a} / {b}",
+        "!{b} ? (mncs_trap(\"mod by zero\"), 0ULL) : {a} % {b}"
+      ],
+      "signed_checked": [
+        "({b} > 0 && {a} > {hi} - {b}) || ({b} < 0 && {a} < {lo} - {b}) ? (mncs_trap(\"int add overflow\"), 0LL) : {a} + {b}",
+        "({b} < 0 && {a} > {hi} + {b}) || ({b} > 0 && {a} < {lo} + {b}) ? (mncs_trap(\"int sub overflow\"), 0LL) : {a} - {b}",
+        "(({a} > 0 && {b} > {hi} / {a}) || ({b} < 0 && {a} < {hi} / {b})) || (({a} > 0 && {b} < {lo} / {a}) || ({b} > 0 && {a} < {lo} / {b})) ? (mncs_trap(\"int mul overflow\"), 0LL) : {a} * {b}",
+        "!{b} || ({a} == {lo} && {b} == -1) ? (mncs_trap(\"int div overflow\"), 0LL) : {a} / {b}",
+        "!{b} || ({a} == {lo} && {b} == -1) ? (mncs_trap(\"int mod overflow\"), 0LL) : {a} % {b}"
+      ],
+      "signed_saturating": [
+        "({b} > 0 && {a} > {hi} - {b}) ? {hi} : ({b} < 0 && {a} < {lo} - {b}) ? {lo} : {a} + {b}",
+        "({b} < 0 && {a} > {hi} + {b}) ? {hi} : ({b} > 0 && {a} < {lo} + {b}) ? {lo} : {a} - {b}",
+        "(({a} > 0 && {b} > {hi} / {a}) || ({b} < 0 && {a} < {hi} / {b})) ? {hi} : (({a} > 0 && {b} < {lo} / {a}) || ({b} > 0 && {a} < {lo} / {b})) ? {lo} : {a} * {b}",
+        "!{b} || ({a} == {lo} && {b} == -1) ? (mncs_trap(\"int div overflow\"), 0LL) : {a} / {b}",
+        "!{b} || ({a} == {lo} && {b} == -1) ? (mncs_trap(\"int mod overflow\"), 0LL) : {a} % {b}"
+      ],
+      "signed_wrapping": [
+        "mncs_i_wrap((uint64_t)((uint64_t){a} + (uint64_t){b}), {bits})",
+        "mncs_i_wrap((uint64_t)((uint64_t){a} - (uint64_t){b}), {bits})",
+        "mncs_i_wrap((uint64_t)((uint64_t){a} * (uint64_t){b}), {bits})",
+        "mncs_i_wrap((uint64_t)(!{b} ? (mncs_trap(\"div by zero\"), 0LL) : ({a} == {lo} && {b} == -1) ? {lo} : {a} / {b}), {bits})",
+        "mncs_i_wrap((uint64_t)(!{b} ? (mncs_trap(\"mod by zero\"), 0LL) : ({a} == {lo} && {b} == -1) ? 0LL : {a} % {b}), {bits})",
+        "mncs_i_wrap((uint64_t)((uint64_t){a} & (uint64_t){b}), {bits})",
+        "mncs_i_wrap((uint64_t)((uint64_t){a} | (uint64_t){b}), {bits})",
+        "mncs_i_wrap((uint64_t)((uint64_t){a} ^ (uint64_t){b}), {bits})",
+        "mncs_i_wrap((uint64_t)({b} < 0 ? (mncs_trap(\"neg shift\"), 0ULL) : (uint64_t){a} << ((uint64_t){b} % {bits}ULL)), {bits})",
+        "mncs_i_wrap((uint64_t)({b} < 0 ? (mncs_trap(\"neg shift\"), 0ULL) : {a} < 0 ? ~((~(uint64_t){a}) >> ((uint64_t){b} % {bits}ULL)) : (uint64_t){a} >> ((uint64_t){b} % {bits}ULL)), {bits})"
+      ],
+      "statement": "",
+      "tag": "Integer",
+      "wrapping": [
+        "{a} + {b}",
+        "{a} - {b}",
+        "{a} * {b}",
+        "{b} ? {a} / {b} : (mncs_trap(\"div by zero\"), 0ULL)",
+        "{b} ? {a} % {b} : (mncs_trap(\"mod by zero\"), 0ULL)",
+        "{a} & {b}",
+        "{a} | {b}",
+        "{a} ^ {b}",
+        "{a} << ({b} % {bits}ULL)",
+        "{a} >> ({b} % {bits}ULL)"
+      ]
+    },
+    {
+      "arity": 2,
+      "checked": [],
+      "expressions": [],
+      "field": "predicate",
+      "integer": true,
+      "intents": [],
+      "opcode": 4,
+      "ops": [
+        {
+          "code": 1,
+          "name": "eq",
+          "token": "=="
+        },
+        {
+          "code": 2,
+          "name": "ne",
+          "token": "!="
+        },
+        {
+          "code": 3,
+          "name": "lt",
+          "token": "<"
+        },
+        {
+          "code": 4,
+          "name": "le",
+          "token": "<="
+        },
+        {
+          "code": 5,
+          "name": "gt",
+          "token": ">"
+        },
+        {
+          "code": 6,
+          "name": "ge",
+          "token": ">="
+        }
+      ],
+      "saturating": [],
+      "signed_checked": [],
+      "signed_saturating": [],
+      "signed_wrapping": [],
+      "statement": "{out} = ({a} {op} {b});",
+      "tag": "IntegerCompare",
+      "wrapping": []
+    },
+    {
+      "arity": 2,
+      "checked": [],
+      "expressions": [],
+      "field": "predicate",
+      "integer": false,
+      "intents": [],
+      "opcode": 5,
+      "ops": [
+        {
+          "code": 1,
+          "name": "eq",
+          "token": "=="
+        },
+        {
+          "code": 2,
+          "name": "ne",
+          "token": "!="
+        },
+        {
+          "code": 3,
+          "name": "lt",
+          "token": "<"
+        },
+        {
+          "code": 4,
+          "name": "le",
+          "token": "<="
+        },
+        {
+          "code": 5,
+          "name": "gt",
+          "token": ">"
+        },
+        {
+          "code": 6,
+          "name": "ge",
+          "token": ">="
+        }
+      ],
+      "saturating": [],
+      "signed_checked": [],
+      "signed_saturating": [],
+      "signed_wrapping": [],
+      "statement": "{out} = ({a} {op} {b});",
+      "tag": "ByteCompare",
+      "wrapping": []
+    },
+    {
+      "arity": 2,
+      "checked": [],
+      "expressions": [],
+      "field": "operator",
+      "integer": false,
+      "intents": [],
+      "opcode": 6,
+      "ops": [
+        {
+          "code": 6,
+          "name": "and",
+          "token": "&"
+        },
+        {
+          "code": 7,
+          "name": "or",
+          "token": "|"
+        },
+        {
+          "code": 8,
+          "name": "xor",
+          "token": "^"
+        }
+      ],
+      "saturating": [],
+      "signed_checked": [],
+      "signed_saturating": [],
+      "signed_wrapping": [],
+      "statement": "{out} = (uint8_t)({a} {op} {b});",
+      "tag": "ByteBitwise",
+      "wrapping": []
+    },
+    {
+      "arity": 2,
+      "checked": [],
+      "expressions": [],
+      "field": "operator",
+      "integer": false,
+      "intents": [],
+      "opcode": 7,
+      "ops": [
+        {
+          "code": 9,
+          "name": "shl",
+          "token": "<<"
+        },
+        {
+          "code": 10,
+          "name": "shr",
+          "token": ">>"
+        }
+      ],
+      "saturating": [],
+      "signed_checked": [],
+      "signed_saturating": [],
+      "signed_wrapping": [],
+      "statement": "{out} = (uint8_t)({a} {op} ((uint64_t){b} % 8ULL));",
+      "tag": "ByteShift",
+      "wrapping": []
+    },
+    {
+      "arity": 2,
+      "checked": [],
+      "expressions": [],
+      "field": "operator",
+      "integer": false,
+      "intents": [],
+      "opcode": 8,
+      "ops": [
+        {
+          "code": 11,
+          "name": "and",
+          "token": "&&"
+        },
+        {
+          "code": 12,
+          "name": "or",
+          "token": "||"
+        }
+      ],
+      "saturating": [],
+      "signed_checked": [],
+      "signed_saturating": [],
+      "signed_wrapping": [],
+      "statement": "{out} = ({a} {op} {b});",
+      "tag": "BooleanOp",
+      "wrapping": []
+    },
+    {
+      "arity": 2,
+      "checked": [],
+      "expressions": [],
+      "field": "predicate",
+      "integer": false,
+      "intents": [],
+      "opcode": 9,
+      "ops": [
+        {
+          "code": 1,
+          "name": "eq",
+          "token": "=="
+        },
+        {
+          "code": 2,
+          "name": "ne",
+          "token": "!="
+        }
+      ],
+      "saturating": [],
+      "signed_checked": [],
+      "signed_saturating": [],
+      "signed_wrapping": [],
+      "statement": "{out} = ({a} {op} {b});",
+      "tag": "BooleanCompare",
+      "wrapping": []
+    },
+    {
+      "arity": 1,
+      "checked": [],
+      "expressions": [],
+      "field": "",
+      "integer": false,
+      "intents": [],
+      "opcode": 10,
+      "ops": [],
+      "saturating": [],
+      "signed_checked": [],
+      "signed_saturating": [],
+      "signed_wrapping": [],
+      "statement": "{out} = !({a});",
+      "tag": "BooleanNot",
+      "wrapping": []
+    },
+    {
+      "arity": 2,
+      "checked": [],
+      "expressions": [
+        "{a} + {b}",
+        "{a} - {b}",
+        "{a} * {b}",
+        "{b} == 0.0 ? (mncs_trap(\"float div by zero\"), 0.0) : {a} / {b}"
+      ],
+      "field": "operator",
+      "integer": false,
+      "intents": [],
+      "opcode": 27,
+      "ops": [
+        {
+          "code": 1,
+          "name": "add",
+          "token": ""
+        },
+        {
+          "code": 2,
+          "name": "sub",
+          "token": ""
+        },
+        {
+          "code": 3,
+          "name": "mul",
+          "token": ""
+        },
+        {
+          "code": 4,
+          "name": "div",
+          "token": ""
+        }
+      ],
+      "saturating": [],
+      "signed_checked": [],
+      "signed_saturating": [],
+      "signed_wrapping": [],
+      "statement": "if (!isfinite({a}) || !isfinite({b})) mncs_trap(\"non-finite float input\");\n{out} = {expr};\nif (!isfinite({out})) mncs_trap(\"non-finite float result\");",
+      "tag": "Float",
+      "wrapping": []
+    },
+    {
+      "arity": 2,
+      "checked": [],
+      "expressions": [],
+      "field": "predicate",
+      "integer": false,
+      "intents": [],
+      "opcode": 28,
+      "ops": [
+        {
+          "code": 1,
+          "name": "eq",
+          "token": "=="
+        },
+        {
+          "code": 2,
+          "name": "ne",
+          "token": "!="
+        },
+        {
+          "code": 3,
+          "name": "lt",
+          "token": "<"
+        },
+        {
+          "code": 4,
+          "name": "le",
+          "token": "<="
+        },
+        {
+          "code": 5,
+          "name": "gt",
+          "token": ">"
+        },
+        {
+          "code": 6,
+          "name": "ge",
+          "token": ">="
+        }
+      ],
+      "saturating": [],
+      "signed_checked": [],
+      "signed_saturating": [],
+      "signed_wrapping": [],
+      "statement": "if (!isfinite({a}) || !isfinite({b})) mncs_trap(\"non-finite float compare\");\n{out} = ({a} {op} {b});",
+      "tag": "FloatCompare",
+      "wrapping": []
+    },
+    {
+      "arity": 1,
+      "checked": [],
+      "expressions": [
+        "sin({a})",
+        "cos({a})",
+        "-{a}"
+      ],
+      "field": "function",
+      "integer": false,
+      "intents": [],
+      "opcode": 29,
+      "ops": [
+        {
+          "code": 1,
+          "name": "sin",
+          "token": ""
+        },
+        {
+          "code": 2,
+          "name": "cos",
+          "token": ""
+        },
+        {
+          "code": 3,
+          "name": "neg",
+          "token": ""
+        }
+      ],
+      "saturating": [],
+      "signed_checked": [],
+      "signed_saturating": [],
+      "signed_wrapping": [],
+      "statement": "if (!isfinite({a})) mncs_trap(\"non-finite float intrinsic input\");\n{out} = {expr};\nif (!isfinite({out})) mncs_trap(\"non-finite float intrinsic result\");",
+      "tag": "FloatIntrinsic",
+      "wrapping": []
+    },
+    {
+      "arity": 2,
+      "checked": [],
+      "expressions": [],
+      "field": "predicate",
+      "integer": false,
+      "intents": [],
+      "opcode": 30,
+      "ops": [
+        {
+          "code": 1,
+          "name": "eq",
+          "token": "=="
+        },
+        {
+          "code": 2,
+          "name": "ne",
+          "token": "!="
+        },
+        {
+          "code": 3,
+          "name": "lt",
+          "token": "<"
+        },
+        {
+          "code": 4,
+          "name": "le",
+          "token": "<="
+        },
+        {
+          "code": 5,
+          "name": "gt",
+          "token": ">"
+        },
+        {
+          "code": 6,
+          "name": "ge",
+          "token": ">="
+        }
+      ],
+      "saturating": [],
+      "signed_checked": [],
+      "signed_saturating": [],
+      "signed_wrapping": [],
+      "statement": "{{ size_t n = {a}.len < {b}.len ? {a}.len : {b}.len;\n  int cmp = n ? memcmp({a}.data, {b}.data, n) : 0;\n  {out} = cmp ? (cmp {op} 0) : ({a}.len {op} {b}.len); }}",
+      "tag": "ByteSequenceCompare",
+      "wrapping": []
+    }
+  ]
+}

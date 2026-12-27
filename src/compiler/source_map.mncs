@@ -1,0 +1,55 @@
+mncs 0.19;
+module mncs.compiler.source_map.v1;
+
+// Identities from the emitter have at most 512 bytes plus 15 bytes of
+// specialization suffix. Longer source declarations cannot be selected.
+record Declaration {
+    body: u64, body_column: u64, body_line: u64,
+    column: u64, end: u64, line: u64, semantic: [byte; up_to 527], start: u64
+}
+record Binding { entry_size: u64, semantic: [byte; up_to 527] }
+record Span { start: u64, end: u64, line: u64, column: u64 }
+record Match { binding: u64, declaration: Span, body: Span, anchor: u64 }
+record Plan { matches: [Match; up_to 1024], layout: [byte; up_to 1024], ok: bool }
+
+// Use one-based indices. A zero anchor means that no operation in the
+// function can claim a source position, even if a later block is nonempty.
+fn locate(item: Declaration, bindings: [Binding; up_to 4096]) -> (result: u64) {
+    iterate i over bindings carrying found: u64 = 0 {
+        let hit: bool = item.semantic.len != 0 && item.semantic == bindings[i].semantic;
+        if hit && found != 0 { return 4097; }
+        next found = select(hit, i + 1, found);
+    }
+    return found;
+}
+
+fn correspondence(item: Declaration, binding: u64, entry_size: u64) -> (result: Match) {
+    let decl: Span = Span { start: item.start, end: item.end, line: item.line, column: item.column };
+    let body: Span = Span { start: item.body, end: item.body + 1, line: item.body_line, column: item.body_column };
+    return Match { binding: binding, declaration: decl, body: body, anchor: select(entry_size == 0, 0, 1) };
+}
+
+fn plan(items: [Declaration; up_to 1024], bindings: [Binding; up_to 4096]) -> (result: Plan) {
+    let none: Span = Span { start: 0, end: 0, line: 0, column: 0 };
+    let empty: Match = Match { binding: 0, declaration: none, body: none, anchor: 0 };
+    let bad: Plan = Plan { matches: [], layout: [], ok: false };
+    iterate i over items carrying rows: [Match; 1024] = [empty; 1024] {
+        let item: Declaration = items[i];
+        let at: u64 = locate(item, bindings);
+        if at > bindings.len { return bad; }
+        if at != 0 && (item.start >= item.body || item.body >= item.end || item.line == 0 || item.column == 0
+            || item.body_line < item.line || item.body_column == 0) { return bad; }
+        let row: Match = match at {
+            0 => empty,
+            _ => correspondence(item, at, bindings[at - 1].entry_size)
+        };
+        next rows = replace(rows, i, row);
+    }
+    return Plan { matches: rows[0..items.len], layout: layout(), ok: true };
+}
+
+// Opaque leaves are bound after parsing so identifiers cannot inject fields.
+// {"document":{"schema_version":"mncs.execution-source-map/1","module":"$module","source_identity":"$source","source_profile":"$profile","module_identity":"$owner","functions":"$functions","blocks":"$blocks","operations":"$operations","artifact_identity":"$artifact"},"function":{"identity":"$fn","name":"$name","declaration_span":"$declaration"},"block":{"identity":"$block","function_identity":"$fn"},"entry":{"identity":"$op","block_identity":"$block","function_identity":"$fn","synthetic":false,"correspondence":"selected-ssa-body-entry","source_span":"$body"},"synthetic":{"identity":"$op","block_identity":"$block","function_identity":"$fn","synthetic":true,"correspondence":"selected-ssa-only","source_span":null}}
+fn layout() -> (result: [byte; up_to 1024]) {
+    return [123,34,100,111,99,117,109,101,110,116,34,58,123,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,109,110,99,115,46,101,120,101,99,117,116,105,111,110,45,115,111,117,114,99,101,45,109,97,112,47,49,34,44,34,109,111,100,117,108,101,34,58,34,36,109,111,100,117,108,101,34,44,34,115,111,117,114,99,101,95,105,100,101,110,116,105,116,121,34,58,34,36,115,111,117,114,99,101,34,44,34,115,111,117,114,99,101,95,112,114,111,102,105,108,101,34,58,34,36,112,114,111,102,105,108,101,34,44,34,109,111,100,117,108,101,95,105,100,101,110,116,105,116,121,34,58,34,36,111,119,110,101,114,34,44,34,102,117,110,99,116,105,111,110,115,34,58,34,36,102,117,110,99,116,105,111,110,115,34,44,34,98,108,111,99,107,115,34,58,34,36,98,108,111,99,107,115,34,44,34,111,112,101,114,97,116,105,111,110,115,34,58,34,36,111,112,101,114,97,116,105,111,110,115,34,44,34,97,114,116,105,102,97,99,116,95,105,100,101,110,116,105,116,121,34,58,34,36,97,114,116,105,102,97,99,116,34,125,44,34,102,117,110,99,116,105,111,110,34,58,123,34,105,100,101,110,116,105,116,121,34,58,34,36,102,110,34,44,34,110,97,109,101,34,58,34,36,110,97,109,101,34,44,34,100,101,99,108,97,114,97,116,105,111,110,95,115,112,97,110,34,58,34,36,100,101,99,108,97,114,97,116,105,111,110,34,125,44,34,98,108,111,99,107,34,58,123,34,105,100,101,110,116,105,116,121,34,58,34,36,98,108,111,99,107,34,44,34,102,117,110,99,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,34,36,102,110,34,125,44,34,101,110,116,114,121,34,58,123,34,105,100,101,110,116,105,116,121,34,58,34,36,111,112,34,44,34,98,108,111,99,107,95,105,100,101,110,116,105,116,121,34,58,34,36,98,108,111,99,107,34,44,34,102,117,110,99,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,34,36,102,110,34,44,34,115,121,110,116,104,101,116,105,99,34,58,102,97,108,115,101,44,34,99,111,114,114,101,115,112,111,110,100,101,110,99,101,34,58,34,115,101,108,101,99,116,101,100,45,115,115,97,45,98,111,100,121,45,101,110,116,114,121,34,44,34,115,111,117,114,99,101,95,115,112,97,110,34,58,34,36,98,111,100,121,34,125,44,34,115,121,110,116,104,101,116,105,99,34,58,123,34,105,100,101,110,116,105,116,121,34,58,34,36,111,112,34,44,34,98,108,111,99,107,95,105,100,101,110,116,105,116,121,34,58,34,36,98,108,111,99,107,34,44,34,102,117,110,99,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,34,36,102,110,34,44,34,115,121,110,116,104,101,116,105,99,34,58,116,114,117,101,44,34,99,111,114,114,101,115,112,111,110,100,101,110,99,101,34,58,34,115,101,108,101,99,116,101,100,45,115,115,97,45,111,110,108,121,34,44,34,115,111,117,114,99,101,95,115,112,97,110,34,58,110,117,108,108,125,125];
+}

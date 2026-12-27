@@ -242,7 +242,7 @@ def _run_native_compiler_elf(
             compiler_revision=sealing_rev,
             stage0_revision=stage0_revision,
         )
-        sealed_bytes = json.dumps(sealed, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        sealed_bytes = nva.artifact_bytes(sealed, sort_keys=True)
         out_art_path.write_bytes(sealed_bytes)
         sealed_sha = hashlib.sha256(sealed_bytes).hexdigest()
         return {
@@ -390,7 +390,7 @@ def main(argv: list[str] | None = None) -> int:
             vm_emitted, cli_sources[-1][2], allow_multi_module=True,
             compiler_revision="milestone_e_parity", stage0_revision="6a3f6907",
         )
-        vm_sealed_sha = hashlib.sha256(json.dumps(vm_sealed, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        vm_sealed_sha = hashlib.sha256(nva.artifact_bytes(vm_sealed, sort_keys=True)).hexdigest()
     adm_e = subprocess.run([str(vm_bin), "admit", "--artifact", str(nat_cli_art)], capture_output=True, text=True)
     assert adm_e.returncode == 0 and '"admitted"' in adm_e.stdout
     cli_byte_exact = (nat_cli_res["sealed_sha256"] == vm_sealed_sha)

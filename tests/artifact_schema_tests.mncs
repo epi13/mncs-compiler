@@ -1,0 +1,25 @@
+mncs 0.19;
+module mncs.compiler.tests.artifact_schema;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.artifact_schema.v1 as schema;
+
+test split_identity() -> (result: TestResult) {
+    let a: schema.Row = schema.Row { first: 1, position: 1 };
+    let b: schema.Row = schema.Row { first: 0, position: 0 };
+    let c: schema.Row = schema.Row { first: 0, position: 2 };
+    let first: schema.Page = schema.plan(0, 3, [0], [a,b], 0);
+    let last: schema.Page = schema.plan(2, 3, [], [c], 3);
+    return from_assertion(equals_bool(true, first.ok && last.ok && first.indices[0] == 0
+        && first.indices[1] == 2 && last.indices[0] == 3 && first.groups.len == 1
+        && first.groups[0].declaration == 1 && last.groups[0].declaration == 0
+        && last.groups[0].metadata == 2, 12074));
+}
+
+test malformed_pages() -> (result: TestResult) {
+    let bad: schema.Row = schema.Row { first: 1, position: 0 };
+    let forward: schema.Page = schema.plan(0, 2, [], [bad], 1);
+    let empty: schema.Page = schema.plan(0, 0, [], [], 0);
+    let truncated: schema.Page = schema.plan(0, 3, [], [], 3);
+    return from_assertion(equals_bool(true, !forward.ok && empty.ok && !truncated.ok, 12075));
+}

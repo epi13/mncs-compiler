@@ -1,0 +1,60 @@
+{
+  "schema": "mncs.compiler.transport-replay/1",
+  "base_revision": "13561732c19ee790e486b551a501d69a8c5692f1",
+  "working_tree_sha256": {
+    "tools/bootstrap_gen9.py": "3a75ad15c28c07702a9758dafbe3449ae7214d390551d20337241857b193cbb1",
+    "tools/gen9.py": "68f142206fac702eaf735b1b20298fa77fe49b2050fe31103648c64f62e78779",
+    "tools/gen9_provider.py": "89dfde39db3e0b12cfd93d25f2025380f62c8af8fe33879da37f44fb74580e5d",
+    "tools/native_vm_artifact.py": "112d0cc4b956ac44dd17dfb89f6d172c5a5f4742f3f6160e6063f049bb480c1b",
+    "tools/mncs_c11_backend.py": "04e897fc837130bc38db9d56ac83c2f7da205773fe0b42958334c647afe765f8",
+    "tools/rebuild_gen9.py": "0370f0f67518e2a293b4d229b522a07c167f4698b5b25854686862b7633a5eea",
+    "tools/test_c11_backend.py": "f357664aab394e0fcc32a97317c44f4c4aae60f56ab2b57b20d6bb0a7c2489ed",
+    "tools/test_gen9_transport.py": "50fcaa4407d0aefbdfe11bf7a787c1c3b1be339a31a218ea697c27adf2a63885",
+    "src/compiler/project_wire.mncs": "ce8e593f5332dea4bfb8982a426a228e2d495024ea4740dc07841e1947826765",
+    "evidence/gen9-native-20261225/project_wire.json": "f30a10020e08a6356a67f5c03e5cd8b515a0f65f6f9ac4c345a533e8e915a56b",
+    "artifacts/gen9/project_wire.artifact.json.gz": "aa1dca7f89f1c992a59212a920898ad0fdeb64435825e893f5bafac792c5d4be",
+    "src/compiler/specialization.mncs": "7a99aade816c735f2092e7baba851a44a7243b4ebec996066dc59631a36e92ce",
+    "evidence/gen9-native-20261225/specialization.json": "77c07f4bd9590785838b470bc5fca5aaf1690c471be42a4bcc7a1fabb36d2291",
+    "artifacts/gen9/specialization.artifact.json.gz": "b1547a81c1799e7a64533651ed803d4b51b4ef2a516b46bdff28d36e4f21a351"
+  },
+  "gen10_receipt_sha256": "2002c43851beff0f4a40280b0474848c4e8705893b790e11ed39f144c871d5e1",
+  "vm_sha256": "94dddf6d10d20c743722994479959485e0bfeea64bf5c6d3988ba5802f102233",
+  "gcc": "gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)",
+  "cold_gen9_elf_sha256": "a00c5d03dbacbfdfa6af3f7529ee86f281c68802372d9aa41fe33afe1b147b5d",
+  "gen10_rebuild_with_native_project_wire": [
+    {
+      "sha256": "707c6b6c5e97d1714f72c2b1d1a5f93665bdf034161da6092442f91095208506",
+      "c_sha256": "4fe5902c5a5e08c4fa0fbf01e22082dedc5750e22e1e6e09dc9a4bb3e84ee1c1",
+      "elf_sha256": "2d5cafde157349630f77c4b1b6e13f4ffc6b091ce4c897bb43668b6bb4e37c6c"
+    },
+    {
+      "sha256": "59458ed03dd5a001fb58af76156771e83b9860dfe9983bf4f370413ae0db7332",
+      "c_sha256": "4fe5902c5a5e08c4fa0fbf01e22082dedc5750e22e1e6e09dc9a4bb3e84ee1c1",
+      "elf_sha256": "2d5cafde157349630f77c4b1b6e13f4ffc6b091ce4c897bb43668b6bb4e37c6c"
+    }
+  ],
+  "additional_second_stage_with_native_specialization_sha256": "59458ed03dd5a001fb58af76156771e83b9860dfe9983bf4f370413ae0db7332",
+  "native_tests": [
+    {
+      "module": "mncs.compiler.tests.project_wire",
+      "name": "split_page_and_root_last",
+      "source_sha256": "f4cac43c6eebc73cbeea4eb8a3a7e0dcbe22e8327d2eb2cd5fa0b5bb875a4552",
+      "artifact": "sha256:57e6ee0f07d0a66f151c2cf5306e707cf8a2def13468a8aa184597607b7982e8",
+      "verdict": "PASS"
+    },
+    {
+      "module": "mncs.compiler.tests.project_wire",
+      "name": "duplicate_key_refuses_partial_rows",
+      "source_sha256": "f4cac43c6eebc73cbeea4eb8a3a7e0dcbe22e8327d2eb2cd5fa0b5bb875a4552",
+      "artifact": "sha256:ff250120be36084583955c38bbae1dcf8ee3fb5170b05af0109c7b2346c7c11e",
+      "verdict": "PASS"
+    },
+    {
+      "module": "mncs.compiler.tests.specialization",
+      "name": "project_specialization",
+      "source_sha256": "1f9b5708b8b41245e329f49dc433620abf16967002c45a7ad3cab9d56da4bcf0",
+      "artifact": "sha256:528d4070b53f9fc4e90021d043a24bb108120b46f2688d8fe2d3a1dcbb95f87c",
+      "verdict": "PASS"
+    }
+  ]
+}

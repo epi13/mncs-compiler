@@ -66,6 +66,8 @@ fn main() {
         "tools/stage0-probe/Cargo.toml",
         "tools/stage0-probe/Cargo.lock",
         "tools/vm_emit.rs",
+        "bootstrap/artifact_admission.json",
+        "src/compiler/artifact_admission.mncs",
         "tools/vm-artifact-codec/src",
         "tools/vm-artifact-codec/Cargo.toml",
         "mncs-language.lock.json",
@@ -82,6 +84,17 @@ fn main() {
         }
         collect(&root, &path, &mut inputs);
     }
+    let policy = "bootstrap/artifact_admission.json";
+    assert_eq!(
+        inputs[policy],
+        "bcff59af4361a829cc94c5f92c7b3496c06835ab0713da361eb2aa30cdba6b4b"
+    );
+    let catalogue: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join(policy)).unwrap()).unwrap();
+    assert_eq!(
+        catalogue["source_sha256"],
+        inputs["src/compiler/artifact_admission.mncs"]
+    );
     // Cargo must refresh the observation after a commit/worktree HEAD change.
     for arguments in [
         vec!["rev-parse", "--git-path", "HEAD"],

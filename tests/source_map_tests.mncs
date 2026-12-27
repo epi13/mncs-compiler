@@ -1,0 +1,27 @@
+mncs 0.19;
+module mncs.compiler.tests.source_map;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.source_map.v1 as maps;
+
+fn declaration() -> (result: maps.Declaration) {
+    return maps.Declaration { start: 4, end: 44, line: 2, column: 1, body: 31,
+        body_column: 5, body_line: 3, semantic: [97] };
+}
+
+test correspondence() -> (result: TestResult) {
+    let a: maps.Binding = maps.Binding { entry_size: 2, semantic: [97] };
+    let b: maps.Binding = maps.Binding { entry_size: 0, semantic: [98] };
+    let item: maps.Declaration = declaration();
+    let plan: maps.Plan = maps.plan([item, maps.Declaration { ..item, semantic: [98] }], [b,a]);
+    let first: maps.Match = plan.matches[0];
+    return from_assertion(equals_bool(true, plan.ok && first.binding == 2 && first.anchor == 1
+        && first.body.start == 31 && first.body.end == 32 && first.body.column == 5
+        && plan.matches[1].binding == 1 && plan.matches[1].anchor == 0, 12052));
+}
+
+test ambiguous_binding() -> (result: TestResult) {
+    let a: maps.Binding = maps.Binding { entry_size: 2, semantic: [97] };
+    let plan: maps.Plan = maps.plan([declaration()], [a,a]);
+    return from_assertion(equals_bool(true, !plan.ok && plan.matches.len == 0, 12053));
+}

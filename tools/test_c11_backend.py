@@ -17,7 +17,312 @@ if str(ROOT / "tools") not in sys.path:
 import mncs_c11_backend as c11  # noqa: E402
 
 
+class TestAdmission(unittest.TestCase):
+    def decode(self, nodes, root=None):
+        module = dict(nodes=nodes, root=len(nodes) - 1 if root is None else root)
+        return c11.decode_dag_ssa_module({"code": {"mncs-selected-ssa": {"module": module}}})
+
+    def test_postorder(self):
+        self.assertEqual(self.decode([{"S": "a"}, {"N": {"I": "7"}}, {"O": [[0, 1]]}]), {"a": 7})
+        with self.assertRaisesRegex(ValueError, "final"):
+            self.decode(["N"], False)
+        for ref in (-1, 1, True, 2):
+            with self.assertRaisesRegex(ValueError, "backward"):
+                self.decode(["N", {"A": [ref]}])
+        with self.assertRaisesRegex(ValueError, "unreachable"):
+            self.decode(["N", "N"])
+
+    def test_key_order(self):
+        for key in ("a", "b"):
+            with self.assertRaisesRegex(ValueError, "sorted"):
+                self.decode([{"S": key}, {"S": "a"}, {"O": [[0, 1], [1, 0]]}])
+        with self.assertRaisesRegex(ValueError, "string node"):
+            self.decode(["N", {"O": [[0, 0]]}])
+
+    def test_limits(self):
+        chain = ["N"] + [{"A": [i]} for i in range(128)]
+        self.decode(chain[:-1])
+        with self.assertRaisesRegex(ValueError, "expansion"):
+            self.decode(chain)
+        doubling = ["N"] + [{"A": [i, i]} for i in range(23)]
+        self.decode(doubling[:-1])
+        with self.assertRaisesRegex(ValueError, "expansion"):
+            self.decode(doubling)
+
+
 class TestC11Backend(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+    def test_recursive_wire_round_trip(self):
+        import struct
+        entry = "mncs:0.2:function:t::echo"
+        ref = {"finite": {"identity": "List"}}
+        schema = {"identity": "List", "variants": [
+            {"discriminant": 0, "payload": []},
+            {"discriminant": 1, "payload": [["head", "byte"], ["tail", ref]]}]}
+        arg = {"identity": "x", "ty": ref}
+        mod = {"finite_types": [schema], "functions": [{
+            "identity": "mncs:0.4:ssa:function:t::echo", "semantic_identity": entry,
+            "inputs": [arg], "outputs": [arg], "blocks": [{"identity": "b0", "parameters": [],
+            "instructions": [], "terminator": {"Return": {"values": ["x"]}}}]}]}
+        source = c11.C11Emitter(mod).emit_runtime_binary(entry)
+        with tempfile.TemporaryDirectory() as directory:
+            exe, data = Path(directory) / "echo", Path(directory) / "input"
+            subprocess.run(["cc", "-std=c11", "-x", "c", "-", "-lm", "-o", exe],
+                           input=source.encode(), check=True)
+            data.write_bytes(struct.pack("<QBQBQ", 1, 255, 1, 7, 0))
+            result = json.loads(subprocess.check_output([exe, data]))
+            self.assertEqual(result["value"], {"disc": 1, "payload": {"head": 255, "tail":
+                             {"disc": 1, "payload": {"head": 7, "tail": {"disc": 0}}}}})
+            for bad in [struct.pack("<Q", 2), struct.pack("<QB", 1, 9)]:
+                data.write_bytes(bad)
+                self.assertEqual(subprocess.run([exe, data], capture_output=True).returncode, 42)
+
+    def test_cold_ordering_seed_needs_no_ordering_executable(self):
+        from unittest.mock import patch
+        import bootstrap_gen9
+        import gen9
+        proof = json.loads((gen9.RECEIPT.parent / "artifact_order.json").read_bytes())
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+                bootstrap_gen9, "run_tool", side_effect=AssertionError("recursive bootstrap")):
+            binary = Path(directory) / "artifact_order"
+            bootstrap_gen9.emit_seed(binary, "artifact_order", proof, proof["target"],
+                                     "artifact_order", 1_000_000)
+            self.assertEqual(gen9.digest(binary.read_bytes()), proof["elf_sha256"])
+
+    def test_recursive_roots_across_pages_and_batches(self):
+        graph = {i: {i + 1} for i in range(520)}
+        graph[520] = {1, 521}
+        graph[521] = {999}
+        graph[522] = {522}
+        roots = list(range(65)) + [520, 521, 522]
+        self.assertEqual(c11._recursive_roots(graph, roots), set(roots) - {0, 521})
+
+    def test_portable_storage_boundaries(self):
+        for width in range(1, 65):
+            size = max(8, 1 << (width - 1).bit_length())
+            self.assertEqual(c11._int_c_type(width, True), f"int{size}_t")
+            self.assertEqual(c11._int_c_type(width, False), f"uint{size}_t")
+        with self.assertRaisesRegex(ValueError, "REFUSED_NON_PORTABLE_ABI"):
+            c11._int_c_type(65, False)
+
+    @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+    def test_byte_sequence_predicates_use_unsigned_live_prefix(self):
+        import operator
+        entry = "mncs:0.2:function:t::compare"
+        seq = {"sequence": {"element": "byte", "bound": {"up_to": 8}}}
+        args = [{"identity": k, "ty": seq} for k in ("left", "right")]
+        out = {"identity": "result", "ty": "bool"}
+        body = {"predicate": "eq"}
+        op = {"kind": {"ByteSequenceCompare": body}, "inputs": ["left", "right"], "outputs": [out]}
+        mod = {"functions": [{"identity": "mncs:0.4:ssa:function:t::compare", "semantic_identity": entry,
+                 "inputs": args, "outputs": [out], "blocks": [{"identity": "b0", "parameters": [],
+                 "instructions": [op], "terminator": {"Return": {"values": ["result"]}}}]}]}
+        with tempfile.TemporaryDirectory() as directory:
+            exe, data = Path(directory) / "compare", Path(directory) / "input"
+            for pred in ("eq", "ne", "lt", "le", "gt", "ge"):
+                body["predicate"] = pred
+                source = c11.C11Emitter(mod).emit_runtime_binary(entry)
+                subprocess.run(["cc", "-std=c11", "-x", "c", "-", "-lm", "-o", exe],
+                               input=source.encode(), check=True)
+                for left, right in [(b"", b""), (b"", b"x"), (b"x", b""), (b"abc", b"abc"),
+                                    (b"ab", b"abc"), (b"a\x00\x80", b"a\x00\x7f"), (b"z", b"aa")]:
+                    data.write_bytes(b"".join(len(x).to_bytes(8, "little") + x for x in (left, right)))
+                    result = json.loads(subprocess.check_output([exe, data]))
+                    self.assertEqual(result, {"status": "ok", "value": getattr(operator, pred)(left, right)})
+        body["predicate"] = "unknown"
+        with self.assertRaises(c11.C11LoweringError):
+            c11.C11Emitter(mod).emit_runtime_binary(entry)
+
+    @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+    def test_float_catalogue_matches_frozen_runtime(self):
+        ty = {"float": {"bits": 64}}
+        functions, cases = [], []
+        for tag, key, helper, ops in [
+            ("Float", "operator", "op", ("add", "sub", "mul", "div")),
+            ("FloatCompare", "predicate", "cmp", ("eq", "ne", "lt", "le", "gt", "ge")),
+            ("FloatIntrinsic", "function", "intrinsic", ("sin", "cos", "neg")),
+        ]:
+            for op in ops:
+                entry = "mncs:0.2:function:t::" + op
+                names = ["a"] if tag == "FloatIntrinsic" else ["a", "b"]
+                out = {"identity": "r", "ty": "bool" if tag == "FloatCompare" else ty}
+                ins = {"kind": {tag: {key: op}}, "inputs": names, "outputs": [out]}
+                functions.append({"identity": "mncs:0.4:ssa:function:t::" + op, "semantic_identity": entry,
+                                  "inputs": [{"identity": n, "ty": ty} for n in names], "outputs": [out],
+                                  "blocks": [{"identity": "b0", "parameters": [], "instructions": [ins],
+                                              "terminator": {"Return": {"values": ["r"]}}}]})
+                cases.append((entry, helper, op, ", ".join(names)))
+        emitter = c11.C11Emitter({"functions": functions})
+        source = emitter.emit_embedded_entry(cases[0][0])
+        for helper in ("op", "cmp", "intrinsic"):
+            self.assertNotIn("mncs_f64_" + helper + "(", source)
+        source += c11.runtime_catalogue()["sections"][1] + c11.runtime_catalogue()["sections"][3]
+        main = ["int main(int argc, char **argv) {",
+                "double a = strtod(argv[2], NULL), b = strtod(argv[3], NULL), r;",
+                "switch (atoi(argv[1])) {"]
+        for index, (entry, helper, op, args) in enumerate(cases):
+            call = emitter.fn_c_names[entry]
+            main.append(f'case {index}: r = argc == 4 ? {call}({args}) : mncs_f64_{helper}("{op}", {args}); break;')
+        main.append('default: abort(); } printf("%" PRIu64, mncs_f64_to_bits(r)); return 0; }')
+        with tempfile.TemporaryDirectory() as directory:
+            exe = Path(directory) / "floats"
+            subprocess.run(["cc", "-std=c11", "-O1", "-Wall", "-Wextra", "-Wno-unused-function",
+                            "-Werror", "-x", "c", "-", "-lm", "-o", exe],
+                           input=(source + "\n".join(main)).encode(), check=True)
+            for index, (entry, _, _, _) in enumerate(cases):
+                for a, b in [("0", "-0"), ("-0", "0"), ("-1.5", "2"), ("1", "1"), ("1e308", "1e308"),
+                             ("1e308", "1e-308"), ("inf", "1"), ("1", "-inf"), ("nan", "0")]:
+                    args = [exe, str(index), a, b]
+                    old = subprocess.run(args + ["reference"], capture_output=True)
+                    new = subprocess.run(args, capture_output=True)
+                    with self.subTest(entry=entry, a=a, b=b):
+                        self.assertIn(old.returncode, (0, 42))
+                        self.assertEqual((new.returncode, new.stdout), (old.returncode, old.stdout))
+
+    def test_scalar_templates_reject_unknown_operations_and_wrong_arity(self):
+        for tag, body in [("Float", {"operator": "pow"}), ("FloatCompare", {"predicate": "invalid"}),
+                          ("FloatIntrinsic", {"function": "cos"})]:
+            mod = self.add_one_module()
+            mod["functions"][0]["blocks"][0]["instructions"][1]["kind"] = {tag: body}
+            with self.subTest(tag=tag), self.assertRaises(c11.C11LoweringError):
+                c11.C11Emitter(mod).emit_runtime_binary("mncs:0.2:function:t::add1")
+
+    def test_invalid_boolean_and_shift_operations_fail_closed(self):
+        for tag, field in [("BooleanCompare", "predicate"), ("BooleanOp", "operator"), ("ByteShift", "operator")]:
+            mod = self.add_one_module()
+            mod["functions"][0]["blocks"][0]["instructions"][1]["kind"] = {tag: {field: "unknown"}}
+            with self.subTest(tag=tag), self.assertRaises(c11.C11LoweringError):
+                c11.C11Emitter(mod).emit_runtime_binary("mncs:0.2:function:t::add1")
+
+    @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+    def test_copy_uses_live_destination_and_preserves_source(self):
+        seq = {"sequence": {"element": "byte", "bound": {"up_to": 8}}}
+        num = {"integer": {"signed": False, "bits": 64}}
+        args = [dict(identity=name, ty=ty) for name, ty in
+                [("dst", seq), ("start", num), ("src", seq), ("offset", num), ("count", num)]]
+        out = dict(identity="result", ty=seq)
+        op = dict(kind={"SequenceCopy": {"dst_bound": {"up_to": 8}}},
+                  inputs=[x["identity"] for x in args], outputs=[out])
+        entry = "mncs:0.2:function:t::copy"
+        mod = {"functions": [{"identity": "mncs:0.4:ssa:function:t::copy", "semantic_identity": entry,
+                "inputs": args, "outputs": [out], "blocks": [{"identity": "b0", "parameters": [],
+                "instructions": [op], "terminator": {"Return": {"values": ["result"]}}}]}]}
+        source = c11.C11Emitter(mod).emit_embedded_entry(entry)
+        source += """
+int main(int argc, char **argv) {
+    uint8_t bytes[] = {1,2,3,4};
+    mncs_input_0 in = {0};
+    in.data = bytes; in.len = 4;
+    if (argc != 4) return 1;
+    mncs_result out = mncs_entry(in, strtoull(argv[1], NULL, 10), in,
+                                  strtoull(argv[2], NULL, 10), strtoull(argv[3], NULL, 10));
+    if (memcmp(bytes, (uint8_t[]){1,2,3,4}, 4) || out.len != 4) return 1;
+    return fwrite(out.data, 1, 4, stdout) == 4 ? 0 : 1;
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            exe = Path(directory) / "copy"
+            subprocess.run(["cc", "-std=c11", "-O1", "-Wall", "-Wextra", "-Wno-unused-function",
+                            "-Werror", "-x", "c", "-", "-lm", "-o", exe],
+                           input=source.encode(), check=True)
+            for args, expected in [((1, 0, 3), [1, 1, 2, 3]), ((0, 1, 3), [2, 3, 4, 4]),
+                                   ((4, 4, 0), [1, 2, 3, 4])]:
+                self.assertEqual(subprocess.check_output([exe, *map(str, args)]), bytes(expected))
+            for args in [(4, 0, 1), (3, 0, 2), (5, 0, 0), (0, 3, 2), (2**64 - 1, 0, 1)]:
+                trap = subprocess.run([exe, *map(str, args)], capture_output=True)
+                self.assertEqual(trap.returncode, 42)
+                self.assertEqual(json.loads(trap.stdout)["detail"], "span copy out of bounds")
+
+    def test_aggregate_arity_rejected_before_emission(self):
+        emitter = c11.C11Emitter({"functions": []})
+        for tag, body in [("SequenceConstruct", {"length": 2}), ("RecordConstruct", {"field_names": []}),
+                          ("FiniteConstruct", {"discriminant": 0}), ("SequenceProject", {}), ("Select", {})]:
+            lines = []
+            with self.subTest(tag=tag), self.assertRaises(c11.C11LoweringError):
+                emitter._emit_aggregate(lines, tag, body, ["x"], {"x": "x"}, {}, "out", "T", {})
+            self.assertEqual(lines, [])
+
+    def swap_loop(self):
+        def value(name):
+            return dict(identity=name, ty="bool")
+
+        def block(name, params, term):
+            return dict(identity=name, parameters=[value(p) for p in params], instructions=[], terminator=term)
+
+        blocks = [
+            block("entry", [], {"Branch": dict(target="head", arguments=["left", "right", "again"])}),
+            block("head", ["x", "y", "run"], {"ConditionalBranch": dict(
+                condition="run", then_target="body", then_arguments=[],
+                else_target="end", else_arguments=["y"])}),
+            block("body", [], {"Branch": dict(target="head", arguments=["y", "x", "stop"])}),
+            block("end", ["answer"], {"Return": dict(values=["answer"])}),
+        ]
+        return {"functions": [dict(identity="mncs:0.4:ssa:function:t::swap",
+                semantic_identity="mncs:0.2:function:t::swap", blocks=blocks,
+                inputs=[value(n) for n in ("left", "right", "again", "stop")], outputs=[value("result")],
+                bounded_iterations=[dict(identity="loop", body_entry="body", body_blocks=["body"], bound=1)])]}
+
+    @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+    def test_backedge_parallel_moves_and_loop_bound(self):
+        source = c11.C11Emitter(self.swap_loop()).emit_runtime_binary("mncs:0.2:function:t::swap")
+        with tempfile.TemporaryDirectory() as directory:
+            exe, data = Path(directory) / "swap", Path(directory) / "input"
+            subprocess.run(["cc", "-std=c11", "-O1", "-Wall", "-Wextra", "-Wno-unused-function",
+                            "-Werror", "-x", "c", "-", "-lm", "-o", exe], input=source.encode(), check=True)
+            for repeat, expected in [(0, False), (1, True)]:
+                data.write_bytes(bytes([1, 0, repeat, 0]))
+                self.assertIs(json.loads(subprocess.check_output([exe, data]))["value"], expected)
+            data.write_bytes(bytes([1, 0, 1, 1]))
+            result = subprocess.run([exe, data], capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 42)
+            self.assertEqual(json.loads(result.stdout)["detail"], "iteration bound exceeded")
+
+    @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+    def test_nested_iteration_counter_resets_on_outer_entry(self):
+        def jump(target, *args):
+            return {"Branch": dict(target=target, arguments=list(args))}
+
+        def branch(cond, yes, no):
+            return {"ConditionalBranch": dict(condition=cond, then_target=yes, then_arguments=[],
+                                              else_target=no, else_arguments=[])}
+
+        def block(name, term, *params):
+            return dict(identity=name, parameters=[dict(identity=p, ty="bool") for p in params],
+                        instructions=[], terminator=term)
+
+        # The inner body runs once on each of two visits to outer.
+        blocks = [block("entry", jump("outer", "yes")),
+                  block("outer", jump("inner", "yes"), "again"),
+                  block("inner", branch("more", "work", "done"), "more"),
+                  block("work", jump("inner", "no")),
+                  block("done", branch("again", "back", "exit")),
+                  block("back", jump("outer", "no")),
+                  block("exit", {"Return": dict(values=["yes"])})]
+        regions = [dict(identity="outer-loop", body_entry="outer", bound=2,
+                        body_blocks=["outer", "inner", "work", "done", "back"]),
+                   dict(identity="inner-loop", body_entry="work", bound=1, body_blocks=["work"])]
+        entry = "mncs:0.2:function:t::nested"
+        fn = dict(identity="mncs:0.4:ssa:function:t::nested", semantic_identity=entry, blocks=blocks,
+                  inputs=[dict(identity=n, ty="bool") for n in ("yes", "no")],
+                  outputs=[dict(identity="result", ty="bool")], bounded_iterations=regions)
+        source = c11.C11Emitter({"functions": [fn]}).emit_embedded_entry(entry)
+        with tempfile.TemporaryDirectory() as directory:
+            exe = Path(directory) / "nested"
+            subprocess.run(["cc", "-std=c11", "-O1", "-Wall", "-Wextra", "-Wno-unused-function",
+                            "-Werror", "-x", "c", "-", "-lm", "-o", exe],
+                           input=(source + "int main(void) { return !mncs_entry(true, false); }").encode(), check=True)
+            subprocess.run([exe], check=True, timeout=5)
+
+    def test_invalid_control_flow_rejected(self):
+        for index, field, replacement in [(0, "target", "absent"), (0, "arguments", []),
+                                           (1, "then_arguments", ["x"]), (1, "else_arguments", []),
+                                           (3, "values", []), (3, "values", ["answer", "answer"])]:
+            mod = self.swap_loop()
+            term = mod["functions"][0]["blocks"][index]["terminator"]
+            next(iter(term.values()))[field] = replacement
+            with self.subTest(index=index, field=field), self.assertRaises(c11.C11LoweringError):
+                c11.C11Emitter(mod).emit_runtime_binary("mncs:0.2:function:t::swap")
+
     def test_static_bytes_require_literal_operands(self) -> None:
         entry = "mncs:0.2:function:t::bytes"
         seq = {"sequence": {"element": "byte", "bound": {"exact": 3}}}
@@ -52,6 +357,24 @@ class TestC11Backend(unittest.TestCase):
             bounded()
         self.assertEqual(ctx.exception.code, "REFUSED_ARENA_REQUIRED")
         self.assertEqual(emit(False), emit(True))
+
+    def test_admission_tag_forms_and_precedence(self):
+        def check(*kinds):
+            block = dict(instructions=[dict(kind=k) for k in kinds])
+            fn = dict(identity="f", semantic_identity="f", blocks=[block])
+            c11.C11Emitter(dict(functions=[fn])).check_capabilities()
+
+        for tag in ("HostCall", "Effect", "RuntimeCheck", "VectorAdd", "MaskSelect", "FloatIntrinsic"):
+            for kind in (tag, {tag: {}}):
+                with self.assertRaises(c11.C11LoweringError) as ctx:
+                    check(kind)
+                expected = "REFUSED_HOST_EFFECT" if tag in ("HostCall", "Effect") else "REFUSED_UNSUPPORTED_OP"
+                self.assertEqual(ctx.exception.code, expected)
+        for kinds in [("VectorAdd", "Effect"), ("HostCall", "RuntimeCheck")]:
+            with self.assertRaises(c11.C11LoweringError) as ctx:
+                check(*kinds)
+            self.assertEqual(ctx.exception.code, "REFUSED_HOST_EFFECT")
+        check({"FloatIntrinsic": {"function": "sin"}})
 
     def test_fail_closed_refuses_host_call(self) -> None:
         mod = {
@@ -161,14 +484,170 @@ class TestC11Backend(unittest.TestCase):
         ops[1]["kind"]["Integer"].update(intent=intent, operand_type={"bits": bits, "signed": False})
         return module
 
-    def test_direct_add_is_opt_in_and_checked_unsigned_only(self):
+    @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+    def test_unsigned_wrapping_catalogue_matches_runtime(self):
+        functions = []
+        cases = []
+        for bits in (1, 7, 8, 16, 24, 32, 64):
+            for op in ("add", "sub", "mul", "div", "mod", "and", "or", "xor", "shl", "shr"):
+                fn = self.unsigned_increment(bits, "wrapping")["functions"][0]
+                fn["identity"] += f"_{bits}_{op}"
+                fn["semantic_identity"] += f"_{bits}_{op}"
+                instructions = fn["blocks"][0]["instructions"]
+                fn["inputs"].append(instructions.pop(0)["outputs"][0])
+                instructions[0]["kind"]["Integer"]["operator"] = op
+                functions.append(fn)
+                cases.append((fn["semantic_identity"], op, bits))
+        emitter = c11.C11Emitter({"functions": functions})
+        source = emitter.emit_embedded_entry(cases[0][0])
+        self.assertNotIn('mncs_u_op_wrapping("', source)
+        source += c11.runtime_catalogue()["sections"][5]
+        main = ["int main(int argc, char **argv) {",
+                "uint64_t values[] = {0, 1, 2, 7, 31, 32, 63, 64, 65, UINT64_MAX};"]
+        for entry, op, bits in cases:
+            call = emitter.fn_c_names[entry]
+            if bits == 64 and op in ("div", "mod"):
+                main.append(f"if (argc > 1 && argv[1][0] == '{op[0]}') return (int){call}(1, 0);")
+            main.extend(["for (int i=0; i<10; i++) for (int j=0; j<10; j++) {",
+                         f"uint64_t a = values[i], b = values[j] & mncs_u_mask({bits});"])
+            if op in ("div", "mod"):
+                main.append("if (!b) continue;")
+            main.append(f'if ({call}(a, b) != mncs_u_op_wrapping("{op}", a, b, {bits})) return 1;')
+            main.append("}")
+        main.append("return 0; }")
+        with tempfile.TemporaryDirectory() as directory:
+            exe = Path(directory) / "wrap"
+            subprocess.run(["cc", "-std=c11", "-x", "c", "-", "-lm", "-o", exe],
+                           input=(source + "\n".join(main)).encode(), check=True)
+            subprocess.run([exe], check=True)
+            for op in ("div", "mod"):
+                trap = subprocess.run([exe, op], capture_output=True)
+                self.assertEqual(trap.returncode, 42)
+                self.assertEqual(json.loads(trap.stdout)["detail"], op + " by zero")
+
+    @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+    def test_unsigned_guards_match_bootstrap(self):
+        functions, cases = [], []
+        for bits in (1, 7, 8, 16, 24, 32, 64):
+            for mode in ("checked", "trapping", "saturating"):
+                for op in ("add", "sub", "mul", "div", "mod"):
+                    fn = self.unsigned_increment(bits, mode)["functions"][0]
+                    fn["identity"] += f"_{bits}_{mode}_{op}"
+                    fn["semantic_identity"] += f"_{bits}_{mode}_{op}"
+                    instructions = fn["blocks"][0]["instructions"]
+                    fn["inputs"].append(instructions.pop(0)["outputs"][0])
+                    instructions[0]["kind"]["Integer"]["operator"] = op
+                    functions.append(fn)
+                    cases.append((fn["semantic_identity"], bits, mode, op))
+        emitter = c11.C11Emitter({"functions": functions})
+        source = emitter.emit_embedded_entry(cases[0][0])
+        self.assertNotIn("mncs_u_op_", source)
+        source += c11.runtime_catalogue()["sections"][5]
+        main = ["int main(int argc, char **argv) {",
+                "uint64_t a = strtoull(argv[2], NULL, 10), b = strtoull(argv[3], NULL, 10);",
+                "uint64_t result = 0; switch (atoi(argv[1])) {"]
+        for index, (entry, bits, mode, op) in enumerate(cases):
+            call = emitter.fn_c_names[entry]
+            main.append(f'case {index}: result = argc == 4 ? {call}(a, b) : mncs_u_op_{mode}("{op}", a, b, {bits}); break;')
+        main.append('} printf("%" PRIu64, result); return 0; }')
+        with tempfile.TemporaryDirectory() as directory:
+            exe = Path(directory) / "guards"
+            subprocess.run(["cc", "-std=c11", "-x", "c", "-", "-lm", "-o", exe],
+                           input=(source + "\n".join(main)).encode(), check=True)
+            for index, (entry, bits, mode, op) in enumerate(cases):
+                maximum = (1 << bits) - 1
+                for a, b in ((0, 0), (0, maximum), (maximum, 1), (maximum, maximum), (maximum // 2, 1)):
+                    args = [exe, str(index), str(a), str(b)]
+                    new = subprocess.run(args, capture_output=True)
+                    old = subprocess.run(args + ["reference"], capture_output=True)
+                    with self.subTest(entry=entry, a=a, b=b):
+                        self.assertIn(old.returncode, (0, 42))
+                        self.assertEqual((new.returncode, new.stdout), (old.returncode, old.stdout))
+
+    @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+    def test_signed_catalogue_matches_bootstrap(self):
+        functions, cases = [], []
+        for bits in (1, 7, 8, 16, 24, 32, 64):
+            for mode in ("checked", "trapping", "saturating", "wrapping"):
+                ops = ["add", "sub", "mul", "div", "mod"]
+                if mode == "wrapping":
+                    ops.extend(["and", "or", "xor", "shl", "shr"])
+                for op in ops:
+                    fn = self.unsigned_increment(bits, mode)["functions"][0]
+                    fn["identity"] += f"_{bits}_{mode}_{op}"
+                    fn["semantic_identity"] += f"_{bits}_{mode}_{op}"
+                    instructions = fn["blocks"][0]["instructions"]
+                    fn["inputs"].append(instructions.pop(0)["outputs"][0])
+                    for value in fn["inputs"] + fn["outputs"] + instructions[0]["outputs"]:
+                        value["ty"]["integer"]["signed"] = True
+                    body = instructions[0]["kind"]["Integer"]
+                    body["operator"] = op
+                    body["operand_type"]["signed"] = True
+                    functions.append(fn)
+                    cases.append((fn["semantic_identity"], bits, mode, op))
+        emitter = c11.C11Emitter({"functions": functions})
+        source = emitter.emit_embedded_entry(cases[0][0])
+        self.assertNotIn("mncs_i_op_", source)
+        self.assertNotIn("__int128", source)
+        # Catch both implementations' traps without spawning a process per pair.
+        hook = """#include <setjmp.h>
+static jmp_buf trap_env;
+static const char *error;
+static void mncs_trap(const char *msg) {
+    error = msg;
+    longjmp(trap_env, 1);
+"""
+        source = source.replace("static void mncs_trap(const char *msg) {", hook)
+        source += c11.runtime_catalogue()["sections"][6]
+        driver = ["static int64_t compute(int id, int64_t a, int64_t b, int reference) {",
+                  "error = NULL; if (setjmp(trap_env)) return 0; switch (id) {"]
+        main = ["int main(void) {"]
+        for index, (entry, bits, mode, op) in enumerate(cases):
+            call = emitter.fn_c_names[entry]
+            driver.append(f'case {index}: return reference ? mncs_i_op_{mode}("{op}", a, b, {bits}) : {call}(a, b);')
+            main.append(f"if (check({index}, {bits})) return 1;")
+        driver.append("default: abort(); } }")
+        driver.append("""
+static int check(int id, int bits) {
+    int64_t hi = bits == 1 ? 0 : (int64_t)(UINT64_MAX >> (65 - bits));
+    int64_t lo = -hi - 1;
+    int64_t values[] = {lo, lo+1, lo/2, -2, -1, 0, 1, 2, bits-1, bits, bits+1, hi/2, hi-1, hi};
+    for (int i=0; i<14; ++i) for (int j=0; j<14; ++j) {
+        int64_t a = values[i], b = values[j];
+        if (a < lo || a > hi || b < lo || b > hi) continue;
+        int64_t expected = compute(id, a, b, 1);
+        const char *expected_error = error;
+        int64_t actual = compute(id, a, b, 0);
+        if (actual != expected || !!error != !!expected_error ||
+            (error && strcmp(error, expected_error))) {
+            fprintf(stderr, "case %d at %" PRId64 ", %" PRId64, id, a, b);
+            return 1;
+        }
+    }
+    return 0;
+}
+""")
+        main.append("return 0; }")
+        with tempfile.TemporaryDirectory() as directory:
+            exe = Path(directory) / "signed"
+            subprocess.run(["cc", "-std=c11", "-O1", "-Wall", "-Wextra", "-Wno-unused-function", "-Werror", "-x", "c", "-", "-lm", "-o", exe],
+                           input=(source + "\n".join(driver + main)).encode(), check=True)
+            subprocess.run([exe], check=True)
+
+    def test_nonwrapping_bitwise_operation_is_rejected(self):
+        mod = self.unsigned_increment(32)
+        mod["functions"][0]["blocks"][0]["instructions"][1]["kind"]["Integer"]["operator"] = "and"
+        with self.assertRaises(c11.C11LoweringError):
+            c11.C11Emitter(mod).emit_embedded_entry("mncs:0.2:function:t::add1")
+
+    def test_checked_add_mask_option_only_affects_checked_unsigned_add(self):
         entry = "mncs:0.2:function:t::add1"
         for mod in (self.add_one_module(), self.unsigned_increment(32, "wrapping"),
                     self.unsigned_increment(32, "saturating"), self.unsigned_increment(32, "trapping")):
             self.assertEqual(c11.C11Emitter(mod).emit_embedded_entry(entry),
                              c11.C11Emitter(mod, direct_checked_add=True).emit_embedded_entry(entry))
         mod = self.unsigned_increment(64)
-        self.assertIn('mncs_u_op_checked("add"', c11.C11Emitter(mod).emit_embedded_entry(entry))
+        self.assertNotIn("mncs_u_op_", c11.C11Emitter(mod).emit_embedded_entry(entry))
         fast = c11.C11Emitter(mod, direct_checked_add=True).emit_embedded_entry(entry)
         self.assertNotIn('mncs_u_op_checked("add"', fast)
         self.assertIn("mncs_u_mask(64) - ", fast)
@@ -190,6 +669,42 @@ class TestC11Backend(unittest.TestCase):
                     trap = subprocess.run([exe, "overflow"], capture_output=True)
                     self.assertEqual(trap.returncode, 42)
                     self.assertEqual(json.loads(trap.stdout)["detail"], "uint add overflow")
+
+    @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+    def test_conversion_boundaries(self):
+        emitter = c11.C11Emitter({"functions": []})
+        signed = lambda bits: {"integer": {"bits": bits, "signed": True}}
+        unsigned = lambda bits: {"integer": {"bits": bits, "signed": False}}
+        double = {"float": {"bits": 64}}
+        cases = [
+            (signed(64), "byte", "255", "-1"),
+            (unsigned(64), "byte", "255", "256"),
+            (signed(64), signed(8), "-128", "-129"),
+            (unsigned(64), signed(64), "INT64_MAX", "UINT64_MAX"),
+            (signed(64), unsigned(64), "INT64_MAX", "-1"),
+            (signed(64), unsigned(8), "255", "256"),
+            (unsigned(64), unsigned(16), "65535", "65536"),
+            (double, "byte", "255.75", "256.0"),
+            (double, signed(64), "-0x1p63", "0x1p63"),
+            (double, unsigned(64), "0x1p63", "0x1p64"),
+        ]
+        code = [emitter._runtime_c_header(), "int main(int argc, char **argv) { switch (atoi(argv[1])) {"]
+        for i, (src, dst, good, bad) in enumerate(cases):
+            ct = emitter.c_type(dst)
+            code.append(f"case {i}: {{ {emitter.c_type(src)} x = argc == 2 ? ({good}) : ({bad}); {ct} y;")
+            emitter._emit_convert(code, "y", ct, "x", src, dst)
+            code.append(f"return y != ({ct})({good}); }}")
+        code.append("default: return 2; } }")
+        with tempfile.TemporaryDirectory() as directory:
+            exe = Path(directory) / "convert"
+            subprocess.run(["cc", "-std=c11", "-O1", "-Wall", "-Wextra", "-Wno-unused-function",
+                            "-Werror", "-x", "c", "-", "-lm", "-o", exe],
+                           input="\n".join(code).encode(), check=True)
+            for i in range(len(cases)):
+                subprocess.run([exe, str(i)], check=True)
+                failed = subprocess.run([exe, str(i), "bad"], capture_output=True)
+                self.assertEqual(failed.returncode, 42)
+                self.assertEqual(json.loads(failed.stdout)["status"], "trap")
 
     def test_byte_widening_keeps_only_necessary_guards(self) -> None:
         for bits, guarded in [(8, True), (16, False), (64, False)]:
@@ -241,7 +756,8 @@ int main(int argc, char **argv) {
         src1 = c11.C11Emitter(mod).emit_program("mncs:0.2:function:t::add1", cases)
         src2 = c11.C11Emitter(mod).emit_program("mncs:0.2:function:t::add1", cases)
         self.assertEqual(src1, src2)
-        self.assertIn("mncs_i_op_checked", src1)
+        self.assertNotIn("mncs_i_op_checked", src1)
+        self.assertIn('mncs_trap("int add overflow")', src1)
 
 
 if __name__ == "__main__":

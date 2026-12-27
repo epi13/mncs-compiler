@@ -1,0 +1,42 @@
+mncs 0.19;
+module mncs.compiler.specialization.v1;
+use mncs.std.json_emit.v1 as json;
+use mncs.std.sha256.v1 as sha;
+
+// A Nat tuple has at most 64 entries in vm_emit. Each decimal u64 needs at
+// most 20 digits plus the optional separator and the six-byte "value:" tag.
+record Acc { hash: sha.DigestState, text: [byte; 1728], length: u64, digits: [[byte; up_to 64]; 64] }
+record Identity { canonical: [byte; up_to 1728], spellings: [[byte; up_to 64]; up_to 64], suffix: [byte; up_to 15] }
+
+fn append(acc: Acc, i: u64, value: u64) -> (result: Acc) {
+    let number: json.Writer = json.put_u64(json.open(), value);
+    let buf: [byte; 64] = number.buf;
+    let prefix: [byte; 64] = [0; 64];
+    let tag: [byte; 7] = [124,118,97,108,117,101,58];
+    let start: u64 = select(i == 0, 1, 0);
+    let tagged: [byte; 64] = copy_span(prefix, 0, tag, start, 7 - start);
+    let part: [byte; 64] = copy_span(tagged, 7 - start, buf, 0, number.len);
+    let n: u64 = 7 - start + number.len;
+    return Acc { hash: sha.update_standard(acc.hash, part, n),
+                 text: copy_span(acc.text, acc.length, part, 0, n), length: acc.length + n,
+                 digits: replace(acc.digits, i, buf[0..number.len]) };
+}
+
+fn identify(args: [u64; up_to 64]) -> (result: Identity) {
+    let empty: [byte; up_to 64] = [];
+    let init: Acc = Acc { hash: sha.init(), text: [0; 1728], length: 0, digits: [empty; 64] };
+    iterate i over args carrying acc: Acc = init {
+        next acc = append(acc, i, args[i]);
+    }
+    let text: [byte; 1728] = acc.text;
+    let digits: [[byte; up_to 64]; 64] = acc.digits;
+    let digest: [byte; 32] = sha.finalize_standard(acc.hash);
+    let prefix: [byte; 15] = [95,95,115,112,101,99,95,0,0,0,0,0,0,0,0];
+    iterate j up_to 4 carrying suffix: [byte; 15] = prefix {
+        let b: u64 = digest[j] as u64;
+        let hi: [byte; 15] = replace(suffix, 7 + j * 2, json.hexchar(b / 16));
+        next suffix = replace(hi, 8 + j * 2, json.hexchar(b % 16));
+    }
+    let size: u64 = select(args.len == 0, 0, 15);
+    return Identity { canonical: text[0..acc.length], spellings: digits[0..args.len], suffix: suffix[0..size] };
+}

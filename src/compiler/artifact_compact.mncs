@@ -1,0 +1,58 @@
+mncs 0.19;
+module mncs.compiler.artifact_compact.v1;
+
+// A postorder page has at most 4096 occurrences. References below base
+// are dense IDs from completed pages. All others are absolute positions.
+// The ranges are disjoint because count never exceeds base.
+record Block { ids: [u64; 64], keep: u64, count: u64, ok: bool }
+record Page { blocks: [Block; 64], count: u64, ok: bool }
+
+fn empty(count: u64) -> (result: Block) {
+    return Block { ids: [0; 64], keep: 0, count: count, ok: true };
+}
+
+fn resolve(page: Page, part: Block, start: u64, local: u64) -> (result: u64) {
+    if local < start { return page.blocks[local / 64].ids[local % 64]; }
+    return part.ids[local - start];
+}
+
+fn assign(page: Page, part: Block, refs: [u64; up_to 4096], base: u64, start: u64, i: u64, canonical: bool) -> (result: Block) {
+    let pos: u64 = start + i;
+    let ref: u64 = refs[pos];
+    if ref < base {
+        return Block { ..part, ids: replace(part.ids, i, ref) };
+    }
+    let local: u64 = ref - base;
+    if local > pos { return Block { ..part, ok: false }; }
+    if local == pos {
+        let one: u64 = 1;
+        return Block { ids: replace(part.ids, i, select(canonical, ref, part.count)), keep: part.keep | (one << i),
+            count: part.count + 1, ok: true };
+    }
+    // Height queues can contain chains. Each predecessor already has its
+    // canonical ordinal. Final postorder input must contain direct links.
+    if !canonical && refs[local] != ref { return Block { ..part, ok: false }; }
+    return Block { ..part, ids: replace(part.ids, i, resolve(page, part, start, local)) };
+}
+
+fn block_ids(page: Page, refs: [u64; up_to 4096], base: u64, start: u64, count: u64, canonical: bool) -> (result: Block) {
+    iterate i up_to 64 carrying part: Block = empty(page.count) {
+        if start + i >= refs.len || !part.ok { return part; }
+        let ref: u64 = refs[start + i];
+        if ref < base && ref >= count { return Block { ..part, ok: false }; }
+        next part = assign(page, part, refs, base, start, i, canonical);
+    }
+    return part;
+}
+
+// In canonical mode each page imports earlier ordinals, never dense IDs.
+// The prior range is exactly [0, base), even when aliases were present.
+fn compact(base: u64, count: u64, refs: [u64; up_to 4096], canonical: bool) -> (result: Page) {
+    let init: Page = Page { blocks: [empty(0); 64], count: count, ok: (!canonical || count == base) && count <= base && base <= 18446744073709551615 - refs.len };
+    iterate i up_to 64 carrying page: Page = init {
+        if i * 64 >= refs.len || !page.ok { return page; }
+        let part: Block = block_ids(page, refs, base, i * 64, count, canonical);
+        next page = Page { blocks: replace(page.blocks, i, part), count: part.count, ok: part.ok };
+    }
+    return page;
+}

@@ -1,0 +1,66 @@
+mncs 0.19;
+module mncs.compiler.artifact_identity.v1;
+
+// The emitter stores semantic identities in 512 bytes. A specialization
+// adds at most 15 bytes. All offsets refer to bytes, including UTF-8 names.
+record Names {
+    error: u64, owner: [byte; up_to 512], base: [byte; up_to 512],
+    name: [byte; up_to 544], semantic: [byte; up_to 544], ssa: [byte; up_to 544],
+    declaration: [byte; up_to 560], case_prefix: [byte; up_to 560]
+}
+
+fn refused(code: u64) -> (result: Names) {
+    return Names { error: code, owner: [], base: [], name: [], semantic: [], ssa: [], declaration: [], case_prefix: [] };
+}
+
+fn separator(raw: [byte; up_to 512]) -> (result: u64) {
+    iterate i over raw carrying last: u64 = 0 {
+        if i + 1 >= raw.len { return last; }
+        next last = select(i >= 18 && raw[i] == 58 && raw[i + 1] == 58, i, last);
+    }
+    return last;
+}
+
+fn identify(raw: [byte; up_to 512], suffix: [byte; up_to 15], expected: [byte; up_to 512], single: bool) -> (result: Names) {
+    // mncs:0.2:function:
+    let prefix: [byte; up_to 512] = [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58];
+    if raw.len < 18 { return refused(1); }
+    if raw[0..18] != prefix { return refused(1); }
+    let cut: u64 = separator(raw);
+    if cut == 0 { return refused(2); }
+    if cut == 18 || cut + 2 == raw.len { return refused(3); }
+    let owner: [byte; up_to 512] = raw[18..cut];
+    if single && owner != expected { return refused(4); }
+    let buf: [byte; 544] = [0; 544];
+    let full: [byte; 544] = copy_span(copy_span(buf, 0, raw, 0, raw.len), raw.len, suffix, 0, suffix.len);
+    let finish: u64 = raw.len + suffix.len;
+    let size: u64 = finish - 18;
+    // mncs:0.4:ssa:function:
+    let tag: [byte; 22] = [109,110,99,115,58,48,46,52,58,115,115,97,58,102,117,110,99,116,105,111,110,58];
+    let ssa: [byte; 544] = copy_span(copy_span(buf, 0, tag, 0, 22), 22, full, 18, size);
+    let empty: [byte; 560] = [0; 560];
+    // mncs:0.2:test: and mncs:0.2:test-case:
+    let test_tag: [byte; 14] = [109,110,99,115,58,48,46,50,58,116,101,115,116,58];
+    let case_tag: [byte; 19] = [109,110,99,115,58,48,46,50,58,116,101,115,116,45,99,97,115,101,58];
+    let decl: [byte; 560] = copy_span(copy_span(empty, 0, test_tag, 0, 14), 14, full, 18, size);
+    let head: [byte; 560] = copy_span(copy_span(empty, 0, case_tag, 0, 19), 19, full, 18, size);
+    let tail: [byte; 7] = [58,58,103,101,110,57,45];
+    let case_id: [byte; 560] = copy_span(head, 19 + size, tail, 0, 7);
+    return Names { error: 0, owner: owner, base: raw[cut + 2..raw.len], name: full[cut + 2..finish],
+        semantic: full[0..finish], ssa: ssa[0..22 + size], declaration: decl[0..14 + size],
+        case_prefix: case_id[0..26 + size] };
+}
+
+// Keep each batch in declaration order. A failing row ends the batch so
+// no name beyond the first invalid declaration can enter the closure.
+record Item { raw: [byte; up_to 512], suffix: [byte; up_to 15] }
+record Batch { rows: [Names; up_to 256], error: u64 }
+
+fn enumerate_names(items: [Item; up_to 256], expected: [byte; up_to 512], single: bool) -> (result: Batch) {
+    iterate i over items carrying rows: [Names; 256] = [refused(0); 256] {
+        let row: Names = identify(items[i].raw, items[i].suffix, expected, single);
+        if row.error != 0 { return Batch { rows: rows[0..i], error: row.error }; }
+        next rows = replace(rows, i, row);
+    }
+    return Batch { rows: rows[0..items.len], error: 0 };
+}

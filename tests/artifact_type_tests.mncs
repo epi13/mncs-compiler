@@ -1,0 +1,93 @@
+mncs 0.19;
+module mncs.compiler.tests.artifact_type;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.artifact_type.v1 as ty;
+
+test nested_nominal_shape() -> (result: TestResult) {
+    let record_row: ty.Shape = ty.describe(11, 0, false, 1, 2, 2, 16);
+    let finite_row: ty.Shape = ty.describe(12, 0, false, 1, 2, 2, 16);
+    let ok: bool = record_row.error == 0 && finite_row.error == 0
+        && record_row.nominal == 5 && finite_row.nominal == 7
+        && record_row.data != finite_row.data;
+    return from_assertion(equals_bool(true, ok, 12004));
+}
+
+test refuse_invalid_wire() -> (result: TestResult) {
+    let bad_kind: ty.Shape = ty.describe(13, 0, false, 0, 0, 0, 0);
+    let zero_inner: ty.Shape = ty.describe(6, 8, false, 1, 2, 2, 0);
+    let bad_mode: ty.Shape = ty.describe(9, 0, false, 3, 4, 0, 0);
+    let bad_width: ty.Shape = ty.describe(4, 7, false, 2, 4, 0, 0);
+    return from_assertion(equals_bool(true, bad_kind.error == 1 && zero_inner.error == 2
+        && bad_mode.error == 3 && bad_width.error == 4 && bad_width.data.len == 0, 12005));
+}
+
+test signed_byte_width() -> (result: TestResult) {
+    let value: ty.Shape = ty.describe(3, 8, true, 0, 0, 0, 0);
+    // {"integer":{"bits":8,"signed":true}}
+    let expected: [byte; up_to 1024] = [123,34,105,110,116,101,103,101,114,34,58,123,34,98,105,116,115,34,58,56,44,34,115,105,103,110,101,100,34,58,116,114,117,101,125,125];
+    return from_assertion(equals_bool(true, value.data == expected, 12006));
+}
+
+fn wire(kind: u64, mode: u64, size: u64) -> (result: ty.WireType) {
+    return ty.WireType { kind: kind, bits: 0, negative: false, valid: true,
+                         mode: mode, size: size, inner_mode: 0, inner_size: 0 };
+}
+
+test compact_and_explicit_operands() -> (result: TestResult) {
+    let byte_type: ty.WireType = wire(2, 0, 0);
+    let page: ty.WireType = wire(4, 1, 4096);
+    let compact: ty.Encoding = ty.encode(19, 1, 4096, false, 1, byte_type, page);
+    let explicit: ty.Encoding = ty.encode(19, 0, 4096, false, 4096, byte_type, page);
+    return from_assertion(equals_bool(true, compact.error == 0 && compact.copies == 4096
+        && explicit.error == 0 && explicit.copies == 1 && compact.data == explicit.data, 12011));
+}
+
+test reject_invalid_sequences() -> (result: TestResult) {
+    let exact: ty.WireType = wire(4, 1, 256);
+    let view: ty.WireType = wire(4, 2, 256);
+    let tiny: ty.Encoding = ty.encode(19, 1, 256, false, 1, exact, exact);
+    let count: ty.Encoding = ty.encode(19, 0, 1, false, 2, exact, view);
+    let oversize: ty.Encoding = ty.encode(19, 0, 257, false, 257, exact, view);
+    let short: ty.Encoding = ty.encode(19, 0, 255, false, 255, exact, exact);
+    let update: ty.Encoding = ty.encode(24, 0, 0, false, 5, exact, view);
+    let slice: ty.Encoding = ty.encode(17, 0, 0, false, 3, view, exact);
+    return from_assertion(equals_bool(true, tiny.error == 9 && count.error == 10 && oversize.error == 11
+        && short.error == 11 && update.error == 12 && slice.error == 8 && tiny.copies == 0, 12012));
+}
+
+test preserve_both_nominal_references() -> (result: TestResult) {
+    let src: ty.WireType = wire(8, 1, 12);
+    let dst: ty.WireType = wire(8, 2, 12);
+    let conversion: ty.Encoding = ty.encode(11, 0, 0, false, 1, src, dst);
+    return from_assertion(equals_bool(true, conversion.error == 0 && conversion.source_slot == 5
+        && conversion.result_slot == 5 && conversion.data.len > 0, 12013));
+}
+
+test named_operation_shapes() -> (result: TestResult) {
+    let rec: ty.WireType = wire(5, 0, 0);
+    let empty: ty.Encoding = ty.encode(20, 12, 0, false, 0, rec, rec);
+    let filled: ty.Encoding = ty.encode(20, 12, 1, false, 0, rec, rec);
+    let read: ty.Encoding = ty.encode(31, 1, 1, false, 2, rec, rec);
+    let bad: ty.Encoding = ty.encode(31, 1, 1, false, 1, rec, rec);
+    let missing: ty.Encoding = ty.encode(18, 0, 0, false, 0, rec, rec);
+    let extra: ty.Encoding = ty.encode(21, 0, 2, false, 0, rec, rec);
+    return from_assertion(equals_bool(true, empty.error == 0 && filled.error == 0
+        && filled.data.len > empty.data.len && read.error == 0 && bad.error == 14
+        && missing.error == 15 && extra.error == 15, 12014));
+}
+
+test structural_variants() -> (result: TestResult) {
+    let t: ty.WireType = wire(5, 0, 0);
+    let ret: ty.Encoding = ty.encode(0, 1, 0, false, 0, t, t);
+    let failure: ty.Encoding = ty.encode(0, 1, 3, false, 0, t, t);
+    let unknown: ty.Encoding = ty.encode(0, 1, 4, false, 0, t, t);
+    let attempts: ty.Encoding = ty.encode(0, 2, 1, false, 0, t, t);
+    let sequence: ty.Encoding = ty.encode(0, 2, 2, false, 0, t, t);
+    let absent: ty.Encoding = ty.encode(0, 2, 0, false, 0, t, t);
+    let acyclic: ty.Encoding = ty.encode(0, 4, 0, false, 0, t, t);
+    let cyclic: ty.Encoding = ty.encode(0, 4, 0, true, 0, t, t);
+    return from_assertion(equals_bool(true, ret.error == 0 && failure.error == 0
+        && ret.data != failure.data && unknown.error == 16 && absent.error == 16
+        && sequence.data.len > attempts.data.len && cyclic.data.len > acyclic.data.len, 12015));
+}

@@ -1,0 +1,29 @@
+mncs 0.19;
+module mncs.compiler.c11_cycles.v1;
+
+// Each bit tracks one finite root. Seed outgoing edges only, so a root
+// reaches itself exactly when there is a nonempty path back to it.
+record Edge { from_node: u64, dest: u64 }
+record State { masks: [u64; 1024], changed: bool }
+
+fn spread(st: State, edge: Edge, seeds: [u64; up_to 1024]) -> (result: State) {
+    let old: u64 = st.masks[edge.dest];
+    let bits: u64 = old | st.masks[edge.from_node] | seeds[edge.from_node];
+    if bits == old { return st; }
+    return State { masks: replace(st.masks, edge.dest, bits), changed: true };
+}
+
+fn solve(prior: [u64; up_to 1024], seeds: [u64; up_to 1024], edges: [Edge; up_to 1024]) -> (result: [u64; up_to 1024]) {
+    let empty: [u64; 1024] = [0; 1024];
+    iterate round_index over seeds carrying masks: [u64; 1024] = copy_span(empty, 0, prior, 0, prior.len) {
+        iterate i over edges carrying st: State = State { masks: masks, changed: false } {
+            next st = spread(st, edges[i], seeds);
+        }
+        if !st.changed {
+            let done: [u64; 1024] = st.masks;
+            return done[0..seeds.len];
+        }
+        next masks = st.masks;
+    }
+    return masks[0..seeds.len];
+}

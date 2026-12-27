@@ -1,0 +1,136 @@
+mncs 0.19;
+module mncs.compiler.project_wire.v1;
+use mncs.std.encoding.v1 as encoding;
+use mncs.std.sha256.v1 as sha;
+use mncs.compiler.artifact_digest.v1 as digest;
+
+// A project is encoded in dependency order, root last. Each descriptor is
+// six little-endian words and two copies of its original UTF-8 source ID.
+record Input { key: [byte; up_to 256], size: u64 }
+record Plan {
+    error: u64, stride: u64, pages: u64,
+    header: [byte; up_to 560], rows: [[byte; up_to 560]; 64],
+    page_count: [byte; up_to 560], target: [byte; up_to 560]
+}
+
+fn put(data: [byte; 560], start: u64, value: u64) -> (result: [byte; 560]) {
+    iterate i up_to 8 carrying out: [byte; 560] = data {
+        let b: byte = ((value >> (i * 8)) & 255) as byte;
+        next out = replace(out, start + i, b);
+    }
+    return out;
+}
+
+fn descriptor(input: Input, stride: u64, base: u64, count: u64) -> (result: [byte; up_to 560]) {
+    let n: u64 = input.key.len;
+    let a: [byte; 560] = put(put(put([0; 560], 0, count), 8, base), 16, n);
+    let b: [byte; 560] = copy_span(a, 24, input.key, 0, n);
+    let c: [byte; 560] = copy_span(put(b, 24 + n, n), 32 + n, input.key, 0, n);
+    let d: [byte; 560] = put(put(c, 32 + 2 * n, stride), 40 + 2 * n, input.size);
+    return d[0..48 + 2 * n];
+}
+
+fn identity(name: [byte; up_to 512], root: u64) -> (result: [byte; up_to 560]) {
+    let a: [byte; 560] = put(put([0; 560], 0, root), 8, 512);
+    let b: [byte; 560] = copy_span(a, 16, name, 0, name.len);
+    let c: [byte; 560] = replace(put(b, 528, name.len), 536, 1);
+    return c[0..537];
+}
+
+fn duplicate(inputs: [Input; up_to 64], index: u64, key: [byte; up_to 256]) -> (result: bool) {
+    iterate i over inputs carrying seen: bool = false {
+        if i >= index || seen { return seen; }
+        let prior: Input = inputs[i];
+        next seen = prior.key == key;
+    }
+    return seen;
+}
+
+fn snapshot_header(id: [byte; 64], count: u64) -> (result: [byte; up_to 560]) {
+    let buf: [byte; 560] = put(copy_span(put([0; 560], 0, 64), 8, id, 0, 64), 72, count);
+    return buf[0..80];
+}
+
+fn plan(inputs: [Input; up_to 64], name: [byte; up_to 512], digest: [byte; 64]) -> (result: Plan) {
+    let empty: [byte; up_to 560] = [];
+    let seed: Plan = Plan { error: 0, stride: 1024, pages: 0, header: empty, rows: [empty; 64], page_count: empty, target: empty };
+    if inputs.len == 0 || name.len == 0 { return Plan { ..seed, error: 1 }; }
+    iterate i over inputs carrying st: Plan = seed {
+        let input: Input = inputs[i];
+        if input.key.len == 0 || input.size == 0 || input.size > 1048576 || duplicate(inputs, i, input.key) {
+            return Plan { ..seed, error: 2 };
+        }
+        let count: u64 = (input.size + st.stride - 1) / st.stride;
+        if st.pages + count > 4096 { return Plan { ..seed, error: 3 }; }
+        let row: [byte; up_to 560] = descriptor(input, st.stride, st.pages, count);
+        next st = Plan { ..st, rows: replace(st.rows, i, row), pages: st.pages + count };
+    }
+    let pages: [byte; 560] = put([0; 560], 0, st.pages);
+    return Plan { ..st, header: snapshot_header(digest, inputs.len), page_count: pages[0..8], target: identity(name, inputs.len - 1) };
+}
+
+// Carry a partial block across file boundaries. The project stream includes
+// an eight-byte big-endian length before each source. A source digest
+// covers only its own live bytes, never the framing or final page padding.
+fn absorb(st: sha.DigestState, data: [byte; up_to 1024], k: [u32; 64]) -> (result: sha.DigestState) {
+    let size: u64 = st.buffered + data.len;
+    let blank: [byte; 1088] = [0; 1088];
+    let buf: [byte; 1088] = copy_span(copy_span(blank, 0, st.buf, 0, st.buffered), st.buffered, data, 0, data.len);
+    let empty: [byte; 64] = [0; 64];
+    let blocks: u64 = size / 64;
+    iterate i up_to 16 carrying words: [u32; 8] = st.h {
+        if i >= blocks {
+            return sha.DigestState { h: words, total: st.total + data.len, buffered: size % 64,
+                buf: copy_span(empty, 0, buf, blocks * 64, size % 64) };
+        }
+        next words = digest.full_block(words, copy_span(empty, 0, buf, i * 64, 64), k);
+    }
+    return sha.DigestState { h: words, total: st.total + data.len, buffered: size % 64,
+        buf: copy_span(empty, 0, buf, blocks * 64, size % 64) };
+}
+
+fn hex(raw: [byte; 32]) -> (result: [byte; 64]) {
+    let digits: [byte; 16] = [48,49,50,51,52,53,54,55,56,57,97,98,99,100,101,102];
+    iterate i over raw carrying text: [byte; 64] = [0; 64] {
+        let value: u64 = raw[i] as u64;
+        next text = replace(replace(text, 2 * i, digits[value / 16]), 2 * i + 1, digits[value % 16]);
+    }
+    return text;
+}
+
+record Stream { project: sha.DigestState, file: sha.DigestState, ok: bool }
+record Closure { project: sha.DigestState, hashes: [[byte; 32]; 64], at: u64 }
+record Snapshot { plan: Plan, hashes: [[byte; 32]; 64] }
+
+fn file_digest(pages: [[byte; up_to 1024]; up_to 4096], at: u64, size: u64, prior: sha.DigestState, k: [u32; 64]) -> (result: Stream) {
+    let length: [byte; 8] = encoding.encode_u64(size);
+    let prefix: sha.DigestState = sha.update(prior, length, 8, k);
+    iterate j up_to 1024 carrying st: Stream = Stream { project: prefix, file: sha.init(), ok: true } {
+        if j * 1024 >= size { return st; }
+        let data: [byte; up_to 1024] = pages[at + j];
+        let left: u64 = size - j * 1024;
+        if data.len != select(left < 1024, left, 1024) { return Stream { ..st, ok: false }; }
+        next st = Stream { project: absorb(st.project, data, k), file: absorb(st.file, data, k), ok: true };
+    }
+    return st;
+}
+
+fn snapshot(inputs: [Input; up_to 64], name: [byte; up_to 512], pages: [[byte; up_to 1024]; up_to 4096]) -> (result: Snapshot) {
+    let blank: [byte; 64] = [0; 64];
+    let layout: Plan = plan(inputs, name, blank);
+    let zero: [byte; 32] = [0; 32];
+    let empty: [[byte; 32]; 64] = [zero; 64];
+    if layout.error != 0 { return Snapshot { plan: layout, hashes: empty }; }
+    let invalid: Plan = Plan { ..layout, error: 4 };
+    if layout.pages != pages.len { return Snapshot { plan: invalid, hashes: empty }; }
+    let k: [u32; 64] = sha.standard_round_constants();
+    iterate i over inputs carrying st: Closure = Closure { project: sha.init(), hashes: empty, at: 0 } {
+        let size: u64 = inputs[i].size;
+        let pair: Stream = file_digest(pages, st.at, size, st.project, k);
+        if !pair.ok { return Snapshot { plan: invalid, hashes: empty }; }
+        next st = Closure { project: pair.project, at: st.at + (size + 1023) / 1024,
+            hashes: replace(st.hashes, i, sha.finalize(pair.file, k)) };
+    }
+    let id: [byte; 64] = hex(sha.finalize(st.project, k));
+    return Snapshot { plan: Plan { ..layout, header: snapshot_header(id, inputs.len) }, hashes: st.hashes };
+}

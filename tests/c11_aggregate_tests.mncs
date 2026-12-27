@@ -1,0 +1,31 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_aggregate;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_aggregate.v1 as a;
+
+test copy_checks_live_storage() -> (result: TestResult) {
+    let current: a.Rule = a.sequence_copy();
+    let frozen: a.Rule = a.sequence_copy_frozen();
+    return from_assertion(equals_bool(true, current.arity == 5 && current.prefix.len == 6
+        && frozen.prefix.len == 5 && current.prefix[1] == frozen.prefix[0]
+        && current.prefix[5] == frozen.prefix[4], 12031));
+}
+
+test finite_storage_forms() -> (result: TestResult) {
+    let boxed: a.Rule = a.finite_construct_boxed();
+    let plain: a.Rule = a.finite_construct();
+    let project: a.Rule = a.finite_payload_project_boxed();
+    return from_assertion(equals_bool(true, boxed.tag == plain.tag && boxed.variant != plain.variant
+        && boxed.item != plain.item && boxed.suffix.len > 0 && plain.suffix.len == 0
+        && project.arity == 1 && project.prefix.len == 2, 12032));
+}
+
+test sequence_storage_forms() -> (result: TestResult) {
+    let dynamic: a.Rule = a.sequence_construct();
+    let literal: a.Rule = a.sequence_construct_static();
+    let empty: a.Rule = a.sequence_construct_empty();
+    return from_assertion(equals_bool(true, dynamic.tag == literal.tag && empty.tag == literal.tag
+        && dynamic.item.len > 0 && literal.item != dynamic.item && empty.item.len == 0
+        && empty.suffix.len == 0 && dynamic.suffix == literal.suffix, 12033));
+}

@@ -1,0 +1,16 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_backend_policy;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_backend_policy.v1 as policy;
+
+test admission_precedence() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, policy.observation(63) == 1 && policy.observation(60) == 2
+        && policy.observation(48) == 3 && policy.observation(32) == 4 && policy.observation(0) == 0, 12070));
+}
+
+test portable_limits() -> (result: TestResult) {
+    let caps: policy.C11TargetCapabilities = policy.c11_target_capabilities();
+    return from_assertion(equals_bool(true, caps.max_sequence_capacity == 4096
+        && policy.max_integer_width() == 64 && !caps.supports_simd_vectors && !caps.supports_host_effects, 12071));
+}

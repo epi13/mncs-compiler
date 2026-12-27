@@ -2,8 +2,8 @@
 """Portable ISO C11 non-VM backend (`mncs-c11-0.1`) and qualification harness.
 
 Consumes verified `mncs-selected-ssa` IR emitted by the self-hosted MNCS
-compiler, enforces explicit target-capability admission (mirroring
-`mncs.compiler.c11_backend_policy.v1`), lowers the complete SSA module into
+compiler, enforces target-capability admission projected from
+`mncs.compiler.c11_backend_policy.v1`, lowers the complete SSA module into
 strict portable ISO C11 (`-std=c11 -Wall -Wextra -Werror`), validates and
 compiles it with independent host C11 compilers (`clang` and `gcc`), executes
 the resulting native ELF binaries directly (with ZERO `mncs-vm` dependency at
@@ -14,6 +14,8 @@ independent locked Stage-0 (`6a3f6907`) and canonical `mncs-vm`.
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
+from array import array
 import hashlib
 import json
 import math
@@ -33,35 +35,9 @@ TOOLS_DIR = str(ROOT / "tools")
 if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
-BACKEND_ID = "mncs-c11-0.1"
-QUALIFICATION_SCHEMA = "mncs.compiler.non-vm-backend-qualification/1"
-MAX_C11_SEQUENCE_CAP = 4096
+from native_vm_artifact import _ordered, artifact_bytes, scalar_catalogue
 
-TARGET_CAPABILITY_DECLARATION = {
-    "backend_id": BACKEND_ID,
-    "policy_module": "mncs.compiler.c11_backend_policy.v1",
-    "target_standard": "ISO/IEC 9899:2011 (C11)",
-    "portable_targets": ["x86_64-linux-gnu", "x86_64-linux-musl", "aarch64-linux-gnu", "armv7-linux-gnueabihf", "x86_64-windows-msvc"],
-    "requires_mncs_vm_at_runtime": False,
-    "supported_features": [
-        "integers_1_to_64_bits_signed_and_unsigned",
-        "ieee754_binary64_float",
-        "booleans_and_bytes",
-        "nominal_records",
-        "nominal_finite_enums_with_payloads",
-        "bounded_exact_and_upto_sequences_and_views",
-        "bounded_iterations_with_runtime_bound_enforcement",
-        "multi_function_direct_calls",
-        "checked_wrapping_saturating_trapping_integer_arithmetic",
-        "structured_runtime_traps",
-    ],
-    "unsupported_features_fail_closed": [
-        "host_calls_and_effects",
-        "simd_vectors_and_masks",
-        "integers_wider_than_64_bits",
-        "sequences_exceeding_4096_elements",
-    ],
-}
+QUALIFICATION_SCHEMA = "mncs.compiler.non-vm-backend-qualification/1"
 
 
 def decode_dag_ssa_module(artifact_doc: dict[str, Any]) -> dict[str, Any]:
@@ -70,12 +46,27 @@ def decode_dag_ssa_module(artifact_doc: dict[str, Any]) -> dict[str, Any]:
     if "functions" in mod:
         return mod
     nodes = mod["nodes"]
-    memo: dict[int, Any] = {}
+    root = mod["root"]
+    if type(root) is not int or not nodes or root != len(nodes) - 1:
+        raise ValueError("DAG root must be the final node")
+    rules = admission_catalogue()
+    sizes = array("I")
+    depths = bytearray()
+    referenced = bytearray(len(nodes))
+    referenced[root] = 1
+    values = []
 
-    def dec(i: int) -> Any:
-        if i in memo:
-            return memo[i]
-        n = nodes[i]
+    def child(ref):
+        nonlocal size, depth
+        if type(ref) is not int or not 0 <= ref < len(values):
+            raise ValueError("DAG references must point backward")
+        referenced[ref] = 1
+        size += sizes[ref]
+        depth = max(depth, depths[ref] + 1)
+        return values[ref]
+
+    for n in nodes:
+        size = depth = 1
         if not isinstance(n, dict):
             r = None if n == "Null" else n
         elif "S" in n:
@@ -91,15 +82,35 @@ def decode_dag_ssa_module(artifact_doc: dict[str, Any]) -> dict[str, Any]:
         elif "B" in n:
             r = bool(n["B"])
         elif "A" in n:
-            r = [dec(x) for x in n["A"]]
+            r = [child(x) for x in n["A"]]
         elif "O" in n:
-            r = {dec(k): dec(v) for k, v in n["O"]}
+            r = {}
+            prev = None
+            for k, v in n["O"]:
+                key = child(k)
+                string = isinstance(key, str) and isinstance(nodes[k], dict) and "S" in nodes[k]
+                facts = int(string) | ((prev is not None) << 1)
+                if string and prev is not None and prev < key:
+                    facts |= 4
+                error = rules["keys"][facts]
+                if error == 1:
+                    raise ValueError("object key must be a string node")
+                if error:
+                    raise ValueError("object keys must be unique and sorted")
+                r[key] = child(v)
+                prev = key
         else:
             r = n
-        memo[i] = r
-        return r
-
-    return dec(mod["root"])
+        if depth > rules["depth"] or size > rules["nodes"]:
+            raise ValueError("DAG expansion exceeds decoder limits")
+        sizes.append(size)
+        depths.append(depth)
+        values.append(r)
+    # With strictly backward edges, every disconnected component has
+    # a highest index with no parent. The final root alone is exempt.
+    if 0 in referenced:
+        raise ValueError("unreachable DAG node")
+    return values[root]
 
 
 def _int_val(x: Any) -> int:
@@ -126,15 +137,13 @@ def _type_key(ty: Any) -> str:
 
 
 def _int_c_type(bits: int, signed: bool) -> str:
-    if bits > 64:
-        raise ValueError(f"REFUSED_NON_PORTABLE_ABI: integer width {bits} > 64")
-    if bits <= 8:
-        return "int8_t" if signed else "uint8_t"
-    if bits <= 16:
-        return "int16_t" if signed else "uint16_t"
-    if bits <= 32:
-        return "int32_t" if signed else "uint32_t"
-    return "int64_t" if signed else "uint64_t"
+    if bits > _POLICY["bits"]:
+        raise ValueError(f"{_decision(32)}: integer width {bits} > {_POLICY['bits']}")
+    rows = type_catalogue()[1]
+    for row in rows:
+        if bits <= row["ceiling"]:
+            return row["signed_type" if signed else "unsigned_type"]
+    raise ValueError("missing portable integer storage row")
 
 
 class C11LoweringError(RuntimeError):
@@ -144,11 +153,170 @@ class C11LoweringError(RuntimeError):
         self.detail = detail
 
 
+def _verified_catalogue(name, expected):
+    raw = (ROOT / "bootstrap" / (name + ".json")).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError(f"{name} catalogue digest mismatch")
+    data = json.loads(raw)
+    source = ROOT / "src/compiler" / (name + ".mncs")
+    if hashlib.sha256(source.read_bytes()).hexdigest() != data["source_sha256"]:
+        raise ValueError(f"stale {name} catalogue")
+    return data
+
+
+_POLICY = _verified_catalogue("c11_backend_policy", "e63ad43cf03f42205020fb2cde0bd301518a0728747c0f8a458d5e729fbbb0bc")
+TARGET_CAPABILITY_DECLARATION = _POLICY["declaration"]
+BACKEND_ID = TARGET_CAPABILITY_DECLARATION["backend_id"]
+MAX_C11_SEQUENCE_CAP = _POLICY["capacity"]
+_EXACT = {rule["tag"]: rule for rule in _POLICY["rules"] if not rule["prefix"]}
+_PREFIX = tuple(rule for rule in _POLICY["rules"] if rule["prefix"])
+
+
+def _decision(facts):
+    return _POLICY["codes"][_POLICY["decisions"][facts]]
+
+
+@lru_cache(maxsize=256)
+def _instruction_rule(tag):
+    if tag in _EXACT:
+        return _EXACT[tag]
+    return next((rule for rule in _PREFIX if tag.startswith(rule["tag"])), None)
+
+
+@lru_cache(maxsize=1)
+def admission_catalogue():
+    return _verified_catalogue("artifact_admission", "bcff59af4361a829cc94c5f92c7b3496c06835ab0713da361eb2aa30cdba6b4b")
+
+
+@lru_cache(maxsize=1)
+def codec_catalogue():
+    return _verified_catalogue("c11_codec", "c89a6556ff06e97ae632345bd140c9b6987b4d42c75ff6986ba7766b0f4b4a0f")["forms"]
+
+
+def _form(key, **values):
+    return codec_catalogue()[key].format(**values)
+
+
+def _emit_form(lines, indent, key, **values):
+    lines.extend(indent + line for line in _form(key, **values).splitlines())
+
+
+def _codec_kind(ty):
+    if ty in ("bool", "Bool"):
+        return "bool"
+    if ty in ("byte", "Byte"):
+        return "byte"
+    if isinstance(ty, dict):
+        if "integer" in ty:
+            return "signed" if ty["integer"]["signed"] else "unsigned"
+        for kind in ("float", "record", "finite", "sequence"):
+            if kind in ty:
+                return kind
+    raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"cannot serialize {ty!r}")
+
+
+@lru_cache(maxsize=1)
+def runtime_catalogue():
+    return _verified_catalogue("c11_runtime", "1b5507d18a57deca810faece6b7674a93f61d96b98cedd31ce4b4e627be26b32")
+
+
+@lru_cache(maxsize=1)
+def conversion_catalogue():
+    data = _verified_catalogue("c11_conversions", "0038b30e88954ee39e406e764667890518ccdefefff7995069f7b7c803724254")
+    return tuple(tuple(row) for row in data["choices"]), tuple(data["statements"]), tuple(data["maxima"])
+
+
+@lru_cache(maxsize=1)
+def aggregate_catalogue():
+    data = _verified_catalogue("c11_aggregate", "f68951c38fa01d2cc73b7b93b7f500a58168fc0afee2a7526a099ca51a8183fb")
+    return {(r["tag"], r["variant"]): (r["arity"], tuple(r["prefix"]), r["item"], r["suffix"])
+            for r in data["rules"]}
+
+
+@lru_cache(maxsize=1)
+def type_catalogue():
+    data = _verified_catalogue("c11_types", "23d3b5b0a21dd7e6c627f4e496f31f9ae9c14a9d7084ab17015a7b0a4c1a8a62")
+    return {row["name"]: row["text"] for row in data["forms"]}, data["storage"]
+
+
+def _layout(kind, **values):
+    return type_catalogue()[0][kind].format(**values)
+
+
+@lru_cache(maxsize=1)
+def flow_catalogue():
+    data = _verified_catalogue("c11_flow", "7399dc61f90b92765b72ffe313cde2e969d1b64c7339487f1489b3dc11d74357")
+    forms = {row["name"]: row["text"] for row in data["forms"]}
+    edges = {}
+    for edge in data["edges"]:
+        edges.setdefault(edge["tag"], []).append(edge)
+    return forms, edges
+
+
+def _conversion_class(ty):
+    if ty in ("byte", "Byte"):
+        return 1
+    if isinstance(ty, dict):
+        if "float" in ty:
+            return 4
+        if "integer" in ty:
+            return 3 if ty["integer"]["signed"] else 2
+    return 0
+
+
+def _ordered_names(names):
+    return _ordered(list(names), lambda name: name)
+
+
+def _recursive_roots(adj, roots):
+    if not roots:
+        return set()  # The cycle solver's own schema contains only records.
+    from bootstrap_gen9 import run_tool
+
+    # Pack at most 512 edges so even disjoint endpoints fit 1024 slots.
+    edges = [(src, dst) for src in _ordered_names(adj) for dst in _ordered_names(adj[src]) if dst in adj]
+    pages = []
+    for start in range(0, len(edges), 512):
+        chunk = edges[start:start + 512]
+        nodes = _ordered_names({node for pair in chunk for node in pair})
+        slots = {node: i for i, node in enumerate(nodes)}
+        pairs = [slots[node] for src, dst in chunk for node in (dst, src)]
+        pages.append((nodes, [len(chunk), *pairs]))
+
+    recursive = set()
+    for start in range(0, len(roots), 64):
+        seeds = {node: 1 << i for i, node in enumerate(roots[start:start + 64])}
+        masks = dict.fromkeys(adj, 0)
+        # A page computes its complete local closure. Exchange boundary
+        # values until stable when paths cross page boundaries.
+        for _ in range(len(adj) + 1):
+            changed = False
+            for nodes, pairs in pages:
+                prior = [masks[node] for node in nodes]
+                words = [len(nodes), *prior, len(nodes), *(seeds.get(node, 0) for node in nodes), *pairs]
+                result = run_tool("c11_cycles", struct.pack(f"<{len(words)}Q", *words))
+                if result != prior:
+                    masks.update(zip(nodes, result, strict=True))
+                    changed = True
+            if not changed or len(pages) == 1:
+                break
+        else:
+            raise ValueError("C11 cycle closure failed to converge")
+        recursive.update(node for node, bit in seeds.items() if masks[node] & bit)
+    return recursive
+
+
 class C11Emitter:
     """Deterministic SSA -> strict ISO C11 lowerer."""
 
-    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False, static_byte_literals: bool = False):
+    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False, static_byte_literals: bool = False, bootstrap_compat: bool = False, ordering_seed: bool = False):
         self.static_byte_literals = static_byte_literals
+        # Only the hash-checked Gen 9 and 10 compiler rebuilds reproduce the
+        # original widening guards and pre-exact-length runtime driver.
+        self.bootstrap_compat = bootstrap_compat
+        # Only the pinned sorter seed may consume its already ordered
+        # record layouts directly. Its generated C and ELF are checked.
+        self.ordering_seed = ordering_seed
         self.direct_checked_add = direct_checked_add
         self.mod = ssa_module
         self.type_names: dict[str, str] = {}
@@ -159,6 +327,8 @@ class C11Emitter:
         self.boxed_finites: set[str] = set()
         self.finite_struct_names: dict[str, str] = {}
         self.seq_info: dict[str, tuple[str, Any, int]] = {}
+        self.read_protos = []
+        self.read_bodies = []
         self.print_protos: list[str] = []
         self.print_bodies: list[str] = []
         self.printed_helpers: set[str] = set()
@@ -204,49 +374,40 @@ class C11Emitter:
                     pfty = pf["ty"] if isinstance(pf, dict) else pf[1]
                     self._collect_referenced_nominals(pfty, deps)
             adj[fid] = deps
-        recursive_finites: set[str] = set()
-        for fid in self.finite_schema_by_id:
-            # BFS from fid's outgoing edges; if fid is reachable, it is recursive.
-            seen: set[str] = set()
-            stack = list(adj.get(fid, ()))
-            while stack:
-                cur = stack.pop()
-                if cur == fid:
-                    recursive_finites.add(fid)
-                    break
-                if cur in seen:
-                    continue
-                seen.add(cur)
-                stack.extend(adj.get(cur, ()))
-        return recursive_finites
+        return _recursive_roots(adj, _ordered_names(self.finite_schema_by_id))
 
     def check_capabilities(self) -> None:
-        """Fail-closed capability check matching `mncs.compiler.c11_backend_policy.v1`."""
+        """Collect SSA observations and apply the native decision precedence."""
+        facts = 0
+        details = {}
         for fn in self.mod.get("functions", []):
             for blk in fn.get("blocks", []):
                 for ins in blk.get("instructions", []):
-                    k = ins["kind"]
-                    if isinstance(k, str):
-                        if k == "Effect":
-                            raise C11LoweringError("REFUSED_HOST_EFFECT", "Effect instruction is not permitted on mncs-c11-0.1")
+                    kind = ins["kind"]
+                    tag = kind if isinstance(kind, str) else next(iter(kind))
+                    rule = _instruction_rule(tag)
+                    if rule is None:
                         continue
-                    tag = next(iter(k.keys()))
-                    if tag in ("HostCall", "Effect"):
-                        raise C11LoweringError("REFUSED_HOST_EFFECT", f"{tag} is not permitted on mncs-c11-0.1")
-                    if tag.startswith("Vector") or tag.startswith("Mask"):
-                        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"SIMD instruction {tag} is unsupported on mncs-c11-0.1")
-                    if tag == "RuntimeCheck":
-                        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"instruction {tag} is unsupported on mncs-c11-0.1")
-                    if tag == "FloatIntrinsic":
-                        fn_name = k[tag].get("function")
-                        if fn_name not in ("sin", "cos", "neg"):
-                            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"unsupported float intrinsic {fn_name!r}")
+                    if rule["intrinsic"]:
+                        data = kind[tag] if isinstance(kind, dict) else None
+                        name = data.get("function") if isinstance(data, dict) else None
+                        if name in scalar_catalogue()[2][tag][1]:
+                            continue
+                        detail = f"unsupported float intrinsic {name!r}"
+                    else:
+                        detail = f"{tag} is not permitted on {BACKEND_ID}"
+                    facts |= rule["fact"]
+                    details.setdefault(_decision(rule["fact"]), detail)
+        if facts:
+            code = _decision(facts)
+            if code != _decision(0):
+                raise C11LoweringError(code, details[code])
 
     def c_type(self, ty: Any) -> str:
         if ty == "bool" or ty == "Bool":
-            return "bool"
+            return _layout("boolean")
         if ty == "byte" or ty == "Byte":
-            return "uint8_t"
+            return _layout("byte_type")
         if isinstance(ty, dict):
             if "integer" in ty:
                 info = ty["integer"]
@@ -255,7 +416,7 @@ class C11Emitter:
                 bits = _int_val(ty["float"]["bits"])
                 if bits != 64:
                     raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"float width {bits} unsupported")
-                return "double"
+                return _layout("float_type")
             if "vector" in ty or "mask" in ty:
                 raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"SIMD type {ty!r} unsupported")
             if "record" in ty:
@@ -265,7 +426,7 @@ class C11Emitter:
             if "sequence" in ty:
                 return self._register_sequence(ty)
             if "named" in ty and ty["named"] == "bool":
-                return "bool"
+                return _layout("boolean")
         raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"unsupported BodyType {ty!r}")
 
     def _register_record(self, ty: dict[str, Any]) -> str:
@@ -282,18 +443,18 @@ class C11Emitter:
                 norm_fields.append((f["name"], f["ty"]))
             else:
                 norm_fields.append((f[0], f[1]))
-        fields = sorted(norm_fields, key=lambda p: p[0])
+        fields = norm_fields if self.ordering_seed else _ordered(norm_fields, key=lambda p: p[0])
         field_ctys = [(fname, self.c_type(fty)) for fname, fty in fields]
-        cname = f"mncs_rec_{len(self.type_names)}"
+        cname = _layout("record", i=len(self.type_names))
         self.type_names[key] = cname
         self.record_fields[cname] = fields
-        lines = [f"typedef struct {cname} {{"]
+        lines = [_layout("start", name=cname)]
         if not field_ctys:
-            lines.append("    uint8_t _empty;")
+            lines.append(_layout("empty"))
         else:
             for fname, fct in field_ctys:
-                lines.append(f"    {fct} f_{fname};")
-        lines.append(f"}} {cname};")
+                lines.append(_layout("field", type=fct, field=fname))
+        lines.append(_layout("end", name=cname))
         self.type_defs.append("\n".join(lines))
         return cname
 
@@ -321,55 +482,31 @@ class C11Emitter:
                 "discriminant": _int_val(v["discriminant"]),
                 "payload": norm_payload,
             })
-        variants = sorted(norm_variants, key=lambda v: _int_val(v["discriminant"]))
-        struct_name = f"mncs_fin_{len(self.type_names)}"
+        variants = _ordered(norm_variants, key=lambda v: _int_val(v["discriminant"]))
         if is_boxed:
-            val_ct = f"{struct_name}_ptr"
-            self.type_names[key] = val_ct
-            self.boxed_finites.add(val_ct)
-            self.finite_struct_names[val_ct] = struct_name
-            self.finite_variants[val_ct] = variants
-            self.forward_decls.append(f"typedef struct {struct_name} {struct_name}; typedef const struct {struct_name} *{val_ct};")
-            var_structs: list[tuple[int, list[tuple[str, str]]]] = []
-            for v in variants:
-                disc = _int_val(v["discriminant"])
-                pfields = [(pf["name"], self.c_type(pf["ty"])) for pf in v.get("payload", [])]
-                var_structs.append((disc, pfields))
-            lines = [f"struct {struct_name} {{", "    uint32_t tag;"]
-            has_any_payload = any(pfields for _, pfields in var_structs)
-            if has_any_payload:
-                lines.append("    union {")
-                for disc, pfields in var_structs:
-                    if pfields:
-                        lines.append("        struct {")
-                        for pf_name, pf_ct in pfields:
-                            lines.append(f"            {pf_ct} f_{pf_name};")
-                        lines.append(f"        }} v_{disc};")
-                lines.append("    } u;")
-            lines.append("};")
-            self.type_defs.append("\n".join(lines))
-            return val_ct
-        var_structs = []
-        for v in variants:
-            disc = _int_val(v["discriminant"])
-            pfields = [(pf["name"], self.c_type(pf["ty"])) for pf in v.get("payload", [])]
-            var_structs.append((disc, pfields))
-        cname = f"mncs_fin_{len(self.type_names)}"
-        self.type_names[key] = cname
-        self.finite_struct_names[cname] = cname
+            # Bind the pointer before traversing a recursive payload.
+            struct_name = _layout("finite", i=len(self.type_names))
+            cname = _layout("pointer", name=struct_name)
+            self.type_names[key] = cname
+            self.boxed_finites.add(cname)
+            self.forward_decls.append(_layout("forward", name=struct_name, ptr=cname))
+        members = []
+        for variant in variants:
+            if not variant["payload"]:
+                continue
+            members.append(_layout("variant"))
+            for field in variant["payload"]:
+                members.append(_layout("payload", type=self.c_type(field["ty"]), field=field["name"]))
+            members.append(_layout("member", disc=variant["discriminant"]))
+        if not is_boxed:
+            struct_name = cname = _layout("finite", i=len(self.type_names))
+            self.type_names[key] = cname
+        self.finite_struct_names[cname] = struct_name
         self.finite_variants[cname] = variants
-        lines = [f"typedef struct {cname} {{", "    uint32_t tag;"]
-        has_any_payload = any(pfields for _, pfields in var_structs)
-        if has_any_payload:
-            lines.append("    union {")
-            for disc, pfields in var_structs:
-                if pfields:
-                    lines.append("        struct {")
-                    for pf_name, pf_ct in pfields:
-                        lines.append(f"            {pf_ct} f_{pf_name};")
-                    lines.append(f"        }} v_{disc};")
-            lines.append("    } u;")
-        lines.append(f"}} {cname};")
+        lines = [_layout("boxed" if is_boxed else "start", name=struct_name), _layout("tag")]
+        if members:
+            lines.extend([_layout("union"), *members, _layout("union_end")])
+        lines.append(_layout("boxed_end" if is_boxed else "end", name=struct_name))
         self.type_defs.append("\n".join(lines))
         return cname
 
@@ -377,30 +514,31 @@ class C11Emitter:
         seq = ty["sequence"]
         cap = _bound_ceiling(seq["bound"])
         if cap > MAX_C11_SEQUENCE_CAP:
-            raise C11LoweringError("REFUSED_EXCESS_SEQUENCE_BOUND", f"sequence capacity {cap} > {MAX_C11_SEQUENCE_CAP}")
+            raise C11LoweringError(_decision(16), f"sequence capacity {cap} > {MAX_C11_SEQUENCE_CAP}")
         elem_ty = seq["element"]
         elem_ct = self.c_type(elem_ty)
         key = f"seq::{elem_ct}"
         if key in self.type_names:
             return self.type_names[key]
-        cname = f"mncs_seq_{len(self.type_names)}"
+        cname = _layout("sequence", i=len(self.type_names))
         self.type_names[key] = cname
         self.seq_info[cname] = (elem_ct, elem_ty, cap)
-        self.type_defs.append(
-            f"typedef struct {cname} {{\n    uint64_t len;\n    const {elem_ct} *data;\n}} {cname};"
-        )
+        self.type_defs.append(_layout("slice", name=cname, type=elem_ct))
         return cname
 
     def _emit_fn_signature(self, fn: dict[str, Any]) -> str:
         cname = self.fn_c_names[fn["identity"]]
         ret_ct = self.c_type(fn["outputs"][0]["ty"]) if fn.get("outputs") else "void"
-        params = [f"{self.c_type(inp['ty'])} arg_{i}" for i, inp in enumerate(fn.get("inputs", []))]
+        forms, _ = flow_catalogue()
+        params = [forms["parameter"].format(type=self.c_type(inp["ty"]), i=i)
+                  for i, inp in enumerate(fn.get("inputs", []))]
         param_str = ", ".join(params) if params else "void"
-        return f"static {ret_ct} {cname}({param_str})"
+        return forms["signature"].format(result=ret_ct, name=cname, args=param_str)
 
     def _emit_function(self, fn: dict[str, Any]) -> str:
         sig = self._emit_fn_signature(fn)
-        lines = [f"{sig} {{"]
+        forms, edges = flow_catalogue()
+        lines = [forms["start"].format(signature=sig)]
         # Assign dense variable names to every SSA value in this function
         val_var: dict[str, str] = {}
         val_ty: dict[str, Any] = {}
@@ -425,15 +563,15 @@ class C11Emitter:
 
         # Declare all SSA locals zero-initialized (ISO C11 safe)
         for vid, vname in val_var.items():
-            lines.append(f"    {val_ct[vid]} {vname}; memset(&{vname}, 0, sizeof({vname}));")
+            lines.append(forms["local"].format(type=val_ct[vid], value=vname))
         for i, inp in enumerate(fn.get("inputs", [])):
-            lines.append(f"    {val_var[inp['identity']]} = arg_{i};")
+            lines.append(forms["argument"].format(value=val_var[inp["identity"]], i=i))
 
         # Iteration bound counters
         regions = fn.get("bounded_iterations", [])
         nested_by_region: list[list[int]] = []
         for ri, reg in enumerate(regions):
-            lines.append(f"    uint64_t iter_{ri} = 0; (void)iter_{ri};")
+            lines.append(forms["counter"].format(i=ri))
             body_set = set(reg.get("body_blocks", []))
             nested = [
                 oi for oi, other in enumerate(regions)
@@ -445,28 +583,28 @@ class C11Emitter:
         referenced_blocks: set[int] = set()
         if fn.get("blocks"):
             referenced_blocks.add(0)
-            lines.append("    goto blk_0;")
+            lines.append(forms["entry"])
         for blk in fn.get("blocks", []):
             term = blk["terminator"]
             ttag = next(iter(term.keys()))
             tbody = term[ttag]
-            if ttag == "Branch":
-                referenced_blocks.add(block_idx_by_id[tbody["target"]])
-            elif ttag == "ConditionalBranch":
-                referenced_blocks.add(block_idx_by_id[tbody["then_target"]])
-                referenced_blocks.add(block_idx_by_id[tbody["else_target"]])
+            for edge in edges.get(ttag, ()):
+                target = tbody[edge["target"]]
+                if target not in block_idx_by_id:
+                    raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "unknown branch target")
+                referenced_blocks.add(block_idx_by_id[target])
 
         for bi, blk in enumerate(fn.get("blocks", [])):
             if bi not in referenced_blocks:
                 continue
-            lines.append(f"blk_{bi}:;")
+            lines.append(forms["label"].format(i=bi))
             # Region iteration entry accounting
             for ri, reg in enumerate(regions):
                 if reg["body_entry"] == blk["identity"]:
                     for ni in nested_by_region[ri]:
-                        lines.append(f"    iter_{ni} = 0;")
+                        lines.append(forms["reset"].format(i=ni))
                     bound = _int_val(reg["bound"])
-                    lines.append(f"    iter_{ri} += 1; if (iter_{ri} > {bound}ULL) mncs_trap(\"iteration bound exceeded\");")
+                    lines.append(forms["increment"].format(i=ri, bound=bound))
 
             byte_literals: dict[str, int] = {}
             for ins in blk.get("instructions", []):
@@ -476,50 +614,39 @@ class C11Emitter:
             term = blk["terminator"]
             ttag = next(iter(term.keys()))
             tbody = term[ttag]
-            if ttag == "Return":
+            if ttag in edges:
+                for edge in edges[ttag]:
+                    if edge["opening"]:
+                        lines.append(edge["opening"].format(condition=val_var[tbody["condition"]]))
+                    target = block_idx_by_id[tbody[edge["target"]]]
+                    params = fn["blocks"][target].get("parameters", [])
+                    args = tbody.get(edge["arguments"], [])
+                    if len(args) != len(params):
+                        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "branch argument count mismatch")
+                    indent = edge["indent"]
+                    if params:
+                        lines.append(indent + forms["begin_moves"].format())
+                        for i, (param, arg) in enumerate(zip(params, args)):
+                            lines.append(indent + forms["capture"].format(
+                                type=val_ct[param["identity"]], i=i, value=val_var[arg]))
+                        for i, param in enumerate(params):
+                            lines.append(indent + forms["commit"].format(value=val_var[param["identity"]], i=i))
+                        lines.append(indent + forms["end_moves"].format())
+                    lines.append(indent + forms["jump"].format(i=target))
+                    if edge["closing"]:
+                        lines.append(edge["closing"].format())
+            elif ttag == "Return":
                 vals = tbody.get("values", [])
-                if vals:
-                    lines.append(f"    return {val_var[vals[0]]};")
-                else:
-                    lines.append("    return;")
-            elif ttag == "Branch":
-                self._emit_branch(lines, tbody["target"], tbody.get("arguments", []), block_idx_by_id, fn, val_var, val_ct)
-            elif ttag == "ConditionalBranch":
-                cond = val_var[tbody["condition"]]
-                lines.append(f"    if ({cond}) {{")
-                self._emit_branch(lines, tbody["then_target"], tbody.get("then_arguments", []), block_idx_by_id, fn, val_var, val_ct, indent="        ")
-                lines.append("    } else {")
-                self._emit_branch(lines, tbody["else_target"], tbody.get("else_arguments", []), block_idx_by_id, fn, val_var, val_ct, indent="        ")
-                lines.append("    }")
+                if len(vals) != len(fn.get("outputs", [])) or len(vals) > 1:
+                    raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "return value count mismatch")
+                lines.append(forms["Return"].format(value=val_var[vals[0]]) if vals else forms["void_return"])
             elif ttag == "Failure":
-                lines.append(f"    mncs_trap(\"failure terminator reached\");")
+                lines.append(forms["Failure"])
             else:
                 raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"unsupported terminator {ttag}")
 
-        lines.append("}")
+        lines.append(forms["end"].format())
         return "\n".join(lines)
-
-    def _emit_branch(
-        self,
-        lines: list[str],
-        target_id: str,
-        args: list[str],
-        block_idx_by_id: dict[str, int],
-        fn: dict[str, Any],
-        val_var: dict[str, str],
-        val_ct: dict[str, str],
-        indent: str = "    ",
-    ) -> None:
-        tbi = block_idx_by_id[target_id]
-        params = fn["blocks"][tbi].get("parameters", [])
-        if params:
-            lines.append(f"{indent}{{")
-            for pi, (p, a) in enumerate(zip(params, args)):
-                lines.append(f"{indent}    {val_ct[p['identity']]} _b_{pi} = {val_var[a]};")
-            for pi, p in enumerate(params):
-                lines.append(f"{indent}    {val_var[p['identity']]} = _b_{pi};")
-            lines.append(f"{indent}}}")
-        lines.append(f"{indent}goto blk_{tbi};")
 
     def _emit_inst(
         self,
@@ -538,28 +665,27 @@ class C11Emitter:
         out_ct = val_ct[outs[0]["identity"]] if outs else None
 
         if k == "BooleanNot":
-            lines.append(f"    {out_v} = !({val_var[inps[0]]});")
-            return
-        if not isinstance(k, dict):
+            tag, body = k, {}
+        elif isinstance(k, dict):
+            tag = next(iter(k))
+            body = k[tag]
+        else:
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"unsupported instruction {k!r}")
-        tag = next(iter(k.keys()))
-        body = k[tag]
 
         if tag == "Constant":
             val = _int_val(body["value"])
             if self.static_byte_literals and out_ct == "uint8_t" and 0 <= val <= 255:
                 byte_literals[outs[0]["identity"]] = val
+            forms, _ = flow_catalogue()
             if out_ct == "bool":
-                lines.append(f"    {out_v} = {1 if val else 0};")
+                lines.append(forms["boolean"].format(out=out_v, value=int(bool(val))))
             elif out_ct == "int64_t" and val == -(1 << 63):
-                lines.append(f"    {out_v} = INT64_MIN;")
-            elif out_ct.startswith("uint"):
-                lines.append(f"    {out_v} = ({out_ct}){val}ULL;")
+                lines.append(forms["minimum"].format(out=out_v))
             else:
-                lines.append(f"    {out_v} = ({out_ct}){val}LL;")
+                form = forms["unsigned" if out_ct.startswith("uint") else "signed"]
+                lines.append(form.format(out=out_v, type=out_ct, value=val))
         elif tag == "FloatConstant":
-            bits = _int_val(body["bits"])
-            lines.append(f"    {out_v} = mncs_f64_from_bits({bits}ULL);")
+            lines.append(flow_catalogue()[0]["floating"].format(out=out_v, value=_int_val(body["bits"])))
         elif tag == "Integer":
             op = body["operator"]
             ot = body["operand_type"]
@@ -569,160 +695,118 @@ class C11Emitter:
             lv = val_var[inps[0]]
             rv = val_var[inps[1]]
             intent_name = intent if isinstance(intent, str) else next(iter(intent.keys()))
-            # Keep legacy source reproducible. In hot reductions, string dispatch
-            # can survive -O2 and execute twice per byte (sum and loop index).
-            if self.direct_checked_add and not signed and op == "add" and intent_name.lower() == "checked":
-                lines.append(f'    if ((uint64_t){rv} > mncs_u_mask({bits}) - (uint64_t){lv}) mncs_trap("uint add overflow");')
-                lines.append(f"    {out_v} = ({out_ct})((uint64_t){lv} + (uint64_t){rv});")
+            if not self.bootstrap_compat:
+                mode = intent_name.lower()
+                key = "checked" if mode == "trapping" else mode
+                if key not in ("checked", "wrapping", "saturating") or not 1 <= bits <= 64:
+                    raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid integer intent or width")
+                template = scalar_catalogue()[1].get((("signed_" if signed else "") + key, op))
+                if not template:
+                    raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid integer arithmetic operation")
+                if signed:
+                    high = (1 << (bits - 1)) - 1
+                    expr = template.format(a=f"(int64_t){lv}", b=f"(int64_t){rv}", bits=bits,
+                                           lo=f"(-{high}LL - 1LL)", hi=f"{high}LL")
+                else:
+                    mask = f"{(1 << bits) - 1}ULL"
+                    left, right = f"(uint64_t){lv}", f"(uint64_t){rv}"
+                    if mode == "wrapping":
+                        left, right = f"({left} & {mask})", f"({right} & {mask})"
+                    if self.direct_checked_add and mode == "checked" and op == "add":
+                        mask = f"mncs_u_mask({bits})"
+                    expr = template.format(a=left, b=right, bits=bits, max=mask)
+                    if mode == "wrapping":
+                        expr = f"({expr}) & {mask}"
+                lines.append(f"    {out_v} = ({out_ct})({expr});")
             elif signed:
                 lines.append(f"    {out_v} = ({out_ct})mncs_i_op_{intent_name.lower()}(\"{op}\", (int64_t){lv}, (int64_t){rv}, {bits});")
             else:
                 lines.append(f"    {out_v} = ({out_ct})mncs_u_op_{intent_name.lower()}(\"{op}\", (uint64_t){lv}, (uint64_t){rv}, {bits});")
-        elif tag == "IntegerCompare":
-            pred = body["predicate"]
-            c_op = {"eq": "==", "ne": "!=", "lt": "<", "le": "<=", "gt": ">", "ge": ">="}[pred]
-            lines.append(f"    {out_v} = ({val_var[inps[0]]} {c_op} {val_var[inps[1]]});")
-        elif tag == "Float":
-            op = body["operator"]
-            lines.append(f"    {out_v} = mncs_f64_op(\"{op}\", {val_var[inps[0]]}, {val_var[inps[1]]});")
-        elif tag == "FloatCompare":
-            pred = body["predicate"]
-            lines.append(f"    {out_v} = mncs_f64_cmp(\"{pred}\", {val_var[inps[0]]}, {val_var[inps[1]]});")
-        elif tag == "FloatIntrinsic":
-            fn_name = body["function"]
-            lines.append(f"    {out_v} = mncs_f64_intrinsic(\"{fn_name}\", {val_var[inps[0]]});")
-        elif tag == "BooleanOp":
-            op = "&&" if body["operator"] == "and" else "||"
-            lines.append(f"    {out_v} = ({val_var[inps[0]]} {op} {val_var[inps[1]]});")
-        elif tag == "BooleanCompare":
-            op = "==" if body["predicate"] == "eq" else "!="
-            lines.append(f"    {out_v} = ({val_var[inps[0]]} {op} {val_var[inps[1]]});")
-        elif tag == "ByteBitwise":
-            op = {"and": "&", "or": "|", "xor": "^"}[body["operator"]]
-            lines.append(f"    {out_v} = (uint8_t)({val_var[inps[0]]} {op} {val_var[inps[1]]});")
-        elif tag == "ByteShift":
-            op = "<<" if body["operator"] == "shl" else ">>"
-            lines.append(f"    {out_v} = (uint8_t)({val_var[inps[0]]} {op} ((uint64_t){val_var[inps[1]]} % 8ULL));")
-        elif tag == "ByteCompare":
-            c_op = {"eq": "==", "ne": "!=", "lt": "<", "le": "<=", "gt": ">", "ge": ">="}[body["predicate"]]
-            lines.append(f"    {out_v} = ({val_var[inps[0]]} {c_op} {val_var[inps[1]]});")
-        elif tag == "Select":
-            lines.append(f"    {out_v} = {val_var[inps[0]]} ? {val_var[inps[1]]} : {val_var[inps[2]]};")
+        elif tag in scalar_catalogue()[2]:
+            field, forms, arity = scalar_catalogue()[2][tag]
+            name = body.get(field) if field else None
+            template = forms.get(name)
+            if not template or len(outs) != 1 or len(inps) != arity:
+                raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"invalid {tag} operation {name!r}")
+            if tag == "ByteSequenceCompare" and (
+                out_ct != "bool" or any(val_ct[x] not in self.seq_info or self.seq_info[val_ct[x]][1] not in ("byte", "Byte")
+                                        for x in inps)
+            ):
+                raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid byte sequence comparison")
+            args = [val_var[x] for x in inps]
+            if self.bootstrap_compat and tag in ("Float", "FloatCompare", "FloatIntrinsic"):
+                helper = {"Float": "op", "FloatCompare": "cmp", "FloatIntrinsic": "intrinsic"}[tag]
+                lines.append(f'    {out_v} = mncs_f64_{helper}("{name}", {", ".join(args)});')
+            else:
+                text = template.format(out=out_v, a=args[0], b=args[-1])
+                lines.extend("    " + line for line in text.splitlines())
+        elif tag == "Convert":
+            self._emit_convert(lines, out_v, out_ct, val_var[inps[0]], body["from"], body["to"])
+        else:
+            self._emit_aggregate(lines, tag, body, inps, val_var, val_ct, out_v, out_ct, byte_literals)
+
+    def _emit_aggregate(self, lines, tag, body, inputs, names, types, out, out_type, literals):
+        variant = ""
+        values = dict(out=out, line=len(lines))
+        fields = None
+        if tag == "Call":
+            if out is None:
+                variant = "void"
+            values.update(callee=self.fn_c_names[body["function"]], args=", ".join(names[x] for x in inputs))
         elif tag == "RecordConstruct":
-            fnames = body["field_names"]
-            lines.append(f"    memset(&{out_v}, 0, sizeof({out_v}));")
-            for fn_k, iv in zip(fnames, inps):
-                lines.append(f"    {out_v}.f_{fn_k} = {val_var[iv]};")
+            fields = body["field_names"]
         elif tag == "RecordProject":
-            lines.append(f"    {out_v} = {val_var[inps[0]]}.f_{body['field']};")
-        elif tag == "FiniteConstruct":
-            disc = _int_val(body["discriminant"])
-            pfields = body.get("payload_fields", [])
-            if out_ct in self.boxed_finites:
-                sname = self.finite_struct_names[out_ct]
-                pv = f"_fp_{len(lines)}"
-                lines.append(f"    struct {sname} *{pv} = (struct {sname} *)mncs_arena_alloc(sizeof(struct {sname}));")
-                lines.append(f"    {pv}->tag = {disc}U;")
-                for pf, iv in zip(pfields, inps):
-                    lines.append(f"    {pv}->u.v_{disc}.f_{pf} = {val_var[iv]};")
-                lines.append(f"    {out_v} = {pv};")
+            values["field"] = body["field"]
+        elif tag in ("FiniteConstruct", "FinitePayloadProject", "FiniteIsVariant"):
+            values["disc"] = _int_val(body["discriminant"])
+            if tag == "FiniteConstruct":
+                fields = body.get("payload_fields", [])
+                if out_type in self.boxed_finites:
+                    variant = "boxed"
+                    values["structure"] = self.finite_struct_names[out_type]
             else:
-                lines.append(f"    memset(&{out_v}, 0, sizeof({out_v}));")
-                lines.append(f"    {out_v}.tag = {disc}U;")
-                for pf, iv in zip(pfields, inps):
-                    lines.append(f"    {out_v}.u.v_{disc}.f_{pf} = {val_var[iv]};")
-        elif tag == "FiniteIsVariant":
-            disc = _int_val(body["discriminant"])
-            in_ct = val_ct[inps[0]]
-            if in_ct in self.boxed_finites:
-                lines.append(f"    {out_v} = ({val_var[inps[0]]} != NULL && {val_var[inps[0]]}->tag == {disc}U);")
-            else:
-                lines.append(f"    {out_v} = ({val_var[inps[0]]}.tag == {disc}U);")
-        elif tag == "FinitePayloadProject":
-            disc = _int_val(body["discriminant"])
-            in_ct = val_ct[inps[0]]
-            if in_ct in self.boxed_finites:
-                lines.append(f"    if ({val_var[inps[0]]} == NULL || {val_var[inps[0]]}->tag != {disc}U) mncs_trap(\"variant mismatch\");")
-                lines.append(f"    {out_v} = {val_var[inps[0]]}->u.v_{disc}.f_{body['field']};")
-            else:
-                lines.append(f"    if ({val_var[inps[0]]}.tag != {disc}U) mncs_trap(\"variant mismatch\");")
-                lines.append(f"    {out_v} = {val_var[inps[0]]}.u.v_{disc}.f_{body['field']};")
+                if inputs and types[inputs[0]] in self.boxed_finites:
+                    variant = "boxed"
+                if tag == "FinitePayloadProject":
+                    values["field"] = body["field"]
         elif tag == "SequenceConstruct":
             length = _int_val(body["length"])
-            elem_ct, _, _ = self.seq_info[out_ct]
-            dv = f"_sd_{len(lines)}"
-            lines.append(f"    {out_v}.len = {length}ULL;")
-            # Sequence updates copy. Static storage also survives returns and views.
-            if (length > 0 and length == len(inps) and elem_ct == "uint8_t"
-                    and all(iv in byte_literals for iv in inps)):
-                values = ", ".join(str(byte_literals[iv]) for iv in inps)
-                lines.append(f"    static uint8_t {dv}[] = {{{values}}};")
-                for iv in inps:
-                    lines.append(f"    (void){val_var[iv]};")
-                lines.append(f"    {out_v}.data = {dv};")
-            elif length > 0:
-                lines.append(f"    {elem_ct} *{dv} = ({elem_ct} *)mncs_arena_alloc({length}ULL * sizeof({elem_ct}));")
-                for idx, iv in enumerate(inps):
-                    lines.append(f"    {dv}[{idx}] = {val_var[iv]};")
-                lines.append(f"    {out_v}.data = {dv};")
-            else:
-                lines.append(f"    {out_v}.data = NULL;")
-        elif tag == "SequenceProject":
-            sv, iv = val_var[inps[0]], val_var[inps[1]]
-            lines.append(f"    if ((int64_t){iv} < 0 || (uint64_t){iv} >= {sv}.len) mncs_trap(\"sequence index out of bounds\");")
-            lines.append(f"    {out_v} = {sv}.data[(uint64_t){iv}];")
-        elif tag == "SequenceLength":
-            lines.append(f"    {out_v} = {val_var[inps[0]]}.len;")
-        elif tag == "SequenceReplace":
-            sv, iv, ev = val_var[inps[0]], val_var[inps[1]], val_var[inps[2]]
-            cap = _bound_ceiling(body["bound"])
-            elem_ct, _, _ = self.seq_info[out_ct]
-            dv = f"_sr_{len(lines)}"
-            lines.append(f"    if ((int64_t){iv} < 0 || (uint64_t){iv} >= {sv}.len || (uint64_t){iv} >= {cap}ULL) mncs_trap(\"sequence replace out of bounds\");")
-            lines.append(f"    {elem_ct} *{dv} = ({elem_ct} *)mncs_arena_alloc({sv}.len * sizeof({elem_ct}));")
-            lines.append(f"    if ({sv}.len > 0) memcpy({dv}, {sv}.data, {sv}.len * sizeof({elem_ct}));")
-            lines.append(f"    {dv}[(uint64_t){iv}] = {ev};")
-            lines.append(f"    {out_v}.len = {sv}.len; {out_v}.data = {dv};")
-        elif tag == "ViewConstruct":
-            sv, stv, env = val_var[inps[0]], val_var[inps[1]], val_var[inps[2]]
-            cap = _bound_ceiling(body["view_bound"])
-            lines.append(f"    if ((int64_t){stv} < 0 || (int64_t){env} < 0 || (uint64_t){env} < (uint64_t){stv} || (uint64_t){env} > {sv}.len || ((uint64_t){env} - (uint64_t){stv}) > {cap}ULL) mncs_trap(\"invalid view range\");")
-            lines.append(f"    {out_v}.len = (uint64_t){env} - (uint64_t){stv};")
-            lines.append(f"    {out_v}.data = ({out_v}.len > 0) ? ({sv}.data + (uint64_t){stv}) : NULL;")
+            if length != len(inputs):
+                raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "sequence length mismatch")
+            element = self.seq_info[out_type][0]
+            values.update(length=length, element=element)
+            if not length:
+                variant = "empty"
+            elif element == "uint8_t" and all(x in literals for x in inputs):
+                variant = "static"
+                values["values"] = ", ".join(str(literals[x]) for x in inputs)
+        elif tag in ("SequenceCopy", "SequenceReplace", "BoundCheck", "ViewConstruct"):
+            bound = {"SequenceCopy": "dst_bound", "ViewConstruct": "view_bound"}.get(tag, "bound")
+            values["cap"] = _bound_ceiling(body[bound])
+            if tag in ("SequenceCopy", "SequenceReplace"):
+                values["element"] = self.seq_info[out_type][0]
+            if tag == "SequenceCopy" and self.bootstrap_compat:
+                variant = "frozen"
         elif tag == "ViewNarrow":
-            sv = val_var[inps[0]]
-            ncap = _int_val(body["new_cap"])
-            lines.append(f"    if ({sv}.len > {ncap}ULL) mncs_trap(\"view narrow exceeded capacity\");")
-            lines.append(f"    {out_v}.len = {sv}.len; {out_v}.data = {sv}.data;")
-        elif tag == "SequenceCopy":
-            dst, da, src, sa, ln = [val_var[x] for x in inps]
-            dcap = _bound_ceiling(body["dst_bound"])
-            elem_ct, _, _ = self.seq_info[out_ct]
-            dv = f"_sc_{len(lines)}"
-            lines.append(f"    if ((int64_t){da} < 0 || (int64_t){sa} < 0 || (int64_t){ln} < 0 || (uint64_t){da} + (uint64_t){ln} > {dcap}ULL || (uint64_t){sa} + (uint64_t){ln} > {src}.len) mncs_trap(\"span copy out of bounds\");")
-            lines.append(f"    {elem_ct} *{dv} = ({elem_ct} *)mncs_arena_alloc({dst}.len * sizeof({elem_ct}));")
-            lines.append(f"    if ({dst}.len > 0) memcpy({dv}, {dst}.data, {dst}.len * sizeof({elem_ct}));")
-            lines.append(f"    if ((uint64_t){ln} > 0) memcpy({dv} + (uint64_t){da}, {src}.data + (uint64_t){sa}, (uint64_t){ln} * sizeof({elem_ct}));")
-            lines.append(f"    {out_v}.len = {dst}.len; {out_v}.data = {dv};")
-        elif tag == "BoundCheck":
-            iv = val_var[inps[0]]
-            cap = _bound_ceiling(body["bound"])
-            lines.append(f"    if ((int64_t){iv} < 0 || (uint64_t){iv} >= {cap}ULL) mncs_trap(\"bound check failed\");")
-            lines.append(f"    {out_v} = (uint64_t){iv};")
-        elif tag == "Convert":
-            src_ty = body["from"]
-            dst_ty = body["to"]
-            sv = val_var[inps[0]]
-            self._emit_convert(lines, out_v, out_ct, sv, src_ty, dst_ty)
-        elif tag == "Call":
-            callee = self.fn_c_names[body["function"]]
-            arg_str = ", ".join(val_var[iv] for iv in inps)
-            if out_v is not None:
-                lines.append(f"    {out_v} = {callee}({arg_str});")
-            else:
-                lines.append(f"    {callee}({arg_str});")
-        else:
+            values["cap"] = _int_val(body["new_cap"])
+
+        rule = aggregate_catalogue().get((tag, variant))
+        if rule is None:
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"unsupported SSA instruction {tag}")
+        arity, prefix, item, suffix = rule
+        if (arity and len(inputs) != arity) or (fields is not None and len(fields) != len(inputs)):
+            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"invalid {tag} operands")
+        if arity:
+            values.update((f"a{i}", names[x]) for i, x in enumerate(inputs))
+        lines.extend("    " + line.format_map(values) for line in prefix)
+        if item:
+            for i, x in enumerate(inputs):
+                values.update(idx=i, value=names[x])
+                if fields is not None:
+                    values["field"] = fields[i]
+                lines.append("    " + item.format_map(values))
+        if suffix:
+            lines.append("    " + suffix.format_map(values))
 
     def _emit_convert(
         self,
@@ -733,186 +817,128 @@ class C11Emitter:
         src_ty: Any,
         dst_ty: Any,
     ) -> None:
-        if dst_ty == "byte" or dst_ty == "Byte":
-            if isinstance(src_ty, dict) and "float" in src_ty:
-                lines.append(f"    {out_v} = (uint8_t)mncs_f64_to_u64({sv}, 8);")
-                return
-            if isinstance(src_ty, dict) and "integer" in src_ty:
-                if src_ty["integer"]["signed"]:
-                    lines.append(f"    if ((int64_t){sv} < 0 || (int64_t){sv} > 255) mncs_trap(\"convert to byte out of range\");")
-                else:
-                    lines.append(f"    if ((uint64_t){sv} > 255ULL) mncs_trap(\"convert to byte out of range\");")
-            lines.append(f"    {out_v} = (uint8_t){sv};")
-        elif isinstance(dst_ty, dict) and "float" in dst_ty:
-            lines.append(f"    {out_v} = (double){sv};")
-        elif isinstance(src_ty, dict) and "float" in src_ty and isinstance(dst_ty, dict) and "integer" in dst_ty:
-            bits = _int_val(dst_ty["integer"]["bits"])
-            signed = bool(dst_ty["integer"]["signed"])
-            if signed:
-                lines.append(f"    {out_v} = ({out_ct})mncs_f64_to_i64({sv}, {bits});")
-            else:
-                lines.append(f"    {out_v} = ({out_ct})mncs_f64_to_u64({sv}, {bits});")
-        elif isinstance(dst_ty, dict) and "integer" in dst_ty:
-            bits = _int_val(dst_ty["integer"]["bits"])
-            signed = bool(dst_ty["integer"]["signed"])
-            src_signed = isinstance(src_ty, dict) and "integer" in src_ty and bool(src_ty["integer"]["signed"])
-            if signed:
-                lo = -(1 << (bits - 1))
-                hi = (1 << (bits - 1)) - 1
-                if src_signed:
-                    if bits < 64:
-                        lines.append(f"    if ((int64_t){sv} < {lo}LL || (int64_t){sv} > {hi}LL) mncs_trap(\"int convert out of range\");")
-                    lines.append(f"    {out_v} = ({out_ct})(int64_t){sv};")
-                else:
-                    if src_ty not in ("byte", "Byte") or hi < 255:
-                        lines.append(f"    if ((uint64_t){sv} > {hi}ULL) mncs_trap(\"uint to int convert out of range\");")
-                    lines.append(f"    {out_v} = ({out_ct})(uint64_t){sv};")
-            else:
-                hi = (1 << bits) - 1
-                if src_signed:
-                    if bits < 64:
-                        lines.append(f"    if ((int64_t){sv} < 0 || (uint64_t)(int64_t){sv} > {hi}ULL) mncs_trap(\"int to uint convert out of range\");")
-                    else:
-                        lines.append(f"    if ((int64_t){sv} < 0) mncs_trap(\"int to uint convert out of range\");")
-                    lines.append(f"    {out_v} = ({out_ct})(uint64_t)(int64_t){sv};")
-                else:
-                    if bits < 64:
-                        lines.append(f"    if ((uint64_t){sv} > {hi}ULL) mncs_trap(\"uint convert out of range\");")
-                    lines.append(f"    {out_v} = ({out_ct})(uint64_t){sv};")
-        else:
-            lines.append(f"    {out_v} = ({out_ct}){sv};")
+        src, dst = _conversion_class(src_ty), _conversion_class(dst_ty)
+        if self.bootstrap_compat and src == 1:
+            src = 5
+        bits = _int_val(dst_ty["integer"]["bits"]) if dst in (2, 3) else 8
+        if not 1 <= bits <= 64:
+            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid conversion width")
+        choices, statements, maxima = conversion_catalogue()
+        template = statements[choices[5 * src + dst][bits - 1]]
+        maximum = maxima[bits - 1]
+        high = maximum // 2
+        text = template.format(out=out_v, type=out_ct, x=sv, bits=bits, max=maximum, hi=high, lo=-high - 1)
+        lines.extend("    " + line for line in text.splitlines())
 
-    def _emit_json_printer(self, ty: Any, expr: str, lines: list[str], indent: str = "    ") -> None:
-        if ty == "bool" or ty == "Bool":
-            lines.append(f'{indent}printf("%s", ({expr}) ? "true" : "false");')
-        elif ty == "byte" or ty == "Byte":
-            lines.append(f'{indent}printf("%u", (unsigned)({expr}));')
-        elif isinstance(ty, dict) and "integer" in ty:
-            if ty["integer"]["signed"]:
-                lines.append(f'{indent}printf("%" PRId64, (int64_t)({expr}));')
+    def _emit_json_printer(self, ty, expr, lines, indent="    "):
+        self._codec(ty, expr, lines, indent, "write")
+
+    def _emit_bin_reader_for_type(self, ty, target, lines, indent="    "):
+        self._codec(ty, target, lines, indent, "read")
+
+    def _codec(self, ty, x, lines, indent, mode):
+        read = mode == "read"
+        ct = self.c_type(ty)
+        kind = _codec_kind(ty)
+        if kind == "finite":
+            self._finite_codec(ct, x, lines, indent, mode)
+            return
+        if kind == "sequence":
+            element, child, _ = self.seq_info[ct]
+            args = dict(i=len(lines), x=x, ct=element)
+            _emit_form(lines, indent, mode + "_seq", **args)
+            if read and child in ("byte", "Byte"):
+                _emit_form(lines, indent, "bulk", **args)
             else:
-                lines.append(f'{indent}printf("%" PRIu64, (uint64_t)({expr}));')
-        elif isinstance(ty, dict) and "float" in ty:
-            lines.append(f'{indent}printf("%" PRIu64, mncs_f64_to_bits({expr}));')
-        elif isinstance(ty, dict) and "record" in ty:
-            cname = self.c_type(ty)
-            fields = self.record_fields[cname]
-            lines.append(f'{indent}printf("{{");')
-            for idx, (fname, fty) in enumerate(fields):
-                if idx > 0:
-                    lines.append(f'{indent}printf(",");')
-                lines.append(f'{indent}printf("\\"{fname}\\":");')
-                self._emit_json_printer(fty, f"({expr}).f_{fname}", lines, indent)
-            lines.append(f'{indent}printf("}}");')
-        elif isinstance(ty, dict) and "finite" in ty:
-            cname = self.c_type(ty)
-            if cname in self.boxed_finites:
-                sname = self.finite_struct_names[cname]
-                helper = f"mncs_print_{sname}"
-                if helper not in self.printed_helpers:
-                    self.printed_helpers.add(helper)
-                    self.print_protos.append(f"static void {helper}({cname} val);")
-                    blines = [f"static void {helper}({cname} val) {{"]
-                    variants = self.finite_variants[cname]
-                    has_payload = any(v.get("payload") for v in variants)
-                    # Detect tail-recursive variants (last payload field is same boxed finite)
-                    tail_var_discs = set()
-                    for v in variants:
-                        pfs = v.get("payload", [])
-                        if pfs and self.c_type(pfs[-1]["ty"]) == cname:
-                            tail_var_discs.add(_int_val(v["discriminant"]))
-                    if tail_var_discs:
-                        blines.append("    size_t _close_depth = 0U;")
-                        blines.append("    for (;;) {")
-                        blines.append('        if (val == NULL) { fputs("null", stdout); break; }')
-                        blines.append('        printf("{\\"disc\\":%u", val->tag);')
-                        blines.append("        switch (val->tag) {")
-                        for v in variants:
-                            disc = _int_val(v["discriminant"])
-                            pfs = v.get("payload", [])
-                            if not pfs:
-                                continue
-                            if disc in tail_var_discs:
-                                blines.append(f'            case {disc}U: {{ fputs(",\\"payload\\":{{" , stdout);')
-                                for pidx, pf in enumerate(pfs[:-1]):
-                                    if pidx > 0:
-                                        blines.append('                putchar(\',\');')
-                                    blines.append(f'                printf("\\"{pf["name"]}\\":");')
-                                    self._emit_json_printer(pf["ty"], f"val->u.v_{disc}.f_{pf['name']}", blines, "                ")
-                                if len(pfs) > 1:
-                                    blines.append('                putchar(\',\');')
-                                last_pf = pfs[-1]
-                                blines.append(f'                printf("\\"{last_pf["name"]}\\":");')
-                                blines.append(f"                val = val->u.v_{disc}.f_{last_pf['name']};")
-                                blines.append("                _close_depth += 1U;")
-                                blines.append("                continue; }")
-                            else:
-                                blines.append(f'            case {disc}U: fputs(",\\"payload\\":{{", stdout);')
-                                for pidx, pf in enumerate(pfs):
-                                    if pidx > 0:
-                                        blines.append('                putchar(\',\');')
-                                    blines.append(f'                printf("\\"{pf["name"]}\\":");')
-                                    self._emit_json_printer(pf["ty"], f"val->u.v_{disc}.f_{pf['name']}", blines, "                ")
-                                blines.append('                putchar(\'}\'); break;')
-                        blines.append("            default: break;")
-                        blines.append("        }")
-                        blines.append("        putchar('}'); break;")
-                        blines.append("    }")
-                        blines.append('    for (size_t _d = 0U; _d < _close_depth; ++_d) fputs("}}", stdout);')
-                    else:
-                        blines.append('    if (val == NULL) { printf("null"); return; }')
-                        blines.append('    printf("{\\"disc\\":%u", val->tag);')
-                        if has_payload:
-                            blines.append("    switch (val->tag) {")
-                            for v in variants:
-                                disc = _int_val(v["discriminant"])
-                                pfs = v.get("payload", [])
-                                if pfs:
-                                    blines.append(f'        case {disc}U: printf(",\\"payload\\":{{");')
-                                    for pidx, pf in enumerate(pfs):
-                                        if pidx > 0:
-                                            blines.append('            printf(",");')
-                                        blines.append(f'            printf("\\"{pf["name"]}\\":");')
-                                        self._emit_json_printer(pf["ty"], f"val->u.v_{disc}.f_{pf['name']}", blines, "            ")
-                                    blines.append('            printf("}"); break;')
-                            blines.append("        default: break;")
-                            blines.append("    }")
-                        blines.append('    printf("}");')
-                    blines.append("}")
-                    self.print_bodies.append("\n".join(blines))
-                lines.append(f"{indent}{helper}({expr});")
+                if read:
+                    _emit_form(lines, indent, "loop", **args)
+                self._codec(child, _form(mode + "_item", **args), lines,
+                            indent + ("        " if read else "    "), mode)
+                if read:
+                    _emit_form(lines, indent, "end_loop")
+            _emit_form(lines, indent, mode + "_end", **args)
+            return
+        _emit_form(lines, indent, mode + "_" + kind, x=x, ct=ct)
+        if kind == "record":
+            for index, (field, child) in enumerate(self.record_fields[ct]):
+                if not read:
+                    if index:
+                        _emit_form(lines, indent, "comma")
+                    _emit_form(lines, indent, "key", field=field)
+                self._codec(child, _form(mode + "_field", x=x, field=field), lines, indent, mode)
+            if not read:
+                _emit_form(lines, indent, "end_record")
+
+    def _finite_codec(self, ct, x, lines, indent, mode):
+        read = mode == "read"
+        boxed = ct in self.boxed_finites
+        if boxed:
+            name = self.finite_struct_names[ct]
+            helper = ("mncs_read_" if read else "mncs_print_") + name
+            _emit_form(lines, indent, mode + "_call", helper=helper, x=x)
+            # Register before visiting children, including mutual recursion.
+            if helper in self.printed_helpers:
                 return
-            variants = self.finite_variants[cname]
-            lines.append(f'{indent}printf("{{\\"disc\\":%u", ({expr}).tag);')
-            has_payload = any(v.get("payload") for v in variants)
-            if has_payload:
-                lines.append(f'{indent}switch (({expr}).tag) {{')
-                for v in variants:
-                    disc = _int_val(v["discriminant"])
-                    pfs = v.get("payload", [])
-                    if pfs:
-                        lines.append(f'{indent}    case {disc}U: printf(",\\"payload\\":{{");')
-                        for pidx, pf in enumerate(pfs):
-                            if pidx > 0:
-                                lines.append(f'{indent}        printf(",");')
-                            lines.append(f'{indent}        printf("\\"{pf["name"]}\\":");')
-                            self._emit_json_printer(pf["ty"], f"({expr}).u.v_{disc}.f_{pf['name']}", lines, indent + "        ")
-                        lines.append(f'{indent}        printf("}}"); break;')
-                lines.append(f'{indent}    default: break;')
-                lines.append(f'{indent}}}')
-            lines.append(f'{indent}printf("}}");')
-        elif isinstance(ty, dict) and "sequence" in ty:
-            cname = self.c_type(ty)
-            _, elem_ty, _ = self.seq_info[cname]
-            iv = f"_j_{len(lines)}"
-            lines.append(f'{indent}printf("[");')
-            lines.append(f'{indent}for (uint64_t {iv} = 0; {iv} < ({expr}).len; ++{iv}) {{')
-            lines.append(f'{indent}    if ({iv} > 0) printf(",");')
-            self._emit_json_printer(elem_ty, f"({expr}).data[{iv}]", lines, indent + "    ")
-            lines.append(f'{indent}}}')
-            lines.append(f'{indent}printf("]");')
+            self.printed_helpers.add(helper)
+            protos, bodies = (self.read_protos, self.read_bodies) if read else (self.print_protos, self.print_bodies)
+            protos.append(_form(mode + "_proto", helper=helper, ct=ct))
+            lines, indent = [], "    "
+            _emit_form(lines, "", mode + "_helper", helper=helper, ct=ct, s=name)
+        variants = self.finite_variants[ct]
+        if read:
+            i = len(lines)
+            _emit_form(lines, indent, "tag", i=i)
+            _emit_form(lines, indent, "read_node" if boxed else "read_value", x=x, i=i)
+            _emit_form(lines, indent, "read_switch", i=i)
+            for variant in variants:
+                disc = variant["discriminant"]
+                _emit_form(lines, indent, "read_case", d=disc)
+                for field in variant["payload"]:
+                    child = _form("read_child" if boxed else "read_payload", x=x, d=disc, field=field["name"])
+                    self._codec(field["ty"], child, lines, indent + "        ", mode)
+                _emit_form(lines, indent, "read_break")
+            _emit_form(lines, indent, "read_default")
+            if boxed:
+                _emit_form(lines, "", "read_return")
         else:
-            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"cannot print type {ty!r}")
+            base = "val->" if boxed else f"({x})."
+            tails = {v["discriminant"] for v in variants if boxed and v["payload"]
+                     and self.c_type(v["payload"][-1]["ty"]) == ct}
+            if tails:
+                _emit_form(lines, "", "tail_start")
+                indent = "        "
+            elif boxed:
+                _emit_form(lines, indent, "write_null")
+            _emit_form(lines, indent, "write_tag", base=base)
+            payloads = [v for v in variants if v["payload"]]
+            if payloads:
+                _emit_form(lines, indent, "write_switch", base=base)
+                inner = indent + "        "
+                for variant in payloads:
+                    disc, fields = variant["discriminant"], variant["payload"]
+                    tail = disc in tails
+                    case = "tail_case" if tail else "plain_case" if tails else "write_case"
+                    _emit_form(lines, indent, case, d=disc)
+                    for pos, field in enumerate(fields):
+                        if pos:
+                            _emit_form(lines, inner, "tail_comma" if tails else "comma")
+                        _emit_form(lines, inner, "key", field=field["name"])
+                        child = _form("write_payload", base=base, d=disc, field=field["name"])
+                        if tail and pos == len(fields) - 1:
+                            _emit_form(lines, inner, "tail_next", child=child)
+                        else:
+                            self._codec(field["ty"], child, lines, inner, mode)
+                    if not tail:
+                        _emit_form(lines, indent, "tail_break" if tails else "write_break")
+                _emit_form(lines, indent, "write_default")
+            if tails:
+                _emit_form(lines, "", "tail_end")
+            else:
+                _emit_form(lines, indent, "end_record")
+            if boxed:
+                _emit_form(lines, "", "close")
+        if boxed:
+            bodies.append("\n".join(lines))
 
     def _emit_wire_arg_init(self, ty: Any, wire_val: Any, var: str, lines: list[str], indent: str = "        ") -> None:
         if ty == "bool" or ty == "Bool":
@@ -1037,288 +1063,13 @@ class C11Emitter:
             [runtime] + self.forward_decls + self.type_defs + self.print_protos + fn_protos + self.print_bodies + fn_bodies + ["\n".join(driver)]
         ) + "\n"
 
+    def _runtime_parts(self, group):
+        data = runtime_catalogue()
+        profile = data["frozen" if self.bootstrap_compat else "current"]
+        return [data["sections"][i] for i in profile[group]]
+
     def _runtime_c_header(self) -> str:
-        return r"""/* Generated by MNCS portable ISO C11 non-VM backend (mncs-c11-0.1) */
-#include <inttypes.h>
-#include <math.h>
-#include <stdbool.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-static void mncs_trap(const char *msg) {
-    printf("{\"status\":\"trap\",\"detail\":\"%s\"}\n", msg);
-    exit(42);
-}
-
-typedef struct mncs_arena_chunk {
-    struct mncs_arena_chunk *next;
-    size_t used;
-    size_t cap;
-    unsigned char data[];
-} mncs_arena_chunk;
-
-static mncs_arena_chunk *mncs_arena_head = NULL;
-
-static void *mncs_arena_alloc(size_t sz) {
-    size_t aligned = (sz + 7U) & ~(size_t)7U;
-    if (aligned == 0U) aligned = 8U;
-    if (mncs_arena_head == NULL || mncs_arena_head->used + aligned > mncs_arena_head->cap) {
-        size_t cap = (aligned > (16U * 1024U * 1024U)) ? aligned : (16U * 1024U * 1024U);
-        mncs_arena_chunk *c = (mncs_arena_chunk *)calloc(1U, sizeof(mncs_arena_chunk) + cap);
-        if (c == NULL) mncs_trap("arena out of memory");
-        c->cap = cap;
-        c->used = 0U;
-        c->next = mncs_arena_head;
-        mncs_arena_head = c;
-    }
-    void *ptr = mncs_arena_head->data + mncs_arena_head->used;
-    mncs_arena_head->used += aligned;
-    return ptr;
-}
-
-static double mncs_f64_intrinsic(const char *fn, double x) {
-    if (!isfinite(x)) mncs_trap("non-finite float intrinsic input");
-    double r = 0.0;
-    if (strcmp(fn, "sin") == 0) r = sin(x);
-    else if (strcmp(fn, "cos") == 0) r = cos(x);
-    else if (strcmp(fn, "neg") == 0) r = -x;
-    else mncs_trap("unsupported float intrinsic");
-    if (!isfinite(r)) mncs_trap("non-finite float intrinsic result");
-    return r;
-}
-
-static double mncs_f64_from_bits(uint64_t bits) {
-    double d = 0.0;
-    memcpy(&d, &bits, sizeof(d));
-    if (!isfinite(d)) mncs_trap("non-finite float constant");
-    return d;
-}
-
-static uint64_t mncs_f64_to_bits(double d) {
-    uint64_t bits = 0;
-    memcpy(&bits, &d, sizeof(bits));
-    return bits;
-}
-
-static double mncs_f64_op(const char *op, double a, double b) {
-    if (!isfinite(a) || !isfinite(b)) mncs_trap("non-finite float input");
-    double r = 0.0;
-    if (strcmp(op, "add") == 0) r = a + b;
-    else if (strcmp(op, "sub") == 0) r = a - b;
-    else if (strcmp(op, "mul") == 0) r = a * b;
-    else if (strcmp(op, "div") == 0) { if (b == 0.0) mncs_trap("float div by zero"); r = a / b; }
-    else mncs_trap("unsupported float op");
-    if (!isfinite(r)) mncs_trap("non-finite float result");
-    return r;
-}
-
-static bool mncs_f64_cmp(const char *pred, double a, double b) {
-    if (!isfinite(a) || !isfinite(b)) mncs_trap("non-finite float compare");
-    if (strcmp(pred, "eq") == 0) return a == b;
-    if (strcmp(pred, "ne") == 0) return a != b;
-    if (strcmp(pred, "lt") == 0) return a < b;
-    if (strcmp(pred, "le") == 0) return a <= b;
-    if (strcmp(pred, "gt") == 0) return a > b;
-    if (strcmp(pred, "ge") == 0) return a >= b;
-    mncs_trap("unsupported float predicate");
-    return false;
-}
-
-static int64_t mncs_f64_to_i64(double x, uint32_t bits) {
-    if (!isfinite(x)) mncs_trap("non-finite float to int");
-    double t = trunc(x);
-    double lo = (bits == 64) ? -9223372036854775808.0 : -(double)(1ULL << (bits - 1));
-    double hi = (bits == 64) ? 9223372036854775808.0 : (double)(1ULL << (bits - 1));
-    if (t < lo || t >= hi) mncs_trap("float to int out of range");
-    return (int64_t)t;
-}
-
-static uint64_t mncs_f64_to_u64(double x, uint32_t bits) {
-    if (!isfinite(x)) mncs_trap("non-finite float to uint");
-    double t = trunc(x);
-    double hi = (bits == 64) ? 18446744073709551616.0 : (double)(1ULL << bits);
-    if (t < 0.0 || t >= hi) mncs_trap("float to uint out of range");
-    return (uint64_t)t;
-}
-
-static uint64_t mncs_u_mask(uint32_t bits) {
-    return (bits >= 64U) ? UINT64_MAX : ((1ULL << bits) - 1ULL);
-}
-
-static int64_t mncs_i_wrap(uint64_t raw, uint32_t bits) {
-    uint64_t m = mncs_u_mask(bits);
-    uint64_t v = raw & m;
-    uint64_t sb = 1ULL << (bits - 1U);
-    if (bits < 64U && (v & sb)) v |= ~m;
-    return (int64_t)v;
-}
-
-static uint64_t mncs_u_op_wrapping(const char *op, uint64_t a, uint64_t b, uint32_t bits) {
-    uint64_t m = mncs_u_mask(bits);
-    a &= m; b &= m;
-    if (strcmp(op, "add") == 0) return (a + b) & m;
-    if (strcmp(op, "sub") == 0) return (a - b) & m;
-    if (strcmp(op, "mul") == 0) return (a * b) & m;
-    if (strcmp(op, "div") == 0) { if (b == 0) mncs_trap("div by zero"); return (a / b) & m; }
-    if (strcmp(op, "mod") == 0) { if (b == 0) mncs_trap("mod by zero"); return (a % b) & m; }
-    if (strcmp(op, "and") == 0) return (a & b) & m;
-    if (strcmp(op, "or") == 0) return (a | b) & m;
-    if (strcmp(op, "xor") == 0) return (a ^ b) & m;
-    if (strcmp(op, "shl") == 0) return (a << (b % bits)) & m;
-    if (strcmp(op, "shr") == 0) return (a >> (b % bits)) & m;
-    mncs_trap("unsupported unsigned op");
-    return 0;
-}
-
-static uint64_t mncs_u_op_checked(const char *op, uint64_t a, uint64_t b, uint32_t bits) {
-    uint64_t m = mncs_u_mask(bits);
-    if (strcmp(op, "add") == 0) { if (b > m - a) mncs_trap("uint add overflow"); return a + b; }
-    if (strcmp(op, "sub") == 0) { if (b > a) mncs_trap("uint sub underflow"); return a - b; }
-    if (strcmp(op, "mul") == 0) { if (a != 0 && b > m / a) mncs_trap("uint mul overflow"); return a * b; }
-    if (strcmp(op, "div") == 0) { if (b == 0) mncs_trap("div by zero"); return a / b; }
-    if (strcmp(op, "mod") == 0) { if (b == 0) mncs_trap("mod by zero"); return a % b; }
-    mncs_trap("unsupported checked uint op");
-    return 0;
-}
-static uint64_t mncs_u_op_trapping(const char *op, uint64_t a, uint64_t b, uint32_t bits) { return mncs_u_op_checked(op, a, b, bits); }
-
-static uint64_t mncs_u_op_saturating(const char *op, uint64_t a, uint64_t b, uint32_t bits) {
-    uint64_t m = mncs_u_mask(bits);
-    if (strcmp(op, "add") == 0) return (b > m - a) ? m : (a + b);
-    if (strcmp(op, "sub") == 0) return (b > a) ? 0ULL : (a - b);
-    if (strcmp(op, "mul") == 0) return (a != 0 && b > m / a) ? m : (a * b);
-    return mncs_u_op_checked(op, a, b, bits);
-}
-
-static int64_t mncs_i_op_wrapping(const char *op, int64_t a, int64_t b, uint32_t bits) {
-    uint64_t ua = (uint64_t)a, ub = (uint64_t)b;
-    if (strcmp(op, "add") == 0) return mncs_i_wrap(ua + ub, bits);
-    if (strcmp(op, "sub") == 0) return mncs_i_wrap(ua - ub, bits);
-    if (strcmp(op, "mul") == 0) return mncs_i_wrap(ua * ub, bits);
-    if (strcmp(op, "div") == 0) { if (b == 0) mncs_trap("div by zero"); if (a == INT64_MIN && b == -1) return INT64_MIN; return mncs_i_wrap((uint64_t)(a / b), bits); }
-    if (strcmp(op, "mod") == 0) { if (b == 0) mncs_trap("mod by zero"); if (a == INT64_MIN && b == -1) return 0; return mncs_i_wrap((uint64_t)(a % b), bits); }
-    if (strcmp(op, "and") == 0) return mncs_i_wrap(ua & ub, bits);
-    if (strcmp(op, "or") == 0) return mncs_i_wrap(ua | ub, bits);
-    if (strcmp(op, "xor") == 0) return mncs_i_wrap(ua ^ ub, bits);
-    if (strcmp(op, "shl") == 0) { if (b < 0) mncs_trap("neg shift"); return mncs_i_wrap(ua << ((uint64_t)b % bits), bits); }
-    if (strcmp(op, "shr") == 0) { if (b < 0) mncs_trap("neg shift"); return mncs_i_wrap((uint64_t)(a >> ((uint64_t)b % bits)), bits); }
-    mncs_trap("unsupported signed op");
-    return 0;
-}
-
-static int64_t mncs_i_op_checked(const char *op, int64_t a, int64_t b, uint32_t bits) {
-    int64_t lo = (bits == 64U) ? INT64_MIN : -(1LL << (bits - 1U));
-    int64_t hi = (bits == 64U) ? INT64_MAX : ((1LL << (bits - 1U)) - 1LL);
-    if (strcmp(op, "add") == 0) {
-        if ((b > 0 && a > hi - b) || (b < 0 && a < lo - b)) mncs_trap("int add overflow");
-        return a + b;
-    }
-    if (strcmp(op, "sub") == 0) {
-        if ((b < 0 && a > hi + b) || (b > 0 && a < lo + b)) mncs_trap("int sub overflow");
-        return a - b;
-    }
-    if (strcmp(op, "mul") == 0) {
-        __int128 r = (__int128)a * (__int128)b;
-        if (r < (__int128)lo || r > (__int128)hi) mncs_trap("int mul overflow");
-        return (int64_t)r;
-    }
-    if (strcmp(op, "div") == 0) {
-        if (b == 0 || (a == lo && b == -1)) mncs_trap("int div overflow");
-        return a / b;
-    }
-    if (strcmp(op, "mod") == 0) {
-        if (b == 0 || (a == lo && b == -1)) mncs_trap("int mod overflow");
-        return a % b;
-    }
-    mncs_trap("unsupported checked signed op");
-    return 0;
-}
-static int64_t mncs_i_op_trapping(const char *op, int64_t a, int64_t b, uint32_t bits) { return mncs_i_op_checked(op, a, b, bits); }
-
-static int64_t mncs_i_op_saturating(const char *op, int64_t a, int64_t b, uint32_t bits) {
-    int64_t lo = (bits == 64U) ? INT64_MIN : -(1LL << (bits - 1U));
-    int64_t hi = (bits == 64U) ? INT64_MAX : ((1LL << (bits - 1U)) - 1LL);
-    __int128 r = 0;
-    if (strcmp(op, "add") == 0) r = (__int128)a + (__int128)b;
-    else if (strcmp(op, "sub") == 0) r = (__int128)a - (__int128)b;
-    else if (strcmp(op, "mul") == 0) r = (__int128)a * (__int128)b;
-    else return mncs_i_op_checked(op, a, b, bits);
-    if (r < (__int128)lo) return lo;
-    if (r > (__int128)hi) return hi;
-    return (int64_t)r;
-}
-"""
-
-    def _emit_bin_reader_for_type(self, ty: Any, target: str, lines: list[str], indent: str = "    ") -> None:
-        if ty == "bool" or ty == "Bool":
-            lines.append(f"{indent}{target} = (mncs_rb_u8(&rb) != 0U);")
-        elif ty == "byte" or ty == "Byte":
-            lines.append(f"{indent}{target} = mncs_rb_u8(&rb);")
-        elif isinstance(ty, dict) and "integer" in ty:
-            ct = self.c_type(ty)
-            if ty["integer"]["signed"]:
-                lines.append(f"{indent}{target} = ({ct})mncs_rb_i64(&rb);")
-            else:
-                lines.append(f"{indent}{target} = ({ct})mncs_rb_u64(&rb);")
-        elif isinstance(ty, dict) and "float" in ty:
-            lines.append(f"{indent}{target} = mncs_f64_from_bits(mncs_rb_u64(&rb));")
-        elif isinstance(ty, dict) and "record" in ty:
-            cname = self.c_type(ty)
-            lines.append(f"{indent}memset(&{target}, 0, sizeof({target}));")
-            for fname, fty in self.record_fields[cname]:
-                self._emit_bin_reader_for_type(fty, f"{target}.f_{fname}", lines, indent)
-        elif isinstance(ty, dict) and "finite" in ty:
-            cname = self.c_type(ty)
-            dv = f"_disc_{len(lines)}"
-            lines.append(f"{indent}uint32_t {dv} = (uint32_t)mncs_rb_u64(&rb);")
-            if cname in self.boxed_finites:
-                sname = self.finite_struct_names[cname]
-                pv = f"_bf_{len(lines)}"
-                lines.append(f"{indent}struct {sname} *{pv} = (struct {sname} *)mncs_arena_alloc(sizeof(struct {sname}));")
-                lines.append(f"{indent}{pv}->tag = {dv};")
-                lines.append(f"{indent}switch ({dv}) {{")
-                for v in self.finite_variants[cname]:
-                    disc = _int_val(v["discriminant"])
-                    lines.append(f"{indent}    case {disc}U: {{")
-                    for pf in v.get("payload", []):
-                        self._emit_bin_reader_for_type(pf["ty"], f"{pv}->u.v_{disc}.f_{pf['name']}", lines, indent + "        ")
-                    lines.append(f"{indent}        break; }}")
-                lines.append(f'{indent}    default: mncs_trap("bad finite discriminant");')
-                lines.append(f"{indent}}}")
-                lines.append(f"{indent}{target} = {pv};")
-            else:
-                lines.append(f"{indent}memset(&{target}, 0, sizeof({target})); {target}.tag = {dv};")
-                lines.append(f"{indent}switch ({dv}) {{")
-                for v in self.finite_variants[cname]:
-                    disc = _int_val(v["discriminant"])
-                    lines.append(f"{indent}    case {disc}U: {{")
-                    for pf in v.get("payload", []):
-                        self._emit_bin_reader_for_type(pf["ty"], f"{target}.u.v_{disc}.f_{pf['name']}", lines, indent + "        ")
-                    lines.append(f"{indent}        break; }}")
-                lines.append(f'{indent}    default: mncs_trap("bad finite discriminant");')
-                lines.append(f"{indent}}}")
-        elif isinstance(ty, dict) and "sequence" in ty:
-            cname = self.c_type(ty)
-            elem_ct, elem_ty, _ = self.seq_info[cname]
-            lv = f"_len_{len(lines)}"
-            iv = f"_i_{len(lines)}"
-            dv = f"_arr_{len(lines)}"
-            lines.append(f"{indent}uint64_t {lv} = mncs_rb_u64(&rb);")
-            lines.append(f"{indent}{target}.len = {lv};")
-            lines.append(f"{indent}if ({lv} > 0ULL) {{")
-            lines.append(f"{indent}    {elem_ct} *{dv} = ({elem_ct} *)mncs_arena_alloc((size_t){lv} * sizeof({elem_ct}));")
-            if elem_ty == "byte" or elem_ty == "Byte":
-                lines.append(f"{indent}    mncs_rb_bytes(&rb, {dv}, (size_t){lv});")
-            else:
-                lines.append(f"{indent}    for (uint64_t {iv} = 0ULL; {iv} < {lv}; ++{iv}) {{")
-                self._emit_bin_reader_for_type(elem_ty, f"{dv}[{iv}]", lines, indent + "        ")
-                lines.append(f"{indent}    }}")
-            lines.append(f"{indent}    {target}.data = {dv};")
-            lines.append(f"{indent}}} else {{ {target}.data = NULL; }}")
-        else:
-            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"cannot bin-read type {ty!r}")
+        return "".join(self._runtime_parts("header"))
 
     def _module_functions(self) -> tuple[list[str], list[str]]:
         self.check_capabilities()
@@ -1381,60 +1132,20 @@ static int64_t mncs_i_op_saturating(const char *op, int64_t a, int64_t b, uint32
         return "\n\n".join([self._runtime_c_header(), *self.forward_decls, *self.type_defs,
                             *protos, *bodies, "\n".join(aliases + wrapper)]) + "\n"
 
-    def emit_runtime_binary(self, entry_fn_id: str) -> str:
+    def emit_runtime_binary(self, entry_fn_id: str, *, byte_page=False) -> str:
         """Emit a standalone ISO C11 program taking runtime binary wire args from argv[1]
-        and writing the JSON result to argv[2] (or stdout). Requires ZERO mncs-vm at runtime."""
+        and writing JSON or a native writer page to argv[2] (or stdout)."""
+        if byte_page and entry_fn_id != "mncs:0.2:function:mncs.compiler.artifact_json.v1::emit":
+            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "byte page requires artifact JSON writer")
         fn_protos, fn_bodies = self._module_functions()
         entry_fn = self.fn_by_id[entry_fn_id]
         entry_cname = self.fn_c_names[entry_fn_id]
         ret_ty = entry_fn["outputs"][0]["ty"]
         ret_ct = self.c_type(ret_ty)
 
-        bin_helpers = r"""
-typedef struct { const unsigned char *buf; size_t pos; size_t len; } mncs_rb;
-static uint8_t mncs_rb_u8(mncs_rb *r) {
-    if (r->pos + 1U > r->len) mncs_trap("unexpected EOF reading u8");
-    return r->buf[r->pos++];
-}
-static uint64_t mncs_rb_u64(mncs_rb *r) {
-    if (r->pos + 8U > r->len) mncs_trap("unexpected EOF reading u64");
-    uint64_t v = 0ULL;
-    memcpy(&v, r->buf + r->pos, 8U);
-    r->pos += 8U;
-    return v;
-}
-static int64_t mncs_rb_i64(mncs_rb *r) {
-    uint64_t u = mncs_rb_u64(r);
-    int64_t v = 0LL;
-    memcpy(&v, &u, 8U);
-    return v;
-}
-static void mncs_rb_bytes(mncs_rb *r, uint8_t *dst, size_t n) {
-    if (r->pos + n > r->len) mncs_trap("unexpected EOF reading bytes");
-    if (n > 0U) memcpy(dst, r->buf + r->pos, n);
-    r->pos += n;
-}
-"""
-        driver = [
-            bin_helpers,
-            "int main(int argc, char **argv) {",
-            '    if (argc < 2) mncs_trap("usage: prog <input.bin> [output.json]");',
-            '    FILE *fp = fopen(argv[1], "rb");',
-            '    if (fp == NULL) mncs_trap("cannot open input file");',
-            "    if (fseek(fp, 0L, SEEK_END) != 0) mncs_trap(\"seek failed\");",
-            "    long fsz = ftell(fp);",
-            "    if (fsz < 0L) mncs_trap(\"ftell failed\");",
-            "    rewind(fp);",
-            "    unsigned char *raw = (unsigned char *)malloc((size_t)fsz + 1U);",
-            "    if (raw == NULL) mncs_trap(\"oom reading input\");",
-            "    if (fsz > 0L && fread(raw, 1U, (size_t)fsz, fp) != (size_t)fsz) mncs_trap(\"fread failed\");",
-            "    fclose(fp);",
-            "    if (argc > 2) {",
-            '        if (freopen(argv[2], "wb", stdout) == NULL) mncs_trap("cannot open output file");',
-            "    }",
-            "    setvbuf(stdout, NULL, _IOFBF, 1024U * 1024U);",
-            "    mncs_rb rb = { raw, 0U, (size_t)fsz };",
-        ]
+        reader, main, *checks = self._runtime_parts("driver")
+        # Preserve logical line indices used to name generated temporaries.
+        driver = [reader, *main.splitlines()]
         call_args = []
         for ai, inp in enumerate(entry_fn.get("inputs", [])):
             ct = self.c_type(inp["ty"])
@@ -1442,18 +1153,17 @@ static void mncs_rb_bytes(mncs_rb *r, uint8_t *dst, size_t n) {
             driver.append(f"    {ct} {aname}; memset(&{aname}, 0, sizeof({aname}));")
             self._emit_bin_reader_for_type(inp["ty"], aname, driver, indent="    ")
             call_args.append(aname)
-        driver.append('    if (rb.pos != rb.len) mncs_trap("trailing bytes after arguments");')
+        driver[1:1] = self.read_protos + self.read_bodies
+        driver.extend(checks)
         driver.append(f"    {ret_ct} res = {entry_cname}({', '.join(call_args)});")
-        driver.append('    fputs("{\\"status\\":\\"ok\\",\\"value\\":", stdout);')
-        self._emit_json_printer(ret_ty, "res", driver, indent="    ")
-        driver.append('    fputs("}\\n", stdout);')
-        driver.append("    fflush(stdout);")
-        driver.append("    free(raw);")
-        driver.append("    return 0;")
-        driver.append("}")
+        output_start, output_end, page_output = runtime_catalogue()["sections"][10:13]
+        if byte_page:
+            driver.append(page_output)
+        else:
+            driver.append(output_start)
+            self._emit_json_printer(ret_ty, "res", driver, indent="    ")
+            driver.append(output_end)
 
-        # Reuse the exact portable ISO C11 runtime prefix via emit_program's runtime string
-        # Build a lightweight header block by calling _runtime_c_header()
         runtime = self._runtime_c_header()
         return "\n\n".join(
             [runtime] + self.forward_decls + self.type_defs + self.print_protos + fn_protos + self.print_bodies + fn_bodies + ["\n".join(driver)]
@@ -1709,7 +1419,7 @@ def qualify_c11_backend(
                 "name": "C11LoweringRequest",
                 "fields": [
                     [k, v]
-                    for k, v in sorted([
+                    for k, v in _ordered([
                         ("uses_host_call", {"boolean": {"value": hc}}),
                         ("uses_effects", {"boolean": {"value": ef}}),
                         ("uses_simd", {"boolean": {"value": simd}}),
@@ -1779,7 +1489,7 @@ def qualify_c11_backend(
             assert emitted.get("ok"), f"{tid} self-hosted emit failed: {hosted.BATCH._emit_detail_summary(emitted)}"
             sealed = hosted.BATCH._package(emitted, srcs, tidx)
             art_p = td_p / f"{tid}.artifact.json"
-            art_p.write_bytes(json.dumps(sealed, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+            art_p.write_bytes(artifact_bytes(sealed, sort_keys=True))
 
             # Run VM reference on all cases
             vm_calls = [
@@ -1812,7 +1522,7 @@ def qualify_c11_backend(
 
             # Compile with BOTH clang and gcc under strict -std=c11 -Wall -Wextra -Werror!
             compiler_bins: dict[str, Path] = {}
-            for cc in sorted(compilers_found.keys()):
+            for cc in _ordered_names(compilers_found):
                 bin_p = td_p / f"{tid}.{cc}.bin"
                 cc_proc = subprocess.run(
                     [cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", str(c_path), "-lm", "-o", str(bin_p)],
@@ -1865,7 +1575,7 @@ def qualify_c11_backend(
                 "c11_source_sha256": c11_sha,
                 "c11_source_bytes": len(c_src_1.encode("utf-8")),
                 "c11_deterministic": c11_deterministic,
-                "validated_compilers": sorted(compiler_bins.keys()),
+                "validated_compilers": _ordered_names(compiler_bins),
                 "cases_passed": t_pass,
                 "total_cases": len(cases),
                 "all_passed": t_pass == len(cases) and c11_deterministic,

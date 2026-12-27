@@ -725,7 +725,7 @@ def run_gen7_ecosystem_qualification(
                     stage0_revision=stage0_rev,
                 )
                 art_p = td_p / f"{idx:02d}.artifact.json"
-                art_p.write_text(json.dumps(sealed, sort_keys=True, separators=(",", ":")), encoding="utf-8")
+                art_p.write_bytes(native_vm_artifact.artifact_bytes(sealed, sort_keys=True))
                 adm = subprocess.run([str(vm_bin), "admit", "--artifact", str(art_p)], capture_output=True, text=True)
                 if adm.returncode != 0 or '"admitted"' not in adm.stdout:
                     failed_parity += 1

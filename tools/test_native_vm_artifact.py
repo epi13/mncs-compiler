@@ -12,6 +12,69 @@ if str(TOOLS_DIR) not in sys.path:
 import native_vm_artifact as nva  # noqa: E402
 
 
+class SymbolTests(unittest.TestCase):
+    def test_page_boundary_and_nested_references(self):
+        owner = "mncs:0.4:ssa:function:m::λ_2"
+        scope = nva._Scope(owner)
+        values = [nva._ssa_val_id(scope, i) for i in range(1025)]
+        tree = dict(values=values, again=values[0], host=[nva._symbol(scope, 5, name="io"),
+                                                          nva._symbol(scope, 6, name="read")])
+        nva._bind_symbols(tree)
+        self.assertEqual(values, [f"{owner}:v{i}" for i in range(1025)])
+        self.assertEqual(tree["again"], values[0])
+        self.assertEqual(tree["host"], ["mncs:0.2:capability:m::λ_2::io", "mncs:0.2:effect:m::λ_2::read"])
+
+    def test_maximum_ordinal(self):
+        self.assertEqual(nva._ssa_inst_id("f", 0, 2**64 - 1), "f:b0:i18446744073709551615")
+
+
+class ArtifactWriterTests(unittest.TestCase):
+    def test_stable_native_order_across_unequal_runs(self):
+        rows = [(i % 19, i) for i in range(2051)]
+        self.assertEqual(nva._ordered(rows, lambda row: row[0]), sorted(rows, key=lambda row: row[0]))
+        specializations = [("m", "f", args, canonical, "entry")
+                           for args, canonical in [(["1", "2"], "a"), (["1"], "z"), (["1"], "b"), (["10"], "a")]]
+        self.assertEqual(nva._ordered(specializations, lambda row: row), sorted(specializations))
+
+    def test_native_order_spans_chunks_and_preserves_surrogates(self):
+        import json
+        prefix = "a" * 4095
+        names = [prefix + s for s in ("🌊", "π", "", "\ud800", "\0", "ππ")]
+        value = dict.fromkeys(names)
+        self.assertEqual(nva.artifact_bytes(value, sort_keys=True),
+                         json.dumps(value, sort_keys=True, separators=(",", ":")).encode())
+        self.assertEqual([x for _, x in nva._tree_events(value) if isinstance(x, str)], sorted(names))
+
+    def test_schema_and_sorted_order(self):
+        import json
+        value = {"z": [None, False, True, 0, -(1 << 63), (1 << 64) - 1],
+                 "π": [{"": {}, "🌊": []}], "a": ("$0", "null", "{}")}
+        for order in (False, True):
+            self.assertEqual(nva.artifact_bytes(value, sort_keys=order),
+                             json.dumps(value, sort_keys=order, separators=(",", ":")).encode())
+
+    def test_escaped_units_and_page_carry(self):
+        import json
+        text = "".join(map(chr, range(65536)))
+        for value in (text, ["x"] * 4094 + [{"a\n": text, "b": "🌊"}], [1] * 4095):
+            self.assertEqual(nva.artifact_bytes(value), json.dumps(value, separators=(",", ":")).encode())
+
+    def test_string_fragments_cross_pages(self):
+        import json
+        for size in (255, 256, 257, 512, 513):
+            value = [""] * 4094 + ["a" * size + chr(92), {"b" * size: "🌊" * size}]
+            self.assertEqual(nva.artifact_bytes(value), json.dumps(value, separators=(",", ":")).encode())
+        value = ["\x00" * 256] * 257
+        self.assertEqual(nva.artifact_bytes(value), json.dumps(value, separators=(",", ":")).encode())
+
+    def test_opaque_slots_and_rejected_scalars(self):
+        self.assertEqual(nva._bind_slots(b'[null,null]', b'null', ["$1", ["null", "{}"]]),
+                         ["$1", ["null", "{}"]])
+        for value in (1.0, 1 << 64, {0: "integer key"}):
+            with self.assertRaises(TypeError):
+                nva.artifact_bytes(value)
+
+
 def _sem_id(text: str) -> dict:
     raw = text.encode("utf-8")
     return {"bytes": list(raw), "len": len(raw), "valid": True}
@@ -30,6 +93,283 @@ def _identity_chunks(text: str, chunk_size: int = 64) -> dict:
             },
         }
     return cur
+
+
+class SchemaPlanTests(unittest.TestCase):
+    def test_split_groups_and_sparse_wire_indices(self):
+        names = ["z"] * 513 + ["a", "z", "π"]
+        indices, groups = nva._schema_plan(names, [0, 14, 0])
+        self.assertEqual(groups, [(513, 513), (0, 514), (515, 515)])
+        self.assertEqual(indices[0], "z")
+        self.assertEqual(indices[514], "a")
+        self.assertEqual(indices[516], "π")
+        self.assertEqual(nva._schema_plan([], []), ({}, []))
+
+    def test_long_alias_and_duplicate_metadata(self):
+        def linked(items):
+            result = None
+            for item in reversed(items):
+                result = {"$v": 1, "$p": {"head": item, "tail": result}}
+            return result
+
+        raw = [dict(identity=_sem_id(key), name=_sem_id(name))
+               for key, name in [("r", "first"), ("s", "other"), ("alias", "last")]]
+        emitted = dict(record_types=linked(raw), record_type_ids=linked([dict(value=0), dict(value=0)]))
+        names, wire, bodies, metadata = nva._nominal_table(emitted, "record", {"alias": "r"})
+        self.assertEqual(wire, {0: "s", 3: "r"})
+        self.assertEqual(names, {"r": "last", "s": "other"})
+        self.assertIs(bodies[0][1], raw[0])
+        self.assertIs(metadata["r"], raw[2])
+
+
+class ArtifactDigestTests(unittest.TestCase):
+    def test_digest_boundaries_and_chaining(self):
+        import hashlib
+        data = bytes(range(256)) * 2050
+        for size in (0, 1, 55, 56, 63, 64, 65, 262143, 262144, 262145, 524344):
+            with self.subTest(size=size):
+                raw = data[:size]
+                self.assertEqual(nva._sha256_hex(raw), hashlib.sha256(raw).hexdigest())
+
+
+class ArtifactLayoutTests(unittest.TestCase):
+    def test_seal_only_inserts_identity(self):
+        import json
+        for bounded in (False, True):
+            target = nva._fragment(2, {}, bounded)
+            self.assertEqual(json.dumps(target), json.dumps(target, sort_keys=True))
+            for generic in (False, True):
+                fields = dict(identity="$identity", fingerprint="fp", target=target, refs=[],
+                              callables=[], generic=[{"name": "$digest"}], dag={"root": 0},
+                              capabilities=[], exports=[], digest="sha256:example")
+                content = nva._fragment(3, fields, generic)
+                sealed = nva._fragment(3, fields, generic, True)
+                self.assertEqual(list(sealed)[:3], ["schema_version", "artifact_id", "source"])
+                self.assertEqual(sealed.pop("artifact_id"), fields["digest"])
+                self.assertEqual(json.dumps(content), json.dumps(sealed))
+                self.assertEqual(content["schema_version"], nva.ARTIFACT_SCHEMA_VERSION)
+                self.assertEqual("generic_entrypoints" in content, generic)
+                self.assertIs(content["code"]["mncs-selected-ssa"]["module"], fields["dag"])
+
+    def test_schema_presence_and_order(self):
+        fields = dict(identity="i", semantic="s", hir="h", records=[], finites=[], functions=[])
+        for records in (False, True):
+            for finites in (False, True):
+                module = nva._fragment(1, fields, records, finites)
+                expected = ["record_types"] if records else []
+                if finites:
+                    expected.append("finite_types")
+                self.assertEqual(list(module)[4:-4], expected)
+
+
+class StructureEncodingTests(unittest.TestCase):
+    def test_branch_references_bind_once_in_order(self):
+        tail = {"$v": 1, "$p": {"head": {"value": 9}, "tail": None}}
+        args = {"$v": 1, "$p": {"head": {"value": 4}, "tail": tail}}
+        payload = dict(condition=2, then_target=1, then_arguments=args, else_target=3, else_arguments=None)
+        for disc in (2, "VmCondBranch"):
+            term = nva._vm_terminator("$owner", {"$v": disc, "$p": payload})
+            self.assertEqual(term, {"ConditionalBranch": dict(
+                condition="$owner:v2", then_target="$owner:b1", then_arguments=["$owner:v4", "$owner:v9"],
+                else_target="$owner:b3", else_arguments=[])})
+
+    def test_unknown_structure_variants_fail_before_binding(self):
+        for tag in (-1, 4, 2**64, "VmUnknown"):
+            with self.assertRaises(ValueError):
+                nva._vm_terminator("f", {"$v": tag, "$p": {}})
+        with self.assertRaises(ValueError):
+            nva._vm_bounded_iterations("f", [dict(domain_kind=3)])
+
+    def test_instruction_defaults_are_private(self):
+        fields = dict(identity="i", kind="$kind", inputs=[], output={"identity": "$identity"})
+        first = nva._structure(6, fields)
+        first["effects"].append("changed")
+        second = nva._structure(6, fields)
+        self.assertEqual(second["effects"], [])
+        self.assertEqual(second["kind"], "$kind")
+        self.assertIs(second["outputs"][0], fields["output"])
+
+
+class InstructionEncodingTests(unittest.TestCase):
+    def test_finite_constructor_binds_schema_after_encoding(self):
+        inst = dict(opcode=20, op_code=0, callee_identity={"$v": "VINone"},
+                    field_names=None, ty={"nominal_identity": {"$v": "VIIndex", "$p": {"index": 1}}})
+        for names in ([], ["null", "π{}"], ["other", "null"]):
+            result = nva._vm_inst_kind(inst, fin_by_index={1: "null{}"},
+                                       fin_variants_by_id={"null{}": [("variant", names)]})
+            expected = dict(type_identity="null{}", variant_identity="variant", discriminant=0)
+            if names:
+                expected["payload_fields"] = names
+            self.assertEqual(result, {"FiniteConstruct": expected})
+
+    def test_record_projection_requires_one_resolved_name(self):
+        inst = dict(opcode=18, op_code=1, field_names=None,
+                    from_ty={"nominal_identity": {"$v": "VIIndex", "$p": {"index": 0}}})
+        with self.assertRaisesRegex(AssertionError, "exactly one field"):
+            nva._vm_inst_kind(inst, rec_by_index={0: "r"})
+        result = nva._vm_inst_kind(inst, rec_by_index={0: "r"}, rec_fields_by_id={"r": ["a", "b"]})
+        self.assertEqual(result, {"RecordProject": {"type_identity": "r", "field": "b"}})
+
+    def test_compact_operands_expand_only_after_validation(self):
+        ty = dict(kind=4, bits=8, bound_kind=1, bound_value=4096, valid=True)
+        inst = dict(opcode=19, op_code=1, imm_u64=4096, ty=ty)
+        operands = ["v"]
+        for code, count in ((1, 256), (1, 4097), (0, 4096)):
+            with self.assertRaises(ValueError):
+                nva._vm_inst_kind(dict(inst, op_code=code, imm_u64=count), operands=operands)
+            self.assertEqual(operands, ["v"])
+        result = nva._vm_inst_kind(inst, operands=operands)
+        self.assertEqual(result["SequenceConstruct"]["length"], 4096)
+        self.assertEqual(operands, ["v"] * 4096)
+
+    def test_cache_binds_both_conversion_slots_per_artifact(self):
+        ref = {"$v": "VIIndex", "$p": {"index": 1}}
+        inst = dict(opcode=11, from_ty=dict(kind=5, valid=True, nominal_identity=ref),
+                    ty=dict(kind=7, valid=True, nominal_identity=ref))
+        for suffix in ("{}π", "Second"):
+            rec = "mncs:0.2:record-type:pkg::A" + suffix
+            fin = "mncs:0.2:finite-type:pkg::B" + suffix
+            result = nva._vm_inst_kind(inst, rec_by_index={1: rec}, fin_by_index={1: fin})
+            self.assertIn(rec, str(result))
+            self.assertIn(fin, str(result))
+
+
+class ScalarCatalogueTests(unittest.TestCase):
+    def _reproduce(self, module):
+        import json
+        import os
+        import subprocess
+        import tempfile
+        import gen9
+
+        vm = Path(os.environ.get("MNCS_VM", gen9.ROOT.parent / "mncs-vm/target/release/mncs-vm"))
+        if not gen9.GEN10_SEED.is_file() or not vm.is_file():
+            self.skipTest("Gen 10 ELF and VM required")
+
+        def decode(node):
+            if "Record" in node:
+                return dict(node["Record"]["fields"])
+            if "Sequence" in node:
+                return node["Sequence"]["elements"]
+            if "Integer" in node:
+                return node["Integer"]["value"]
+            return node.get("Byte", node.get("Boolean", node))
+
+        src = gen9.ROOT / "src/compiler" / (module + ".mncs")
+        entry = f"mncs.compiler.{module}.v1::catalogue"
+        with tempfile.TemporaryDirectory() as directory:
+            artifact = Path(directory) / "ops.vm"
+            build = gen9.build([("00_" + src.name, src.read_bytes())], "mncs:0.2:function:" + entry,
+                               gen9.GEN10_SEED, vm, artifact)
+            reply = subprocess.check_output([vm, "run", "--artifact", artifact, "--callable", entry], timeout=60)
+        result = json.loads(reply, object_hook=decode)
+        self.assertEqual(result["outcome"]["kind"], "completed")
+        rows, = result["record"]["returned"]
+        return dict(source_sha256=gen9.digest(src.read_bytes()), artifact_id=build["artifact_id"]), rows
+
+    def test_vm_reproduces_c11_backend_policy(self):
+        import json
+        proof, rows = self._reproduce("c11_backend_policy")
+        rows["declaration"] = json.loads(bytes(rows["declaration"]))
+        rows["codes"] = [bytes(code).decode("ascii") for code in rows["codes"]]
+        for rule in rows["rules"]:
+            rule["tag"] = bytes(rule["tag"]).decode("ascii")
+        expected = nva.SCALAR_CATALOGUE.with_name("c11_backend_policy.json")
+        self.assertEqual(json.loads(expected.read_bytes()), dict(proof, **rows))
+        self.assertEqual(rows["decisions"], [
+            1 if mask & 3 else 2 if mask & 12 else 3 if mask & 16 else 4 if mask & 32 else 0
+            for mask in range(64)])
+
+    def test_vm_reproduces_admission_policy(self):
+        import json
+        proof, rows = self._reproduce("artifact_admission")
+        expected = nva.SCALAR_CATALOGUE.with_name("artifact_admission.json")
+        self.assertEqual(json.loads(expected.read_bytes()), dict(proof, **rows))
+        self.assertEqual(rows, dict(depth=128, nodes=9000000, keys=[1, 0, 1, 2, 1, 0, 1, 0]))
+
+    def test_vm_reproduces_provider_policy(self):
+        import json
+        proof, rows = self._reproduce("provider_product")
+        for name in ("artifact", "evidence", "core", "product"):
+            rows[name] = json.loads(bytes(rows[name]))
+        expected = nva.SCALAR_CATALOGUE.with_name("provider_product.json")
+        self.assertEqual(json.loads(expected.read_bytes()), dict(proof, **rows))
+        self.assertEqual(rows["reuse"], [False] * 127 + [True])
+        self.assertEqual(rows["publish"], [1, 2, 1, 2, 1, 2, 1, 3, 1, 2, 1, 2, 1, 2, 1, 0])
+
+    def test_vm_reproduces_codec_catalogue(self):
+        import json
+        proof, groups = self._reproduce("c11_codec")
+        forms = {bytes(row["name"]).decode("ascii"): bytes(row["text"]).decode("ascii")
+                 for group in groups for row in group["forms"]}
+        self.assertEqual(len(forms), sum(len(group["forms"]) for group in groups))
+        expected = nva.SCALAR_CATALOGUE.with_name("c11_codec.json")
+        self.assertEqual(json.loads(expected.read_bytes()), dict(proof, forms=forms))
+
+    def test_vm_reproduces_runtime_catalogue(self):
+        import json
+        proof, rows = self._reproduce("c11_runtime")
+        rows["sections"] = ["".join(bytes(chunk).decode("ascii") for chunk in section["chunks"])
+                            for section in rows["sections"]]
+        expected = nva.SCALAR_CATALOGUE.with_name("c11_runtime.json")
+        self.assertEqual(json.loads(expected.read_bytes()), dict(proof, **rows))
+
+    def test_vm_reproduces_flow_catalogue(self):
+        import json
+        proof, groups = self._reproduce("c11_flow")
+        for rows in groups.values():
+            for row in rows:
+                for key, value in row.items():
+                    row[key] = bytes(value).decode("ascii")
+        expected = nva.SCALAR_CATALOGUE.with_name("c11_flow.json")
+        self.assertEqual(json.loads(expected.read_bytes()), dict(proof, **groups))
+
+    def test_vm_reproduces_types_catalogue(self):
+        import json
+        proof, groups = self._reproduce("c11_types")
+        for rows in groups.values():
+            for row in rows:
+                for key, value in row.items():
+                    if isinstance(value, list):
+                        row[key] = bytes(value).decode("ascii")
+        expected = nva.SCALAR_CATALOGUE.with_name("c11_types.json")
+        self.assertEqual(json.loads(expected.read_bytes()), dict(proof, **groups))
+
+    def test_vm_reproduces_aggregate_catalogue(self):
+        import json
+        proof, rows = self._reproduce("c11_aggregate")
+        for row in rows:
+            for field in ("tag", "variant", "item", "suffix"):
+                row[field] = bytes(row[field]).decode("ascii")
+            row["prefix"] = [bytes(line).decode("ascii") for line in row["prefix"]]
+        expected = nva.SCALAR_CATALOGUE.with_name("c11_aggregate.json")
+        self.assertEqual(json.loads(expected.read_bytes()), dict(proof, rules=rows))
+
+    def test_vm_reproduces_conversion_catalogue(self):
+        import json
+        proof, result = self._reproduce("c11_conversions")
+        result["statements"] = [bytes(item).decode("ascii") for item in result["statements"]]
+        expected = nva.SCALAR_CATALOGUE.with_name("c11_conversions.json")
+        self.assertEqual(json.loads(expected.read_bytes()), dict(proof, **result))
+
+    def test_vm_reproduces_bootstrap_catalogue(self):
+        import json
+        proof, rows = self._reproduce("scalar_ops")
+        for row in rows:
+            for key in ("tag", "field", "statement"):
+                row[key] = bytes(row[key]).decode("ascii")
+            for intent in ("expressions", "wrapping", "checked", "saturating", "signed_wrapping", "signed_checked", "signed_saturating"):
+                row[intent] = [bytes(expr).decode("ascii") for expr in row[intent]]
+            for op in row["ops"] + row["intents"]:
+                for key in ("name", "token"):
+                    op[key] = bytes(op[key]).decode("ascii")
+        expected = dict(proof, families=rows)
+        self.assertEqual(json.loads(nva.SCALAR_CATALOGUE.read_bytes()), expected)
+
+    def test_rejects_unknown_family_members(self):
+        for opcode, code in [(6, 9), (7, 6), (8, 1), (9, 3), (27, 5), (29, 4), (30, 7)]:
+            with self.subTest(opcode=opcode, code=code), self.assertRaises(ValueError):
+                nva._vm_inst_kind(dict(opcode=opcode, op_code=code))
 
 
 class DecodeLongIdentityMapTests(unittest.TestCase):

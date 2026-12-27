@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 ROOT = Path(__file__).resolve().parents[1]
 LANGUAGE_FACT_SCHEMA = "mncs.language-verification-fact/4"
 sys.path.insert(0, str(ROOT / "tools"))
+from mncs_source import extract_mncs_function  # noqa: E402
 from ensure_locked_stage0_probe import ensure_locked_stage0_probe  # noqa: E402
 
 os.environ["MNCS_NATIVE_APP_PROBE_BIN"] = str(ensure_locked_stage0_probe(ROOT))
@@ -74,13 +75,13 @@ def request(modules: dict[str, str]) -> dict:
 
 
 def load_modules() -> dict[str, str]:
-    source = MODULE_FILES["mncs.compiler.source.v1"].read_text()
-    segment = MODULE_FILES["mncs.compiler.segment.v1"].read_text()
+    source = MODULE_FILES["mncs.compiler.source.v1"].read_bytes()
+    segment = MODULE_FILES["mncs.compiler.segment.v1"].read_bytes()
     source_functions = [
-        extract_function(source, name)
+        extract_mncs_function(source, name)[0].decode()
         for name in ("utf8_continuation", "utf8_first_continuation_valid", "span_valid_global")
     ]
-    segment_function = extract_function(segment, "span_valid_global")
+    segment_function = extract_mncs_function(segment, "span_valid_global")[0].decode()
     return {
         "mncs.compiler.source.v1": (
             "mncs 0.18;\nmodule mncs.compiler.source.v1;\n\n"
@@ -92,20 +93,6 @@ def load_modules() -> dict[str, str]:
             + segment_function + "\n"
         ),
     }
-
-
-def extract_function(source: str, name: str) -> str:
-    start = source.index(f"fn {name}(")
-    brace = source.index("{", start)
-    depth = 0
-    for offset in range(brace, len(source)):
-        if source[offset] == "{":
-            depth += 1
-        elif source[offset] == "}":
-            depth -= 1
-            if depth == 0:
-                return source[start:offset + 1]
-    raise AssertionError(f"Compiler source function {name} is missing its closing brace")
 
 
 def verification_work(build: dict, label: str) -> dict:

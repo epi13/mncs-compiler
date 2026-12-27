@@ -1,0 +1,115 @@
+mncs 0.19;
+module mncs.compiler.function_span.v1;
+use mncs.compiler.source.v1 as source;
+use mncs.compiler.lexer.v1 as lexer;
+
+// Fragments need no module header. Keep scanning after the first body to
+// detect duplicates and lexical errors anywhere in the original input.
+record Span { start: u64, end: u64, count: u64, error: u64 }
+record Search {
+    hit: Span, candidate: u64, stage: u64,
+    parens: u64, brackets: u64, angles: u64, depth: u64
+}
+record Cursor { at: u64, line: bool, block: u64, quote: u64, search: Search }
+
+fn signature(s: Search, c: u64) -> (result: Search) {
+    if s.depth != 0 {
+        if c == 123 { return Search { ..s, depth: s.depth + 1 }; }
+        if c == 125 { return Search { ..s, depth: s.depth - 1 }; }
+        return s;
+    }
+    if c == 40 { return Search { ..s, parens: s.parens + 1 }; }
+    if c == 91 { return Search { ..s, brackets: s.brackets + 1 }; }
+    if c == 60 { return Search { ..s, angles: s.angles + 1 }; }
+    if c == 62 && s.angles != 0 { return Search { ..s, angles: s.angles - 1 }; }
+    if c == 41 && s.parens != 0 { return Search { ..s, parens: s.parens - 1 }; }
+    if c == 93 && s.brackets != 0 { return Search { ..s, brackets: s.brackets - 1 }; }
+    if c == 41 || c == 93 { return Search { ..s, hit: Span { ..s.hit, error: 4 } }; }
+    if c == 123 && s.parens == 0 && s.brackets == 0 && s.angles == 0 {
+        return Search { ..s, depth: 1 };
+    }
+    return s;
+}
+
+fn token(s: Search, at: u64, c: u64, keyword: bool, wanted: bool) -> (result: Search) {
+    let moved: Search = Search { ..s, stage: select(keyword, 1, 0), candidate: select(keyword, at, s.candidate) };
+    if s.stage == 2 && (c == 60 || c == 40) {
+        return signature(Search { ..moved, hit: Span { ..s.hit, start: s.candidate, count: s.hit.count + 1 } }, c);
+    }
+    if s.stage == 1 && wanted { return Search { ..moved, stage: 2, candidate: s.candidate }; }
+    if s.hit.count != 1 || s.hit.end != 0 || s.hit.error != 0 { return moved; }
+    if s.depth == 1 && c == 125 { return Search { ..moved, hit: Span { ..s.hit, end: at + 1 } }; }
+    return signature(moved, c);
+}
+
+fn word(pages: [[byte; up_to 1024]; up_to 1024], total: u64, name: [byte; up_to 1024], st: Cursor) -> (result: Cursor) {
+    iterate chunk up_to 1024 carrying base: u64 = st.at {
+        iterate i up_to 1024 carrying pos: u64 = base {
+            if !lexer.word_char(source.byte_at_global<1024, 1024>(pages, 1024, total, pos)) {
+                return finish_word(pages, total, name, st, pos);
+            }
+            next pos = pos + 1;
+        }
+        next base = pos;
+    }
+    return finish_word(pages, total, name, st, total);
+}
+
+fn finish_word(pages: [[byte; up_to 1024]; up_to 1024], total: u64, name: [byte; up_to 1024], st: Cursor, stop: u64) -> (result: Cursor) {
+    let size: u64 = stop - st.at;
+    let keyword: bool = size == 2 && source.byte_at_global<1024, 1024>(pages, 1024, total, st.at) == 102
+        && source.byte_at_global<1024, 1024>(pages, 1024, total, st.at + 1) == 110;
+    iterate j over name carrying same: bool = size == name.len && st.search.stage == 1 {
+        if !same { return Cursor { ..st, at: stop, search: token(st.search, st.at, 256, keyword, false) }; }
+        next same = source.byte_at_global<1024, 1024>(pages, 1024, total, st.at + j) == (name[j] as u64);
+    }
+    return Cursor { ..st, at: stop, search: token(st.search, st.at, 256, keyword, same) };
+}
+
+fn step(pages: [[byte; up_to 1024]; up_to 1024], total: u64, name: [byte; up_to 1024], st: Cursor) -> (result: Cursor) {
+    let c: u64 = source.byte_at_global<1024, 1024>(pages, 1024, total, st.at);
+    let one: Cursor = Cursor { ..st, at: st.at + 1 };
+    let two: Cursor = Cursor { ..st, at: st.at + 2 };
+    if st.line { return Cursor { ..one, line: c != 10 }; }
+    if st.quote != 0 {
+        if c == 92 { return two; }
+        if c == st.quote { return Cursor { ..one, quote: 0 }; }
+        return one;
+    }
+    let d: u64 = source.byte_at_global<1024, 1024>(pages, 1024, total, st.at + 1);
+    if c == 47 && d == 42 { return Cursor { ..two, block: st.block + 1 }; }
+    if st.block != 0 {
+        if c == 42 && d == 47 { return Cursor { ..two, block: st.block - 1 }; }
+        return one;
+    }
+    if c == 47 && d == 47 { return Cursor { ..two, line: true }; }
+    if c == 34 || c == 39 { return Cursor { ..one, quote: c }; }
+    if lexer.space(c) { return one; }
+    if lexer.letter(c) { return word(pages, total, name, st); }
+    if c == 45 && d == 62 { return Cursor { ..two, search: token(st.search, st.at, 256, false, false) }; }
+    return Cursor { ..one, search: token(st.search, st.at, c, false, false) };
+}
+
+// Error precedence matches the fragment consumer: lexical, count, signature, body.
+fn finish(st: Cursor) -> (result: Span) {
+    let hit: Span = st.search.hit;
+    if st.block != 0 { return Span { ..hit, error: 1 }; }
+    if st.quote != 0 { return Span { ..hit, error: 2 }; }
+    if hit.count != 1 { return Span { ..hit, error: 3 }; }
+    if hit.error != 0 || hit.end != 0 { return hit; }
+    return Span { ..hit, error: select(st.search.depth == 0, 5, 6) };
+}
+
+fn extract(pages: [[byte; up_to 1024]; up_to 1024], total: u64, name: [byte; up_to 1024]) -> (result: Span) {
+    let empty: Span = Span { start: 0, end: 0, count: 0, error: 0 };
+    let initial: Search = Search { hit: empty, candidate: 0, stage: 0, parens: 0, brackets: 0, angles: 0, depth: 0 };
+    let seed: Cursor = Cursor { at: 0, line: false, block: 0, quote: 0, search: initial };
+    iterate chunk up_to 1024 carrying outer: Cursor = seed {
+        iterate i up_to 1024 carrying st: Cursor = outer {
+            if st.at >= total { return finish(st); }
+            next st = step(pages, total, name, st);
+        }
+        next outer = st;
+    }
+    return finish(outer);
+}

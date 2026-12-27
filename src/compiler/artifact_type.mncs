@@ -1,0 +1,331 @@
+mncs 0.19;
+module mncs.compiler.artifact_type.v1;
+use mncs.std.byte_writer.v1 as w;
+
+// VmType to ordered SSA JSON. Records and finite types leave one empty
+// object for the schema reference. Its complete identity may exceed the
+// wire identity buffer, so schema text never passes through this writer.
+record Shape { error: u64, nominal: u64, data: [byte; up_to 1024] }
+
+fn refuse(code: u64) -> (result: Shape) {
+    return Shape { error: code, nominal: 0, data: [] };
+}
+
+fn begin_row(out: w.ByteWriter) -> (result: w.ByteWriter) {
+    // {"sequence":{"element":
+    return w.append(out, [123,34,115,101,113,117,101,110,99,101,34,58,123,34,101,108,101,109,101,110,116,34,58]);
+}
+
+fn close_row(out: w.ByteWriter, mode: u64, size: u64) -> (result: w.ByteWriter) {
+    let start: w.ByteWriter = w.append(out, [44,34,98,111,117,110,100,34,58,123]); // ,"bound":{
+    let key: [byte; up_to 1024] = match mode {
+        1 => [34,101,120,97,99,116,34,58],       // "exact":
+        _ => [34,117,112,95,116,111,34,58]       // "up_to":
+    };
+    return w.append(w.put_u64(w.append(start, key), size), [125,125,125]);
+}
+
+fn scalar(out: w.ByteWriter, kind: u64, bits: u64, negative: bool) -> (result: w.ByteWriter) {
+    if kind == 1 { return w.append(out, [34,98,111,111,108,34]); } // "bool"
+    if kind == 2 { return w.append(out, [34,98,121,116,101,34]); } // "byte"
+    if kind == 5 { return w.append(out, [123,34,114,101,99,111,114,100,34,58,123,125,125]); } // record
+    if kind == 7 { return w.append(out, [123,34,102,105,110,105,116,101,34,58,123,125,125]); } // finite
+    if kind == 10 {
+        // {"float":{"bits":
+        let f: w.ByteWriter = w.append(out, [123,34,102,108,111,97,116,34,58,123,34,98,105,116,115,34,58]);
+        return w.append(w.put_u64(f, bits), [125,125]);
+    }
+    // {"integer":{"bits": followed by ,"signed":
+    let n: w.ByteWriter = w.append(out, [123,34,105,110,116,101,103,101,114,34,58,123,34,98,105,116,115,34,58]);
+    let flag: w.ByteWriter = w.append(w.put_u64(n, bits), [44,34,115,105,103,110,101,100,34,58]);
+    if negative { return w.append(flag, [116,114,117,101,125,125]); }
+    return w.append(flag, [102,97,108,115,101,125,125]);
+}
+
+fn leaf_kind(kind: u64, bits: u64) -> (result: u64) {
+    if kind == 8 || kind == 11 { return 5; }
+    if kind == 9 || kind == 12 { return 7; }
+    if kind != 4 && kind != 6 { return kind; }
+    if bits == 0 { return 2; }
+    if bits == 1 { return 1; }
+    if bits == 65 { return 10; }
+    if bits == 8 || bits == 16 || bits == 32 || bits == 64 { return 3; }
+    return 0;
+}
+
+fn describe(kind: u64, bits: u64, negative: bool, mode: u64, size: u64, inner_mode: u64, inner_size: u64) -> (result: Shape) {
+    if kind == 0 || kind > 12 { return refuse(1); }
+    let nested: bool = kind == 6 || kind == 11 || kind == 12;
+    let sequence: bool = nested || kind == 4 || kind == 8 || kind == 9;
+    if (sequence && size == 0) || (nested && inner_size == 0) { return refuse(2); }
+    if (sequence && mode != 1 && mode != 2) || (nested && inner_mode != 1 && inner_mode != 2) { return refuse(3); }
+    let leaf: u64 = leaf_kind(kind, bits);
+    if leaf == 0 { return refuse(4); }
+    let width: u64 = select(sequence && bits == 65, 64, bits);
+    let outer: w.ByteWriter = match select(sequence, 1, 0) { 1 => begin_row(w.open()), _ => w.open() };
+    let start: w.ByteWriter = match select(nested, 1, 0) { 1 => begin_row(outer), _ => outer };
+    let item: w.ByteWriter = scalar(start, leaf, width, negative);
+    let row: w.ByteWriter = match select(nested, 1, 0) { 1 => close_row(item, inner_mode, inner_size), _ => item };
+    let out: w.ByteWriter = match select(sequence, 1, 0) { 1 => close_row(row, mode, size), _ => row };
+    if !out.ok { return refuse(5); }
+    return Shape { error: 0, nominal: select(leaf == 5 || leaf == 7, leaf, 0), data: w.finish(out) };
+}
+
+// The native reader serializes record fields in lexical order. The
+// adapter binds nominal identities after decoding the ordered JSON.
+record WireType {
+    bits: u64, inner_mode: u64, inner_size: u64, kind: u64,
+    mode: u64, negative: bool, size: u64, valid: bool
+}
+record Encoding { error: u64, data: [byte; up_to 1024], copies: u64, source_slot: u64, result_slot: u64 }
+
+fn reject(code: u64) -> (result: Encoding) {
+    return Encoding { error: code, data: [], copies: 0, source_slot: 0, result_slot: 0 };
+}
+
+fn finish(out: w.ByteWriter, copies: u64, source_slot: u64, result_slot: u64) -> (result: Encoding) {
+    if !out.ok { return reject(5); }
+    return Encoding { error: 0, data: w.finish(out), copies: copies, source_slot: source_slot, result_slot: result_slot };
+}
+
+fn shape_of(t: WireType) -> (result: Shape) {
+    if !t.valid { return refuse(6); }
+    return describe(t.kind, t.bits, t.negative, t.mode, t.size, t.inner_mode, t.inner_size);
+}
+
+fn sequence_kind(kind: u64) -> (result: bool) {
+    return kind == 4 || kind == 6 || kind == 8 || kind == 9 || kind == 11 || kind == 12;
+}
+
+fn element_of(t: WireType) -> (result: Shape) {
+    let leaf: u64 = leaf_kind(t.kind, t.bits);
+    if t.kind == 6 || t.kind == 11 || t.kind == 12 {
+        let row: u64 = match t.kind { 6 => 4, 11 => 8, _ => 9 };
+        return describe(row, t.bits, t.negative, t.inner_mode, t.inner_size, 0, 0);
+    }
+    return describe(leaf, select(t.bits == 65, 64, t.bits), t.negative, 0, 0, 0, 0);
+}
+
+fn bound(out: w.ByteWriter, t: WireType) -> (result: w.ByteWriter) {
+    let key: [byte; up_to 1024] = match t.mode {
+        // {"exact":
+        1 => [123,34,101,120,97,99,116,34,58],
+        // {"up_to":
+        _ => [123,34,117,112,95,116,111,34,58]
+    };
+    return w.put(w.put_u64(w.append(out, key), t.size), 125);
+}
+
+fn checked(out: w.ByteWriter) -> (result: w.ByteWriter) {
+    // ,"evidence":{"runtime_checked":{"failure":"isolated"}}}}
+    return w.append(out, [44,34,101,118,105,100,101,110,99,101,34,58,123,34,114,117,110,116,105,109,101,95,99,104,101,99,107,101,100,34,58,123,34,102,97,105,108,117,114,101,34,58,34,105,115,111,108,97,116,101,100,34,125,125,125,125]);
+}
+
+fn source_operation(opcode: u64, src: WireType, dst: WireType) -> (result: Encoding) {
+    let source: Shape = shape_of(src);
+    if source.error != 0 { return reject(source.error); }
+    if !sequence_kind(src.kind) { return reject(7); }
+    if opcode == 14 {
+        // {"SequenceLength":{"bound":
+        let size: w.ByteWriter = bound(w.append(w.open(), [123,34,83,101,113,117,101,110,99,101,76,101,110,103,116,104,34,58,123,34,98,111,117,110,100,34,58]), src);
+        return finish(w.append(size, [125,125]), 1, 0, 0);
+    }
+    if opcode == 15 {
+        // {"SequenceProject":{"bound":
+        let project: w.ByteWriter = bound(w.append(w.open(), [123,34,83,101,113,117,101,110,99,101,80,114,111,106,101,99,116,34,58,123,34,98,111,117,110,100,34,58]), src);
+        return finish(checked(project), 1, 0, 0);
+    }
+    let view: Shape = shape_of(dst);
+    if view.error != 0 { return reject(view.error); }
+    if !sequence_kind(dst.kind) || dst.mode != 2 { return reject(8); }
+    // {"ViewConstruct":{"source_bound":
+    let start: w.ByteWriter = bound(w.append(w.open(), [123,34,86,105,101,119,67,111,110,115,116,114,117,99,116,34,58,123,34,115,111,117,114,99,101,95,98,111,117,110,100,34,58]), src);
+    // ,"view_bound":
+    let out: w.ByteWriter = bound(w.append(start, [44,34,118,105,101,119,95,98,111,117,110,100,34,58]), dst);
+    return finish(w.append(out, [125,125]), 1, 0, 0);
+}
+
+fn update_operation(opcode: u64, code: u64, count: u64, operands: u64, src: WireType, dst: WireType) -> (result: Encoding) {
+    let target: Shape = shape_of(dst);
+    if target.error != 0 { return reject(target.error); }
+    if !sequence_kind(dst.kind) { return reject(7); }
+    let element: Shape = element_of(dst);
+    if element.error != 0 { return reject(element.error); }
+    if opcode == 19 {
+        // Gen 10 stores runs above 256 as a single input and its count.
+        if code > 1 || (code == 1 && (operands != 1 || count <= 256 || count > 4096)) { return reject(9); }
+        if code == 0 && count != operands { return reject(10); }
+        if count > dst.size || (dst.mode == 1 && count != dst.size) { return reject(11); }
+        // {"SequenceConstruct":{"element_type":
+        let start: w.ByteWriter = w.append(w.open(), [123,34,83,101,113,117,101,110,99,101,67,111,110,115,116,114,117,99,116,34,58,123,34,101,108,101,109,101,110,116,95,116,121,112,101,34,58]);
+        // ,"length":
+        let length: w.ByteWriter = w.append(w.append(start, element.data), [44,34,108,101,110,103,116,104,34,58]);
+        return finish(w.append(w.put_u64(length, count), [125,125]), select(code == 1, count, 1), 0, element.nominal);
+    }
+    if dst.mode != 1 { return reject(12); }
+    if opcode == 23 {
+        // {"SequenceReplace":{"element_type":
+        let start: w.ByteWriter = w.append(w.open(), [123,34,83,101,113,117,101,110,99,101,82,101,112,108,97,99,101,34,58,123,34,101,108,101,109,101,110,116,95,116,121,112,101,34,58]);
+        // ,"bound":
+        let prefix: w.ByteWriter = w.append(w.append(start, element.data), [44,34,98,111,117,110,100,34,58]);
+        return finish(checked(bound(prefix, dst)), 1, 0, element.nominal);
+    }
+    let source: Shape = shape_of(src);
+    if source.error != 0 { return reject(source.error); }
+    if !sequence_kind(src.kind) { return reject(7); }
+    // {"SequenceCopy":{"element_type":
+    let start: w.ByteWriter = w.append(w.open(), [123,34,83,101,113,117,101,110,99,101,67,111,112,121,34,58,123,34,101,108,101,109,101,110,116,95,116,121,112,101,34,58]);
+    // ,"dst_bound":
+    let prefix: w.ByteWriter = w.append(w.append(start, element.data), [44,34,100,115,116,95,98,111,117,110,100,34,58]);
+    // ,"src_bound":
+    let out: w.ByteWriter = w.append(bound(prefix, dst), [44,34,115,114,99,95,98,111,117,110,100,34,58]);
+    return finish(checked(bound(out, src)), 1, 0, element.nominal);
+}
+
+// Null leaves are ordered slots for unbounded identities and field names.
+// code is the discriminant or host operation, fields counts resolved names.
+fn named_operation(opcode: u64, code: u64, fields: u64, operands: u64, dst: WireType) -> (result: Encoding) {
+    if opcode == 13 {
+        // {"Call":{"function":null,"required_capabilities":[]}}
+        return finish(w.append(w.open(), [123,34,67,97,108,108,34,58,123,34,102,117,110,99,116,105,111,110,34,58,110,117,108,108,44,34,114,101,113,117,105,114,101,100,95,99,97,112,97,98,105,108,105,116,105,101,115,34,58,91,93,125,125]), 1, 0, 0);
+    }
+    if opcode == 31 {
+        if code != 1 || fields != 1 || operands != 2 || dst.kind != 5 { return reject(14); }
+        // {"HostCall":{"capability":null,"operation":"structured_read"}}
+        return finish(w.append(w.open(), [123,34,72,111,115,116,67,97,108,108,34,58,123,34,99,97,112,97,98,105,108,105,116,121,34,58,110,117,108,108,44,34,111,112,101,114,97,116,105,111,110,34,58,34,115,116,114,117,99,116,117,114,101,100,95,114,101,97,100,34,125,125]), 1, 0, 0);
+    }
+    if opcode == 16 {
+        // {"RecordConstruct":{"type_identity":null,"field_names":null}}
+        return finish(w.append(w.open(), [123,34,82,101,99,111,114,100,67,111,110,115,116,114,117,99,116,34,58,123,34,116,121,112,101,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,44,34,102,105,101,108,100,95,110,97,109,101,115,34,58,110,117,108,108,125,125]), 1, 0, 0);
+    }
+    if opcode == 18 {
+        if fields != 1 { return reject(15); }
+        // {"RecordProject":{"type_identity":null,"field":null}}
+        return finish(w.append(w.open(), [123,34,82,101,99,111,114,100,80,114,111,106,101,99,116,34,58,123,34,116,121,112,101,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,44,34,102,105,101,108,100,34,58,110,117,108,108,125,125]), 1, 0, 0);
+    }
+    if opcode == 20 {
+        // {"FiniteConstruct":{"type_identity":null,"variant_identity":null,"discriminant":
+        let row: w.ByteWriter = w.put_u64(w.append(w.open(), [123,34,70,105,110,105,116,101,67,111,110,115,116,114,117,99,116,34,58,123,34,116,121,112,101,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,44,34,118,97,114,105,97,110,116,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,44,34,100,105,115,99,114,105,109,105,110,97,110,116,34,58]), code);
+        if fields > 0 { return finish(w.append(row, [44,34,112,97,121,108,111,97,100,95,102,105,101,108,100,115,34,58,110,117,108,108,125,125]), 1, 0, 0); }
+        return finish(w.append(row, [125,125]), 1, 0, 0);
+    }
+    if opcode == 21 {
+        if fields != 1 { return reject(15); }
+        // {"FinitePayloadProject":{"type_identity":null,"variant_identity":null,"discriminant":
+        let row: w.ByteWriter = w.put_u64(w.append(w.open(), [123,34,70,105,110,105,116,101,80,97,121,108,111,97,100,80,114,111,106,101,99,116,34,58,123,34,116,121,112,101,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,44,34,118,97,114,105,97,110,116,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,44,34,100,105,115,99,114,105,109,105,110,97,110,116,34,58]), code);
+        return finish(w.append(row, [44,34,102,105,101,108,100,34,58,110,117,108,108,125,125]), 1, 0, 0);
+    }
+    if opcode == 22 {
+        // {"FiniteIsVariant":{"type_identity":null,"variant_identity":null,"discriminant":
+        let row: w.ByteWriter = w.put_u64(w.append(w.open(), [123,34,70,105,110,105,116,101,73,115,86,97,114,105,97,110,116,34,58,123,34,116,121,112,101,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,44,34,118,97,114,105,97,110,116,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,44,34,100,105,115,99,114,105,109,105,110,97,110,116,34,58]), code);
+        return finish(w.append(row, [125,125]), 1, 0, 0);
+    }
+    return reject(13);
+}
+
+// Structural requests use opcode zero with a nonzero code. The adapter
+// binds $ references once, so names and arbitrarily long linked lists
+// stay outside the bounded writer. Field order is part of the SSA digest.
+fn structure(code: u64, variant: u64, flag: bool) -> (result: Encoding) {
+    if code == 1 && variant == 0 {
+        // {"Return":{"values":["$v:value"]}}
+        return finish(w.append(w.open(), [123,34,82,101,116,117,114,110,34,58,123,34,118,97,108,117,101,115,34,58,91,34,36,118,58,118,97,108,117,101,34,93,125,125]), 1, 0, 0);
+    }
+    if code == 1 && variant == 1 {
+        // {"Branch":{"target":"$b:target","arguments":"$vs:arguments"}}
+        return finish(w.append(w.open(), [123,34,66,114,97,110,99,104,34,58,123,34,116,97,114,103,101,116,34,58,34,36,98,58,116,97,114,103,101,116,34,44,34,97,114,103,117,109,101,110,116,115,34,58,34,36,118,115,58,97,114,103,117,109,101,110,116,115,34,125,125]), 1, 0, 0);
+    }
+    if code == 1 && variant == 2 {
+        // {"ConditionalBranch":{"condition":"$v:condition","then_target":"$b:then_target","then_arguments":"$vs:then_arguments","else_target":"$b:else_target","else_arguments":"$vs:else_arguments"}}
+        return finish(w.append(w.open(), [123,34,67,111,110,100,105,116,105,111,110,97,108,66,114,97,110,99,104,34,58,123,34,99,111,110,100,105,116,105,111,110,34,58,34,36,118,58,99,111,110,100,105,116,105,111,110,34,44,34,116,104,101,110,95,116,97,114,103,101,116,34,58,34,36,98,58,116,104,101,110,95,116,97,114,103,101,116,34,44,34,116,104,101,110,95,97,114,103,117,109,101,110,116,115,34,58,34,36,118,115,58,116,104,101,110,95,97,114,103,117,109,101,110,116,115,34,44,34,101,108,115,101,95,116,97,114,103,101,116,34,58,34,36,98,58,101,108,115,101,95,116,97,114,103,101,116,34,44,34,101,108,115,101,95,97,114,103,117,109,101,110,116,115,34,58,34,36,118,115,58,101,108,115,101,95,97,114,103,117,109,101,110,116,115,34,125,125]), 1, 0, 0);
+    }
+    if code == 1 && variant == 3 {
+        // {"Failure":{"mode":"isolated"}}
+        return finish(w.append(w.open(), [123,34,70,97,105,108,117,114,101,34,58,123,34,109,111,100,101,34,58,34,105,115,111,108,97,116,101,100,34,125,125]), 1, 0, 0);
+    }
+    if code == 2 && variant == 1 {
+        // {"identity":"$iter:header_block","bound":"$int:bound","domain":"attempts","state_type":"$type:state_type","preheader":"$b:preheader_block","header":"$b:header_block","body_entry":"$b:body_entry_block","backedge":"$b:backedge_block","exit":"$b:exit_block","body_blocks":"$bs:body_blocks","callees":[],"required_capabilities":[],"completion_modes":["early_return","exhausted","failure"],"obligations":[]}
+        return finish(w.append(w.open(), [123,34,105,100,101,110,116,105,116,121,34,58,34,36,105,116,101,114,58,104,101,97,100,101,114,95,98,108,111,99,107,34,44,34,98,111,117,110,100,34,58,34,36,105,110,116,58,98,111,117,110,100,34,44,34,100,111,109,97,105,110,34,58,34,97,116,116,101,109,112,116,115,34,44,34,115,116,97,116,101,95,116,121,112,101,34,58,34,36,116,121,112,101,58,115,116,97,116,101,95,116,121,112,101,34,44,34,112,114,101,104,101,97,100,101,114,34,58,34,36,98,58,112,114,101,104,101,97,100,101,114,95,98,108,111,99,107,34,44,34,104,101,97,100,101,114,34,58,34,36,98,58,104,101,97,100,101,114,95,98,108,111,99,107,34,44,34,98,111,100,121,95,101,110,116,114,121,34,58,34,36,98,58,98,111,100,121,95,101,110,116,114,121,95,98,108,111,99,107,34,44,34,98,97,99,107,101,100,103,101,34,58,34,36,98,58,98,97,99,107,101,100,103,101,95,98,108,111,99,107,34,44,34,101,120,105,116,34,58,34,36,98,58,101,120,105,116,95,98,108,111,99,107,34,44,34,98,111,100,121,95,98,108,111,99,107,115,34,58,34,36,98,115,58,98,111,100,121,95,98,108,111,99,107,115,34,44,34,99,97,108,108,101,101,115,34,58,91,93,44,34,114,101,113,117,105,114,101,100,95,99,97,112,97,98,105,108,105,116,105,101,115,34,58,91,93,44,34,99,111,109,112,108,101,116,105,111,110,95,109,111,100,101,115,34,58,91,34,101,97,114,108,121,95,114,101,116,117,114,110,34,44,34,101,120,104,97,117,115,116,101,100,34,44,34,102,97,105,108,117,114,101,34,93,44,34,111,98,108,105,103,97,116,105,111,110,115,34,58,91,93,125]), 1, 0, 0);
+    }
+    if code == 2 && variant == 2 {
+        // {"identity":"$iter:header_block","bound":"$int:bound","domain":{"over_sequence":{"element_type":"byte"}},"sequence_bound":"$bound:sequence_bound","state_type":"$type:state_type","preheader":"$b:preheader_block","header":"$b:header_block","body_entry":"$b:body_entry_block","backedge":"$b:backedge_block","exit":"$b:exit_block","body_blocks":"$bs:body_blocks","callees":[],"required_capabilities":[],"completion_modes":["early_return","exhausted","failure"],"obligations":[]}
+        return finish(w.append(w.open(), [123,34,105,100,101,110,116,105,116,121,34,58,34,36,105,116,101,114,58,104,101,97,100,101,114,95,98,108,111,99,107,34,44,34,98,111,117,110,100,34,58,34,36,105,110,116,58,98,111,117,110,100,34,44,34,100,111,109,97,105,110,34,58,123,34,111,118,101,114,95,115,101,113,117,101,110,99,101,34,58,123,34,101,108,101,109,101,110,116,95,116,121,112,101,34,58,34,98,121,116,101,34,125,125,44,34,115,101,113,117,101,110,99,101,95,98,111,117,110,100,34,58,34,36,98,111,117,110,100,58,115,101,113,117,101,110,99,101,95,98,111,117,110,100,34,44,34,115,116,97,116,101,95,116,121,112,101,34,58,34,36,116,121,112,101,58,115,116,97,116,101,95,116,121,112,101,34,44,34,112,114,101,104,101,97,100,101,114,34,58,34,36,98,58,112,114,101,104,101,97,100,101,114,95,98,108,111,99,107,34,44,34,104,101,97,100,101,114,34,58,34,36,98,58,104,101,97,100,101,114,95,98,108,111,99,107,34,44,34,98,111,100,121,95,101,110,116,114,121,34,58,34,36,98,58,98,111,100,121,95,101,110,116,114,121,95,98,108,111,99,107,34,44,34,98,97,99,107,101,100,103,101,34,58,34,36,98,58,98,97,99,107,101,100,103,101,95,98,108,111,99,107,34,44,34,101,120,105,116,34,58,34,36,98,58,101,120,105,116,95,98,108,111,99,107,34,44,34,98,111,100,121,95,98,108,111,99,107,115,34,58,34,36,98,115,58,98,111,100,121,95,98,108,111,99,107,115,34,44,34,99,97,108,108,101,101,115,34,58,91,93,44,34,114,101,113,117,105,114,101,100,95,99,97,112,97,98,105,108,105,116,105,101,115,34,58,91,93,44,34,99,111,109,112,108,101,116,105,111,110,95,109,111,100,101,115,34,58,91,34,101,97,114,108,121,95,114,101,116,117,114,110,34,44,34,101,120,104,97,117,115,116,101,100,34,44,34,102,97,105,108,117,114,101,34,93,44,34,111,98,108,105,103,97,116,105,111,110,115,34,58,91,93,125]), 1, 0, 0);
+    }
+    if code == 3 && flag {
+        // {"identity":"$identity","semantic_identity":null,"path":"error","parameters":"$parameters","instructions":"$instructions","terminator":"$terminator","failure_target":"$failure_target"}
+        return finish(w.append(w.open(), [123,34,105,100,101,110,116,105,116,121,34,58,34,36,105,100,101,110,116,105,116,121,34,44,34,115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,44,34,112,97,116,104,34,58,34,101,114,114,111,114,34,44,34,112,97,114,97,109,101,116,101,114,115,34,58,34,36,112,97,114,97,109,101,116,101,114,115,34,44,34,105,110,115,116,114,117,99,116,105,111,110,115,34,58,34,36,105,110,115,116,114,117,99,116,105,111,110,115,34,44,34,116,101,114,109,105,110,97,116,111,114,34,58,34,36,116,101,114,109,105,110,97,116,111,114,34,44,34,102,97,105,108,117,114,101,95,116,97,114,103,101,116,34,58,34,36,102,97,105,108,117,114,101,95,116,97,114,103,101,116,34,125]), 1, 0, 0);
+    }
+    if code == 4 && flag {
+        // {"identity":"$identity","semantic_identity":"$semantic","inputs":"$inputs","outputs":"$outputs","cycle_policy":"bounded_iteration_only","bounded_iterations":"$iterations","blocks":"$blocks","failure":"isolated"}
+        return finish(w.append(w.open(), [123,34,105,100,101,110,116,105,116,121,34,58,34,36,105,100,101,110,116,105,116,121,34,44,34,115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121,34,58,34,36,115,101,109,97,110,116,105,99,34,44,34,105,110,112,117,116,115,34,58,34,36,105,110,112,117,116,115,34,44,34,111,117,116,112,117,116,115,34,58,34,36,111,117,116,112,117,116,115,34,44,34,99,121,99,108,101,95,112,111,108,105,99,121,34,58,34,98,111,117,110,100,101,100,95,105,116,101,114,97,116,105,111,110,95,111,110,108,121,34,44,34,98,111,117,110,100,101,100,95,105,116,101,114,97,116,105,111,110,115,34,58,34,36,105,116,101,114,97,116,105,111,110,115,34,44,34,98,108,111,99,107,115,34,58,34,36,98,108,111,99,107,115,34,44,34,102,97,105,108,117,114,101,34,58,34,105,115,111,108,97,116,101,100,34,125]), 1, 0, 0);
+    }
+    if code == 3 && !flag {
+        // {"identity":"$identity","semantic_identity":null,"path":"normal","parameters":"$parameters","instructions":"$instructions","terminator":"$terminator","failure_target":"$failure_target"}
+        return finish(w.append(w.open(), [123,34,105,100,101,110,116,105,116,121,34,58,34,36,105,100,101,110,116,105,116,121,34,44,34,115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,44,34,112,97,116,104,34,58,34,110,111,114,109,97,108,34,44,34,112,97,114,97,109,101,116,101,114,115,34,58,34,36,112,97,114,97,109,101,116,101,114,115,34,44,34,105,110,115,116,114,117,99,116,105,111,110,115,34,58,34,36,105,110,115,116,114,117,99,116,105,111,110,115,34,44,34,116,101,114,109,105,110,97,116,111,114,34,58,34,36,116,101,114,109,105,110,97,116,111,114,34,44,34,102,97,105,108,117,114,101,95,116,97,114,103,101,116,34,58,34,36,102,97,105,108,117,114,101,95,116,97,114,103,101,116,34,125]), 1, 0, 0);
+    }
+    if code == 4 && !flag {
+        // {"identity":"$identity","semantic_identity":"$semantic","inputs":"$inputs","outputs":"$outputs","blocks":"$blocks","failure":"isolated"}
+        return finish(w.append(w.open(), [123,34,105,100,101,110,116,105,116,121,34,58,34,36,105,100,101,110,116,105,116,121,34,44,34,115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121,34,58,34,36,115,101,109,97,110,116,105,99,34,44,34,105,110,112,117,116,115,34,58,34,36,105,110,112,117,116,115,34,44,34,111,117,116,112,117,116,115,34,58,34,36,111,117,116,112,117,116,115,34,44,34,98,108,111,99,107,115,34,58,34,36,98,108,111,99,107,115,34,44,34,102,97,105,108,117,114,101,34,58,34,105,115,111,108,97,116,101,100,34,125]), 1, 0, 0);
+    }
+    if code == 5 {
+        // {"identity":"$identity","semantic_identity":null,"ty":"$ty","producer":"$producer","block":"$block"}
+        return finish(w.append(w.open(), [123,34,105,100,101,110,116,105,116,121,34,58,34,36,105,100,101,110,116,105,116,121,34,44,34,115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,44,34,116,121,34,58,34,36,116,121,34,44,34,112,114,111,100,117,99,101,114,34,58,34,36,112,114,111,100,117,99,101,114,34,44,34,98,108,111,99,107,34,58,34,36,98,108,111,99,107,34,125]), 1, 0, 0);
+    }
+    if code == 6 {
+        // {"identity":"$identity","semantic_identity":null,"hir_identity":null,"kind":"$kind","inputs":"$inputs","outputs":["$output"],"effects":[],"capability_uses":[],"contracts":[],"assumptions":[],"evidence":[],"machine_intent":null,"obligations":[],"failure":null}
+        return finish(w.append(w.open(), [123,34,105,100,101,110,116,105,116,121,34,58,34,36,105,100,101,110,116,105,116,121,34,44,34,115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,44,34,104,105,114,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,44,34,107,105,110,100,34,58,34,36,107,105,110,100,34,44,34,105,110,112,117,116,115,34,58,34,36,105,110,112,117,116,115,34,44,34,111,117,116,112,117,116,115,34,58,91,34,36,111,117,116,112,117,116,34,93,44,34,101,102,102,101,99,116,115,34,58,91,93,44,34,99,97,112,97,98,105,108,105,116,121,95,117,115,101,115,34,58,91,93,44,34,99,111,110,116,114,97,99,116,115,34,58,91,93,44,34,97,115,115,117,109,112,116,105,111,110,115,34,58,91,93,44,34,101,118,105,100,101,110,99,101,34,58,91,93,44,34,109,97,99,104,105,110,101,95,105,110,116,101,110,116,34,58,110,117,108,108,44,34,111,98,108,105,103,97,116,105,111,110,115,34,58,91,93,44,34,102,97,105,108,117,114,101,34,58,110,117,108,108,125]), 1, 0, 0);
+    }
+    return reject(16);
+}
+
+fn encode(opcode: u64, code: u64, value: u64, flag: bool, operands: u64, src: WireType, dst: WireType) -> (result: Encoding) {
+    if opcode == 0 && code != 0 { return structure(code, value, flag); }
+    if opcode == 13 || opcode == 16 || opcode == 18 || opcode == 20 || opcode == 21 || opcode == 22 || opcode == 31 {
+        return named_operation(opcode, code, value, operands, dst);
+    }
+    if opcode == 14 || opcode == 15 || opcode == 17 { return source_operation(opcode, src, dst); }
+    if opcode == 19 || opcode == 23 || opcode == 24 { return update_operation(opcode, code, value, operands, src, dst); }
+    if opcode == 2 {
+        // {"Constant":{"value":
+        let start: w.ByteWriter = w.append(w.open(), [123,34,67,111,110,115,116,97,110,116,34,58,123,34,118,97,108,117,101,34,58]);
+        // ,"ty":"bool"}}
+        return finish(w.append(w.put(start, select(flag, 49, 48)), [44,34,116,121,34,58,34,98,111,111,108,34,125,125]), 1, 0, 0);
+    }
+    if opcode == 26 {
+        // {"FloatConstant":{"bits":
+        let start: w.ByteWriter = w.append(w.open(), [123,34,70,108,111,97,116,67,111,110,115,116,97,110,116,34,58,123,34,98,105,116,115,34,58]);
+        // ,"ty":{"bits":
+        let ty: w.ByteWriter = w.append(w.put_u64(start, value), [44,34,116,121,34,58,123,34,98,105,116,115,34,58]);
+        return finish(w.append(w.put_u64(ty, dst.bits), [125,125,125]), 1, 0, 0);
+    }
+    let target: Shape = shape_of(dst);
+    if target.error != 0 { return reject(target.error); }
+    if opcode == 0 { return Encoding { error: 0, data: target.data, copies: 1, source_slot: 0, result_slot: target.nominal }; }
+    if opcode == 1 {
+        // {"Constant":{"value":
+        let start: w.ByteWriter = w.append(w.open(), [123,34,67,111,110,115,116,97,110,116,34,58,123,34,118,97,108,117,101,34,58]);
+        let signed_value: bool = dst.kind == 3 && dst.negative && value >= 9223372036854775808;
+        let digits: w.ByteWriter = match select(signed_value, 1, 0) {
+            1 => w.put_u64(w.put(start, 45), 0 -% value),
+            _ => w.put_u64(start, value)
+        };
+        // ,"ty":
+        let out: w.ByteWriter = w.append(w.append(digits, [44,34,116,121,34,58]), target.data);
+        return finish(w.append(out, [125,125]), 1, 0, target.nominal);
+    }
+    if opcode == 11 {
+        let source: Shape = shape_of(src);
+        if source.error != 0 { return reject(source.error); }
+        // {"Convert":{"from":
+        let start: w.ByteWriter = w.append(w.open(), [123,34,67,111,110,118,101,114,116,34,58,123,34,102,114,111,109,34,58]);
+        // ,"to":
+        let to: w.ByteWriter = w.append(w.append(start, source.data), [44,34,116,111,34,58]);
+        return finish(w.append(w.append(to, target.data), [125,125]), 1, source.nominal, target.nominal);
+    }
+    if opcode == 12 {
+        // {"Select":{"operand_type":
+        let start: w.ByteWriter = w.append(w.open(), [123,34,83,101,108,101,99,116,34,58,123,34,111,112,101,114,97,110,100,95,116,121,112,101,34,58]);
+        return finish(w.append(w.append(start, target.data), [125,125]), 1, 0, target.nominal);
+    }
+    return reject(13);
+}

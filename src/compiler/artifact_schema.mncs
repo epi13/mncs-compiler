@@ -1,0 +1,47 @@
+mncs 0.19;
+module mncs.compiler.artifact_schema.v1;
+
+// The native stable sorter supplies original positions grouped by identity.
+// The interner names each identity by its first original position. Equal
+// labels can span any number of pages. Only a group's final row emits.
+record Row { first: u64, position: u64 }
+record Selection { declaration: u64, metadata: u64 }
+record Page {
+    indices: [u64; up_to 512], groups: [Selection; up_to 512], ok: bool
+}
+record Groups { entries: [Selection; 512], count: u64 }
+
+fn append(g: Groups, r: Row, following: u64) -> (result: Groups) {
+    if r.first == following { return g; }
+    let item: Selection = Selection { declaration: r.first, metadata: r.position };
+    return Groups { entries: replace(g.entries, g.count, item), count: g.count + 1 };
+}
+
+fn successor(rows: [Row; up_to 512], i: u64, next_label: u64) -> (result: u64) {
+    if i + 1 < rows.len { return rows[i + 1].first; }
+    return next_label;
+}
+
+// Wire indices are independent of sorted order. Preserve an explicit zero
+// and use a one-based source ordinal only when the index list has ended.
+fn index_at(indices: [u64; up_to 512], i: u64, base: u64) -> (result: u64) {
+    if i < indices.len { return indices[i]; }
+    return base + i + 1;
+}
+
+fn plan(base: u64, total: u64, indices: [u64; up_to 512], rows: [Row; up_to 512], next_label: u64) -> (result: Page) {
+    let bad: Page = Page { indices: [], groups: [], ok: false };
+    if base > total { return bad; }
+    if rows.len > total - base || indices.len > rows.len { return bad; }
+    if next_label > total || (next_label == total) != (base + rows.len == total) { return bad; }
+    iterate i over rows carrying ids: [u64; 512] = [0; 512] {
+        if rows[i].position >= total || rows[i].first > rows[i].position { return bad; }
+        next ids = replace(ids, i, index_at(indices, i, base));
+    }
+    let empty: Selection = Selection { declaration: 0, metadata: 0 };
+    let init: Groups = Groups { entries: [empty; 512], count: 0 };
+    iterate j over rows carrying groups: Groups = init {
+        next groups = append(groups, rows[j], successor(rows, j, next_label));
+    }
+    return Page { indices: ids[0..rows.len], groups: groups.entries[0..groups.count], ok: true };
+}

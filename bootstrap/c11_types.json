@@ -1,0 +1,112 @@
+{
+  "source_sha256": "e8bd258a73853dea79aba33393f219e56fe384a44f9c663febc05caa9f57e5d4",
+  "artifact_id": "sha256:4acc3ea54af68808139fbe2733c90813d213fc0a27fdea53e6f4ac2d621163e0",
+  "forms": [
+    {
+      "name": "record",
+      "text": "mncs_rec_{i}"
+    },
+    {
+      "name": "finite",
+      "text": "mncs_fin_{i}"
+    },
+    {
+      "name": "sequence",
+      "text": "mncs_seq_{i}"
+    },
+    {
+      "name": "pointer",
+      "text": "{name}_ptr"
+    },
+    {
+      "name": "forward",
+      "text": "typedef struct {name} {name}; typedef const struct {name} *{ptr};"
+    },
+    {
+      "name": "start",
+      "text": "typedef struct {name} {{"
+    },
+    {
+      "name": "boxed",
+      "text": "struct {name} {{"
+    },
+    {
+      "name": "end",
+      "text": "}} {name};"
+    },
+    {
+      "name": "boxed_end",
+      "text": "}};"
+    },
+    {
+      "name": "empty",
+      "text": "    uint8_t _empty;"
+    },
+    {
+      "name": "field",
+      "text": "    {type} f_{field};"
+    },
+    {
+      "name": "tag",
+      "text": "    uint32_t tag;"
+    },
+    {
+      "name": "union",
+      "text": "    union {{"
+    },
+    {
+      "name": "variant",
+      "text": "        struct {{"
+    },
+    {
+      "name": "payload",
+      "text": "            {type} f_{field};"
+    },
+    {
+      "name": "member",
+      "text": "        }} v_{disc};"
+    },
+    {
+      "name": "union_end",
+      "text": "    }} u;"
+    },
+    {
+      "name": "slice",
+      "text": "typedef struct {name} {{\n    uint64_t len;\n    const {type} *data;\n}} {name};"
+    },
+    {
+      "name": "boolean",
+      "text": "bool"
+    },
+    {
+      "name": "byte_type",
+      "text": "uint8_t"
+    },
+    {
+      "name": "float_type",
+      "text": "double"
+    }
+  ],
+  "storage": [
+    {
+      "ceiling": 8,
+      "signed_type": "int8_t",
+      "unsigned_type": "uint8_t"
+    },
+    {
+      "ceiling": 16,
+      "signed_type": "int16_t",
+      "unsigned_type": "uint16_t"
+    },
+    {
+      "ceiling": 32,
+      "signed_type": "int32_t",
+      "unsigned_type": "uint32_t"
+    },
+    {
+      "ceiling": 64,
+      "signed_type": "int64_t",
+      "unsigned_type": "uint64_t"
+    }
+  ]
+}

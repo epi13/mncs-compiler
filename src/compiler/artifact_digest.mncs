@@ -1,0 +1,70 @@
+mncs 0.19;
+module mncs.compiler.artifact_digest.v1;
+use mncs.std.sha256.v1 as sha;
+
+// Pages start on a block boundary. Only the final page has a tail.
+// The adapter transports the chaining words unchanged between invocations.
+record Result { ok: bool, words: [u32; 8], digest: [byte; up_to 32] }
+
+fn initial(offset: u64, words: [u32; 8]) -> (result: [u32; 8]) {
+    if offset == 0 {
+        let start: sha.DigestState = sha.init();
+        return start.h;
+    }
+    return words;
+}
+
+// A full block needs only the previous sixteen words. Carry them by value
+// to avoid a new arena allocation for every schedule update (CP-0035).
+record Window {
+    w0: u32, w1: u32, w2: u32, w3: u32, w4: u32, w5: u32, w6: u32, w7: u32,
+    w8: u32, w9: u32, w10: u32, w11: u32, w12: u32, w13: u32, w14: u32, w15: u32
+}
+
+fn advance(w: Window) -> (result: Window) {
+    let word: u32 = sha.small_sigma1(w.w14) +% w.w9 +% sha.small_sigma0(w.w1) +% w.w0;
+    return Window {
+        w0: w.w1, w1: w.w2, w2: w.w3, w3: w.w4, w4: w.w5, w5: w.w6, w6: w.w7, w7: w.w8,
+        w8: w.w9, w9: w.w10, w10: w.w11, w11: w.w12, w12: w.w13, w13: w.w14, w14: w.w15, w15: word
+    };
+}
+
+record Round { window: Window, state: sha.State }
+
+fn full_block(h: [u32; 8], block: [byte; 64], k: [u32; 64]) -> (result: [u32; 8]) {
+    let words: Window = Window {
+        w0: sha.word_at(block, 0), w1: sha.word_at(block, 4), w2: sha.word_at(block, 8), w3: sha.word_at(block, 12),
+        w4: sha.word_at(block, 16), w5: sha.word_at(block, 20), w6: sha.word_at(block, 24), w7: sha.word_at(block, 28),
+        w8: sha.word_at(block, 32), w9: sha.word_at(block, 36), w10: sha.word_at(block, 40), w11: sha.word_at(block, 44),
+        w12: sha.word_at(block, 48), w13: sha.word_at(block, 52), w14: sha.word_at(block, 56), w15: sha.word_at(block, 60)
+    };
+    let start: sha.State = sha.State { a: h[0], b: h[1], c: h[2], d: h[3], e: h[4], f: h[5], g: h[6], h: h[7] };
+    iterate t over k carrying r: Round = Round { window: words, state: start } {
+        let s: sha.State = r.state;
+        let t1: u32 = s.h +% sha.big_sigma1(s.e) +% sha.ch(s.e, s.f, s.g) +% k[t] +% r.window.w0;
+        let t2: u32 = sha.big_sigma0(s.a) +% sha.maj(s.a, s.b, s.c);
+        let updated: sha.State = sha.State {
+            a: t1 +% t2, b: s.a, c: s.b, d: s.c, e: s.d +% t1, f: s.e, g: s.f, h: s.g
+        };
+        next r = Round { window: advance(r.window), state: updated };
+    }
+    let done: sha.State = r.state;
+    return [h[0] +% done.a, h[1] +% done.b, h[2] +% done.c, h[3] +% done.d,
+            h[4] +% done.e, h[5] +% done.f, h[6] +% done.g, h[7] +% done.h];
+}
+
+fn page(offset: u64, words: [u32; 8], blocks: [[byte; 64]; up_to 4096], tail: [byte; up_to 63], last: bool) -> (result: Result) {
+    let size: u64 = blocks.len * 64 + tail.len;
+    if offset % 64 != 0 || offset > 2305843009213693951 - size || (!last && (tail.len != 0 || size == 0)) {
+        return Result { ok: false, words: [0; 8], digest: [] };
+    }
+    let constants: [u32; 64] = sha.standard_round_constants();
+    iterate i over blocks carrying h: [u32; 8] = initial(offset, words) {
+        next h = full_block(h, blocks[i], constants);
+    }
+    if !last { return Result { ok: true, words: h, digest: [] }; }
+    let blank: [byte; 64] = [0; 64];
+    let buf: [byte; 64] = copy_span(blank, 0, tail, 0, tail.len);
+    let state: sha.DigestState = sha.DigestState { h: h, total: offset + size, buf: buf, buffered: tail.len };
+    return Result { ok: true, words: h, digest: sha.finalize_standard(state) };
+}

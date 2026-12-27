@@ -1,0 +1,115 @@
+# RFC 0004 — Bootstrapping native compiler transport
+
+## Scope
+
+The experimental Gen 9 and Gen 10 drivers need project descriptors before
+they can invoke the compiler. They need specialization names and canonical
+types and artifact layouts before they can seal its output. Compiling these helpers on demand would
+require the same transport that the build is trying to obtain.
+
+## Decision
+
+Keep a compressed VM seed and a receipt for each of the sixteen MNCS entry
+points. The Gen 10 producer and its ordered source closure determine each
+seed. Using the seeds does not add a dependency on an installed Gen 10
+executable to the Gen 9 bootstrap. Requalification requires the producer,
+the matching standard library and independent VM admission.
+
+A cold build checks compiler source and uncompressed artifact identities,
+then checks C11 and executable digests before publishing the executable
+by atomic replacement. Concurrent compilers may duplicate this work. All
+published bytes must agree. A failed build leaves the previous file intact.
+The Gen 9 selected-product provider includes all sixteen receipt digests and
+the generated scalar, conversion, aggregate, control flow, type layout, runtime, typed codec, C11 admission, DAG admission and provider product catalogue digests in its producer identity. A changed
+receipt invalidates selected products.
+An in-process cache of decimal spellings and suffixes holds immutable
+results for at most 1024 Nat tuples. A second cache holds up to
+4096 type and instruction encodings. The key includes both wire types,
+opcode, operation code, immediate, Boolean flag and operand count.
+The layout cache holds up to 32 immutable JSON fragments keyed by section
+and presence flags. Nominal schema references stay local to the current artifact.
+Restart the process on tool upgrades.
+
+The operator, conversion, aggregate, control flow, type layout, runtime, typed codec, C11 admission, DAG admission and provider product catalogues have no runtime inputs. Their VM
+outputs are projected into checked-in JSON so the C11 bootstrap can select operations
+without invoking the very backend being constructed. Each projection pins
+the source and VM artifact identities. The consuming code checks its SHA-256
+before using any token in generated C11.
+
+The C11 admission projection invokes the same evaluator as the standalone
+policy entry. A host call or effect takes priority over an unsupported
+operation even when the unsupported operation appears earlier in SSA.
+The adapter still enumerates instructions and extracts type observations.
+
+The compatibility emitter settings apply only to the frozen compiler
+rebuilds. The helpers use the current reader, which requires exact input
+consumption. The pinned compiler hashes remain unchanged.
+
+## Qualification and limits
+
+Follow the [transport checks](../docs/GENERATION-9.md#native-project-encoding-and-specialization)
+to reproduce all sixteen seeds. Compare each artifact to its receipt and run the
+Gen 10 two-stage rebuild. Check the historical producer-specific artifact
+hashes independently and require identical C11 and executable bytes.
+
+Project planning examines at most 64 labels and emits at most 64 descriptors
+of 560 bytes each. Specialization accepts the emitter's 64 Nat arguments
+and hashes at most 1727 canonical bytes. Host process startup occurs once
+per project, uncached nonempty argument tuple and uncached encoding request.
+The driver bounds each invocation to 30 seconds. No network service or shared cache
+participates in these computations.
+
+Each identity request carries up to 256 base names and suffixes. A
+rejected page returns only the successful prefix and an error code.
+The full closure shares one interning pass for specialized identities
+and another for module owners, so a page boundary cannot reset uniqueness.
+The declaration lookup table is local to the artifact being packaged.
+
+Record and finite schema selection separates source positions from stable
+identity order. The planner assigns wire indices in source order and emits
+one body and metadata pair at the end of each identity group. Only the
+next row's first-occurrence label crosses the page boundary. Host storage
+still binds indices to opaque declarations and holds the field lists.
+
+Digest requests cover at most 262144 bytes. Each nonfinal request must
+advance by a positive multiple of 64. MNCS checks alignment and the maximum
+representable SHA-256 bit length before finalization. Bootstrap checks of
+seed and executable bytes remain independent of the digest executable.
+
+The two DAG readers share a projected MNCS policy for expansion limits and
+object key diagnostics. The compiler artifact expands to 8,526,479 nodes.
+A full native decoder traversal still needs compact indexed storage for child
+summaries and access to variable-length key bytes across input pages.
+
+Native DAG routing uses backward construction of one-based links to
+preserve input order across 64-row blocks. Each partition receives prior
+bucket occupancy and marks exactly those nonempty chains that need
+another pass. The compactor resolves indirect links in height order before
+parents consume their child identities. Final compaction requires direct
+local links and returns dense IDs. Host memory still holds pending keys
+and the result of each completed page.
+
+The writer accepts ASCII and little-endian UTF-16 fragments. The host
+splits on 256-byte boundaries and submits a page at 4096 events or
+65536 bytes of text, with at most 255 extra bytes in the last event.
+A 1540-byte result span fits 256 six-byte escapes, comma, quotes and
+colon. The writer carries punctuation state between pages. The C11
+backend can emit a byte page for the artifact writer entry only. This
+driver writes the state byte and all returned spans before releasing
+the input. A write or flush failure rejects the page. The ordinary JSON
+driver stays available for independent result comparisons.
+
+Artifact ordering uses stable bottom-up merge passes. Keys are unsigned
+numbers, UTF-8 chunk vectors or structured specialization fields.
+The adapter supplies at most 256 rows from each side of an external
+merge. Equal keys take the left row first. For oversized strings the
+adapter obtains native ranks for distinct chunks before comparing the
+rank sequences. Cold compilation of the sorter uses the preordered fields of its pinned
+artifact. Both C and ELF digests must match before the first invocation.
+The cache stores only immutable name tuples, never
+values from a prior object.
+
+The C11 emitter, process driver, container enumeration, decoder traversal and page storage still require host code.
+These seed checks establish reproducibility for the qualified toolchain.
+They do not establish canonical promotion, cross-platform reproducibility
+or the absence of host dependencies.

@@ -1,0 +1,36 @@
+mncs 0.19;
+module mncs.compiler.tests.function_span;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.function_span.v1 as span;
+
+fn locate(raw: [byte; up_to 1024]) -> (result: span.Span) {
+    let pages: [[byte; up_to 1024]; up_to 1024] = [raw];
+    let name: [byte; up_to 1024] = [120];
+    return span.extract(pages, raw.len, name);
+}
+
+test fragment_with_trivia() -> (result: TestResult) {
+    // /*/* */*/fn x(){ "}" {} } // }
+    let raw: [byte; up_to 1024] = [47,42,47,42,32,42,47,42,47,102,110,32,120,40,41,123,32,34,125,34,32,123,125,32,125,32,47,47,32,125];
+    let found: span.Span = locate(raw);
+    return from_assertion(equals_bool(true, found.error == 0 && found.start == 9 && found.end == 25, 10401));
+}
+
+test duplicate_overrides_missing_body() -> (result: TestResult) {
+    // fn x() fn x(){}
+    let raw: [byte; up_to 1024] = [102,110,32,120,40,41,32,102,110,32,120,40,41,123,125];
+    let found: span.Span = locate(raw);
+    return from_assertion(equals_bool(true, found.error == 3 && found.count == 2, 10402));
+}
+
+test malformed_fragments() -> (result: TestResult) {
+    let comment: span.Span = locate([47,42]);
+    let quote: span.Span = locate([34,92,34]);
+    let missing: span.Span = locate([102,110,32,120,121,40,41,123,125]);
+    let signature: span.Span = locate([102,110,32,120,40,93]);
+    let absent: span.Span = locate([102,110,32,120,40,41]);
+    let open: span.Span = locate([102,110,32,120,40,41,123]);
+    return from_assertion(equals_bool(true, comment.error == 1 && quote.error == 2 && missing.error == 3
+        && signature.error == 4 && absent.error == 5 && open.error == 6, 10403));
+}

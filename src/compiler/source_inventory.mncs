@@ -1,0 +1,93 @@
+mncs 0.19;
+module mncs.compiler.source_inventory.v1;
+use mncs.std.sha256.v1 as sha;
+use mncs.compiler.project_wire.v1 as wire;
+
+// Scanner offsets always refer to the original, unlowered source.
+record Span { end: u64, kind: u64, name_end: u64, name_start: u64, start: u64 }
+record Name { parts: [[byte; up_to 1024]; up_to 1024] }
+record Inventory {
+    error: u64, pages: u64, source_label: [byte; 72], hashes: [[byte; 32]; up_to 1024],
+    selected: u64, test_binding: bool
+}
+record Scan { hashes: [[byte; 32]; 1024], selected: u64, test_binding: bool }
+
+fn same(a: Name, b: Name) -> (result: bool) {
+    if a.parts.len != b.parts.len { return false; }
+    iterate i over a.parts carrying equal: bool = true {
+        if a.parts[i] != b.parts[i] { return false; }
+        next equal = equal;
+    }
+    return equal;
+}
+
+fn source_label(number: u64, sum_bytes: [byte; 32]) -> (result: [byte; 72]) {
+    let digits: [byte; 10] = [48,49,50,51,52,53,54,55,56,57];
+    let prefix: [byte; 3] = [digits[number / 10], digits[number % 10], 95];
+    let suffix: [byte; 5] = [46,109,110,99,115];
+    let buf: [byte; 72] = [0; 72];
+    let head: [byte; 72] = copy_span(buf, 0, prefix, 0, 3);
+    return copy_span(copy_span(head, 3, wire.hex(sum_bytes), 0, 64), 67, suffix, 0, 5);
+}
+
+fn hash_span(data: [[byte; up_to 1024]; up_to 1024], first: u64, end: u64, k: [u32; 64]) -> (result: [byte; 32]) {
+    iterate j over data carrying st: sha.DigestState = sha.init() {
+        let i: u64 = first / 1024 + j;
+        if i * 1024 >= end { return sha.finalize(st, k); }
+        let page: [byte; up_to 1024] = data[i];
+        let start: u64 = select(j == 0, first % 1024, 0);
+        let left: u64 = end - i * 1024;
+        let stop: u64 = select(left > page.len, page.len, left);
+        next st = wire.absorb(st, page[start..stop], k);
+    }
+    return sha.finalize(st, k);
+}
+
+fn matches(data: [[byte; up_to 1024]; up_to 1024], owner: Name, item: Span, target: [byte; up_to 512]) -> (result: bool) {
+    if owner.parts.len != 1 || target.len == 0 { return false; }
+    let name: [byte; up_to 1024] = owner.parts[0];
+    if target.len != 20 + name.len + item.name_end - item.name_start { return false; }
+    let prefix: [byte; up_to 512] = [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58];
+    if target[0..18] != prefix { return false; }
+    iterate i over name carrying valid: bool = true {
+        if target[18 + i] != name[i] { return false; }
+        next valid = valid;
+    }
+    if target[18 + name.len] != 58 || target[19 + name.len] != 58 { return false; }
+    iterate j over target carrying ok: bool = true {
+        if j >= item.name_end - item.name_start { return true; }
+        let pos: u64 = item.name_start + j;
+        if data[pos / 1024][pos % 1024] != target[20 + name.len + j] { return false; }
+        next ok = ok;
+    }
+    return ok;
+}
+
+fn index_file(data: [[byte; up_to 1024]; up_to 1024], owner: Name, prior: [Name; up_to 64],
+              ordinal: u64, used: u64, items: [Span; up_to 1024], target: [byte; up_to 512]) -> (result: Inventory) {
+    let bad: Inventory = Inventory { error: 1, pages: used, source_label: [0; 72], hashes: [], selected: 0, test_binding: false };
+    if ordinal >= 64 || data.len == 0 || owner.parts.len == 0 { return bad; }
+    if used > 4096 - data.len { return Inventory { ..bad, error: 2 }; }
+    iterate p over prior carrying distinct: bool = true {
+        if same(prior[p], owner) { return Inventory { ..bad, error: 3 }; }
+        next distinct = distinct;
+    }
+    iterate n over data carrying total: u64 = 0 {
+        if total != n * 1024 || data[n].len == 0 { return bad; }
+        next total = total + data[n].len;
+    }
+    let k: [u32; 64] = sha.standard_round_constants();
+    let zero: [byte; 32] = [0; 32];
+    let init: Scan = Scan { hashes: [zero; 1024], selected: 0, test_binding: false };
+    iterate i over items carrying st: Scan = init {
+        let item: Span = items[i];
+        if item.start >= item.name_start || item.name_start >= item.name_end || item.name_end > item.end || item.end > total { return bad; }
+        let hit: bool = matches(data, owner, item, target);
+        let sum_bytes: [byte; 32] = hash_span(data, item.start, item.end, k);
+        next st = Scan { hashes: replace(st.hashes, i, sum_bytes), selected: select(hit, i + 1, st.selected),
+            test_binding: st.test_binding || (hit && item.kind == 100) };
+    }
+    let hashes: [[byte; 32]; 1024] = st.hashes;
+    return Inventory { error: 0, pages: used + data.len, source_label: source_label(ordinal, hash_span(data, 0, total, k)),
+        hashes: hashes[0..items.len], selected: st.selected, test_binding: st.test_binding };
+}

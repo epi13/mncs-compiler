@@ -1,0 +1,26 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_flow;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_flow.v1 as flow;
+
+test conditional_edges() -> (result: TestResult) {
+    let rows: [flow.Edge; 3] = flow.edges();
+    let jump: flow.Edge = rows[0];
+    let yes: flow.Edge = rows[1];
+    let no: flow.Edge = rows[2];
+    return from_assertion(equals_bool(true, jump.tag != yes.tag && yes.tag == no.tag
+        && yes.target != no.target && yes.arguments != no.arguments
+        && jump.opening.len == 0 && yes.opening.len > 0 && yes.closing.len == 0
+        && no.opening.len > 0 && no.closing.len > 0 && yes.indent == no.indent, 12034));
+}
+
+test parameter_transfers() -> (result: TestResult) {
+    let table: flow.Catalogue = flow.catalogue();
+    let capture: flow.Form = table.forms[11];
+    let commit: flow.Form = table.forms[12];
+    let first: [byte; up_to 24] = [99,97,112,116,117,114,101];
+    let second: [byte; up_to 24] = [99,111,109,109,105,116];
+    return from_assertion(equals_bool(true, capture.name == first && commit.name == second
+        && capture.text.len > 0 && commit.text.len > 0 && capture.text != commit.text, 12035));
+}

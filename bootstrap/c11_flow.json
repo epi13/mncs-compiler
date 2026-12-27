@@ -1,0 +1,128 @@
+{
+  "source_sha256": "a275081ac2bb2ef68ee3feba642c366eded779fee0435c531d28572bb2ef461a",
+  "artifact_id": "sha256:e6e6e34c6789d00739eee451db6d437d3bdb370fa05f3c70396330ea1e38dbb7",
+  "edges": [
+    {
+      "arguments": "arguments",
+      "closing": "",
+      "indent": "    ",
+      "opening": "",
+      "tag": "Branch",
+      "target": "target"
+    },
+    {
+      "arguments": "then_arguments",
+      "closing": "",
+      "indent": "        ",
+      "opening": "    if ({condition}) {{",
+      "tag": "ConditionalBranch",
+      "target": "then_target"
+    },
+    {
+      "arguments": "else_arguments",
+      "closing": "    }}",
+      "indent": "        ",
+      "opening": "    }} else {{",
+      "tag": "ConditionalBranch",
+      "target": "else_target"
+    }
+  ],
+  "forms": [
+    {
+      "name": "signature",
+      "text": "static {result} {name}({args})"
+    },
+    {
+      "name": "parameter",
+      "text": "{type} arg_{i}"
+    },
+    {
+      "name": "start",
+      "text": "{signature} {{"
+    },
+    {
+      "name": "end",
+      "text": "}}"
+    },
+    {
+      "name": "local",
+      "text": "    {type} {value}; memset(&{value}, 0, sizeof({value}));"
+    },
+    {
+      "name": "argument",
+      "text": "    {value} = arg_{i};"
+    },
+    {
+      "name": "counter",
+      "text": "    uint64_t iter_{i} = 0; (void)iter_{i};"
+    },
+    {
+      "name": "reset",
+      "text": "    iter_{i} = 0;"
+    },
+    {
+      "name": "increment",
+      "text": "    iter_{i} += 1; if (iter_{i} > {bound}ULL) mncs_trap(\"iteration bound exceeded\");"
+    },
+    {
+      "name": "entry",
+      "text": "    goto blk_0;"
+    },
+    {
+      "name": "label",
+      "text": "blk_{i}:;"
+    },
+    {
+      "name": "capture",
+      "text": "    {type} _b_{i} = {value};"
+    },
+    {
+      "name": "commit",
+      "text": "    {value} = _b_{i};"
+    },
+    {
+      "name": "jump",
+      "text": "goto blk_{i};"
+    },
+    {
+      "name": "begin_moves",
+      "text": "{{"
+    },
+    {
+      "name": "end_moves",
+      "text": "}}"
+    },
+    {
+      "name": "Return",
+      "text": "    return {value};"
+    },
+    {
+      "name": "void_return",
+      "text": "    return;"
+    },
+    {
+      "name": "Failure",
+      "text": "    mncs_trap(\"failure terminator reached\");"
+    },
+    {
+      "name": "boolean",
+      "text": "    {out} = {value};"
+    },
+    {
+      "name": "minimum",
+      "text": "    {out} = INT64_MIN;"
+    },
+    {
+      "name": "unsigned",
+      "text": "    {out} = ({type}){value}ULL;"
+    },
+    {
+      "name": "signed",
+      "text": "    {out} = ({type}){value}LL;"
+    },
+    {
+      "name": "floating",
+      "text": "    {out} = mncs_f64_from_bits({value}ULL);"
+    }
+  ]
+}

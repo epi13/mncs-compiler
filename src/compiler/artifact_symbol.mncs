@@ -1,0 +1,48 @@
+mncs 0.19;
+module mncs.compiler.artifact_symbol.v1;
+use mncs.std.json_emit.v1 as json;
+
+// Local ordinals belong to the specialized SSA function. Host declarations
+// share its qualified name but live in the semantic namespace.
+record Item { first: u64, kind: u64, name: [byte; up_to 512], owner: [byte; up_to 544], second: u64 }
+record Row { text: [byte; up_to 1080] }
+
+fn render(x: Item) -> (result: Row) {
+    let buf: [byte; 1080] = [0; 1080];
+    let n: u64 = x.owner.len;
+    if x.kind >= 5 {
+        if x.kind > 6 || n <= 22 || x.name.len == 0 { return Row { text: [] }; }
+        let cap: [byte; up_to 20] = [109,110,99,115,58,48,46,50,58,99,97,112,97,98,105,108,105,116,121,58];
+        let eff: [byte; up_to 20] = [109,110,99,115,58,48,46,50,58,101,102,102,101,99,116,58];
+        let tag: [byte; up_to 20] = select(x.kind == 5, cap, eff);
+        let end: u64 = tag.len + n - 22;
+        let stem: [byte; 1080] = copy_span(copy_span(buf, 0, tag, 0, tag.len), tag.len, x.owner, 22, n - 22);
+        let sep: [byte; 2] = [58,58];
+        let named: [byte; 1080] = copy_span(copy_span(stem, end, sep, 0, 2), end + 2, x.name, 0, x.name.len);
+        return Row { text: named[0..end + 2 + x.name.len] };
+    }
+    let base: [byte; 1080] = copy_span(buf, 0, x.owner, 0, n);
+    let val: [byte; up_to 7] = [58,118];
+    let blk: [byte; up_to 7] = [58,98];
+    let iter: [byte; up_to 7] = [58,105,116,101,114,58];
+    let res: [byte; up_to 7] = [58,114,101,115,117,108,116];
+    let key: [byte; up_to 7] = select(x.kind == 4, res, select(x.kind == 3, iter, select(x.kind == 0, val, blk)));
+    let head: [byte; 1080] = copy_span(base, n, key, 0, key.len);
+    if x.kind == 4 { return Row { text: head[0..n + key.len] }; }
+    let a: json.Writer = json.put_u64(json.open(), x.first);
+    let part: [byte; 1080] = copy_span(head, n + key.len, a.buf, 0, a.len);
+    let pos: u64 = n + key.len + a.len;
+    if x.kind != 2 { return Row { text: part[0..pos] }; }
+    let inst: [byte; 2] = [58,105];
+    let b: json.Writer = json.put_u64(json.open(), x.second);
+    let full: [byte; 1080] = copy_span(copy_span(part, pos, inst, 0, 2), pos + 2, b.buf, 0, b.len);
+    return Row { text: full[0..pos + 2 + b.len] };
+}
+
+fn emit(items: [Item; up_to 1024]) -> (result: [Row; up_to 1024]) {
+    let empty: Row = Row { text: [] };
+    iterate i over items carrying rows: [Row; 1024] = [empty; 1024] {
+        next rows = replace(rows, i, render(items[i]));
+    }
+    return rows[0..items.len];
+}

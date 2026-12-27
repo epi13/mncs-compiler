@@ -30,10 +30,31 @@ class Discovery(unittest.TestCase):
         self.assertEqual([item["name"] for item in inventory["declarations"]], ["x"])
         self.assertEqual(inventory["declarations"][0]["body"], raw.index(b"return"))
 
+    def test_source_map_byte_columns_and_forward_anchors(self):
+        prefix = b"mncs 0.18; module a; fn first() {}\r\n"
+        raw = prefix.ljust(1021) + "/*é*/ fn next_fn() {\n /*π*/ return 1; }".encode()
+        locations = {}
+        inventory, _ = frontend.discover(raw, self.exe, locations=locations)
+        self.assertEqual(len(locations), 4)
+        for item in inventory["declarations"]:
+            self.assertNotIn("body_pos", item)
+            self.assertNotIn("declaration_pos", item)
+            for at in (item["start"], item["body"]):
+                self.assertEqual(locations[at], dict(offset=at, line=raw.count(b"\n", 0, at) + 1,
+                                                     column=at - raw.rfind(b"\n", 0, at)))
+
     def test_bounds_and_malformed_tests(self):
         for tail in (b"test x(a:u64) {}", b"test x() {", b"test x() {} test x() {}", b"\xff"):
             with self.subTest(tail=tail), self.assertRaises(ValueError):
                 frontend.discover(b"mncs 0.18; module a; "+tail, self.exe)
+
+    def test_native_name_scope_and_cross_page_duplicates(self):
+        prefix = b"mncs 0.18; module a; use alpha; "
+        raw = prefix.ljust(1017) + b"test alpha() {} fn alphb() {}"
+        inventory, _ = frontend.discover(raw, self.exe)
+        self.assertEqual([d["name"] for d in inventory["declarations"]], ["alpha", "alphb"])
+        with self.assertRaisesRegex(ValueError, "discovery refused"):
+            frontend.discover(raw + b" fn alpha() {}", self.exe)
 
     def test_original_declaration_invalidates_cache(self):
         provider = Gen9Provider(VM, STD)
@@ -84,3 +105,52 @@ class Discovery(unittest.TestCase):
             self.assertFalse(refused["ok"])
             self.assertIn("identity reference mismatch", refused["reason"])
             self.assertEqual(accepted["result"]["record"]["returned"], recovered["result"]["record"]["returned"])
+
+    def test_native_inventory_selection_and_original_spans(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            dep, root = Path(tmp)/"dep.mncs", Path(tmp)/"root.mncs"
+            dep.write_bytes(b"mncs 0.19; module dep; test value() {}")
+            raw = b"mncs 0.19; module root; fn other() {} ".ljust(1016) + b"test value() {" + b" " * 2048 + b"}"
+            root.write_bytes(raw)
+            paths = [dep, root]
+            inventory, sources, selected, test = frontend.selected_snapshot(
+                paths, self.exe, "mncs:0.2:function:root::value", offset=62)
+            self.assertEqual(selected, 2)
+            self.assertEqual(test, inventory[1]["declarations"][1])
+            self.assertEqual(test["declaration_sha256"], hashlib.sha256(raw[1016:]).hexdigest())
+            self.assertEqual(sources[1], ("63_" + hashlib.sha256(raw).hexdigest() + ".mncs",
+                                          raw.replace(b"test value", b"fn   value")))
+            for target, index in [("root::other", 1), ("dep::value", 0), ("root::val", 0)]:
+                self.assertEqual(frontend.selected_snapshot(
+                    paths, self.exe, "mncs:0.2:function:" + target)[2:], (index, None))
+            with self.assertRaisesRegex(ValueError, "duplicate module"):
+                frontend.snapshot([root, root], self.exe)
+
+    def test_source_map_preserves_empty_entry_and_opaque_names(self):
+        from gen9_provider import source_map
+        from vm_provider import digest
+        raw = b"mncs 0.19; module a; fn f() {} fn g() {} fn unused() {}"
+        locations = {}
+        root, _ = frontend.discover(raw, self.exe, locations=locations)
+        def block(name, instructions):
+            return dict(identity=name, instructions=[dict(identity=i) for i in instructions])
+        functions = [dict(identity="$fn", blocks=[block("b0", []), block("b1", ["op1"])]),
+                     dict(identity="g", blocks=[block("bg", ["$op", "op2"])])]
+        bindings = [dict(semantic=d["callable"], function=fn["identity"])
+                    for d, fn in zip(root["declarations"], functions)]
+        artifact = {"artifact_id": "id", "callables": bindings[::-1],
+                    "code": {"mncs-selected-ssa": {"module": {"functions": functions}}}}
+        result = source_map(artifact, root, locations)
+        self.assertEqual(result.pop("identity"), "sha256:" + digest(result))
+        self.assertEqual([row["identity"] for row in result["functions"]], ["$fn", "g"])
+        first, entry, other = result["operations"]
+        self.assertTrue(first["synthetic"])
+        self.assertIsNone(first["source_span"])
+        self.assertEqual(entry["identity"], "$op")
+        self.assertEqual(entry["correspondence"], "selected-ssa-body-entry")
+        self.assertEqual(entry["source_span"]["start"], root["declarations"][1]["body"])
+        self.assertIsNone(other["source_span"])
+        artifact["callables"].append(bindings[0])
+        with self.assertRaisesRegex(ProviderError, "ambiguous"):
+            source_map(artifact, root, locations)

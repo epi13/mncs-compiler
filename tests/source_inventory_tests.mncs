@@ -1,0 +1,23 @@
+mncs 0.19;
+module mncs.compiler.tests.source_inventory;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.source_inventory.v1 as inv;
+
+test original_bytes() -> (result: TestResult) {
+    let owner: inv.Name = inv.Name { parts: [[97]] };
+    let item: inv.Span = inv.Span { start: 0, end: 3, kind: 100, name_start: 1, name_end: 2 };
+    // mncs:0.2:function:a::b
+    let target: [byte; up_to 512] = [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,97,58,58,98];
+    let info: inv.Inventory = inv.index_file([[97,98,99]], owner, [], 63, 4095, [item], target);
+    return from_assertion(equals_bool(true, info.error == 0 && info.pages == 4096 && info.selected == 1
+        && info.test_binding && info.source_label[0] == 54 && info.source_label[1] == 51
+        && info.hashes[0][0] == 186 && info.hashes[0][31] == 173, 12050));
+}
+
+test closure_limits() -> (result: TestResult) {
+    let owner: inv.Name = inv.Name { parts: [[97]] };
+    let duplicate: inv.Inventory = inv.index_file([[97]], owner, [owner], 1, 1, [], []);
+    let full: inv.Inventory = inv.index_file([[97]], owner, [], 0, 4096, [], []);
+    return from_assertion(equals_bool(true, duplicate.error == 3 && full.error == 2, 12051));
+}

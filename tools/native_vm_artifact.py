@@ -15,65 +15,47 @@ Responsibility boundary (kept explicit in every emitted artifact's provenance):
       performed by `mncs-vm` in a fresh process.
 """
 
+from collections import namedtuple
+from functools import lru_cache
 import hashlib
 import json
+from pathlib import Path
+import struct
 
 ARTIFACT_SCHEMA_VERSION = "mncs.vm.artifact/1"
-VM_CONTRACT = "mncs.vm/0.1"
-SSA_SCHEMA_VERSION = "0.5"
-NATIVE_EMITTER_BACKEND = "mncs-compiler-native-vm-emit"
-NATIVE_EMITTER_VERSION = "0.1"
-VM_TARGET_CANDIDATE = "mncs:target:mncs-vm-0.1"
+# The MNCS catalogue must be available before the compiler can package
+# itself. Pin the generated projection, including the C11 operator tokens.
+SCALAR_CATALOGUE = Path(__file__).resolve().parents[1] / "bootstrap/scalar_ops.json"
+SCALAR_SHA256 = "7ecfbb6072f3c5c4bd101b09e55c135ebeaff1f0d57b006e6d019fbaf3cf739f"
 
-_ARITH_OP_NAMES = {
-    1: "add",
-    2: "sub",
-    3: "mul",
-    4: "div",
-    5: "mod",
-    6: "and",
-    7: "or",
-    8: "xor",
-    9: "shl",
-    10: "shr",
-}
-_INTENT_NAMES = {
-    1: "checked",
-    2: "wrapping",
-    3: "saturating",
-}
-_PREDICATE_NAMES = {
-    1: "eq",
-    2: "ne",
-    3: "lt",
-    4: "le",
-    5: "gt",
-    6: "ge",
-}
-_BOOL_OP_NAMES = {
-    11: "and",
-    12: "or",
-}
-_BYTE_BITWISE_NAMES = {
-    6: "and",
-    7: "or",
-    8: "xor",
-}
-_BYTE_SHIFT_NAMES = {
-    9: "shl",
-    10: "shr",
-}
-_FLOAT_OP_NAMES = {
-    1: "add",
-    2: "sub",
-    3: "mul",
-    4: "div",
-}
-_FLOAT_INTRINSIC_NAMES = {
-    1: "sin",
-    2: "cos",
-    3: "neg",
-}
+
+@lru_cache(maxsize=1)
+def scalar_catalogue():
+    raw = SCALAR_CATALOGUE.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != SCALAR_SHA256:
+        raise ValueError("scalar catalogue digest mismatch")
+    data = json.loads(raw)
+    source = SCALAR_CATALOGUE.parents[1] / "src/compiler/scalar_ops.mncs"
+    if hashlib.sha256(source.read_bytes()).hexdigest() != data["source_sha256"]:
+        raise ValueError("stale scalar catalogue")
+    families, tokens, statements = {}, {}, {}
+    for row in data["families"]:
+        if row["statement"]:
+            operators = row["ops"]
+            expressions = row["expressions"] or [""] * len(operators)
+            forms = {}
+            for op, expr in zip(operators, expressions, strict=True):
+                forms[op["name"]] = row["statement"].replace("{expr}", expr).replace("{op}", op["token"])
+            if not operators:
+                forms[None] = row["statement"]
+            statements[row["tag"]] = (row["field"], forms, row["arity"])
+        for intent in ("wrapping", "checked", "saturating", "signed_wrapping", "signed_checked", "signed_saturating"):
+            for op, expression in zip(row["ops"], row[intent]):
+                tokens[intent, op["name"]] = expression
+        families[row["opcode"]] = (row["tag"], row["field"], row["integer"],
+                                    {op["code"]: op["name"] for op in row["ops"]},
+                                    {op["code"]: op["name"] for op in row["intents"]})
+    return families, tokens, statements
 
 
 def flist(node):
@@ -139,115 +121,190 @@ def _identity_ref_str(ref, by_index=None, long_identities=None):
     return _resolve_semantic_id_str(ref, long_identities)
 
 
-def _bound_dict(bound_kind, bound_val, ctx):
-    assert bound_val > 0, f"sequence bound must be > 0: {ctx}"
-    if bound_kind == 1:
-        return {"exact": bound_val}
-    if bound_kind == 2:
-        return {"up_to": bound_val}
-    raise ValueError(f"unsupported sequence bound_kind: {bound_kind}")
+_TYPE = struct.Struct("<QQQQQ?Q?")
+_REQUEST = struct.Struct("<QQQ?Q")
+
+
+def _wire_type(ty):
+    kind = ty.get("kind", 0)
+    if kind == 3 and ("bits" not in ty or "signed" not in ty):
+        raise ValueError("incomplete integer VmType")
+    return _TYPE.pack(ty.get("bits", 64 if kind == 10 else 0),
+                       ty.get("inner_bound_kind", 0), ty.get("inner_bound_value", 0),
+                       kind, ty.get("bound_kind", 0), ty.get("signed", False),
+                       ty.get("bound_value", 0), ty.get("valid", False))
+
+
+@lru_cache(maxsize=4096)
+def _encoding(request):
+    # Only immutable wire bytes cross artifact boundaries. Bind schema
+    # indexes after each lookup, including when both operands are nominal.
+    from bootstrap_gen9 import run_tool
+
+    result = run_tool("artifact_type", request)
+    error = result["error"]
+    if error:
+        message = {
+            1: "unsupported VmType kind", 2: "sequence bound must be > 0",
+            3: "unsupported sequence bound_kind", 4: "unsupported sequence element bits",
+            5: "type encoding exceeded its buffer", 6: "invalid VmType",
+            7: "expected sequence VmType", 8: "ViewConstruct must produce UpTo view",
+            9: "invalid compact sequence operand run", 10: "sequence operand count mismatch",
+            11: "SequenceConstruct length outside result bound",
+            12: "sequence update requires exact destination", 13: "unsupported VmInstruction opcode",
+            14: "invalid structured read wire", 15: "projection requires exactly one field",
+            16: "unsupported SSA structure or variant",
+        }[error]
+        if error in (2, 6, 7, 8, 11, 12, 15):
+            raise AssertionError(message)
+        raise ValueError(message)
+    return bytes(result["data"]), result["source_slot"], result["result_slot"], result["copies"]
+
+
+def _shape(ty):
+    return _encoding(bytes(_REQUEST.size + _TYPE.size) + _wire_type(ty))
 
 
 def _seq_bound(vm_ty):
-    assert vm_ty["valid"] and vm_ty["kind"] in (4, 6, 8, 9, 11, 12), f"expected sequence VmType: {vm_ty}"
-    return _bound_dict(vm_ty["bound_kind"], vm_ty["bound_value"], vm_ty)
+    shape = json.loads(_shape(vm_ty)[0])
+    if not isinstance(shape, dict) or "sequence" not in shape:
+        raise AssertionError(f"expected sequence VmType: {vm_ty}")
+    return shape["sequence"]["bound"]
 
 
-def _scalar_seq_elem(vm_ty):
-    bits = int(vm_ty.get("bits", 0))
-    if bits == 0:
-        return "byte"
-    if bits == 1:
-        return "bool"
-    if bits == 65:
-        return {"float": {"bits": 64}}
-    if bits in (8, 16, 32, 64):
-        return {"integer": {"bits": bits, "signed": bool(vm_ty["signed"])}}
-    raise ValueError(f"unsupported sequence element bits: {bits}")
+def _bind(encoding, src, dst, record_names, finite_names, rec_by_index, fin_by_index):
+    raw, source_slot, result_slot, _ = encoding
+    if not (source_slot or result_slot):
+        return json.loads(raw)
+    bindings = []
+    for nominal, vm_ty in ((source_slot, src), (result_slot, dst)):
+        if not nominal:
+            continue
+        tag, names, indexes = {5: ("record", record_names, rec_by_index),
+                               7: ("finite", finite_names, fin_by_index)}[nominal]
+        identity = _identity_ref_str(vm_ty["nominal_identity"], indexes)
+        if names and identity in names:
+            name = names[identity]
+        else:
+            prefix = f"mncs:0.2:{tag}-type:"
+            fields = identity[len(prefix):].split("::", 2)
+            if not identity.startswith(prefix) or len(fields) < 2 or not fields[1]:
+                raise ValueError(f"cannot determine {tag} short name for {identity!r}")
+            name = fields[1]
+        bindings.append(dict(identity=identity, name=name))
+    return _bind_slots(raw, b"{}", bindings)
 
 
-def _record_short_name(rec_id, record_names):
-    if record_names and rec_id in record_names:
-        return record_names[rec_id]
-    prefix = "mncs:0.2:record-type:"
-    if rec_id.startswith(prefix):
-        parts = rec_id[len(prefix):].split("::")
-        if len(parts) >= 2 and parts[1]:
-            return parts[1]
-    raise ValueError(f"cannot determine record short name for {rec_id!r}")
-
-
-def _finite_short_name(fin_id, finite_names):
-    if finite_names and fin_id in finite_names:
-        return finite_names[fin_id]
-    prefix = "mncs:0.2:finite-type:"
-    if fin_id.startswith(prefix):
-        parts = fin_id[len(prefix):].split("::")
-        if len(parts) >= 2 and parts[1]:
-            return parts[1]
-    raise ValueError(f"cannot determine finite short name for {fin_id!r}")
+def _bind_slots(raw, marker, bindings):
+    # Insert references only into trusted templates. Bound values can
+    # contain literal slot syntax or other reference-shaped strings.
+    pieces = raw.split(marker)
+    if len(pieces) != len(bindings) + 1:
+        raise ValueError("invalid artifact slot count")
+    template = bytearray(pieces[0])
+    for i, suffix in enumerate(pieces[1:]):
+        template.extend(f'"${i}"'.encode())
+        template.extend(suffix)
+    return _bind_structure(json.loads(template), {str(i): v for i, v in enumerate(bindings)}, None, ())
 
 
 def _body_type(vm_ty, record_names=None, finite_names=None, rec_by_index=None, fin_by_index=None):
-    assert vm_ty["valid"], f"invalid VmType: {vm_ty}"
-    kind = vm_ty["kind"]
-    if kind == 1:
-        return "bool"
-    if kind == 2:
-        return "byte"
-    if kind == 3:
-        return {"integer": {"bits": vm_ty["bits"], "signed": vm_ty["signed"]}}
-    if kind == 4:
-        return {"sequence": {"element": _scalar_seq_elem(vm_ty), "bound": _seq_bound(vm_ty)}}
-    if kind == 5:
-        rec_id = _identity_ref_str(vm_ty["nominal_identity"], rec_by_index)
-        return {"record": {"identity": rec_id, "name": _record_short_name(rec_id, record_names)}}
-    if kind in (6, 11, 12):
-        row = dict(vm_ty, kind={6: 4, 11: 8, 12: 9}[kind],
-                   bound_kind=vm_ty["inner_bound_kind"], bound_value=vm_ty["inner_bound_value"])
-        inner = _body_type(row, record_names, finite_names, rec_by_index, fin_by_index)
-        return {"sequence": {"element": inner, "bound": _seq_bound(vm_ty)}}
-    if kind == 7:
-        fin_id = _identity_ref_str(vm_ty["nominal_identity"], fin_by_index)
-        return {"finite": {"identity": fin_id, "name": _finite_short_name(fin_id, finite_names)}}
-    if kind == 8:
-        rec_id = _identity_ref_str(vm_ty["nominal_identity"], rec_by_index)
-        elem = {"record": {"identity": rec_id, "name": _record_short_name(rec_id, record_names)}}
-        return {"sequence": {"element": elem, "bound": _seq_bound(vm_ty)}}
-    if kind == 9:
-        fin_id = _identity_ref_str(vm_ty["nominal_identity"], fin_by_index)
-        elem = {"finite": {"identity": fin_id, "name": _finite_short_name(fin_id, finite_names)}}
-        return {"sequence": {"element": elem, "bound": _seq_bound(vm_ty)}}
-    if kind == 10:
-        return {"float": {"bits": int(vm_ty.get("bits", 64))}}
-    raise ValueError(f"unsupported VmType kind: {kind}")
+    return _bind(_shape(vm_ty), None, vm_ty, record_names, finite_names, rec_by_index, fin_by_index)
 
 
 def _integer_type(vm_ty):
-    assert vm_ty["valid"] and vm_ty["kind"] == 3, f"expected integer VmType: {vm_ty}"
-    return {"bits": vm_ty["bits"], "signed": vm_ty["signed"]}
+    if vm_ty["kind"] != 3:
+        raise AssertionError(f"expected integer VmType: {vm_ty}")
+    return _body_type(vm_ty)["integer"]
+
+
+@lru_cache(maxsize=1024)
+def _specialization(values):
+    # A tuple is shared by declarations and call sites. Cache immutable
+    # results only, so a caller cannot change another artifact's spellings.
+    from bootstrap_gen9 import run_tool
+
+    if len(values) > 64:
+        raise ValueError("too many specialization arguments")
+    record = struct.pack(f"<{len(values) + 1}Q", len(values), *values)
+    result = run_tool("specialization", record)
+    return (bytes(result["suffix"]).decode("ascii"), bytes(result["canonical"]).decode("ascii"),
+            tuple(bytes(row).decode("ascii") for row in result["spellings"]))
 
 
 def _specialized_fn_name(base_name, nat_args):
-    """Exact mirror of `mncs_model::generics::specialization_entry_name`."""
     if not nat_args:
         return base_name, None, None
-    canonical_args = "|".join(f"value:{arg['value']}" for arg in nat_args)
-    suffix = _sha256_hex(canonical_args.encode("utf-8"))[:8]
-    spellings = [str(arg["value"]) for arg in nat_args]
-    return f"{base_name}__spec_{suffix}", canonical_args, spellings
+    suffix, canonical, spellings = _specialization(tuple(arg["value"] for arg in nat_args))
+    return base_name + suffix, canonical, list(spellings)
 
 
-def _ssa_val_id(fn_ssa_id, val_id):
-    return f"{fn_ssa_id}:v{val_id}"
+_Scope = namedtuple("_Scope", "owner")
+_Symbol = namedtuple("_Symbol", "owner kind first second name")
 
 
-def _ssa_blk_id(fn_ssa_id, blk_id):
-    return f"{fn_ssa_id}:b{blk_id}"
+def _render_symbols(requests):
+    from bootstrap_gen9 import run_tool
+    from gen9 import sequence, u64
+
+    payload = bytearray(u64(len(requests)))
+    for owner, kind, first, second, name in requests:
+        payload.extend(struct.pack("<QQ", first, kind))
+        payload.extend(sequence(name.encode()))
+        payload.extend(sequence(owner.encode()))
+        payload.extend(u64(second))
+    rows = run_tool("artifact_symbol", payload)
+    if len(rows) != len(requests) or any(not row["text"] for row in rows):
+        raise ValueError("invalid native SSA symbol batch")
+    return [bytes(row["text"]).decode() for row in rows]
 
 
-def _ssa_inst_id(fn_ssa_id, blk_id, inst_id):
-    return f"{fn_ssa_id}:b{blk_id}:i{inst_id}"
+def _symbol(scope, kind, first=0, second=0, name=""):
+    if isinstance(scope, _Scope):
+        return _Symbol(scope.owner, kind, first, second, name)
+    return _render_symbols([_Symbol(scope, kind, first, second, name)])[0]
+
+
+def _bind_symbols(tree):
+    # Retain only one page of distinct requests and their destination slots.
+    pending = {}
+
+    def flush():
+        if pending:
+            for slots, text in zip(pending.values(), _render_symbols(pending), strict=True):
+                for container, key in slots:
+                    container[key] = text
+            pending.clear()
+
+    def visit(container):
+        for key, value in (container.items() if isinstance(container, dict) else enumerate(container)):
+            if isinstance(value, _Symbol):
+                pending.setdefault(value, []).append((container, key))
+                if len(pending) == 1024:
+                    flush()
+            elif isinstance(value, (dict, list)):
+                visit(value)
+
+    visit(tree)
+    flush()
+
+
+def _ssa_val_id(scope, val_id):
+    return _symbol(scope, 0, val_id)
+
+
+def _ssa_blk_id(scope, blk_id):
+    return _symbol(scope, 1, blk_id)
+
+
+def _ssa_inst_id(scope, blk_id, inst_id):
+    return _symbol(scope, 2, blk_id, inst_id)
+
+
+def _named_instruction(opcode, *bindings, code=0, fields=0, operands=0, dst=None):
+    header = _REQUEST.pack(opcode, code, fields, False, operands)
+    raw = _encoding(header + bytes(_TYPE.size) + _wire_type(dst or {}))[0]
+    return _bind_slots(raw, b"null", bindings)
 
 
 def _vm_inst_kind(
@@ -258,355 +315,631 @@ def _vm_inst_kind(
     fin_by_index=None,
     rec_fields_by_id=None,
     fin_variants_by_id=None,
+    operands=None,
+    declarations=None,
 ):
     opcode = inst["opcode"]
-    if opcode == 1:
-        ty = _body_type(inst["ty"], record_names, finite_names, rec_by_index, fin_by_index)
-        val = int(inst["imm_u64"])
-        if isinstance(ty, dict) and "integer" in ty and ty["integer"].get("signed"):
-            if val >= (1 << 63):
-                val -= (1 << 64)
-        return {"Constant": {"value": val, "ty": ty}}
-    if opcode == 2:
-        return {"Constant": {"value": 1 if inst["imm_bool"] else 0, "ty": "bool"}}
-    if opcode == 3:
-        return {
-            "Integer": {
-                "operator": _ARITH_OP_NAMES[inst["op_code"]],
-                "operand_type": _integer_type(inst["from_ty"]),
-                "intent": _INTENT_NAMES[inst["intent"]],
-            }
-        }
-    if opcode == 4:
-        return {
-            "IntegerCompare": {
-                "predicate": _PREDICATE_NAMES[inst["op_code"]],
-                "operand_type": _integer_type(inst["from_ty"]),
-            }
-        }
+    if opcode in (1, 2, 11, 12, 14, 15, 17, 19, 23, 24, 26):
+        src, dst = inst.get("from_ty", {}), inst.get("ty", {})
+        count = len(operands) if operands is not None else len(flist(inst.get("inputs")))
+        value = inst["imm_u64"] if opcode in (1, 19, 26) else 0
+        header = _REQUEST.pack(opcode, inst["op_code"] if opcode == 19 else 0, value,
+                               inst["imm_bool"] if opcode == 2 else False, count)
+        encoding = _encoding(header + _wire_type(src) + _wire_type(dst))
+        kind = _bind(encoding, src, dst, record_names, finite_names, rec_by_index, fin_by_index)
+        if operands is not None:
+            operands *= encoding[3]
+        return kind
+    family = scalar_catalogue()[0].get(opcode)
+    if family is not None:
+        tag, field, integer, ops, intents = family
+        if not field:
+            return tag
+        if inst["op_code"] not in ops or (intents and inst["intent"] not in intents):
+            raise ValueError(f"invalid {tag} operation or intent")
+        body = {field: ops[inst["op_code"]]}
+        if integer:
+            body["operand_type"] = _integer_type(inst["from_ty"])
+        if intents:
+            body["intent"] = intents[inst["intent"]]
+        return {tag: body}
     if opcode == 31:
         names = flist(inst["field_names"])
-        if (inst["op_code"] != 1 or len(names) != 1 or len(flist(inst["inputs"])) != 2
-                or not names[0]["valid"] or inst["ty"]["kind"] != 5):
+        if len(names) != 1 or not names[0]["valid"]:
             raise ValueError("invalid structured read wire")
         name = _semantic_id_str(names[0])
         if not name.isascii() or not name.isidentifier():
             raise ValueError("invalid structured read capability")
-        return {"HostCall": {"capability": name, "operation": "structured_read"}}
-    if opcode == 30:
-        return {"ByteSequenceCompare": {"predicate": _PREDICATE_NAMES[inst["op_code"]]}}
-    if opcode == 5:
-        return {"ByteCompare": {"predicate": _PREDICATE_NAMES[inst["op_code"]]}}
-    if opcode == 6:
-        return {"ByteBitwise": {"operator": _BYTE_BITWISE_NAMES[inst["op_code"]]}}
-    if opcode == 7:
-        return {"ByteShift": {"operator": _BYTE_SHIFT_NAMES[inst["op_code"]]}}
-    if opcode == 8:
-        return {"BooleanOp": {"operator": _BOOL_OP_NAMES[inst["op_code"]]}}
-    if opcode == 9:
-        return {"BooleanCompare": {"predicate": _PREDICATE_NAMES[inst["op_code"]]}}
-    if opcode == 10:
-        return "BooleanNot"
-    if opcode == 11:
-        return {
-            "Convert": {
-                "from": _body_type(inst["from_ty"], record_names, finite_names, rec_by_index, fin_by_index),
-                "to": _body_type(inst["ty"], record_names, finite_names, rec_by_index, fin_by_index),
-            }
-        }
-    if opcode == 12:
-        return {"Select": {"operand_type": _body_type(inst["ty"], record_names, finite_names, rec_by_index, fin_by_index)}}
+        return _named_instruction(opcode, name, code=inst["op_code"], fields=len(names),
+                                  operands=len(flist(inst["inputs"])), dst=inst["ty"])
     if opcode == 13:
         base_sem_id = _identity_ref_str(inst["callee_identity"])
         callee_nats = flist(inst.get("callee_nat_args"))
         if callee_nats:
-            decl_mod, base_fn = _split_function_semantic_id(base_sem_id)
-            spec_fn, _, _ = _specialized_fn_name(base_fn, callee_nats)
-            callee_sem_id = f"mncs:0.2:function:{decl_mod}::{spec_fn}"
+            suffix, _, _ = _specialized_fn_name("", callee_nats)
+            names = (declarations or {}).get((base_sem_id, suffix))
+            callee_sem_id = (names or _callable_names(base_sem_id, suffix)).semantic
         else:
             callee_sem_id = base_sem_id
-        return {
-            "Call": {
-                "function": callee_sem_id,
-                "required_capabilities": [],
-            }
-        }
-    if opcode == 14:
-        return {"SequenceLength": {"bound": _seq_bound(inst["from_ty"])}}
-    if opcode == 15:
-        return {
-            "SequenceProject": {
-                "bound": _seq_bound(inst["from_ty"]),
-                "evidence": {"runtime_checked": {"failure": "isolated"}},
-            }
-        }
-    if opcode == 16:
-        rec_id = _identity_ref_str(inst["ty"]["nominal_identity"], rec_by_index)
-        field_names = [_semantic_id_str(n) for n in flist(inst["field_names"])]
-        if not field_names and rec_fields_by_id and rec_id in rec_fields_by_id:
-            field_names = list(rec_fields_by_id[rec_id])
-        return {
-            "RecordConstruct": {
-                "type_identity": rec_id,
-                "field_names": field_names,
-            }
-        }
-    if opcode == 17:
-        view_bound = _seq_bound(inst["ty"])
-        assert "up_to" in view_bound, f"ViewConstruct must produce UpTo view: {inst['ty']}"
-        return {
-            "ViewConstruct": {
-                "source_bound": _seq_bound(inst["from_ty"]),
-                "view_bound": view_bound,
-            }
-        }
-    if opcode == 18:
-        rec_id = _identity_ref_str(inst["from_ty"]["nominal_identity"], rec_by_index)
-        field_names = [_semantic_id_str(n) for n in flist(inst["field_names"])]
-        if not field_names and rec_fields_by_id and rec_id in rec_fields_by_id:
-            field_idx = int(inst["op_code"])
-            field_names = [rec_fields_by_id[rec_id][field_idx]]
-        assert len(field_names) == 1, f"RecordProject must have exactly 1 field name: {field_names}"
-        return {
-            "RecordProject": {
-                "type_identity": rec_id,
-                "field": field_names[0],
-            }
-        }
-    if opcode == 19:
-        seq_ty = _body_type(inst["ty"], record_names, finite_names, rec_by_index, fin_by_index)
-        actual_length = int(inst["imm_u64"])
-        assert isinstance(seq_ty, dict) and "sequence" in seq_ty, (
-            f"SequenceConstruct must produce a sequence type: {seq_ty}"
-        )
-        result_bound = seq_ty["sequence"]["bound"]
-        if "exact" in result_bound:
-            assert result_bound["exact"] == actual_length, (
-                f"SequenceConstruct exact result length must match its operands: {seq_ty} vs {actual_length}"
-            )
-        elif "up_to" in result_bound:
-            assert actual_length <= result_bound["up_to"], (
-                f"SequenceConstruct length must fit its bounded result type: {seq_ty} vs {actual_length}"
-            )
+        return _named_instruction(opcode, callee_sem_id)
+    if opcode in (16, 18, 20, 21, 22):
+        ty = inst["ty" if opcode in (16, 20) else "from_ty"]
+        record = opcode in (16, 18)
+        identity = _identity_ref_str(ty["nominal_identity"], rec_by_index if record else fin_by_index)
+        fields = [] if opcode == 22 else [_semantic_id_str(n) for n in flist(inst["field_names"])]
+        slots = [identity]
+        disc = 0
+        if record:
+            if not fields and rec_fields_by_id and identity in rec_fields_by_id:
+                schema = rec_fields_by_id[identity]
+                fields = list(schema) if opcode == 16 else [schema[int(inst["op_code"])]]
         else:
-            raise AssertionError(f"SequenceConstruct result must have exact or bounded type: {seq_ty}")
-        return {
-            "SequenceConstruct": {
-                "element_type": seq_ty["sequence"]["element"],
-                "length": actual_length,
-            }
-        }
-    if opcode == 20:
-        fin_id = _identity_ref_str(inst["ty"]["nominal_identity"], fin_by_index)
-        disc = int(inst["op_code"])
-        callee_ref = inst["callee_identity"]
-        if _is_identity_ref_none(callee_ref) and fin_variants_by_id and fin_id in fin_variants_by_id:
-            var_id, schema_payload_fields = fin_variants_by_id[fin_id][disc]
-        else:
-            var_id = _identity_ref_str(callee_ref)
-            schema_payload_fields = fin_variants_by_id[fin_id][disc][1] if (fin_variants_by_id and fin_id in fin_variants_by_id) else []
-        payload_fields = [_semantic_id_str(n) for n in flist(inst["field_names"])]
-        if not payload_fields and schema_payload_fields:
-            payload_fields = list(schema_payload_fields)
-        fc = {
-            "type_identity": fin_id,
-            "variant_identity": var_id,
-            "discriminant": disc,
-        }
-        if payload_fields:
-            fc["payload_fields"] = payload_fields
-        return {"FiniteConstruct": fc}
-    if opcode == 21:
-        fin_id = _identity_ref_str(inst["from_ty"]["nominal_identity"], fin_by_index)
-        disc = int(inst["op_code"])
-        callee_ref = inst["callee_identity"]
-        if _is_identity_ref_none(callee_ref) and fin_variants_by_id and fin_id in fin_variants_by_id:
-            var_id = fin_variants_by_id[fin_id][disc][0]
-        else:
-            var_id = _identity_ref_str(callee_ref)
-        field_names = [_semantic_id_str(n) for n in flist(inst["field_names"])]
-        assert len(field_names) == 1, f"FinitePayloadProject must have exactly 1 field name: {field_names}"
-        return {
-            "FinitePayloadProject": {
-                "type_identity": fin_id,
-                "variant_identity": var_id,
-                "discriminant": disc,
-                "field": field_names[0],
-            }
-        }
-    if opcode == 22:
-        fin_id = _identity_ref_str(inst["from_ty"]["nominal_identity"], fin_by_index)
-        disc = int(inst["op_code"])
-        callee_ref = inst["callee_identity"]
-        if _is_identity_ref_none(callee_ref) and fin_variants_by_id and fin_id in fin_variants_by_id:
-            var_id = fin_variants_by_id[fin_id][disc][0]
-        else:
-            var_id = _identity_ref_str(callee_ref)
-        return {
-            "FiniteIsVariant": {
-                "type_identity": fin_id,
-                "variant_identity": var_id,
-                "discriminant": disc,
-            }
-        }
-    if opcode == 23:
-        seq_ty = _body_type(inst["ty"], record_names, finite_names, rec_by_index, fin_by_index)
-        assert isinstance(seq_ty, dict) and "sequence" in seq_ty and "exact" in seq_ty["sequence"]["bound"], (
-            f"SequenceReplace must produce exact sequence type: {seq_ty}"
-        )
-        return {
-            "SequenceReplace": {
-                "element_type": seq_ty["sequence"]["element"],
-                "bound": seq_ty["sequence"]["bound"],
-                "evidence": {"runtime_checked": {"failure": "isolated"}},
-            }
-        }
-    if opcode == 24:
-        dst_ty = _body_type(inst["ty"], record_names, finite_names, rec_by_index, fin_by_index)
-        src_ty = _body_type(inst["from_ty"], record_names, finite_names, rec_by_index, fin_by_index)
-        assert isinstance(dst_ty, dict) and "sequence" in dst_ty and "exact" in dst_ty["sequence"]["bound"], (
-            f"SequenceCopy must produce exact destination sequence type: {dst_ty}"
-        )
-        assert isinstance(src_ty, dict) and "sequence" in src_ty, (
-            f"SequenceCopy source must be sequence type: {src_ty}"
-        )
-        return {
-            "SequenceCopy": {
-                "element_type": dst_ty["sequence"]["element"],
-                "dst_bound": dst_ty["sequence"]["bound"],
-                "src_bound": src_ty["sequence"]["bound"],
-                "evidence": {"runtime_checked": {"failure": "isolated"}},
-            }
-        }
-    if opcode == 26:
-        return {
-            "FloatConstant": {
-                "bits": int(inst["imm_u64"]),
-                "ty": {"bits": int(inst["ty"].get("bits", 64))},
-            }
-        }
-    if opcode == 27:
-        return {"Float": {"operator": _FLOAT_OP_NAMES[inst["op_code"]]}}
-    if opcode == 28:
-        return {"FloatCompare": {"predicate": _PREDICATE_NAMES[inst["op_code"]]}}
-    if opcode == 29:
-        return {"FloatIntrinsic": {"function": _FLOAT_INTRINSIC_NAMES[inst["op_code"]]}}
+            disc = int(inst["op_code"])
+            ref = inst["callee_identity"]
+            variants = (fin_variants_by_id or {}).get(identity)
+            if _is_identity_ref_none(ref) and variants is not None:
+                slots.append(variants[disc][0])
+            else:
+                slots.append(_identity_ref_str(ref))
+            if opcode == 20 and variants is not None:
+                schema_fields = variants[disc][1]
+                if not fields and schema_fields:
+                    fields = list(schema_fields)
+        if opcode in (18, 21):
+            slots.extend(fields)
+        elif opcode == 16 or fields:
+            slots.append(fields)
+        return _named_instruction(opcode, *slots, code=disc, fields=len(fields))
     raise ValueError(f"unsupported VmInstruction opcode: {opcode}")
 
 
+@lru_cache(maxsize=32)
+def _layout(code, variant, flag):
+    if not isinstance(variant, int) or not 0 <= variant < 2**64:
+        raise ValueError(f"invalid SSA variant: {variant!r}")
+    request = _REQUEST.pack(0, code, variant, flag, 0) + bytes(2 * _TYPE.size)
+    return _encoding(request)[0]
+
+
+def _structure(code, fields, *, variant=0, flag=False, owner=None, schema=()):
+    # Parse a fresh tree for every binding. Never traverse substituted
+    # values, which can themselves contain reference-like strings.
+    return _bind_structure(json.loads(_layout(code, variant, flag)), fields, owner, schema)
+
+
+def _bind_structure(item, fields, owner, schema):
+    if isinstance(item, dict):
+        for key, child in item.items():
+            item[key] = _bind_structure(child, fields, owner, schema)
+    elif isinstance(item, list):
+        return [_bind_structure(child, fields, owner, schema) for child in item]
+    elif isinstance(item, str) and item.startswith("$"):
+        kind, sep, key = item[1:].partition(":")
+        if not sep:
+            return fields[kind]
+        value = fields[key]
+        if kind == "v":
+            return _ssa_val_id(owner, value)
+        if kind == "b":
+            return _ssa_blk_id(owner, value)
+        if kind in ("vs", "bs"):
+            make_id = _ssa_val_id if kind == "vs" else _ssa_blk_id
+            return [make_id(owner, row["value"]) for row in flist(value)]
+        if kind == "iter":
+            return _symbol(owner, 3, value)
+        if kind == "int":
+            return int(value)
+        if kind == "bound":
+            return _seq_bound(value)
+        if kind == "type":
+            return _body_type(value, *schema)
+        raise ValueError(f"unknown SSA reference: {kind}")
+    return item
+
+
+@lru_cache(maxsize=32)
+def _artifact_layout(section, first, second):
+    from bootstrap_gen9 import run_tool
+
+    raw = bytes(run_tool("artifact_layout", struct.pack("<Q??", section, first, second)))
+    if not raw:
+        raise ValueError(f"invalid artifact layout section {section}")
+    return raw
+
+
+def _fragment(section, fields, first=False, second=False):
+    template = json.loads(_artifact_layout(section, first, second))
+    return _bind_structure(template, fields, None, ())
+
+
 def _vm_bounded_iterations(fn_ssa_id, raw_iters, record_names=None, finite_names=None, rec_by_index=None, fin_by_index=None):
-    out = []
-    for it in raw_iters:
-        domain_kind = int(it["domain_kind"])
-        if domain_kind == 1:
-            domain = "attempts"
-            seq_bound = None
-        elif domain_kind == 2:
-            domain = {"over_sequence": {"element_type": "byte"}}
-            seq_bound = _seq_bound(it["sequence_bound"])
-        else:
-            raise ValueError(f"unsupported VmBoundedIteration domain_kind: {domain_kind}")
-        entry = {
-            "identity": f"{fn_ssa_id}:iter:{it['header_block']}",
-            "bound": int(it["bound"]),
-            "domain": domain,
-        }
-        if seq_bound is not None:
-            entry["sequence_bound"] = seq_bound
-        entry.update({
-            "state_type": _body_type(it["state_type"], record_names, finite_names, rec_by_index, fin_by_index),
-            "preheader": _ssa_blk_id(fn_ssa_id, it["preheader_block"]),
-            "header": _ssa_blk_id(fn_ssa_id, it["header_block"]),
-            "body_entry": _ssa_blk_id(fn_ssa_id, it["body_entry_block"]),
-            "backedge": _ssa_blk_id(fn_ssa_id, it["backedge_block"]),
-            "exit": _ssa_blk_id(fn_ssa_id, it["exit_block"]),
-            "body_blocks": [_ssa_blk_id(fn_ssa_id, item["value"]) for item in flist(it["body_blocks"])],
-            "callees": [],
-            "required_capabilities": [],
-            "completion_modes": ["early_return", "exhausted", "failure"],
-            "obligations": [],
-        })
-        out.append(entry)
-    return out
+    schema = record_names, finite_names, rec_by_index, fin_by_index
+    return [_structure(2, it, variant=int(it["domain_kind"]), owner=fn_ssa_id, schema=schema)
+            for it in raw_iters]
 
 
 def _vm_terminator(fn_ssa_id, term):
     disc = term["$v"]
-    p = term["$p"]
-    if disc in (0, "VmReturn"):
-        return {"Return": {"values": [_ssa_val_id(fn_ssa_id, p["value"])]}}
-    if disc in (1, "VmBranch"):
-        return {
-            "Branch": {
-                "target": _ssa_blk_id(fn_ssa_id, p["target"]),
-                "arguments": [_ssa_val_id(fn_ssa_id, item["value"]) for item in flist(p["arguments"])],
-            }
-        }
-    if disc in (2, "VmCondBranch"):
-        return {
-            "ConditionalBranch": {
-                "condition": _ssa_val_id(fn_ssa_id, p["condition"]),
-                "then_target": _ssa_blk_id(fn_ssa_id, p["then_target"]),
-                "then_arguments": [_ssa_val_id(fn_ssa_id, item["value"]) for item in flist(p["then_arguments"])],
-                "else_target": _ssa_blk_id(fn_ssa_id, p["else_target"]),
-                "else_arguments": [_ssa_val_id(fn_ssa_id, item["value"]) for item in flist(p["else_arguments"])],
-            }
-        }
-    if disc in (3, "VmFailure"):
-        return {"Failure": {"mode": "isolated"}}
-    raise ValueError(f"unsupported VmTerminator discriminant: {disc}")
+    if isinstance(disc, str):
+        disc = ("VmReturn", "VmBranch", "VmCondBranch", "VmFailure").index(disc)
+    return _structure(1, term["$p"], variant=disc, owner=fn_ssa_id)
+
+
+def _dag_classes(rows, refs):
+    """Route native spill buckets and bind page-local representatives."""
+    from bootstrap_gen9 import run_tool
+    from gen9 import u64, sequence
+
+    # Reduce exceptional keys as fixed-size chunks before comparing their
+    # vectors of representatives. Never truncate a string or a child list.
+    if any(len(key) > 4096 * 4096 for key, _ in rows):
+        parts, spans = [], []
+        for key, pos in rows:
+            start = len(parts)
+            for offset in range(0, len(key), 4096):
+                parts.append((key[offset:offset + 4096], len(parts)))
+            spans.append((start, len(parts), pos))
+        indices = [0] * len(parts)
+        _dag_classes(parts, indices)
+        rows = [(struct.pack(f"<{end-start}Q", *indices[start:end]), pos) for start, end, pos in spans]
+        return _dag_classes(rows, refs)
+
+    def encode(key):
+        if len(key) <= 4096:
+            return one + sequence(key)
+        return u64((len(key) + 4095) // 4096) + b"".join(
+            sequence(key[i:i + 4096]) for i in range(0, len(key), 4096))
+
+    # Preserve source order within every spill. Depth-first processing
+    # needs only a stack of pending buckets, even for long shared prefixes.
+    from array import array
+    one = u64(1)
+    # Work in height-local ordinals. Absolute positions can be sparse.
+    links = array("Q", [0]) * len(rows)
+    pending = [(0, range(len(rows)))]
+    while pending:
+        depth, batch = pending.pop()
+        spills = [[] for _ in range(257)]
+        scheduled = {}
+        for start in range(0, len(batch), 4096):
+            page = batch[start:start + 4096]
+            request = (u64(len(page)) + b"".join(encode(rows[i][0]) for i in page)
+                       + u64(depth) + u64(len(batch)) + u64(len(spills))
+                       + bytes(map(bool, spills)))
+            plan = run_tool("artifact_dag", request)
+            codes = [code for block in plan["blocks"] for code in block["rows"]]
+            for ordinal, code in zip(page, codes):
+                links[ordinal] = page[code & 4095]
+            for slot, head in enumerate(plan["heads"]):
+                if head & 8192:
+                    scheduled[slot] = spills[slot]
+                link = head & 8191
+                while link:
+                    index = link - 1
+                    spills[slot].append(page[index])
+                    link = codes[index] >> 12
+        pending.extend((plan["depth"], group) for group in scheduled.values())
+    if len(rows) > 4096:
+        for _ in _dag_pages(links, canonical=True):
+            pass
+    for (_, pos), ordinal in zip(rows, links):
+        refs[pos] = rows[ordinal][1]
+
+
+def _dag_pages(refs, *, canonical):
+    """Bind prior-page results, then publish each native block in order."""
+    from array import array
+    from bootstrap_gen9 import run_tool
+
+    count = 0
+    for base in range(0, len(refs), 4096):
+        page = refs[base:base + 4096]
+        external = [refs[r] if r < base else r for r in page]
+        result = run_tool("artifact_compact", struct.pack(
+            f"<{3 + len(page)}Q?", base, base if canonical else count, len(page), *external, canonical))
+        if not result["ok"]:
+            raise ValueError("invalid DAG representative page")
+        count = result["count"]
+        for index, block in enumerate(result["blocks"]):
+            offset = base + 64 * index
+            if offset >= len(refs):
+                break
+            size = min(64, len(refs) - offset)
+            refs[offset:offset + size] = array("Q", block["ids"][:size])
+            yield offset, block["keep"]
+
+
+def _dag_compact(refs):
+    """Stream retained positions in wire order."""
+    for offset, bits in _dag_pages(refs, canonical=False):
+        while bits:
+            yield offset + (bits & -bits).bit_length() - 1
+            bits &= bits - 1
+
+
+def _order_key(key):
+    """Frame text, unsigned discriminants and generic specialization fields."""
+    from gen9 import sequence, u64
+
+    def group(parts):
+        return u64(len(parts)) + b"".join(map(sequence, parts))
+
+    def encode(text):
+        return text.encode("utf-8", "surrogatepass")
+
+    if isinstance(key, int):
+        return u64(0) + u64(key) + u64(0) * 2
+    if isinstance(key, tuple):
+        module, name, args, canonical, function = key
+        return (group(tuple(map(encode, args))) + u64(0) + group([encode(module), encode(name)])
+                + group([encode(canonical), encode(function)]))
+    if isinstance(key, bytes):
+        return u64(0) * 2 + group([key]) + u64(0)
+    if not isinstance(key, str):
+        raise TypeError("artifact keys must be strings")
+    data = encode(key)
+    return (u64(0) * 2 + group([data[i:i + 4096] for i in range(0, len(data), 4096)])
+            + u64(0))
+
+
+def _permutation(keys):
+    """Supply sorted run windows and follow the native consumption counts."""
+    from bootstrap_gen9 import run_tool
+    from gen9 import u64
+
+    if len(keys) < 2:
+        return list(range(len(keys)))
+    # A key exceeding the native chunk table is represented by a vector
+    # of fixed-width ranks. Compute ranks over all keys in the same call.
+    if any(isinstance(k, str) and len(k) > 4096 * 1024 for k in keys):
+        parts = []
+        for name in keys:
+            raw = name.encode("utf-8", "surrogatepass")
+            parts.append([raw[i:i + 4096] for i in range(0, len(raw), 4096)])
+        unique = list(dict.fromkeys(chunk for row in parts for chunk in row))
+        ranks = {unique[i]: rank.to_bytes(8, "big") for rank, i in enumerate(_permutation(unique))}
+        return _permutation([b"".join(map(ranks.__getitem__, row)).decode("latin1") for row in parts])
+    wire = list(map(_order_key, keys))
+
+    def order(page, split=0):
+        request = u64(len(page)) + b"".join(wire[i] for i in page) + u64(split)
+        plan = run_tool("artifact_order", request)
+        ids = [page[i] for i in plan["ids"]]
+        if not ids or len(ids) != plan["left"] + plan["right"]:
+            raise ValueError("invalid native artifact ordering plan")
+        return ids, plan["left"], plan["right"]
+
+    def merge(left, right):
+        a = b = 0
+        result = []
+        while a < len(left) and b < len(right):
+            first = left[a:a + 256]
+            ids, used_a, used_b = order(first + right[b:b + 256], len(first))
+            result.extend(ids)
+            a += used_a
+            b += used_b
+        result.extend(left[a:])
+        result.extend(right[b:])
+        return result
+
+    runs = [order(range(i, min(i + 512, len(keys))))[0] for i in range(0, len(keys), 512)]
+    while len(runs) > 1:
+        runs = [merge(runs[i], runs[i + 1]) if i + 1 < len(runs) else runs[i]
+                for i in range(0, len(runs), 2)]
+    return runs[0]
+
+
+@lru_cache(maxsize=1024)
+def _field_order(names):
+    return tuple(names[i] for i in _permutation(names))
+
+
+def _object_keys(item):
+    if len(item) < 2:
+        return item
+    names = tuple(item)
+    if len(names) <= 64 and all(isinstance(n, str) and len(n) <= 128 for n in names):
+        return _field_order(names)
+    return (names[i] for i in _permutation(names))
+
+
+def _ordered(rows, key):
+    if len(rows) < 2:
+        return rows
+    return [rows[i] for i in _permutation([key(row) for row in rows])]
+
+
+def _object_items(item):
+    for name in _object_keys(item):
+        yield name
+        yield item[name]
+
+
+def _tree_events(value):
+    """Expose Python containers as ordered open, scalar and close events."""
+    streams = [(iter((value,)), None)]
+    while streams:
+        stream, tag = streams[-1]
+        try:
+            item = next(stream)
+        except StopIteration:
+            streams.pop()
+            if tag is not None:
+                yield 2, tag
+            continue
+        if isinstance(item, dict):
+            streams.append((_object_items(item), b"O"))
+        elif isinstance(item, list):
+            streams.append((iter(item), b"A"))
+        else:
+            if item is not None and not isinstance(item, (bool, int, str)):
+                raise TypeError(f"unsupported JSON value for DAG codec: {type(item)}")
+            yield 0, item
+            continue
+        yield 1, None
+
+
+def _postorder(value):
+    """Bind opaque JSON values to native parent slots and height queues."""
+    from array import array
+    from itertools import chain, islice
+    from bootstrap_gen9 import run_tool
+
+    events = _tree_events(value)
+    state = dict(count=0, depth=0, done=False, heights=[0] * 128, ok=True)
+    slots = [[] for _ in range(129)]
+    levels, values = [], []
+    while page := list(islice(events, 4096)):
+        request = struct.pack(f"<QQ?Q128Q?Q{len(page)}Q", state["count"], state["depth"],
+                              state["done"], 128, *state["heights"], state["ok"],
+                              len(page), *(event for event, _ in page))
+        result = run_tool("artifact_walk", request)
+        state = result["state"]
+        if not state["ok"]:
+            raise ValueError("invalid tree or DAG expansion exceeds decoder limits")
+        for (event, item), row in zip(page, chain.from_iterable(result["blocks"])):
+            if not row:
+                continue
+            pos, parent, height = (row >> 16) - 1, (row >> 8) & 255, row & 255
+            if event == 2:
+                item = (item, slots[parent + 1])
+                slots[parent + 1] = []
+            if height == len(levels):
+                levels.append(array("Q"))
+            levels[height].append(pos)
+            slots[parent].append(pos)
+            values.append(item)
+    if not state["done"] or state["count"] != len(values):
+        raise ValueError("incomplete DAG traversal")
+    return slots[0][0], levels, values
 
 
 def dag_encode(value):
-    """Exact mirror of `tools/vm-artifact-codec` deterministic postorder DAG encoding."""
-    nodes = []
-    index = {}
+    """Resolve child equivalence bottom-up, then compact in postorder."""
+    from array import array
 
-    def intern(key, node):
-        existing = index.get(key)
-        if existing is not None:
-            return existing
-        nid = len(nodes)
-        nodes.append(node)
-        index[key] = nid
-        return nid
+    root, levels, values = _postorder(value)
+    refs = array("Q", [0]) * len(values)
 
-    def visit(v):
+    def key(v):
+        if isinstance(v, tuple):
+            tag, children = v
+            return tag + struct.pack(f"<{len(children)}Q", *(refs[i] for i in children))
         if v is None:
-            return intern(("N",), "N")
+            return b"N"
         if isinstance(v, bool):
-            return intern(("B", v), {"B": v})
+            return b"B1" if v else b"B0"
         if isinstance(v, int):
-            return intern(("I", v), {"I": v})
-        if isinstance(v, str):
-            return intern(("S", v), {"S": v})
-        if isinstance(v, list):
-            items = tuple(visit(elem) for elem in v)
-            return intern(("A", items), {"A": list(items)})
-        if isinstance(v, dict):
-            pairs = tuple((visit(k), visit(val)) for k, val in sorted(v.items()))
-            return intern(("O", pairs), {"O": [[k, val] for k, val in pairs]})
-        raise TypeError(f"unsupported JSON value for DAG codec: {type(v)}")
+            return b"I" + str(v).encode("ascii")
+        return b"S" + v.encode("utf-8", "surrogatepass")
 
-    root = visit(value)
-    return {"nodes": nodes, "root": root}
+    for positions in levels:
+        _dag_classes([(key(values[i]), i) for i in positions], refs)
+
+    del levels
+    nodes = []
+    for pos in _dag_compact(refs):
+        v = values[pos]
+        if isinstance(v, tuple):
+            tag, children = v
+            ids = [refs[i] for i in children]
+            nodes.append({"A": ids} if tag == b"A" else {"O": [ids[i:i+2] for i in range(0, len(ids), 2)]})
+        else:
+            nodes.append("N" if v is None else {key(v)[:1].decode("ascii"): v})
+    return {"nodes": nodes, "root": refs[root]}
+
+
+def artifact_bytes(value, *, sort_keys=False):
+    """Enumerate typed events and concatenate native JSON byte pages."""
+    from bootstrap_gen9 import run_tool
+
+    output = bytearray()
+    page = bytearray()
+    header = struct.Struct("<QQ").pack
+    word = struct.Struct("<Q").pack
+    count = 0
+    after = 0
+
+    def flush():
+        nonlocal after, count
+        raw = run_tool("artifact_json", word(count) + page + bytes([after]))
+        after = raw[0]
+        output.extend(raw[1:])
+        count = 0
+        page.clear()
+
+    def event(kind, number=0, text=b""):
+        nonlocal count
+        page.extend(header(kind, len(text)))
+        page.extend(text)
+        page.extend(word(number))
+        count += 1
+        if count == 4096 or len(page) - 24 * count >= 65536:
+            flush()
+
+    def string(text, key=False):
+        if not isinstance(text, str):
+            raise TypeError("artifact keys must be strings")
+        wide = not text.isascii()
+        data = text.encode("utf-16le", "surrogatepass") if wide else text.encode("ascii")
+        if len(data) <= 256:
+            event(5 if key else 4, wide, data)
+            return
+        event(11, wide, data[:256])
+        offset = 256
+        while offset + 256 < len(data):
+            event(14, wide, data[offset:offset + 256])
+            offset += 256
+        event(13 if key else 12, wide, data[offset:])
+
+    def visit(item):
+        if isinstance(item, str):
+            string(item)
+        elif isinstance(item, dict):
+            event(2)
+            for name in _object_keys(item) if sort_keys else item:
+                string(name, True)
+                visit(item[name])
+            event(3)
+        elif isinstance(item, (list, tuple)):
+            event(0)
+            for child in item:
+                visit(child)
+            event(1)
+        elif item is None:
+            event(6)
+        elif isinstance(item, bool):
+            event(8 if item else 7)
+        elif isinstance(item, int) and abs(item) < 1 << 64:
+            event(10 if item < 0 else 9, abs(item))
+        else:
+            raise TypeError(f"unsupported artifact scalar: {item!r}")
+
+    visit(value)
+    if page:
+        flush()
+    if not after:
+        raise ValueError("incomplete artifact JSON")
+    return bytes(output)
 
 
 def _sha256_hex(raw_bytes):
-    return hashlib.sha256(raw_bytes).hexdigest()
+    """Hash canonical bytes with the same MNCS implementation as specialization."""
+    from bootstrap_gen9 import run_tool
+
+    page_size = 4096 * 64
+    words = (0,) * 8
+    for offset in range(0, max(1, len(raw_bytes)), page_size):
+        page = raw_bytes[offset:offset + page_size]
+        blocks, tail = divmod(len(page), 64)
+        last = offset + len(page) == len(raw_bytes)
+        boundary = blocks * 64
+        request = (struct.pack("<11Q", offset, 8, *words, blocks)
+                   + b"".join(struct.pack("<Q", 64) + page[i:i + 64] for i in range(0, boundary, 64))
+                   + struct.pack("<Q", tail) + page[boundary:] + bytes([last]))
+        result = run_tool("artifact_digest", request)
+        if not result["ok"] or len(result["digest"]) != (32 if last else 0):
+            raise ValueError("invalid artifact digest page")
+        words = result["words"]
+    return bytes(result["digest"]).hex()
 
 
-def _split_function_semantic_id(sem_id):
-    prefix = "mncs:0.2:function:"
-    if not sem_id.startswith(prefix):
-        raise ValueError(f"unexpected callable semantic identity prefix: {sem_id!r}")
-    rest = sem_id[len(prefix):]
-    if "::" not in rest:
-        raise ValueError(f"missing '::' separator in callable semantic identity: {sem_id!r}")
-    decl_module, fn_name = rest.rsplit("::", 1)
-    if not decl_module or not fn_name:
-        raise ValueError(f"empty declaring module or function name in semantic identity: {sem_id!r}")
-    return decl_module, fn_name
+_Names = namedtuple("_Names", "owner base name semantic ssa declaration case_prefix")
+
+
+def _name_page(items, required):
+    from bootstrap_gen9 import run_tool
+    from gen9 import sequence, u64
+
+    owner = (required or "").encode()
+    if len(items) > 256 or len(owner) > 512:
+        raise ValueError("callable identity exceeds emitter bounds")
+    request = bytearray(u64(len(items)))
+    for semantic, suffix in items:
+        raw, extra = semantic.encode(), suffix.encode()
+        if len(raw) > 512 or len(extra) > 15:
+            raise ValueError("callable identity exceeds emitter bounds")
+        request.extend(sequence(raw) + sequence(extra))
+    request.extend(sequence(owner) + bytes([required is not None]))
+    result = run_tool("artifact_identity", request)
+    if result["error"]:
+        semantic = items[len(result["rows"])][0]
+        reason = {1: "unexpected callable semantic identity prefix",
+                  2: "missing '::' separator in callable semantic identity",
+                  3: "empty declaring module or function name in semantic identity",
+                  4: f"unexpected callable semantic identity for single-module artifact {required!r}"}
+        raise ValueError(f"{reason[result['error']]}: {semantic!r}")
+    if len(result["rows"]) != len(items):
+        raise ValueError("incomplete callable identity page")
+    return [_Names(*(bytes(row[key]).decode("utf-8") for key in _Names._fields))
+            for row in result["rows"]]
+
+
+@lru_cache(maxsize=4096)
+def _callable_names(semantic, suffix="", required=None):
+    return _name_page([(semantic, suffix)], required)[0]
+
+
+def _first_occurrences(values):
+    from array import array
+
+    refs = array("Q", [0]) * len(values)
+    _dag_classes([(value.encode(), i) for i, value in enumerate(values)], refs)
+    return _dag_compact(refs)
+
+
+def _closure_names(items, required):
+    """Bind native identity pages and intern fully specialized names globally."""
+    names = []
+    for start in range(0, len(items), 256):
+        names.extend(_name_page(items[start:start + 256], required))
+    retained = _first_occurrences([row.semantic for row in names])
+    for i, row in enumerate(names):
+        if next(retained, None) != i:
+            raise ValueError(f"duplicate callable semantic identity in emitted closure: {row.semantic!r}")
+    modules = [row.owner for row in names]
+    return names, [modules[i] for i in _first_occurrences(modules)]
+
+
+def _schema_plan(identities, explicit):
+    """Bind native selections to source positions and wire indices."""
+    from array import array
+    from bootstrap_gen9 import run_tool
+
+    total = len(identities)
+    first = array("Q", [0]) * total
+    _dag_classes([(name.encode(), i) for i, name in enumerate(identities)], first)
+    order = _permutation(identities)
+    by_index, groups = {}, []
+    for base in range(0, total, 512):
+        positions = order[base:base + 512]
+        end = base + len(positions)
+        indices = explicit[base:end]
+        following = first[order[end]] if end < total else total
+        words = [base, total, len(indices), *indices, len(positions)]
+        for pos in positions:
+            words.extend((first[pos], pos))
+        words.append(following)
+        page = run_tool("artifact_schema", struct.pack(f"<{len(words)}Q", *words))
+        if not page["ok"]:
+            raise ValueError("invalid nominal schema page")
+        by_index.update(zip(page["indices"], identities[base:end], strict=True))
+        groups.extend((item["declaration"], item["metadata"]) for item in page["groups"])
+    return by_index, groups
+
+
+def _nominal_table(emitted, kind, long_ids=None):
+    rows = flist(emitted.get(kind + "_types"))
+    indices = [int(item["value"]) for item in flist(emitted.get(kind + "_type_ids"))]
+    identities = [_resolve_semantic_id_str(row["identity"], long_ids) for row in rows]
+    by_index, groups = _schema_plan(identities, indices)
+    names, declarations, metadata = {}, [], {}
+    for first, last in groups:
+        identity = identities[first]
+        names[identity] = _semantic_id_str(rows[last]["name"])
+        declarations.append((identity, rows[first]))
+        metadata[identity] = rows[last]
+    return names, by_index, declarations, metadata
 
 
 def package_native_vm_artifact(
@@ -647,249 +980,127 @@ def package_native_vm_artifact(
 
     long_id_map = _decode_long_identity_map(vm_emit_result)
 
-    raw_record_types = flist(vm_emit_result.get("record_types"))
-    raw_rec_ids = [int(item["value"]) for item in flist(vm_emit_result.get("record_type_ids"))]
-    record_names = {}
-    rec_by_index = {}
-    rec_fields_by_id = {}
-    for pos, rec in enumerate(raw_record_types):
-        rec_id = _resolve_semantic_id_str(rec["identity"], long_id_map)
-        record_names[rec_id] = _semantic_id_str(rec["name"])
-        idx = raw_rec_ids[pos] if pos < len(raw_rec_ids) else (pos + 1)
-        rec_by_index[idx] = rec_id
-        rec_fields_by_id[rec_id] = [_semantic_id_str(f["name"]) for f in flist(rec["fields"])]
-
-    raw_finite_types = flist(vm_emit_result.get("finite_types"))
-    raw_fin_ids = [int(item["value"]) for item in flist(vm_emit_result.get("finite_type_ids"))]
-    finite_names = {}
-    fin_by_index = {}
-    fin_variants_by_id = {}
-    for pos, fin in enumerate(raw_finite_types):
-        fin_id = _semantic_id_str(fin["identity"])
-        finite_names[fin_id] = _semantic_id_str(fin["name"])
-        idx = raw_fin_ids[pos] if pos < len(raw_fin_ids) else (pos + 1)
-        fin_by_index[idx] = fin_id
-        fin_variants_by_id[fin_id] = {
+    record_names, rec_by_index, records, record_lookup = _nominal_table(vm_emit_result, "record", long_id_map)
+    finite_names, fin_by_index, finites, finite_lookup = _nominal_table(vm_emit_result, "finite")
+    rec_fields_by_id = {
+        identity: [_semantic_id_str(f["name"]) for f in flist(row["fields"])]
+        for identity, row in record_lookup.items()
+    }
+    fin_variants_by_id = {
+        identity: {
             int(v["discriminant"]): (
                 _semantic_id_str(v["identity"]),
                 [_semantic_id_str(f["name"]) for f in flist(v["fields"])],
             )
-            for v in flist(fin["variants"])
+            for v in flist(row["variants"])
         }
+        for identity, row in finite_lookup.items()
+    }
 
     ssa_record_types = []
-    seen_rec_ids = set()
-    for rec in raw_record_types:
-        rec_id = _resolve_semantic_id_str(rec["identity"], long_id_map)
-        if rec_id in seen_rec_ids:
-            continue
-        seen_rec_ids.add(rec_id)
+    for rec_id, rec in records:
         rec_fields = [
             [_semantic_id_str(fld["name"]), _body_type(fld["ty"], record_names, finite_names, rec_by_index, fin_by_index)]
             for fld in flist(rec["fields"])
         ]
-        rec_fields.sort(key=lambda item: item[0])
-        ssa_record_types.append({
-            "identity": rec_id,
-            "name": record_names[rec_id],
-            "fields": rec_fields,
-        })
-    ssa_record_types.sort(key=lambda item: item["identity"])
+        rec_fields = _ordered(rec_fields, key=lambda item: item[0])
+        ssa_record_types.append(_fragment(4, dict(identity=rec_id, name=record_names[rec_id], fields=rec_fields)))
 
     ssa_finite_types = []
-    seen_fin_ids = set()
-    for fin in raw_finite_types:
-        fin_id = _semantic_id_str(fin["identity"])
-        if fin_id in seen_fin_ids:
-            continue
-        seen_fin_ids.add(fin_id)
+    for fin_id, fin in finites:
         ssa_variants = []
         for var in flist(fin["variants"]):
             var_payload = [
                 [_semantic_id_str(fld["name"]), _body_type(fld["ty"], record_names, finite_names, rec_by_index, fin_by_index)]
                 for fld in flist(var["fields"])
             ]
-            ssa_variants.append({
-                "identity": _semantic_id_str(var["identity"]),
-                "name": _semantic_id_str(var["name"]),
-                "discriminant": int(var["discriminant"]),
-                "payload": var_payload,
-            })
-        ssa_variants.sort(key=lambda item: item["discriminant"])
-        ssa_finite_types.append({
-            "identity": fin_id,
-            "name": finite_names[fin_id],
-            "variants": ssa_variants,
-        })
-    ssa_finite_types.sort(key=lambda item: item["identity"])
+            ssa_variants.append(_fragment(6, dict(identity=_semantic_id_str(var["identity"]),
+                                                  name=_semantic_id_str(var["name"]),
+                                                  disc=int(var["discriminant"]), payload=var_payload)))
+        ssa_variants = _ordered(ssa_variants, key=lambda item: item["discriminant"])
+        ssa_finite_types.append(_fragment(5, dict(identity=fin_id, name=finite_names[fin_id], variants=ssa_variants)))
 
     ssa_functions = []
     callables = []
     generic_entrypoints = []
     exports = []
     required_capabilities = set()
-    seen_sem_ids = set()
-    declaring_modules = []
+    functions = flist(vm_emit_result["functions"])
+    specs = [_specialized_fn_name("", flist(fn.get("nat_args"))) for fn in functions]
+    name_inputs = [(_semantic_id_str(fn["identity"]), spec[0])
+              for fn, spec in zip(functions, specs, strict=True)]
+    identities, declaring_modules = _closure_names(name_inputs, None if allow_multi_module else root_module_name)
+    declarations = dict(zip(name_inputs, identities, strict=True))
 
-    for fn in flist(vm_emit_result["functions"]):
-        base_sem_id = _semantic_id_str(fn["identity"])
-        decl_module, base_fn_name = _split_function_semantic_id(base_sem_id)
-        if not allow_multi_module and decl_module != root_module_name:
-            raise ValueError(
-                f"unexpected callable semantic identity {base_sem_id!r} for single-module artifact {root_module_name!r}"
-            )
-        nat_args = flist(fn.get("nat_args"))
-        fn_name, canonical_args, spellings = _specialized_fn_name(base_fn_name, nat_args)
-        sem_id = f"mncs:0.2:function:{decl_module}::{fn_name}"
-        if sem_id in seen_sem_ids:
-            raise ValueError(f"duplicate callable semantic identity in emitted closure: {sem_id!r}")
-        seen_sem_ids.add(sem_id)
-        if decl_module not in declaring_modules:
-            declaring_modules.append(decl_module)
-        fn_ssa_id = f"mncs:0.4:ssa:function:{decl_module}::{fn_name}"
-        if nat_args:
-            generic_entrypoints.append({
-                "generic_module": decl_module,
-                "generic_function": base_fn_name,
-                "args_spellings": spellings,
-                "canonical_args": canonical_args,
-                "function": fn_ssa_id,
-            })
+    for fn, names, (_, canonical_args, spellings) in zip(functions, identities, specs, strict=True):
+        decl_module, base_fn_name, fn_name, sem_id = names.owner, names.base, names.name, names.semantic
+        fn_ssa_id = names.ssa
+        if spellings:
+            generic_entrypoints.append(_fragment(7, dict(module=decl_module, base=base_fn_name, args=spellings,
+                                                         canonical=canonical_args, function=fn_ssa_id)))
 
-        entry_blk_id = _ssa_blk_id(fn_ssa_id, 0)
-        ssa_inputs = [
-            {
-                "identity": _ssa_val_id(fn_ssa_id, val["id"]),
-                "semantic_identity": None,
-                "ty": _body_type(val["ty"], record_names, finite_names, rec_by_index, fin_by_index),
-                "producer": None,
-                "block": entry_blk_id,
-            }
-            for val in flist(fn["inputs"])
-        ]
-        ssa_outputs = [
-            {
-                "identity": f"{fn_ssa_id}:result",
-                "semantic_identity": None,
-                "ty": _body_type(fn["result_type"], record_names, finite_names, rec_by_index, fin_by_index),
-                "producer": None,
-                "block": entry_blk_id,
-            }
-        ]
+        def value_row(identity, ty, block, producer=None):
+            return _structure(5, dict(identity=identity, block=block, producer=producer,
+                                      ty=_body_type(ty, record_names, finite_names, rec_by_index, fin_by_index)))
 
+        scope = _Scope(fn_ssa_id)
+        entry_blk_id = _ssa_blk_id(scope, 0)
+        ssa_inputs = [value_row(_ssa_val_id(scope, val["id"]), val["ty"], entry_blk_id)
+                      for val in flist(fn["inputs"])]
+        ssa_outputs = [value_row(_symbol(scope, 4), fn["result_type"], entry_blk_id)]
         ssa_blocks = []
         for blk in flist(fn["blocks"]):
-            blk_id = _ssa_blk_id(fn_ssa_id, blk["id"])
-            blk_params = [
-                {
-                    "identity": _ssa_val_id(fn_ssa_id, p["id"]),
-                    "semantic_identity": None,
-                    "ty": _body_type(p["ty"], record_names, finite_names, rec_by_index, fin_by_index),
-                    "producer": None,
-                    "block": blk_id,
-                }
-                for p in flist(blk["parameters"])
-            ]
+            blk_id = _ssa_blk_id(scope, blk["id"])
+            blk_params = [value_row(_ssa_val_id(scope, p["id"]), p["ty"], blk_id)
+                          for p in flist(blk["parameters"])]
             ssa_insts = []
             for inst in flist(blk["instructions"]):
-                inst_id = _ssa_inst_id(fn_ssa_id, blk["id"], inst["id"])
-                inputs = [_ssa_val_id(fn_ssa_id, item["value"]) for item in flist(inst["inputs"])]
-                if inst["opcode"] == 19 and inst["op_code"] == 1:
-                    count = inst["imm_u64"]
-                    if len(inputs) != 1 or not 256 < count <= 4096:
-                        raise ValueError("invalid compact sequence operand run")
-                    inputs *= count
-                ssa_insts.append({
-                    "identity": inst_id,
-                    "semantic_identity": None,
-                    "hir_identity": None,
-                    "kind": _vm_inst_kind(
-                        inst,
-                        record_names,
-                        finite_names,
-                        rec_by_index,
-                        fin_by_index,
-                        rec_fields_by_id,
-                        fin_variants_by_id,
-                    ),
-                    "inputs": inputs,
-                    "outputs": [
-                        {
-                            "identity": _ssa_val_id(fn_ssa_id, inst["result"]),
-                            "semantic_identity": None,
-                            "ty": _body_type(inst["ty"], record_names, finite_names, rec_by_index, fin_by_index),
-                            "producer": inst_id,
-                            "block": blk_id,
-                        }
-                    ],
-                    "effects": [],
-                    "capability_uses": [],
-                    "contracts": [],
-                    "assumptions": [],
-                    "evidence": [],
-                    "machine_intent": None,
-                    "obligations": [],
-                    "failure": None,
-                })
+                inst_id = _ssa_inst_id(scope, blk["id"], inst["id"])
+                inputs = [_ssa_val_id(scope, item["value"]) for item in flist(inst["inputs"])]
+                kind = _vm_inst_kind(inst, record_names, finite_names, rec_by_index, fin_by_index,
+                                     rec_fields_by_id, fin_variants_by_id, inputs, declarations)
+                output = value_row(_ssa_val_id(scope, inst["result"]), inst["ty"], blk_id, inst_id)
+                ssa_insts.append(_structure(6, dict(identity=inst_id, kind=kind, inputs=inputs, output=output)))
 
                 host = ssa_insts[-1]["kind"].get("HostCall") if isinstance(ssa_insts[-1]["kind"], dict) else None
                 if host:
-                    owner = f"{decl_module}::{fn_name}"
-                    capability = f"mncs:0.2:capability:{owner}::{host['capability']}"
+                    capability = _symbol(scope, 5, name=host["capability"])
                     required_capabilities.add(capability)
                     ssa_insts[-1]["capability_uses"] = [{"capability": capability, "semantic_declaration": capability}]
-                    ssa_insts[-1]["effects"] = [f"mncs:0.2:effect:{owner}::{host['operation']}"]
+                    ssa_insts[-1]["effects"] = [_symbol(scope, 6, name=host["operation"])]
 
-            ssa_blocks.append({
-                "identity": blk_id,
-                "semantic_identity": None,
-                "path": "error" if blk["is_error_path"] else "normal",
-                "parameters": blk_params,
-                "instructions": ssa_insts,
-                "terminator": _vm_terminator(fn_ssa_id, blk["terminator"]),
-                "failure_target": (
-                    _ssa_blk_id(fn_ssa_id, blk["failure_target"])
-                    if blk["has_failure_target"]
-                    else None
-                ),
-            })
+            target = _ssa_blk_id(scope, blk["failure_target"]) if blk["has_failure_target"] else None
+            ssa_blocks.append(_structure(3, dict(identity=blk_id, parameters=blk_params, instructions=ssa_insts,
+                                                 terminator=_vm_terminator(scope, blk["terminator"]),
+                                                 failure_target=target), flag=blk["is_error_path"]))
 
-        ssa_fn_entry = {
-            "identity": fn_ssa_id,
-            "semantic_identity": sem_id,
-            "inputs": ssa_inputs,
-            "outputs": ssa_outputs,
-        }
-        raw_iters = flist(fn.get("bounded_iterations"))
-        if raw_iters:
-            ssa_fn_entry["cycle_policy"] = "bounded_iteration_only"
-            ssa_fn_entry["bounded_iterations"] = _vm_bounded_iterations(fn_ssa_id, raw_iters, record_names, finite_names, rec_by_index, fin_by_index)
-        ssa_fn_entry["blocks"] = ssa_blocks
-        ssa_fn_entry["failure"] = "isolated"
-        ssa_functions.append(ssa_fn_entry)
-        callables.append({
-            "module": decl_module,
-            "name": fn_name,
-            "function": fn_ssa_id,
-            "semantic": sem_id,
-        })
+        iterations = _vm_bounded_iterations(scope, flist(fn.get("bounded_iterations")),
+                                            record_names, finite_names, rec_by_index, fin_by_index)
+        ssa_functions.append(_structure(4, dict(identity=fn_ssa_id, semantic=sem_id, inputs=ssa_inputs,
+                                                outputs=ssa_outputs, blocks=ssa_blocks, iterations=iterations),
+                                        flag=bool(iterations)))
+        callables.append(_fragment(8, dict(module=decl_module, name=fn_name, function=fn_ssa_id, semantic=sem_id)))
         if test_declaration is not None and sem_id == test_declaration["callable"]:
             if test_declaration["kind"] != 100 or ssa_inputs:
                 raise ValueError("invalid native test declaration")
             # Domain-separate the Gen 9 SSA contract from the older Language
             # value-contract fingerprint. The VM checks this exact binding.
-            material = {"schema_version": "mncs.gen9.test-signature/1",
-                        "callable": sem_id, "inputs": [], "outputs": [row["ty"] for row in ssa_outputs]}
-            signature = _sha256_hex(json.dumps(material, sort_keys=True, separators=(",", ":")).encode())
-            slot = sem_id.removeprefix("mncs:0.2:function:")
-            callables[-1]["test_binding"] = {
-                "callable_identity": sem_id, "declaration_identity": "mncs:0.2:test:" + slot,
-                "signature_identity": "sha256:" + signature, "module": decl_module, "function": fn_name,
-                "test_case_identity": "mncs:0.2:test-case:" + slot + "::gen9-" + test_declaration["declaration_sha256"],
-            }
+            material = _fragment(9, dict(semantic=sem_id, outputs=[row["ty"] for row in ssa_outputs]))
+            signature = _sha256_hex(artifact_bytes(material, sort_keys=True))
+            callables[-1]["test_binding"] = _fragment(10, dict(
+                semantic=sem_id, declaration=names.declaration, signature="sha256:" + signature,
+                module=decl_module, name=fn_name,
+                case=names.case_prefix + test_declaration["declaration_sha256"]))
         exports.append(fn_ssa_id)
+        if len(ssa_functions) % 64 == 0:
+            _bind_symbols(ssa_functions[-64:])
 
-    generic_entrypoints.sort(
+    _bind_symbols(ssa_functions[len(ssa_functions) // 64 * 64:])
+    required_capabilities = list(required_capabilities)
+    _bind_symbols(required_capabilities)
+
+    generic_entrypoints = _ordered(
+        generic_entrypoints,
         key=lambda e: (
             e["generic_module"],
             e["generic_function"],
@@ -902,29 +1113,18 @@ def package_native_vm_artifact(
     module_sem_id = f"mncs:0.2:module:{root_module_name}"
     if closure_source_digests:
         closure_digest = _sha256_hex(
-            json.dumps(list(closure_source_digests), separators=(",", ":")).encode("utf-8")
+            artifact_bytes(list(closure_source_digests))
         )
         hir_fingerprint = f"sha256:{closure_digest}"
     else:
         hir_fingerprint = f"sha256:{source_sha256}"
     ssa_module_id = f"mncs:0.4:ssa:module:{_sha256_hex(f'{module_sem_id}:{hir_fingerprint}'.encode())}"
 
-    ssa_module = {
-        "schema_version": SSA_SCHEMA_VERSION,
-        "identity": ssa_module_id,
-        "semantic_identity": module_sem_id,
-        "hir_fingerprint": hir_fingerprint,
-    }
-    if ssa_record_types:
-        ssa_module["record_types"] = ssa_record_types
-    if ssa_finite_types:
-        ssa_module["finite_types"] = ssa_finite_types
-    ssa_module["functions"] = ssa_functions
-    ssa_module["obligations"] = []
-    ssa_module["trace"] = {"entries": []}
-    ssa_module["transformations"] = []
+    ssa_module = _fragment(1, dict(identity=ssa_module_id, semantic=module_sem_id, hir=hir_fingerprint,
+                                   records=ssa_record_types, finites=ssa_finite_types, functions=ssa_functions),
+                           bool(ssa_record_types), bool(ssa_finite_types))
     ssa_fingerprint = _sha256_hex(
-        json.dumps(ssa_module, separators=(",", ":")).encode("utf-8")
+        artifact_bytes(ssa_module)
     )
     dag_module = dag_encode(ssa_module)
 
@@ -967,73 +1167,12 @@ def package_native_vm_artifact(
     # Keys inside `target` must be sorted because Rust deserializes `target`
     # into `serde_json::Value` (BTreeMap) before recomputing `canonical_bytes()`.
     has_bounded_iters = any(bool(fn.get("bounded_iterations")) for fn in ssa_functions)
-    target_meta = {
-        "assumptions": {
-            "bounded-iteration": (
-                "bounded over concrete sequence or attempt bounds in mncs.compiler.vm_emit.v1"
-                if has_bounded_iters
-                else "not admitted in bounded native vm_emit subset"
-            ),
-            "failure": "MNCS SSA explicit failure semantics",
-            "integer": "MNCS SSA integer semantics",
-            "runtime": "mncs-vm reference engine",
-            "serialization": "canonical JSON artifact",
-        },
-        "evidence": ["mncs:target-evidence:mncs-vm-0.1:native-mncs-vm-emit"],
-        "notes": [
-            "Executable SSA emitted by MNCS module mncs.compiler.vm_emit.v1 from native verified Value SSA",
-            "DAG transport encoding and SHA-256 sealing handled by tools/native_vm_artifact.py",
-            "Independent admission and execution handled by mncs-vm",
-        ],
-        "target": VM_TARGET_CANDIDATE,
-    }
-
-    # Exact field order of `mncs_vm::artifact::VmArtifact::canonical_bytes()` Content struct!
-    content_for_seal = {
-        "schema_version": ARTIFACT_SCHEMA_VERSION,
-        "source": {
-            "backend_name": NATIVE_EMITTER_BACKEND,
-            "backend_version": NATIVE_EMITTER_VERSION,
-            "selected_ssa_identity": ssa_module_id,
-            "selected_ssa_fingerprint": ssa_fingerprint,
-            "target": target_meta,
-            "lowering_refs": lowering_refs,
-        },
-        "callables": callables,
-    }
-    if generic_entrypoints:
-        content_for_seal["generic_entrypoints"] = generic_entrypoints
-    content_for_seal["code"] = {
-        "mncs-selected-ssa": {
-            "ssa_schema": SSA_SCHEMA_VERSION,
-            "module": dag_module,
-        }
-    }
-    content_for_seal["requirements"] = {
-        "capabilities": sorted(required_capabilities),
-        "bounds": [],
-        "vm_contract": VM_CONTRACT,
-    }
-    content_for_seal["exports"] = exports
-    content_for_seal["assumptions"] = [
-        "bounded scalar, concrete Nat specialization, bounded byte-view, nominal record, and direct-call subset emitted from native verified Value SSA by mncs.compiler.vm_emit.v1",
-    ]
-    content_for_seal["unsupported"] = []
-    canonical_bytes = json.dumps(content_for_seal, separators=(",", ":")).encode("utf-8")
-    artifact_id = f"sha256:{_sha256_hex(canonical_bytes)}"
-
-    # Exact field order of `mncs_vm::artifact::VmArtifact` with `artifact_id` inserted after `schema_version`.
-    sealed = {
-        "schema_version": content_for_seal["schema_version"],
-        "artifact_id": artifact_id,
-        "source": content_for_seal["source"],
-        "callables": content_for_seal["callables"],
-    }
-    if generic_entrypoints:
-        sealed["generic_entrypoints"] = content_for_seal["generic_entrypoints"]
-    sealed["code"] = content_for_seal["code"]
-    sealed["requirements"] = content_for_seal["requirements"]
-    sealed["exports"] = content_for_seal["exports"]
-    sealed["assumptions"] = content_for_seal["assumptions"]
-    sealed["unsupported"] = content_for_seal["unsupported"]
-    return sealed
+    target_meta = _fragment(2, {}, has_bounded_iters)
+    bindings = dict(identity=ssa_module_id, fingerprint=ssa_fingerprint, target=target_meta, refs=lowering_refs,
+                    callables=callables, generic=generic_entrypoints, dag=dag_module,
+                    capabilities=_ordered(required_capabilities, str), exports=exports)
+    generic = bool(generic_entrypoints)
+    content = _fragment(3, bindings, generic)
+    canonical_bytes = artifact_bytes(content)
+    bindings["digest"] = f"sha256:{_sha256_hex(canonical_bytes)}"
+    return _fragment(3, bindings, generic, True)

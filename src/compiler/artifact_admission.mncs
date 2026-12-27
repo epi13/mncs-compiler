@@ -1,0 +1,30 @@
+mncs 0.19;
+module mncs.compiler.artifact_admission.v1;
+
+// Each edge charges its child's entire expansion, including repeated edges.
+// These limits apply to decoding, independently of VM execution budgets.
+fn max_depth() -> (result: u64) { return 128; }
+fn max_nodes() -> (result: u64) { return 9000000; }
+
+fn bounded(depth: u64, nodes: u64) -> (result: bool) {
+    return depth <= max_depth() && nodes <= max_nodes();
+}
+
+// Object observations in wire order: string node, predecessor exists,
+// predecessor strictly smaller. Distinguish key type and ordering errors.
+fn key_error(facts: u64) -> (result: u64) {
+    if (facts & 1) == 0 { return 1; }
+    if (facts & 6) == 2 { return 2; }
+    return 0;
+}
+
+record Catalogue {
+    depth: u64, nodes: u64, keys: [u64; 8]
+}
+
+fn catalogue() -> (result: Catalogue) {
+    iterate i up_to 8 carrying keys: [u64; 8] = [0; 8] {
+        next keys = replace(keys, i, key_error(i));
+    }
+    return Catalogue { depth: max_depth(), nodes: max_nodes(), keys: keys };
+}

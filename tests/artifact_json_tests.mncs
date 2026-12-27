@@ -1,0 +1,30 @@
+mncs 0.19;
+module mncs.compiler.tests.artifact_json;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.artifact_json.v1 as codec;
+
+test continuation() -> (result: TestResult) {
+    let a: codec.Page = codec.emit([codec.Token { text: [], kind: 0, value: 0 }, codec.Token { text: [], kind: 8, value: 0 }], false);
+    let b: codec.Page = codec.emit([codec.Token { text: [], kind: 10, value: 42 }, codec.Token { text: [], kind: 1, value: 0 }], a.after);
+    let first: [byte; up_to 1540] = [116,114,117,101];
+    let last: [byte; up_to 1540] = [44,45,52,50];
+    return from_assertion(equals_bool(true, b.after && a.blocks[0].chunks[1] == first && b.blocks[0].chunks[0] == last, 12064));
+}
+
+test escapes() -> (result: TestResult) {
+    let line: [byte; up_to 6] = [92,110];
+    let high: [byte; up_to 6] = [92,117,100,56,51,100];
+    let nul: [byte; up_to 6] = [92,117,48,48,48,48];
+    return from_assertion(equals_bool(true, codec.escape(10) == line && codec.escape(55357) == high
+        && codec.escape(0) == nul, 12065));
+}
+
+test segmented_text() -> (result: TestResult) {
+    let a: codec.Token = codec.Token { kind: 11, text: [65,34], value: 0 };
+    let b: codec.Token = codec.Token { kind: 13, text: [192,3], value: 1 };
+    let start: [byte; up_to 1540] = [44,34,65,92,34];
+    let end: [byte; up_to 1540] = [92,117,48,51,99,48,34,58];
+    return from_assertion(equals_bool(true, codec.fragment(a, true) == start
+        && codec.fragment(b, false) == end, 12066));
+}

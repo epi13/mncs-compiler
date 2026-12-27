@@ -7,122 +7,35 @@ import tempfile
 from pathlib import Path
 
 
-def _tokens(source: bytes) -> list[tuple[bytes, int, int]]:
-    """Return source tokens while skipping comments and quoted literals."""
-    tokens: list[tuple[bytes, int, int]] = []
-    offset = 0
-    size = len(source)
-    while offset < size:
-        value = source[offset]
-        if value in b" \t\r\n\v\f":
-            offset += 1
-            continue
-        if source.startswith(b"//", offset):
-            newline = source.find(b"\n", offset + 2)
-            offset = size if newline < 0 else newline + 1
-            continue
-        if source.startswith(b"/*", offset):
-            depth = 1
-            offset += 2
-            while offset < size and depth:
-                if source.startswith(b"/*", offset):
-                    depth += 1
-                    offset += 2
-                elif source.startswith(b"*/", offset):
-                    depth -= 1
-                    offset += 2
-                else:
-                    offset += 1
-            if depth:
-                raise ValueError("unterminated block comment in MNCS source")
-            continue
-        if value in (ord('"'), ord("'")):
-            quote = value
-            offset += 1
-            while offset < size:
-                if source[offset] == ord("\\"):
-                    offset += 2
-                elif source[offset] == quote:
-                    offset += 1
-                    break
-                else:
-                    offset += 1
-            else:
-                raise ValueError("unterminated quoted literal in MNCS source")
-            continue
-        start = offset
-        if (ord("A") <= value <= ord("Z") or ord("a") <= value <= ord("z")
-                or value == ord("_")):
-            offset += 1
-            while offset < size:
-                item = source[offset]
-                if (ord("A") <= item <= ord("Z") or ord("a") <= item <= ord("z")
-                        or ord("0") <= item <= ord("9") or item == ord("_")):
-                    offset += 1
-                else:
-                    break
-            tokens.append((source[start:offset], start, offset))
-            continue
-        if source.startswith(b"->", offset):
-            offset += 2
-        else:
-            offset += 1
-        tokens.append((source[start:offset], start, offset))
-    return tokens
-
-
 def extract_mncs_function(source: bytes, name: str) -> tuple[bytes, int, int]:
-    """Return one exact ``fn name`` declaration, ignoring comments/literals."""
+    """Read the original byte span selected by the native fragment scanner."""
+    import gen9_discovery as frontend
+
     try:
         wanted = name.encode("ascii")
     except UnicodeEncodeError as error:
         raise ValueError("MNCS function names must be ASCII identifiers") from error
-    tokens = _tokens(source)
-    definitions = [
-        index for index in range(len(tokens) - 2)
-        if tokens[index][0] == b"fn" and tokens[index + 1][0] == wanted
-        and tokens[index + 2][0] in (b"<", b"(")
-    ]
-    if len(definitions) != 1:
-        raise ValueError(f"expected one fn {name} definition, found {len(definitions)}")
-
-    start_index = definitions[0]
-    start = tokens[start_index][1]
-    parens = brackets = angles = 0
-    body_open = None
-    for index in range(start_index + 2, len(tokens)):
-        token = tokens[index][0]
-        if token == b"(" :
-            parens += 1
-        elif token == b")":
-            parens -= 1
-        elif token == b"[":
-            brackets += 1
-        elif token == b"]":
-            brackets -= 1
-        elif token == b"<":
-            angles += 1
-        elif token == b">" and angles:
-            angles -= 1
-        elif token == b"{" and not (parens or brackets or angles):
-            body_open = index
-            break
-        if parens < 0 or brackets < 0 or angles < 0:
-            raise ValueError(f"malformed signature for fn {name}")
-    if body_open is None:
-        raise ValueError(f"fn {name} has no body")
-
-    depth = 0
-    for token, _, token_end in tokens[body_open:]:
-        if token == b"{":
-            depth += 1
-        elif token == b"}":
-            depth -= 1
-            if depth == 0:
-                return source[start:token_end], start, token_end
-            if depth < 0:
-                break
-    raise ValueError(f"fn {name} has an unterminated body")
+    if len(wanted) > 1024:
+        raise ValueError("function name exceeds 1024 bytes")
+    siblings = frontend.ROOT.parent
+    vm = Path(os.environ.get("MNCS_VM", siblings / "mncs-vm/target/release/mncs-vm"))
+    std = Path(os.environ.get("MNCS_STDLIB_ROOT", siblings / "mncs-stdlib")) / "library/std"
+    exe = frontend.materialize_scanner(vm, std, frontend.PROOF.with_name("function_span.json"),
+                                       "function_span", "mncs:0.2:function:mncs.compiler.function_span.v1::extract")
+    span = frontend.scan_pages(source, exe, frontend.gen9.sequence(wanted))
+    if span["error"]:
+        raise ValueError({
+            1: "unterminated block comment in MNCS source",
+            2: "unterminated quoted literal in MNCS source",
+            3: f"expected one fn {name} definition, found {span['count']}",
+            4: f"malformed signature for fn {name}",
+            5: f"fn {name} has no body",
+            6: f"fn {name} has an unterminated body",
+        }[span["error"]])
+    start, end = span["start"], span["end"]
+    if not 0 <= start < end <= len(source):
+        raise ValueError("invalid native function span")
+    return source[start:end], start, end
 
 
 def write_json_exclusive(path: Path, value: object) -> None:

@@ -15,11 +15,192 @@ SOURCE = b"mncs 0.18; module example.native; fn value() -> (r: u64) { return 42;
 
 
 class NativeTransport(unittest.TestCase):
+    def test_verified_seed_cache_tracks_content_receipt_and_limit(self):
+        import gzip
+        from bootstrap_gen9 import _tool_seed
+        data = gzip.compress(b"seed")
+        expected = gen9.digest(b"seed")
+        self.assertEqual(_tool_seed(data, "test", expected, 4), b"seed")
+        for changed, digest in [(gzip.compress(b"edit"), expected), (data, gen9.digest(b"edit"))]:
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                _tool_seed(changed, "test", digest, 4)
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            _tool_seed(data, "test", expected, 3)
+
     def test_bounds_and_duplicate_identity(self):
         for sources in ([], [("x", b"")], [("x", SOURCE)] * 2,
                         [("x", b"a" * 1048577)], [(str(i), b"x") for i in range(65)]):
             with self.assertRaises(ValueError):
                 gen9.project_bytes(sources, TARGET)
+
+    def test_snapshot_hashes_across_unaligned_sources(self):
+        import hashlib
+        sizes = [1, 47, 55, 56, 63, 64, 65, 1017, 1023, 1024, 1025, 2049]
+        sources = [(str(i), bytes([i]) * n) for i, n in enumerate(sizes)]
+        wire, closure = gen9.project_snapshot(sources, TARGET)
+        framed = b"".join(len(data).to_bytes(8, "big") + data for _, data in sources)
+        self.assertEqual(wire[8:72], hashlib.sha256(framed).hexdigest().encode())
+        self.assertEqual(closure, [(key, hashlib.sha256(data).hexdigest()) for key, data in sources])
+
+    def test_wire_limits_and_stable_layout(self):
+        sources = [("a", b"x" * 1025), ("aπ", b"z" * 1024)]
+        self.assertEqual(gen9.digest(gen9.project_bytes(sources, TARGET)), "db5027dbc2f6622ae18b04b6c3736f0ddfd8f2ee252f16e9a0afb1815701cc38")
+        full = [(str(i), b"x" * 1048576) for i in range(4)]
+        self.assertEqual(gen9.digest(gen9.project_bytes(full, TARGET)), "ee9d991c8ce9a0e5b5a57f0aa2ec51c6a62683f982184cbd41771c50552f6346")
+        with self.assertRaisesRegex(ValueError, "4096 pages"):
+            gen9.project_bytes(full + [("extra", b"x")], TARGET)
+        for name in ("", "é" * 257):
+            with self.assertRaises(ValueError):
+                gen9.project_bytes(sources, name)
+
+    @unittest.skipUnless(gen9.GEN10_SEED.is_file() and VM.is_file(), "Gen 10 ELF and VM required")
+    def test_native_tools_reproduce_seeds(self):
+        import json
+        std = Path(os.environ.get("MNCS_STDLIB_ROOT", gen9.ROOT.parent / "mncs-stdlib")) / "library/std"
+        for name in gen9.TRANSPORT_TOOLS:
+            proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
+            sources = []
+            for label, expected in proof["closure"]:
+                base = gen9.ROOT / "src/compiler" if label[3:] in (name + ".mncs", "artifact_digest.mncs", "project_wire.mncs", "artifact_admission.mncs") else std
+                raw = (base / label[3:]).read_bytes()
+                self.assertEqual(gen9.digest(raw), expected)
+                sources.append((label, raw))
+            with tempfile.TemporaryDirectory() as directory:
+                result = gen9.build(sources, proof["target"], gen9.GEN10_SEED, VM, Path(directory) / "seed.json")
+                for key in ("artifact_id", "sha256", "compiler_sha256"):
+                    self.assertEqual(result[key], proof[key])
+
+    def test_postorder_crosses_pages(self):
+        from native_vm_artifact import _postorder
+        root, levels, values = _postorder([None] * 4094 + [{"z": [], "a": [True]}])
+        self.assertEqual(root, 4100)
+        self.assertEqual(values[4094:4100], ["a", True, (b"A", [4095]), "z",
+                                            (b"A", []), (b"O", [4094, 4096, 4097, 4098])])
+        self.assertEqual(values[root], (b"A", [*range(4094), 4099]))
+        self.assertEqual([list(level) for level in levels[1:]], [[4096], [4099], [4100]])
+
+    def test_postorder_depth_boundary(self):
+        from native_vm_artifact import _postorder
+        tree = None
+        for _ in range(127):
+            tree = [tree]
+        self.assertEqual(_postorder(tree)[0], 127)
+        with self.assertRaisesRegex(ValueError, "expansion"):
+            _postorder([tree])
+
+    def test_dag_dense_ids_across_blocks_and_pages(self):
+        from array import array
+        from native_vm_artifact import _dag_compact
+        refs = array("Q", range(8194))
+        for at, first in [(1, 0), (64, 63), (4095, 65), (4096, 65), (8192, 4097), (8193, 0)]:
+            refs[at] = first
+        retained = [i for i, ref in enumerate(refs) if ref == i]
+        dense = {pos: i for i, pos in enumerate(retained)}
+        expected = [dense[ref] for ref in refs]
+        self.assertEqual(list(_dag_compact(refs)), retained)
+        self.assertEqual(list(refs), expected)
+        for bad in ([1, 1], [0, 0, 1]):
+            with self.assertRaisesRegex(ValueError, "representative"):
+                list(_dag_compact(array("Q", bad)))
+
+    def test_canonical_chains_across_pages(self):
+        from array import array
+        from native_vm_artifact import _dag_pages
+        links = array("Q", [0, 0, 2, *range(2, 8193)])
+        list(_dag_pages(links, canonical=True))
+        self.assertEqual(list(links), [0, 0] + [2] * 8192)
+        with self.assertRaisesRegex(ValueError, "representative"):
+            list(_dag_pages(array("Q", [0, 2, 2]), canonical=True))
+
+    def test_dag_sparse_height_uses_input_order(self):
+        from native_vm_artifact import _dag_classes
+        rows = [(bytes([i % 7]), 20000 - i * 2) for i in range(9000)]
+        refs = [-1] * 20001
+        _dag_classes(rows, refs)
+        self.assertEqual([refs[pos] for _, pos in rows],
+                         [20000 - 2 * (i % 7) for i in range(len(rows))])
+        self.assertEqual(set(refs[1::2]), {-1})
+
+    def test_dag_unsorted_spills_retain_first_position(self):
+        import random
+        from native_vm_artifact import _dag_classes
+        rng = random.Random(12044)
+        keys = [rng.randrange(50001).to_bytes(8, "little") for _ in range(100000)]
+        refs = [0] * len(keys)
+        _dag_classes([(key, i) for i, key in enumerate(keys)], refs)
+        seen = {}
+        self.assertEqual(refs, [seen.setdefault(key, i) for i, key in enumerate(keys)])
+
+    def test_dag_alias_chain_last_slot_and_late_singleton(self):
+        from native_vm_artifact import _dag_classes
+        # The only two distinct keys in page one both reappear in page two.
+        # The final row of each page exercises one-based link 4096.
+        keys = [b"a"] * 4095 + [b"b"] + [b"b"] * 4095 + [b"a"]
+        refs = [0] * len(keys)
+        _dag_classes([(key, i) for i, key in enumerate(keys)], refs)
+        self.assertEqual(refs, [0] * 4095 + [4095] * 4096 + [0])
+
+    def test_dag_postorder_and_type_separation(self):
+        import native_vm_artifact as n
+        value = [{"z": True, "a": 1}, {"a": 1, "z": True}, None, False, 0, [], {}]
+        self.assertEqual(n.dag_encode(value), {"nodes": [
+            {"S": "a"}, {"I": 1}, {"S": "z"}, {"B": True}, {"O": [[0, 1], [2, 3]]},
+            "N", {"B": False}, {"I": 0}, {"A": []}, {"O": []},
+            {"A": [4, 4, 5, 6, 7, 8, 9]}], "root": 10})
+
+    def test_dag_cross_page_and_long_key(self):
+        import native_vm_artifact as n
+        prefix = "é" * 2048
+        value = [[prefix + "a"]] * 4097 + [[prefix + "b"]]
+        self.assertEqual(n.dag_encode(value), {"nodes": [
+            {"S": prefix + "a"}, {"A": [0]}, {"S": prefix + "b"}, {"A": [2]},
+            {"A": [1] * 4097 + [3]}], "root": 4})
+
+    def test_callable_identity_scope_and_byte_bounds(self):
+        from native_vm_artifact import _callable_names
+        prefix = "mncs:0.2:function:"
+        name = "é" * 244 + "abc"
+        raw = prefix + "m::" + name
+        self.assertEqual(len(raw.encode()), 512)
+        suffix = "__spec_12345678"
+        names = _callable_names(raw, suffix, "m")
+        self.assertEqual(names.semantic, raw + suffix)
+        self.assertEqual(names.ssa, "mncs:0.4:ssa:function:m::" + name + suffix)
+        self.assertEqual(names.declaration, "mncs:0.2:test:m::" + name + suffix)
+        self.assertEqual(names.case_prefix, "mncs:0.2:test-case:m::" + name + suffix + "::gen9-")
+        self.assertEqual(_callable_names(prefix + "a::b::f").owner, "a::b")
+        for bad in ("", "x::f", prefix + "m", prefix + "::f", prefix + "m::", raw + "x"):
+            with self.assertRaises(ValueError):
+                _callable_names(bad)
+        with self.assertRaisesRegex(ValueError, "single-module"):
+            _callable_names(raw, required="n")
+
+    def test_callable_batches_preserve_owner_and_detect_specialized_aliases(self):
+        from native_vm_artifact import _closure_names
+        prefix = "mncs:0.2:function:"
+        items = [(prefix + f"m{i % 3}::f{i}", "") for i in range(4097)]
+        items[0] = (prefix + "m0::f", "__spec_12345678")
+        names, owners = _closure_names(items, None)
+        self.assertEqual(owners, ["m0", "m1", "m2"])
+        self.assertEqual([n.semantic for n in names], [raw + suffix for raw, suffix in items])
+        items[-1] = (names[0].semantic, "")
+        with self.assertRaisesRegex(ValueError, "duplicate callable semantic identity"):
+            _closure_names(items, None)
+        with self.assertRaisesRegex(ValueError, "single-module"):
+            _closure_names([(prefix + f"m0::f{i}", "") for i in range(256)] + [items[1]], "m0")
+        self.assertEqual(_closure_names([], None), ([], []))
+
+    def test_specialization_preserves_order_limits_and_cache_isolation(self):
+        from native_vm_artifact import _specialized_fn_name
+        args = [{"value": 1}, {"value": 2}]
+        name, canonical, digits = _specialized_fn_name("f", args)
+        self.assertEqual((name, canonical, digits), ("f__spec_925dc5c3", "value:1|value:2", ["1", "2"]))
+        digits.clear()
+        self.assertEqual(_specialized_fn_name("g", args)[2], ["1", "2"])
+        self.assertEqual(_specialized_fn_name("f", args[::-1])[0], "f__spec_af0c2f7e")
+        self.assertEqual(_specialized_fn_name("f", [dict(value=2**64-1)] * 64)[0], "f__spec_f5058a26")
+        with self.assertRaises(ValueError):
+            _specialized_fn_name("f", args * 33)
 
     def test_unknown_seed_cannot_publish(self):
         with tempfile.TemporaryDirectory() as folder:

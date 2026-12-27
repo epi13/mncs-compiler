@@ -1,0 +1,32 @@
+mncs 0.19;
+module mncs.compiler.tests.artifact_identity;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.artifact_identity.v1 as ids;
+
+test specialized_names() -> (result: TestResult) {
+    // mncs:0.2:function:m::f
+    let raw: [byte; up_to 512] = [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,109,58,58,102];
+    let names: ids.Names = ids.identify(raw, [95,49], [109], true);
+    let expected: [byte; up_to 544] = [102,95,49];
+    let wrong: ids.Names = ids.identify(raw, [], [110], true);
+    return from_assertion(equals_bool(true, names.error == 0 && names.name == expected
+        && names.semantic.len == 24 && names.ssa.len == 28 && wrong.error == 4, 12038));
+}
+
+test first_invalid_row() -> (result: TestResult) {
+    let a: ids.Item = ids.Item { raw: [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,109,58,58,102], suffix: [] };
+    let b: ids.Item = ids.Item { raw: [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,110,58,58,103], suffix: [] };
+    let c: ids.Item = ids.Item { raw: [], suffix: [] };
+    let single: ids.Batch = ids.enumerate_names([a,b,c], [109], true);
+    let multi: ids.Batch = ids.enumerate_names([a,b,c], [], false);
+    return from_assertion(equals_bool(true, single.error == 4 && single.rows.len == 1
+        && multi.error == 1 && multi.rows.len == 2 && multi.rows[1].owner[0] == 110, 12072));
+}
+
+test full_batch() -> (result: TestResult) {
+    let item: ids.Item = ids.Item { raw: [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,109,58,58,102], suffix: [95,49] };
+    let batch: ids.Batch = ids.enumerate_names([item; 256], [], false);
+    return from_assertion(equals_bool(true, batch.error == 0 && batch.rows.len == 256
+        && batch.rows[255].name.len == 3, 12073));
+}

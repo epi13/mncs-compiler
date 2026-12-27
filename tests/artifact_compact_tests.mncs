@@ -1,0 +1,34 @@
+mncs 0.19;
+module mncs.compiler.tests.artifact_compact;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.artifact_compact.v1 as dag;
+
+test imported_and_local_ids() -> (result: TestResult) {
+    let page: dag.Page = dag.compact(8, 3, [0, 9, 9, 2, 12, 12], false);
+    let first: dag.Block = page.blocks[0];
+    return from_assertion(equals_bool(true, page.ok && page.count == 5 && first.keep == 18
+        && first.ids[0] == 0 && first.ids[2] == 3 && first.ids[3] == 2 && first.ids[5] == 4, 12042));
+}
+
+test invalid_representatives() -> (result: TestResult) {
+    let forward: dag.Page = dag.compact(0, 0, [1, 1], false);
+    let chain: dag.Page = dag.compact(0, 0, [0, 0, 1], false);
+    let absent: dag.Page = dag.compact(8, 3, [3], false);
+    return from_assertion(equals_bool(true, !forward.ok && !chain.ok && !absent.ok, 12043));
+}
+
+test canonical_ordinals() -> (result: TestResult) {
+    let page: dag.Page = dag.compact(7, 7, [2,7,8,10,10,11,12], true);
+    let ids: [u64; 64] = page.blocks[0].ids;
+    let bad: dag.Page = dag.compact(7, 6, [2], true);
+    return from_assertion(equals_bool(true, page.ok && !bad.ok && ids[2] == 2
+        && ids[3] == 10 && ids[6] == 10 && page.blocks[0].keep == 8, 12062));
+}
+
+test canonical_cross_block() -> (result: TestResult) {
+    let input: [u64; 66] = [0; 66];
+    let page: dag.Page = dag.compact(0, 0, replace(replace(input, 64, 63), 65, 64), true);
+    let forward: dag.Page = dag.compact(0, 0, [0, 2, 2], true);
+    return from_assertion(equals_bool(true, page.ok && page.blocks[1].ids[1] == 0 && !forward.ok, 12063));
+}

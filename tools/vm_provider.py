@@ -16,6 +16,36 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCT_SCHEMA = 'mncs.compiler-vm-product/1'
+PRODUCT_POLICY_SHA256 = 'c5bc6868b2b5d576ceced2ee0fd7f092d27c8f1994f7492136d967759487b0fd'
+
+
+def _policy():
+    raw = (ROOT / 'bootstrap/provider_product.json').read_bytes()
+    if hashlib.sha256(raw).hexdigest() != PRODUCT_POLICY_SHA256:
+        raise ProviderError('provider product catalogue digest mismatch')
+    policy = json.loads(raw)
+    if policy['product']['schema_version'] != PRODUCT_SCHEMA:
+        raise ProviderError('unexpected provider product schema')
+    if file_digest(ROOT / 'src/compiler/provider_product.mncs') != policy['source_sha256']:
+        raise ProviderError('stale provider product catalogue')
+    return policy
+
+
+def _bind(layout, **bindings):
+    def resolve(node):
+        if isinstance(node, dict):
+            return {key: resolve(value) for key, value in node.items()}
+        if isinstance(node, str) and node.startswith('$'):
+            value = bindings
+            for key in node[1:].split('.'):
+                value = value[key]
+            return value
+        return node
+    return resolve(layout)
+
+
+def _facts(*observations):
+    return sum(1 << i for i, present in enumerate(observations) if present)
 
 
 def encoded(value):
@@ -269,6 +299,7 @@ class CompilerProvider:
             info = self.inspect()
             if info['state'] != 'ready':
                 raise ProviderError('selected producer unavailable or stale: ' + str(info.get('mismatches', [])))
+            policy = _policy()
             inputs = self._inputs(request, info)
             key = digest(inputs)
             product_path = cache / f'{key}.json'
@@ -278,13 +309,15 @@ class CompilerProvider:
                     receipt = product['build_receipt']
                     artifact = cache / product['artifact']['address']
                     evidence = cache / product['evidence']['address']
-                    if (product['schema_version'] == PRODUCT_SCHEMA and receipt['core']['inputs'] == inputs
-                            and receipt['identity'] == digest(receipt['core'])
-                            and product['artifact'] == receipt['core']['artifact']
-                            and product['evidence'] == receipt['core']['evidence']
-                            and artifact.resolve().is_relative_to(cache) and evidence.resolve().is_relative_to(cache)
-                            and file_digest(artifact) == product['artifact']['sha256']
-                            and file_digest(evidence) == product['evidence']['sha256']):
+                    core = receipt['core']
+                    # Never read file contents outside the selected cache.
+                    def matches(path, ref):
+                        return path.resolve().is_relative_to(cache) and path.is_file() and file_digest(path) == ref['sha256']
+                    facts = _facts(product['schema_version'] == policy['product']['schema_version'],
+                                   core['inputs'] == inputs, receipt['identity'] == digest(core),
+                                   product['artifact'] == core['artifact'], product['evidence'] == core['evidence'],
+                                   matches(artifact, product['artifact']), matches(evidence, product['evidence']))
+                    if policy['reuse'][facts]:
                         current = self.inspect()
                         if current['state'] != 'ready' or self._inputs(request, current) != inputs:
                             raise ProviderError('producer or source inputs moved during cache verification')
@@ -292,33 +325,32 @@ class CompilerProvider:
                 except (ValueError, KeyError, TypeError, OSError):
                     pass
             emitted = self._compile(request, info, cache, inputs)
-            if emitted['status'] != 'emitted':
-                raise ProviderError('compiler refused source: ' + json.dumps(emitted)[:3000])
-            current = self.inspect()
-            if (current['state'] != 'ready' or emitted['producer']['identity'] != info['producer']['identity']
-                    or self._inputs(request, current) != inputs):
-                raise ProviderError('producer or source inputs moved during compilation')
-            artifact = emitted.pop('artifact')
-            if not ('compiler-producer:' + info['producer']['identity']) in artifact['source']['lowering_refs']:
-                raise ProviderError('artifact omitted producer binding')
+            ok = emitted['status'] == 'emitted'
+            current = self.inspect() if ok else None
+            artifact = emitted.pop('artifact') if ok else None
+            producer = info['producer']['identity']
+            facts = _facts(ok, ok and current['state'] == 'ready' and self._inputs(request, current) == inputs,
+                           ok and emitted['producer']['identity'] == producer,
+                           ok and 'compiler-producer:' + producer in artifact['source']['lowering_refs'])
+            decision = policy['publish'][facts]
+            if decision:
+                if decision == 1:
+                    raise ProviderError('compiler refused source: ' + json.dumps(emitted)[:3000])
+                raise ProviderError({2: 'producer or source inputs moved during compilation',
+                                     3: 'artifact omitted producer binding'}[decision])
             artifact_bytes = encoded(artifact)
             artifact_sha = hashlib.sha256(artifact_bytes).hexdigest()
-            artifact_ref = {'address': artifact_sha + '.artifact.json', 'sha256': artifact_sha,
-                            'identity': artifact['artifact_id'], 'schema': artifact['schema_version'], 'schema_version':artifact['schema_version'],
-                            'payload_sha256':artifact_sha, 'interface_identity':artifact['source'].get('interface_identity'),
-                            'backend':{'name':artifact['source']['backend_name'],'version':artifact['source']['backend_version']},
-                            'target':artifact['source']['target'].get('identity') or artifact['source']['target']['target'], 'bytes': len(artifact_bytes)}
+            source = artifact['source']
+            artifact_ref = _bind(policy['artifact'], address=artifact_sha + '.artifact.json', sha=artifact_sha,
+                                 artifact=artifact, size=len(artifact_bytes), interface=source.get('interface_identity'),
+                                 target=source['target'].get('identity') or source['target']['target'])
             evidence_bytes = encoded(emitted)
             evidence_sha = hashlib.sha256(evidence_bytes).hexdigest()
-            evidence_ref = {'address': evidence_sha + '.evidence.json', 'sha256': evidence_sha}
-            core = {'provider': 'mncs-compiler:canonical-vm-artifact', 'inputs': inputs, 'artifact': artifact_ref,
-                    'producer': info['producer']['identity'], 'evidence': evidence_ref,
-                    'build_capability':'mncs-compiler:canonical-vm-artifact', 'build_invocation_identity':digest(inputs),
-                    'remediation_admission':{'status':'not_requested','basis':'explicit producer invocation; no remediation claim'},
-                    'inventory_identity': digest(emitted['callable_bindings']), 'source_map_identity': (emitted.get('source_map') or {}).get('identity')}
-            product = {'schema_version': PRODUCT_SCHEMA, 'artifact': artifact_ref, 'evidence': evidence_ref,
-                       'build_receipt': {'schema_version': 'mncs.provider-build-receipt/1', 'identity': digest(core), 'core': core},
-                       'producer': info, 'module': emitted['module']}
+            evidence_ref = _bind(policy['evidence'], address=evidence_sha + '.evidence.json', sha=evidence_sha)
+            core = _bind(policy['core'], inputs=inputs, artifact=artifact_ref, info=info, evidence=evidence_ref,
+                         key=key, inventory=digest(emitted['callable_bindings']),
+                         source_map=(emitted.get('source_map') or {}).get('identity'))
+            product = _bind(policy['product'], core=core, identity=digest(core), info=info, module=emitted['module'])
             for name, data in [(artifact_ref['address'], artifact_bytes), (evidence_ref['address'], evidence_bytes), (product_path.name, encoded(product))]:
                 destination = cache / name
                 # Equal immutable products keep their inode/stamp for retained

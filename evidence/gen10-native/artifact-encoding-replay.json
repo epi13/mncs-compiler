@@ -1,0 +1,66 @@
+{
+  "schema": "mncs.compiler.artifact-encoding-replay/1",
+  "base_revision": "13561732c19ee790e486b551a501d69a8c5692f1",
+  "working_tree_sha256": {
+    "src/compiler/scalar_ops.mncs": "102f336c132171b2f903f0bce4eedd4a1c6e61e6c33882b5d8c2a0d824fd64c3",
+    "bootstrap/scalar_ops.json": "1a2b41246a2d5233bdf5f5488d1b9959ea1fd4ac8414df708a5bb1f70787ea0f",
+    "src/compiler/artifact_type.mncs": "a1d5b376277dc8751d8d0beafbe60cb6a96ef757f8323865ee346ed5d1cc42cc",
+    "artifacts/gen9/artifact_type.artifact.json.gz": "317c216381e5d2559809d02a803ca7c7e2a924702dd61d38e3feb85118903f96",
+    "evidence/gen9-native-20261225/artifact_type.json": "8009cd4a4a1ccc9dee1abee1d97164ab47ba24bd86515ecda0a721da5bfc98ce",
+    "tools/gen9.py": "21da3aaa632d303cbeef81476e50af309d28f1aed55ef2115d5c4f98fe3bbd3d",
+    "tools/gen9_provider.py": "5a223d87526d7a140198e728ad95cac5e74161073b8c438ee93d69e3a9815f5b",
+    "tools/native_vm_artifact.py": "11a2de45200ebb8ee11af2d7bc8cfddfa3e43f824d4735cdc61825f7ef94ff8b",
+    "tools/mncs_c11_backend.py": "997d5ffdc2bc7f6e42b0cde4a031e0d45b5e45670f714bbe20a94ccada344085",
+    "tools/bootstrap_gen9.py": "8d2839cea2d852cec6618b89d44bf272061893681d194f847d0300c7dca6270a",
+    "tools/test_c11_backend.py": "d6596230d4d61525f2e9e06a463e580f341f62d12c1db2cb85ec7416a3924564",
+    "tools/test_gen9_transport.py": "215f07ae8ffd9dfb78c13aaa74355ff26deac885f9bba4271757d13f58016617",
+    "tools/test_native_vm_artifact.py": "0a207d4ac1a794841480cd61e4b732fc461dc3370d1a37b39c98554097b9b5e0"
+  },
+  "vm_sha256": "94dddf6d10d20c743722994479959485e0bfeea64bf5c6d3988ba5802f102233",
+  "gcc": "gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)",
+  "gen10_second_stage": {
+    "producer": "2d5cafde157349630f77c4b1b6e13f4ffc6b091ce4c897bb43668b6bb4e37c6c",
+    "artifact_id": "sha256:2097035e925dc1e3b7c2635108e0733ddad33f9e78af26283b70c39c8aa89fd3",
+    "artifact_sha256": "59458ed03dd5a001fb58af76156771e83b9860dfe9983bf4f370413ae0db7332",
+    "c_sha256": "4fe5902c5a5e08c4fa0fbf01e22082dedc5750e22e1e6e09dc9a4bb3e84ee1c1",
+    "elf_sha256": "2d5cafde157349630f77c4b1b6e13f4ffc6b091ce4c897bb43668b6bb4e37c6c",
+    "receipt_sha256": "2002c43851beff0f4a40280b0474848c4e8705893b790e11ed39f144c871d5e1"
+  },
+  "native_tests": [
+    {
+      "name": "integer_and_byte_subsets",
+      "module": "mncs.compiler.tests.scalar_ops",
+      "source_sha256": "94817a35d78452865a33e74932eb4282b59380b49101682cadecfe2741c12ec5",
+      "artifact_id": "sha256:78941cb67f335065b8e96dc507e7896dd9717662f0bca386e694683c38568489",
+      "status": "PASS"
+    },
+    {
+      "name": "comparison_domains",
+      "module": "mncs.compiler.tests.scalar_ops",
+      "source_sha256": "94817a35d78452865a33e74932eb4282b59380b49101682cadecfe2741c12ec5",
+      "artifact_id": "sha256:9804df57a9e20f44c56b31b347df64ef213868d73b5b5b2a7334338486636b38",
+      "status": "PASS"
+    },
+    {
+      "name": "nested_nominal_shape",
+      "module": "mncs.compiler.tests.artifact_type",
+      "source_sha256": "3ea0a241f9fb6d911757ecaf744e6d75b8d046d2d64e93da334a18e324ae764a",
+      "artifact_id": "sha256:b1432db8f4a5878c78cb235847af0530bd9d55339ce66e6481ba6af8984dc29e",
+      "status": "PASS"
+    },
+    {
+      "name": "refuse_invalid_wire",
+      "module": "mncs.compiler.tests.artifact_type",
+      "source_sha256": "3ea0a241f9fb6d911757ecaf744e6d75b8d046d2d64e93da334a18e324ae764a",
+      "artifact_id": "sha256:4b4912228fa42e963ccf72f7e4145aabf0d56885edfdbe63ad1602a7c50eb564",
+      "status": "PASS"
+    },
+    {
+      "name": "signed_byte_width",
+      "module": "mncs.compiler.tests.artifact_type",
+      "source_sha256": "3ea0a241f9fb6d911757ecaf744e6d75b8d046d2d64e93da334a18e324ae764a",
+      "artifact_id": "sha256:5db9dd361d1973ab2da0d77ddea7fd9d85c366a563e0ed1ee7f3b436ab7ff3df",
+      "status": "PASS"
+    }
+  ]
+}

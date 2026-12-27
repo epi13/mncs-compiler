@@ -1,0 +1,30 @@
+mncs 0.19;
+module mncs.compiler.tests.artifact_layout;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.artifact_layout.v1 as a;
+
+test optional_schemas() -> (result: TestResult) {
+    let bare: [byte; up_to 1024] = a.layout(1, false, false);
+    let rec: [byte; up_to 1024] = a.layout(1, true, false);
+    let fin: [byte; up_to 1024] = a.layout(1, false, true);
+    let both: [byte; up_to 1024] = a.layout(1, true, true);
+    return from_assertion(equals_bool(true, bare.len > 0 && rec != fin && rec.len > bare.len
+        && fin.len > bare.len && both.len + bare.len == rec.len + fin.len, 12016));
+}
+
+test canonical_and_sealed() -> (result: TestResult) {
+    let plain: [byte; up_to 1024] = a.layout(3, false, false);
+    let sealed: [byte; up_to 1024] = a.layout(3, false, true);
+    let generic: [byte; up_to 1024] = a.layout(3, true, false);
+    let full: [byte; up_to 1024] = a.layout(3, true, true);
+    return from_assertion(equals_bool(true, plain.len > 0 && sealed.len > plain.len
+        && generic.len > plain.len && full.len + plain.len == sealed.len + generic.len, 12017));
+}
+
+test target_assumptions() -> (result: TestResult) {
+    let plain: [byte; up_to 1024] = a.layout(2, false, false);
+    let loops: [byte; up_to 1024] = a.layout(2, true, false);
+    let unknown: [byte; up_to 1024] = a.layout(11, false, false);
+    return from_assertion(equals_bool(true, plain.len > 0 && loops.len > plain.len && unknown.len == 0, 12018));
+}

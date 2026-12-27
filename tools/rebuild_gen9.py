@@ -39,7 +39,7 @@ def rebuild(seed, vm, std, work, gen10=False):
         if gen10 and result["sha256"] != successor["artifacts"][index]:
             raise ValueError("Gen 10 artifact drift")
         artifact = json.loads(product.read_bytes())
-        emitter = C11Emitter(decode_dag_ssa_module(artifact))
+        emitter = C11Emitter(decode_dag_ssa_module(artifact), bootstrap_compat=True)
         c = folder / "stage3.c"
         c.write_text(emitter.emit_runtime_binary(expected["entry_id"]))
         result["c_sha256"] = digest(c.read_bytes())

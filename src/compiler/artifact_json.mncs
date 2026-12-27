@@ -1,0 +1,119 @@
+mncs 0.19;
+module mncs.compiler.artifact_json.v1;
+use mncs.std.json_emit.v1 as json;
+
+// Kinds 4 and 5 carry a complete string or key. Long strings use
+// 11 (open), 14 (continue), then 12 or 13 (close value or key).
+// Text is ASCII when value is zero, otherwise UTF-16 little endian.
+record Token { kind: u64, text: [byte; up_to 256], value: u64 }
+record Block { chunks: [[byte; up_to 1540]; up_to 64] }
+record Page { blocks: [Block; up_to 64], after: bool }
+record Text { buf: [byte; 1540], size: u64 }
+
+fn escape(unit: u64) -> (result: [byte; up_to 6]) {
+    if unit == 34 || unit == 92 { return [92,unit as byte]; }
+    if unit == 8 { return [92,98]; }
+    if unit == 9 { return [92,116]; }
+    if unit == 10 { return [92,110]; }
+    if unit == 12 { return [92,102]; }
+    if unit == 13 { return [92,114]; }
+    if unit >= 32 && unit < 127 { return [unit as byte]; }
+    return [92,117,json.hexchar(unit / 4096),json.hexchar((unit / 256) % 16),
+            json.hexchar((unit / 16) % 16),json.hexchar(unit % 16)];
+}
+
+fn spelling(t: Token) -> (result: [byte; up_to 64]) {
+    if t.kind == 0 { return [91]; }
+    if t.kind == 1 { return [93]; }
+    if t.kind == 2 { return [123]; }
+    if t.kind == 3 { return [125]; }
+    if t.kind == 6 { return [110,117,108,108]; }
+    if t.kind == 7 { return [102,97,108,115,101]; }
+    if t.kind == 8 { return [116,114,117,101]; }
+    let init: json.Writer = json.open();
+    let prefix: json.Writer = select(t.kind == 10, json.put(init, 45), init);
+    let decimal: json.Writer = json.put_u64(prefix, t.value);
+    let buf: [byte; 64] = decimal.buf;
+    return buf[0..decimal.len];
+}
+
+fn plain(text: [byte; up_to 256]) -> (result: bool) {
+    iterate i over text carrying ok: bool = true {
+        let c: byte = text[i];
+        if c < 32 || c >= 127 || c == 34 || c == 92 { return false; }
+        next ok = ok;
+    }
+    return ok;
+}
+
+fn unit(t: Token, i: u64) -> (result: u64) {
+    if t.value == 0 { return t.text[i] as u64; }
+    return (t.text[i * 2] as u64) | ((t.text[i * 2 + 1] as u64) << 8);
+}
+
+fn escaped(t: Token, start: Text) -> (result: Text) {
+    let count: u64 = select(t.value == 0, t.text.len, t.text.len / 2);
+    iterate i over t.text carrying out: Text = start {
+        if i >= count { return out; }
+        let part: [byte; up_to 6] = escape(unit(t, i));
+        next out = Text { buf: copy_span(out.buf, out.size, part, 0, part.len), size: out.size + part.len };
+    }
+    return out;
+}
+
+fn string_bytes(t: Token, comma: bool) -> (result: [byte; up_to 1540]) {
+    let open: bool = t.kind == 4 || t.kind == 5 || t.kind == 11;
+    let key: bool = t.kind == 5 || t.kind == 13;
+    let pre: [byte; 2] = [44,34];
+    let post: [byte; 2] = [34,58];
+    let left: u64 = select(open, select(comma, 2, 1), 0);
+    let right: u64 = select(key, 2, select(t.kind == 11 || t.kind == 14, 0, 1));
+    if t.value == 0 && plain(t.text) {
+        let blank: [byte; 260] = [0; 260];
+        let a: [byte; 260] = copy_span(blank, 0, pre, 2 - left, left);
+        let b: [byte; 260] = copy_span(a, left, t.text, 0, t.text.len);
+        let c: [byte; 260] = copy_span(b, left + t.text.len, post, 0, right);
+        return c[0..left + t.text.len + right];
+    }
+    let buf: [byte; 1540] = [0; 1540];
+    let start: Text = Text { buf: copy_span(buf, 0, pre, 2 - left, left), size: left };
+    let text: Text = escaped(t, start);
+    let done: [byte; 1540] = copy_span(text.buf, text.size, post, 0, right);
+    return done[0..text.size + right];
+}
+
+fn fragment(t: Token, after: bool) -> (result: [byte; up_to 1540]) {
+    let comma: bool = after && t.kind != 1 && t.kind != 3;
+    if t.kind == 4 || t.kind == 5 || t.kind >= 11 { return string_bytes(t, comma); }
+    let raw: [byte; up_to 64] = spelling(t);
+    if !comma { return raw; }
+    let blank: [byte; 64] = [0; 64];
+    let buf: [byte; 64] = copy_span(replace(blank, 0, 44), 1, raw, 0, raw.len);
+    return buf[0..raw.len + 1];
+}
+
+fn preceding(tokens: [Token; up_to 4096], pos: u64, after: bool) -> (result: bool) {
+    if pos == 0 { return after; }
+    let k: u64 = tokens[pos - 1].kind;
+    return k != 0 && k != 2 && k != 5 && k != 11 && k != 13 && k != 14;
+}
+
+fn chunk(tokens: [Token; up_to 4096], start: u64, after: bool) -> (result: Block) {
+    let empty: [byte; up_to 1540] = [];
+    iterate i up_to 64 carrying chunks: [[byte; up_to 1540]; 64] = [empty; 64] {
+        if start + i >= tokens.len { return Block { chunks: chunks[0..i] }; }
+        next chunks = replace(chunks, i, fragment(tokens[start + i], preceding(tokens, start + i, after)));
+    }
+    return Block { chunks: chunks };
+}
+
+fn emit(tokens: [Token; up_to 4096], after: bool) -> (result: Page) {
+    let empty: Block = Block { chunks: [] };
+    let count: u64 = (tokens.len + 63) / 64;
+    let done: bool = preceding(tokens, tokens.len, after);
+    iterate i up_to 64 carrying blocks: [Block; 64] = [empty; 64] {
+        if i >= count { return Page { blocks: blocks[0..count], after: done }; }
+        next blocks = replace(blocks, i, chunk(tokens, i * 64, after));
+    }
+    return Page { blocks: blocks, after: done };
+}

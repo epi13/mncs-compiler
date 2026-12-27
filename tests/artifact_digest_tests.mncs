@@ -1,0 +1,51 @@
+mncs 0.19;
+module mncs.compiler.tests.artifact_digest;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.std.sha256.v1 as sha;
+use mncs.compiler.artifact_digest.v1 as d;
+
+test known_messages() -> (result: TestResult) {
+    let zero: [u32; 8] = [0; 8];
+    let empty: d.Result = d.page(0, zero, [], [], true);
+    let abc: d.Result = d.page(0, zero, [], [97,98,99], true);
+    let e: [byte; up_to 32] = [227,176,196,66,152,252,28,20,154,251,244,200,153,111,185,36,39,174,65,228,100,155,147,76,164,149,153,27,120,82,184,85];
+    let a: [byte; up_to 32] = [186,120,22,191,143,1,207,234,65,65,64,222,93,174,34,35,176,3,97,163,150,23,122,156,180,16,255,97,242,0,21,173];
+    return from_assertion(equals_bool(true, empty.ok && abc.ok && empty.digest == e && abc.digest == a, 12019));
+}
+
+test final_padding_spans_blocks() -> (result: TestResult) {
+    let zero: [u32; 8] = [0; 8];
+    let block: [byte; 64] = [97; 64];
+    let tail: [byte; 56] = [98; 56];
+    let start: d.Result = d.page(0, zero, [block], [], false);
+    let split: d.Result = d.page(64, start.words, [], tail, true);
+    let whole: d.Result = d.page(0, zero, [block], tail, true);
+    return from_assertion(equals_bool(true, start.ok && start.digest.len == 0 && split.ok
+        && whole.ok && split.digest.len == 32 && whole.digest == split.digest, 12020));
+}
+
+test invalid_pages() -> (result: TestResult) {
+    let zero: [u32; 8] = [0; 8];
+    let gap: d.Result = d.page(1, zero, [], [], true);
+    let partial: d.Result = d.page(0, zero, [], [1], false);
+    let stalled: d.Result = d.page(0, zero, [], [], false);
+    let block: [byte; 64] = [0; 64];
+    let overflow: d.Result = d.page(2305843009213693888, zero, [block], [], true);
+    return from_assertion(equals_bool(true, !gap.ok && !partial.ok && !stalled.ok && !overflow.ok, 12021));
+}
+
+test rolling_schedule_matches_standard() -> (result: TestResult) {
+    let start: sha.DigestState = sha.init();
+    let k: [u32; 64] = sha.standard_round_constants();
+    let blank: [byte; 64] = [0; 64];
+    iterate i over blank carrying data: [byte; 64] = blank {
+        next data = replace(data, i, i as byte);
+    }
+    let expected: [u32; 8] = sha.compress(start.h, data, k);
+    let got: [u32; 8] = d.full_block(start.h, data, k);
+    iterate j over expected carrying same: bool = true {
+        next same = same && expected[j] == got[j];
+    }
+    return from_assertion(equals_bool(true, same, 12023));
+}

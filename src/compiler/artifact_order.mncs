@@ -1,0 +1,91 @@
+mncs 0.19;
+module mncs.compiler.artifact_order.v1;
+
+// Text uses UTF-8 in fixed 4096-byte chunks. Generic identities instead
+// carry module and function, a variable list of argument spellings, and
+// canonical arguments and SSA name. A proper prefix always sorts first.
+record Key {
+    number: u64,
+    parts: [[byte; up_to 4096]; up_to 4096],
+    args: [[byte; up_to 4096]; up_to 64],
+    suffix: [[byte; up_to 4096]; up_to 2]
+}
+
+fn compare(a: [byte; up_to 4096], b: [byte; up_to 4096]) -> (result: u64) {
+    iterate i over a carrying equal: u64 = 1 {
+        if i >= b.len { return 2; }
+        if a[i] != b[i] { return select(a[i] < b[i], 0, 2); }
+        next equal = equal;
+    }
+    return select(a.len < b.len, 0, 1);
+}
+
+fn sequence(a: [[byte; up_to 4096]; up_to 4096], b: [[byte; up_to 4096]; up_to 4096]) -> (result: u64) {
+    iterate i over a carrying equal: u64 = 1 {
+        if i >= b.len { return 2; }
+        let diff: u64 = compare(a[i], b[i]);
+        if diff != 1 { return diff; }
+        next equal = equal;
+    }
+    return select(a.len < b.len, 0, 1);
+}
+
+fn before(a: Key, b: Key) -> (result: bool) {
+    if a.number != b.number { return a.number < b.number; }
+    let primary: u64 = sequence(a.parts, b.parts);
+    if primary != 1 { return primary == 0; }
+    let args: u64 = sequence(a.args, b.args);
+    if args != 1 { return args == 0; }
+    return sequence(a.suffix, b.suffix) != 2;
+}
+
+record Run { ids: [u16; 512], left: u64, right: u64 }
+record Plan { ids: [u16; up_to 512], left: u64, right: u64 }
+
+fn choose(keys: [Key; up_to 512], ids: [u16; 512], left: u64, mid: u64, right: u64, end: u64) -> (result: bool) {
+    if left >= mid { return false; }
+    if right >= end || right >= keys.len { return true; }
+    return before(keys[ids[left] as u64], keys[ids[right] as u64]);
+}
+
+fn advance(keys: [Key; up_to 512], ids: [u16; 512], state: Run, pos: u64, width: u64, stream: bool) -> (result: Run) {
+    let base: u64 = select(stream, 0, pos - pos % (2 * width));
+    let left: u64 = select(pos == base, base, state.left);
+    let right: u64 = select(pos == base, base + width, state.right);
+    let take: bool = choose(keys, ids, left, base + width, right, select(stream, keys.len, base + 2 * width));
+    let index: u64 = select(take, left, right);
+    return Run { ids: replace(state.ids, pos, ids[index]),
+        left: left + select(take, 1, 0), right: right + select(take, 0, 1) };
+}
+
+fn merge(keys: [Key; up_to 512], ids: [u16; 512], width: u64, stream: bool) -> (result: Run) {
+    let blank: Run = Run { ids: [0; 512], left: 0, right: width };
+    iterate i over keys carrying state: Run = blank {
+        if stream && (state.left == width || state.right == keys.len) { return state; }
+        next state = advance(keys, ids, state, i, width, stream);
+    }
+    return state;
+}
+
+// Nonzero split supplies the heads of two sorted runs. Stop at the first
+// exhausted input so the adapter can refill it before another comparison.
+fn order(keys: [Key; up_to 512], split: u64) -> (result: Plan) {
+    iterate i over keys carrying initial: [u16; 512] = [0; 512] {
+        next initial = replace(initial, i, i as u16);
+    }
+    if split != 0 {
+        if split >= keys.len {
+            return Plan { ids: [], left: 0, right: 0 };
+        }
+        let run: Run = merge(keys, initial, split, true);
+        let used: u64 = run.left + run.right - split;
+        return Plan { ids: run.ids[0..used], left: run.left, right: run.right - split };
+    }
+    let one: u64 = 1;
+    iterate j up_to 9 carrying ids: [u16; 512] = initial {
+        let width: u64 = one << j;
+        if width >= keys.len { return Plan { ids: ids[0..keys.len], left: keys.len, right: 0 }; }
+        next ids = merge(keys, ids, width, false).ids;
+    }
+    return Plan { ids: ids[0..keys.len], left: keys.len, right: 0 };
+}

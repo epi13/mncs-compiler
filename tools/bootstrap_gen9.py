@@ -1,11 +1,13 @@
 """Materialize the exact qualified native compiler without a Rust compiler checkout."""
+from functools import lru_cache
 import gzip
+import io
 import json
 from pathlib import Path
 import subprocess
 import tempfile
 
-from gen9 import ROOT, RECEIPT, digest
+from gen9 import ROOT, RECEIPT, TRANSPORT_TOOLS, digest
 from mncs_c11_backend import C11Emitter, decode_dag_ssa_module
 
 
@@ -13,26 +15,79 @@ def materialize(destination):
     proof = json.loads((RECEIPT.parent / "isolated-rebuild.json").read_bytes())
     expected = json.loads(RECEIPT.read_bytes())["builds"][2]["compiler"]
     first, second = proof["stages"]
-    if first != second or first["elf_sha256"] != expected["elf_sha256"]:
+    if first != second or any(first[k] != expected[k] for k in ("elf_sha256", "c_sha256")):
         raise ValueError("inconsistent native receipts")
-    with gzip.open(ROOT / "artifacts/gen9/compiler.artifact.json.gz") as stream:
-        raw = stream.read(81_000_001)
-    if len(raw) > 81_000_000 or digest(raw) != first["sha256"]:
-        raise ValueError("Gen 9 seed digest mismatch")
+    emit_seed(destination, "compiler", first, expected["entry_id"], "stage3", 81_000_000)
+
+
+def run_tool(name, payload):
+    """Use the admitted tool seed to avoid recursively compiling its own transport."""
+    if name not in TRANSPORT_TOOLS:
+        raise ValueError("unknown bootstrap tool")
+    proof = json.loads((RECEIPT.parent / (name + ".json")).read_bytes())
+    for index, (label, expected) in enumerate(proof["closure"]):
+        if index == len(proof["closure"]) - 1:
+            module = name
+        elif label[3:] in ("artifact_digest.mncs", "project_wire.mncs", "artifact_admission.mncs"):
+            module = Path(label[3:]).stem
+        else:
+            continue  # External stdlib sources are checked at qualification.
+        source = ROOT / "src/compiler" / (module + ".mncs")
+        if label != f"{index:02d}_{source.name}" or digest(source.read_bytes()) != expected:
+            raise ValueError(f"stale {module} source")
+    if not proof["closure"]:
+        raise ValueError(f"empty {name} closure")
+    destination = ROOT / ".build/gen9" / (name + ".elf")
+    emit_seed(destination, name, proof, proof["target"], name, 2_000_000 if name == "artifact_type" else 1_000_000)
+    with tempfile.TemporaryDirectory() as directory:
+        request = Path(directory) / "input"
+        request.write_bytes(payload)
+        raw = subprocess.check_output([destination, request], timeout=30)
+        if name == "artifact_json":
+            if not raw or raw[0] > 1:
+                raise ValueError("invalid native JSON byte page")
+            return raw
+        return json.loads(raw)["value"]
+
+
+def _verify_seed(source, name, expected, limit):
+    with gzip.open(source) as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError(f"{name} seed exceeds {limit} bytes")
+    if digest(raw) != expected:
+        raise ValueError(f"{name} seed digest mismatch")
+    return raw
+
+
+@lru_cache(maxsize=len(TRANSPORT_TOOLS))
+def _tool_seed(compressed, name, expected, limit):
+    # Cache only verified immutable tool bytes. Replacing the compressed
+    # artifact or changing its receipt or bound forces verification again.
+    return _verify_seed(io.BytesIO(compressed), name, expected, limit)
+
+
+def emit_seed(destination, name, proof, entry, stem, limit):
+    path = ROOT / "artifacts/gen9" / (name + ".artifact.json.gz")
+    if name in TRANSPORT_TOOLS and path.stat().st_size <= 2_000_000:
+        raw = _tool_seed(path.read_bytes(), name, proof["sha256"], limit)
+    else:
+        raw = _verify_seed(path, name, proof["sha256"], limit)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.is_file() and digest(destination.read_bytes()) == first["elf_sha256"]:
+    if destination.is_file() and digest(destination.read_bytes()) == proof["elf_sha256"]:
         return
     artifact = json.loads(raw)
-    emitter = C11Emitter(decode_dag_ssa_module(artifact))
+    emitter = C11Emitter(decode_dag_ssa_module(artifact), bootstrap_compat=name == "compiler",
+                         ordering_seed=name == "artifact_order")
     with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
-        source = Path(directory) / "stage3.c"
-        source.write_text(emitter.emit_runtime_binary(expected["entry_id"]))
-        if digest(source.read_bytes()) != expected["c_sha256"]:
-            raise ValueError("Gen 9 C11 payload mismatch")
+        source = Path(directory) / (stem + ".c")
+        source.write_text(emitter.emit_runtime_binary(entry, byte_page=name == "artifact_json"))
+        if digest(source.read_bytes()) != proof["c_sha256"]:
+            raise ValueError(f"{name} C11 payload mismatch")
         exe = source.with_suffix(".elf")
         subprocess.run(["gcc", "-std=c11", "-O1", "-Wall", "-Wextra", "-Wno-unused-function",
                         "-Werror", source, "-o", exe, "-lm"], check=True, timeout=300)
-        if digest(exe.read_bytes()) != expected["elf_sha256"]:
+        if digest(exe.read_bytes()) != proof["elf_sha256"]:
             raise ValueError("this GCC/host build does not reproduce the qualified ELF")
         exe.replace(destination)
 

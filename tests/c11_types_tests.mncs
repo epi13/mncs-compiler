@@ -1,0 +1,12 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_types;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_types.v1 as layouts;
+
+test portable_widths() -> (result: TestResult) {
+    let rows: [layouts.Storage; 4] = layouts.storage();
+    return from_assertion(equals_bool(true, rows[0].ceiling == 8 && rows[1].ceiling == 16
+        && rows[2].ceiling == 32 && rows[3].ceiling == 64
+        && rows[3].signed_type != rows[3].unsigned_type, 12036));
+}

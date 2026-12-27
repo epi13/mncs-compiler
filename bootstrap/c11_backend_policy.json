@@ -1,0 +1,148 @@
+{
+  "source_sha256": "20ce5bc5e992b9d089218f529caaf5dc8580da7873dc3be5f37d532ddfa8973f",
+  "artifact_id": "sha256:15b61deb2dee3d0c2c61612f79b09ff8e409799b1fe564011f2160b5ad67941e",
+  "bits": 64,
+  "capacity": 4096,
+  "codes": [
+    "ADMITTED",
+    "REFUSED_HOST_EFFECT",
+    "REFUSED_UNSUPPORTED_OP",
+    "REFUSED_EXCESS_SEQUENCE_BOUND",
+    "REFUSED_NON_PORTABLE_ABI"
+  ],
+  "decisions": [
+    0,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    3,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    4,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    3,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1
+  ],
+  "declaration": {
+    "backend_id": "mncs-c11-0.1",
+    "policy_module": "mncs.compiler.c11_backend_policy.v1",
+    "target_standard": "ISO/IEC 9899:2011 (C11)",
+    "portable_targets": [
+      "x86_64-linux-gnu",
+      "x86_64-linux-musl",
+      "aarch64-linux-gnu",
+      "armv7-linux-gnueabihf",
+      "x86_64-windows-msvc"
+    ],
+    "requires_mncs_vm_at_runtime": false,
+    "supported_features": [
+      "integers_1_to_64_bits_signed_and_unsigned",
+      "ieee754_binary64_float",
+      "booleans_and_bytes",
+      "nominal_records",
+      "nominal_finite_enums_with_payloads",
+      "bounded_exact_and_upto_sequences_and_views",
+      "bounded_iterations_with_runtime_bound_enforcement",
+      "multi_function_direct_calls",
+      "checked_wrapping_saturating_trapping_integer_arithmetic",
+      "structured_runtime_traps"
+    ],
+    "unsupported_features_fail_closed": [
+      "host_calls_and_effects",
+      "simd_vectors_and_masks",
+      "integers_wider_than_64_bits",
+      "sequences_exceeding_4096_elements"
+    ]
+  },
+  "rules": [
+    {
+      "fact": 1,
+      "intrinsic": false,
+      "prefix": false,
+      "tag": "HostCall"
+    },
+    {
+      "fact": 2,
+      "intrinsic": false,
+      "prefix": false,
+      "tag": "Effect"
+    },
+    {
+      "fact": 4,
+      "intrinsic": false,
+      "prefix": true,
+      "tag": "Vector"
+    },
+    {
+      "fact": 4,
+      "intrinsic": false,
+      "prefix": true,
+      "tag": "Mask"
+    },
+    {
+      "fact": 8,
+      "intrinsic": false,
+      "prefix": false,
+      "tag": "RuntimeCheck"
+    },
+    {
+      "fact": 8,
+      "intrinsic": true,
+      "prefix": false,
+      "tag": "FloatIntrinsic"
+    }
+  ]
+}

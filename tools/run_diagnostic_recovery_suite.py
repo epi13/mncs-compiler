@@ -520,7 +520,7 @@ def run_diagnostic_recovery_suite(
         v_emitted = hosted._decode_vm_batch_value(v_res["record"]["returned"][0])
         if v_emitted.get("ok"):
             sealed = hosted.BATCH._package(v_emitted, valid_srcs, 0)
-            sealed_bytes = json.dumps(sealed, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            sealed_bytes = native_vm_artifact.artifact_bytes(sealed, sort_keys=True)
             tampered = json.loads(sealed_bytes)
             tampered["artifact_id"] = "sha256:" + ("0" * 64)
             with tempfile.TemporaryDirectory() as td:

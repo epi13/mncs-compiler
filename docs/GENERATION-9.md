@@ -30,8 +30,385 @@ It prefixes names with an ordinal so snapshot identities sort in dependency
 order. It refuses unknown seed bytes and missing callable identities. It
 publishes only a matching, independently admitted artifact. The compiler
 requires a host that reproduces the qualified ELF. An unsupported compiler
-or platform fails closed. The host adapters still perform wire encoding,
-C11 emission and sealing. Native code owns compilation and SSA lowering.
+or platform fails closed.
+
+## Native project encoding and specialization
+
+[Project wire](../src/compiler/project_wire.mncs) checks source identities,
+page budgets and the exact number of live bytes on each page. It produces
+the snapshot header, descriptors, page count, root entry and ordered source
+digests from the same pages. The project hash includes each file length
+as a big-endian u64 before its contents. Individual hashes cover only file
+bytes. Both streams use the shared MNCS block compressor. The host copies
+the original little-endian length-prefixed pages into the planned wire.
+The [snapshot replay](../evidence/gen10-native/snapshot-replay.json) checks
+the compiler's 15 source hashes, input bytes and emitted wire.
+
+[Specialization](../src/compiler/specialization.mncs) formats up to 64 Nat
+arguments, hashes their canonical bytes with the MNCS standard library and
+returns the entry suffix and decimal spellings. Calls and declarations
+use the same implementation. Only the immutable result of a Nat tuple is
+cached. The caller supplies the base name separately.
+
+[Callable identities](../src/compiler/artifact_identity.mncs) validate the
+function prefix, split at the last module separator and enforce single-module
+ownership when requested. The same specialization suffix feeds declarations
+and generic calls. The tool constructs the SSA, semantic and test identities
+from byte spans in pages of 256 declarations. The native interner and
+compactor identify repeated specialized names and the first occurrence
+of each owner across all pages. The adapter rejects a missing declaration
+index, binds generic calls to the corresponding declaration and supplies
+the test declaration digest. The [callable replay](../evidence/gen10-native/callable-replay.json)
+compares dispatch counts on the same compiler input. The [identity replay](../evidence/gen10-native/identity-replay.json)
+covers the 512-byte input boundary and full compiler artifact admission.
+
+The [symbol emitter](../src/compiler/artifact_symbol.mncs) constructs SSA
+value, block, instruction, iteration and result identifiers and the host
+capability and effect names of specialized functions. Python groups repeated
+requests into pages of up to 1,024 distinct symbols and binds the returned
+strings into the artifact. Module IDs and lowering references still use
+host code. The [symbol replay](../evidence/gen10-native/symbol-replay.json)
+records the complete compiler byte comparison and independent admission.
+
+The [nominal schema planner](../src/compiler/artifact_schema.mncs) consumes
+stable identity order and first-occurrence labels from the native sorter
+and interner. For each record or finite type it selects the first body
+and the last lookup metadata. A lookahead label keeps a group spanning
+512-row pages open. Index assignment follows declaration order and
+preserves explicit zero. Missing indices default to one-based positions.
+The adapter binds selected rows and retains the final binding for reused
+wire indices. The [schema replay](../evidence/gen10-native/schema-replay.json)
+checks the full compiler and 30 generated tables.
+
+[Artifact type encoding](../src/compiler/artifact_type.mncs) handles the 12
+VM type kinds. It emits ordered JSON for the selected SSA type and
+validates each bound. A nominal leaf reserves an empty object. The
+adapter resolves the schema index and inserts the full identity and name
+into a fresh object for each artifact. The shared encoding cache holds only
+the original immutable bytes, so reusing an index in another artifact
+cannot change its meaning.
+
+The same encoder produces integer, Boolean and floating-point constants,
+conversions, selections and six sequence instructions. It checks ordinary
+constructor arity and expands a compact run only when one input represents
+257 through 4096 elements within the declared bound. The adapter binds
+both nominal slots before expanding the operand list. The
+[Gen 10 replay](../evidence/gen10-native/instruction-encoding-replay.json)
+records the resulting second-stage artifact and VM admission.
+
+Calls, structured reads, record construction and projection, and the three
+finite-type instructions use ordered JSON templates from the same encoder.
+The adapter resolves schema references and binds null leaves after splitting
+the template. Names containing literal null text remain intact. The
+[named instruction replay](../evidence/gen10-native/named-instruction-replay.json)
+checks the resulting compiler artifact.
+
+For structural requests, opcode zero and a nonzero operation code select
+a terminator (1), bounded iteration (2), block (3), function (4), value
+(5) or instruction (6). MNCS selects the layout, including cycle policy
+and optional sequence bounds. The adapter binds references in a fresh
+tree and leaves inserted names, lists and child objects untouched. See
+the [structural replay](../evidence/gen10-native/structure-replay.json).
+
+The [C11 admission policy](../src/compiler/c11_backend_policy.mncs) supplies
+the target declaration, instruction rules, limits and refusal precedence.
+The [projection](../bootstrap/c11_backend_policy.json) evaluates 64 combinations
+of host calls, effects, SIMD, unsupported operations, excess sequence capacity
+and nonportable integer width. The adapter observes instruction tags in
+both string and object form. It checks intrinsic names against the scalar
+catalogue and applies sequence and width limits during type registration.
+The [policy replay](../evidence/gen10-native/c11-policy-replay.json) compares
+the compiler C outputs and wire bytes and records elapsed time spent in
+each transport tool during packaging. Times include dispatch and I/O.
+
+The [scalar catalogue](../src/compiler/scalar_ops.mncs) defines operator
+names, valid opcode families, integer intents and C11 tokens. Its
+[bootstrap projection](../bootstrap/scalar_ops.json) is the decoded result
+of the zero-argument catalogue function with ASCII byte views represented
+as strings. The packager checks the projection and its source digests.
+The catalogue supplies C expressions for all ten unsigned wrapping
+operators. Checked and trapping arithmetic share five guarded expressions.
+Saturation clamps addition, subtraction and multiplication while preserving
+division and remainder errors. The backend rejects unsupported combinations
+before emitting C. Only the frozen compiler rebuilds and differential tests
+use the previous unsigned runtime. The [unsigned arithmetic replay](../evidence/gen10-native/unsigned-replay.json)
+records the compiler checks. The VM reproduction test compares every entry.
+Signed expressions cover the same operator families. Checked multiplication
+uses division guards, avoiding wider integer extensions. Saturation uses
+the sign of the overflow to select a bound. Wrapping shifts reject negative
+counts and reduce other counts modulo the declared width. The frozen
+compiler and differential tests retain the original signed runtime.
+The [signed arithmetic replay](../evidence/gen10-native/signed-replay.json)
+records the cross-check against that runtime and the generated compiler.
+The catalogue also defines operand counts and C statements for Boolean
+and byte operations, all scalar comparisons, byte sequence comparisons,
+floating-point arithmetic and intrinsics. The adapter binds identifiers
+after validating the operation and operand count. The floating-point
+templates reject nonfinite inputs and results and either sign of a zero
+divisor. The [scalar statement replay](../evidence/gen10-native/scalar-statement-replay.json)
+compares the default backend's compiler output with the qualified Gen 10
+wire bytes. This separately built executable does not replace the frozen
+compiler seed.
+
+For a catalogue change, use the previous qualified checkout to compile the
+new source with label `00_scalar_ops.mncs`. Regenerate the projection and
+its digest together before switching the consuming checkout.
+
+[C11 conversions](../src/compiler/c11_conversions.mncs) selects a statement
+for each source class, destination class and destination width from 1 to
+64 bits. The [bootstrap table](../bootstrap/c11_conversions.json) contains
+the choices, unsigned limits and ordered statement text. The frozen byte
+class keeps the old widening guard. The VM reproduction test uses the
+single source label `00_c11_conversions.mncs` and the `catalogue` entry.
+The [conversion replay](../evidence/gen10-native/conversion-replay.json)
+compares both C outputs and reuses the executable built from the identical
+default C source.
+
+[C11 aggregate lowering](../src/compiler/c11_aggregate.mncs) defines 22
+statement forms for records, finite types, sequences, views, bounds,
+selection and calls. The adapter binds type names and operands to each
+[projected rule](../bootstrap/c11_aggregate.json). A constructor repeats
+the item statement in input order. The current copy rule checks the
+destination's live length as well as its declared capacity, then copies
+from the original storage. The frozen form preserves historical C output.
+The [aggregate replay](../evidence/gen10-native/aggregate-replay.json)
+records both compiler builds and the comparison of all statement forms.
+
+[C11 control flow](../src/compiler/c11_flow.mncs) defines function
+signatures, local initialization, constants, counters, labels, block
+transfers, returns and failure statements. Each [edge description](../bootstrap/c11_flow.json)
+identifies the same target during label discovery and branch emission.
+The adapter checks argument counts and captures all incoming values before
+assigning any block parameter. The [control flow replay](../evidence/gen10-native/flow-replay.json)
+covers backedge swaps, nested loop counters and compiler output parity.
+
+[C11 runtime profiles](../src/compiler/c11_runtime.mncs) select the arena,
+numeric helpers, binary input driver and JSON result framing. Only the
+frozen profile includes the historical arithmetic functions. The current
+profile checks for unread bytes before calling the entry point. The host
+still walks the argument and result schemas to emit typed reads and writes.
+The [runtime replay](../evidence/gen10-native/runtime-replay.json) compares
+both compiler profiles and all seven bootstrap tools with their pinned C.
+
+[Typed wire codecs](../src/compiler/c11_codec.mncs) provide 57 C forms
+for scalar reads, aggregate traversal, variant dispatch and JSON output.
+The host binds field names and temporary indices to the forms. For recursive
+inputs it registers the reader prototype before visiting payload fields.
+This terminates code generation for cyclic schemas. Reading a nested value
+uses C stack space proportional to its depth. The [codec replay](../evidence/gen10-native/codec-replay.json)
+includes a compiled recursive list round trip and malformed input checks.
+
+[C11 type layouts](../src/compiler/c11_types.mncs) define portable integer
+storage classes and declaration forms for records, finite types and sequences.
+[Recursive type detection](../src/compiler/c11_cycles.mncs) propagates up to
+64 finite roots together. Only nonempty paths count. The host extracts
+nominal references, exchanges masks between pages of 512 edges until
+stable and registers pointers before visiting recursive payloads. The
+solver itself has no finite schema, so cold emission terminates without
+calling itself. The [cycle replay](../evidence/gen10-native/cycles-replay.json)
+includes a cross-page cycle and comparisons with independent graph searches. The [type replay](../evidence/gen10-native/types-replay.json)
+checks both compiler C outputs and reruns the unchanged current binary.
+
+[Artifact layout](../src/compiler/artifact_layout.mncs) emits the ordered
+SSA module, nominal declarations, callable and test metadata, target
+assumptions and artifact envelope. The canonical and sealed forms use
+the same function. Only the sealed form inserts the artifact ID. The
+adapter binds the DAG by reference. See the [layout replay](../evidence/gen10-native/layout-replay.json).
+
+The [artifact writer](../src/compiler/artifact_json.mncs) emits JSON for
+SSA and closure fingerprints, test signatures, the artifact seal and the
+published artifact. Sealing follows schema order. Publication sorts keys.
+The adapter enumerates containers in the requested order and supplies
+ASCII or little-endian UTF-16 fragments of up to 256 bytes. MNCS checks
+for printable spans and emits complete strings, escapes, punctuation and
+integer digits. Pages end at 4096 events or after the event that brings
+text input to 64 KiB. The C11 byte driver writes a one-byte continuation
+flag and the native byte spans in order. Other entries still emit JSON
+results. The [byte page replay](../evidence/gen10-native/byte-page-replay.json)
+checks UTF-16 units, the frozen artifact and both compiler C outputs.
+The [earlier replay](../evidence/gen10-native/writer-replay.json) used
+host-side substitution of printable strings.
+
+[Artifact ordering](../src/compiler/artifact_order.mncs) supplies stable
+permutations to both DAG traversal and sorted publication. The same sorter
+orders record fields, type identities, numeric discriminants, capabilities
+and generic entrypoints. Generic keys compare module, function, argument
+spellings, canonical arguments and SSA name in order. Each native call
+sorts up to 512 keys or merges two sorted windows, stopping at the first
+exhausted input. The adapter supplies fresh windows, applies the returned
+indices and caches up to 1024 small object layouts. The C11 backend uses the same sorter for record and variant layouts,
+cycle graph nodes and compiler names. The pinned ordering seed already
+contains canonical record layouts. Its cold build reads those fields in
+stored order and checks C and executable digests before first use.
+The [ordering replay](../evidence/gen10-native/order-replay.json)
+covers uneven runs, duplicate keys, Unicode and the frozen compiler artifact.
+
+[Postorder traversal](../src/compiler/artifact_walk.mncs) reads up to 4096
+open, scalar and close events per page. The adapter enumerates Python
+containers in the order supplied by the native sorter. MNCS tracks the height of
+each open frame, assigns postorder IDs and returns the parent slot for each
+completed node. A zero row represents an opening event. The adapter binds
+opaque values and queues positions by height. The [traversal replay](../evidence/gen10-native/walk-replay.json)
+covers the full compiler and a comparison with the previous recursive walk.
+
+[DAG interning](../src/compiler/artifact_dag.mncs) retains the first
+postorder occurrence of each tagged key. The host supplies one tree height
+at a time, with children already resolved. Each MNCS page compares up to
+4096 keys using 256 collision chains. Only exact equality of all key chunks
+permits reuse. The hash determines where to look and where to send survivors.
+
+MNCS groups survivors into stable chains. The low 12 bits of each row
+identify its representative within the page. For survivors the high bits
+hold a one-based link to the next row, including position 4096. Aliases
+carry only their representative. Heads 0 through 256 correspond to hash
+or radix buckets, including the end marker. A final page without spills
+has an empty head list.
+
+The adapter supplies one occupancy bit per bucket for earlier pages.
+MNCS marks a chain for another pass if it has multiple rows or joins a
+previously occupied bucket. It supplies the next depth, advancing through
+hash octets and then exact key bytes. The adapter follows the links and
+stores pending pages. The [partition replay](../evidence/gen10-native/partition-replay.json)
+records the earlier format with a separate alias chain.
+
+For a height spanning multiple pages, the [native compactor](../src/compiler/artifact_compact.mncs)
+resolves aliases in ascending order within the height. Each link names
+the same row or an earlier row, whose first representative is already
+known. Imported links carry the resolved ordinal from a completed page.
+The adapter maps these ordinals back to postorder positions before it
+constructs parent keys. A single page already has direct representatives.
+The [alias replay](../evidence/gen10-native/alias-replay.json) covers
+first occurrences, randomized chains, retention masks and the compiler.
+
+Keys longer than 4096 chunks of 4096 bytes use vectors of chunk representatives.
+The [bucket replay](../evidence/gen10-native/bucket-replay.json) checks this
+implementation against the full compiler artifact.
+
+[DAG compaction](../src/compiler/artifact_compact.mncs) numbers the retained
+positions in original postorder. Each page receives the count of preceding
+distinct nodes and up to 4096 references. The host supplies dense IDs for
+references into completed pages. These IDs are strictly below the page
+base. In this final pass MNCS resolves local references, rejects forward and indirect local links,
+and returns dense IDs with a keep mask for each 64 occurrences. The host
+streams the indicated nodes into JSON. See the [compaction replay](../evidence/gen10-native/compact-replay.json).
+The [DAG replay](../evidence/gen10-native/dag-replay.json) checks the sealed
+compiler against the pinned artifact and independent VM admission.
+
+[Artifact hashing](../src/compiler/artifact_digest.mncs) uses the standard
+library SHA-256 implementation for sources, test signatures, closure and
+SSA identities, and the final artifact seal. Each page contains up to 4096
+full blocks of 64 bytes. A rolling 16-word schedule avoids copying the
+entire schedule on each update. The [wrapping replay](../evidence/gen10-native/wrapping-replay.json)
+records this optimization and its compiler output. Only the last page can carry a partial block.
+The driver passes the eight chaining words to the next page and never
+reuses state between messages. Bootstrap trust checks still use an
+independent host digest. See the [digest replay](../evidence/gen10-native/digest-replay.json).
+
+Sixteen executable tools support discovery, packaging and C11 lowering. Their
+compressed VM seeds in [artifacts/gen9](../artifacts/gen9) break this cycle. Gen 10 produced
+the seeds for the shared Gen 9 and Gen 10 transport. The
+[encoder receipt](../evidence/gen9-native-20261225/project_wire.json),
+[specialization receipt](../evidence/gen9-native-20261225/specialization.json),
+[type receipt](../evidence/gen9-native-20261225/artifact_type.json),
+[layout receipt](../evidence/gen9-native-20261225/artifact_layout.json),
+[digest receipt](../evidence/gen9-native-20261225/artifact_digest.json),
+[cycle receipt](../evidence/gen9-native-20261225/c11_cycles.json),
+[identity receipt](../evidence/gen9-native-20261225/artifact_identity.json),
+[DAG receipt](../evidence/gen9-native-20261225/artifact_dag.json),
+[compaction receipt](../evidence/gen9-native-20261225/artifact_compact.json),
+[inventory receipt](../evidence/gen9-native-20261225/source_inventory.json),
+[map receipt](../evidence/gen9-native-20261225/source_map.json),
+[traversal receipt](../evidence/gen9-native-20261225/artifact_walk.json),
+[JSON writer receipt](../evidence/gen9-native-20261225/artifact_json.json),
+[ordering receipt](../evidence/gen9-native-20261225/artifact_order.json),
+[schema receipt](../evidence/gen9-native-20261225/artifact_schema.json) and
+[symbol receipt](../evidence/gen9-native-20261225/artifact_symbol.json)
+pin the ordered source digests, target, producer, artifact, C11 and ELF.
+The bootstrap checks local compiler sources and the decompressed artifact,
+then reuses the executable only if its digest matches. Rebuilding the
+seeds from source also checks every stdlib dependency and VM admission.
+It requires the qualified Gen 10 executable, stdlib and VM.
+
+The frozen compiler rebuilds select the original C11 widening guards and
+input reader to reproduce historical bytes. Newly emitted programs and all sixteen
+transport tools reject trailing input. Python still drives bootstrap, page
+transport, container enumeration, page storage and C11 generation.
+
+The [artifact encoding replay](../evidence/gen10-native/artifact-encoding-replay.json)
+records the second-stage compiler outputs and the native test identities.
+Run these checks from the compiler checkout with both qualified compilers
+installed. Check that the seed reproduction test ran without a skip.
+
+```bash
+PYTHONPATH=tools python3 -m unittest -v test_gen9_transport test_native_vm_artifact \
+    test_c11_backend test_gen9_discovery test_mncs_source test_vm_provider
+export MNCS_COMPILER_CHECKOUT="$PWD" MNCS_COMPILER_GENERATION=10
+std=../mncs-stdlib/library/std
+../mncs-test/bin/mncs-test gen9 --dependency "$std/encoding.mncs" \
+    --dependency "$std/sha256.mncs" --dependency src/compiler/artifact_digest.mncs \
+    --dependency src/compiler/project_wire.mncs \
+    tests/project_wire_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency "$std/encoding.mncs" \
+    --dependency "$std/sha256.mncs" --dependency src/compiler/artifact_digest.mncs \
+    --dependency src/compiler/project_wire.mncs \
+    --dependency src/compiler/source_inventory.mncs tests/source_inventory_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/source_map.mncs \
+    tests/source_map_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/provider_product.mncs \
+    tests/provider_product_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/artifact_admission.mncs tests/artifact_admission_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency "$std/encoding.mncs" \
+    --dependency "$std/sha256.mncs" --dependency "$std/json_emit.mncs" \
+    --dependency src/compiler/specialization.mncs tests/specialization_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/scalar_ops.mncs \
+    tests/scalar_ops_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_backend_policy.mncs \
+    tests/c11_backend_policy_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_conversions.mncs \
+    tests/c11_conversions_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_aggregate.mncs \
+    tests/c11_aggregate_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_flow.mncs \
+    tests/c11_flow_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_types.mncs \
+    tests/c11_types_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_runtime.mncs \
+    tests/c11_runtime_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_codec.mncs \
+    tests/c11_codec_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_cycles.mncs \
+    tests/c11_cycles_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/artifact_identity.mncs \
+    tests/artifact_identity_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/artifact_dag.mncs \
+    tests/artifact_dag_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/artifact_compact.mncs \
+    tests/artifact_compact_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/artifact_admission.mncs \
+    --dependency src/compiler/artifact_walk.mncs tests/artifact_walk_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency "$std/json_emit.mncs" \
+    --dependency src/compiler/artifact_json.mncs tests/artifact_json_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/artifact_order.mncs \
+    tests/artifact_order_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/artifact_schema.mncs \
+    tests/artifact_schema_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 \
+    --dependency ../mncs-stdlib/library/std/json_emit.mncs \
+    --dependency src/compiler/artifact_symbol.mncs tests/artifact_symbol_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency "$std/json_emit.mncs" \
+    --dependency "$std/byte_writer.mncs" --dependency src/compiler/artifact_type.mncs \
+    tests/artifact_type_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency "$std/json_emit.mncs" \
+    --dependency "$std/byte_writer.mncs" --dependency src/compiler/artifact_layout.mncs \
+    tests/artifact_layout_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency "$std/encoding.mncs" \
+    --dependency "$std/sha256.mncs" --dependency src/compiler/artifact_digest.mncs \
+    tests/artifact_digest_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency "$std/utf8_primitives.mncs" \
+    --dependency "$std/utf8_scalar.mncs" --dependency "$std/text_utf8.mncs" \
+    --dependency src/compiler/source.mncs --dependency src/compiler/lexer.mncs \
+    --dependency src/compiler/function_span.mncs tests/function_span_tests.mncs
+```
 
 Use `tools/bootstrap.sh --stage0-reference` for legacy provider and oracle
 tests. The Stage-0 source is archived in
@@ -46,16 +423,56 @@ such as `mncs:0.2:function:mncs.vmcorpus.arith.v1::add3`. Use
 The older whole-module provider and application builder retain their own
 contracts. Gen 9 does not substitute an oracle when a build fails.
 
+The [DAG admission module](../src/compiler/artifact_admission.mncs) supplies
+decoder depth and expansion limits and object key diagnostics. Stage-0 and
+the C11 backend check the [projection](../bootstrap/artifact_admission.json)
+against source and digest. Both adapters walk backward references and count
+each use of a shared child. The [compiler replay](../evidence/gen10-native/admission-replay.json)
+checks both C outputs and the current executable's wire output.
+
+The [product policy](../src/compiler/provider_product.mncs) defines cache
+reuse, publication diagnostics and the layouts of artifact references,
+evidence references, receipt cores and products for both providers. Its
+[checked projection](../bootstrap/provider_product.json) covers all 128
+cache observations and 16 publication outcomes. Python takes the lock,
+observes file contents and producer state, binds opaque fields, and writes
+files by atomic replacement. It checks path containment before hashing
+cached files. The [product replay](../evidence/gen10-native/product-replay.json)
+compares both providers against the previous adapter with identical inputs
+and producer identity. A change to the Gen 9 adapter updates its producer
+identity and invalidates products under the prior key.
+
 The [discovery module](../src/compiler/discovery.mncs) consumes the compiler's
 paged lexer and header parser. It identifies top-level declarations and
-imports, records original byte spans and emits equal-width edits for
+imports, rejects duplicate declarations, records byte-based lines and
+columns for the declaration and body, and emits equal-width edits for
 parameterless test declarations. This index does not verify a body. The
-selected compiler and VM must accept the resulting program. The adapter
-includes each original file digest in its snapshot label and the lowered
-digest in the closure. An edit between equivalent function and test
+selected compiler and VM must accept the resulting program. The [source inventory](../src/compiler/source_inventory.mncs)
+hashes original files and declaration spans, emits ordinal snapshot labels,
+checks duplicate modules and accounts for the closure page budget. Only
+the root receives the requested target. The inventory returns a one-based
+declaration index and identifies test bindings. The project wire planner
+hashes the lowered bytes separately. The [inventory replay](../evidence/gen10-native/inventory-replay.json)
+checks original file and declaration hashes across the compiler sources. An edit between equivalent function and test
 spellings still invalidates the artifact. The first invocation rebuilds
 the discovery executable from [pinned inputs](../evidence/gen9-native-20261225/discovery.json)
 and checks its artifact and ELF against retained hashes.
+
+The [source map planner](../src/compiler/source_map.mncs) matches root
+declarations against pages of 4096 callable identities and supplies the
+map layout. Only the first instruction of a nonempty entry block receives
+a body span. An empty entry block leaves all subsequent operations synthetic.
+The provider binds opaque SSA identities, preserves declaration order across
+pages and rejects duplicate matches. The native digest tool seals the
+canonical UTF-8 map. The [source map replay](../evidence/gen10-native/source-map-replay.json)
+compares all 15 compiler source maps with the previous provider, including
+modules without selected functions.
+
+The [fragment scanner](../src/compiler/function_span.mncs) accepts source
+without a module header for compiler self-consumption probes. It returns
+the unique function span or a diagnostic, including failures in trailing
+comments and quoted literals. Its input limits are 1 MiB of source and
+1024 ASCII name bytes.
 
 The VM checks sealed test references. The Gen 9 case fingerprint uses
 original declaration bytes. Its signature hashes the selected SSA type

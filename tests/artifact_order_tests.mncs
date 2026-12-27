@@ -1,0 +1,27 @@
+mncs 0.19;
+module mncs.compiler.tests.artifact_order;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.artifact_order.v1 as ordering;
+
+fn key(n: u64) -> (result: ordering.Key) {
+    return ordering.Key { number: n, parts: [], args: [], suffix: [] };
+}
+
+test stable_odd_run() -> (result: TestResult) {
+    let plan: ordering.Plan = ordering.order([key(11), key(2), key(11), key(0), key(2)], 0);
+    return from_assertion(equals_bool(true, plan.ids.len == 5 && plan.ids[0] == 3 && plan.ids[1] == 1 && plan.ids[2] == 4 && plan.ids[3] == 0 && plan.ids[4] == 2, 12067));
+}
+
+test refill_before_comparing() -> (result: TestResult) {
+    let plan: ordering.Plan = ordering.order([key(2),key(0),key(1),key(2),key(3)], 1);
+    return from_assertion(equals_bool(true, plan.ids.len == 3 && plan.ids[0] == 1 && plan.ids[1] == 2 && plan.ids[2] == 0 && plan.left == 1 && plan.right == 2, 12068));
+}
+
+test specialization_prefix() -> (result: TestResult) {
+    let a: ordering.Key = ordering.Key { number: 0, parts: [[109],[102]], args: [[49]], suffix: [[122]] };
+    let b: ordering.Key = ordering.Key { ..a, args: [[49],[50]], suffix: [[97]] };
+    let c: ordering.Key = ordering.Key { ..a, args: [[49],[49]] };
+    let plan: ordering.Plan = ordering.order([b,c,a], 0);
+    return from_assertion(equals_bool(true, plan.ids.len == 3 && plan.ids[0] == 2 && plan.ids[1] == 1 && plan.ids[2] == 0, 12069));
+}

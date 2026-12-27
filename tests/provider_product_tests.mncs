@@ -1,0 +1,18 @@
+mncs 0.19;
+module mncs.compiler.tests.provider_product;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.provider_product.v1 as product;
+
+test cache_integrity() -> (result: TestResult) {
+    let rules: product.Catalogue = product.catalogue();
+    iterate i up_to 127 carrying denied: bool = true {
+        next denied = denied && !rules.reuse[i];
+    }
+    return from_assertion(equals_bool(true, denied && rules.reuse[127], 12054));
+}
+
+test publication_order() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, product.publication(0) == 1 && product.publication(1) == 2
+        && product.publication(7) == 3 && product.publication(15) == 0, 12055));
+}

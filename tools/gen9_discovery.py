@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 
@@ -18,51 +19,76 @@ SEED = {"9": SCANNER_SEED, "10": gen9.GEN10_SEED}[os.environ.get("MNCS_COMPILER_
 
 
 def materialize(vm, std):
-    proof = json.loads(PROOF.read_bytes())
-    exe = SCANNER_SEED.with_name("discover")
+    return materialize_scanner(vm, std, PROOF, "discover", TARGET)
+
+
+def materialize_scanner(vm, std, receipt, executable, target):
+    proof = json.loads(receipt.read_bytes())
+    if proof["target"] != target:
+        raise ValueError("scanner target drift")
+    exe = SCANNER_SEED.with_name(executable)
     sources = []
     for i, (label, expected) in enumerate(proof["closure"]):
         raw = ((std if i < 3 else ROOT / "src/compiler") / label[3:]).read_bytes()
         if gen9.digest(raw) != expected:
-            raise ValueError("stale discovery source " + label)
+            raise ValueError("stale scanner source " + label)
         sources.append((label, raw))
     if not exe.exists() or gen9.digest(exe.read_bytes()) != proof["elf_sha256"]:
         with tempfile.TemporaryDirectory(dir=exe.parent) as tmp:
             product = Path(tmp) / "discovery.json"
-            result = gen9.build(sources, TARGET, SCANNER_SEED, vm, product)
+            result = gen9.build(sources, target, SCANNER_SEED, vm, product)
             if result["sha256"] != proof["sha256"]:
-                raise ValueError("discovery artifact drift")
-            c = Path(tmp) / "discover.c"
+                raise ValueError("scanner artifact drift")
+            c = Path(tmp) / (executable + ".c")
             c.write_text(C11Emitter(decode_dag_ssa_module(json.loads(
-                product.read_bytes()))).emit_runtime_binary(TARGET))
+                product.read_bytes()))).emit_runtime_binary(target))
             binary = c.with_suffix("")
             subprocess.run(["gcc", "-std=c11", "-O1", c, "-lm", "-o", binary],
                            check=True, timeout=180)
             if gen9.digest(binary.read_bytes()) != proof["elf_sha256"]:
-                raise ValueError("discovery executable drift")
+                raise ValueError("scanner executable drift")
             binary.replace(exe)
     return exe
 
 
-def discover(raw, exe):
-    if not 0 < len(raw) <= 1048576:
+def _pages(raw):
+    return gen9.u64((len(raw) + 1023) // 1024) + b"".join(
+        gen9.sequence(raw[i:i+1024]) for i in range(0, len(raw), 1024))
+
+
+def scan_pages(raw, exe, suffix=b""):
+    if len(raw) > 1048576:
         raise ValueError("invalid source size")
-    pages = [raw[i:i+1024] for i in range(0, len(raw), 1024)]
     with tempfile.TemporaryDirectory() as tmp:
         request, result = Path(tmp) / "in", Path(tmp) / "out"
-        request.write_bytes(gen9.u64(len(pages)) + b"".join(map(gen9.sequence, pages))
-                            + gen9.u64(len(raw)))
+        request.write_bytes(_pages(raw)
+                            + gen9.u64(len(raw)) + suffix)
         subprocess.run([exe, request, result], check=True, timeout=30)
         try:
             value = json.loads(result.read_bytes())["value"]
         except RecursionError as error:
             raise ValueError("inventory exceeds JSON transport depth") from error
+    return value
+
+
+def discover(raw, exe, *, locations=None):
+    info, lowered, _ = _index(raw, exe, locations, [], 0, 0, b"")
+    return info, lowered
+
+
+def _index(raw, exe, locations, prior, ordinal, used, target):
+    from bootstrap_gen9 import run_tool
+
+
+    if not raw:
+        raise ValueError("invalid source size")
+    value = scan_pages(raw, exe)
     if not value["ok"]:
         raise ValueError(f"declaration discovery refused source at byte {value['offset']}")
     module = raw[value["first"]:value["last"]].decode()
     profile = raw[value["version_start"]:value["version_end"]].decode()
     node = value["rows"]
-    items, imports, names = [], [], set()
+    items, imports = [], []
     lowered = bytearray(raw)
     while node["disc"] == 1:
         item, node = node["payload"]["item"], node["payload"]["rest"]
@@ -71,45 +97,62 @@ def discover(raw, exe):
         if item["kind"] == 28:
             imports.append(name)
             continue
-        if name in names or not start < item["body"] < end <= len(raw):
-            raise ValueError("duplicate or malformed declaration " + name)
-        names.add(name)
+        declaration = item.pop("declaration_pos")
+        body = item.pop("body_pos")
+        if locations is not None:
+            locations[start] = declaration
+            locations[item["body"]] = body
         patch = bytes(item.pop("replacement"))
         if item["kind"] == 100:
             if raw[start:start+4] != b"test" or len(patch) != 4:
                 raise ValueError("invalid test lowering span")
             lowered[start:start+4] = patch
-        items.append(dict(item, name=name, callable=f"mncs:0.2:function:{module}::{name}",
-                          declaration_sha256=gen9.digest(raw[start:end])))
+        items.append(dict(item, name=name, callable=f"mncs:0.2:function:{module}::{name}"))
     if node["disc"] != 0:
         raise ValueError("incomplete inventory")
-    return dict(module=module, profile=profile, imports=imports[::-1],
-                declarations=items[::-1], source_sha256=gen9.digest(raw)), bytes(lowered)
+    items.reverse()
+    spans = b"".join(struct.pack("<5Q", row["end"], row["kind"], row["name_end"],
+                                 row["name_start"], row["start"]) for row in items)
+    request = (_pages(raw) + _pages(module.encode()) + gen9.u64(len(prior))
+               + b"".join(_pages(info["module"].encode()) for info in prior)
+               + struct.pack("<3Q", ordinal, used, len(items)) + spans + gen9.sequence(target))
+    result = run_tool("source_inventory", request)
+    if result["error"]:
+        raise ValueError({1: "invalid inventory spans", 2: "source closure exceeds Gen 9 page limit",
+                          3: "duplicate module " + module}[result["error"]])
+    for item, digest in zip(items, result["hashes"], strict=True):
+        item["declaration_sha256"] = bytes(digest).hex()
+    info = dict(module=module, profile=profile, imports=imports[::-1], declarations=items,
+                source_sha256=bytes(result["source_label"][3:67]).decode("ascii"))
+    return info, bytes(lowered), result
 
 
-def snapshot(paths, exe, *, offset=0):
+def snapshot(paths, exe, *, offset=0, root_locations=None):
+    return selected_snapshot(paths, exe, None, offset=offset, root_locations=root_locations)[:2]
+
+
+def selected_snapshot(paths, exe, target, *, offset=0, root_locations=None):
     if not 0 <= offset < 64 or not 1 <= len(paths) <= 64 - offset:
         raise ValueError("invalid closure size")
     inventory, sources = [], []
-    modules = set()
+    name = target.encode() if target is not None else b""
+    if len(name) > 512:
+        raise ValueError("invalid target size")
     pages = 0
     for i, path in enumerate(paths, offset):
         if not path.is_file():
             raise ValueError("expected regular source file")
         with path.open("rb") as stream:
             raw = stream.read(1048577)
-        pages += (len(raw)+1023)//1024
-        if pages > 4096:
-            raise ValueError("source closure exceeds Gen 9 page limit")
-        info, lowered = discover(raw, exe)
-        if info["module"] in modules:
-            raise ValueError("duplicate module " + info["module"])
-        modules.add(info["module"])
-        # Bind original bytes even when an equal-width native edit was applied.
-        label = f"{i:02d}_{info['source_sha256']}.mncs"
-        sources.append((label, lowered))
+        root = i == offset + len(paths) - 1
+        info, lowered, result = _index(raw, exe, root_locations if root else None,
+                                       inventory, i, pages, name if root else b"")
+        pages = result["pages"]
+        sources.append((bytes(result["source_label"]).decode("ascii"), lowered))
         inventory.append(info)
-    return inventory, sources
+    selected = result["selected"]
+    test = inventory[-1]["declarations"][selected - 1] if result["test_binding"] else None
+    return inventory, sources, selected, test
 
 
 def main():

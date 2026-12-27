@@ -1,0 +1,251 @@
+{
+  "source_sha256": "57a58191cde143a64a6b8586bef8cfa3767f6cc49b2cfbfdb82df7faf034ec04",
+  "artifact_id": "sha256:54217f9bcb98871d1bcaf4ace9fc3f32269ff0c86ac475bdf34222e2e72a3e7a",
+  "rules": [
+    {
+      "arity": 3,
+      "item": "",
+      "prefix": [
+        "{out} = {a0} ? {a1} : {a2};"
+      ],
+      "suffix": "",
+      "tag": "Select",
+      "variant": ""
+    },
+    {
+      "arity": 0,
+      "item": "{out}.f_{field} = {value};",
+      "prefix": [
+        "memset(&{out}, 0, sizeof({out}));"
+      ],
+      "suffix": "",
+      "tag": "RecordConstruct",
+      "variant": ""
+    },
+    {
+      "arity": 1,
+      "item": "",
+      "prefix": [
+        "{out} = {a0}.f_{field};"
+      ],
+      "suffix": "",
+      "tag": "RecordProject",
+      "variant": ""
+    },
+    {
+      "arity": 0,
+      "item": "_fp_{line}->u.v_{disc}.f_{field} = {value};",
+      "prefix": [
+        "struct {structure} *_fp_{line} = (struct {structure} *)mncs_arena_alloc(sizeof(struct {structure}));",
+        "_fp_{line}->tag = {disc}U;"
+      ],
+      "suffix": "{out} = _fp_{line};",
+      "tag": "FiniteConstruct",
+      "variant": "boxed"
+    },
+    {
+      "arity": 0,
+      "item": "{out}.u.v_{disc}.f_{field} = {value};",
+      "prefix": [
+        "memset(&{out}, 0, sizeof({out}));",
+        "{out}.tag = {disc}U;"
+      ],
+      "suffix": "",
+      "tag": "FiniteConstruct",
+      "variant": ""
+    },
+    {
+      "arity": 1,
+      "item": "",
+      "prefix": [
+        "{out} = ({a0} != NULL && {a0}->tag == {disc}U);"
+      ],
+      "suffix": "",
+      "tag": "FiniteIsVariant",
+      "variant": "boxed"
+    },
+    {
+      "arity": 1,
+      "item": "",
+      "prefix": [
+        "{out} = ({a0}.tag == {disc}U);"
+      ],
+      "suffix": "",
+      "tag": "FiniteIsVariant",
+      "variant": ""
+    },
+    {
+      "arity": 1,
+      "item": "",
+      "prefix": [
+        "if ({a0} == NULL || {a0}->tag != {disc}U) mncs_trap(\"variant mismatch\");",
+        "{out} = {a0}->u.v_{disc}.f_{field};"
+      ],
+      "suffix": "",
+      "tag": "FinitePayloadProject",
+      "variant": "boxed"
+    },
+    {
+      "arity": 1,
+      "item": "",
+      "prefix": [
+        "if ({a0}.tag != {disc}U) mncs_trap(\"variant mismatch\");",
+        "{out} = {a0}.u.v_{disc}.f_{field};"
+      ],
+      "suffix": "",
+      "tag": "FinitePayloadProject",
+      "variant": ""
+    },
+    {
+      "arity": 0,
+      "item": "(void){value};",
+      "prefix": [
+        "{out}.len = {length}ULL;",
+        "static uint8_t _sd_{line}[] = {{{values}}};"
+      ],
+      "suffix": "{out}.data = _sd_{line};",
+      "tag": "SequenceConstruct",
+      "variant": "static"
+    },
+    {
+      "arity": 0,
+      "item": "_sd_{line}[{idx}] = {value};",
+      "prefix": [
+        "{out}.len = {length}ULL;",
+        "{element} *_sd_{line} = ({element} *)mncs_arena_alloc({length}ULL * sizeof({element}));"
+      ],
+      "suffix": "{out}.data = _sd_{line};",
+      "tag": "SequenceConstruct",
+      "variant": ""
+    },
+    {
+      "arity": 0,
+      "item": "",
+      "prefix": [
+        "{out}.len = {length}ULL;",
+        "{out}.data = NULL;"
+      ],
+      "suffix": "",
+      "tag": "SequenceConstruct",
+      "variant": "empty"
+    },
+    {
+      "arity": 2,
+      "item": "",
+      "prefix": [
+        "if ((int64_t){a1} < 0 || (uint64_t){a1} >= {a0}.len) mncs_trap(\"sequence index out of bounds\");",
+        "{out} = {a0}.data[(uint64_t){a1}];"
+      ],
+      "suffix": "",
+      "tag": "SequenceProject",
+      "variant": ""
+    },
+    {
+      "arity": 1,
+      "item": "",
+      "prefix": [
+        "{out} = {a0}.len;"
+      ],
+      "suffix": "",
+      "tag": "SequenceLength",
+      "variant": ""
+    },
+    {
+      "arity": 3,
+      "item": "",
+      "prefix": [
+        "if ((int64_t){a1} < 0 || (uint64_t){a1} >= {a0}.len || (uint64_t){a1} >= {cap}ULL) mncs_trap(\"sequence replace out of bounds\");",
+        "{element} *_sr_{line} = ({element} *)mncs_arena_alloc({a0}.len * sizeof({element}));",
+        "if ({a0}.len > 0) memcpy(_sr_{line}, {a0}.data, {a0}.len * sizeof({element}));",
+        "_sr_{line}[(uint64_t){a1}] = {a2};",
+        "{out}.len = {a0}.len; {out}.data = _sr_{line};"
+      ],
+      "suffix": "",
+      "tag": "SequenceReplace",
+      "variant": ""
+    },
+    {
+      "arity": 3,
+      "item": "",
+      "prefix": [
+        "if ((int64_t){a1} < 0 || (int64_t){a2} < 0 || (uint64_t){a2} < (uint64_t){a1} || (uint64_t){a2} > {a0}.len || ((uint64_t){a2} - (uint64_t){a1}) > {cap}ULL) mncs_trap(\"invalid view range\");",
+        "{out}.len = (uint64_t){a2} - (uint64_t){a1};",
+        "{out}.data = ({out}.len > 0) ? ({a0}.data + (uint64_t){a1}) : NULL;"
+      ],
+      "suffix": "",
+      "tag": "ViewConstruct",
+      "variant": ""
+    },
+    {
+      "arity": 1,
+      "item": "",
+      "prefix": [
+        "if ({a0}.len > {cap}ULL) mncs_trap(\"view narrow exceeded capacity\");",
+        "{out}.len = {a0}.len; {out}.data = {a0}.data;"
+      ],
+      "suffix": "",
+      "tag": "ViewNarrow",
+      "variant": ""
+    },
+    {
+      "arity": 5,
+      "item": "",
+      "prefix": [
+        "if ((uint64_t){a1} > {a0}.len || (uint64_t){a4} > {a0}.len - (uint64_t){a1}) mncs_trap(\"span copy out of bounds\");",
+        "if ((int64_t){a1} < 0 || (int64_t){a3} < 0 || (int64_t){a4} < 0 || (uint64_t){a1} + (uint64_t){a4} > {cap}ULL || (uint64_t){a3} + (uint64_t){a4} > {a2}.len) mncs_trap(\"span copy out of bounds\");",
+        "{element} *_sc_{line} = ({element} *)mncs_arena_alloc({a0}.len * sizeof({element}));",
+        "if ({a0}.len > 0) memcpy(_sc_{line}, {a0}.data, {a0}.len * sizeof({element}));",
+        "if ((uint64_t){a4} > 0) memcpy(_sc_{line} + (uint64_t){a1}, {a2}.data + (uint64_t){a3}, (uint64_t){a4} * sizeof({element}));",
+        "{out}.len = {a0}.len; {out}.data = _sc_{line};"
+      ],
+      "suffix": "",
+      "tag": "SequenceCopy",
+      "variant": ""
+    },
+    {
+      "arity": 1,
+      "item": "",
+      "prefix": [
+        "if ((int64_t){a0} < 0 || (uint64_t){a0} >= {cap}ULL) mncs_trap(\"bound check failed\");",
+        "{out} = (uint64_t){a0};"
+      ],
+      "suffix": "",
+      "tag": "BoundCheck",
+      "variant": ""
+    },
+    {
+      "arity": 5,
+      "item": "",
+      "prefix": [
+        "if ((int64_t){a1} < 0 || (int64_t){a3} < 0 || (int64_t){a4} < 0 || (uint64_t){a1} + (uint64_t){a4} > {cap}ULL || (uint64_t){a3} + (uint64_t){a4} > {a2}.len) mncs_trap(\"span copy out of bounds\");",
+        "{element} *_sc_{line} = ({element} *)mncs_arena_alloc({a0}.len * sizeof({element}));",
+        "if ({a0}.len > 0) memcpy(_sc_{line}, {a0}.data, {a0}.len * sizeof({element}));",
+        "if ((uint64_t){a4} > 0) memcpy(_sc_{line} + (uint64_t){a1}, {a2}.data + (uint64_t){a3}, (uint64_t){a4} * sizeof({element}));",
+        "{out}.len = {a0}.len; {out}.data = _sc_{line};"
+      ],
+      "suffix": "",
+      "tag": "SequenceCopy",
+      "variant": "frozen"
+    },
+    {
+      "arity": 0,
+      "item": "",
+      "prefix": [
+        "{out} = {callee}({args});"
+      ],
+      "suffix": "",
+      "tag": "Call",
+      "variant": ""
+    },
+    {
+      "arity": 0,
+      "item": "",
+      "prefix": [
+        "{callee}({args});"
+      ],
+      "suffix": "",
+      "tag": "Call",
+      "variant": "void"
+    }
+  ]
+}

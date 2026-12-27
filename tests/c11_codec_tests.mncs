@@ -1,0 +1,13 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_codec;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_codec.v1 as codec;
+
+test scalar_directions() -> (result: TestResult) {
+    let group: codec.Group = codec.scalars();
+    return from_assertion(equals_bool(true, group.forms.len == 10
+        && group.forms[2].text != group.forms[3].text
+        && group.forms[7].text != group.forms[8].text
+        && group.forms[0].text != group.forms[5].text, 12040));
+}

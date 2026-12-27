@@ -7,12 +7,13 @@ import struct
 import subprocess
 import tempfile
 
-from native_vm_artifact import package_native_vm_artifact
+from native_vm_artifact import artifact_bytes, package_native_vm_artifact
 
 ROOT = Path(__file__).resolve().parents[1]
 RECEIPT = ROOT / "evidence/gen9-native-20261225/receipt.json"
 GEN10 = ROOT / "evidence/gen10-native/receipt.json"
 GEN10_SEED = ROOT / ".build/gen10/stage3.elf"
+TRANSPORT_TOOLS = ("project_wire", "specialization", "artifact_type", "artifact_layout", "artifact_digest", "c11_cycles", "artifact_identity", "artifact_dag", "artifact_compact", "source_inventory", "source_map", "artifact_walk", "artifact_json", "artifact_order", "artifact_schema", "artifact_symbol")
 
 
 def digest(data):
@@ -28,30 +29,37 @@ def sequence(raw):
 
 
 def project_bytes(sources, target):
-    """Encode the compiler's ProjectSnapshot, pages, root index and SemanticIdentity."""
+    return project_snapshot(sources, target)[0]
+
+
+def project_snapshot(sources, target):
+    """Bind the emitted project and ordered source hashes to one native snapshot."""
+    from bootstrap_gen9 import run_tool
+
     name = target.encode()
     if not 0 < len(name) <= 512 or not 1 <= len(sources) <= 64:
         raise ValueError("invalid target or project size")
-    fingerprint = hashlib.sha256()
-    descriptors = bytearray()
+    metadata = bytearray(u64(len(sources)))
     pages = []
-    seen = set()
     for label, raw in sources:
         key = label.encode()
-        if not 0 < len(key) <= 256 or key in seen or not 0 < len(raw) <= 1024 * 1024:
+        if len(key) > 256 or len(raw) > 1048576:
             raise ValueError("invalid source size or duplicate project identity")
-        seen.add(key)
-        fingerprint.update(len(raw).to_bytes(8, "big"))
-        fingerprint.update(raw)
-        chunks = [raw[i:i + 1024] for i in range(0, len(raw), 1024)]
-        descriptors.extend(u64(len(chunks)) + u64(len(pages)) + sequence(key) * 2
-                           + u64(1024) + u64(len(raw)))
-        pages.extend(chunks)
-    if len(pages) > 4096:
-        raise ValueError("project exceeds 4096 pages")
-    return (sequence(fingerprint.hexdigest().encode()) + u64(len(sources)) + descriptors
-            + u64(len(pages)) + b"".join(map(sequence, pages)) + u64(len(sources) - 1)
-            + sequence(name.ljust(512, b"\0")) + u64(len(name)) + b"\1")
+        metadata.extend(sequence(key) + u64(len(raw)))
+        pages.extend(sequence(raw[i:i + 1024]) for i in range(0, len(raw), 1024))
+        if len(pages) > 4096:
+            raise ValueError("project exceeds 4096 pages")
+    data = b"".join(pages)
+    snapshot = run_tool("project_wire", metadata + sequence(name) + u64(len(pages)) + data)
+    plan = snapshot["plan"]
+    if plan["error"]:
+        raise ValueError({1: "invalid target or project size",
+                          2: "invalid source size or duplicate project identity",
+                          3: "project exceeds 4096 pages",
+                          4: "source pages disagree with descriptors"}[plan["error"]])
+    payload = (bytes(plan["header"]) + b"".join(map(bytes, plan["rows"]))
+               + bytes(plan["page_count"]) + data + bytes(plan["target"]))
+    return payload, [(label, bytes(snapshot["hashes"][i]).hex()) for i, (label, _) in enumerate(sources)]
 
 
 def decode(node):
@@ -82,8 +90,7 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None,
         revision = receipt["revision"]
     if test_declaration is not None and test_declaration["callable"] != target:
         raise ValueError("test declaration and target differ")
-    payload = project_bytes(sources, target)
-    closure = [(key, digest(raw)) for key, raw in sources]
+    payload, closure = project_snapshot(sources, target)
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         exe = folder / "compiler"
@@ -104,7 +111,7 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None,
                         if item["semantic"] == target), None)
         if test_declaration is not None and not binding:
             raise ValueError("compiler omitted test binding")
-        raw = json.dumps(artifact, sort_keys=True, separators=(",", ":")).encode()
+        raw = artifact_bytes(artifact, sort_keys=True)
         product = folder / "artifact.json"
         product.write_bytes(raw)
         admission = json.loads(subprocess.check_output(

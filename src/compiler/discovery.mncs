@@ -4,15 +4,35 @@ use mncs.compiler.source.v1 as source;
 use mncs.compiler.lexer.v1 as lexer;
 use mncs.compiler.parser.v1 as parser;
 
+// The execution source map counts bytes, including UTF-8 continuation bytes.
+// Carry the previous anchor so every byte before the last body is read once.
+record Position { offset: u64, line: u64, column: u64 }
+fn origin() -> (result: Position) {
+    return Position { offset: 0, line: 1, column: 1 };
+}
+
+fn position_at(pages: [[byte; up_to 1024]; up_to 1024], total: u64, prior: Position, stop: u64) -> (result: Position) {
+    iterate chunk up_to 1024 carrying base: Position = prior {
+        iterate i up_to 1024 carrying pos: Position = base {
+            if pos.offset >= stop { return pos; }
+            let newline: bool = source.byte_at_global<1024, 1024>(pages, 1024, total, pos.offset) == 10;
+            next pos = Position { offset: pos.offset + 1, line: select(newline, pos.line + 1, pos.line),
+                                  column: select(newline, 1, pos.column + 1) };
+        }
+        next base = pos;
+    }
+    return base;
+}
+
 // Original byte offsets, including trivia. Kinds 12 and 28 follow token-kinds.
 // Kind 100 is a declaration-context test. Never reserve "test" in a path.
-record Item { kind: u64, start: u64, name_start: u64, name_end: u64, end: u64, body: u64, replacement: [byte; 4] }
+record Item { kind: u64, start: u64, name_start: u64, name_end: u64, end: u64, body: u64, declaration_pos: Position, body_pos: Position, replacement: [byte; 4] }
 enum Rows { Empty, More { item: Item, rest: Rows } }
-record Scan { cursor: u64, depth: u64, fresh: bool, active: Item, rows: Rows, count: u64, ok: bool }
+record Scan { anchor: Position, cursor: u64, depth: u64, fresh: bool, active: Item, rows: Rows, count: u64, ok: bool }
 record Inventory { version_start: u64, version_end: u64, first: u64, last: u64, rows: Rows, ok: bool, offset: u64 }
 
 fn blank() -> (result: Item) {
-    return Item { kind: 0, start: 0, name_start: 0, name_end: 0, end: 0, body: 0, replacement: [0; 4] };
+    return Item { kind: 0, start: 0, name_start: 0, name_end: 0, end: 0, body: 0, declaration_pos: origin(), body_pos: origin(), replacement: [0; 4] };
 }
 
 fn word(pages: [[byte; up_to 1024]; up_to 1024], total: u64, at: u64) -> (result: bool) {
@@ -22,10 +42,50 @@ fn word(pages: [[byte; up_to 1024]; up_to 1024], total: u64, at: u64) -> (result
         && source.byte_at_global<1024, 1024>(pages, 1024, total, at + 3) == 116;
 }
 
-fn close_item(st: Scan, stop: u64) -> (result: Scan) {
+// Compare the original UTF-8 bytes across page boundaries, without truncation.
+fn same_name(pages: [[byte; up_to 1024]; up_to 1024], total: u64, a: Item, b: Item) -> (result: bool) {
+    let size: u64 = a.name_end - a.name_start;
+    if b.kind == 28 || size != b.name_end - b.name_start { return false; }
+    iterate page up_to 1024 carrying base: u64 = 0 {
+        iterate i up_to 1024 carrying pos: u64 = base {
+            if pos >= size { return true; }
+            if source.byte_at_global<1024, 1024>(pages, 1024, total, a.name_start + pos)
+                != source.byte_at_global<1024, 1024>(pages, 1024, total, b.name_start + pos) { return false; }
+            next pos = pos + 1;
+        }
+        next base = pos;
+    }
+    return true;
+}
+
+fn unique_name(pages: [[byte; up_to 1024]; up_to 1024], total: u64, st: Scan) -> (result: bool) {
+    iterate i up_to 1024 carrying rows: Rows = st.rows {
+        if i >= st.count { return true; }
+        let prior: Item = match rows {
+            Empty => blank(),
+            More { item: h, rest: t } => h
+        };
+        if same_name(pages, total, st.active, prior) { return false; }
+        next rows = match rows {
+            Empty => Rows.Empty,
+            More { item: h, rest: t } => t
+        };
+    }
+    return true;
+}
+
+fn close_item(pages: [[byte; up_to 1024]; up_to 1024], total: u64, st: Scan, stop: u64) -> (result: Scan) {
     let done: Scan = Scan { ..st, cursor: stop, depth: 0, fresh: true, active: blank() };
     if st.active.kind == 0 { return done; }
     if st.count >= 1024 { return Scan { ..st, ok: false }; }
+    if st.active.kind != 28 {
+        if st.active.start >= st.active.body || st.active.body >= stop || stop > total { return Scan { ..st, ok: false }; }
+        if !unique_name(pages, total, st) { return Scan { ..st, ok: false }; }
+        let start: Position = position_at(pages, total, st.anchor, st.active.start);
+        let body: Position = position_at(pages, total, start, st.active.body);
+        let located: Item = Item { ..st.active, end: stop, declaration_pos: start, body_pos: body };
+        return Scan { ..done, anchor: body, count: st.count + 1, rows: Rows.More { item: located, rest: st.rows } };
+    }
     let value: Item = Item { ..st.active, end: stop };
     return Scan { ..done, count: st.count + 1, rows: Rows.More { item: value, rest: st.rows } };
 }
@@ -42,13 +102,13 @@ fn advance(pages: [[byte; up_to 1024]; up_to 1024], total: u64, st: Scan, tok: l
     if tok.kind == 67 { return Scan { ..moved, depth: st.depth + 1 }; }
     if tok.kind == 68 {
         if st.depth == 0 { return bad; }
-        if st.depth == 1 { return close_item(st, tok.end); }
+        if st.depth == 1 { return close_item(pages, total, st, tok.end); }
         return Scan { ..moved, depth: st.depth - 1 };
     }
     if st.depth != 0 { return moved; }
     if tok.kind == 63 {
         if st.active.kind == 12 || st.active.kind == 100 { return moved; }
-        return close_item(st, tok.end);
+        return close_item(pages, total, st, tok.end);
     }
     if !st.fresh {
         if st.active.kind == 28 && (tok.kind == 4 || tok.kind == 10) && st.active.name_end == st.cursor {
@@ -69,7 +129,7 @@ fn advance(pages: [[byte; up_to 1024]; up_to 1024], total: u64, st: Scan, tok: l
         if left.kind != 65 || right.kind != 66 || left.diagnostic != 0 || right.diagnostic != 0 { return bad; }
     }
     let item: Item = Item { kind: select(check, 100, tok.kind), start: tok.start,
-                            name_start: name.start, name_end: name.end, end: 0, body: 0, replacement: [102, 110, 32, 32] };
+                            name_start: name.start, name_end: name.end, end: 0, body: 0, declaration_pos: origin(), body_pos: origin(), replacement: [102, 110, 32, 32] };
     return Scan { ..moved, cursor: name.end, active: item };
 }
 
@@ -77,7 +137,7 @@ fn discover(pages: [[byte; up_to 1024]; up_to 1024], total: u64) -> (result: Inv
     let head: parser.Header = parser.header_global<1024, 1024>(pages, 1024, total);
     let error: Inventory = Inventory { version_start: 0, version_end: 0, first: 0, last: 0, ok: false, offset: head.start, rows: Rows.Empty };
     if head.code != 0 { return error; }
-    let seed: Scan = Scan { cursor: head.next_offset, depth: 0, fresh: true,
+    let seed: Scan = Scan { anchor: origin(), cursor: head.next_offset, depth: 0, fresh: true,
                             active: blank(), rows: Rows.Empty, count: 0, ok: true };
     iterate chunk up_to 1024 carrying outer: Scan = seed {
         iterate i up_to 1024 carrying st: Scan = outer {

@@ -1,0 +1,20 @@
+mncs 0.19;
+module mncs.compiler.tests.artifact_symbol;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.artifact_symbol.v1 as ids;
+
+test scoped_ordinals() -> (result: TestResult) {
+    let a: ids.Item = ids.Item { owner: [102], kind: 2, first: 0, second: 13, name: [] };
+    let b: ids.Item = ids.Item { owner: [102], kind: 3, first: 9, second: 0, name: [] };
+    let rows: [ids.Row; up_to 1024] = ids.emit([a,b]);
+    let first: [byte; up_to 1080] = [102,58,98,48,58,105,49,51];
+    let second: [byte; up_to 1080] = [102,58,105,116,101,114,58,57];
+    return from_assertion(equals_bool(true, rows.len == 2 && rows[0].text == first && rows[1].text == second, 12076));
+}
+
+test invalid_request() -> (result: TestResult) {
+    let a: ids.Item = ids.Item { owner: [102], kind: 5, first: 0, second: 0, name: [97] };
+    let row: ids.Row = ids.render(a);
+    return from_assertion(equals_bool(true, row.text.len == 0, 12077));
+}
