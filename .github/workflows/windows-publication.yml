@@ -1,0 +1,70 @@
+name: Windows structured publication
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'bootstrap/gen10/**'
+      - '.github/workflows/windows-publication.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      MNCS_LIBRARY_PATH: ${{ github.workspace }}/mncs-stdlib/library
+      MNCS_TEST_ROOT: ${{ github.workspace }}/mncs-test
+      MNCS_STDLIB_ROOT: ${{ github.workspace }}/mncs-stdlib
+      MNCS_NATIVE_APPLICATION_CACHE_DIR: ${{ github.workspace }}/compiler-cache
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: compiler
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-lineage
+          ref: beb5f63519c8de6131e64c6ebe6670b5d19c31b4
+          path: lineage
+          persist-credentials: false
+      # The full Test tree contains a fixture named nul.json, reserved on Windows.
+      - name: Extract the pinned native Test runtime
+        shell: bash
+        run: |
+          git init mncs-test
+          git -C mncs-test fetch --depth=1 https://github.com/epi13/mncs-test.git 312bb983067d60b160424fe5397e9a53b917dad5
+          for tree in native native-applications schemas; do
+            git -C mncs-test archive --prefix="$tree/" "FETCH_HEAD:$tree" | tar -x -C mncs-test
+          done
+          git -C mncs-test show FETCH_HEAD:mncs-test.toml > mncs-test/mncs-test.toml
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-stdlib
+          ref: 90eaa0c5a94355ab7f3ecaf46c0f93c79d62e4b0
+          path: mncs-stdlib
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-language
+          ref: 3ddafb425daafc7ac5062588414425116f8e3b76
+          path: mncs-language
+          persist-credentials: false
+      # Last archived compiler workspace before the Language source split.
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-language
+          ref: f06513c35583ab74258b360ca4a903d9b487f14f
+          path: bootstrap
+          persist-credentials: false
+      - name: Apply the Gen-10 runtime update
+        working-directory: bootstrap
+        run: git apply ../compiler/bootstrap/gen10/windows-publication.patch
+      - name: Exercise structured publication
+        working-directory: bootstrap
+        run: cargo test --locked -p mncs-model --lib structured::tests::
+      - name: Build the patched Gen-10 CLI
+        working-directory: bootstrap
+        run: cargo build --locked -p mncs-cli
+      - name: Publish the specialist G2 record twice
+        working-directory: lineage
+        run: python ../compiler/bootstrap/gen10/verify.py ../bootstrap/target/debug/mncs.exe
