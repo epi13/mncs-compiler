@@ -214,38 +214,65 @@ class _Form(NamedTuple):
     margin: str = ""
 
 
-def _spill_rows(text, values):
-    """Ship the unresolved template and parallel slices of the binding table."""
+def _spill_text(text):
     from gen9 import sequence, u64
 
     source = text.encode("utf-8", "surrogatepass")
     chunks = [source[i:i + 256] for i in range(0, len(source), 256)]
-    spans = u64(len(chunks)) + b"".join(u64(0) + sequence(chunk) for chunk in chunks)
-    table = [(sequence(key.encode()), value.encode("utf-8", "surrogatepass")) for key, value in values]
-    slices = [u64(len(table)) + b"".join(key + sequence(raw[i:i + 256]) for key, raw in table)
-              for i in range(0, max(1, max(len(raw) for _, raw in table)), 256)]
-    runs = source.count(0)
-    if runs % 2:
-        raise ValueError("incomplete native C11 reference")
-    for ordinal in range(runs + 1):
-        for bindings in slices if ordinal % 2 else (bytes(8),):
-            yield _Statement("", part=9 + ordinal, spans=spans, bindings=bindings)
+    return u64(len(chunks)) + b"".join(u64(0) + sequence(chunk) for chunk in chunks)
+
+
+def _spill_schedule(pending):
+    """Send page-local references and receive the depth and ordered slots."""
+    from gen9 import sequence, u64
+
+    positions = {}
+    requests = []
+    for index, (form, _, text) in enumerate(pending):
+        bindings = []
+        for key, value in form.values.items():
+            prior = positions.get(id(value)) if isinstance(value, _Form) else None
+            link = b"" if prior is None else struct.pack("<H", prior)
+            bindings.append(sequence(key.encode()) + sequence(link))
+        requests.append([_Statement("", part=4096, spans=_spill_text(text),
+                                    bindings=u64(len(bindings)) + b"".join(bindings))])
+        positions[id(form)] = index
+
+    batches = []
+    for item, plan in zip(pending, _render_functions(requests, separator=b""), strict=True):
+        keys = tuple(item[0].values)
+        if len(plan) < 3 or plan[0] >= 128 or plan[1] >= 32 or max(plan[2:]) >= len(keys):
+            raise ValueError("invalid native C11 spill schedule")
+        depth = plan[0] + 128 * plan[1]
+        if depth > len(batches):
+            raise ValueError("missing native C11 spill batch")
+        if depth == len(batches):
+            batches.append([])
+        batches[depth].append((*item, tuple(keys[i] for i in plan[2:])))
+    return batches
+
+
+def _spill_rows(text, values):
+    """Only transport slices of the slot requested by each native run."""
+    from gen9 import sequence, u64
+
+    spans = _spill_text(text)
+    for index, (key, value) in enumerate(values):
+        yield _Statement("", part=9 + 2 * index, spans=spans)
+        name = u64(1) + sequence(key.encode())
+        raw = value.encode("utf-8", "surrogatepass")
+        for start in range(0, max(1, len(raw)), 256):
+            yield _Statement("", part=10 + 2 * index, spans=spans,
+                             bindings=name + sequence(raw[start:start + 256]))
+    yield _Statement("", part=9 + 2 * len(values), spans=spans)
 
 
 def _resolve_spills(pending, results):
-    # Independent rows share one dispatch. A dependent row can enter a
-    # later batch as soon as its earlier expressions have completed.
-    levels, batches = {}, []
-    for form, margin, text in pending:
-        level = max((levels.get(id(v), -1) + 1 for v in form.values.values() if isinstance(v, _Form)), default=0)
-        levels[id(form)] = level
-        if level == len(batches):
-            batches.append([])
-        batches[level].append((form, margin, text))
-    for batch in batches:
+    for batch in _spill_schedule(pending):
         groups = {}
-        for form, margin, text in batch:
-            values = tuple((k, results[id(v)] if isinstance(v, _Form) else str(v)) for k, v in form.values.items())
+        for form, margin, text, keys in batch:
+            values = tuple((k, results[id(v)] if isinstance(v, _Form) else str(v))
+                           for k in keys for v in (form.values[k],))
             groups.setdefault((text, values), []).append((id(form), margin))
         requests = (list(_spill_rows(text, values)) for text, values in groups)
         for targets, raw in zip(groups.values(), _render_functions(requests, separator=b""), strict=True):

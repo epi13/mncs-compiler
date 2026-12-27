@@ -715,10 +715,35 @@ int main(int argc, char **argv) {
         self.assertEqual(output[id(rows[-1])], "(λ{field}:λ{field})")
         self.assertEqual(pages, [4096, 2])
 
+    def test_spill_schedule_tracks_only_used_slots(self):
+        root = c11._Form("{x}", dict(x="wide"))
+        child = c11._Form("{x}", dict(x=root))
+        sibling = c11._Form("{y}", dict(x=child, y="independent"))
+        joined = c11._Form("{a}{b}{a}", dict(a=child, b=sibling))
+        rows = [(root, "", "\0x\0"), (child, "", "\0x\0"), (sibling, "", "\0y\0"),
+                (joined, "", "\0a\0\0b\0\0a\0")]
+        batches = list(c11._spill_schedule(rows))
+        self.assertEqual([[item[3] for item in batch] for batch in batches],
+                         [[("x",), ("y",)], [("x",)], [("a", "b", "a")]])
+        with self.assertRaises(ValueError):
+            list(c11._spill_schedule([(root, "", "\0missing\0")]))
+        with self.assertRaises(ValueError):
+            list(c11._spill_schedule([(root, "", "\0x")]))
+
+    def test_spill_schedule_full_page_depth(self):
+        prior = "first"
+        pending = []
+        for _ in range(4096):
+            prior = c11._Form("{x}", dict(x=prior))
+            pending.append((prior, "", "\0x\0"))
+        batches = list(c11._spill_schedule(pending))
+        self.assertEqual(len(batches), 4096)
+        self.assertIs(batches[-1][0][0], prior)
+
     def test_wide_slots_cross_byte_and_page_boundaries(self):
         # The first UTF-8 sequence straddles two slices. A repeated slot
         # crosses the 4096-row boundary in a single logical expression.
-        x = ("a" * 255 + "λ{arg}\0x\0") * 1400
+        x = ("a" * 255 + "λ{arg}\0x\0") * 2100
         y = "{x}\0y\0"
         form = c11._Form("({x}){y}{x}", dict(x=x, y=y))
         child = c11._Form("[{path}]", dict(path=form))

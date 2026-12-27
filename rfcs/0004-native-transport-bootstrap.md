@@ -154,10 +154,18 @@ different row's namespace.
 
 The host queues expressions before their uses and supplies completed
 values from earlier pages. Fallback bindings contain a key between NUL
-bytes. Literal C templates contain no NUL. The adapter groups pending
-expressions by dependency depth and supplies the unresolved template
-as spans. Parts 9 and above select successive runs, starting with the
-leading literal at 9 and the first binding at 10. MNCS scans the template
+bytes. Literal C templates contain no NUL. Part 4096 schedules pending rows. Each
+binding contains a key and either an empty link or the two-byte index
+of an earlier pending row. MNCS scans the template spans and returns
+two base-128 digits, least significant first, for the dependency depth, followed by
+one binding index per occurrence. This encoding excludes byte 255.
+Unused keys create no edges. The first batch has depth zero. Every
+dependent row runs one batch after its deepest referenced predecessor.
+Missing slots, unfinished keys and invalid references fail the page.
+
+The adapter groups rows at the returned depths and sends only slices
+of the requested binding. The renderer numbers successive runs,
+starting with the leading literal at 9 and the first binding at 10. MNCS scans the template
 for delimiters, validates the requested key and emits the corresponding
 slice of the binding table. Subsequent slices repeat the same part.
 Empty slices contribute no bytes. Values can contain NUL and span

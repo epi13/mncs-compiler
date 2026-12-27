@@ -271,11 +271,16 @@ fn spill_range(row: Statement, buf: [byte; 2048], start: u64, end: u64) -> (resu
 
 record Run { start: u64, ordinal: u64 }
 
-fn spill(row: Statement) -> (result: [byte; up_to 2048]) {
+fn spill_text(row: Statement) -> (result: Cursor) {
     let init: Cursor = Cursor { buf: [0; 2048], used: 0, start: 0, hole: false, ok: true };
     iterate i over row.spans carrying text: Cursor = init {
         next text = extend(text, row.spans[i].text);
     }
+    return text;
+}
+
+fn spill(row: Statement) -> (result: [byte; up_to 2048]) {
+    let text: Cursor = spill_text(row);
     if !text.ok { return []; }
     let source: [byte; up_to 2048] = text.buf[0..text.used];
     iterate i over source carrying run: Run = Run { start: 0, ordinal: 9 } {
@@ -288,8 +293,69 @@ fn spill(row: Statement) -> (result: [byte; up_to 2048]) {
     return spill_range(row, text.buf, run.start, text.used);
 }
 
+// Part 4096 plans one pending expression. Two base-128 digits encode
+// the batch depth, followed by binding indices in occurrence order.
+// Only slots present in the unresolved text create dependencies.
+record Schedule { slots: [byte; 2048], used: u64, depth: u64, start: u64 }
+
+fn prior_depth(line: [byte; up_to 2048]) -> (result: u64) {
+    if line.len < 3 { return 4096; }
+    if line[0] > 127 || line[1] > 31 { return 4096; }
+    return 1 + (line[0] as u64) + 128 * (line[1] as u64);
+}
+
+fn binding_depth(link: [byte; up_to 256], index: u64, blocks: [Block; 64],
+                 lines: [[byte; up_to 2048]; 64]) -> (result: u64) {
+    if link.len == 0 { return 0; }
+    if link.len != 2 { return 4096; }
+    let prior: u64 = (link[0] as u64) + 256 * (link[1] as u64);
+    if prior >= index { return 4096; }
+    if prior / 64 == index / 64 { return prior_depth(lines[prior % 64]); }
+    if prior % 64 >= blocks[prior / 64].chunks.len { return 4096; }
+    return prior_depth(blocks[prior / 64].chunks[prior % 64]);
+}
+
+fn schedule_slot(s: Schedule, key: [byte; up_to 16], row: Statement, index: u64,
+                 blocks: [Block; 64], lines: [[byte; up_to 2048]; 64]) -> (result: Schedule) {
+    iterate j over row.bindings carrying missing: Schedule = Schedule { ..s, depth: 4096 } {
+        if row.bindings[j].key == key {
+            let depth: u64 = binding_depth(row.bindings[j].text, index, blocks, lines);
+            return Schedule { slots: replace(s.slots, s.used, j as byte), used: s.used + 1,
+                start: 0, depth: select(depth > s.depth, depth, s.depth) };
+        }
+        next missing = missing;
+    }
+    return missing;
+}
+
+fn schedule_step(s: Schedule, source: [byte; up_to 2048], i: u64, row: Statement,
+                 index: u64, blocks: [Block; 64], lines: [[byte; up_to 2048]; 64]) -> (result: Schedule) {
+    if source[i] != 0 { return s; }
+    if s.start == 0 { return Schedule { ..s, start: i + 1 }; }
+    if i == s.start || i - s.start > 16 { return Schedule { ..s, depth: 4096 }; }
+    let key: [byte; up_to 16] = source[s.start..i];
+    return schedule_slot(s, key, row, index, blocks, lines);
+}
+
+fn schedule(row: Statement, index: u64, blocks: [Block; 64],
+            lines: [[byte; up_to 2048]; 64]) -> (result: [byte; up_to 2048]) {
+    let text: Cursor = spill_text(row);
+    if !text.ok { return []; }
+    let source: [byte; up_to 2048] = text.buf[0..text.used];
+    let init: Schedule = Schedule { slots: [0; 2048], used: 2, depth: 0, start: 0 };
+    iterate i over source carrying s: Schedule = init {
+        if s.depth >= 4096 { return []; }
+        next s = schedule_step(s, source, i, row, index, blocks, lines);
+    }
+    if s.depth >= 4096 || s.start != 0 || s.used == 2 { return []; }
+    let head: [byte; 2048] = replace(replace(s.slots, 0, (s.depth % 128) as byte), 1, (s.depth / 128) as byte);
+    let out: [byte; 2048] = replace(head, s.used, 10);
+    return out[0..s.used + 1];
+}
+
 fn page_line(row: Statement, index: u64, blocks: [Block; 64],
              lines: [[byte; up_to 2048]; 64]) -> (result: [byte; up_to 2048]) {
+    if row.part == 4096 { return schedule(row, index, blocks, lines); }
     if row.part >= 9 { return spill(row); }
     if row.part == 8 { return dependent(row, index, blocks, lines); }
     return render(row);

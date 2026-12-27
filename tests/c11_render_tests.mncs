@@ -164,3 +164,18 @@ test spill_segments() -> (result: TestResult) {
         renderer.spill(renderer.Statement { ..source, part: 10 }) == middle &&
         renderer.spill(renderer.Statement { ..source, part: 11 }) == right && bad.len == 0, 12936));
 }
+
+test spill_schedule() -> (result: TestResult) {
+    let base: renderer.Statement = row([]);
+    let text: renderer.Span = renderer.Span { key: [], text: [0,98,0,0,97,0,0,98,0] };
+    let a: renderer.Span = renderer.Span { key: [97], text: [] };
+    let b: renderer.Span = renderer.Span { key: [98], text: [] };
+    let link: renderer.Span = renderer.Span { ..b, text: [0,0] };
+    let first: renderer.Statement = renderer.Statement { ..base, part: 4096, spans: [text], bindings: [a,b] };
+    let second: renderer.Statement = renderer.Statement { ..first, bindings: [a,link] };
+    let page: renderer.Page = renderer.emit([first,second]);
+    let bad: renderer.Page = renderer.emit([second]);
+    let expected: [byte; up_to 2048] = [1,0,1,0,1,255];
+    if page.after || !bad.after { return from_assertion(equals_bool(true, false, 12937)); }
+    return from_assertion(equals_bool(true, page.blocks[0].chunks[1] == expected && bad.blocks.len == 0, 12937));
+}

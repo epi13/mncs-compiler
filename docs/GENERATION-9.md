@@ -420,7 +420,11 @@ expressions before their uses. The [renderer](../src/compiler/c11_render.mncs)
 binds named slots in all 57 forms, type names and driver templates.
 MNCS reuses completed expressions of up to 128 bytes inside a page,
 including across 64-row block boundaries. The adapter carries results
-between pages and schedules dependent rows in order. MNCS scans
+between pages. MNCS selects the referenced slots in occurrence order
+and computes the earliest batch for each unresolved expression. The
+[scheduling replay](../evidence/gen10-native/c11-spill-schedule-replay.json)
+compares a 4,096-row graph with 16,091 slot occurrences against an
+independent calculation covering 42 batches. MNCS scans
 unresolved templates, selects named bindings and emits wide values
 in 256-byte slices without rescanning inserted text. The
 [wide binding replay](../evidence/gen10-native/c11-spill-replay.json)
