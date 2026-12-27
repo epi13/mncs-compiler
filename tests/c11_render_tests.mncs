@@ -149,3 +149,18 @@ test prior_expression() -> (result: TestResult) {
     if page.after || !bad.after { return from_assertion(equals_bool(true, false, 12935)); }
     return from_assertion(equals_bool(true, page.blocks[0].chunks[1] == expected && bad.blocks.len == 0, 12935));
 }
+
+test spill_segments() -> (result: TestResult) {
+    let base: renderer.Statement = row([]);
+    let a: renderer.Span = renderer.Span { key: [], text: [40,0,120] };
+    let b: renderer.Span = renderer.Span { key: [], text: [0,41] };
+    let value: renderer.Span = renderer.Span { key: [120], text: [0,120,0,123,125] };
+    let source: renderer.Statement = renderer.Statement { ..base, part: 9, spans: [a,b], bindings: [value] };
+    let left: [byte; up_to 2048] = [40,10];
+    let middle: [byte; up_to 2048] = [0,120,0,123,125,10];
+    let right: [byte; up_to 2048] = [41,10];
+    let bad: [byte; up_to 2048] = renderer.spill(renderer.Statement { ..source, part: 10, bindings: [] });
+    return from_assertion(equals_bool(true, renderer.spill(source) == left &&
+        renderer.spill(renderer.Statement { ..source, part: 10 }) == middle &&
+        renderer.spill(renderer.Statement { ..source, part: 11 }) == right && bad.len == 0, 12936));
+}

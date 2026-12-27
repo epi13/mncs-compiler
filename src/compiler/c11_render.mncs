@@ -249,8 +249,48 @@ fn dependent(row: Statement, index: u64, blocks: [Block; 64],
     return line_bytes(Statement { ..row, part: 7, bindings: resolved[0..row.bindings.len] });
 }
 
+// A spilled row alternates literal runs and NUL-delimited binding names.
+// Each request selects one run. Slices of a wide binding use the same
+// ordinal, so bytes supplied by the caller never re-enter the scanner.
+fn spill_range(row: Statement, buf: [byte; 2048], start: u64, end: u64) -> (result: [byte; up_to 2048]) {
+    if (row.part - 9) % 2 == 0 {
+        let literal: [byte; up_to 2048] = buf[start..end];
+        let blank: [byte; 2048] = [0; 2048];
+        let data: [byte; 2048] = copy_span(blank, 0, literal, 0, literal.len);
+        let line: [byte; 2048] = replace(data, literal.len, 10);
+        return line[0..literal.len + 1];
+    }
+    if end == start || end - start > 16 { return []; }
+    let key: [byte; up_to 16] = buf[start..end];
+    let init: Cursor = Cursor { buf: [0; 2048], used: 0, start: 0, hole: false, ok: true };
+    let value: Cursor = lookup(init, row, key);
+    if !value.ok { return []; }
+    let line: [byte; 2048] = replace(value.buf, value.used, 10);
+    return line[0..value.used + 1];
+}
+
+record Run { start: u64, ordinal: u64 }
+
+fn spill(row: Statement) -> (result: [byte; up_to 2048]) {
+    let init: Cursor = Cursor { buf: [0; 2048], used: 0, start: 0, hole: false, ok: true };
+    iterate i over row.spans carrying text: Cursor = init {
+        next text = extend(text, row.spans[i].text);
+    }
+    if !text.ok { return []; }
+    let source: [byte; up_to 2048] = text.buf[0..text.used];
+    iterate i over source carrying run: Run = Run { start: 0, ordinal: 9 } {
+        if source[i] == 0 && run.ordinal == row.part {
+            return spill_range(row, text.buf, run.start, i);
+        }
+        next run = select(source[i] == 0, Run { start: i + 1, ordinal: run.ordinal + 1 }, run);
+    }
+    if run.ordinal != row.part || (row.part - 9) % 2 != 0 { return []; }
+    return spill_range(row, text.buf, run.start, text.used);
+}
+
 fn page_line(row: Statement, index: u64, blocks: [Block; 64],
              lines: [[byte; up_to 2048]; 64]) -> (result: [byte; up_to 2048]) {
+    if row.part >= 9 { return spill(row); }
     if row.part == 8 { return dependent(row, index, blocks, lines); }
     return render(row);
 }

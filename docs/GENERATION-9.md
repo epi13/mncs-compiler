@@ -420,7 +420,11 @@ expressions before their uses. The [renderer](../src/compiler/c11_render.mncs)
 binds named slots in all 57 forms, type names and driver templates.
 MNCS reuses completed expressions of up to 128 bytes inside a page,
 including across 64-row block boundaries. The adapter carries results
-between pages and expands oversized or unresolved bindings. The
+between pages and schedules dependent rows in order. MNCS scans
+unresolved templates, selects named bindings and emits wide values
+in 256-byte slices without rescanning inserted text. The
+[wide binding replay](../evidence/gen10-native/c11-spill-replay.json)
+compares 112 reader and printer outputs and 256 randomized forms. The
 [path replay](../evidence/gen10-native/c11-paths-replay.json) compares
 112 reader and printer outputs before and after this change. The [named binding replay](../evidence/gen10-native/c11-named-replay.json)
 compares 112 reader and printer outputs against the previous formatter. The [traversal replay](../evidence/gen10-native/codec-walk-replay.json)

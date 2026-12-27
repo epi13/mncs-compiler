@@ -154,9 +154,15 @@ different row's namespace.
 
 The host queues expressions before their uses and supplies completed
 values from earlier pages. Fallback bindings contain a key between NUL
-bytes. Literal C templates contain no NUL. The adapter expands each
-remaining reference once, including opaque values containing NUL and
-expressions whose indentation exceeds the template capacity.
+bytes. Literal C templates contain no NUL. The adapter groups pending
+expressions by dependency depth and supplies the unresolved template
+as spans. Parts 9 and above select successive runs, starting with the
+leading literal at 9 and the first binding at 10. MNCS scans the template
+for delimiters, validates the requested key and emits the corresponding
+slice of the binding table. Subsequent slices repeat the same part.
+Empty slices contribute no bytes. Values can contain NUL and span
+multiple pages. The adapter concatenates the returned bytes before
+UTF-8 decoding and restores indentation that exceeded the template limit.
 
 Each result fragment occupies at most 2,048 bytes including the delimiter.
 The byte writer replaces its final LF with 255, which cannot appear in

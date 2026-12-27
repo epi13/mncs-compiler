@@ -214,6 +214,46 @@ class _Form(NamedTuple):
     margin: str = ""
 
 
+def _spill_rows(text, values):
+    """Ship the unresolved template and parallel slices of the binding table."""
+    from gen9 import sequence, u64
+
+    source = text.encode("utf-8", "surrogatepass")
+    chunks = [source[i:i + 256] for i in range(0, len(source), 256)]
+    spans = u64(len(chunks)) + b"".join(u64(0) + sequence(chunk) for chunk in chunks)
+    table = [(sequence(key.encode()), value.encode("utf-8", "surrogatepass")) for key, value in values]
+    slices = [u64(len(table)) + b"".join(key + sequence(raw[i:i + 256]) for key, raw in table)
+              for i in range(0, max(1, max(len(raw) for _, raw in table)), 256)]
+    runs = source.count(0)
+    if runs % 2:
+        raise ValueError("incomplete native C11 reference")
+    for ordinal in range(runs + 1):
+        for bindings in slices if ordinal % 2 else (bytes(8),):
+            yield _Statement("", part=9 + ordinal, spans=spans, bindings=bindings)
+
+
+def _resolve_spills(pending, results):
+    # Independent rows share one dispatch. A dependent row can enter a
+    # later batch as soon as its earlier expressions have completed.
+    levels, batches = {}, []
+    for form, margin, text in pending:
+        level = max((levels.get(id(v), -1) + 1 for v in form.values.values() if isinstance(v, _Form)), default=0)
+        levels[id(form)] = level
+        if level == len(batches):
+            batches.append([])
+        batches[level].append((form, margin, text))
+    for batch in batches:
+        groups = {}
+        for form, margin, text in batch:
+            values = tuple((k, results[id(v)] if isinstance(v, _Form) else str(v)) for k, v in form.values.items())
+            groups.setdefault((text, values), []).append((id(form), margin))
+        requests = (list(_spill_rows(text, values)) for text, values in groups)
+        for targets, raw in zip(groups.values(), _render_functions(requests, separator=b""), strict=True):
+            rendered = raw.decode("utf-8", "surrogatepass")
+            for key, margin in targets:
+                results[key] = margin + rendered
+
+
 def _render_forms(forms):
     """Send prior-row links inside each page. Carry only completed values across pages."""
     from gen9 import sequence, u64
@@ -253,14 +293,13 @@ def _render_forms(forms):
                                         bindings=u64(len(pairs)) + b"".join(pairs),
                                         spans=u64(len(links)) + b"".join(links) if linked else bytes(8))])
 
+        pending = []
         for form, margin, text in zip(page, margins, _render_functions(requests), strict=True):
             if "\0" in text:
-                parts = text.split("\0")
-                for i in range(1, len(parts), 2):
-                    value = form.values[parts[i]]
-                    parts[i] = results[id(value)] if isinstance(value, _Form) else str(value)
-                text = "".join(parts)
-            results[id(form)] = margin + text
+                pending.append((form, margin, text))
+            else:
+                results[id(form)] = margin + text
+        _resolve_spills(pending, results)
     return results
 
 
@@ -823,7 +862,7 @@ def _render_functions(functions, separator="\n"):
             if part == 6:
                 carry.extend(text)
                 text = carry
-            lines[i] = text.decode("utf-8", "surrogatepass")
+            lines[i] = bytes(text) if isinstance(separator, bytes) else text.decode("utf-8", "surrogatepass")
             if part == 6:
                 carry.clear()
         slots.clear()

@@ -715,6 +715,16 @@ int main(int argc, char **argv) {
         self.assertEqual(output[id(rows[-1])], "(λ{field}:λ{field})")
         self.assertEqual(pages, [4096, 2])
 
+    def test_wide_slots_cross_byte_and_page_boundaries(self):
+        # The first UTF-8 sequence straddles two slices. A repeated slot
+        # crosses the 4096-row boundary in a single logical expression.
+        x = ("a" * 255 + "λ{arg}\0x\0") * 1400
+        y = "{x}\0y\0"
+        form = c11._Form("({x}){y}{x}", dict(x=x, y=y))
+        child = c11._Form("[{path}]", dict(path=form))
+        actual = c11._render_forms([form, child])
+        self.assertEqual(actual[id(child)], "[(" + x + ")" + y + x + "]")
+
     def test_nested_codec_references_cross_pages(self):
         field = "Ω{x}\0base\0" * 400
         path = c11._Form("{x}.f_{field}", dict(x="a", field=field))
