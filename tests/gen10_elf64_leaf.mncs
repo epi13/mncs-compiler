@@ -24,3 +24,12 @@ test reject_unsupported_leaf() -> (result: TestResult) {
     return from_assertion(equals_bool(true, host.len == 0 && checked.len == 0
         && div.len == 0 && narrow.len == 0 && negative.len == 0, 12095));
 }
+
+test executable_layout_and_refusal() -> (result: TestResult) {
+    let x: [byte; up_to 216] = elf.executable(3, 258, 7);
+    let bad: [byte; up_to 216] = elf.executable(4, 1, 0);
+    return from_assertion(equals_bool(true, bad.len == 0 && x.len == 216
+        && x[16] == 2 && x[24] == 176 && x[26] == 64 && x[56] == 2
+        && x[68] == 5 && x[124] == 6 && x[178] == 2 && x[179] == 1
+        && x[188] == 7 && x[211] == 15 && x[212] == 5, 12101));
+}

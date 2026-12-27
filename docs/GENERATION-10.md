@@ -396,3 +396,43 @@ the new producer and rerun. The native binding itself and the isolated
 the seed sizes and digests, projected operation sets and the Python Call
 transport with mocked planner and encoder boundaries. Live provider
 and ELF execution were qualified only on Fedora.
+
+## Native VM binding and direct executables, 2026-12-27
+
+The [session qualification record](../evidence/gen10-native/session-20261227.json)
+continues bc577ac and checkpoint chk_c5c19a7ce6818d76. VM b0e48f7 adds
+a digest-pinned indexed execution entry to its native MNCS CLI module.
+The [image emitter](../src/compiler/indexed_image.mncs) takes one recognized
+filesystem observation name, scalar arity and local capability ID. It emits
+152 bytes of MNCSVM01 with a single HostCall and a SHA-256 payload digest.
+The callable ID is the compiler slot plus one. The owner independently
+selects a trusted digest, operation set and root. Altering the image or the
+pin caused zero filesystem observations. The image emitter refuses writes.
+
+Platform fs_durable_create used the previously compiled wire and a private
+projection into the same loader. This preserved all three functions and
+the 64-body comparison loop, with one additional header activation for
+exit. A literal entry wrapper supplied z and BB. The VM observed generation,
+create, sync, readback and generation. A second process using the directly
+emitted read image returned byte 66 at offset 1. This establishes restart
+readback. Power-loss behavior and general wire conversion remain open.
+See VM evidence/gen10-indexed-session.json for 14 operation coverage,
+failure controls and the scoped Fedora process transaction. Lifecycle
+HostCalls still need general record and handle decoding. The native VM
+source runs under the research toolchain. C11 effect refusals remain.
+
+The [frame fixture](../tests/fixtures/compiler/stream_frames.mncs) now
+returns a frame and the unconsumed suffix, with explicit overflow, EOF
+and cancellation handling. A separate private OS-pipe study used the prior
+framer, corrected Platform LSP artifact and two retained runner sessions.
+It answered four requests before stdin closed in each of three runs.
+The Python bridge still owns the pipes. Native transport and cancellation
+during execution remain open.
+
+The [AMD64 emitter](../src/compiler/elf64_leaf.mncs) now builds static
+Linux executables for the six existing wrapping leaves with immediate
+u64 operands. Each 216-byte image contains one RX segment and an RW stack
+declaration. Linux ran the images without a C compiler, assembler, dynamic
+loader or linker in their construction path. The status checks observe
+only the low byte. This is separate from the general compiler closure,
+which still uses Python packaging, C11 and GCC. No promotion occurred.

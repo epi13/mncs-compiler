@@ -1,0 +1,148 @@
+{
+  "tool": "mncs-gen10",
+  "backend": "mncs-research-bytecode",
+  "indexed": {
+    "operations": 14,
+    "observations": 15,
+    "result": "y = AA",
+    "refused_without_io": [
+      "budget",
+      "grant",
+      "digest",
+      "operation",
+      "arity",
+      "undeclared capability"
+    ],
+    "fixture": "b61efe63449ed529b451fff22c892b8c3c4da32ed5994d3862854e5a762569ae"
+  },
+  "image": {
+    "payload_sha256": "6d4cbce1733f9a743b8f95780a2edd0546a32cb04bd28c12e57a6077bb0e314b",
+    "offset": 1,
+    "read": 90,
+    "refused": [
+      "tamper",
+      "wrong pin"
+    ]
+  },
+  "durable": {
+    "target": "mncs.platform.fs_durable.v1::fs_durable_create",
+    "source_wire_sha256": "60560978071da4979d2b006f82d60a28cef6810e8ef461b25b67823782d80327",
+    "conversion": "private bounded Python wire projection with literal wrapper",
+    "payload_sha256": "736cc8472f9e22e2a072e84483288dac298a6d5d639e3f557001efc26279e3de",
+    "effects": [
+      "fs_list",
+      "fs_write",
+      "fs_write",
+      "fs_read",
+      "fs_list"
+    ],
+    "verified": true,
+    "content": "BB",
+    "restart_offset_1": 66
+  },
+  "process": {
+    "target": "/usr/bin/sleep",
+    "observations": [
+      "process:start:status=Running:has_handle=true:detail=",
+      "process:process_observe:status=Running:cleanup=Some(false)",
+      "process:process_cancel:status=Cancelled:cleanup=Some(true)",
+      "process:process_reap:status=Cancelled:cleanup=Some(true)"
+    ],
+    "refused_without_launch": [
+      "missing grant",
+      "insufficient effect budget"
+    ],
+    "inaccessible_bus": "provider failure",
+    "scope": "typed transaction only"
+  },
+  "vm_revision": "b0e48f72920062ca06b1f0292e58148dfc59088d",
+  "vm_checkpoint": "chk_77ad047fe310da67",
+  "compiler_base": "bc577ace80babfd80f00b45dab20c66243ad6594",
+  "compiler_checkpoint": "chk_c5c19a7ce6818d76",
+  "vm_base": "59576e96a429eb72c22f4c20f9f0058870c08036",
+  "vm_tests": {
+    "debug_dag_tests.mncs.json": 2,
+    "engine_tests.mncs.json": 4,
+    "indexed_fs_tests.mncs.json": 2,
+    "loader_alpine_tests.mncs.json": 5,
+    "policy_tests.mncs.json": 3,
+    "scalar_tests.mncs.json": 3,
+    "session_cli_tests.mncs.json": 2
+  },
+  "compiler_tests": {
+    "indexed_image": 1,
+    "stream": 3,
+    "elf": 3,
+    "artifact": 45,
+    "c11": 83
+  },
+  "pipe_probe": {
+    "sessions": 3,
+    "requests_per_session": 4,
+    "response_bytes": 98,
+    "exits": [
+      0,
+      2,
+      2
+    ],
+    "bridge": "private Python stdin/stdout to retained archived VM sessions"
+  },
+  "self_rebuild": {
+    "artifact_id": "sha256:42aa89369e03429ac15fc296fc951e3dc59ab015ca23ac9f278610e41e01d88d",
+    "sha256": {
+      "artifact.json": "a6b51194b30ef84966d8e43db5721ba2d0ab21e3047855b8662ff4f0a17f5882",
+      "candidate.elf": "a330aa62099fdf98e228039e0e5d58a1858ce0bf380d7d1f44e2351619be7735",
+      "candidate.c": "e35094b330a590d7fcd45fdbb0fa87059104ae7764efcebc5ec4f0c8067ec80c",
+      "wire": "1452b7ffdbe643266c167badb72ee600960a61bd8eff69598c7a13b5499ba951",
+      "request": "c75a72a95fab9856050746150877a9cf7fa071fb90d0dbff998b71e8cbd6d999"
+    },
+    "peak_kib": 8688848,
+    "seconds": 351.769,
+    "byte_identical_to_prior": [
+      "candidate.elf",
+      "artifact.json"
+    ],
+    "dependencies": [
+      "Python",
+      "C11",
+      "GCC",
+      "archived VM admission"
+    ]
+  },
+  "linux_amd64": [
+    {
+      "code": 1,
+      "exit": 18,
+      "sha256": "22549f94180aef4a21879032cec12932ae0f1fe2829b49d0dcb7c477cd0bf442"
+    },
+    {
+      "code": 2,
+      "exit": 216,
+      "sha256": "fc29405d24ef0e957919b8f86d33c7cc11dbe1d396d9e72de5e10e2af5a1d635"
+    },
+    {
+      "code": 3,
+      "exit": 193,
+      "sha256": "73d46bb1dfdc67a4a167af48fd1d699bf5725a3762b7b3fdae46050c726081bd"
+    },
+    {
+      "code": 6,
+      "exit": 21,
+      "sha256": "ea0350a52ea903300eb1426af5ec670ffa8399bcd0ca4b35845881ac0896304e"
+    },
+    {
+      "code": 7,
+      "exit": 253,
+      "sha256": "dfafeeec8a4bc833996a964436900c08cda140e4d41a653e4d7dacc41d48b1a8"
+    },
+    {
+      "code": 8,
+      "exit": 232,
+      "sha256": "dccb1f794822050e3700e641b848af5dff9fd249fae389762a8f7aa8b585e0cb"
+    }
+  ],
+  "operands": [
+    1161981756646125813,
+    29
+  ]
+}

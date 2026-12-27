@@ -1,0 +1,16 @@
+mncs 0.19;
+module mncs.compiler.tests.indexed_image;
+use mncs.compiler.indexed_image.v1 as image;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+test indexed_read_wire() -> (result: TestResult) {
+    let read: [byte; up_to 32] = [102,115,95,114,101,97,100,95,98,121,116,101,115,95,97,116];
+    let bytes: [byte; up_to 152] = image.emit(read, 3, 513);
+    let wrong: [byte; up_to 152] = image.emit(read, 2, 7);
+    let write: [byte; up_to 32] = [102,115,95,100,101,108,101,116,101,95,97,116];
+    let mutation: [byte; up_to 152] = image.emit(write, 1, 7);
+    return from_assertion(equals_bool(true, wrong.len == 0 && mutation.len == 0
+        && bytes.len == 152 && bytes[90] == 31 && bytes[104] == 1 && bytes[105] == 2
+        && bytes[106] == 31 && bytes[110] == 3 && bytes[136] == 32, 12103));
+}

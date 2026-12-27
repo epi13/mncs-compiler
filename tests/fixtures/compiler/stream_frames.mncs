@@ -36,3 +36,25 @@ fn next_frame(buf: [byte; up_to 1024], eof: bool, cancelled: bool) -> (result: u
     }
     return 1;
 }
+
+// One bounded resident turn. The caller drains complete frames with
+// empty chunks before reading again and limits reads to remaining capacity.
+record Turn {
+    status: u64,
+    frame: [byte; up_to 1024],
+    pending: [byte; up_to 1024]
+}
+
+fn feed(pending: [byte; up_to 1024], chunk: [byte; up_to 1024], eof: bool, cancelled: bool) -> (result: Turn) {
+    if cancelled { return Turn { status: 3, frame: [], pending: [] }; }
+    if chunk.len > 1024 - pending.len { return Turn { status: 1, frame: [], pending: [] }; }
+    let empty: [byte; 1024] = [0; 1024];
+    let saved: [byte; 1024] = copy_span(empty, 0, pending, 0, pending.len);
+    let joined: [byte; 1024] = copy_span(saved, pending.len, chunk, 0, chunk.len);
+    let size: u64 = pending.len + chunk.len;
+    let data: [byte; up_to 1024] = joined[0..size];
+    let n: u64 = next_frame(data, eof, false);
+    if n == 0 { return Turn { status: 0, frame: [], pending: data }; }
+    if n <= 3 { return Turn { status: n, frame: [], pending: [] }; }
+    return Turn { status: n, frame: data[0..n], pending: data[n..size] };
+}

@@ -21,3 +21,16 @@ test eof_and_oversize() -> (result: TestResult) {
         && frames.next_frame(big, false, false) == 1
         && frames.next_frame([0], false, false) == 1, 12098));
 }
+
+test resident_drain_and_cancel() -> (result: TestResult) {
+    let msg: [byte; up_to 1024] = [67,111,110,116,101,110,116,45,76,101,110,103,116,104,58,32,50,13,10,13,10,123,125];
+    let first: frames.Turn = frames.feed([], msg[0..21], false, false);
+    let both: frames.Turn = frames.feed(first.pending, [123,125,67,111,110,116,101,110,116,45,76,101,110,103,116,104,58,32,50,13,10,13,10,123,125], false, false);
+    let second: frames.Turn = frames.feed(both.pending, [], true, false);
+    let stop: frames.Turn = frames.feed(both.pending, [], false, true);
+    let full: [byte; 1024] = [65; 1024];
+    let overflowed: frames.Turn = frames.feed(full[0..1024], [1], false, false);
+    return from_assertion(equals_bool(true, first.status == 0 && first.pending.len == 21
+        && both.frame == msg && both.pending == msg && second.frame == msg && second.pending.len == 0
+        && stop.status == 3 && stop.pending.len == 0 && overflowed.status == 1, 12102));
+}

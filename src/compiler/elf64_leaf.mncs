@@ -61,3 +61,35 @@ fn object(opcode: u64, code: u64, intent: u64, bits: u64, signed_value: bool) ->
     let complete: [byte; 592] = section(shstrtab, 528, 33, 1, 0, 0, 0, 1);
     return complete[0..592];
 }
+
+fn immediate(buf: [byte; 216], offset: u64, value: u64) -> (result: [byte; 216]) {
+    iterate i up_to 8 carrying out: [byte; 216] = buf {
+        next out = replace(out, offset + i, ((value >> (8 * i)) & 255) as byte);
+    }
+    return out;
+}
+
+// Linux AMD64, one RX load segment and a non-executable GNU stack.
+// Evaluate the same wrapping leaf on two constants and exit with its low byte.
+fn executable(code: u64, left: u64, right: u64) -> (result: [byte; up_to 216]) {
+    let text: [byte; up_to 8] = instruction(code);
+    if text.len == 0 { return []; }
+    let zero: [byte; 216] = [0; 216];
+    let header: [byte; up_to 24] = [127,69,76,70,2,1,1,0,0,0,0,0,0,0,0,0,2,0,62,0,1,0,0,0];
+    let base: [byte; 216] = copy_span(zero, 0, header, 0, 24);
+    let entry: [byte; 216] = immediate(base, 24, 4194480);
+    let ph: [byte; 216] = replace(entry, 32, 64);
+    let sizes: [byte; up_to 6] = [64,0,56,0,2,0];
+    let h: [byte; 216] = copy_span(ph, 52, sizes, 0, 6);
+    let load: [byte; 216] = replace(replace(h, 64, 1), 68, 5);
+    let addr: [byte; 216] = immediate(immediate(load, 80, 4194304), 88, 4194304);
+    let rx: [byte; 216] = replace(replace(replace(addr, 96, 216), 104, 216), 113, 16);
+    let stack: [byte; up_to 8] = [81,229,116,100,6,0,0,0];
+    let headers: [byte; 216] = copy_span(rx, 120, stack, 0, 8);
+    let a: [byte; 216] = immediate(replace(replace(headers, 176, 72), 177, 191), 178, left);
+    let b: [byte; 216] = immediate(replace(replace(a, 186, 72), 187, 190), 188, right);
+    let body: [byte; 216] = copy_span(b, 196, text, 0, text.len - 1);
+    let exit_code: [byte; up_to 10] = [72,137,199,184,60,0,0,0,15,5];
+    let image: [byte; 216] = copy_span(body, 195 + text.len, exit_code, 0, 10);
+    return image[0..216];
+}
