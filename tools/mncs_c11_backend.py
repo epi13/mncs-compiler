@@ -368,6 +368,31 @@ def _control_schedule(blocks, regions, edges, frozen=False):
     return indices, labels, entries
 
 
+def _argument_item(kind, value=0, run=b""):
+    return struct.pack("<Q?Q", kind, value < 0, len(run)) + run + struct.pack("<Q", abs(value))
+
+
+def _encode_arguments(items, literal):
+    from bootstrap_gen9 import run_tool
+    from itertools import islice
+
+    records = iter(items)
+    out = bytearray()
+    offset = 0
+    while batch := list(islice(records, 256)):
+        request = struct.pack("<Q", len(batch)) + b"".join(batch) + bytes([literal])
+        page = run_tool("c11_arguments", request)
+        if page["error"]:
+            position = offset + page["error"] - 1
+            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"invalid wire argument item {position}")
+        if len(page["chunks"]) != len(batch):
+            raise ValueError("incomplete native argument page")
+        for chunk in page["chunks"]:
+            out.extend(chunk["data"])
+        offset += len(batch)
+    return bytes(out)
+
+
 class C11Emitter:
     """Deterministic SSA -> strict ISO C11 lowerer."""
 
@@ -983,128 +1008,76 @@ class C11Emitter:
         if boxed:
             bodies.append("\n".join(lines))
 
-    def _emit_wire_arg_init(self, ty: Any, wire_val: Any, var: str, lines: list[str], indent: str = "        ") -> None:
-        if ty == "bool" or ty == "Bool":
-            b = wire_val["boolean"]["value"] if isinstance(wire_val, dict) else bool(wire_val)
-            lines.append(f"{indent}{var} = {'true' if b else 'false'};")
-        elif ty == "byte" or ty == "Byte":
-            bv = wire_val["byte"]["value"] if isinstance(wire_val, dict) else int(wire_val)
-            lines.append(f"{indent}{var} = (uint8_t){int(bv)}U;")
-        elif isinstance(ty, dict) and "integer" in ty:
-            iv = int(wire_val["integer"]["value"]) if isinstance(wire_val, dict) else int(wire_val)
-            ct = self.c_type(ty)
-            if ct == "int64_t" and iv == -(1 << 63):
-                lines.append(f"{indent}{var} = INT64_MIN;")
-            elif ct.startswith("uint"):
-                lines.append(f"{indent}{var} = ({ct}){iv}ULL;")
+    def _argument_items(self, entry, args):
+        # Walk in the same schema order as the generated reader. Keep
+        # recursive payloads on an explicit stack and byte runs bounded.
+        inputs = entry.get("inputs", [])
+        if len(args) != len(inputs):
+            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "entry argument count mismatch")
+        stack = [iter(zip((item["ty"] for item in inputs), args))]
+        while stack:
+            pair = next(stack[-1], None)
+            if pair is None:
+                stack.pop()
+                continue
+            ty, value = pair
+            kind = _codec_kind(ty)
+            if kind in ("record", "finite"):
+                ct = self.c_type(ty)
+                row = value[kind]
+                if kind == "record":
+                    fields = self.record_fields[ct]
+                    raw = row["fields"]
+                else:
+                    disc = int(row["discriminant"])
+                    yield _argument_item(3, disc)
+                    variant = next((v for v in self.finite_variants[ct]
+                                    if _int_val(v["discriminant"]) == disc), None)
+                    if variant is None:
+                        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "unknown argument variant")
+                    fields = [(p["name"], p["ty"]) for p in variant.get("payload", [])]
+                    raw = row.get("payload", [])
+                values = raw if isinstance(raw, dict) else dict(
+                    (p["name"], p["value"]) if isinstance(p, dict) else p for p in raw)
+                stack.append(iter([(child, values[name]) for name, child in fields]))
+            elif kind == "sequence":
+                seq = value["sequence"]
+                elems = seq["values"] if "values" in seq else seq["elements"]
+                yield _argument_item(3, len(elems))
+                child = ty["sequence"]["element"]
+                if child in ("byte", "Byte"):
+                    for start in range(0, len(elems), 256):
+                        run = bytes(int(e["byte"]["value"]) if isinstance(e, dict) else e
+                                    for e in elems[start:start + 256])
+                        yield _argument_item(5, run=run)
+                else:
+                    from itertools import repeat
+                    stack.append(zip(repeat(child), elems))
             else:
-                lines.append(f"{indent}{var} = ({ct}){iv}LL;")
-        elif isinstance(ty, dict) and "float" in ty:
-            if isinstance(wire_val, dict) and "float" in wire_val and "bits" in wire_val["float"]:
-                bits = int(wire_val["float"]["bits"])
-            else:
-                fv = float(wire_val["float"]["value"]) if isinstance(wire_val, dict) else float(wire_val)
-                bits = struct.unpack("<Q", struct.pack("<d", fv))[0]
-            lines.append(f"{indent}{var} = mncs_f64_from_bits({bits}ULL);")
-        elif isinstance(ty, dict) and "finite" in ty:
-            finfo = wire_val["finite"]
-            disc = int(finfo["discriminant"])
-            cname = self.c_type(ty)
-            vmeta = next(v for v in self.finite_variants[cname] if _int_val(v["discriminant"]) == disc)
-            pmap = dict(finfo.get("payload", []))
-            if cname in self.boxed_finites:
-                sname = self.finite_struct_names[cname]
-                pv = f"_wf_{len(lines)}"
-                lines.append(f"{indent}struct {sname} *{pv} = (struct {sname} *)mncs_arena_alloc(sizeof(struct {sname}));")
-                lines.append(f"{indent}{pv}->tag = {disc}U;")
-                for pf in vmeta.get("payload", []):
-                    self._emit_wire_arg_init(pf["ty"], pmap[pf["name"]], f"{pv}->u.v_{disc}.f_{pf['name']}", lines, indent)
-                lines.append(f"{indent}{var} = {pv};")
-            else:
-                lines.append(f"{indent}memset(&{var}, 0, sizeof({var})); {var}.tag = {disc}U;")
-                for pf in vmeta.get("payload", []):
-                    self._emit_wire_arg_init(pf["ty"], pmap[pf["name"]], f"{var}.u.v_{disc}.f_{pf['name']}", lines, indent)
-        elif isinstance(ty, dict) and "record" in ty:
-            rinfo = wire_val["record"]
-            raw_rf = rinfo["fields"]
-            if isinstance(raw_rf, dict):
-                fmap = raw_rf
-            else:
-                fmap = {
-                    (item["name"] if isinstance(item, dict) else item[0]): (item["value"] if isinstance(item, dict) else item[1])
-                    for item in raw_rf
-                }
-            cname = self.c_type(ty)
-            lines.append(f"{indent}memset(&{var}, 0, sizeof({var}));")
-            for fname, fty in self.record_fields[cname]:
-                self._emit_wire_arg_init(fty, fmap[fname], f"{var}.f_{fname}", lines, indent)
-        elif isinstance(ty, dict) and "sequence" in ty:
-            elems = wire_val["sequence"]["values"]
-            cname = self.c_type(ty)
-            elem_ct, elem_ty, _ = self.seq_info[cname]
-            lines.append(f"{indent}{var}.len = {len(elems)}ULL;")
-            if elems:
-                dv = f"_ws_{len(lines)}"
-                lines.append(f"{indent}{elem_ct} *{dv} = ({elem_ct} *)mncs_arena_alloc({len(elems)}ULL * sizeof({elem_ct}));")
-                for idx, ev in enumerate(elems):
-                    self._emit_wire_arg_init(elem_ty, ev, f"{dv}[{idx}]", lines, indent)
-                lines.append(f"{indent}{var}.data = {dv};")
-            else:
-                lines.append(f"{indent}{var}.data = NULL;")
-        else:
-            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"cannot init wire arg of type {ty!r}")
+                key = {"signed": "integer", "unsigned": "integer", "bool": "boolean"}.get(kind, kind)
+                raw = value[key] if isinstance(value, dict) else {"value": value}
+                if kind == "float":
+                    bits = (int(raw["bits"]) if "bits" in raw else
+                            struct.unpack("<Q", struct.pack("<d", float(raw["value"])))[0])
+                    yield _argument_item(3, bits)
+                else:
+                    tag = {"bool": 1, "byte": 2, "unsigned": 3, "signed": 4}[kind]
+                    yield _argument_item(tag, int(raw["value"]))
+
+    def _case_items(self, entry, cases):
+        yield _argument_item(6)
+        for index, (_, args) in enumerate(cases):
+            yield _argument_item(7, index)
+            yield from self._argument_items(entry, args)
+            yield _argument_item(8)
+        yield _argument_item(9)
+
+    def encode_wire_args_binary(self, entry_fn_id: str, wire_args: list[dict[str, Any]]) -> bytes:
+        return _encode_arguments(self._argument_items(self.fn_by_id[entry_fn_id], wire_args), False)
 
     def emit_program(self, entry_fn_id: str, cases: list[tuple[str, list[dict[str, Any]]]]) -> str:
-        self.check_capabilities()
-        # Register all types across all functions deterministically
-        for fn in self.mod.get("functions", []):
-            for inp in fn.get("inputs", []):
-                self.c_type(inp["ty"])
-            for out in fn.get("outputs", []):
-                self.c_type(out["ty"])
-            for blk in fn.get("blocks", []):
-                for p in blk.get("parameters", []):
-                    self.c_type(p["ty"])
-                for ins in blk.get("instructions", []):
-                    for o in ins.get("outputs", []):
-                        self.c_type(o["ty"])
-
-        fn_protos = [self._emit_fn_signature(fn) + ";" for fn in self.mod.get("functions", [])]
-        fn_bodies = [self._emit_function(fn) for fn in self.mod.get("functions", [])]
-
-        entry_fn = self.fn_by_id[entry_fn_id]
-        entry_cname = self.fn_c_names[entry_fn_id]
-        ret_ty = entry_fn["outputs"][0]["ty"]
-        ret_ct = self.c_type(ret_ty)
-
-        driver = [
-            "int main(int argc, char **argv) {",
-            "    int case_idx = (argc > 1) ? atoi(argv[1]) : 0;",
-            "    switch (case_idx) {",
-        ]
-        for ci, (cname_lbl, wire_args) in enumerate(cases):
-            driver.append(f"        case {ci}: {{ /* {cname_lbl} */")
-            call_args = []
-            for ai, (inp, wv) in enumerate(zip(entry_fn.get("inputs", []), wire_args)):
-                ct = self.c_type(inp["ty"])
-                aname = f"a_{ai}"
-                driver.append(f"            {ct} {aname}; memset(&{aname}, 0, sizeof({aname}));")
-                self._emit_wire_arg_init(inp["ty"], wv, aname, driver, indent="            ")
-                call_args.append(aname)
-            driver.append(f"            {ret_ct} res = {entry_cname}({', '.join(call_args)});")
-            driver.append('            printf("{\\"status\\":\\"ok\\",\\"value\\":");')
-            self._emit_json_printer(ret_ty, "res", driver, indent="            ")
-            driver.append('            printf("}\\n");')
-            driver.append("            return 0;")
-            driver.append("        }")
-        driver.append('        default: mncs_trap("unknown case index"); return 1;')
-        driver.append("    }")
-        driver.append("}")
-
-        runtime = self._runtime_c_header()
-        return "\n\n".join(
-            [runtime] + self.forward_decls + self.type_defs + self.print_protos + fn_protos + self.print_bodies + fn_bodies + ["\n".join(driver)]
-        ) + "\n"
+        """Embed typed case data and share the standalone driver's input reader."""
+        return self._emit_driver(entry_fn_id, False, cases)
 
     def _runtime_parts(self, group):
         data = runtime_catalogue()
@@ -1178,6 +1151,9 @@ class C11Emitter:
     def emit_runtime_binary(self, entry_fn_id: str, *, byte_page=False) -> str:
         """Emit a standalone ISO C11 program taking runtime binary wire args from argv[1]
         and writing JSON or a native writer page to argv[2] (or stdout)."""
+        return self._emit_driver(entry_fn_id, byte_page, None)
+
+    def _emit_driver(self, entry_fn_id, byte_page, cases):
         if byte_page and entry_fn_id != "mncs:0.2:function:mncs.compiler.artifact_json.v1::emit":
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "byte page requires artifact JSON writer")
         fn_protos, fn_bodies = self._module_functions()
@@ -1188,6 +1164,8 @@ class C11Emitter:
 
         reader, main, *checks = self._runtime_parts("driver")
         output_start, output_end, page_output, argument, invoke = self._runtime_parts("output")
+        if cases is not None:
+            main = _encode_arguments(self._case_items(entry_fn, cases), True).decode("ascii")
         # Preserve logical line indices used to name generated temporaries.
         driver = [reader, *main.splitlines()]
         call_args = []
@@ -1211,72 +1189,6 @@ class C11Emitter:
         return "\n\n".join(
             [runtime] + self.forward_decls + self.type_defs + self.print_protos + fn_protos + self.print_bodies + fn_bodies + ["\n".join(driver)]
         ) + "\n"
-
-    def encode_wire_args_binary(self, entry_fn_id: str, wire_args: list[dict[str, Any]]) -> bytes:
-        """Encode VM/Stage-0 wire arguments into the binary format expected by emit_runtime_binary()."""
-        entry_fn = self.fn_by_id[entry_fn_id]
-        out = bytearray()
-
-        def enc(ty: Any, wv: Any) -> None:
-            if ty == "bool" or ty == "Bool":
-                b = wv["boolean"]["value"] if isinstance(wv, dict) else bool(wv)
-                out.append(1 if b else 0)
-            elif ty == "byte" or ty == "Byte":
-                bv = wv["byte"]["value"] if isinstance(wv, dict) else int(wv)
-                out.append(int(bv) & 0xFF)
-            elif isinstance(ty, dict) and "integer" in ty:
-                iv = int(wv["integer"]["value"]) if isinstance(wv, dict) else int(wv)
-                if ty["integer"]["signed"]:
-                    out.extend(struct.pack("<q", iv))
-                else:
-                    out.extend(struct.pack("<Q", iv))
-            elif isinstance(ty, dict) and "float" in ty:
-                if isinstance(wv, dict) and "float" in wv and "bits" in wv["float"]:
-                    bits = int(wv["float"]["bits"])
-                else:
-                    fv = float(wv["float"]["value"]) if isinstance(wv, dict) else float(wv)
-                    bits = struct.unpack("<Q", struct.pack("<d", fv))[0]
-                out.extend(struct.pack("<Q", bits))
-            elif isinstance(ty, dict) and "record" in ty:
-                rinfo = wv["record"]
-                raw_rf = rinfo["fields"]
-                if isinstance(raw_rf, dict):
-                    fmap = raw_rf
-                else:
-                    fmap = {
-                        (item["name"] if isinstance(item, dict) else item[0]): (item["value"] if isinstance(item, dict) else item[1])
-                        for item in raw_rf
-                    }
-                cname = self.c_type(ty)
-                for fname, fty in self.record_fields[cname]:
-                    enc(fty, fmap[fname])
-            elif isinstance(ty, dict) and "finite" in ty:
-                finfo = wv["finite"]
-                disc = int(finfo["discriminant"])
-                out.extend(struct.pack("<Q", disc))
-                cname = self.c_type(ty)
-                vmeta = next(v for v in self.finite_variants[cname] if _int_val(v["discriminant"]) == disc)
-                pmap = dict(finfo.get("payload", []))
-                for pf in vmeta.get("payload", []):
-                    enc(pf["ty"], pmap[pf["name"]])
-            elif isinstance(ty, dict) and "sequence" in ty:
-                seq_d = wv["sequence"]
-                elems = seq_d.get("values") if "values" in seq_d else seq_d["elements"]
-                cname = self.c_type(ty)
-                _, elem_ty, _ = self.seq_info[cname]
-                out.extend(struct.pack("<Q", len(elems)))
-                if elem_ty == "byte" or elem_ty == "Byte":
-                    out.extend(int(e["byte"]["value"]) & 0xFF for e in elems)
-                else:
-                    for e in elems:
-                        enc(elem_ty, e)
-            else:
-                raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"cannot bin-encode type {ty!r}")
-
-        for inp, wv in zip(entry_fn.get("inputs", []), wire_args):
-            enc(inp["ty"], wv)
-        return bytes(out)
-
 
 def c11_value_to_native_vm_emit(val: Any) -> Any:
     """Convert C11 JSON output ({"disc": d, "payload": ...}) into the `$v`/`$p` dict

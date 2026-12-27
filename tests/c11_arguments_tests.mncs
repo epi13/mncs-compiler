@@ -1,0 +1,23 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_arguments;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_arguments.v1 as args;
+
+test little_endian_signed_minimum() -> (result: TestResult) {
+    let n: args.Item = args.Item { kind: 4, negative: true, run: [], value: 9223372036854775808 };
+    let data: [byte; up_to 256] = args.encode(n);
+    let expected: [byte; up_to 256] = [0,0,0,0,0,0,0,128];
+    let bad: args.Item = args.Item { ..n, negative: false };
+    let rejected: [byte; up_to 256] = args.encode(bad);
+    return from_assertion(equals_bool(true, data == expected && rejected.len == 0, 12087));
+}
+
+test case_literals_and_refusal() -> (result: TestResult) {
+    let run: args.Item = args.Item { kind: 5, negative: false, run: [0,255], value: 0 };
+    let bit: args.Item = args.Item { kind: 1, negative: false, run: [], value: 2 };
+    let page: args.Page = args.emit([run], true);
+    let bad: args.Page = args.emit([run,bit], false);
+    let expected: [byte; up_to 1281] = [48,120,48,48,44,48,120,102,102,44,10];
+    return from_assertion(equals_bool(true, page.chunks[0].data == expected && bad.error == 2 && bad.chunks.len == 0, 12088));
+}

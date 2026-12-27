@@ -1,0 +1,102 @@
+mncs 0.19;
+module mncs.compiler.c11_arguments.v1;
+use mncs.std.json_emit.v1 as json;
+
+// Ordered leaves from the typed wire walk. Kinds 1..5 are Boolean,
+// byte, unsigned word (including lengths, tags and f64 bits), signed
+// magnitude and a byte run. Only the latter may carry a nonempty run.
+record Item { kind: u64, negative: bool, run: [byte; up_to 256], value: u64 }
+record Chunk { data: [byte; up_to 1281] }
+record Page { chunks: [Chunk; up_to 256], error: u64 }
+
+fn word(value: u64) -> (result: [byte; up_to 256]) {
+    iterate i up_to 8 carrying buf: [byte; 8] = [0; 8] {
+        next buf = replace(buf, i, ((value >> (i * 8)) & 255) as byte);
+    }
+    let empty: [byte; 256] = [0; 256];
+    let wide: [byte; 256] = copy_span(empty, 0, buf, 0, 8);
+    return wide[0..8];
+}
+
+fn encode(x: Item) -> (result: [byte; up_to 256]) {
+    if x.negative && x.kind != 4 { return []; }
+    if x.kind == 5 { return x.run; }
+    if x.run.len != 0 { return []; }
+    if x.kind == 1 && x.value < 2 { return [x.value as byte]; }
+    if x.kind == 2 && x.value < 256 { return [x.value as byte]; }
+    if x.kind == 3 { return word(x.value); }
+    if x.kind == 4 {
+        if x.negative && x.value <= 9223372036854775808 { return word(0 -% x.value); }
+        if !x.negative && x.value < 9223372036854775808 { return word(x.value); }
+    }
+    return [];
+}
+
+// Limit each source line to one chunk. A trailing zero sentinel in the
+// case suffix also makes an empty argument list a valid ISO C array.
+fn render(data: [byte; up_to 256], literal: bool) -> (result: Chunk) {
+    let blank: [byte; 1281] = [0; 1281];
+    if !literal {
+        let raw: [byte; 1281] = copy_span(blank, 0, data, 0, data.len);
+        return Chunk { data: raw[0..data.len] };
+    }
+    iterate i over data carrying buf: [byte; 1281] = blank {
+        let v: u64 = data[i] as u64;
+        let digits: [byte; 5] = [48,120,json.hexchar(v / 16),json.hexchar(v % 16),44];
+        next buf = copy_span(buf, 5 * i, digits, 0, 5);
+    }
+    let n: u64 = data.len * 5;
+    let text: [byte; 1281] = replace(buf, n, 10);
+    return Chunk { data: text[0..n + 1] };
+}
+
+fn driver(kind: u64, index: u64) -> (result: Chunk) {
+    // int main(int argc, char **argv) {
+    //     unsigned char *raw = NULL;
+    //     mncs_rb rb = { NULL, 0U, 0U };
+    //     switch (argc > 1 ? atoi(argv[1]) : 0) {
+    if kind == 6 { return Chunk { data: [105,110,116,32,109,97,105,110,40,105,110,116,32,97,114,103,99,44,32,99,104,97,114,32,42,42,97,114,103,118,41,32,123,10,32,32,32,32,117,110,115,105,103,110,101,100,32,99,104,97,114,32,42,114,97,119,32,61,32,78,85,76,76,59,10,32,32,32,32,109,110,99,115,95,114,98,32,114,98,32,61,32,123,32,78,85,76,76,44,32,48,85,44,32,48,85,32,125,59,10,32,32,32,32,115,119,105,116,99,104,32,40,97,114,103,99,32,62,32,49,32,63,32,97,116,111,105,40,97,114,103,118,91,49,93,41,32,58,32,48,41,32,123,10] }; }
+    if kind == 7 {
+    //     case (followed by a space)
+        let prefix: [byte; up_to 1281] = [32,32,32,32,99,97,115,101,32];
+    // : {
+    //         static const unsigned char data[] = {
+        let suffix: [byte; up_to 1281] = [58,32,123,10,32,32,32,32,32,32,32,32,115,116,97,116,105,99,32,99,111,110,115,116,32,117,110,115,105,103,110,101,100,32,99,104,97,114,32,100,97,116,97,91,93,32,61,32,123,10];
+        let id: json.Writer = json.put_u64(json.open(), index);
+        let blank: [byte; 1281] = [0; 1281];
+        let head: [byte; 1281] = copy_span(blank, 0, prefix, 0, prefix.len);
+        let name: [byte; 1281] = copy_span(head, prefix.len, id.buf, 0, id.len);
+        let n: u64 = prefix.len + id.len;
+        let full: [byte; 1281] = copy_span(name, n, suffix, 0, suffix.len);
+        return Chunk { data: full[0..n + suffix.len] };
+    }
+    //         0 };
+    //         rb.buf = data; rb.len = sizeof(data) - 1U;
+    //         break;
+    //     }
+    if kind == 8 { return Chunk { data: [32,32,32,32,32,32,32,32,48,32,125,59,10,32,32,32,32,32,32,32,32,114,98,46,98,117,102,32,61,32,100,97,116,97,59,32,114,98,46,108,101,110,32,61,32,115,105,122,101,111,102,40,100,97,116,97,41,32,45,32,49,85,59,10,32,32,32,32,32,32,32,32,98,114,101,97,107,59,10,32,32,32,32,125,10] }; }
+    //     default: mncs_trap("unknown case index"); return 1;
+    //     }
+    if kind == 9 { return Chunk { data: [32,32,32,32,100,101,102,97,117,108,116,58,32,109,110,99,115,95,116,114,97,112,40,34,117,110,107,110,111,119,110,32,99,97,115,101,32,105,110,100,101,120,34,41,59,32,114,101,116,117,114,110,32,49,59,10,32,32,32,32,125] }; }
+    return Chunk { data: [] };
+}
+
+fn emit(items: [Item; up_to 256], literal: bool) -> (result: Page) {
+    let empty: Chunk = Chunk { data: [] };
+    iterate i over items carrying rows: [Chunk; 256] = [empty; 256] {
+        let item: Item = items[i];
+        if item.kind >= 6 {
+            if !literal || item.kind > 9 || item.negative || item.run.len != 0 {
+                return Page { chunks: [], error: i + 1 };
+            }
+        }
+        let raw: [byte; up_to 256] = encode(item);
+        if item.kind < 6 && raw.len == 0 { return Page { chunks: [], error: i + 1 }; }
+        let row: Chunk = match select(item.kind >= 6, 1, 0) {
+            1 => driver(item.kind, item.value),
+            _ => render(raw, literal)
+        };
+        next rows = replace(rows, i, row);
+    }
+    return Page { chunks: rows[0..items.len], error: 0 };
+}

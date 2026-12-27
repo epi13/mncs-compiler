@@ -775,6 +775,53 @@ int main(int argc, char **argv) {
                     self.assertEqual(reply.returncode, 0 if n in valid else 42)
                 self.assertEqual(subprocess.run([exe, "4", "null"], capture_output=True).returncode, 42)
 
+    def test_native_argument_pages_and_widths(self):
+        import struct
+        types = ["bool", "byte", {"integer": {"bits": 64, "signed": True}},
+                 {"integer": {"bits": 64, "signed": False}}, {"float": {"bits": 64}},
+                 {"sequence": {"element": "byte", "bound": {"up_to": 70000}}}]
+        fn = dict(identity="f", semantic_identity="m::f", inputs=[dict(ty=t) for t in types])
+        em = c11.C11Emitter(dict(functions=[fn]))
+        raw = bytes(range(256)) * 260
+        values = [True, 255, -(1 << 63), 2**64 - 1, {"float": {"bits": 2**63}},
+                  {"sequence": {"elements": raw}}]
+        expected = struct.pack("<BBqQQQ", 1, 255, -2**63, 2**64 - 1, 2**63, len(raw)) + raw
+        self.assertEqual(em.encode_wire_args_binary("f", values), expected)
+        with self.assertRaisesRegex(c11.C11LoweringError, "argument count"):
+            em.encode_wire_args_binary("f", values[:-1])
+        with self.assertRaisesRegex(c11.C11LoweringError, "invalid wire"):
+            em.encode_wire_args_binary("f", [True, 256, *values[2:]])
+
+    @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+    def test_embedded_cases_share_recursive_binary_reader(self):
+        entry = "mncs:0.2:function:t::echo"
+        ref = {"finite": {"identity": "List"}}
+        schema = {"identity": "List", "variants": [
+            {"discriminant": 0, "payload": []},
+            {"discriminant": 1, "payload": [["head", "byte"], ["tail", ref]]}]}
+        arg = {"identity": "x", "ty": ref}
+        mod = {"finite_types": [schema], "functions": [{
+            "identity": "f", "semantic_identity": entry, "inputs": [arg], "outputs": [arg],
+            "blocks": [{"identity": "b", "instructions": [], "terminator": {"Return": {"values": ["x"]}}}]}]}
+        end = {"finite": {"discriminant": 0}}
+        cons = {"finite": {"discriminant": 1, "payload": [["tail", end], ["head", 255]]}}
+        cases = [("empty */", [end]), ("one", [cons])]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for mode in ("embedded", "binary"):
+                em = c11.C11Emitter(mod)
+                source = em.emit_program(entry, cases) if mode == "embedded" else em.emit_runtime_binary(entry)
+                exe = root / mode
+                subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
+                                "-x", "c", "-", "-lm", "-o", exe], input=source.encode(), check=True)
+            for i, (_, args) in enumerate(cases):
+                data = root / "input"
+                data.write_bytes(em.encode_wire_args_binary(entry, args))
+                result = subprocess.check_output([root / "embedded", str(i)])
+                self.assertEqual(result, subprocess.check_output([root / "binary", data]))
+                self.assertEqual(json.loads(result)["value"]["disc"], i)
+            self.assertEqual(subprocess.run([root / "embedded", "2"], capture_output=True).returncode, 42)
+
     def test_deterministic_c11_emission_for_minimal_ssa(self) -> None:
         mod = self.add_one_module()
         cases = [("c0", [{"integer": {"value": 41, "type": {"bits": 64, "signed": True}}}])]

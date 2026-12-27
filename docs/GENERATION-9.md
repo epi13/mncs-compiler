@@ -226,6 +226,21 @@ The adapter checks argument counts and captures all incoming values before
 assigning any block parameter. The [control flow replay](../evidence/gen10-native/flow-replay.json)
 covers backedge swaps, nested loop counters and compiler output parity.
 
+The [argument encoder](../src/compiler/c11_arguments.mncs) writes both
+standalone binary arguments and embedded case data. Python traverses the
+wire schema in reader order, passing pages of up to 256 leaves with byte
+runs of up to 256 bytes. MNCS checks scalar ranges, serializes words in
+little-endian order and emits C byte literals for embedded cases. Case
+labels stay outside generated C. Both drivers now use the same typed
+reader, function call and result writer. Incorrect argument counts and
+out-of-range scalar bytes are rejected before running the program.
+
+The [argument replay](../evidence/gen10-native/arguments-replay.json)
+records GCC and Clang comparisons on empty, Boolean, byte, signed,
+unsigned, floating-point and sequence inputs. The typed project request
+reproduced the compiler input and the streamed compiler result. Both
+standalone C profiles remained byte-identical.
+
 [C11 runtime profiles](../src/compiler/c11_runtime.mncs) select the arena,
 numeric helpers, binary input driver and JSON result framing. Only the
 frozen profile includes the historical arithmetic functions. The current
@@ -355,7 +370,7 @@ The driver passes the eight chaining words to the next page and never
 reuses state between messages. Bootstrap trust checks still use an
 independent host digest. See the [digest replay](../evidence/gen10-native/digest-replay.json).
 
-Nineteen executable tools support discovery, packaging and C11 lowering. Their
+Twenty executable tools support discovery, packaging and C11 lowering. Their
 compressed VM seeds in [artifacts/gen9](../artifacts/gen9) break this cycle. Gen 10 produced
 the seeds for the shared Gen 9 and Gen 10 transport. The
 [encoder receipt](../evidence/gen9-native-20261225/project_wire.json),
@@ -375,8 +390,9 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [schema receipt](../evidence/gen9-native-20261225/artifact_schema.json),
 [symbol receipt](../evidence/gen9-native-20261225/artifact_symbol.json),
 [provenance receipt](../evidence/gen9-native-20261225/artifact_provenance.json),
-[instruction receipt](../evidence/gen9-native-20261225/artifact_instruction.json) and
-[scheduler receipt](../evidence/gen9-native-20261225/c11_schedule.json)
+[instruction receipt](../evidence/gen9-native-20261225/artifact_instruction.json),
+[scheduler receipt](../evidence/gen9-native-20261225/c11_schedule.json) and
+[argument receipt](../evidence/gen9-native-20261225/c11_arguments.json)
 pin the ordered source digests, target, producer, artifact, C11 and ELF.
 The bootstrap checks local compiler sources and the decompressed artifact,
 then reuses the executable only if its digest matches. Rebuilding the
@@ -384,7 +400,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all nineteen
+input reader to reproduce historical bytes. Newly emitted programs and all twenty
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -458,6 +474,8 @@ std=../mncs-stdlib/library/std
     tests/artifact_instruction_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_schedule.mncs \
     tests/c11_schedule_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
+    --dependency src/compiler/c11_arguments.mncs tests/c11_arguments_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
     --dependency "$std/byte_writer.mncs" --dependency src/compiler/scalar_ops.mncs \
     --dependency src/compiler/artifact_type.mncs \
