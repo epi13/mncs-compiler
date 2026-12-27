@@ -1,0 +1,69 @@
+"""Fedora user-bus integration. Builds separate bindings with fixed targets."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+
+
+def seq(data):
+    return {"sequence": {"values": [{"byte": {"value": x}} for x in data]}}
+
+
+def build(path, source, *flags):
+    subprocess.run(["clang", "-std=c11", "-Wall", "-Wextra", "-Werror", *flags,
+                    HERE / source, "-o", path], check=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("vm", type=Path)
+    parser.add_argument("library", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        build(root / "producer", "producer.c")
+        block = bytes(range(256))
+        cases = [("true", b"", 0, b"", b"")] * 5 + [
+            ("false", b"", 1, b"", b""),
+            ("cat", block * 16, 0, block * 16, b""),
+            ("producer", b"a", 17, block[:128] * 16, block * 16),
+            ("producer", b"b", 17, block[:128] * 32, block * 16),
+            ("producer", b"x", 127, b"", b""),
+            ("producer", b"s", 15, b"", b""),
+            ("missing", b"", 0, b"", b"")]
+        for i, (name, data, code, out, err) in enumerate(cases):
+            target = (root if name in ("producer", "missing") else Path("/usr/bin")) / name
+            exe = root / ("bound-" + name)
+            if not exe.exists():
+                build(exe, "bind.c", f'-DMNCS_PROGRAM="{target}"')
+            cwd = root / str(i)
+            cwd.mkdir(mode=0o700)
+            inputs = root / "args"
+            inputs.write_text(json.dumps([seq(bytes(exe)), seq(bytes(cwd)), seq(data)]))
+            cmd = ["mncs-gen10", "call", args.vm / "tests/live/stream.mncs",
+                   "--library", args.vm / "src", "--library", args.library,
+                   "--module", "mncs.vm.live.stream", "--function", "exercise",
+                   "--args", inputs, "--grant-process", f"process_capability={exe}",
+                   "--grant-fs", f"fs_root={cwd}", "--step-budget", "10000000"]
+            call = json.loads(subprocess.check_output(cmd, timeout=40))["call"]
+            fields = dict(call["returned"][0]["record"]["fields"])
+            trace = [e["provenance"] for e in call["effects"]]
+            if not ("status=Running" in trace[1] and "path:go " in trace[2]
+                    and "status=Exited:cleanup=Some(true)" in trace[3]):
+                raise ValueError(trace[:4])
+            if (fields["error"]["integer"]["value"] != (4 if name == "missing" else 0)
+                    or fields["code"]["byte"]["value"] != code
+                    or fields["signalled"]["boolean"]["value"] != (data == b"s")):
+                raise ValueError((i, fields["error"], fields["code"], fields["signalled"]))
+            for key, expected in (("stdout", out), ("stderr", err)):
+                if (fields[key] != seq(expected)
+                        or fields[key+"_truncated"]["boolean"]["value"] != (data == b"b")):
+                    raise ValueError((i, key))
+            print(i, name, code, len(out), len(err), trace[1], trace[3], flush=True)
+
+
+if __name__ == "__main__":
+    main()

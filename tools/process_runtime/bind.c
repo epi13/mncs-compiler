@@ -1,0 +1,100 @@
+// Linux transport for a single operator-selected executable. All descendants
+// stay in the provider unit. No shell, path search or caller-selected target.
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <stdint.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#ifndef MNCS_PROGRAM
+#error Define MNCS_PROGRAM as a trusted absolute executable path
+#endif
+#include "release.h"
+
+static int send_all(int fd, const uint8_t *p, size_t n) {
+    while (n) {
+        ssize_t k = write(fd, p, n);
+        if (k < 0 && errno == EINTR) continue;
+        if (k <= 0) return -1;
+        p += k;
+        n -= k;
+    }
+    return 0;
+}
+
+// Keep draining past the retained prefix so both pipes can reach EOF.
+// The outer session deadline and cgroup apply throughout.
+static int drain(int pipes[2][2], int files[2], uint8_t *flags) {
+    struct pollfd p[2] = {{pipes[0][0], POLLIN, 0}, {pipes[1][0], POLLIN, 0}};
+    size_t remaining[2] = {4096, 4096};
+    while (p[0].fd >= 0 || p[1].fd >= 0) {
+        if (poll(p, 2, -1) < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        for (int i = 0; i < 2; ++i) {
+            if (!p[i].revents) continue;
+            uint8_t buf[4096];
+            ssize_t n = read(p[i].fd, buf, sizeof buf);
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0) return -1;
+            if (!n) {
+                close(p[i].fd);
+                p[i].fd = -1;
+                continue;
+            }
+            size_t keep = (size_t)n;
+            if (keep > remaining[i]) {
+                *flags |= 1u << i;
+                keep = remaining[i];
+            }
+            if (send_all(files[i], buf, keep)) return -1;
+            remaining[i] -= keep;
+        }
+    }
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    struct stat dir;
+    if (!argc || MNCS_PROGRAM[0] != '/' || stat(".", &dir) ||
+        dir.st_uid != geteuid() || (dir.st_mode & 077) || !released()) return 111;
+    int pipes[2][2], files[2], error[2];
+    if (pipe2(error, O_CLOEXEC)) return 111;
+    for (int i = 0; i < 2; ++i) {
+        files[i] = open(i ? "err" : "out", O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC|O_NOFOLLOW, 0600);
+        if (files[i] < 0 || pipe2(pipes[i], O_CLOEXEC)) return 111;
+    }
+    pid_t pid = fork();
+    if (pid < 0) return 111;
+    if (!pid) {
+        argv[0] = MNCS_PROGRAM;
+        if (dup2(pipes[0][1], 1) >= 0 && dup2(pipes[1][1], 2) >= 0)
+            execv(MNCS_PROGRAM, argv);
+        uint8_t failed = 1;
+        (void)send_all(error[1], &failed, 1);
+        _exit(127);
+    }
+    close(error[1]);
+    close(pipes[0][1]);
+    close(pipes[1][1]);
+    uint8_t receipt[4] = {1, 0, 0, 0}, failed;
+    int bad = read(error[0], &failed, 1) != 0;
+    close(error[0]);
+    if (drain(pipes, files, &receipt[3])) {
+        kill(pid, SIGKILL);
+        bad = 1;
+    }
+    int status;
+    while (waitpid(pid, &status, 0) < 0) if (errno != EINTR) return 111;
+    if (close(files[0]) || close(files[1]) || bad) return 111;
+    if (WIFEXITED(status)) receipt[2] = WEXITSTATUS(status);
+    else if (WIFSIGNALED(status)) {
+        receipt[1] = 1;
+        receipt[2] = WTERMSIG(status);
+    } else return 111;
+    return send_all(1, receipt, sizeof receipt) ? 111 : 0;
+}
