@@ -5,11 +5,11 @@ use mncs.test.suite;
 use mncs.compiler.artifact_decode.v1 as decoder;
 
 test shared_edges_and_page_cut() -> (result: TestResult) {
-    let a: decoder.Page = decoder.reduce_page(decoder.initial(), [0, 1, 1, 0, 257], [0, 0, 0, 0, 0]);
-    let b: decoder.Page = decoder.reduce_page(a.state, [257, 0], [a.rows[1], 0]);
+    let a: decoder.Page = decoder.reduce_page(decoder.initial(), [0, 1, 33, 0, 257], [0, 0, 0, 0, 0]);
+    let b: decoder.Page = decoder.reduce_page(a.state, [289, 0], [a.rows[1], 0]);
     return from_assertion(equals_bool(true, a.state.count == 2 && a.rows[0] == 257
         && a.rows[1] == 770 && a.state.size == 4 && a.state.depth == 3
-        && b.state.status == 0 && b.rows[0] == 1795 && b.state.count == 3, 12980));
+        && b.state.status == 0 && b.rows[0] == 1795 && b.state.count == 3 && b.state.linked == 2, 12980));
 }
 
 test bad_references() -> (result: TestResult) {
@@ -23,7 +23,7 @@ test bad_references() -> (result: TestResult) {
 test object_observations() -> (result: TestResult) {
     let bad_key: decoder.Page = decoder.reduce_page(decoder.initial(), [0, 3], [0, 0]);
     let duplicate: decoder.Page = decoder.reduce_page(decoder.initial(), [0, 15], [0, 0]);
-    let ordered: decoder.Page = decoder.reduce_page(decoder.initial(), [0, 31, 1, 0], [0, 0, 0, 0]);
+    let ordered: decoder.Page = decoder.reduce_page(decoder.initial(), [0, 31, 33, 0], [0, 0, 0, 0]);
     return from_assertion(equals_bool(true, bad_key.state.status == 1 && duplicate.state.status == 2
         && ordered.state.status == 0 && ordered.rows[1] == 770, 12982));
 }
@@ -40,4 +40,29 @@ test exact_expansion_limits() -> (result: TestResult) {
     let too_many: decoder.Page = decoder.reduce_page(s, [1], [larger]);
     return from_assertion(equals_bool(true, at_limit.state.status == 0 && at_limit.rows[0] == 2304000128
         && too_deep.state.status == 3 && too_many.state.status == 3, 12983));
+}
+
+test graph_header_and_bindings() -> (result: TestResult) {
+    let header: decoder.Page = decoder.reduce_page(decoder.initial(), [260], [2]);
+    let empty: decoder.Page = decoder.reduce_page(decoder.initial(), [4], [0]);
+    let wrong: decoder.Page = decoder.reduce_page(decoder.initial(), [4], [2]);
+    return from_assertion(equals_bool(true, header.state.total == 2 && header.state.status == 0
+        && header.rows[31] == 2 && header.rows[98] == 4 && header.rows[66] == 5
+        && header.rows[24] == 7 && header.rows[128] == 1
+        && empty.state.status == 5 && wrong.state.status == 5, 12984));
+}
+
+test repeated_edge_across_pages() -> (result: TestResult) {
+    let header: decoder.Page = decoder.reduce_page(decoder.initial(), [260], [2]);
+    let start: decoder.Page = decoder.reduce_page(header.state, [0, 1], [0, 0]);
+    let done: decoder.Page = decoder.reduce_page(start.state, [33, 0, 6], [257, 0, 0]);
+    return from_assertion(equals_bool(true, done.state.status == 0 && done.state.linked == 1
+        && done.state.count == 2 && done.rows[0] == 770, 12985));
+}
+
+test disconnected_graph() -> (result: TestResult) {
+    let header: decoder.Page = decoder.reduce_page(decoder.initial(), [516], [3]);
+    let orphan: decoder.Page = decoder.reduce_page(header.state, [0, 0, 1, 33, 0, 6], [0, 0, 0, 0, 0, 0]);
+    let partial: decoder.Page = decoder.reduce_page(header.state, [0, 0, 6], [0, 0, 0]);
+    return from_assertion(equals_bool(true, orphan.state.status == 6 && partial.state.status == 5, 12986));
 }

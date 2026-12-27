@@ -45,96 +45,92 @@ def decode_dag_ssa_module(artifact_doc: dict[str, Any]) -> dict[str, Any]:
     mod = artifact_doc["code"]["mncs-selected-ssa"]["module"]
     if "functions" in mod:
         return mod
-    nodes = mod["nodes"]
-    root = mod["root"]
-    if type(root) is not int or not nodes or root != len(nodes) - 1:
-        raise ValueError("DAG root must be the final node")
     from bootstrap_gen9 import run_tool
 
-    referenced = bytearray(len(nodes))
-    referenced[root] = 1
-    values = []
+    nodes, root = mod["nodes"], mod["root"]
+    state = dict(count=0, depth=1, linked=0, size=1, status=0, total=0)
     summaries = array("Q")
-    events, prior = [], []
-    size = depth = 1
+    referenced = bytearray(len(nodes))
+    actions = bytearray()
 
-    def flush():
-        nonlocal size, depth
-        count = len(summaries)
+    def page(events, prior):
+        nonlocal state
         n = len(events)
-        request = struct.pack(f"<5Q{n}QQ{n}Q", count, depth, size, 0, n, *events, n, *prior)
-        page = run_tool("artifact_decode", request)
-        state = page["state"]
+        request = struct.pack(f"<7Q{n}QQ{n}Q", state["count"], state["depth"], state["linked"],
+                              state["size"], state["status"], state["total"], n, *events, n, *prior)
+        result = run_tool("artifact_decode", request)
+        state = result["state"]
         if state["status"]:
             raise ValueError(("", "object key must be a string node",
                               "object keys must be unique and sorted",
                               "DAG expansion exceeds decoder limits",
-                              "DAG references must point backward")[state["status"]])
-        summaries.extend(page["rows"][:state["count"] - count])
-        size, depth = state["size"], state["depth"]
-        events.clear()
-        prior.clear()
+                              "DAG references must point backward",
+                              "DAG root must be the final node",
+                              "unreachable DAG node")[state["status"]])
+        return result["rows"]
 
-    def child(ref, key=False, prev=None):
-        # Only index addressable host values. Replay the offending edge
-        # before failing so earlier errors in this page keep precedence.
-        if type(ref) is not int or not 0 <= ref < len(values):
-            events.append(2)
-            prior.append(0)
-            flush()
-            raise AssertionError("invalid edge admitted")
+    # Unrepresentable indices use a sentinel beyond the node arena.
+    index = root if type(root) is int and 0 <= root < 1 << 56 else len(nodes)
+    bindings = page([(index << 8) | 4], [len(nodes)])
+    events, prior = [], []
+
+    def emit(event, summary=0):
+        events.append(event)
+        prior.append(summary)
+        if len(events) == 4096 or event == 6:
+            rows = page(events, prior)
+            summaries.extend(rows[:state["count"] - len(summaries)])
+            events.clear()
+            prior.clear()
+
+    def edge(ref, key=False, prev=None):
+        if type(ref) is not int or not 0 <= ref < len(nodes):
+            emit(2)
+            return None
+        event = (ref << 8) | (referenced[ref] << 5) | 1
         referenced[ref] = 1
-        value = values[ref]
-        event = (ref << 8) | 1
+        text = None
         if key:
-            string = isinstance(value, str) and isinstance(nodes[ref], dict) and "S" in nodes[ref]
+            raw = nodes[ref]
+            text = raw.get("S") if isinstance(raw, dict) else None
+            string = isinstance(text, str)
             facts = int(string) | ((prev is not None) << 1)
-            if string and prev is not None and prev < value:
+            if string and prev is not None and prev < text:
                 facts |= 4
             event |= 2 | (facts << 2)
-        events.append(event)
-        prior.append(summaries[ref] if ref < len(summaries) else 0)
-        if len(events) == 4096 or (key and not string):
-            flush()
-        return value
+        emit(event, summaries[ref] if ref < len(summaries) else 0)
+        return text if isinstance(text, str) else None
 
-    for n in nodes:
-        if not isinstance(n, dict):
-            r = None if n == "Null" else n
-        elif "S" in n:
-            r = n["S"]
-        elif "N" in n:
-            val = n["N"]
-            if isinstance(val, dict) and "I" in val:
-                r = int(val["I"])
-            elif isinstance(val, dict) and "F" in val:
-                r = float(val["F"])
-            else:
-                r = val
-        elif "B" in n:
-            r = bool(n["B"])
-        elif "A" in n:
-            r = [child(x) for x in n["A"]]
-        elif "O" in n:
-            r = {}
-            prev = None
-            for k, v in n["O"]:
-                key = child(k, True, prev)
-                r[key] = child(v)
-                prev = key
+    for node in nodes:
+        if isinstance(node, dict):
+            number = node.get("N")
+            mask = (("S" in node) | (("N" in node) << 1) | (("B" in node) << 2)
+                    | (("A" in node) << 3) | (("O" in node) << 4))
+            if isinstance(number, dict):
+                mask |= (("I" in number) << 5) | (("F" in number) << 6)
         else:
-            r = n
-        values.append(r)
-        events.append(0)
-        prior.append(0)
-        if len(events) == 4096:
-            flush()
-    if events:
-        flush()
-    # With strictly backward edges, every disconnected component has
-    # a highest index with no parent. The final root alone is exempt.
-    if 0 in referenced:
-        raise ValueError("unreachable DAG node")
+            mask = 128 if node == "Null" else 0
+        action = bindings[mask]
+        actions.append(action)
+        if action == 7:
+            for ref in node["A"]:
+                edge(ref)
+        elif action == 8:
+            prev = None
+            for k, v in node["O"]:
+                prev = edge(k, True, prev)
+                edge(v)
+        emit(0)
+    emit(6)
+
+    # Bind only after the entire graph has passed native admission.
+    values = []
+    bind = (lambda n: n, lambda n: None, lambda n: n["S"], lambda n: n["N"],
+            lambda n: int(n["N"]["I"]), lambda n: float(n["N"]["F"]),
+            lambda n: bool(n["B"]), lambda n: [values[i] for i in n["A"]],
+            lambda n: {values[k]: values[v] for k, v in n["O"]})
+    for action, node in zip(actions, nodes):
+        values.append(bind[action](node))
     return values[root]
 
 

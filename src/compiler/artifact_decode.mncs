@@ -6,11 +6,11 @@ use mncs.compiler.artifact_admission.v1 as admission;
 // Each edge consumes its child's full summary, even for a repeated child.
 // Node boundaries emit one summary. An unfinished node crosses pages in
 // the accumulator, while older summaries reside in the caller's arena.
-record State { count: u64, size: u64, depth: u64, status: u64 }
+record State { count: u64, total: u64, linked: u64, size: u64, depth: u64, status: u64 }
 record Page { rows: [u64; 4096], state: State }
 
 fn initial() -> (result: State) {
-    return State { count: 0, size: 1, depth: 1, status: 0 };
+    return State { count: 0, total: 0, linked: 0, size: 1, depth: 1, status: 0 };
 }
 
 fn refuse(p: Page, code: u64) -> (result: Page) {
@@ -18,15 +18,49 @@ fn refuse(p: Page, code: u64) -> (result: Page) {
     return Page { ..p, state: State { ..s, status: code } };
 }
 
+// Field observations: S, N, B, A, O, N.I, N.F and the bare Null marker.
+// Keep the historical priority even when a node carries several fields.
+// Actions index host bindings for raw, null, string, number, integer,
+// float, boolean, array and object values.
+fn binding(mask: u64) -> (result: u64) {
+    if (mask & 1) != 0 { return 2; }
+    if (mask & 2) != 0 {
+        if (mask & 32) != 0 { return 4; }
+        if (mask & 64) != 0 { return 5; }
+        return 3;
+    }
+    if (mask & 4) != 0 { return 6; }
+    if (mask & 8) != 0 { return 7; }
+    if (mask & 16) != 0 { return 8; }
+    return select((mask & 128) != 0, 1, 0);
+}
+
+// The header emits the complete binding table before any host lookup.
+fn begin_graph(p: Page, root: u64, total: u64) -> (result: Page) {
+    let s: State = p.state;
+    if s.total != 0 || total == 0 || root + 1 != total { return refuse(p, 5); }
+    iterate i up_to 256 carrying rows: [u64; 4096] = p.rows {
+        next rows = replace(rows, i, binding(i));
+    }
+    return Page { rows: rows, state: State { ..s, total: total } };
+}
+
 // Zero closes a node. Otherwise the high bits hold a reference, bit
 // zero marks an edge and bits 1..4 hold optional object-key observations.
 // External summaries are aligned with events and ignored for same-page edges.
 fn step(p: Page, first: u64, event: u64, older: u64) -> (result: Page) {
     let s: State = p.state;
+    // Every component of a backward-only graph has a highest node
+    // without a parent. Only the final root may remain unreferenced.
+    if event == 6 {
+        if s.total == 0 || s.count != s.total || s.size != 1 { return refuse(p, 5); }
+        if s.linked + 1 != s.total { return refuse(p, 6); }
+        return p;
+    }
     if event == 0 {
         if !admission.bounded(s.depth, s.size) { return refuse(p, 3); }
         return Page { rows: replace(p.rows, s.count - first, (s.size << 8) | s.depth),
-            state: State { count: s.count + 1, size: 1, depth: 1, status: 0 } };
+            state: State { ..s, count: s.count + 1, size: 1, depth: 1, status: 0 } };
     }
     let child: u64 = event >> 8;
     if (event & 1) == 0 || child >= s.count { return refuse(p, 4); }
@@ -40,12 +74,17 @@ fn step(p: Page, first: u64, event: u64, older: u64) -> (result: Page) {
     let depth: u64 = (word & 255) + 1;
     let size: u64 = s.size + (word >> 8);
     if word == 0 || !admission.bounded(depth, size) { return refuse(p, 3); }
-    return Page { ..p, state: State { ..s, size: size, depth: select(depth > s.depth, depth, s.depth) } };
+    // Bit five reports whether the caller's reference slot was already set.
+    let linked: u64 = s.linked + select((event & 32) == 0, 1, 0);
+    return Page { ..p, state: State { ..s, linked: linked, size: size, depth: select(depth > s.depth, depth, s.depth) } };
 }
 
 fn reduce_page(s: State, events: [u64; up_to 4096], prior: [u64; up_to 4096]) -> (result: Page) {
     let start: Page = Page { rows: [0; 4096], state: s };
     if events.len != prior.len { return refuse(start, 4); }
+    if events.len == 1 && (events[0] & 255) == 4 {
+        return begin_graph(start, events[0] >> 8, prior[0]);
+    }
     iterate i over events carrying p: Page = start {
         if p.state.status != 0 { return p; }
         next p = step(p, s.count, events[i], prior[i]);

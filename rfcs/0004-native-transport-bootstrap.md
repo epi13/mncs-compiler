@@ -225,13 +225,24 @@ representable SHA-256 bit length before finalization. Bootstrap checks of
 seed and executable bytes remain independent of the digest executable.
 
 Stage-0 consumes the admission catalogue. The C11 backend uses the
-MNCS decoder to check backward references, key observations and expansion
-limits. A zero event completes a node. Each edge carries the child index
-above the low byte, an edge bit, a key bit and three key observations.
-A parallel column supplies summaries for children from earlier pages.
-The decoder resolves newer references against its own output and carries
-the unfinished node's size and depth forward. The host retains values,
-compares key strings and checks the final root and reachability.
+MNCS decoder to validate the graph before constructing values. A header
+event with low byte 4 carries the root index above that byte and the node
+count in the parallel column. The decoder requires a nonempty graph with
+its root last. It returns 256 binding choices indexed by the presence of
+S, N, B, A, O, N.I, N.F and the bare Null marker, in that bit order.
+
+Zero closes a node. An edge carries its child index above the low byte.
+Bits 0 and 1 mark an edge and an object key. Bits 2–4 report the key
+observations and bit 5 reports a previously set reference slot. The host
+stores these slots, compares raw key strings and supplies older summaries.
+The decoder resolves same-page references and carries unfinished sizes
+and depths across pages. Each edge charges its child's entire expansion.
+
+Event 6 ends the graph. The decoder checks that all declared nodes closed
+and exactly one node lacks a parent. This proves reachability because all
+edges point backward and the last node cannot have a parent. Only then
+does the adapter bind the selected operations to host values. A graph
+error therefore takes precedence over a malformed numeric conversion.
 
 The decoder cannot admit its own seed on a cold build. Its compressed
 [C projection](../bootstrap/artifact_decode.c.gz) must reproduce the C

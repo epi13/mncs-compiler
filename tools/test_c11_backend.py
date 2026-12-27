@@ -50,6 +50,24 @@ class TestAdmission(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expansion"):
             self.decode(nodes[:2] + [{"A": [1] * 2200}])
 
+    def test_graph_admission_before_binding(self):
+        for root in (-1, False, 1 << 80, "0"):
+            with self.assertRaisesRegex(ValueError, "final"):
+                self.decode(["Null"], root)
+        with self.assertRaisesRegex(ValueError, "final"):
+            self.decode([])
+        with self.assertRaisesRegex(ValueError, "unreachable"):
+            self.decode(["Null", {"N": {"I": "invalid"}}, {"A": [0] * 8192}])
+        with self.assertRaisesRegex(ValueError, "backward"):
+            self.decode([{"N": {"I": "invalid"}}, {"A": [1]}])
+        self.assertEqual(self.decode(["Null", {"A": [0] * 4094}]), [None] * 4094)
+
+    def test_native_binding_priority(self):
+        nodes = ["Null", "N", {"S": "x", "A": [99]}, {"N": {"I": "4", "F": "8"}},
+                 {"N": {"F": "1.5"}}, {"B": 0, "O": [[7, 0]]}, {"N": 3}, {"raw": 8},
+                 {"A": list(range(8)), "O": [[99, 99]]}]
+        self.assertEqual(self.decode(nodes), [None, "N", "x", 4, 1.5, False, 3, {"raw": 8}])
+
     def test_decoder_bootstrap_projection(self):
         import gzip
         import bootstrap_gen9

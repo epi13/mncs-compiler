@@ -701,18 +701,20 @@ The [DAG admission module](../src/compiler/artifact_admission.mncs) supplies
 decoder depth and expansion limits and object key diagnostics. Stage-0
 checks the [projection](../bootstrap/artifact_admission.json). The C11
 backend invokes the [MNCS decoder](../src/compiler/artifact_decode.mncs)
-on pages of up to 4096 events. Each node boundary emits its expanded size
-and depth. Repeated edges charge the full child size. Host storage retains
-older summaries, decoded values and reachability marks. The
-[decoder replay](../evidence/gen10-native/dag-decode-replay.json)
-compares accepted values and diagnostics with the prior adapter and checks
-the compiler rebuild and wire output.
+on pages of up to 4096 events. The decoder checks the root and selects
+how to interpret each combination of node fields. Each node boundary
+emits its expanded size and depth. Repeated edges charge the full child
+size and count once for reachability. The host stores older summaries
+and reference marks, then constructs values only after the complete graph
+passes validation. The [graph replay](../evidence/gen10-native/dag-graph-replay.json)
+compares values and refusals with the previous decoder and checks the
+compiler artifact, generated C, executable and wire output.
 
 The decoder limit test exposed a Gen 10 type inference issue. In a function
 returning `u64`, `return 1 << 8;` produced error 1 before any block was
 emitted. Giving the left operand a typed local works. This affected one
-test and adds a declaration solely for inference. The replay records
-the small source variants and results for the compiler frontend to
+test and adds a declaration solely for inference. The [decoder replay](../evidence/gen10-native/dag-decode-replay.json)
+records the small source variants and results for the compiler frontend to
 investigate. The diagnostic does not identify which operand needs a type.
 
 The [product policy](../src/compiler/provider_product.mncs) defines cache
