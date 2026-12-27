@@ -1040,6 +1040,16 @@ int main(int argc, char **argv) {
                     self.assertEqual(reply.returncode, 0 if n in valid else 42)
                 self.assertEqual(subprocess.run([exe, "4", "null"], capture_output=True).returncode, 42)
 
+    def test_wire_byte_runs_resume_inside_a_sequence(self):
+        import struct
+        data = bytes(range(256)) * 260 + b"end"
+        ty = {"sequence": {"element": "byte", "bound": {"exact": len(data)}}}
+        fn = dict(identity="f", semantic_identity="m::f", inputs=[dict(ty=ty), dict(ty="bool")])
+        emitter = c11.C11Emitter(dict(functions=[fn]))
+        args = [{"sequence": {"values": data}}, True]
+        self.assertEqual(emitter.encode_wire_args_binary("f", args),
+                         struct.pack("<Q", len(data)) + data + bytes([1]))
+
     def test_argument_walk_spills_recursive_ancestors(self):
         import struct
         ref = {"finite": {"identity": "List"}}

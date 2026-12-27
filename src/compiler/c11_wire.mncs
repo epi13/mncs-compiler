@@ -1,0 +1,77 @@
+mncs 0.19;
+module mncs.compiler.c11_wire.v1;
+use mncs.compiler.c11_argument_walk.v1 as walk;
+use mncs.compiler.c11_arguments.v1 as wire;
+
+// The traversal and encoder share one page. Only unconsumed frames and
+// finished bytes leave this module. Scalar nodes carry sign in base,
+// IEEE bits in count and integer magnitude in value. Byte spans carry
+// a chunk offset in base, a chunk count in count and a byte length in value.
+record Run { data: [byte; up_to 256] }
+record State { walker: walk.State, items: [wire.Item; 256], size: u64 }
+record Page {
+    frames: [walk.Frame; up_to 256], chunks: [wire.Chunk; up_to 256],
+    error: u64, invalid: u64
+}
+
+fn bind_item(s: State, walker: walk.State, row: walk.Node, kind: u64,
+        runs: [[Run; up_to 4096]; up_to 4096]) -> (result: State) {
+    let number: wire.Item = wire.Item { kind: 3, negative: false, run: [], value: row.value };
+    let next_path: walk.State = walk.State { ..walker, size: 0 };
+    if kind == 9 {
+        let head_index: u64 = s.walker.depth - 1;
+        let frame: walk.Frame = s.walker.stack[head_index];
+        if row.count == 0 { return State { ..s, walker: next_path }; }
+        let index: u64 = row.base + frame.step - 1;
+        let run_data: [byte; up_to 256] = runs[index / 4096][index % 4096].data;
+        let item: wire.Item = wire.Item { ..number, kind: 5, run: run_data };
+        let pending: walk.Frame = walk.Frame { ..frame, step: frame.step + 1 };
+        let prior: walk.State = s.walker;
+        let more: walk.State = walk.State { ..prior, stack: replace(s.walker.stack, head_index, pending) };
+        return State { walker: select(frame.step < row.count, more, next_path),
+            items: replace(s.items, s.size, item), size: s.size + 1 };
+    }
+    let scalar: wire.Item = wire.Item { ..number, kind: select(row.base > 1, 0, kind), negative: row.base == 1 };
+    let bits: wire.Item = wire.Item { ..number, value: row.count };
+    let item: wire.Item = select(kind == 5, bits, select(kind >= 7, number, scalar));
+    return State { walker: next_path, items: replace(s.items, s.size, item), size: s.size + 1 };
+}
+
+fn advance(s: State, types: [[walk.Node; up_to 4096]; up_to 4096],
+           nodes: [[walk.Node; up_to 4096]; up_to 4096],
+           runs: [[Run; up_to 4096]; up_to 4096]) -> (result: State) {
+    let walker: walk.State = walk.advance(s.walker, types, nodes);
+    if walker.size == 0 { return State { ..s, walker: walker }; }
+    let action: u64 = walker.actions[0];
+    return bind_item(s, walker, walk.at(nodes, action % 16777216), action / 16777216, runs);
+}
+
+fn finish(s: State, literal: bool) -> (result: Page) {
+    let stack: [walk.Frame; 256] = s.walker.stack;
+    let items: [wire.Item; 256] = s.items;
+    let encoded: wire.Page = wire.emit(items[0..s.size], literal);
+    return Page { frames: stack[0..s.walker.depth], chunks: encoded.chunks,
+        error: s.walker.error, invalid: encoded.error };
+}
+
+fn emit(types: [[walk.Node; up_to 4096]; up_to 4096], nodes: [[walk.Node; up_to 4096]; up_to 4096],
+        runs: [[Run; up_to 4096]; up_to 4096],
+        frames: [walk.Frame; up_to 128], literal: bool, marker: u64, index: u64) -> (result: Page) {
+    if marker != 0 {
+        if !literal || marker < 6 || marker > 9 { return Page { frames: [], chunks: [], error: 0, invalid: 1 }; }
+        return Page { frames: [], chunks: [wire.driver(marker, index)], error: 0, invalid: 0 };
+    }
+    let zero: walk.Frame = walk.Frame { node: 0, schema: 0, step: 0 };
+    let blank: [walk.Frame; 256] = [zero; 256];
+    let walker: walk.State = walk.State { stack: copy_span(blank, 0, frames, 0, frames.len), depth: frames.len,
+        actions: [0; 512], size: 0, error: 0 };
+    let unused: wire.Item = wire.Item { kind: 0, negative: false, run: [], value: 0 };
+    let init: State = State { walker: walker, items: [unused; 256], size: 0 };
+    iterate i up_to 512 carrying s: State = init {
+        if s.walker.error != 0 || s.walker.depth == 0 || s.walker.depth == 256 || s.size == 256 {
+            return finish(s, literal);
+        }
+        next s = advance(s, types, nodes, runs);
+    }
+    return finish(s, literal);
+}
