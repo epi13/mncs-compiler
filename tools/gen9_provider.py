@@ -108,6 +108,7 @@ class Gen9Provider(CompilerProvider):
                        transfer_catalogue=file_digest(self.checkout / "bootstrap/c11_transfer.json"),
                        constant_catalogue=file_digest(self.checkout / "bootstrap/c11_constant.json"),
                        rule_catalogue=file_digest(self.checkout / "bootstrap/c11_rule.json"),
+                       binding_catalogue=file_digest(self.checkout / "bootstrap/c11_bind.json"),
                        aggregate_catalogue=file_digest(self.checkout / "bootstrap/c11_aggregate.json"),
                        conversion_catalogue=file_digest(self.checkout / "bootstrap/c11_conversions.json"),
                        scalar_catalogue=file_digest(self.checkout / "bootstrap/scalar_ops.json"),

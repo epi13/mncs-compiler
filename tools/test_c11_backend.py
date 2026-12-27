@@ -606,6 +606,24 @@ int main(int argc, char **argv) {
                 self.assertEqual(trap.returncode, 42)
                 self.assertEqual(json.loads(trap.stdout)["detail"], "span copy out of bounds")
 
+    def test_aggregate_binding_plan_variants(self):
+        rules, lookup = c11.aggregate_catalogue()
+        for rule in rules:
+            for key in ("fields", "capacity", "raw_capacity", "optional_fields", "boxed",
+                        "length", "call", "disc", "field", "element"):
+                self.assertEqual(rule[key], lookup[rule["tag"]][key], (rule["tag"], key))
+
+    def test_aggregate_binding_opaque_text(self):
+        emitter = c11.C11Emitter({"functions": []})
+        lines = []
+        emitter._emit_aggregate(lines, "RecordConstruct", {"field_names": ["{value}"]},
+                                ["x"], {"x": "v_{out}"}, {}, "r", "T", {})
+        self.assertEqual(lines[-1], "    r.f_{value} = v_{out};")
+        emitter.seq_info["S"] = ("uint8_t", "byte", 2)
+        emitter._emit_aggregate(lines, "SequenceConstruct", {"length": 2},
+                                ["x", "y"], {"x": "a", "y": "b"}, {}, "s", "S", {"x": 0, "y": 255})
+        self.assertEqual(lines[3], "    static uint8_t _sd_2[] = {0, 255};")
+
     def test_aggregate_arity_rejected_before_emission(self):
         emitter = c11.C11Emitter({"functions": []})
         for tag, body in [("SequenceConstruct", {"length": 2}), ("RecordConstruct", {"field_names": []}),

@@ -325,7 +325,7 @@ class InstructionEncodingTests(unittest.TestCase):
 
 
 class ScalarCatalogueTests(unittest.TestCase):
-    def _reproduce(self, module):
+    def _reproduce(self, module, dependencies=()):
         import json
         import os
         import subprocess
@@ -349,7 +349,9 @@ class ScalarCatalogueTests(unittest.TestCase):
         entry = f"mncs.compiler.{module}.v1::catalogue"
         with tempfile.TemporaryDirectory() as directory:
             artifact = Path(directory) / "ops.vm"
-            build = gen9.build([("00_" + src.name, src.read_bytes())], "mncs:0.2:function:" + entry,
+            sources = [gen9.ROOT / "src/compiler" / (name + ".mncs") for name in dependencies] + [src]
+            build = gen9.build([(f"{i:02}_{p.name}", p.read_bytes()) for i, p in enumerate(sources)],
+                               "mncs:0.2:function:" + entry,
                                gen9.GEN10_SEED, vm, artifact)
             reply = subprocess.check_output([vm, "run", "--artifact", artifact, "--callable", entry], timeout=60)
         result = json.loads(reply, object_hook=decode)
@@ -424,6 +426,14 @@ class ScalarCatalogueTests(unittest.TestCase):
                         row[key] = bytes(value).decode("ascii")
         expected = nva.SCALAR_CATALOGUE.with_name("c11_types.json")
         self.assertEqual(json.loads(expected.read_bytes()), dict(proof, **groups))
+
+    def test_vm_reproduces_aggregate_bindings(self):
+        import gen9
+        import json
+        proof, rows = self._reproduce("c11_bind", ("c11_aggregate",))
+        proof["aggregate_sha256"] = gen9.digest((gen9.ROOT / "src/compiler/c11_aggregate.mncs").read_bytes())
+        expected = nva.SCALAR_CATALOGUE.with_name("c11_bind.json")
+        self.assertEqual(json.loads(expected.read_bytes()), dict(proof, rules=rows))
 
     def test_vm_reproduces_aggregate_catalogue(self):
         import json

@@ -48,6 +48,17 @@ these indices during cold builds. Regenerate them with the qualified
 selector when any of those seeds change. Check each request against
 native execution and reproduce the five ELF digests before promotion.
 
+The [aggregate binding catalogue](../bootstrap/c11_bind.json) is the
+zero-input result of compiling the aggregate rules with the MNCS binder.
+It records both source hashes and the artifact identity. The independent
+VM must reproduce every part and operand selection. Variants of a tag
+share their operand sources so the adapter can collect observations
+before requesting the variant index. Storage mode 1 inspects the first
+input and mode 2 inspects the result. Invalid or oversized templates
+fail catalogue loading. Slot names are bounded to 16 bytes and the
+limits apply to templates only. Bound text remains opaque and may
+contain braces. The provider includes the catalogue digest in its key.
+
 The [constant projection](../bootstrap/c11_constant.json) records the
 statement and byte eligibility for 124 distinct requests from those five
 seeds and the constant emitter itself. Reproduce each request with the

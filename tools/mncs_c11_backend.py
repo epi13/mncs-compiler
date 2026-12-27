@@ -295,10 +295,29 @@ def _scalar_statement(tag, name, arity, outputs, byte_inputs, bool_output, src, 
     return bytes(run_tool("c11_scalar", request)).decode("ascii")
 
 
+def _binding_line(line):
+    if not line["valid"]:
+        raise ValueError("invalid C11 binding template")
+    return tuple((bytes(p["text"]).decode("ascii"), bytes(p["key"]).decode("ascii"))
+                 for p in line["parts"])
+
+
 @lru_cache(maxsize=1)
 def aggregate_catalogue():
-    data = _verified_catalogue("c11_aggregate", "f68951c38fa01d2cc73b7b93b7f500a58168fc0afee2a7526a099ca51a8183fb")
-    return tuple((r["arity"], tuple(r["prefix"]), r["item"], r["suffix"]) for r in data["rules"])
+    data = _verified_catalogue("c11_bind", "08205971d36186a85f4655ff5bdb6a1b9b8cef980e7a2e8c8cbb52b2a3e6d212")
+    source = ROOT / "src/compiler/c11_aggregate.mncs"
+    if data["aggregate_sha256"] != hashlib.sha256(source.read_bytes()).hexdigest():
+        raise ValueError("stale C11 binding source")
+    rules, by_tag = [], {}
+    for row in data["rules"]:
+        for key in ("tag", "fields", "capacity"):
+            row[key] = bytes(row[key]).decode("ascii")
+        row["prefix"] = tuple(map(_binding_line, row["prefix"]))
+        row["item"] = _binding_line(row["item"])
+        row["suffix"] = _binding_line(row["suffix"])
+        rules.append(row)
+        by_tag.setdefault(row["tag"], row)
+    return rules, by_tag
 
 
 @lru_cache(maxsize=1)
@@ -324,9 +343,10 @@ def _aggregate_rule(tag, count, declared, boxed, literal_bytes, discard, frozen,
         raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "sequence length mismatch")
     if index == 101:
         raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"invalid {tag} operands")
-    if not 0 <= index < len(aggregate_catalogue()):
+    rules, _ = aggregate_catalogue()
+    if not 0 <= index < len(rules):
         raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"unsupported SSA instruction {tag}")
-    return aggregate_catalogue()[index]
+    return rules[index]
 
 
 class _Declaration(NamedTuple):
@@ -1164,57 +1184,58 @@ class C11Emitter:
             self._emit_aggregate(lines, tag, body, inps, val_var, val_ct, out_v, out_ct, byte_literals)
 
     def _emit_aggregate(self, lines, tag, body, inputs, names, types, out, out_type, literals):
+        _, by_tag = aggregate_catalogue()
+        plan = by_tag.get(tag)
+        if plan is None:
+            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"unsupported SSA instruction {tag}")
         values = dict(out=out, line=len(lines))
         fields = None
         declared = len(inputs)
-        boxed = literal_bytes = False
-        if tag == "Call":
-            values.update(callee=self.fn_c_names[body["function"]], args=", ".join(names[x] for x in inputs))
-        elif tag == "RecordConstruct":
-            fields = body["field_names"]
-        elif tag == "RecordProject":
-            values["field"] = body["field"]
-        elif tag in ("FiniteConstruct", "FinitePayloadProject", "FiniteIsVariant"):
-            values["disc"] = _int_val(body["discriminant"])
-            if tag == "FiniteConstruct":
-                fields = body.get("payload_fields", [])
-                boxed = out_type in self.boxed_finites
-                if boxed:
-                    values["structure"] = self.finite_struct_names[out_type]
-            else:
-                boxed = bool(inputs) and types[inputs[0]] in self.boxed_finites
-                if tag == "FinitePayloadProject":
-                    values["field"] = body["field"]
-        elif tag == "SequenceConstruct":
+        if plan["fields"]:
+            key = plan["fields"]
+            fields = body.get(key, []) if plan["optional_fields"] else body[key]
+            declared = len(fields)
+        if plan["length"]:
             declared = _int_val(body["length"])
-            storage = self.seq_info.get(out_type)
-            literal_bytes = storage is not None and storage[0] == "uint8_t" and all(x in literals for x in inputs)
-            if literal_bytes:
-                values["values"] = ", ".join(str(literals[x]) for x in inputs)
-        elif tag in ("SequenceCopy", "SequenceReplace", "BoundCheck", "ViewConstruct"):
-            bound = {"SequenceCopy": "dst_bound", "ViewConstruct": "view_bound"}.get(tag, "bound")
-            values["cap"] = _bound_ceiling(body[bound])
-            if tag in ("SequenceCopy", "SequenceReplace"):
-                values["element"] = self.seq_info[out_type][0]
-        elif tag == "ViewNarrow":
-            values["cap"] = _int_val(body["new_cap"])
+            values["length"] = declared
+        storage = self.seq_info.get(out_type)
+        literal = bool(plan["length"] and storage and storage[0] == "uint8_t"
+                       and all(x in literals for x in inputs))
+        boxed = (plan["boxed"] == 2 and out_type in self.boxed_finites) or (
+            plan["boxed"] == 1 and bool(inputs) and types[inputs[0]] in self.boxed_finites)
+        rule = _aggregate_rule(tag, len(inputs), declared, boxed, literal,
+                               out is None, self.bootstrap_compat, "c11_rule" in self.projections)
 
-        arity, prefix, item, suffix = _aggregate_rule(
-            tag, len(inputs), len(fields) if fields is not None else declared,
-            boxed, literal_bytes, out is None, self.bootstrap_compat, "c11_rule" in self.projections)
-        if tag == "SequenceConstruct":
-            values.update(length=declared, element=self.seq_info[out_type][0])
-        if arity:
+        if plan["call"]:
+            values.update(callee=self.fn_c_names[body["function"]], args=", ".join(names[x] for x in inputs))
+        if plan["disc"]:
+            values["disc"] = _int_val(body["discriminant"])
+        if plan["field"]:
+            values["field"] = body["field"]
+        if plan["boxed"] == 2 and boxed:
+            values["structure"] = self.finite_struct_names[out_type]
+        if plan["capacity"]:
+            cap = body[plan["capacity"]]
+            values["cap"] = _int_val(cap) if plan["raw_capacity"] else _bound_ceiling(cap)
+        if plan["element"]:
+            values["element"] = storage[0]
+        if literal:
+            values["values"] = ", ".join(str(literals[x]) for x in inputs)
+        if rule["arity"]:
             values.update((f"a{i}", names[x]) for i, x in enumerate(inputs))
-        lines.extend("    " + line.format_map(values) for line in prefix)
-        if item:
+
+        def bind(parts):
+            return "".join(str(values[key]) if key else text for text, key in parts)
+
+        lines.extend(bind(line) for line in rule["prefix"])
+        if rule["item"]:
             for i, x in enumerate(inputs):
                 values.update(idx=i, value=names[x])
                 if fields is not None:
                     values["field"] = fields[i]
-                lines.append("    " + item.format_map(values))
-        if suffix:
-            lines.append("    " + suffix.format_map(values))
+                lines.append(bind(rule["item"]))
+        if rule["suffix"]:
+            lines.append(bind(rule["suffix"]))
 
     def _emit_convert(
         self,

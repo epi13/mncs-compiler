@@ -1,0 +1,96 @@
+mncs 0.19;
+module mncs.compiler.c11_bind.v1;
+use mncs.compiler.c11_aggregate.v1 as aggregate;
+
+// Compile the fixed C spellings once. Each part appends literal text
+// followed by an optional opaque binding. Bound text is never rescanned.
+record Part { text: [byte; up_to 256], key: [byte; up_to 16] }
+record Scan { parts: [Part; 32], count: u64, start: u64, hole: bool }
+record Line { parts: [Part; up_to 32], valid: bool }
+record Plan {
+    tag: [byte; up_to 32], fields: [byte; up_to 16], capacity: [byte; up_to 16],
+    optional_fields: bool, raw_capacity: bool, boxed: u64, length: bool, call: bool, disc: bool, field: bool, element: bool,
+    arity: u64, prefix: [Line; up_to 6], item: Line, suffix: Line
+}
+
+fn append(s: Scan, text: [byte; up_to 256], key: [byte; up_to 16], start: u64, hole: bool) -> (result: Scan) {
+    let part: Part = Part { text: text, key: key };
+    return Scan { parts: replace(s.parts, s.count, part), count: s.count + 1, start: start, hole: hole };
+}
+
+fn scan_byte(s: Scan, text: [byte; up_to 256], i: u64) -> (result: Scan) {
+    if s.count >= 31 || i < s.start { return s; }
+    if text[i] != 123 && text[i] != 125 { return s; }
+    if s.hole {
+        if text[i] != 125 || i == s.start || i - s.start > 16 { return Scan { ..s, count: 32 }; }
+        let name: [byte; up_to 16] = text[s.start..i];
+        return append(s, [], name, i + 1, false);
+    }
+    if i + 1 < text.len {
+        if text[i + 1] == text[i] { return append(s, text[s.start..i + 1], [], i + 2, false); }
+    }
+    if text[i] == 123 { return append(s, text[s.start..i], [], i + 1, true); }
+    return Scan { ..s, count: 32 };
+}
+
+fn compile_line(text: [byte; up_to 256]) -> (result: Line) {
+    if text.len == 0 { return Line { parts: [], valid: true }; }
+    let indent: Part = Part { text: [32,32,32,32], key: [] };
+    let init: Scan = Scan { parts: [indent; 32], count: 1, start: 0, hole: false };
+    iterate i over text carrying s: Scan = init {
+        next s = scan_byte(s, text, i);
+    }
+    if s.count >= 31 { return Line { parts: [], valid: false }; }
+    if s.hole { return Line { parts: [], valid: false }; }
+    let done: Scan = append(s, text[s.start..text.len], [], text.len, false);
+    return Line { parts: done.parts[0..done.count], valid: true };
+}
+
+fn plan(r: aggregate.Rule) -> (result: Plan) {
+    let tag: [byte; up_to 32] = r.tag;
+    let key_finite_construct: [byte; up_to 32] = [70,105,110,105,116,101,67,111,110,115,116,114,117,99,116];
+    let key_finite_payload_project: [byte; up_to 32] = [70,105,110,105,116,101,80,97,121,108,111,97,100,80,114,111,106,101,99,116];
+    let key_finite_is_variant: [byte; up_to 32] = [70,105,110,105,116,101,73,115,86,97,114,105,97,110,116];
+    let key_sequence_construct: [byte; up_to 32] = [83,101,113,117,101,110,99,101,67,111,110,115,116,114,117,99,116];
+    let key_sequence_copy: [byte; up_to 32] = [83,101,113,117,101,110,99,101,67,111,112,121];
+    let key_sequence_replace: [byte; up_to 32] = [83,101,113,117,101,110,99,101,82,101,112,108,97,99,101];
+    let key_payload_fields: [byte; up_to 16] = [112,97,121,108,111,97,100,95,102,105,101,108,100,115];
+    let key_record_construct: [byte; up_to 32] = [82,101,99,111,114,100,67,111,110,115,116,114,117,99,116];
+    let key_field_names: [byte; up_to 16] = [102,105,101,108,100,95,110,97,109,101,115];
+    let key_dst_bound: [byte; up_to 16] = [100,115,116,95,98,111,117,110,100];
+    let key_view_construct: [byte; up_to 32] = [86,105,101,119,67,111,110,115,116,114,117,99,116];
+    let key_view_bound: [byte; up_to 16] = [118,105,101,119,95,98,111,117,110,100];
+    let key_view_narrow: [byte; up_to 32] = [86,105,101,119,78,97,114,114,111,119];
+    let key_new_cap: [byte; up_to 16] = [110,101,119,95,99,97,112];
+    let key_bound_check: [byte; up_to 32] = [66,111,117,110,100,67,104,101,99,107];
+    let key_bound: [byte; up_to 16] = [98,111,117,110,100];
+    let key_call: [byte; up_to 32] = [67,97,108,108];
+    let key_record_project: [byte; up_to 32] = [82,101,99,111,114,100,80,114,111,106,101,99,116];
+    let finite: bool = tag == key_finite_construct;
+    let payload: bool = tag == key_finite_payload_project;
+    let variant: bool = tag == key_finite_is_variant;
+    let sequence: bool = tag == key_sequence_construct;
+    let copy: bool = tag == key_sequence_copy;
+    let change: bool = tag == key_sequence_replace;
+    let names: [byte; up_to 16] = select(finite, key_payload_fields, select(tag == key_record_construct, key_field_names, []));
+    let bound: [byte; up_to 16] = select(copy, key_dst_bound, select(tag == key_view_construct, key_view_bound,
+        select(tag == key_view_narrow, key_new_cap, select(change || tag == key_bound_check, key_bound, []))));
+    let empty: Line = Line { parts: [], valid: true };
+    iterate i over r.prefix carrying lines: [Line; 6] = [empty; 6] {
+        next lines = replace(lines, i, compile_line(r.prefix[i]));
+    }
+    return Plan { tag: tag, fields: names, capacity: bound,
+        optional_fields: finite, raw_capacity: tag == key_view_narrow, boxed: select(finite, 2, select(payload || variant, 1, 0)),
+        length: sequence, call: tag == key_call, disc: finite || payload || variant,
+        field: payload || tag == key_record_project, element: sequence || copy || change,
+        arity: r.arity, prefix: lines[0..r.prefix.len], item: compile_line(r.item), suffix: compile_line(r.suffix) };
+}
+
+fn catalogue() -> (result: [Plan; 22]) {
+    let rules: [aggregate.Rule; 22] = aggregate.catalogue();
+    let first: Plan = plan(rules[0]);
+    iterate i over rules carrying plans: [Plan; 22] = [first; 22] {
+        next plans = replace(plans, i, plan(rules[i]));
+    }
+    return plans;
+}

@@ -1,0 +1,39 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_bind;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_aggregate.v1 as aggregate;
+use mncs.compiler.c11_bind.v1 as binder;
+
+test escaped_initializer() -> (result: TestResult) {
+    // {{{values}}} emits a literal opening brace, a binding and a closing brace.
+    let line: binder.Line = binder.compile_line([123,123,123,118,97,108,117,101,115,125,125,125]);
+    let name: [byte; up_to 16] = [118,97,108,117,101,115];
+    let left: [byte; up_to 256] = [123];
+    let right: [byte; up_to 256] = [125];
+    return from_assertion(equals_bool(true, line.valid && line.parts.len == 6
+        && line.parts[1].text == left && line.parts[3].key == name && line.parts[4].text == right, 12960));
+}
+
+test malformed_holes() -> (result: TestResult) {
+    let open: binder.Line = binder.compile_line([123,97]);
+    let close: binder.Line = binder.compile_line([125]);
+    let nested: binder.Line = binder.compile_line([123,97,123,125]);
+    let empty: binder.Line = binder.compile_line([123,125]);
+    return from_assertion(equals_bool(true, !open.valid && !close.valid && !nested.valid && !empty.valid, 12961));
+}
+
+test capacity_and_storage() -> (result: TestResult) {
+    let copy: binder.Plan = binder.plan(aggregate.sequence_copy());
+    let narrow: binder.Plan = binder.plan(aggregate.view_narrow());
+    let bound: [byte; up_to 16] = [100,115,116,95,98,111,117,110,100];
+    return from_assertion(equals_bool(true, copy.capacity == bound && copy.element && !copy.raw_capacity
+        && narrow.raw_capacity && !narrow.element && copy.arity == 5, 12962));
+}
+
+test nominal_operands() -> (result: TestResult) {
+    let make: binder.Plan = binder.plan(aggregate.finite_construct_boxed());
+    let read: binder.Plan = binder.plan(aggregate.finite_payload_project());
+    return from_assertion(equals_bool(true, make.boxed == 2 && make.optional_fields && make.disc
+        && read.boxed == 1 && read.disc && read.field && !read.optional_fields, 12963));
+}

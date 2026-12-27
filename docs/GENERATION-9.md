@@ -224,9 +224,15 @@ selection and calls. The [native selector](../src/compiler/c11_rule.mncs)
 checks arity, field counts and sequence lengths. It chooses storage and
 copy variants from the operand facts and bootstrap profile. Its seed has
 a 2,000,000-byte decompression limit. The [selector replay](../evidence/gen10-native/aggregate-rule-replay.json)
-covers all 22 rules and invalid requests. The adapter binds names to each
-[projected rule](../bootstrap/c11_aggregate.json). A constructor repeats
-the item statement in input order. The current copy rule checks the
+covers all 22 rules and invalid requests. The [binding compiler](../src/compiler/c11_bind.mncs)
+selects the source of fields, capacity, storage and discriminants for each
+operation. It compiles each statement into literal spans and named slots
+and resolves doubled braces before any identifiers are supplied. The host
+looks up the selected operands and appends the [projected parts](../bootstrap/c11_bind.json)
+in order. Constructors repeat the item statement once per input.
+The [binding replay](../evidence/gen10-native/c11-bind-replay.json)
+compares 5,908 lines across 172 cases covering all 22 rules.
+The current copy rule checks the
 destination's live length as well as its declared capacity, then copies
 from the original storage. The frozen form preserves historical C output.
 The [aggregate replay](../evidence/gen10-native/aggregate-replay.json)
@@ -602,6 +608,8 @@ std=../mncs-stdlib/library/std
     tests/c11_conversions_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_aggregate.mncs \
     tests/c11_aggregate_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_aggregate.mncs \
+    --dependency src/compiler/c11_bind.mncs tests/c11_bind_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_aggregate.mncs \
     --dependency src/compiler/c11_rule.mncs tests/c11_rule_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_flow.mncs \
