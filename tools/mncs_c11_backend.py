@@ -674,6 +674,59 @@ def _body_actions(blocks, labels, entries, locals_count, inputs, regions, seed):
             yield word & 255, word >> 8
 
 
+class _Statement(NamedTuple):
+    text: str
+    out: str = ""
+    ty: str = ""
+    a: str = ""
+    b: str = ""
+    indent: bool = False
+
+
+def _render_functions(functions):
+    """Keep logical line numbers stable while binding generated names in batches."""
+    from bootstrap_gen9 import run_tool
+    from gen9 import sequence, u64
+
+    slots = []
+    payload = bytearray()
+
+    def flush():
+        raw = run_tool("c11_render", u64(len(slots)) + payload)
+        if raw[0]:
+            raise ValueError("invalid C11 statement binding")
+        rows = raw[1:].decode("ascii").split("\n")
+        if len(rows) != len(slots) + 1 or rows[-1]:
+            raise ValueError("incomplete C11 statement page")
+        for (lines, i), text in zip(slots, rows):
+            lines[i] = text
+        slots.clear()
+        payload.clear()
+
+    pending = []
+    for lines in functions:
+        for i, row in enumerate(lines):
+            if isinstance(row, str):
+                continue
+            slots.append((lines, i))
+            payload.extend(sequence(row.a.encode("ascii")))
+            payload.extend(sequence(row.b.encode("ascii")))
+            payload.append(row.indent)
+            payload.extend(sequence(row.out.encode("ascii")))
+            payload.extend(sequence(row.text.encode("ascii")))
+            payload.extend(sequence(row.ty.encode("ascii")))
+            if len(slots) == 4096:
+                flush()
+                for complete in pending:
+                    yield "\n".join(complete)
+                pending.clear()
+        pending.append(lines)
+    if slots:
+        flush()
+    for complete in pending:
+        yield "\n".join(complete)
+
+
 class _WireCapacity(C11LoweringError):
     """A batch can be retried with fewer roots."""
 
@@ -1064,7 +1117,7 @@ class C11Emitter:
                          for i, inp in enumerate(fn.get("inputs", [])))
         return self._frame("signature")[1].format(result=ret_ct, name=cname, args=params or self._frame("no_args")[1])
 
-    def _emit_function(self, fn: dict[str, Any]) -> str:
+    def _function_lines(self, fn: dict[str, Any]) -> list[str | _Statement]:
         sig = self._emit_fn_signature(fn)
         edges = flow_edges()
         lines = []
@@ -1087,17 +1140,17 @@ class C11Emitter:
                     name, declaration = self._frame("local", slot)
                     val_var[vid] = name
                     val_ct[vid] = self.c_type(value["ty"])
-                    lines.append(declaration.format(type=val_ct[vid]))
+                    lines.append(_Statement(declaration, ty=val_ct[vid]))
             elif kind == 3:
                 for i in range(index):
-                    lines.append(self._frame("argument", i)[1].format(value=val_var[inputs[i]["identity"]]))
+                    lines.append(_Statement(self._frame("argument", i)[1], out=val_var[inputs[i]["identity"]]))
             elif kind == 4:
                 lines.extend(self._frame("counter", i)[1] for i in range(index))
             elif kind in (5, 6, 7):
                 lines.append(self._frame(("entry", "label", "reset")[kind - 5], index)[1])
             elif kind == 8:
                 bound = _int_val(regions[index]["bound"])
-                lines.append(self._frame("increment", index)[1].format(bound=bound))
+                lines.append(_Statement(self._frame("increment", index)[1], out=str(bound)))
             elif kind == 9:
                 blk = blocks[index]
                 byte_literals: dict[str, int] = {}
@@ -1125,11 +1178,11 @@ class C11Emitter:
                 lines.append(self._frame("end")[1].format())
             else:
                 raise ValueError("unknown native C11 body action")
-        return "\n".join(lines)
+        return lines
 
     def _emit_inst(
         self,
-        lines: list[str],
+        lines: list[str | _Statement],
         ins: dict[str, Any],
         val_var: dict[str, str],
         val_ct: dict[str, str],
@@ -1155,7 +1208,7 @@ class C11Emitter:
             statement, literal = _constant_statement(out_ct, value, floating, "c11_constant" in self.projections)
             if self.static_byte_literals and literal:
                 byte_literals[outs[0]["identity"]] = value
-            lines.append(statement.format(out=out_v))
+            lines.append(_Statement(statement, out=out_v))
         elif tag == "Integer":
             if len(inps) != 2 or len(outs) != 1:
                 raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid integer operands")
@@ -1165,7 +1218,7 @@ class C11Emitter:
             statement = _integer_statement(body["operator"], mode.lower(), _int_val(operand["bits"]),
                                            bool(operand["signed"]), self.direct_checked_add,
                                            self.bootstrap_compat, "c11_integer" in self.projections)
-            lines.append(statement.format(out=out_v, type=out_ct, a=val_var[inps[0]], b=val_var[inps[1]]))
+            lines.append(_Statement(statement, out_v, out_ct, val_var[inps[0]], val_var[inps[1]]))
         elif tag in scalar_catalogue():
             field = scalar_catalogue()[tag][0]
             name = body.get(field) if field else ""
@@ -1176,8 +1229,8 @@ class C11Emitter:
                 if tag == "ByteSequenceCompare" and (not byte_inputs or out_ct != "bool"):
                     raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid byte sequence comparison")
                 raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"invalid {tag} operation {name!r}")
-            text = template.format(out=out_v, a=val_var[inps[0]], b=val_var[inps[-1]])
-            lines.extend("    " + line for line in text.splitlines())
+            lines.extend(_Statement(line, out_v, a=val_var[inps[0]], b=val_var[inps[-1]], indent=True)
+                         for line in template.splitlines())
         elif tag == "Convert":
             self._emit_convert(lines, out_v, out_ct, val_var[inps[0]], body["from"], body["to"])
         else:
@@ -1239,7 +1292,7 @@ class C11Emitter:
 
     def _emit_convert(
         self,
-        lines: list[str],
+        lines: list[str | _Statement],
         out_v: str,
         out_ct: str,
         sv: str,
@@ -1252,8 +1305,7 @@ class C11Emitter:
                                      self.bootstrap_compat, "c11_scalar" in self.projections)
         if not template:
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid conversion width")
-        text = template.format(out=out_v, type=out_ct, x=sv)
-        lines.extend("    " + line for line in text.splitlines())
+        lines.extend(_Statement(line, out_v, out_ct, a=sv, indent=True) for line in template.splitlines())
 
     def _emit_json_printer(self, ty, expr, lines, indent="    "):
         self._codec(ty, expr, lines, indent, "write")
@@ -1430,7 +1482,7 @@ class C11Emitter:
                         self.c_type(o["ty"])
 
         fn_protos = [self._emit_fn_signature(fn) + ";" for fn in self.mod.get("functions", [])]
-        fn_bodies = [self._emit_function(fn) for fn in self.mod.get("functions", [])]
+        fn_bodies = list(_render_functions(self._function_lines(fn) for fn in self.mod.get("functions", [])))
         return fn_protos, fn_bodies
 
     def emit_embedded_entry(self, entry_fn_id: str, *, require_arena_free: bool = False) -> str:
@@ -1477,7 +1529,8 @@ class C11Emitter:
     def _emit_driver(self, entry_fn_id, byte_page, cases):
         plan = self._driver(page=byte_page, writer=entry_fn_id in (
             "mncs:0.2:function:mncs.compiler.artifact_json.v1::emit",
-            "mncs:0.2:function:mncs.compiler.project_input.v1::emit"))
+            "mncs:0.2:function:mncs.compiler.project_input.v1::emit",
+            "mncs:0.2:function:mncs.compiler.c11_render.v1::emit"))
         fn_protos, fn_bodies = self._module_functions()
         entry_fn = self.fn_by_id[entry_fn_id]
         entry_cname = self.fn_c_names[entry_fn_id]

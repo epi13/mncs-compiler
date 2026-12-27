@@ -85,6 +85,23 @@ class TestAdmission(unittest.TestCase):
         source = c11.C11Emitter(module).emit_runtime_binary(proof["target"]).encode()
         self.assertEqual(source, gzip.decompress((ROOT / "bootstrap/artifact_decode.c.gz").read_bytes()))
 
+    def test_renderer_bootstrap_projection(self):
+        import gzip
+        import bootstrap_gen9
+        import gen9
+        from unittest.mock import patch
+        name = "c11_render"
+        proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
+        with tempfile.TemporaryDirectory() as directory:
+            exe = Path(directory) / "renderer"
+            with patch.object(bootstrap_gen9, "run_tool", side_effect=AssertionError("recursive renderer")):
+                bootstrap_gen9.emit_seed(exe, name, proof, proof["target"], name, 1_000_000)
+            self.assertEqual(gen9.digest(exe.read_bytes()), proof["elf_sha256"])
+        seed = gzip.decompress((ROOT / "artifacts/gen9/c11_render.artifact.json.gz").read_bytes())
+        module = c11.decode_dag_ssa_module(json.loads(seed))
+        source = c11.C11Emitter(module).emit_runtime_binary(proof["target"], byte_page=True).encode()
+        self.assertEqual(source, gzip.decompress((ROOT / "bootstrap/c11_render.c.gz").read_bytes()))
+
     def test_limits(self):
         chain = ["N"] + [{"A": [i]} for i in range(128)]
         self.decode(chain[:-1])
@@ -152,6 +169,19 @@ class TestC11Backend(unittest.TestCase):
         self.assertEqual(len(requests), len(c11._body_bootstrap()))
         for request, expected in requests.items():
             self.assertEqual(page(request, False), expected)
+
+    def test_statement_pages_keep_function_and_line_boundaries(self):
+        row = c11._Statement("{out} = ({type}){a} + {b};", "v_2", "uint64_t", "v_0", "v_1", True)
+        expected = "    v_2 = (uint64_t)v_0 + v_1;"
+        sizes = [0, 1, 4094, 2, 8193, 0]
+        functions = (["start"] + [row] * n + ["end"] for n in sizes)
+        self.assertEqual(list(c11._render_functions(functions)),
+                         ["\n".join(["start"] + [expected] * n + ["end"]) for n in sizes])
+
+    def test_invalid_statement_page_is_not_published(self):
+        for bad in ("{unknown}", "{", "}", "{out}", "{a{b}}"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "invalid C11 statement"):
+                list(c11._render_functions([[c11._Statement("ok"), c11._Statement(bad)]]))
 
     def test_body_schedule_spans_pages(self):
         blocks = [{"identity": i} for i in range(513)]
@@ -439,12 +469,12 @@ class TestC11Backend(unittest.TestCase):
         c11._schedule_page.cache_clear()
         run = bootstrap_gen9.run_tool
 
-        def decoder_only(tool, request):
-            self.assertEqual(tool, "artifact_decode", "recursive ordering bootstrap")
+        def bootstrap_only(tool, request):
+            self.assertIn(tool, ("artifact_decode", "c11_render"), "recursive ordering bootstrap")
             return run(tool, request)
 
         with tempfile.TemporaryDirectory() as directory, patch.object(
-                bootstrap_gen9, "run_tool", side_effect=decoder_only):
+                bootstrap_gen9, "run_tool", side_effect=bootstrap_only):
             for name in ("c11_schedule", "artifact_order"):
                 proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
                 binary = Path(directory) / name
@@ -1100,7 +1130,7 @@ static int check(int id, int bits) {
             exe = Path(directory) / "convert"
             subprocess.run(["cc", "-std=c11", "-O1", "-Wall", "-Wextra", "-Wno-unused-function",
                             "-Werror", "-x", "c", "-", "-lm", "-o", exe],
-                           input="\n".join(code).encode(), check=True)
+                           input=next(c11._render_functions([code])).encode(), check=True)
             for i in range(len(cases)):
                 subprocess.run([exe, str(i)], check=True)
                 failed = subprocess.run([exe, str(i), "bad"], capture_output=True)
@@ -1113,7 +1143,7 @@ static int check(int id, int bits) {
             c11.C11Emitter(self.add_one_module())._emit_convert(
                 lines, "result", f"int{bits}_t", "b", "byte",
                 {"integer": {"bits": bits, "signed": True}})
-            self.assertEqual("mncs_trap" in "".join(lines), guarded)
+            self.assertEqual("mncs_trap" in next(c11._render_functions([lines])), guarded)
 
     def span_module(self, bound):
         mod = self.add_one_module()

@@ -1,0 +1,43 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_render;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_render.v1 as renderer;
+
+fn row(text: [byte; up_to 1024]) -> (result: renderer.Statement) {
+    return renderer.Statement { text: text, indent: true, out: [121], ty: [84], a: [120], b: [122] };
+}
+
+test typed_operands() -> (result: TestResult) {
+    // {out}=({type}){a}+{b};
+    let line: renderer.Statement = row([123,111,117,116,125,61,40,123,116,121,112,101,125,41,123,97,125,43,123,98,125,59]);
+    let expected: [byte; up_to 2048] = [32,32,32,32,121,61,40,84,41,120,43,122,59,10];
+    return from_assertion(equals_bool(true, renderer.render(line) == expected, 12950));
+}
+
+test escaped_and_opaque() -> (result: TestResult) {
+    let base: renderer.Statement = row([123,123,123,120,125,125,125]);
+    let line: renderer.Statement = renderer.Statement { ..base, indent: false, a: [123,98,125] };
+    let expected: [byte; up_to 2048] = [123,123,98,125,125,10];
+    return from_assertion(equals_bool(true, renderer.render(line) == expected, 12951));
+}
+
+test atomic_rejection() -> (result: TestResult) {
+    let good: renderer.Statement = row([123,97,125]);
+    let unknown: renderer.Statement = row([123,113,125]);
+    let bad: renderer.Page = renderer.emit([good, unknown]);
+    let open: [byte; up_to 2048] = renderer.render(row([123]));
+    let close: [byte; up_to 2048] = renderer.render(row([125]));
+    return from_assertion(equals_bool(true, bad.after && bad.blocks.len == 0
+        && open.len == 0 && close.len == 0, 12952));
+}
+
+test block_boundary() -> (result: TestResult) {
+    let item: renderer.Statement = row([123,118,97,108,117,101,125]);
+    let rows: [renderer.Statement; 65] = [item; 65];
+    let page: renderer.Page = renderer.emit(rows);
+    let expected: [byte; up_to 2048] = [32,32,32,32,121,10];
+    return from_assertion(equals_bool(true, !page.after && page.blocks.len == 2
+        && page.blocks[0].chunks.len == 64 && page.blocks[1].chunks.len == 1
+        && page.blocks[1].chunks[0] == expected, 12953));
+}

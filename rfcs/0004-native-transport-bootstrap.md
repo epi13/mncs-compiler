@@ -9,7 +9,7 @@ require the same transport that the build is trying to obtain.
 
 ## Decision
 
-Keep a compressed VM seed and a receipt for each of the thirty-eight MNCS entry
+Keep a compressed VM seed and a receipt for each of the thirty-nine MNCS entry
 points. The Gen 10 producer and its ordered source closure determine each
 seed. Using the seeds does not add a dependency on an installed Gen 10
 executable to the Gen 9 bootstrap. Requalification requires the producer,
@@ -19,7 +19,7 @@ A cold build checks compiler source and uncompressed artifact identities,
 then checks C11 and executable digests before publishing the executable
 by atomic replacement. Concurrent compilers may duplicate this work. All
 published bytes must agree. A failed build leaves the previous file intact.
-The Gen 9 selected-product provider includes all thirty-eight receipt digests and
+The Gen 9 selected-product provider includes all thirty-nine receipt digests and
 the generated scalar, conversion, aggregate, control flow, type layout, runtime, typed codec, C11 admission, DAG admission and provider product catalogue digests in its producer identity. A changed
 receipt invalidates selected products. The provider also includes the
 digest of the frozen scheduler pages. Only the sorter and scheduler cold
@@ -111,6 +111,21 @@ its instructions and terminator. A function end flushes the final block.
 The cold-build test forbids dispatching the planner during all thirteen
 builds and compares every recorded plan with live native output. The
 provider includes the projection digest in its cache identity.
+
+The statement renderer binds up to 4,096 logical lines per request.
+Each template holds up to 1,024 bytes. Generated identifiers, scalar
+types and decimal bounds occupy at most 128 bytes per slot. Each
+result has room for 2,048 bytes including its newline. The renderer
+returns status one and no chunks on a binding error. The adapter
+retains original positions so deferred rendering preserves the line
+numbers used to name aggregate temporaries.
+
+The renderer participates in compiling itself. Cold builds verify its
+[compressed C projection](../bootstrap/c11_render.c.gz) against the
+receipt before compilation. The bootstrap test rebuilds the executable
+without tool dispatch, then re-emits C from the admitted VM seed and
+compares the exact bytes. Only the decoder and renderer can run during
+the ordering seeds' cold emission.
 
 The [combined input entry](../src/compiler/c11_input.mncs) imports the
 schema, value and wire modules. The host sends declarations, observations,
@@ -208,7 +223,7 @@ consumption. The pinned compiler hashes remain unchanged.
 ## Qualification and limits
 
 Follow the [transport checks](../docs/GENERATION-9.md#native-project-encoding-and-specialization)
-to reproduce all thirty-eight seeds. Compare each artifact to its receipt and run the
+to reproduce all thirty-nine seeds. Compare each artifact to its receipt and run the
 Gen 10 two-stage rebuild. Check the historical producer-specific artifact
 hashes independently and require identical C11 and executable bytes.
 
@@ -296,7 +311,7 @@ splits on 256-byte boundaries and submits a page at 4096 events or
 65536 bytes of text, with at most 255 extra bytes in the last event.
 A 1540-byte result span fits 256 six-byte escapes, comma, quotes and
 colon. The writer carries punctuation state between pages. The C11
-backend enables byte pages for the artifact writer and project assembler.
+backend enables byte pages for the artifact writer, project assembler and statement renderer.
 This driver writes the state byte and all returned spans before releasing
 the input. A write or flush failure rejects the page. The ordinary JSON
 driver stays available for independent result comparisons.

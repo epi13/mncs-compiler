@@ -43,7 +43,7 @@ def run_tool(name, payload):
         request = Path(directory) / "input"
         request.write_bytes(payload)
         raw = subprocess.check_output([destination, request], timeout=30)
-        if name in ("artifact_json", "project_input"):
+        if name in ("artifact_json", "project_input", "c11_render"):
             if not raw or raw[0] > 1:
                 raise ValueError("invalid native byte page")
             return raw
@@ -78,15 +78,15 @@ def emit_seed(destination, name, proof, entry, stem, limit):
         return
     with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
         source = Path(directory) / (stem + ".c")
-        if name == "artifact_decode":
-            # This tool admits its own compressed SSA. Cold builds use the
-            # exact C projection reproduced from that SSA by qualification.
-            source.write_bytes(_verify_seed(ROOT / "bootstrap/artifact_decode.c.gz",
+        if name in ("artifact_decode", "c11_render"):
+            # The decoder and statement renderer participate in emitting
+            # their own C. Verify the independently reproduced projections.
+            source.write_bytes(_verify_seed(ROOT / "bootstrap" / (name + ".c.gz"),
                                             name, proof["c_sha256"], 1_000_000))
         else:
             emitter = C11Emitter(decode_dag_ssa_module(json.loads(raw)),
                                  bootstrap_compat=name == "compiler", seed_name=name)
-            source.write_text(emitter.emit_runtime_binary(entry, byte_page=name in ("artifact_json", "project_input")))
+            source.write_text(emitter.emit_runtime_binary(entry, byte_page=name in ("artifact_json", "project_input", "c11_render")))
         if digest(source.read_bytes()) != proof["c_sha256"]:
             raise ValueError(f"{name} C11 payload mismatch")
         exe = source.with_suffix(".elf")

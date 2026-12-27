@@ -1,0 +1,85 @@
+mncs 0.19;
+module mncs.compiler.c11_render.v1;
+
+// The statement emitters leave only generated names and types unbound.
+// An input row is one logical line. Never rescan a substituted identifier.
+// The byte-page writer concatenates the lines, each terminated by LF.
+record Statement {
+    text: [byte; up_to 1024], indent: bool, out: [byte; up_to 128],
+    ty: [byte; up_to 128], a: [byte; up_to 128], b: [byte; up_to 128]
+}
+record Cursor { buf: [byte; 2048], used: u64, start: u64, hole: bool, ok: bool }
+record Block { chunks: [[byte; up_to 2048]; up_to 64] }
+record Page { blocks: [Block; up_to 64], after: bool }
+
+fn bind(s: Cursor, i: u64, value: [byte; up_to 128]) -> (result: Cursor) {
+    if value.len == 0 || s.used + value.len >= 2048 { return Cursor { ..s, ok: false }; }
+    return Cursor { ..s, buf: copy_span(s.buf, s.used, value, 0, value.len),
+        used: s.used + value.len, start: i + 1, hole: false };
+}
+
+fn close(s: Cursor, row: Statement, i: u64) -> (result: Cursor) {
+    let key: [byte; up_to 1024] = row.text[s.start..i];
+    let out: [byte; up_to 1024] = [111,117,116];
+    let ty: [byte; up_to 1024] = [116,121,112,101];
+    let value: [byte; up_to 1024] = [118,97,108,117,101];
+    let bound: [byte; up_to 1024] = [98,111,117,110,100];
+    if key == out || key == value || key == bound { return bind(s, i, row.out); }
+    if key == ty { return bind(s, i, row.ty); }
+    if key.len == 1 {
+        if key[0] == 97 || key[0] == 120 { return bind(s, i, row.a); }
+        if key[0] == 98 { return bind(s, i, row.b); }
+    }
+    return Cursor { ..s, ok: false };
+}
+
+fn step(s: Cursor, row: Statement, i: u64) -> (result: Cursor) {
+    if i < s.start { return s; }
+    let c: byte = row.text[i];
+    if c != 123 && c != 125 { return s; }
+    if s.hole {
+        if c != 125 { return Cursor { ..s, ok: false }; }
+        return close(s, row, i);
+    }
+    let escaped: bool = i + 1 < row.text.len && row.text[select(i + 1 < row.text.len, i + 1, i)] == c;
+    let count: u64 = i - s.start + select(escaped, 1, 0);
+    if s.used + count >= 2048 || (c == 125 && !escaped) { return Cursor { ..s, ok: false }; }
+    return Cursor { ..s, buf: copy_span(s.buf, s.used, row.text, s.start, count),
+        used: s.used + count, start: i + select(escaped, 2, 1), hole: !escaped };
+}
+
+fn render(row: Statement) -> (result: [byte; up_to 2048]) {
+    let blank: [byte; 2048] = [32; 2048];
+    let init: Cursor = Cursor { buf: blank, used: select(row.indent, 4, 0), start: 0, hole: false, ok: true };
+    iterate i over row.text carrying s: Cursor = init {
+        if !s.ok { return []; }
+        next s = step(s, row, i);
+    }
+    let tail: u64 = row.text.len - s.start;
+    if !s.ok || s.hole || s.used + tail >= 2048 { return []; }
+    let buf: [byte; 2048] = copy_span(s.buf, s.used, row.text, s.start, tail);
+    let line: [byte; 2048] = replace(buf, s.used + tail, 10);
+    return line[0..s.used + tail + 1];
+}
+
+fn chunk(rows: [Statement; up_to 4096], start: u64) -> (result: Block) {
+    let empty: [byte; up_to 2048] = [];
+    iterate i up_to 64 carrying lines: [[byte; up_to 2048]; 64] = [empty; 64] {
+        if start + i >= rows.len { return Block { chunks: lines[0..i] }; }
+        let line: [byte; up_to 2048] = render(rows[start + i]);
+        if line.len == 0 { return Block { chunks: [] }; }
+        next lines = replace(lines, i, line);
+    }
+    return Block { chunks: lines };
+}
+
+fn emit(rows: [Statement; up_to 4096]) -> (result: Page) {
+    let empty: Block = Block { chunks: [] };
+    iterate i up_to 64 carrying blocks: [Block; 64] = [empty; 64] {
+        if i * 64 >= rows.len { return Page { blocks: blocks[0..i], after: false }; }
+        let part: Block = chunk(rows, i * 64);
+        if part.chunks.len == 0 { return Page { blocks: [], after: true }; }
+        next blocks = replace(blocks, i, part);
+    }
+    return Page { blocks: blocks, after: false };
+}

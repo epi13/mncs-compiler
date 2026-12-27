@@ -255,6 +255,17 @@ records the C, executable and wire comparisons for the full compiler.
 signatures, local initialization, constants, counters, labels, block
 transfers, returns and failure statements. Each [edge description](../bootstrap/c11_flow.json)
 identifies the same target during label discovery and branch emission.
+The [statement renderer](../src/compiler/c11_render.mncs) binds constants,
+integer and scalar operations, conversions, local declarations, input
+assignments and loop increments. The adapter queues a row at its original
+line number and batches up to 4,096 rows across function boundaries.
+MNCS inserts names, types, indentation and literal braces. It rejects
+a page with a missing operand, unknown placeholder or oversized result.
+The host checks the returned line count before replacing any queued row.
+The [statement replay](../evidence/gen10-native/c11-render-replay.json)
+compares 11,320 lines with the earlier formatting path and checks both
+compiler profiles.
+
 The [function body planner](../src/compiler/c11_body.mncs) schedules
 declarations, input copies, counters, live labels, resets, increments,
 block contents and the closing delimiter. It consumes 256 observations
@@ -434,7 +445,7 @@ ASCII or little-endian UTF-16 fragments of up to 256 bytes. MNCS checks
 for printable spans and emits complete strings, escapes, punctuation and
 integer digits. Pages end at 4096 events or after the event that brings
 text input to 64 KiB. The C11 byte driver writes a one-byte continuation
-flag and the native byte spans in order. The project assembler also uses this driver.
+flag and the native byte spans in order. The project assembler and statement renderer also use this driver.
 Other entries emit JSON results. The [byte page replay](../evidence/gen10-native/byte-page-replay.json)
 checks UTF-16 units, the frozen artifact and both compiler C outputs.
 The [earlier replay](../evidence/gen10-native/writer-replay.json) used
@@ -550,6 +561,7 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [constant emitter receipt](../evidence/gen9-native-20261225/c11_constant.json),
 [transfer emitter receipt](../evidence/gen9-native-20261225/c11_transfer.json),
 [body planner receipt](../evidence/gen9-native-20261225/c11_body.json),
+[statement renderer receipt](../evidence/gen9-native-20261225/c11_render.json),
 [function frame receipt](../evidence/gen9-native-20261225/c11_frame.json),
 [declaration receipt](../evidence/gen9-native-20261225/c11_declaration.json),
 [SSA registration receipt](../evidence/gen9-native-20261225/c11_register.json),
@@ -566,7 +578,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all thirty-eight
+input reader to reproduce historical bytes. Newly emitted programs and all thirty-nine
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -636,6 +648,8 @@ std=../mncs-stdlib/library/std
     --dependency src/compiler/c11_driver.mncs tests/c11_driver_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_body.mncs \
     tests/c11_body_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_render.mncs \
+    tests/c11_render_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_runtime.mncs \
     tests/c11_runtime_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_codec.mncs \
