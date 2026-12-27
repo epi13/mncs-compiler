@@ -2523,7 +2523,7 @@ fn cap_known_cons<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
     return dcore.CapKnownWalk { rest: t, start: st.start, end: st.end, found: false };
 }
 fn op_is_host_slot(slot: u64) -> (result: bool) {
-    return slot <= 4 || (slot >= 12 && slot <= 29);
+    return slot <= 4 || (slot >= 12 && slot <= 31);
 }
 fn op_is_float_intrinsic_slot(slot: u64) -> (result: bool) {
     return slot >= 27 && slot <= 29;
@@ -2531,10 +2531,10 @@ fn op_is_float_intrinsic_slot(slot: u64) -> (result: bool) {
 fn op_returns_expected_slot(slot: u64) -> (result: bool) {
     return slot == 1 || slot == 13 || slot == 26;
 }
-fn op_returns_digest_slot(slot: u64) -> (result: bool) {
-    return slot == 12 || slot == 22;
+fn op_returns_byte_view64(slot: u64) -> (result: bool) {
+    return slot == 12 || slot == 22 || slot == 30 || slot == 31;
 }
-fn op_digest_result() -> (result: dcore.SemType) {
+fn op_byte_view64_result() -> (result: dcore.SemType) {
     return dcore.SemType.TSeqExact { element: dcore.SemType.TByte, length: 64, length_valid: false };
 }
 fn seed_op<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
@@ -2544,7 +2544,7 @@ fn seed_op<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total
 fn seed_op_expected<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
     if op_is_float_intrinsic_slot(slot) { return seed_op_f64<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
     if op_returns_expected_slot(slot) { return seed_op_read<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
-    if op_returns_digest_slot(slot) { return seed_op_digest<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
+    if op_returns_byte_view64(slot) { return seed_op_byte_view64<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
     if slot == 21 { return seed_op_bool<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
     return seed_op_u64<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp);
 }
@@ -2558,14 +2558,14 @@ fn seed_op_f64_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
     if dcore.is_f64_ty(r) { return seed_op_args<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
     return dcore.sem_drain(dcore.sem_emit(st, 3, start, end, 1));
 }
-fn seed_op_digest<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
+fn seed_op_byte_view64<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
     return match exp {
         XNone => seed_op_auth<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp),
-        XSome { ty: r } => seed_op_digest_req<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp, r)
+        XSome { ty: r } => seed_op_byte_view64_req<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp, r)
     };
 }
-fn seed_op_digest_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy, r: dcore.SemType) -> (result: dcore.SemState) {
-    if dcore.sem_eq<P, N>(pages, stride, total, r, op_digest_result()) { return seed_op_auth<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
+fn seed_op_byte_view64_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy, r: dcore.SemType) -> (result: dcore.SemState) {
+    if dcore.sem_eq<P, N>(pages, stride, total, r, op_byte_view64_result()) { return seed_op_auth<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
     return dcore.sem_drain(dcore.sem_emit(st, dlex.op_expected_kind(slot), start, end, 1));
 }
 fn seed_op_bool<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
@@ -2624,7 +2624,7 @@ fn push_op_arg(st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.Expr
 // afterwards); structured views and values elaborate unconstrained and the
 // operation validates the established type at the operand span.
 fn op_arg_exp(slot: u64) -> (result: dcore.ExpTy) {
-    if slot == 0 || slot == 3 || slot == 4 || slot == 15 || slot == 17 { return dcore.ExpTy.XSome { ty: dcore.SemType.TInt { width: 64, signed: false } }; }
+    if slot == 0 || slot == 3 || slot == 4 || slot == 15 || slot == 17 || slot == 30 || slot == 31 { return dcore.ExpTy.XSome { ty: dcore.SemType.TInt { width: 64, signed: false } }; }
     if slot >= 27 && slot <= 29 { return dcore.ExpTy.XSome { ty: dcore.SemType.TF64 }; }
     return dcore.ExpTy.XNone;
 }
@@ -2652,7 +2652,7 @@ fn finish_op<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, tot
 fn op_default_result(slot: u64) -> (result: dcore.SemType) {
     if op_is_float_intrinsic_slot(slot) { return dcore.SemType.TF64; }
     if op_returns_expected_slot(slot) { return dcore.SemType.TPoison; }
-    if op_returns_digest_slot(slot) { return op_digest_result(); }
+    if op_returns_byte_view64(slot) { return op_byte_view64_result(); }
     if slot == 21 { return dcore.SemType.TBool; }
     return dcore.SemType.TInt { width: 64, signed: false };
 }
@@ -2663,7 +2663,7 @@ fn finish_op_ty<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
 fn finish_op_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, start: u64, end: u64, r: dcore.SemType) -> (result: dcore.SemState) {
     if op_is_float_intrinsic_slot(slot) { return finish_op_ty<P, N>(pages, stride, total, st, slot, ns, ne, start, end, dcore.SemType.TF64); }
     if op_returns_expected_slot(slot) { return finish_op_ty<P, N>(pages, stride, total, st, slot, ns, ne, start, end, r); }
-    if op_returns_digest_slot(slot) { return finish_op_ty<P, N>(pages, stride, total, st, slot, ns, ne, start, end, op_digest_result()); }
+    if op_returns_byte_view64(slot) { return finish_op_ty<P, N>(pages, stride, total, st, slot, ns, ne, start, end, op_byte_view64_result()); }
     if slot == 21 { return finish_op_ty<P, N>(pages, stride, total, st, slot, ns, ne, start, end, dcore.SemType.TBool); }
     return finish_op_ty<P, N>(pages, stride, total, st, slot, ns, ne, start, end, op_u64_result());
 }
@@ -2675,7 +2675,7 @@ fn op_u64_result() -> (result: dcore.SemType) {
 // re-deriving the authorization proof; unlike calls, the operation node is
 // source-anchored by re-parsing, mirroring construction verification.
 fn verify_top_op<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.TDepth, t: dcore.TOpList, slot: u64, ty: dcore.SemType, argc: u64, ns: u64, ne: u64, identity: dcore.SemanticIdentity, start: u64, end: u64) -> (result: dcore.TDepth) {
-    if slot > 29 || slot == 5 || argc != dcore.op_arity(slot) || dcore.is_poison(ty) || !(identity.valid) { return dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false }; }
+    if slot > 31 || slot == 5 || argc != dcore.op_arity(slot) || dcore.is_poison(ty) || !(identity.valid) { return dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false }; }
     if !(op_verify_result_ok(slot, ty)) { return dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false }; }
     if !(dcore.canonical_operation_identity_matches<P, N>(pages, stride, total, identity, ns, ne)) { return dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false }; }
     if !(dcore.op_source_valid<P, N>(pages, stride, total, slot, ty, ns, ne, argc, start, end)) { return dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false }; }
@@ -2833,7 +2833,7 @@ fn op_verify_result_ok(slot: u64, ty: dcore.SemType) -> (result: bool) {
     if slot == 1 || slot == 8 || slot == 13 || slot == 26 { return !(dcore.is_poison(ty)); }
     if slot == 6 { return !(dcore.is_poison(ty)); }
     if slot == 7 { return dcore.cast_target_ok(ty); }
-    if slot == 9 || slot == 12 || slot == 22 { return is_sequence_sem(ty); }
+    if slot == 9 || slot == 12 || slot == 22 || slot == 30 || slot == 31 { return is_sequence_sem(ty); }
     if slot == 10 || slot == 11 { return dcore.sequence_is_exact_bound(ty); }
     if slot == 21 { return dcore.is_bool_ty(ty); }
     if slot >= 27 && slot <= 29 { return dcore.is_f64_ty(ty); }

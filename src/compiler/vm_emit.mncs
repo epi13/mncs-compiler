@@ -541,6 +541,19 @@ fn is_scalar_vm_type(ty: VmType) -> (result: bool) {
 fn effects_empty(fx: decl.EffectIdentityList) -> (result: bool) {
     return match fx { decl.EffectIdentityList.EINil => true, decl.EffectIdentityList.EICons { head: h, tail: t } => false };
 }
+// A verified call can forward one grant covering multiple declared
+// effects. Declaration proof checks effect/key coverage at the call site.
+// Never truncate a multi-capability signature to its first grant.
+fn call_grant(caps: decl.CapabilityIdentityList) -> (result: decl.SemanticIdentity) {
+    return match caps {
+        decl.CapabilityIdentityList.CINil => decl.invalid_semantic_identity(),
+        decl.CapabilityIdentityList.CICons { head: h, tail: t } => select(capabilities_empty(t), h.key, decl.invalid_semantic_identity())
+    };
+}
+fn call_bindings(caps: decl.CapabilityIdentityList) -> (result: VmNameList) {
+    if capabilities_empty(caps) { return VmNameList.VNNil; }
+    return VmNameList.VNCons { head: call_grant(caps), tail: VmNameList.VNNil };
+}
 fn capabilities_empty(caps: decl.CapabilityIdentityList) -> (result: bool) {
     return match caps { decl.CapabilityIdentityList.CINil => true, decl.CapabilityIdentityList.CICons { head: h, tail: t } => false };
 }
@@ -2610,7 +2623,7 @@ fn lower_vm_common_instruction(val_types: VmValueList, inst: ssa.Instruction, re
                 imm_u64: 0, imm_bool: false,
                 ty: res_ty, from_ty: invalid_vm_type(),
                 inputs: inst.inputs, callee_identity: VmIdentityRef.VISome { value: inst.identity },
-                callee_nat_args: callee_nat_args, field_names: VmNameList.VNNil
+                callee_nat_args: callee_nat_args, field_names: call_bindings(inst.capabilities)
             }
         };
     }
@@ -5685,7 +5698,11 @@ fn resolve_spec_seq_construct_result_type<P: Nat, N: Nat>(pages: [[byte; up_to N
 }
 fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, signature: decl.FnSig, nominals: decl.NominalTypeIdentityList, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, st: SpecInstListWalk, inst: ssa.Instruction, rest: ssa.InstructionList) -> (result: SpecInstListWalk) {
     if !(effects_empty(inst.effects)) || !(capabilities_empty(inst.capabilities)) {
-        return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 3, error_inst: inst.id };
+        let binding: decl.SemanticIdentity = call_grant(inst.capabilities);
+        if inst.kind != 3 || effects_empty(inst.effects) || !(binding.valid) || binding.len == 0
+            || !(decl.signature_identity_valid<P, N>(pages, stride, total, inst.effects, inst.capabilities)) {
+            return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 3, error_inst: inst.id };
+        }
     }
     if inst.kind == 17 {
         return lower_spec_seq_view(st, inst, rest);
@@ -5697,9 +5714,13 @@ fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
     // Preserve the proven operation slot and its unique declared grant.
     // Unsupported host operations never acquire ambient authority.
     let slot: u64 = inst.operator;
-    if inst.kind == 9 && (slot == 1 || slot == 2 || slot == 14 || slot == 23 || slot == 24) {
+    let file_op: bool = slot <= 4 || (slot >= 14 && slot <= 20) || slot == 23 || slot == 24;
+    let byte_view: bool = slot == 30 || slot == 31;
+    if inst.kind == 9 && (file_op || byte_view) {
         let word: bool = res_ty.kind == 3 && res_ty.bits == 64 && !(res_ty.signed);
-        if inst.argc != decl.op_arity(slot) || !select(slot == 1, res_ty.kind == 5, word) || !(inst.identity.valid)
+        let view64: bool = res_ty.kind == 4 && res_ty.bits == 0 && res_ty.bound_kind == 2 && res_ty.bound_value == 64;
+        let valid_result: bool = select(byte_view, view64, select(slot == 1, res_ty.kind == 5, word));
+        if inst.argc != decl.op_arity(slot) || !valid_result || !(inst.identity.valid)
             || proof.op_auth_kind<P, N>(pages, stride, total, slot, signature.effects, signature.capabilities) != 0 {
             return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 3, error_inst: inst.id };
         }

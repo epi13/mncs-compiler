@@ -1183,6 +1183,10 @@ class C11Emitter:
                 for ins in blk.get("instructions", []):
                     kind = ins["kind"]
                     tag = kind if isinstance(kind, str) else next(iter(kind))
+                    # A guarded call can return before a HostCall is reached.
+                    # Project its entry obligation to the native effect policy.
+                    if tag == "Call" and isinstance(kind, dict) and kind[tag].get("required_capabilities"):
+                        tag = "Effect"
                     rule = _instruction_rule(tag)
                     if rule is None:
                         continue

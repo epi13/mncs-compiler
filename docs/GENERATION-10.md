@@ -268,3 +268,47 @@ both C files and both executables matched byte for byte. These single
 runs used different producers and concurrent workloads. They establish
 reproduction, not a performance improvement. Python transport, artifact
 packaging, C11 emission and GCC remain construction dependencies.
+
+## Bounded filesystem views and guarded calls, 2026-12-27
+
+This [experimental continuation](../evidence/gen10-native/fs-views-20261227.json)
+supersedes the failure observations above. The previous candidate reproduced
+both failures before instruction selection. Neither intrinsic had a call
+slot. Declaration proof, SSA and artifact encoding now preserve a bounded
+64-byte view and unsigned 64-bit indices, offsets and lengths. The name
+requires fs_list and content requires fs_read. The mutation signatures
+also distinguish scalar indices from byte sequences. No grammar change
+or new Platform operation was required.
+
+A second failure surfaced when linking the real consumers. The VM emitter
+rejected calls with effects even after declaration coverage succeeded.
+The single-grant path now preserves the callee requirement in Call.
+Missing transitive authorization fails compilation. A missing runtime
+grant fails before entering the helper, even if it would return early.
+Multiple grants remain unsupported. C11 policy refuses both a guarded
+call and a direct HostCall until the backend can mediate them.
+
+| Surface | Observed result |
+| --- | --- |
+| Experimental compiler and pinned VM CLI | All 14 raw filesystem operations admitted. Each denied without a grant and executed against a fixed test provider. The structured provider rejects these operations. |
+| Typed files | Separate processes wrote and recovered count 42. Wrong paths and repeat publication failed without replacing data. |
+| Platform 88eb5e0 | All seven effectful durable targets and five Doc, Doctor and store targets admitted. Empty replacement returned status 4 after one fixed generation observation. No real indexed mutation on this path. |
+| Application entry | MCP initialize returned JSON-RPC success. Malformed MCP and LSP inputs returned exit 2. LSP returned a 73-byte framed error. Mutation and workspace read stopped at the ungranted durable call. |
+| Research runtime only | Projection preserved README, Doctor restored health 0, journal recovery distinguished two complete records from one plus 15 trailing bytes. Process timeout, cancellation, executable denial and Test receipt passed. |
+| Process consumers | All three candidate targets stop in std.process.run at phase 12, bytes [4795,4806). |
+| Pure C11 and VM | Decimal conversion now selects a signed exponent before conversion to u64. Five f64 samples matched bitwise. Calls and records at 16, 17 and 32 returned the last value on both paths. |
+
+The ApplicationContext stores up to 1024 bytes in a single stdin value. These runs
+do not establish a resident stream. Next bind the indexed provider on the
+artifact runner with the existing grant, budget and observation contract.
+Replay replacement and restart recovery before claiming durability.
+Coordinate streaming reads, writes, cancellation and EOF with Platform
+before running multi-message sessions. Direct x86-64 emission and a
+mediated native call ABI remain open. No second backend was introduced.
+
+The rebuild used the existing ordered compiler snapshot, Python packaging
+and C11 emission, and GCC -std=c11 -O1 with the same candidate.c basename.
+The receipt reports elapsed seconds per phase excluding initial producer
+wait, and separate process high-water marks in KiB. Packaging dominated
+elapsed time. Native compiler emission had the largest memory peak.
+The observations are single runs. The frozen compiler seed remains unchanged.

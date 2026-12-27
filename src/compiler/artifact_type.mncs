@@ -187,6 +187,11 @@ fn update_operation(opcode: u64, code: u64, count: u64, operands: u64, src: Wire
 // code is the discriminant or host operation, fields counts resolved names.
 fn named_operation(opcode: u64, code: u64, fields: u64, operands: u64, dst: WireType) -> (result: Encoding) {
     if opcode == 13 {
+        if fields > 1 { return reject(14); }
+        if fields == 1 {
+            // {"Call":{"function":null,"required_capabilities":[null]}}
+            return finish(w.append(w.open(), [123,34,67,97,108,108,34,58,123,34,102,117,110,99,116,105,111,110,34,58,110,117,108,108,44,34,114,101,113,117,105,114,101,100,95,99,97,112,97,98,105,108,105,116,105,101,115,34,58,91,110,117,108,108,93,125,125]), 1, 0, 0);
+        }
         // {"Call":{"function":null,"required_capabilities":[]}}
         return finish(w.append(w.open(), [123,34,67,97,108,108,34,58,123,34,102,117,110,99,116,105,111,110,34,58,110,117,108,108,44,34,114,101,113,117,105,114,101,100,95,99,97,112,97,98,105,108,105,116,105,101,115,34,58,91,93,125,125]), 1, 0, 0);
     }
@@ -198,10 +203,59 @@ fn named_operation(opcode: u64, code: u64, fields: u64, operands: u64, dst: Wire
             // structured_read
             return finish(w.append(prefix, [115,116,114,117,99,116,117,114,101,100,95,114,101,97,100,34,125,125]), 1, 0, 0);
         }
+        if code == 30 || code == 31 {
+            if !(dst.valid) || dst.kind != 4 || dst.bits != 0 || dst.negative
+                || dst.mode != 2 || dst.size != 64 { return reject(14); }
+            if code == 30 && operands == 1 {
+                // fs_entry_name_at
+                return finish(w.append(prefix, [102,115,95,101,110,116,114,121,95,110,97,109,101,95,97,116,34,125,125]), 1, 0, 0);
+            }
+            if code == 31 && operands == 3 {
+                // fs_read_bytes_at
+                return finish(w.append(prefix, [102,115,95,114,101,97,100,95,98,121,116,101,115,95,97,116,34,125,125]), 1, 0, 0);
+            }
+            return reject(14);
+        }
         if !(dst.valid) || dst.kind != 3 || dst.bits != 64 || dst.negative { return reject(14); }
         if code == 2 && operands == 3 {
             // structured_write
             return finish(w.append(prefix, [115,116,114,117,99,116,117,114,101,100,95,119,114,105,116,101,34,125,125]), 1, 0, 0);
+        }
+        if code == 0 && operands == 1 {
+            // fs_entry_kind_at
+            return finish(w.append(prefix, [102,115,95,101,110,116,114,121,95,107,105,110,100,95,97,116,34,125,125]), 1, 0, 0);
+        }
+        if code == 3 && operands == 1 {
+            // fs_entry_size_at
+            return finish(w.append(prefix, [102,115,95,101,110,116,114,121,95,115,105,122,101,95,97,116,34,125,125]), 1, 0, 0);
+        }
+        if code == 4 && operands == 1 {
+            // fs_entry_mtime_at
+            return finish(w.append(prefix, [102,115,95,101,110,116,114,121,95,109,116,105,109,101,95,97,116,34,125,125]), 1, 0, 0);
+        }
+        if code == 15 && operands == 1 {
+            // fs_sync_at
+            return finish(w.append(prefix, [102,115,95,115,121,110,99,95,97,116,34,125,125]), 1, 0, 0);
+        }
+        if code == 16 && operands == 2 {
+            // fs_rename_at
+            return finish(w.append(prefix, [102,115,95,114,101,110,97,109,101,95,97,116,34,125,125]), 1, 0, 0);
+        }
+        if code == 17 && operands == 1 {
+            // fs_delete_at
+            return finish(w.append(prefix, [102,115,95,100,101,108,101,116,101,95,97,116,34,125,125]), 1, 0, 0);
+        }
+        if code == 18 && operands == 1 {
+            // fs_mkdir
+            return finish(w.append(prefix, [102,115,95,109,107,100,105,114,34,125,125]), 1, 0, 0);
+        }
+        if code == 19 && operands == 2 {
+            // fs_append_bytes_at
+            return finish(w.append(prefix, [102,115,95,97,112,112,101,110,100,95,98,121,116,101,115,95,97,116,34,125,125]), 1, 0, 0);
+        }
+        if code == 20 && operands == 3 {
+            // fs_write_bytes_at
+            return finish(w.append(prefix, [102,115,95,119,114,105,116,101,95,98,121,116,101,115,95,97,116,34,125,125]), 1, 0, 0);
         }
         if code == 14 && operands == 2 {
             // fs_create_file

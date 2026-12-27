@@ -951,6 +951,10 @@ int main(int argc, char **argv) {
             with self.assertRaises(c11.C11LoweringError) as ctx:
                 check(*kinds)
             self.assertEqual(ctx.exception.code, "REFUSED_HOST_EFFECT")
+        check({"Call": {"function": "pure", "required_capabilities": []}})
+        with self.assertRaises(c11.C11LoweringError) as ctx:
+            check({"Call": {"function": "guarded", "required_capabilities": ["root"]}})
+        self.assertEqual(ctx.exception.code, "REFUSED_HOST_EFFECT")
         check({"FloatIntrinsic": {"function": "sin"}})
 
     def test_fail_closed_refuses_host_call(self) -> None:

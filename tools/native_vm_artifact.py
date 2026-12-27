@@ -393,7 +393,14 @@ def _vm_inst_kind(
             callee_sem_id = (names or _callable_names(base_sem_id, suffix)).semantic
         else:
             callee_sem_id = base_sem_id
-        return _named_instruction(opcode, callee_sem_id)
+        grants = flist(inst.get("field_names"))
+        if not grants:
+            return _named_instruction(opcode, callee_sem_id)
+        if len(grants) != 1 or not grants[0].get("valid"):
+            raise ValueError("invalid call capability binding")
+        grant = _semantic_id_str(grants[0])
+        _instruction_plan(31, True, len(grants), capability=grant.encode())
+        return _named_instruction(opcode, callee_sem_id, grant, fields=len(grants))
     if route.route == 5:
         return _nominal_instruction(inst, route, rec_by_index, fin_by_index,
                                     rec_fields_by_id, fin_variants_by_id)

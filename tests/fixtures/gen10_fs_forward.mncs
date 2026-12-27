@@ -1,0 +1,23 @@
+mncs 0.19;
+module gen10.forward.v1;
+
+// Both operations depend on the same declared grant. The call edge
+// requires that grant even when the early return skips both HostCalls.
+fn inspect(index: u64, skip: bool) -> (result: [byte; up_to 64])
+    capability root
+    effect fs_list authorized_by root
+    effect fs_read authorized_by root
+{
+    if skip { return []; }
+    let name: [byte; up_to 64] = fs_entry_name_at(index);
+    if name.len == 0 { return []; }
+    return fs_read_bytes_at(index, 0, 1);
+}
+
+fn forward(index: u64, skip: bool) -> (result: [byte; up_to 64])
+    capability root
+    effect fs_list authorized_by root
+    effect fs_read authorized_by root
+{
+    return inspect(index, skip);
+}

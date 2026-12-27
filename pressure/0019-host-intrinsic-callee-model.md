@@ -145,3 +145,18 @@ intrinsic-calling functions.
   boundary from the imported-call side.
 - Distinct from CP-0018 (verified backend adapter envelope), which is
   backend-owned; this finding is compiler-owned proof architecture.
+
+## Gen-10 follow-up, 2026-12-27
+
+The [experimental receipt](../evidence/gen10-native/fs-views-20261227.json)
+extends the proof through VM admission. Both bounded view probes previously
+failed at bytes [159,175) in phase 1. Slots 30 and 31 now distinguish
+listing a name from reading content. Nested calls carry a single proven
+grant, including on early return. See MNCS-LANG-270D33E72EA5 and
+MNCS-LANG-6EADB5B43079 for the remaining runtime and compiled obligations.
+The broader provider, rename and observation pressures remain open.
+
+The outstanding Commons relationships include MNCS-LANG-973FAC2F4FBD
+for rename and metadata and MNCS-LANG-7181F1DBC345 for bounded observations.
+The compiler preserves operation identity. Provider guarantees remain
+a separate qualification.

@@ -1,0 +1,36 @@
+mncs 0.19;
+module mncs.compiler.tests.file_slots;
+use mncs.compiler.decl_lex.v1 as lex;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+test filesystem_operation_spans() -> (result: TestResult) {
+    // fs_entry_name_at, fs_read_bytes_at and a near miss across page edges.
+    let pages: [[byte; up_to 8]; up_to 6] = [
+        [102,115,95,101,110,116,114,121], [95,110,97,109,101,95,97,116],
+        [102,115,95,114,101,97,100,95], [98,121,116,101,115,95,97,116],
+        [102,115,95,114,101,97,100,95], [98,121,116,101,115,95,97,120]
+    ];
+    let name: u64 = lex.op_slot_at<6,8>(pages, 8, 48, 0, 16);
+    let chunk: u64 = lex.op_slot_at<6,8>(pages, 8, 48, 16, 32);
+    let unknown: u64 = lex.op_slot_at<6,8>(pages, 8, 48, 32, 48);
+    return from_assertion(equals_bool(true, name == 30 && chunk == 31 && unknown == 5, 12087));
+}
+
+test distinct_observation_authority() -> (result: TestResult) {
+    // fs_list fs_read
+    let pages: [[byte; up_to 16]; up_to 1] = [[102,115,95,108,105,115,116,32,102,115,95,114,101,97,100]];
+    let listing: bool = lex.op_effect_matches<1,16>(pages, 16, 15, 30, 0, 7);
+    let reading: bool = lex.op_effect_matches<1,16>(pages, 16, 15, 31, 8, 15);
+    let swapped: bool = lex.op_effect_matches<1,16>(pages, 16, 15, 31, 0, 7);
+    return from_assertion(equals_bool(true, listing && reading && !swapped, 12088));
+}
+
+test signed_decimal_exponents() -> (result: TestResult) {
+    // 1.5 1.5e2
+    let pages: [[byte; up_to 16]; up_to 1] = [[49,46,53,32,49,46,53,101,50]];
+    let a: lex.FloatVal = lex.parse_float_bits_at<1,16>(pages, 16, 9, 0, 3, false);
+    let b: lex.FloatVal = lex.parse_float_bits_at<1,16>(pages, 16, 9, 4, 9, false);
+    return from_assertion(equals_bool(true, a.valid && b.valid && a.finite && b.finite
+        && a.bits == 4609434218613702656 && b.bits == 4639481672377565184, 12089));
+}

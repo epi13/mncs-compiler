@@ -129,3 +129,37 @@ test invalid_file_operations() -> (result: TestResult) {
     return from_assertion(equals_bool(true, missing.error == 14 && wrong.error == 14
         && signed.error == 14 && unknown.error == 14, 12083));
 }
+
+test bounded_filesystem_reads() -> (result: TestResult) {
+    let view: ty.WireType = wire(4, 2, 64);
+    let name: ty.Encoding = ty.encode(31, 30, 1, false, 1, view, view);
+    let chunk: ty.Encoding = ty.encode(31, 31, 1, false, 3, view, view);
+    let wrong: ty.Encoding = ty.encode(31, 31, 1, false, 1, view, view);
+    let wider: ty.Encoding = ty.encode(31, 30, 1, false, 1, view, wire(4, 2, 65));
+    let fixed: ty.Encoding = ty.encode(31, 31, 1, false, 3, view, wire(4, 1, 64));
+    let absent: ty.Encoding = ty.encode(31, 30, 0, false, 1, view, view);
+    return from_assertion(equals_bool(true, name.error == 0 && chunk.error == 0
+        && name.data != chunk.data && wrong.error == 14 && wider.error == 14
+        && fixed.error == 14 && absent.error == 14, 12084));
+}
+
+test filesystem_word_operations() -> (result: TestResult) {
+    let t: ty.WireType = ty.WireType { ..wire(3, 0, 0), bits: 64 };
+    let slots: [u64; 9] = [0,3,4,15,16,17,18,19,20];
+    let counts: [u64; 9] = [1,1,1,1,2,1,1,2,3];
+    iterate i over slots carrying ok: bool = true {
+        let valid: ty.Encoding = ty.encode(31, slots[i], 1, false, counts[i], t, t);
+        let invalid: ty.Encoding = ty.encode(31, slots[i], 1, false, counts[i] + 1, t, t);
+        next ok = ok && valid.error == 0 && invalid.error == 14;
+    }
+    return from_assertion(equals_bool(true, ok, 12085));
+}
+
+test call_grant_binding() -> (result: TestResult) {
+    let t: ty.WireType = wire(1, 0, 0);
+    let plain: ty.Encoding = ty.encode(13, 0, 0, false, 0, t, t);
+    let guarded: ty.Encoding = ty.encode(13, 0, 1, false, 0, t, t);
+    let extra: ty.Encoding = ty.encode(13, 0, 2, false, 0, t, t);
+    return from_assertion(equals_bool(true, plain.error == 0 && guarded.error == 0
+        && guarded.data.len == plain.data.len + 4 && extra.error == 14, 12086));
+}
