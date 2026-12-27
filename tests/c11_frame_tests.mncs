@@ -1,0 +1,21 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_frame;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_frame.v1 as frame;
+
+test dense_names() -> (result: TestResult) {
+    let locals: [frame.Row; 16] = frame.emit([108,111,99,97,108], 16);
+    let first: [byte; up_to 1024] = [118,95,49,54];
+    let last: [byte; up_to 1024] = [32,32,32,32,123,116,121,112,101,125,32,118,95,51,49,59,32,109,101,109,115,101,116,40,38,118,95,51,49,44,32,48,44,32,115,105,122,101,111,102,40,118,95,51,49,41,41,59];
+    return from_assertion(equals_bool(true, locals[0].name == first && locals[15].text == last, 12101));
+}
+
+test parameters_and_counters() -> (result: TestResult) {
+    let params: [frame.Row; 16] = frame.emit([112,97,114,97,109,101,116,101,114], 0);
+    let counters: [frame.Row; 16] = frame.emit([99,111,117,110,116,101,114], 16);
+    let first: [byte; up_to 1024] = [123,116,121,112,101,125,32,97,114,103,95,48];
+    let second: [byte; up_to 1024] = [44,32,123,116,121,112,101,125,32,97,114,103,95,49];
+    let loop: [byte; up_to 1024] = [32,32,32,32,117,105,110,116,54,52,95,116,32,105,116,101,114,95,49,55,32,61,32,48,59,32,40,118,111,105,100,41,105,116,101,114,95,49,55,59];
+    return from_assertion(equals_bool(true, params[0].text == first && params[1].text == second && counters[1].text == loop, 12102));
+}

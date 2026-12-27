@@ -77,6 +77,29 @@ class TestC11Backend(unittest.TestCase):
                 data.write_bytes(bad)
                 self.assertEqual(subprocess.run([exe, data], capture_output=True).returncode, 42)
 
+    def test_frame_seed_pages_and_cold_build(self):
+        import bootstrap_gen9
+        import gen9
+        from unittest.mock import patch
+        pages = c11._frame_bootstrap()
+        for request, expected in pages.items():
+            actual = bootstrap_gen9.run_tool("c11_frame", bytes.fromhex(request))
+            self.assertEqual([[bytes(r["name"]).decode("ascii"), bytes(r["text"]).decode("ascii")] for r in actual], expected)
+        run = bootstrap_gen9.run_tool
+
+        def dispatch(name, data):
+            self.assertNotEqual(name, "c11_frame", "recursive frame bootstrap")
+            return run(name, data)
+
+        c11._frame_page.cache_clear()
+        with tempfile.TemporaryDirectory() as directory, patch.object(bootstrap_gen9, "run_tool", dispatch):
+            for name in ("c11_frame", "c11_transfer", "c11_constant", "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule"):
+                proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
+                binary = Path(directory) / name
+                bootstrap_gen9.emit_seed(binary, name, proof, proof["target"], name, 3_000_000)
+                self.assertEqual(gen9.digest(binary.read_bytes()), proof["elf_sha256"])
+        self.assertEqual(c11._frame_page.cache_info().currsize, len(pages))
+
     def test_transfer_seed_pages_and_cold_build(self):
         import bootstrap_gen9
         import gen9

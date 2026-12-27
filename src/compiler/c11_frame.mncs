@@ -1,0 +1,54 @@
+mncs 0.19;
+module mncs.compiler.c11_frame.v1;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.c11_flow.v1 as flow;
+
+// Each page binds dense SSA ordinals once. Type names, the signature,
+// argument destinations and loop bounds are supplied by the enclosing function.
+record Row { name: [byte; up_to 1024], text: [byte; up_to 1024] }
+record Scan { out: w.ByteWriter, skip: u64 }
+
+fn step(s: Scan, text: [byte; up_to 128], i: u64, index: u64, name: [byte; up_to 1024]) -> (result: Scan) {
+    if s.skip > 0 { return Scan { ..s, skip: s.skip - 1 }; }
+    let ordinal: [byte; up_to 128] = [123,105,125];
+    let value: [byte; up_to 128] = [123,118,97,108,117,101,125];
+    if i + 3 <= text.len {
+        if text[i..i + 3] == ordinal { return Scan { out: w.put_u64(s.out, index), skip: 2 }; }
+    }
+    if name.len > 0 && i + 7 <= text.len {
+        if text[i..i + 7] == value { return Scan { out: w.append(s.out, name), skip: 6 }; }
+    }
+    return Scan { out: w.put(s.out, text[i]), skip: 0 };
+}
+
+fn render(form: flow.Form, index: u64) -> (result: Row) {
+    let local: [byte; up_to 24] = [108,111,99,97,108];
+    let parameter: [byte; up_to 24] = [112,97,114,97,109,101,116,101,114];
+    let variable: w.ByteWriter = w.put_u64(w.append(w.open(), [118,95]), index);
+    let name: [byte; up_to 1024] = select(form.name == local, w.finish(variable), []);
+    let prefix: w.ByteWriter = select(form.name == parameter && index > 0, w.append(w.open(), [44,32]), w.open());
+    iterate i over form.text carrying scan: Scan = Scan { out: prefix, skip: 0 } {
+        next scan = step(scan, form.text, i, index, name);
+    }
+    return Row { name: name, text: w.finish(scan.out) };
+}
+
+fn emit(kind: [byte; up_to 24], base: u64) -> (result: [Row; 16]) {
+    let empty: Row = Row { name: [], text: [] };
+    let blank: [Row; 16] = [empty; 16];
+    if base > 18446744073709551600 { return blank; }
+    let catalogue: flow.Catalogue = flow.catalogue();
+    let no_args: [byte; up_to 24] = [110,111,95,97,114,103,115];
+    if kind == no_args { return replace(blank, 0, Row { name: [], text: [118,111,105,100] }); }
+    // The first eleven forms cover signatures, locals, counters and labels.
+    iterate i up_to 11 carrying missing: [Row; 16] = blank {
+        if catalogue.forms[i].name == kind {
+            iterate j over blank carrying page: [Row; 16] = blank {
+                next page = replace(page, j, render(catalogue.forms[i], base + j));
+            }
+            return page;
+        }
+        next missing = missing;
+    }
+    return missing;
+}

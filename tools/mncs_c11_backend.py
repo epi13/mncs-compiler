@@ -352,13 +352,30 @@ def _constant_statement(ty, value, floating, seed):
 
 
 @lru_cache(maxsize=1)
-def flow_catalogue():
+def _frame_bootstrap():
+    data = _verified_catalogue("c11_frame", "6087b8a455307a61ee41249b89bbedfeab3a120a63cf9d2dedf3a4dfc80d7340")
+    if data["flow_sha256"] != hashlib.sha256((ROOT / "src/compiler/c11_flow.mncs").read_bytes()).hexdigest():
+        raise ValueError("stale function frame source")
+    return data["pages"]
+
+
+@lru_cache(maxsize=8192)
+def _frame_page(request, seed):
+    from bootstrap_gen9 import run_tool
+
+    if seed:
+        return tuple(map(tuple, _frame_bootstrap()[request.hex()]))
+    rows = run_tool("c11_frame", request)
+    return tuple((bytes(r["name"]).decode("ascii"), bytes(r["text"]).decode("ascii")) for r in rows)
+
+
+@lru_cache(maxsize=1)
+def flow_edges():
     data = _verified_catalogue("c11_flow", "7399dc61f90b92765b72ffe313cde2e969d1b64c7339487f1489b3dc11d74357")
-    forms = {row["name"]: row["text"] for row in data["forms"]}
     edges = {}
     for edge in data["edges"]:
         edges.setdefault(edge["tag"], []).append(edge)
-    return forms, edges
+    return edges
 
 
 def _conversion_class(ty):
@@ -607,19 +624,17 @@ def _encode_arguments(items, literal):
 class C11Emitter:
     """Deterministic SSA -> strict ISO C11 lowerer."""
 
-    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False, static_byte_literals: bool = False, bootstrap_compat: bool = False, ordering_seed: bool = False, integer_seed: bool = False, scalar_seed: bool = False, rule_seed: bool = False, constant_seed: bool = False, transfer_seed: bool = False):
+    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False,
+                 static_byte_literals: bool = False, bootstrap_compat: bool = False, seed_name: str = ""):
         self.static_byte_literals = static_byte_literals
-        # Only the hash-checked Gen 9 and 10 compiler rebuilds reproduce the
-        # original widening guards and pre-exact-length runtime driver.
         self.bootstrap_compat = bootstrap_compat
-        # The pinned sorter and scheduler seeds consume their ordered
-        # record layouts directly. Its generated C and ELF are checked.
-        self.ordering_seed = ordering_seed
-        self.integer_seed = integer_seed or ordering_seed
-        self.scalar_seed = scalar_seed or self.integer_seed
-        self.rule_seed = rule_seed or self.scalar_seed
-        self.constant_seed = constant_seed or self.rule_seed
-        self.transfer_seed = transfer_seed or self.constant_seed
+        # A cold build uses projections for itself and all later emitters.
+        # Earlier emitters can already execute. The two ordering seeds need
+        # every projection because both participate in compiling the others.
+        chain = ("c11_integer", "c11_scalar", "c11_rule", "c11_constant", "c11_transfer", "c11_frame")
+        self.ordering_seed = seed_name in ("artifact_order", "c11_schedule")
+        self.projections = chain if self.ordering_seed else (
+            chain[chain.index(seed_name):] if seed_name in chain else ())
         self.direct_checked_add = direct_checked_add
         self.mod = ssa_module
         self.type_names: dict[str, str] = {}
@@ -829,31 +844,36 @@ class C11Emitter:
         self.type_defs.append(_layout("slice", name=cname, type=elem_ct))
         return cname
 
+    def _frame(self, kind, index=0):
+        from gen9 import sequence
+
+        base, offset = divmod(index, 16)
+        request = sequence(kind.encode()) + struct.pack("<Q", base * 16)
+        row = _frame_page(request, "c11_frame" in self.projections)[offset]
+        if not row[1]:
+            raise ValueError(f"missing C11 frame form {kind}")
+        return row
+
     def _emit_fn_signature(self, fn: dict[str, Any]) -> str:
         cname = self.fn_c_names[fn["identity"]]
         ret_ct = self.c_type(fn["outputs"][0]["ty"]) if fn.get("outputs") else "void"
-        forms, _ = flow_catalogue()
-        params = [forms["parameter"].format(type=self.c_type(inp["ty"]), i=i)
-                  for i, inp in enumerate(fn.get("inputs", []))]
-        param_str = ", ".join(params) if params else "void"
-        return forms["signature"].format(result=ret_ct, name=cname, args=param_str)
+        params = "".join(self._frame("parameter", i)[1].format(type=self.c_type(inp["ty"]))
+                         for i, inp in enumerate(fn.get("inputs", [])))
+        return self._frame("signature")[1].format(result=ret_ct, name=cname, args=params or self._frame("no_args")[1])
 
     def _emit_function(self, fn: dict[str, Any]) -> str:
         sig = self._emit_fn_signature(fn)
-        forms, edges = flow_catalogue()
-        lines = [forms["start"].format(signature=sig)]
-        # Assign dense variable names to every SSA value in this function
+        edges = flow_edges()
+        lines = [self._frame("start")[1].format(signature=sig)]
         val_var: dict[str, str] = {}
-        val_ty: dict[str, Any] = {}
         val_ct: dict[str, str] = {}
 
-        def reg_val(vid: str, ty: Any) -> str:
+        def reg_val(vid: str, ty: Any) -> None:
             if vid not in val_var:
-                vname = f"v_{len(val_var)}"
-                val_var[vid] = vname
-                val_ty[vid] = ty
+                name, declaration = self._frame("local", len(val_var))
+                val_var[vid] = name
                 val_ct[vid] = self.c_type(ty)
-            return val_var[vid]
+                lines.append(declaration.format(type=val_ct[vid]))
 
         for inp in fn.get("inputs", []):
             reg_val(inp["identity"], inp["ty"])
@@ -864,35 +884,31 @@ class C11Emitter:
                 for o in ins.get("outputs", []):
                     reg_val(o["identity"], o["ty"])
 
-        # Declare all SSA locals zero-initialized (ISO C11 safe)
-        for vid, vname in val_var.items():
-            lines.append(forms["local"].format(type=val_ct[vid], value=vname))
         for i, inp in enumerate(fn.get("inputs", [])):
-            lines.append(forms["argument"].format(value=val_var[inp["identity"]], i=i))
+            lines.append(self._frame("argument", i)[1].format(value=val_var[inp["identity"]]))
 
-        # Iteration bound counters
         regions = fn.get("bounded_iterations", [])
         for ri in range(len(regions)):
-            lines.append(forms["counter"].format(i=ri))
+            lines.append(self._frame("counter", ri)[1])
         blocks = fn.get("blocks", [])
         block_idx_by_id, labels, entries = _control_schedule(blocks, regions, edges, self.ordering_seed)
         if blocks:
-            lines.append(forms["entry"])
+            lines.append(self._frame("entry")[1])
 
         for bi, blk in enumerate(blocks):
             if not labels[bi]:
                 continue
-            lines.append(forms["label"].format(i=bi))
+            lines.append(self._frame("label", bi)[1])
             for ri, resets in entries.get(blk["identity"], ()):
                 for ni, reset in enumerate(resets):
                     if reset:
-                        lines.append(forms["reset"].format(i=ni))
+                        lines.append(self._frame("reset", ni)[1])
                 bound = _int_val(regions[ri]["bound"])
-                lines.append(forms["increment"].format(i=ri, bound=bound))
+                lines.append(self._frame("increment", ri)[1].format(bound=bound))
 
             byte_literals: dict[str, int] = {}
             for ins in blk.get("instructions", []):
-                self._emit_inst(lines, ins, val_var, val_ty, val_ct, byte_literals)
+                self._emit_inst(lines, ins, val_var, val_ct, byte_literals)
 
             tag, body = next(iter(blk["terminator"].items()))
             if tag in edges:
@@ -900,7 +916,7 @@ class C11Emitter:
                     target = block_idx_by_id[body[edge["target"]]]
                     params = blocks[target].get("parameters", [])
                     args = body.get(edge["arguments"], [])
-                    template = _transfer_template(tag, arm, len(args), len(params), self.transfer_seed)
+                    template = _transfer_template(tag, arm, len(args), len(params), "c11_transfer" in self.projections)
                     names = [p["identity"] for p in params]
                     text = template.format(i=target, condition=val_var[body["condition"]] if edge["opening"] else "",
                                            types=[val_ct[p] for p in names], params=[val_var[p] for p in names],
@@ -908,10 +924,10 @@ class C11Emitter:
                     lines.extend(text.splitlines())
             else:
                 vals = body.get("values", []) if isinstance(body, dict) else []
-                template = _transfer_template(tag, 0, len(vals), len(fn.get("outputs", [])), self.transfer_seed)
+                template = _transfer_template(tag, 0, len(vals), len(fn.get("outputs", [])), "c11_transfer" in self.projections)
                 lines.append(template.format(value=val_var[vals[0]] if vals else "").rstrip("\n"))
 
-        lines.append(forms["end"].format())
+        lines.append(self._frame("end")[1].format())
         return "\n".join(lines)
 
     def _emit_inst(
@@ -919,7 +935,6 @@ class C11Emitter:
         lines: list[str],
         ins: dict[str, Any],
         val_var: dict[str, str],
-        val_ty: dict[str, Any],
         val_ct: dict[str, str],
         byte_literals: dict[str, int],
     ) -> None:
@@ -927,7 +942,6 @@ class C11Emitter:
         outs = ins.get("outputs", [])
         inps = ins.get("inputs", [])
         out_v = val_var[outs[0]["identity"]] if outs else None
-        out_t = outs[0]["ty"] if outs else None
         out_ct = val_ct[outs[0]["identity"]] if outs else None
 
         if k == "BooleanNot":
@@ -941,7 +955,7 @@ class C11Emitter:
         if tag in ("Constant", "FloatConstant"):
             floating = tag == "FloatConstant"
             value = _int_val(body["bits" if floating else "value"])
-            statement, literal = _constant_statement(out_ct, value, floating, self.constant_seed)
+            statement, literal = _constant_statement(out_ct, value, floating, "c11_constant" in self.projections)
             if self.static_byte_literals and literal:
                 byte_literals[outs[0]["identity"]] = value
             lines.append(statement.format(out=out_v))
@@ -953,14 +967,14 @@ class C11Emitter:
             mode = intent if isinstance(intent, str) else next(iter(intent))
             statement = _integer_statement(body["operator"], mode.lower(), _int_val(operand["bits"]),
                                            bool(operand["signed"]), self.direct_checked_add,
-                                           self.bootstrap_compat, self.integer_seed)
+                                           self.bootstrap_compat, "c11_integer" in self.projections)
             lines.append(statement.format(out=out_v, type=out_ct, a=val_var[inps[0]], b=val_var[inps[1]]))
         elif tag in scalar_catalogue():
             field = scalar_catalogue()[tag][0]
             name = body.get(field) if field else ""
             byte_inputs = all(self.seq_info.get(val_ct[x], (None, None))[1] in ("byte", "Byte") for x in inps)
             template = _scalar_statement(tag, name, len(inps), len(outs), byte_inputs, out_ct == "bool",
-                                         0, 0, 0, self.bootstrap_compat, self.scalar_seed)
+                                         0, 0, 0, self.bootstrap_compat, "c11_scalar" in self.projections)
             if not template:
                 if tag == "ByteSequenceCompare" and (not byte_inputs or out_ct != "bool"):
                     raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid byte sequence comparison")
@@ -1010,7 +1024,7 @@ class C11Emitter:
 
         arity, prefix, item, suffix = _aggregate_rule(
             tag, len(inputs), len(fields) if fields is not None else declared,
-            boxed, literal_bytes, out is None, self.bootstrap_compat, self.rule_seed)
+            boxed, literal_bytes, out is None, self.bootstrap_compat, "c11_rule" in self.projections)
         if tag == "SequenceConstruct":
             values.update(length=declared, element=self.seq_info[out_type][0])
         if arity:
@@ -1037,7 +1051,7 @@ class C11Emitter:
         src, dst = _conversion_class(src_ty), _conversion_class(dst_ty)
         bits = _int_val(dst_ty["integer"]["bits"]) if dst in (2, 3) else 8
         template = _scalar_statement("Convert", "", 1, 1, False, False, src, dst, bits,
-                                     self.bootstrap_compat, self.scalar_seed)
+                                     self.bootstrap_compat, "c11_scalar" in self.projections)
         if not template:
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid conversion width")
         text = template.format(out=out_v, type=out_ct, x=sv)
