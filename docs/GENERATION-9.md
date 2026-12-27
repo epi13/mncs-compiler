@@ -433,12 +433,15 @@ The [ordering replay](../evidence/gen10-native/order-replay.json)
 covers uneven runs, duplicate keys, Unicode and the frozen compiler artifact.
 
 [Postorder traversal](../src/compiler/artifact_walk.mncs) reads up to 4096
-open, scalar and close events per page. The adapter enumerates Python
-containers in the order supplied by the native sorter. MNCS tracks the height of
-each open frame, assigns postorder IDs and returns the parent slot for each
-completed node. A zero row represents an opening event. The adapter binds
-opaque values and queues positions by height. The [traversal replay](../evidence/gen10-native/walk-replay.json)
-covers the full compiler and a comparison with the previous recursive walk.
+events per page. The adapter reports JSON types and enumerates containers
+in native sort order. MNCS tracks the height and expected child of each
+open frame. It rejects non-string object keys and missing values even when
+a key and its value arrive on separate pages. An open event emits zero.
+Every completed node emits its one-based postorder ID above bit 23,
+parent slot in bits 16–23, height in bits 8–15 and ASCII tag in bits 0–7.
+The adapter uses the same tag for interning and output. The
+[node replay](../evidence/gen10-native/dag-nodes-replay.json) compares
+63 encodings with the previous implementation and rebuilds the compiler.
 
 [DAG interning](../src/compiler/artifact_dag.mncs) retains the first
 postorder occurrence of each tagged key. The host supplies one tree height

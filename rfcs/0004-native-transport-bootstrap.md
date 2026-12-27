@@ -229,6 +229,13 @@ object key diagnostics. The compiler artifact expands to 8,526,479 nodes.
 A full native decoder traversal still needs compact indexed storage for child
 summaries and access to variable-length key bytes across input pages.
 
+The encoder reports null, array open, close, object open, boolean,
+integer and string as events 0 through 6 respectively. The MNCS walker
+retains the container type and object key/value phase across pages.
+A close derives its tag from that frame. Scalar and container tags travel
+with postorder positions so interning and serialization agree on type.
+The host still supplies scalar payload bytes and stores child indices.
+
 Native DAG routing emits survivors in input order as it interns each
 64-row block. Only the local equality lookup uses collision chains.
 The adapter stores survivor positions in the indicated buckets and

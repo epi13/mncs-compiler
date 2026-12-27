@@ -86,11 +86,11 @@ class NativeTransport(unittest.TestCase):
 
     def test_postorder_crosses_pages(self):
         from native_vm_artifact import _postorder
-        root, levels, values = _postorder([None] * 4094 + [{"z": [], "a": [True]}])
+        root, levels, values, tags = _postorder([None] * 4094 + [{"z": [], "a": [True]}])
         self.assertEqual(root, 4100)
-        self.assertEqual(values[4094:4100], ["a", True, (b"A", [4095]), "z",
-                                            (b"A", []), (b"O", [4094, 4096, 4097, 4098])])
-        self.assertEqual(values[root], (b"A", [*range(4094), 4099]))
+        self.assertEqual(tags, b"N" * 4094 + b"SBASAOA")
+        self.assertEqual(values[4094:4100], ["a", True, [4095], "z", [], [4094, 4096, 4097, 4098]])
+        self.assertEqual(values[root], [*range(4094), 4099])
         self.assertEqual([list(level) for level in levels[1:]], [[4096], [4099], [4100]])
 
     def test_postorder_depth_boundary(self):

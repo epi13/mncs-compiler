@@ -668,26 +668,31 @@ def _object_items(item):
 
 def _tree_events(value):
     """Expose Python containers as ordered open, scalar and close events."""
-    streams = [(iter((value,)), None)]
+    streams = [iter((value,))]
     while streams:
-        stream, tag = streams[-1]
         try:
-            item = next(stream)
+            item = next(streams[-1])
         except StopIteration:
             streams.pop()
-            if tag is not None:
-                yield 2, tag
+            if streams:
+                yield 2, None
             continue
         if isinstance(item, dict):
-            streams.append((_object_items(item), b"O"))
+            streams.append(_object_items(item))
+            yield 3, None
         elif isinstance(item, list):
-            streams.append((iter(item), b"A"))
-        else:
-            if item is not None and not isinstance(item, (bool, int, str)):
-                raise TypeError(f"unsupported JSON value for DAG codec: {type(item)}")
+            streams.append(iter(item))
+            yield 1, None
+        elif item is None:
             yield 0, item
-            continue
-        yield 1, None
+        elif isinstance(item, bool):
+            yield 4, item
+        elif isinstance(item, int):
+            yield 5, item
+        elif isinstance(item, str):
+            yield 6, item
+        else:
+            raise TypeError(f"unsupported JSON value for DAG codec: {type(item)}")
 
 
 def _postorder(value):
@@ -697,12 +702,12 @@ def _postorder(value):
     from bootstrap_gen9 import run_tool
 
     events = _tree_events(value)
-    state = dict(count=0, depth=0, done=False, heights=[0] * 128, ok=True)
+    state = dict(count=0, depth=0, done=False, frames=[0] * 128, heights=[0] * 128, ok=True)
     slots = [[] for _ in range(129)]
-    levels, values = [], []
+    levels, values, tags = [], [], bytearray()
     while page := list(islice(events, 4096)):
-        request = struct.pack(f"<QQ?Q128Q?Q{len(page)}Q", state["count"], state["depth"],
-                              state["done"], 128, *state["heights"], state["ok"],
+        request = struct.pack(f"<QQ?Q128QQ128Q?Q{len(page)}Q", state["count"], state["depth"],
+                              state["done"], 128, *state["frames"], 128, *state["heights"], state["ok"],
                               len(page), *(event for event, _ in page))
         result = run_tool("artifact_walk", request)
         state = result["state"]
@@ -711,9 +716,10 @@ def _postorder(value):
         for (event, item), row in zip(page, chain.from_iterable(result["blocks"])):
             if not row:
                 continue
-            pos, parent, height = (row >> 16) - 1, (row >> 8) & 255, row & 255
+            pos, parent, height = (row >> 24) - 1, (row >> 16) & 255, (row >> 8) & 255
+            tags.append(row & 255)
             if event == 2:
-                item = (item, slots[parent + 1])
+                item = slots[parent + 1]
                 slots[parent + 1] = []
             if height == len(levels):
                 levels.append(array("Q"))
@@ -722,41 +728,39 @@ def _postorder(value):
             values.append(item)
     if not state["done"] or state["count"] != len(values):
         raise ValueError("incomplete DAG traversal")
-    return slots[0][0], levels, values
+    return slots[0][0], levels, values, tags
 
 
 def dag_encode(value):
     """Resolve child equivalence bottom-up, then compact in postorder."""
     from array import array
 
-    root, levels, values = _postorder(value)
+    root, levels, values, tags = _postorder(value)
     refs = array("Q", [0]) * len(values)
 
-    def key(v):
-        if isinstance(v, tuple):
-            tag, children = v
-            return tag + struct.pack(f"<{len(children)}Q", *(refs[i] for i in children))
-        if v is None:
-            return b"N"
-        if isinstance(v, bool):
-            return b"B1" if v else b"B0"
-        if isinstance(v, int):
-            return b"I" + str(v).encode("ascii")
-        return b"S" + v.encode("utf-8", "surrogatepass")
+    def key(i):
+        tag, v = bytes((tags[i],)), values[i]
+        if tag in (b"A", b"O"):
+            return tag + struct.pack(f"<{len(v)}Q", *(refs[j] for j in v))
+        if tag == b"N":
+            return tag
+        if tag == b"B":
+            return tag + (b"1" if v else b"0")
+        if tag == b"I":
+            return tag + str(v).encode("ascii")
+        return tag + v.encode("utf-8", "surrogatepass")
 
     for positions in levels:
-        _dag_classes([(key(values[i]), i) for i in positions], refs)
+        _dag_classes([(key(i), i) for i in positions], refs)
 
     del levels
     nodes = []
     for pos in _dag_compact(refs):
-        v = values[pos]
-        if isinstance(v, tuple):
-            tag, children = v
-            ids = [refs[i] for i in children]
-            nodes.append({"A": ids} if tag == b"A" else {"O": [ids[i:i+2] for i in range(0, len(ids), 2)]})
-        else:
-            nodes.append("N" if v is None else {key(v)[:1].decode("ascii"): v})
+        tag, v = chr(tags[pos]), values[pos]
+        if tag in ("A", "O"):
+            ids = [refs[i] for i in v]
+            v = ids if tag == "A" else [ids[i:i+2] for i in range(0, len(ids), 2)]
+        nodes.append(tag if tag == "N" else {tag: v})
     return {"nodes": nodes, "root": refs[root]}
 
 
