@@ -1,0 +1,30 @@
+mncs 0.19;
+module mncs.socket.test.v1;
+
+record Step {
+    state: [byte; up_to 4096],
+    output: [byte; up_to 4096],
+    more: bool,
+    ok: bool
+}
+
+fn handle(state: [byte; up_to 4096], input: [byte; up_to 4096], event: u64) -> (result: Step) {
+    let empty: [byte; up_to 4096] = [];
+    let seen: [byte; up_to 4096] = [1];
+    if input.len == 0 {
+        return Step { state: empty, output: empty, more: false, ok: false };
+    }
+    if event == 2 && input.len == 4 {
+        if input[0] == 112 && input[1] == 105 && input[2] == 110 && input[3] == 103 {
+            let reply: [byte; up_to 4096] = [112, 111, 110, 103];
+            return Step { state: seen, output: reply, more: false, ok: true };
+        }
+    }
+    if event == 2 && input.len == 1 && input[0] == 63 {
+        return Step { state: empty, output: state, more: false, ok: state.len == 1 };
+    }
+    if input.len > 0 && input[0] == 65 {
+        return Step { state: state, output: input, more: false, ok: true };
+    }
+    return Step { state: empty, output: empty, more: false, ok: false };
+}
