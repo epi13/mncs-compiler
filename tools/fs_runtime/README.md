@@ -130,3 +130,42 @@ that simulates directory sync failure after unlink. It never opens a user store.
 PYTHONPATH="$STORE/python" python3 -B tools/fs_runtime/check_binding_recovery.py \
   "$VM_REPO" "$LANGUAGE_LIBRARY"
 ```
+
+### Linux bounded recursive input view
+
+Compile with `clang -std=c11 -pthread tools/fs_runtime/tree.c -o tree`.
+This operator-side filesystem adapter grants a flat consumer a private,
+disposable projection of a stable source tree. It is never a guest shell grant.
+Use disjoint directories. Create a fresh 0700 view with an empty .tree-view
+directory. Reserve all + names for this adapter and .idx- names for the app.
+Never point it at an existing data directory. The view owner opens fd 9 on
+the view and holds an exclusive flock across refresh and the entire consuming
+write. All readers must take a shared lock on the same directory inode.
+
+```sh
+mkdir -m 700 "$VIEW" "$VIEW/.tree-view"
+(
+  set -e
+  exec 9<"$VIEW"
+  flock -x 9
+  ./tree "$SOURCE" 4
+  # Run the native writer with fs_root=$VIEW here, keeping fd 9 open.
+)
+```
+
+Only a zero exit permits the writer to start. On interruption or I/O error
+rerun the entire refresh. Projected copies are scratch. Their durability
+does not substitute for the application's own commit barriers. Use immutable
+or externally quiesced inputs. Per-file identity checks cannot provide a
+transaction across a moving source tree.
+
+Keys start with + and encode / as colon. Allow printable ASCII except colon,
+backslash and double quote. Reject paths beyond 32 bytes, links, special files,
+files over 4096 bytes, more than 256 visited entries or 64 view entries including
+metadata. Sort before dispatch. One to eight pthreads claim unique jobs from a
+sealed bounded array using an atomic cursor. Each gets one initial job when
+available. A failed read cancels further admission, workers join before any
+writes, and publication order is independent of scheduling. Diagnostics report
+file and worker counts. Exit 2 covers admission, 3 worker failure and 4 view
+failure. Test with `bash tools/fs_runtime/check_tree.sh`. This parallelizes
+source reads only. The application still owns all parsing and indexing.
