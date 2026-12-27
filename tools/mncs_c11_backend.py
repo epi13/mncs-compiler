@@ -288,6 +288,30 @@ def _layout(kind, **values):
 
 
 @lru_cache(maxsize=1)
+def _constant_bootstrap():
+    data = _verified_catalogue("c11_constant", "5191e591d2780dbe8a679d558934fee1de003250830ba5af65c180ce01fe9722")
+    if data["flow_sha256"] != hashlib.sha256((ROOT / "src/compiler/c11_flow.mncs").read_bytes()).hexdigest():
+        raise ValueError("stale constant form source")
+    return data["constants"]
+
+
+@lru_cache(maxsize=8192)
+def _constant_statement(ty, value, floating, seed):
+    from bootstrap_gen9 import run_tool
+    from gen9 import sequence
+
+    if len(ty.encode()) > 32 or abs(value) >= 1 << 64:
+        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "constant outside C11 transport range")
+    request = sequence(ty.encode()) + struct.pack("<Q??", abs(value), value < 0, floating)
+    if seed:
+        return tuple(_constant_bootstrap()[request.hex()])
+    result = run_tool("c11_constant", request)
+    if not result["text"]:
+        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "missing constant form")
+    return bytes(result["text"]).decode("ascii"), result["byte_literal"]
+
+
+@lru_cache(maxsize=1)
 def flow_catalogue():
     data = _verified_catalogue("c11_flow", "7399dc61f90b92765b72ffe313cde2e969d1b64c7339487f1489b3dc11d74357")
     forms = {row["name"]: row["text"] for row in data["forms"]}
@@ -543,7 +567,7 @@ def _encode_arguments(items, literal):
 class C11Emitter:
     """Deterministic SSA -> strict ISO C11 lowerer."""
 
-    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False, static_byte_literals: bool = False, bootstrap_compat: bool = False, ordering_seed: bool = False, integer_seed: bool = False, scalar_seed: bool = False, rule_seed: bool = False):
+    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False, static_byte_literals: bool = False, bootstrap_compat: bool = False, ordering_seed: bool = False, integer_seed: bool = False, scalar_seed: bool = False, rule_seed: bool = False, constant_seed: bool = False):
         self.static_byte_literals = static_byte_literals
         # Only the hash-checked Gen 9 and 10 compiler rebuilds reproduce the
         # original widening guards and pre-exact-length runtime driver.
@@ -554,6 +578,7 @@ class C11Emitter:
         self.integer_seed = integer_seed or ordering_seed
         self.scalar_seed = scalar_seed or self.integer_seed
         self.rule_seed = rule_seed or self.scalar_seed
+        self.constant_seed = constant_seed or self.rule_seed
         self.direct_checked_add = direct_checked_add
         self.mod = ssa_module
         self.type_names: dict[str, str] = {}
@@ -890,20 +915,13 @@ class C11Emitter:
         else:
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"unsupported instruction {k!r}")
 
-        if tag == "Constant":
-            val = _int_val(body["value"])
-            if self.static_byte_literals and out_ct == "uint8_t" and 0 <= val <= 255:
-                byte_literals[outs[0]["identity"]] = val
-            forms, _ = flow_catalogue()
-            if out_ct == "bool":
-                lines.append(forms["boolean"].format(out=out_v, value=int(bool(val))))
-            elif out_ct == "int64_t" and val == -(1 << 63):
-                lines.append(forms["minimum"].format(out=out_v))
-            else:
-                form = forms["unsigned" if out_ct.startswith("uint") else "signed"]
-                lines.append(form.format(out=out_v, type=out_ct, value=val))
-        elif tag == "FloatConstant":
-            lines.append(flow_catalogue()[0]["floating"].format(out=out_v, value=_int_val(body["bits"])))
+        if tag in ("Constant", "FloatConstant"):
+            floating = tag == "FloatConstant"
+            value = _int_val(body["bits" if floating else "value"])
+            statement, literal = _constant_statement(out_ct, value, floating, self.constant_seed)
+            if self.static_byte_literals and literal:
+                byte_literals[outs[0]["identity"]] = value
+            lines.append(statement.format(out=out_v))
         elif tag == "Integer":
             if len(inps) != 2 or len(outs) != 1:
                 raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid integer operands")

@@ -1,0 +1,64 @@
+mncs 0.19;
+module mncs.compiler.c11_constant.v1;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.c11_flow.v1 as flow;
+
+record Constant { text: [byte; up_to 1024], byte_literal: bool }
+record Scan { out: w.ByteWriter, skip: u64 }
+
+// Sign and magnitude preserve both INT64_MIN and the full unsigned range.
+fn form_name(ty: [byte; up_to 32], magnitude: u64, negative: bool, floating: bool) -> (result: [byte; up_to 24]) {
+    let boolean: [byte; up_to 32] = [98,111,111,108];
+    let signed: [byte; up_to 32] = [105,110,116,54,52,95,116];
+    let prefix: [byte; up_to 32] = [117,105,110,116];
+    if floating { return [102,108,111,97,116,105,110,103]; }
+    if ty == boolean { return [98,111,111,108,101,97,110]; }
+    if ty == signed && negative && magnitude == 9223372036854775808 { return [109,105,110,105,109,117,109]; }
+    if ty.len >= 4 {
+        if ty[0..4] == prefix { return [117,110,115,105,103,110,101,100]; }
+    }
+    return [115,105,103,110,101,100];
+}
+
+// Leave only the SSA output name for binding at the instruction site.
+fn step(s: Scan, text: [byte; up_to 128], i: u64, ty: [byte; up_to 32],
+        magnitude: u64, negative: bool, boolean: bool) -> (result: Scan) {
+    if s.skip > 0 { return Scan { ..s, skip: s.skip - 1 }; }
+    let type_key: [byte; up_to 128] = [123,116,121,112,101,125];
+    let value_key: [byte; up_to 128] = [123,118,97,108,117,101,125];
+    if i + 6 <= text.len {
+        if text[i..i + 6] == type_key {
+            iterate k over ty carrying cast: w.ByteWriter = s.out {
+                next cast = w.put(cast, ty[k]);
+            }
+            return Scan { out: cast, skip: 5 };
+        }
+    }
+    if i + 7 <= text.len {
+        if text[i..i + 7] == value_key {
+            if boolean { return Scan { out: w.put(s.out, select(magnitude == 0, 48, 49)), skip: 6 }; }
+            let start: w.ByteWriter = select(negative, w.put(s.out, 45), s.out);
+            return Scan { out: w.put_u64(start, magnitude), skip: 6 };
+        }
+    }
+    return Scan { out: w.put(s.out, text[i]), skip: 0 };
+}
+
+fn emit(ty: [byte; up_to 32], magnitude: u64, negative: bool, floating: bool) -> (result: Constant) {
+    let name: [byte; up_to 24] = form_name(ty, magnitude, negative, floating);
+    let boolean: [byte; up_to 24] = [98,111,111,108,101,97,110];
+    let byte_type: [byte; up_to 32] = [117,105,110,116,56,95,116];
+    let literal: bool = !floating && ty == byte_type && !negative && magnitude <= 255;
+    let catalogue: flow.Catalogue = flow.catalogue();
+    iterate i over catalogue.forms carrying missing: Constant = Constant { text: [], byte_literal: false } {
+        if catalogue.forms[i].name == name {
+            let text: [byte; up_to 128] = catalogue.forms[i].text;
+            iterate j over text carrying scan: Scan = Scan { out: w.open(), skip: 0 } {
+                next scan = step(scan, text, j, ty, magnitude, negative, name == boolean);
+            }
+            return Constant { text: w.finish(scan.out), byte_literal: literal };
+        }
+        next missing = missing;
+    }
+    return missing;
+}

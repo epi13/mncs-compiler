@@ -28,7 +28,7 @@ def run_tool(name, payload):
     for index, (label, expected) in enumerate(proof["closure"]):
         if index == len(proof["closure"]) - 1:
             module = name
-        elif label[3:] in ("artifact_digest.mncs", "project_wire.mncs", "artifact_admission.mncs", "scalar_ops.mncs", "c11_conversions.mncs", "c11_aggregate.mncs"):
+        elif label[3:] in ("artifact_digest.mncs", "project_wire.mncs", "artifact_admission.mncs", "scalar_ops.mncs", "c11_conversions.mncs", "c11_aggregate.mncs", "c11_flow.mncs"):
             module = Path(label[3:]).stem
         else:
             continue  # External stdlib sources are checked at qualification.
@@ -80,7 +80,7 @@ def emit_seed(destination, name, proof, entry, stem, limit):
     emitter = C11Emitter(decode_dag_ssa_module(artifact), bootstrap_compat=name == "compiler",
                          ordering_seed=name in ("artifact_order", "c11_schedule"),
                          integer_seed=name == "c11_integer", scalar_seed=name == "c11_scalar",
-                         rule_seed=name == "c11_rule")
+                         rule_seed=name == "c11_rule", constant_seed=name == "c11_constant")
     with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
         source = Path(directory) / (stem + ".c")
         source.write_text(emitter.emit_runtime_binary(entry, byte_page=name == "artifact_json"))

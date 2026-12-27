@@ -1,0 +1,23 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_constant;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_constant.v1 as constants;
+
+test extreme_values() -> (result: TestResult) {
+    let low: constants.Constant = constants.emit([105,110,116,54,52,95,116], 9223372036854775808, true, false);
+    let high: constants.Constant = constants.emit([117,105,110,116,54,52,95,116], 18446744073709551615, false, false);
+    let minimum: [byte; up_to 1024] = [32,32,32,32,123,111,117,116,125,32,61,32,73,78,84,54,52,95,77,73,78,59];
+    let maximum: [byte; up_to 1024] = [32,32,32,32,123,111,117,116,125,32,61,32,40,117,105,110,116,54,52,95,116,41,49,56,52,52,54,55,52,52,48,55,51,55,48,57,53,53,49,54,49,53,85,76,76,59];
+    return from_assertion(equals_bool(true, low.text == minimum && high.text == maximum, 12097));
+}
+
+test byte_eligibility() -> (result: TestResult) {
+    let ty: [byte; up_to 32] = [117,105,110,116,56,95,116];
+    let last: constants.Constant = constants.emit(ty, 255, false, false);
+    let large: constants.Constant = constants.emit(ty, 256, false, false);
+    let negative: constants.Constant = constants.emit(ty, 1, true, false);
+    let truth: constants.Constant = constants.emit([98,111,111,108], 7, true, false);
+    let one: [byte; up_to 1024] = [32,32,32,32,123,111,117,116,125,32,61,32,49,59];
+    return from_assertion(equals_bool(true, last.byte_literal && !large.byte_literal && !negative.byte_literal && truth.text == one, 12098));
+}

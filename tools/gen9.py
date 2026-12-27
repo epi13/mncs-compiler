@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RECEIPT = ROOT / "evidence/gen9-native-20261225/receipt.json"
 GEN10 = ROOT / "evidence/gen10-native/receipt.json"
 GEN10_SEED = ROOT / ".build/gen10/stage3.elf"
-TRANSPORT_TOOLS = ("project_wire", "specialization", "artifact_type", "artifact_layout", "artifact_digest", "c11_cycles", "artifact_identity", "artifact_dag", "artifact_compact", "source_inventory", "source_map", "artifact_walk", "artifact_json", "artifact_order", "artifact_schema", "artifact_symbol", "artifact_provenance", "artifact_instruction", "c11_schedule", "c11_arguments", "c11_argument_walk", "c11_integer", "c11_scalar", "c11_rule")
+TRANSPORT_TOOLS = ("project_wire", "specialization", "artifact_type", "artifact_layout", "artifact_digest", "c11_cycles", "artifact_identity", "artifact_dag", "artifact_compact", "source_inventory", "source_map", "artifact_walk", "artifact_json", "artifact_order", "artifact_schema", "artifact_symbol", "artifact_provenance", "artifact_instruction", "c11_schedule", "c11_arguments", "c11_argument_walk", "c11_integer", "c11_scalar", "c11_rule", "c11_constant")
 
 
 def digest(data):
