@@ -39,6 +39,14 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
+        inputs = root / "bounds.json"
+        inputs.write_text("[]")
+        result = subprocess.check_output([
+            "mncs-gen10", "call", args.vm / "tests/live/duplex.mncs",
+            "--library", args.vm / "src", "--library", args.library,
+            "--module", "mncs.vm.live.duplex", "--function", "argument_bounds",
+            "--args", inputs, "--step-budget", "10000000"], timeout=65)
+        assert json.loads(result)["call"]["returned"][0]["boolean"]["value"]
         build(root / "child", "duplex.c")
         exe = root / "pair"
         build(exe,"bind.c","-DMNCS_LIVE","-DMNCS_PAIR","-DMNCS_PROMPT",f'-DMNCS_PROGRAM="{root}/child"')

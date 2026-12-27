@@ -13,11 +13,25 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([compiler, "mncs:0.2:function:mncs.vm.live.lanes::pair", image,
                     library / "std/process.mncs", vm / "tests/live/lanes.mncs"], check=True)
     raw = image.read_bytes()
-    assert raw[8:40].hex() == "d173b39b54770df388414488cc824a69f353375216ac1c7ee8f7afe0cf1cccb9"
+    assert raw[8:40].hex() == "6ec7de13099ccb087466a56c5bd2b0a59f178f03420be01910daea447e50cb4e"
     target, adapter = root / "target", root / "adapter"
-    build(target, "duplex.c")
-    build(adapter, "bind.c", "-DMNCS_LIVE", "-DMNCS_PAIR", "-DMNCS_PROMPT",
+    build(target, "duplex.c", "-DREQUIRE_ARGS")
+    build(adapter, "bind.c", "-DMNCS_LIVE", "-DMNCS_PAIR", "-DMNCS_PAIR_ARGS", "-DMNCS_PROMPT",
           f'-DMNCS_PROGRAM="{target}"')
+    restricted = root / "restricted"
+    build(restricted, "bind.c", "-DMNCS_LIVE", "-DMNCS_PAIR", "-DMNCS_PROMPT",
+          f'-DMNCS_PROGRAM="{target}"')
+    denial = root / "denial"
+    denial.mkdir(mode=0o700)
+    (denial / "go").write_bytes(bytes([1]))
+    for name in ("0o", "0e", "0m", "0a"):
+        (denial / name).touch(mode=0o600)
+    for binary, arg in ((restricted, "extra"), (adapter, "%"), (adapter, "%x"),
+                        (adapter, "$HOME")):
+        reply = subprocess.run([binary, "0", arg], cwd=denial, timeout=8,
+                               stdin=subprocess.DEVNULL, capture_output=True)
+        assert reply.returncode == 111 and not reply.stdout
+        assert not (denial / "0m").read_bytes()
     for allow in (True, False):
         work = root / str(allow)
         work.mkdir(mode=0o700)

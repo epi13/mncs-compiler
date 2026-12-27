@@ -5,7 +5,15 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#ifdef REQUIRE_ARGS
+int main(int argc, char **argv) {
+    if (argc != 6) return 20 + argc;
+    const char *expected[] = {"-", "0", "a b", "$*", ""};
+    for (int i = 1; i < 6; ++i)
+        if (strcmp(argv[i], expected[i-1])) return 30 + i;
+#else
 int main(void) {
+#endif
     unsigned char tag, data[4096];
     if (read(0, &tag, 1) != 1 || write(1, &tag, 1) != 1) return 2;
     if (tag == 'T') {

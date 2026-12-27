@@ -130,6 +130,24 @@ int main(int argc, char **argv) {
         dir.st_uid != geteuid() || (dir.st_mode & 077) || !released()) return 111;
 #ifdef MNCS_PAIR
     if (argc < 2 || (argv[1][0] != '0' && argv[1][0] != '1') || argv[1][1]) return 111;
+#if !defined(MNCS_PAIR_ARGS) || defined(MNCS_WORKER_APP)
+    if (argc != 2) return 111;
+#endif
+#ifdef MNCS_PAIR_ARGS
+    for (int i = 2; i < argc; ++i) {
+        char *dst = argv[i];
+        for (char *src = dst; *src; ++src) {
+            if (*src == '$') return 111;
+            if (*src != '%') *dst++ = *src;
+            else {
+                ++src;
+                if (*src != '%' && *src != 'D') return 111;
+                *dst++ = *src == 'D' ? '$' : '%';
+            }
+        }
+        *dst = 0;
+    }
+#endif
     lane = argv[1][0];
     ++argv;
     marker_fd = paired_file('m', O_WRONLY|O_APPEND);

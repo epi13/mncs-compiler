@@ -68,6 +68,12 @@ fast exits stay unconfirmed. The second run cancels and reaps both children.
 
 Build bind.c with MNCS_LIVE, MNCS_PAIR and optionally MNCS_PROMPT. The
 VM stream_pair owner supplies lane 0 or 1 as a private first argument.
+The default pair profile rejects extra arguments. For a trusted target
+that accepts guest arguments, compile with MNCS_PAIR_ARGS and use the
+matching VM stream_pair provider. It escapes $ as %D and % as %% to
+prevent systemd-run expansion. The adapter decodes once after removing
+the private lane. Each of up to 255 arguments must fit 1024 encoded
+bytes. Fixed MNCS_WORKER_APP profiles always reject extra arguments.
 Each producer owns separate spool files in the same mode 0700 workspace.
 A lane acknowledges stable windows independently and the other can keep
 making progress. Run check_duplex.py with VM_REPO and LANGUAGE_LIBRARY.
