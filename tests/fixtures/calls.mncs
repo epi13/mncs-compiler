@@ -1,0 +1,35 @@
+mncs 0.19;
+module mncs.compiler.live.calls;
+fn derive(a: u64, b: u64) -> (result: u64) {
+    return a *% b +% a;
+}
+fn combine(a: u64, b: u64) -> (result: u64) {
+    let x: u64 = derive(a,b);
+    return derive(b,x) +% a;
+}
+
+fn relay(a: u64, b: u64) -> (result: u64) {
+    return derive(b,a) -% b;
+}
+
+fn nested(a: u64, b: u64) -> (result: u64) {
+    return relay(a,b) +% b;
+}
+
+fn larger(a: u64, b: u64) -> (result: u64) {
+    if a > b { return a; }
+    return b;
+}
+
+fn choose(a: u64, b: u64) -> (result: u64) {
+    return larger(a,b) -% b;
+}
+fn step(a: u64, b: u64) -> (result: u64) {
+    return a *% b;
+}
+fn power(a: u64, b: u64) -> (result: u64) {
+    iterate i up_to 6 carrying x: u64 = a {
+        next x = step(x,b);
+    }
+    return x;
+}

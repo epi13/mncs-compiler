@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
-from check import HERE, ROOT, PINS, BRANCH, qualify, seq
+from check import HERE, ROOT, PINS, BRANCH, CALLS, fixture, qualify, seq
 
 parser = argparse.ArgumentParser(description=__doc__)
 for key in ("files", "vm", "library"):
@@ -22,11 +22,11 @@ with tempfile.TemporaryDirectory() as tmp:
     (modules / "live").mkdir(parents=True)
     shutil.copyfile(HERE / "emit.mncs", modules / "native_image.mncs")
     shutil.copyfile(ROOT / "tests/fixtures/gen10_owned_compile.mncs", modules / "live/owned.mncs")
-    pins = PINS | BRANCH
+    pins = PINS | BRANCH | CALLS
     for index, name in enumerate((*pins, "mix")):
         work = root / str(index)
         work.mkdir(mode=0o700)
-        stem = "native_branch" if name in BRANCH else "native_chain"
+        stem = fixture(name)
         target = f"mncs:0.2:function:mncs.compiler.live.{stem}::{name}"
         source = ROOT / "tests/fixtures" / (stem+".mncs")
         pin = bytes.fromhex(pins[name]) if index < len(pins) else bytes(32)

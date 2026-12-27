@@ -3,14 +3,15 @@
 Run python3 -B tools/native_image/check.py "$FILES" "$VM_REPO" "$LANGUAGE_LIBRARY"
 on Linux x86-64. The existing source compiler produces pinned MNCSVM01.
 The native MNCS emitter imports the VM decoder and shared ELF leaf encoder.
-It accepts one nongeneric function with two u64 inputs and a u64
-return, up to 110 instructions, 64 slots and 64 blocks. Supported operations
+It accepts one nongeneric public entry and up to seven internal helpers.
+Each takes two u64 inputs and returns a u64. The image has at most
+110 instructions and 64 blocks, with 64 slots per function. Supported operations
 are unsigned u64 constants, wrapping arithmetic, checked addition, unsigned comparisons and
 u64 selection. Branches transfer exactly the
 destination block's u64 parameters. The emitter snapshots the arguments in
 separate stack slots before writing any parameters. Every block starts with
 only its parameters live. A condition requires a Boolean defined inside that
-block. Reachable failure blocks, calls, effects, implicit cross-block
+block. Reachable failure blocks, recursive calls, effects, implicit cross-block
 values and unsupported arithmetic are refused. Empty unreachable failure
 blocks are permitted. The input signature is an operator obligation of the trusted
 pin because bytecode does not carry complete parameter types.
@@ -22,11 +23,25 @@ linking, compiler, assembler or external linker are needed to execute it.
 The build harness still needs the source compiler and research toolchain.
 Cache per verified image digest, ABI, loader and emitter revision. Emission
 is pure and bounded by the fixed image buffer. No partial outputs escape
-on refusal. The qualification covers 9344 input pairs per interface and refusal cases.
+on refusal. The qualification covers 14,016 input pairs per interface and refusal cases.
+
+## Direct calls
+
+A call must target a later function in the image. Functions partition
+the block table, begin with their entry block and can branch only within
+their own range. Every helper must be reachable. Arguments travel in
+rdi and rsi, results in rax. Each helper reserves its own 1024-byte
+frame and releases it before ret. The entry retains its iteration counter
+in r8d across calls. This is an internal convention for static filters.
+
+The calls.mncs fixture covers repeated and nested calls, a helper with
+two return paths and a call inside a bounded loop. The qualification
+also reseals malformed images to check callee indices, cycles, argument
+slots, result types and attempts to bypass a frame boundary.
 
 ## Bounded iteration and checked addition
 
-One nonnested iteration region is supported. Only its declared non-entry
+One nonnested iteration region is supported in the public entry. Only its declared non-entry
 header can be the target of a backward edge. Every visit charges the
 16-bit image limit before executing the block, including the final test.
 The fold fixture requires eight visits for seven updates. The executable
@@ -51,7 +66,7 @@ mncs-gen10 run-app tools/native_image/filter.json --library src \
 
 Exit 2 indicates an invalid argument or short header, 3 a pin mismatch,
 4 a rejected image or output bound. Rejection writes no executable bytes.
-Run the check.py invocation above with --application for all 9344 comparisons,
+Run the check.py invocation above with --application for all 14,016 comparisons,
 foreign pin, truncated image, altered payload, checked arithmetic and short
 record tests. The files compiler is used only to produce qualification inputs.
 The command above uses no Python, assembler, C compiler, linker or guest

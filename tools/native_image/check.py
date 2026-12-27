@@ -26,7 +26,25 @@ BRANCH = {
 }
 
 
+CALLS = {
+    "power": "ef69fd17a5160be524c94b23593d31eeb10e6eddbc7487d5dc22fe929ed1ce6b",
+    "combine": "2a637eacf3b0b7943155d02471789aa5914d86f109066e289da2a915ee976693",
+    "nested": "45d11c7372cb73b2eb8a7c51140340e05bf2b883b047c24b13efb1c05107f789",
+    "choose": "a94d18e61a45964695a4259123482da8ac4a48f488eb118e4c8d910070b6feb0",
+}
+
+
+def fixture(name):
+    if name in CALLS:
+        return "calls"
+    return "native_branch" if name in BRANCH else "native_chain"
+
+
 EXPECTED = {
+    "power": "22a8fc8c36130171982593c9b83b791b6ec43a32270d432c0a69b292af2f050e",
+    "combine": "ee70346b50c590832c8cfc53619ab566ac64df02361d67db3d77e30b677c6397",
+    "nested": "31c80d9fbb03857698be877116b3b3d6142b3349b598f586189a552dcbd48b20",
+    "choose": "d1cedd11c5ae70d05123ebca7978054a49353d38261471f2d866db7cc9d8a890",
     "fold": "058b86f45b3a302363b1c06af9a22bb35ece83d8c21b9a955f17d1340e688ab0",
     "checked": "93f77406ab1d971523c2b6dd03115f0be1418cac191df0debf8f8aaf259cdc92",
     "distance": "5283d774dedd1ca8884fa0ce63100f514a0577ba7a56a153a3b392e18dea91cc",
@@ -61,6 +79,10 @@ def qualify(name, code, folder):
         value = {
             "checked": a+b,
             "fold": a,
+            "power": a*b**6,
+            "combine": b*(a*b+a)+b+a,
+            "nested": a*b+b,
+            "choose": max(a,b)-b,
             "mix": (a+b)*37-a,
             "reuse": ((a-b)**2+b+19)*(a-b),
             "distance": abs(a-b),
@@ -127,6 +149,33 @@ def check_edges(emit, raw, work):
     print("8 malformed images refused and 3 overlapping transfers verified", flush=True)
 
 
+def check_calls(emit, raw):
+    # combine contains two functions with four blocks and five instructions.
+    block = 52 + 2*14
+    call = block + 4*24
+    args = call + 5*32
+    for offset, value in [
+        (call+14, 0),       # recursion
+        (call+14, 2),       # nonexistent callee
+        (call+20, 1),       # arity
+        (call+18, 4),       # arguments outside table
+        (args, 2),          # use before definition
+        (call+22, 17),      # boolean result
+        (66+2, 1),          # incompatible helper signature
+        (66+6, 1),          # overlapping function ranges
+        (block+8, 1),       # branch into a helper without a call
+    ]:
+        data = bytearray(raw)
+        struct.pack_into("<H", data, offset, value)
+        if offset == block+8:
+            struct.pack_into("<H", data, block+12, 2)
+            struct.pack_into("<H", data, block+18, 2)
+        data[8:40] = hashlib.sha256(data[40:]).digest()
+        if emit(bytes(data), bytes(data[8:40])):
+            raise ValueError(("invalid call", offset, value))
+    print("9 malformed calls and frame boundaries refused", flush=True)
+
+
 def check_loop(emit, raw, work):
     # The last eight bytes declare the sole region. Reseal each mutation.
     def changed(offset, value):
@@ -178,8 +227,8 @@ def main():
             return bytes(b["byte"]["value"] for b in call["returned"][0]["sequence"]["values"])
 
         (work / "executables").mkdir()
-        for name, digest in (PINS | BRANCH).items():
-            stem = "native_branch" if name in BRANCH else "native_chain"
+        for name, digest in (PINS | BRANCH | CALLS).items():
+            stem = fixture(name)
             path = work / name
             subprocess.run([args.compiler.resolve(), f"mncs:0.2:function:mncs.compiler.live.{stem}::{name}",
                             path, ROOT / "tests/fixtures" / (stem+".mncs")], check=True, stdout=subprocess.PIPE)
@@ -192,6 +241,8 @@ def main():
             if name == "mix":
                 if emit(raw, bytes(32)) or emit(raw[:-1], pin) or emit(raw[:-1]+bytes([raw[-1]^1]), pin):
                     raise ValueError("foreign pin or truncated input admitted")
+            if name == "combine":
+                check_calls(emit, raw)
             if name == "fold":
                 check_loop(emit, raw, work)
             if name == "distance":

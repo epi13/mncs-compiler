@@ -86,12 +86,13 @@ fn enter(s: Code, p: bc.VmProgram, i: u64) -> (result: Code) {
 fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
     let d: loader.DecodeResult = loader.decode_bytecode(image);
     let p: bc.VmProgram = d.program;
-    if !d.ok || p.artifact_digest != pin || p.function_count != 1 || p.callable_count != 1
+    if !d.ok || p.artifact_digest != pin || p.function_count == 0 || p.function_count > 8 || p.callable_count != 1
         || p.callables[0].is_generic || p.callables[0].fn_index != 0 || p.callables[0].fn_id_hash != 42
         || p.required_cap_count != 0 || p.iter_count > 1 || p.arg_slot_count > 512 { return []; }
     let f: bc.FunctionDef = p.functions[0];
     if f.iter_start != 0 || f.iter_count != p.iter_count || f.param_count != 2 || f.slot_count < 2 || f.slot_count > 64 || f.entry_block != 0
-        || f.block_start != 0 || f.block_count != p.block_count || p.block_count == 0 || p.block_count > 64 { return []; }
+        || f.block_start != 0 || f.block_count > p.block_count || p.block_count == 0 || p.block_count > 64 { return []; }
+    if p.iter_count == 1 && p.iters[0].header_block >= f.block_count { return []; }
     let block: bc.BlockDef = p.blocks[0];
     if block.param_count != 2 || block.param_slot_start != 0 || block.instr_start != 0
         || p.instr_count > 110 { return []; }
@@ -102,22 +103,65 @@ fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096
         72,131,248,16,116,12,191,1,0,0,0,184,60,0,0,0,15,5];
     let reachable: [bool;64] = [false;64];
     let init: Flow = Flow { code: budget(append(start,prologue),p), labels: [0;64], reached: replace(reachable,0,true),
-        patches: [0;128], targets: [0;128], count: 0, next_inst: 0 };
+        patches: [0;128], targets: [0;128], count: 0, next_inst: 0, owner: 0 };
     iterate i up_to 64 carrying flow: Flow = init {
         if !flow.code.ok { return []; }
-        if i >= p.block_count { return seal(flow,p.instr_count); }
-        next flow = emit_block(flow,p,i,f.slot_count);
+        if i >= p.block_count { return complete(flow,p); }
+        next flow = dispatch_block(flow,p,i);
     }
-    return seal(flow,p.instr_count);
+    return complete(flow,p);
 }
 
 record Flow {
     code: Code, labels: [u64;64], reached: [bool;64],
-    patches: [u64;128], targets: [u64;128], count: u64, next_inst: u64
+    patches: [u64;128], targets: [u64;128], count: u64, next_inst: u64, owner: u64
 }
 
 fn reject(f: Flow) -> (result: Flow) {
     return Flow { ..f, code: Code { ..f.code, ok: false } };
+}
+
+fn complete(f: Flow, p: bc.VmProgram) -> (result: [byte; up_to 4096]) {
+    if f.owner+1 != p.function_count { return []; }
+    return seal(f,p.instr_count);
+}
+
+// Function bodies partition the block table in declaration order. Only a
+// call can enter a helper, so its first label includes the frame setup.
+fn dispatch_block(f: Flow, p: bc.VmProgram, i: u64) -> (result: Flow) {
+    let current: bc.FunctionDef = p.functions[f.owner];
+    if i < current.block_start+current.block_count { return emit_block(f,p,i,current.slot_count); }
+    let id: u64 = f.owner+1;
+    if id >= p.function_count || !f.reached[i] { return reject(f); }
+    let g: bc.FunctionDef = p.functions[id];
+    let b: bc.BlockDef = p.blocks[i];
+    if g.block_start != i || g.entry_block != i || g.block_count == 0 || g.iter_count != 0
+        || g.param_count != 2 || g.slot_count < 2 || g.slot_count > 64
+        || b.param_count != 2 || b.param_slot_start != 0 { return reject(f); }
+    // Reserve 1008 bytes, then push rsi and rdi to populate slots 1 and 0.
+    // The resulting 1024-byte frame includes 64 transfer scratch slots.
+    let ready: Code = append(f.code,[72,129,236,240,3,0,0,86,87]);
+    let done: Flow = emit_block(Flow { ..f, owner: id, code: ready },p,i,g.slot_count);
+    return Flow { ..done, labels: replace(done.labels,i,f.code.n) };
+}
+
+fn instruction(f: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result: Flow) {
+    if x.opcode != 13 { return Flow { ..f, code: lower(f.code,x,slots) }; }
+    if x.aux <= f.owner || x.aux >= p.function_count || x.arg_count != 2
+        || x.arg_start+2 > p.arg_slot_count || f.count >= 128 || x.dst >= slots
+        || x.result_ty.kind != 3 || x.result_ty.bits != 64 || x.result_ty.signed { return reject(f); }
+    let a: u64 = p.arg_slots[x.arg_start];
+    let b: u64 = p.arg_slots[x.arg_start+1];
+    if a >= slots || b >= slots { return reject(f); }
+    if f.code.live[a] != 3 || f.code.live[b] != 3 { return reject(f); }
+    let target: u64 = p.functions[x.aux].entry_block;
+    if target >= p.block_count { return reject(f); }
+    let args: Code = slot(slot(f.code,139,188,a),139,180,b);
+    let call: Code = append(args,[232,0,0,0,0]);
+    if !call.ok { return reject(f); }
+    let result_code: Code = slot(Code { ..call, live: replace(call.live,x.dst,3) },137,132,x.dst);
+    return Flow { ..f, code: result_code, reached: replace(f.reached,target,true),
+        patches: replace(f.patches,f.count,call.n-4), targets: replace(f.targets,f.count,target), count: f.count+1 };
 }
 
 // Each block starts with only its explicitly transferred u64 parameters.
@@ -134,12 +178,13 @@ fn emit_block(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
         next live = replace(live,k,select(k >= b.param_slot_start && k < b.param_slot_start+b.param_count,3,0) as byte);
     }
     let head: Flow = Flow { ..f, labels: replace(f.labels,i,f.code.n), next_inst: b.instr_start+b.instr_count };
-    iterate j up_to 110 carrying code: Code = Code { ..enter(f.code,p,i), live: live } {
-        if !code.ok { return reject(f); }
-        if j >= b.instr_count { return terminate(Flow { ..head, code: code },p,i,slots); }
-        next code = lower(code,p.instrs[b.instr_start+j],slots);
+    let start: Code = Code { ..enter(f.code,p,i), live: live };
+    iterate j up_to 110 carrying state: Flow = Flow { ..head, code: start } {
+        if !state.code.ok { return reject(f); }
+        if j >= b.instr_count { return terminate(state,p,i,slots); }
+        next state = instruction(state,p,p.instrs[b.instr_start+j],slots);
     }
-    return terminate(Flow { ..head, code: code },p,i,slots);
+    return terminate(state,p,i,slots);
 }
 
 fn terminate(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
@@ -150,6 +195,10 @@ fn terminate(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
     }
     if b.term_cond >= slots { return reject(f); }
     if b.term_kind == 0 && b.term_has_value && f.code.live[b.term_cond] == 3 {
+        if f.owner != 0 {
+            let value: Code = slot(f.code,139,132,b.term_cond);
+            return Flow { ..f, code: append(value,[72,129,196,0,4,0,0,195]) };
+        }
         return Flow { ..f, code: finish(f.code,b.term_cond) };
     }
     if b.term_kind != 2 || f.code.live[b.term_cond] != 1 { return reject(f); }
@@ -163,7 +212,8 @@ fn terminate(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
 }
 
 fn edge(f: Flow, p: bc.VmProgram, i: u64, target: u64, at: u64, count: u64, slots: u64) -> (result: Flow) {
-    if target >= p.block_count { return reject(f); }
+    let g: bc.FunctionDef = p.functions[f.owner];
+    if target < g.block_start || target >= g.block_start+g.block_count { return reject(f); }
     if target <= i && (p.iter_count != 1 || p.iters[0].header_block != target || !f.reached[target]) { return reject(f); }
     if at+count > p.arg_slot_count || f.count >= 128 { return reject(f); }
     let b: bc.BlockDef = p.blocks[target];

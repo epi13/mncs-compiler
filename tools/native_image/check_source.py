@@ -7,14 +7,14 @@ import shutil
 import subprocess
 import tempfile
 
-from check import HERE, ROOT, PINS, BRANCH, EXPECTED, qualify, seq
+from check import HERE, ROOT, PINS, BRANCH, CALLS, fixture, EXPECTED, qualify, seq
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("vm", type=Path)
     parser.add_argument("stdlib", type=Path)
-    parser.add_argument("name", choices=PINS | BRANCH)
+    parser.add_argument("name", choices=PINS | BRANCH | CALLS)
     parser.add_argument("--application", action="store_true",
                         help="use the grant-free source application and exclusive output transport")
     parser.add_argument("--wrong-pin", action="store_true")
@@ -24,12 +24,12 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         name = args.name
-        stem = "native_branch" if name in BRANCH else "native_chain"
+        stem = fixture(name)
         source = ROOT / "tests/fixtures" / (stem+".mncs")
         target = f"mncs:0.2:function:mncs.compiler.live.{stem}::{name}"
         if args.application:
             output = root / "filter"
-            pin = "0"*64 if args.wrong_pin else (PINS | BRANCH)[name]
+            pin = "0"*64 if args.wrong_pin else (PINS | BRANCH | CALLS)[name]
             command = [HERE / "construct.sh", args.vm, args.stdlib, source, target, pin, output]
             result = subprocess.run(command, capture_output=True, timeout=1200)
             if result.stdout:
@@ -49,7 +49,7 @@ def main():
         modules = root / "lib/mncs/compiler"
         modules.mkdir(parents=True)
         shutil.copyfile(HERE / "emit.mncs", modules / "native_image.mncs")
-        values = [source.name.encode(), source.read_bytes(), target.encode(), bytes.fromhex((PINS | BRANCH)[name])]
+        values = [source.name.encode(), source.read_bytes(), target.encode(), bytes.fromhex((PINS | BRANCH | CALLS)[name])]
         inputs = root / "args"
         inputs.write_text(json.dumps(list(map(seq, values))))
         cmd = ["mncs-gen10", "call", HERE / "source.mncs", "--library", root / "lib",
