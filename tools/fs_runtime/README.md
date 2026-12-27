@@ -169,3 +169,18 @@ writes, and publication order is independent of scheduling. Diagnostics report
 file and worker counts. Exit 2 covers admission, 3 worker failure and 4 view
 failure. Test with `bash tools/fs_runtime/check_tree.sh`. This parallelizes
 source reads only. The application still owns all parsing and indexing.
+
+### Application-lifetime directory leases
+
+The optional MNCS_RUNNER build of tree.c binds absolute runner, application
+and library paths at installation. Index scripts/build-leased-tree.sh is
+the reference configuration. Supply a private view, stable input tree,
+worker count and application command. Configured read commands acquire a
+shared lease. Refresh commands and every other command take an exclusive
+lease. Busy returns 75 before projection. The descriptor survives exec,
+and the grant uses /proc/self/fd/9 so it identifies the locked directory.
+Linux releases the lease on final close. The launcher reserves descriptor
+9. Keep trusted applications, libraries and input ancestors stable. Use
+only as an operator entry point, never as an unrestricted guest grant.
+All participants must cooperate. A process invoking run-app directly can
+bypass advisory locking. A failed refresh must be repeated before writing.

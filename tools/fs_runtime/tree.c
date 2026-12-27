@@ -91,7 +91,7 @@ static int order(const void *a, const void *b) {
     return strcmp(((const struct item *)a)->key, ((const struct item *)b)->key);
 }
 
-int main(int argc, char **argv) {
+static int project(int argc, char **argv) {
     struct stat view, marker;
     if (argc != 3 || strlen(argv[2]) != 1 || argv[2][0] < '1' || argv[2][0] > '8' ||
         fstat(VIEW, &view) || !S_ISDIR(view.st_mode) || view.st_uid != geteuid() ||
@@ -152,3 +152,45 @@ int main(int argc, char **argv) {
     fprintf(stderr, "files=%zu workers=%d\n", count, started);
     return 0;
 }
+
+#ifndef MNCS_RUNNER
+int main(int argc, char **argv) { return project(argc, argv); }
+#else
+// Operator-built application boundary. The guest only receives the pinned
+// directory. No command, grant, lock mode or library lookup comes from it.
+static int member(const char *name, const char *const *set) {
+    for (; *set; ++set) if (!strcmp(name, *set)) return 1;
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    static const char *const shared[] = { MNCS_READ_COMMANDS, NULL };
+    static const char *const refresh[] = { MNCS_REFRESH_COMMANDS, NULL };
+    if (argc < 5 || argc > 260 || MNCS_RUNNER[0] != '/' || MNCS_APP[0] != '/' ||
+        MNCS_LIB[0] != '/' || MNCS_STD[0] != '/') return 64;
+    int reload = member(argv[4], refresh);
+    int mode = !reload && member(argv[4], shared) ? LOCK_SH : LOCK_EX;
+    int fd = open(argv[1], O_RDONLY|O_DIRECTORY|O_NOFOLLOW);
+    struct stat st, marker;
+    if (fd < 0 || fstat(fd, &st) || st.st_uid != geteuid() || (st.st_mode & 077) ||
+        fstatat(fd, ".tree-view", &marker, AT_SYMLINK_NOFOLLOW) ||
+        !S_ISDIR(marker.st_mode)) return 65;
+    if (flock(fd, mode|LOCK_NB)) return errno == EWOULDBLOCK ? 75 : 66;
+    if (fd != VIEW) {
+        if (dup2(fd, VIEW) < 0) return 66;
+        close(fd);
+    }
+    if (reload) {
+        int status = project(3, argv + 1);
+        if (status) return status;
+    }
+    // exec preserves the open file description until the application exits,
+    // even if the invoking shell disappears. No separate keeper to orphan.
+    char *args[270] = {MNCS_RUNNER, "run-app", MNCS_APP, "--library", MNCS_LIB,
+        "--library", MNCS_STD, "--step-budget", "40000000", "--grant-fs",
+        "fs_root=/proc/self/fd/9", "--"};
+    for (int i = 4; i < argc; ++i) args[12+i-4] = argv[i];
+    execv(MNCS_RUNNER, args);
+    return 126;
+}
+#endif
