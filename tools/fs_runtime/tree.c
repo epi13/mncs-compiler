@@ -186,10 +186,24 @@ int main(int argc, char **argv) {
     }
     // exec preserves the open file description until the application exits,
     // even if the invoking shell disappears. No separate keeper to orphan.
-    char *args[270] = {MNCS_RUNNER, "run-app", MNCS_APP, "--library", MNCS_LIB,
+    char *args[276] = {MNCS_RUNNER, "run-app", MNCS_APP, "--library", MNCS_LIB,
         "--library", MNCS_STD, "--step-budget", "40000000", "--grant-fs",
         "fs_root=/proc/self/fd/9", "--"};
-    for (int i = 4; i < argc; ++i) args[12+i-4] = argv[i];
+    int next = 12;
+#ifdef MNCS_PARALLEL_APP
+    if (reload && argv[3][0] != '1') {
+        args[2] = MNCS_PARALLEL_APP;
+        args[11] = "--library";
+        args[12] = MNCS_VM;
+        args[13] = "--grant-process";
+        args[14] = "process_capability=" MNCS_WORKER;
+        args[15] = "--";
+        args[16] = MNCS_WORKER;
+        next = 17;
+    }
+#endif
+    for (int i = 4; i < argc; ++i) args[next++] = argv[i];
+    args[next] = NULL;
     execv(MNCS_RUNNER, args);
     return 126;
 }
