@@ -99,6 +99,21 @@ directly to the walker. A failed builder returns no output or frames.
 Independent builder seeds remain available for qualification. The combined
 entry needs a 2,000,000-byte decompression limit and no cold projection.
 
+The combined entry resumes the walker against the same tables until it
+finishes, fills 32 pages or has fewer than 128 free stack slots. Every
+page removes up to 128 frames and can replace them with up to 256. If
+the stack contains fewer than 128 frames, a full result still fits.
+Failure discards the batch and reports an invalid item relative to its
+start. The host adds the size of previously completed batches.
+
+**Repeated array limit.** The first continuation implementation used a
+flat buffer initialized with `[empty; 8192]`. The qualified VM emitter
+rejects this with error 4. Its repeated-sequence check in
+[vm_emit](../src/compiler/vm_emit.mncs) caps the bound at 4,096.
+Keeping chunks in 32 pages of 256 preserves the output capacity and
+avoids repeatedly copying a large flat array. A diagnostic naming the
+bound would help identify similar failures during compiler development.
+
 The [argument schema builder](../src/compiler/c11_schema.mncs) receives
 type declarations in first-reference order, followed by their edges.
 Declaration ordinals stay stable for forward and recursive references.

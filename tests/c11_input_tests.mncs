@@ -4,7 +4,7 @@ use mncs.test.assertions;
 use mncs.test.suite;
 use mncs.compiler.c11_schema.v1 as schema;
 use mncs.compiler.c11_values.v1 as values;
-use mncs.compiler.c11_wire.v1 as wire;
+use mncs.compiler.c11_argument_walk.v1 as walk;
 use mncs.compiler.c11_input.v1 as encoder;
 
 test typed_byte() -> (result: TestResult) {
@@ -14,17 +14,29 @@ test typed_byte() -> (result: TestResult) {
     let root: values.Fact = values.Fact { bits: 0, children: 1, key: 0, kind: [114,101,99,111,114,100],
         magnitude: 0, negative: false, overflow: false };
     let v: values.Fact = values.Fact { ..root, kind: [], children: 0, magnitude: 42 };
-    let p: wire.Page = encoder.emit([[tuple, octet, edge]], 2, [[root, v]], [], [], false, 0, 1, 1);
+    let p: encoder.Batch = encoder.emit([[tuple, octet, edge]], 2, [[root, v]], [], [], false, 0, 1, 1);
     return from_assertion(equals_bool(true, p.error == 0 && p.invalid == 0 && p.frames.len == 0 &&
-        p.chunks.len == 1 && p.chunks[0].data[0] == 42, 12118));
+        p.pages.len == 1 && p.pages[0][0].data[0] == 42, 12118));
 }
 
 test reject_before_walk() -> (result: TestResult) {
     let tuple: schema.Fact = schema.Fact { kind: [116,117,112,108,101], exact: false, size: 0, target: 0 };
     let root: values.Fact = values.Fact { bits: 0, children: 1, key: 0, kind: [114,101,99,111,114,100],
         magnitude: 0, negative: false, overflow: false };
-    let bad: wire.Page = encoder.emit([[tuple], [tuple]], 2, [[root]], [], [], false, 0, 1, 1);
-    let arity: wire.Page = encoder.emit([[tuple]], 1, [[root]], [], [], false, 0, 1, 1);
+    let bad: encoder.Batch = encoder.emit([[tuple], [tuple]], 2, [[root]], [], [], false, 0, 1, 1);
+    let arity: encoder.Batch = encoder.emit([[tuple]], 1, [[root]], [], [], false, 0, 1, 1);
     return from_assertion(equals_bool(true, bad.error == 5 && arity.error == 7 &&
-        bad.chunks.len == 0 && arity.chunks.len == 0, 12119));
+        bad.pages.len == 0 && arity.pages.len == 0, 12119));
+}
+
+test resume_older_frame() -> (result: TestResult) {
+    let ty: walk.Node = walk.Node { base: 0, count: 0, key: 0, kind: 2, value: 0 };
+    let v: walk.Node = walk.Node { ..ty, value: 42 };
+    let last: walk.Node = walk.Node { ..ty, value: 99 };
+    let f: walk.Frame = walk.Frame { node: 0, schema: 0, step: 0 };
+    let stack: [walk.Frame; 129] = [f; 129];
+    let saved: [walk.Frame; 129] = replace(stack, 0, walk.Frame { ..f, node: 1 });
+    let b: encoder.Batch = encoder.encode([[ty]], [[v, last]], [], saved[0..129], false, 0, 1, 1);
+    return from_assertion(equals_bool(true, b.frames.len == 0 && b.pages.len == 2 &&
+        b.pages[0].len == 128 && b.pages[0][127].data[0] == 42 && b.pages[1][0].data[0] == 99, 12120));
 }

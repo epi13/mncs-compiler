@@ -4,6 +4,7 @@ use mncs.compiler.c11_argument_walk.v1 as walk;
 use mncs.compiler.c11_schema.v1 as schema;
 use mncs.compiler.c11_values.v1 as values;
 use mncs.compiler.c11_wire.v1 as wire;
+use mncs.compiler.c11_arguments.v1 as args;
 
 // Each table block contains sixteen builder pages. Keep declaration
 // and observation cursors across blocks, without exporting either table.
@@ -86,29 +87,72 @@ fn values_table(facts: [[values.Fact; up_to 4096]; up_to 4096], shape: Shape) ->
     return t;
 }
 
+// Resume up to 32 walker pages against the same two tables. Each page
+// sees the newest 128 frames and can return 256. The first page may
+// start empty, in which case the wire encoder creates the root.
+record Batch {
+    frames: [walk.Frame; up_to 4096], pages: [[args.Chunk; up_to 256]; up_to 32],
+    error: u64, invalid: u64
+}
+record Pending {
+    stack: [walk.Frame; 4096], depth: u64, pages: [[args.Chunk; up_to 256]; 32], used: u64, size: u64
+}
+
+fn finish(s: Pending) -> (result: Batch) {
+    let stack: [walk.Frame; 4096] = s.stack;
+    let pages: [[args.Chunk; up_to 256]; 32] = s.pages;
+    return Batch { frames: stack[0..s.depth], pages: pages[0..s.used], error: 0, invalid: 0 };
+}
+
+fn encode(types: [[walk.Node; up_to 4096]; up_to 4096], nodes: [[walk.Node; up_to 4096]; up_to 4096],
+        runs: [[wire.Run; up_to 4096]; up_to 4096], frames: [walk.Frame; up_to 2048],
+        literal: bool, first: u64, total: u64, count: u64) -> (result: Batch) {
+    let zero: walk.Frame = walk.Frame { node: 0, schema: 0, step: 0 };
+    let stack: [walk.Frame; 4096] = [zero; 4096];
+    let window: [walk.Frame; 128] = [zero; 128];
+    let empty: [args.Chunk; up_to 256] = [];
+    let init: Pending = Pending { stack: copy_span(stack, 0, frames, 0, frames.len),
+        depth: frames.len, pages: [empty; 32], used: 0, size: 0 };
+    iterate i up_to 32 carrying s: Pending = init {
+        if (i != 0 && s.depth == 0) || s.depth > 3968 { return finish(s); }
+        let n: u64 = select(s.depth > 128, 128, s.depth);
+        let base: u64 = s.depth - n;
+        let active: [walk.Frame; 128] = copy_span(window, 0, s.stack, base, n);
+        let page: wire.Page = wire.emit(types, nodes, runs, active[0..n], literal, first, total, count);
+        if page.error != 0 || page.invalid != 0 {
+            return Batch { frames: [], pages: [], error: page.error,
+                invalid: select(page.invalid == 0, 0, s.size + page.invalid) };
+        }
+        next s = Pending { stack: copy_span(s.stack, base, page.frames, 0, page.frames.len),
+            depth: base + page.frames.len, pages: replace(s.pages, i, page.chunks), used: i + 1,
+            size: s.size + page.chunks.len };
+    }
+    return finish(s);
+}
+
 fn emit(types: [[schema.Fact; up_to 4096]; up_to 4096], declarations: u64,
         nodes: [[values.Fact; up_to 4096]; up_to 4096], runs: [[wire.Run; up_to 4096]; up_to 4096],
-        frames: [walk.Frame; up_to 128], literal: bool, first: u64, total: u64, count: u64) -> (result: wire.Page) {
-    let bad: wire.Page = wire.Page { frames: [], chunks: [], error: 5, invalid: 0 };
+        frames: [walk.Frame; up_to 2048], literal: bool, first: u64, total: u64, count: u64) -> (result: Batch) {
+    let bad: Batch = Batch { frames: [], pages: [], error: 5, invalid: 0 };
     if types.len == 0 { return bad; }
     if types[0].len == 0 { return bad; }
-    if first > total || count > total - first { return wire.Page { ..bad, error: 6 }; }
+    if first > total || count > total - first { return Batch { ..bad, error: 6 }; }
     iterate i over runs carrying checked: u64 = 0 {
         if runs[i].len == 0 || (i + 1 < runs.len && runs[i].len != 4096) {
-            return wire.Page { ..bad, error: 6 };
+            return Batch { ..bad, error: 6 };
         }
         next checked = checked + runs[i].len;
     }
     let size: u64 = (types.len - 1) * 4096 + types[types.len - 1].len;
     let shape: Shape = Shape { declarations: declarations, roots: count, arity: types[0][0].size, total: size, runs: 0 };
     let a: Table = schema_table(types, shape);
-    if a.error != 0 { return wire.Page { ..bad, invalid: a.error }; }
+    if a.error != 0 { return Batch { ..bad, invalid: a.error }; }
     let n: u64 = match nodes.len { 0 => 0, _ => (nodes.len - 1) * 4096 + nodes[nodes.len - 1].len };
     let r: u64 = checked;
-    if count > n || (!literal && count != 1) { return wire.Page { ..bad, error: 6 }; }
+    if count > n || (!literal && count != 1) { return Batch { ..bad, error: 6 }; }
     let b: Table = values_table(nodes, Shape { ..shape, total: n, runs: r });
-    if b.error != 0 { return wire.Page { ..bad, error: 5 + b.error }; }
+    if b.error != 0 { return Batch { ..bad, error: 5 + b.error }; }
     let left: [[walk.Node; up_to 4096]; 4096] = a.blocks;
     let right: [[walk.Node; up_to 4096]; 4096] = b.blocks;
-    return wire.emit(left[0..types.len], right[0..nodes.len], runs, frames, literal, first, total, count);
+    return encode(left[0..types.len], right[0..nodes.len], runs, frames, literal, first, total, count);
 }

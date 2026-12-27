@@ -314,13 +314,18 @@ produces a valid switch. The [case replay](../evidence/gen10-native/case-replay.
 compares binary and embedded bytes for 270 inputs and checks all 257
 branches of a compiled byte echo program.
 
-Each table holds at most 4,096 pages of 4,096 nodes. The walker
-performs up to 512 steps per call. It returns pending frames with each
-page of encoded chunks. The adapter keeps older frames while the walker works
-on the newest 128. Each call resends the source facts and byte runs and
-rebuilds the tables. The [combined replay](../evidence/gen10-native/argument-input-replay.json)
-measures 17 argument tool calls for 4,096 booleans, down from 35. Large
-inputs still incur repeated layout and transport costs. The [wire replay](../evidence/gen10-native/wire-replay.json)
+Each table holds at most 4,096 blocks of 4,096 nodes. The combined
+encoder reuses those tables for up to 32 walker pages per call. Each
+page takes up to 512 steps and emits up to 256 chunks. MNCS keeps
+older frames on a 4,096-frame stack while the walker processes the
+newest 128. The adapter passes up to 2,048 frames on resumption and
+retains any older ancestors. A new call rebuilds both tables.
+
+The [continuation replay](../evidence/gen10-native/argument-continuation-replay.json)
+checks a 5,000-level recursive input. A sequence of 4,096 booleans now
+takes one call, down from 17 in the [combined replay](../evidence/gen10-native/argument-input-replay.json).
+A sequence of 8,193 booleans takes two calls.
+The [wire replay](../evidence/gen10-native/wire-replay.json)
 compares binary and embedded output with the previous two-tool adapter. The [walker replay](../evidence/gen10-native/argument-walk-replay.json)
 covers 600 nested constructors, a 4,096-element sequence, 250 generated
 comparisons against the prior adapter and a full compiler input replay.

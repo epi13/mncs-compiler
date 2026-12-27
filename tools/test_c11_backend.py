@@ -1064,6 +1064,23 @@ int main(int argc, char **argv) {
         tools = [call.args[0] for call in run.call_args_list if call.args[0] in builders]
         self.assertEqual(tools, ["c11_input"])
 
+    def test_native_wire_continuation_and_error_offsets(self):
+        import bootstrap_gen9
+        import struct
+        from unittest.mock import patch
+
+        ty = {"sequence": {"element": "bool", "bound": {"up_to": 8200}}}
+        fn = dict(identity="f", semantic_identity="m::f", inputs=[dict(ty=ty)])
+        emitter = c11.C11Emitter(dict(functions=[fn]))
+        with patch.object(bootstrap_gen9, "run_tool", wraps=bootstrap_gen9.run_tool) as run:
+            args = [{"sequence": {"values": [True] * 4096}}]
+            self.assertEqual(emitter.encode_wire_args_binary("f", args), struct.pack("<Q", 4096) + bytes([1]) * 4096)
+        self.assertEqual(sum(c.args[0] == "c11_input" for c in run.call_args_list), 1)
+        for n in (256, 8193):
+            args = [{"sequence": {"values": [True] * n + [2]}}]
+            with self.assertRaisesRegex(c11.C11LoweringError, f"invalid wire argument item {n + 1}$"):
+                emitter.encode_wire_args_binary("f", args)
+
     def test_wire_value_cursors_across_pages(self):
         import struct
         ty = {"sequence": {"element": "byte", "bound": {"up_to": 257}}}

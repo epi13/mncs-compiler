@@ -699,9 +699,9 @@ def _wire_pages(tables, literal, first, total, count):
     offset = 0
     frames = []
     while True:
-        # A page can push another 128 frames. Spill older ancestors intact.
-        active = frames[-128:]
-        del frames[-128:]
+        # Keep only ancestors outside the native batch window here.
+        active = frames[-2048:]
+        del frames[-2048:]
         request = struct.pack("<Q", len(active)) + b"".join(struct.pack("<3Q", *f) for f in active)
         page = run_tool("c11_input", tables + request + struct.pack("<?QQQ", literal, first, total, count))
         if page["error"] == 5:
@@ -716,9 +716,10 @@ def _wire_pages(tables, literal, first, total, count):
         if page["invalid"]:
             position = offset + page["invalid"] - 1
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"invalid wire argument item {position}")
-        for chunk in page["chunks"]:
-            out.extend(chunk["data"])
-        offset += len(page["chunks"])
+        for chunks in page["pages"]:
+            for chunk in chunks:
+                out.extend(chunk["data"])
+            offset += len(chunks)
         if not frames:
             return bytes(out)
 
