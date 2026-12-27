@@ -38,7 +38,7 @@ def run_tool(name, payload):
     if not proof["closure"]:
         raise ValueError(f"empty {name} closure")
     destination = ROOT / ".build/gen9" / (name + ".elf")
-    emit_seed(destination, name, proof, proof["target"], name, 4_000_000 if name == "artifact_type" else 1_000_000)
+    emit_seed(destination, name, proof, proof["target"], name, {"artifact_type": 4_000_000, "c11_integer": 2_000_000}.get(name, 1_000_000))
     with tempfile.TemporaryDirectory() as directory:
         request = Path(directory) / "input"
         request.write_bytes(payload)
@@ -78,7 +78,8 @@ def emit_seed(destination, name, proof, entry, stem, limit):
         return
     artifact = json.loads(raw)
     emitter = C11Emitter(decode_dag_ssa_module(artifact), bootstrap_compat=name == "compiler",
-                         ordering_seed=name in ("artifact_order", "c11_schedule"))
+                         ordering_seed=name in ("artifact_order", "c11_schedule"),
+                         integer_seed=name == "c11_integer")
     with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
         source = Path(directory) / (stem + ".c")
         source.write_text(emitter.emit_runtime_binary(entry, byte_page=name == "artifact_json"))

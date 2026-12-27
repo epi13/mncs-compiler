@@ -1,0 +1,152 @@
+mncs 0.19;
+module mncs.compiler.c11_integer.v1;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.scalar_ops.v1 as ops;
+
+// Return a complete C statement with only generated identifiers left to
+// bind. Neither the operator nor the intent can supply arbitrary C text.
+record Mode { bits: u64, negative: bool, wrap: bool, direct: bool, mask: u64 }
+record Scan { out: w.ByteWriter, skip: u64 }
+
+fn select_expression(row: ops.Family, index: u64, mode: Mode, sat: bool) -> (result: [byte; up_to 224]) {
+    if mode.negative {
+        if mode.wrap { return row.signed_wrapping[index]; }
+        if sat { return row.signed_saturating[index]; }
+        return row.signed_checked[index];
+    }
+    let blank: [byte; 224] = [0; 224];
+    if mode.wrap {
+        let text: [byte; up_to 64] = row.wrapping[index];
+        let buf: [byte; 224] = copy_span(blank, 0, text, 0, text.len);
+        return buf[0..text.len];
+    }
+    let expr: [byte; up_to 96] = select(sat, row.saturating[index], row.checked[index]);
+    let data: [byte; 224] = copy_span(blank, 0, expr, 0, expr.len);
+    return data[0..expr.len];
+}
+
+fn maximum(out: w.ByteWriter, mode: Mode) -> (result: w.ByteWriter) {
+    // mncs_u_mask(
+    if mode.direct { return w.put(w.put_u64(w.append(out, [109,110,99,115,95,117,95,109,97,115,107,40]), mode.bits), 41); }
+    // ULL
+    return w.append(w.put_u64(out, mode.mask), [85,76,76]);
+}
+
+fn operand(out: w.ByteWriter, name: byte, mode: Mode) -> (result: w.ByteWriter) {
+    let open: w.ByteWriter = select(mode.wrap && !mode.negative, w.put(out, 40), out);
+    let cast: [byte; up_to 1024] = match select(mode.negative, 1, 0) {
+        // (int64_t){
+        1 => [40,105,110,116,54,52,95,116,41,123],
+        // (uint64_t){
+        _ => [40,117,105,110,116,54,52,95,116,41,123]
+    };
+    let arg: w.ByteWriter = w.put(w.put(w.append(open, cast), name), 125);
+    if mode.negative || !mode.wrap { return arg; }
+    // &
+    return w.put(maximum(w.append(arg, [32,38,32]), mode), 41);
+}
+
+fn expand(out: w.ByteWriter, key: [byte; up_to 224], m: Mode) -> (result: w.ByteWriter) {
+    // a
+    let left: [byte; up_to 224] = [97];
+    // b
+    let right: [byte; up_to 224] = [98];
+    // bits
+    let bits: [byte; up_to 224] = [98,105,116,115];
+    // hi
+    let upper: [byte; up_to 224] = [104,105];
+    // lo
+    let lower: [byte; up_to 224] = [108,111];
+    // max
+    let cap: [byte; up_to 224] = [109,97,120];
+    if key == left || key == right { return operand(out, key[0], m); }
+    if key == bits { return w.put_u64(out, m.bits); }
+    if key == cap { return maximum(out, m); }
+    // LL
+    if key == upper { return w.append(w.put_u64(out, m.mask / 2), [76,76]); }
+    // (- | LL - 1LL)
+    if key == lower { return w.append(w.put_u64(w.append(out, [40,45]), m.mask / 2), [76,76,32,45,32,49,76,76,41]); }
+    return w.ByteWriter { ..out, ok: false };
+}
+
+fn consume(out: w.ByteWriter, text: [byte; up_to 224], i: u64, m: Mode) -> (result: Scan) {
+    if text[i] != 123 { return Scan { out: w.put(out, text[i]), skip: 0 }; }
+    iterate j up_to 5 carrying pos: u64 = i + 1 {
+        if pos >= text.len { return Scan { out: w.ByteWriter { ..out, ok: false }, skip: 0 }; }
+        if text[pos] == 125 {
+            return Scan { out: expand(out, text[i + 1..pos], m), skip: pos - i };
+        }
+        next pos = pos + 1;
+    }
+    return Scan { out: w.ByteWriter { ..out, ok: false }, skip: 0 };
+}
+
+fn step(s: Scan, text: [byte; up_to 224], i: u64, m: Mode) -> (result: Scan) {
+    if s.skip > 0 { return Scan { ..s, skip: s.skip - 1 }; }
+    return consume(s.out, text, i, m);
+}
+
+fn statement(text: [byte; up_to 224], m: Mode) -> (result: [byte; up_to 1024]) {
+    // {out} = ({type})(
+    let prefix: w.ByteWriter = w.append(w.open(), [32,32,32,32,123,111,117,116,125,32,61,32,40,123,116,121,112,101,125,41,40]);
+    let truncate: bool = m.wrap && !m.negative;
+    let open: w.ByteWriter = select(truncate, w.put(prefix, 40), prefix);
+    iterate i over text carrying scan: Scan = Scan { out: open, skip: 0 } {
+        next scan = step(scan, text, i, m);
+    }
+    // ) &  | );
+    if truncate { return w.finish(w.append(maximum(w.append(scan.out, [41,32,38,32]), m), [41,59])); }
+    // );
+    return w.finish(w.append(scan.out, [41,59]));
+}
+
+fn historical(op: [byte; up_to 12], intent: [byte; up_to 12], m: Mode) -> (result: [byte; up_to 1024]) {
+    // {out} = ({type})mncs_
+    let prefix: w.ByteWriter = w.append(w.open(), [32,32,32,32,123,111,117,116,125,32,61,32,40,123,116,121,112,101,125,41,109,110,99,115,95]);
+    // _op_
+    let name: w.ByteWriter = w.append(w.put(prefix, select(m.negative, 105, 117)), [95,111,112,95]);
+    iterate i over intent carrying mode: w.ByteWriter = name {
+        next mode = w.put(mode, intent[i]);
+    }
+    iterate j over op carrying call: w.ByteWriter = w.append(mode, [40,34]) {
+        next call = w.put(call, op[j]);
+    }
+    let cast: [byte; up_to 1024] = match select(m.negative, 1, 0) {
+        // , (int64_t){a}, (int64_t){b},
+        1 => [44,32,40,105,110,116,54,52,95,116,41,123,97,125,44,32,40,105,110,116,54,52,95,116,41,123,98,125,44,32],
+        // , (uint64_t){a}, (uint64_t){b},
+        _ => [44,32,40,117,105,110,116,54,52,95,116,41,123,97,125,44,32,40,117,105,110,116,54,52,95,116,41,123,98,125,44,32]
+    };
+    // );
+    return w.finish(w.append(w.put_u64(w.append(w.put(call, 34), cast), m.bits), [41,59]));
+}
+
+fn emit(op: [byte; up_to 12], intent: [byte; up_to 12], bits: u64, negative: bool,
+        direct: bool, frozen: bool) -> (result: [byte; up_to 1024]) {
+    if bits == 0 || bits > 64 { return []; }
+    // checked
+    let checked: [byte; up_to 12] = [99,104,101,99,107,101,100];
+    // trapping
+    let trapping: [byte; up_to 12] = [116,114,97,112,112,105,110,103];
+    // wrapping
+    let wrapping: [byte; up_to 12] = [119,114,97,112,112,105,110,103];
+    // saturating
+    let saturating: [byte; up_to 12] = [115,97,116,117,114,97,116,105,110,103];
+    // add
+    let add: [byte; up_to 12] = [97,100,100];
+    if intent != checked && intent != wrapping && intent != trapping && intent != saturating { return []; }
+    let all: u64 = 18446744073709551615;
+    let m: Mode = Mode { bits: bits, negative: negative, wrap: intent == wrapping,
+        direct: direct && !negative && intent == checked && op == add, mask: all >> (64 - bits) };
+    let families: [ops.Family; 12] = ops.catalogue();
+    let row: ops.Family = families[0];
+    iterate i over row.ops carrying missing: [byte; up_to 1024] = [] {
+        if row.ops[i].name == op {
+            if frozen { return historical(op, intent, m); }
+            if !m.wrap && i >= row.checked.len { return []; }
+            return statement(select_expression(row, i, m, intent == saturating), m);
+        }
+        next missing = missing;
+    }
+    return missing;
+}

@@ -77,6 +77,36 @@ class TestC11Backend(unittest.TestCase):
                 data.write_bytes(bad)
                 self.assertEqual(subprocess.run([exe, data], capture_output=True).returncode, 42)
 
+    def test_integer_seed_statements_and_cold_build(self):
+        import bootstrap_gen9
+        import gen9
+        from unittest.mock import patch
+        statements = c11._integer_bootstrap()
+        for request, expected in statements.items():
+            actual = bootstrap_gen9.run_tool("c11_integer", bytes.fromhex(request))
+            self.assertEqual(bytes(actual).decode("ascii"), expected)
+        run = bootstrap_gen9.run_tool
+
+        def dispatch(name, data):
+            self.assertNotEqual(name, "c11_integer", "recursive integer bootstrap")
+            return run(name, data)
+
+        c11._integer_statement.cache_clear()
+        with tempfile.TemporaryDirectory() as directory, patch.object(bootstrap_gen9, "run_tool", dispatch):
+            for name in ("c11_integer", "artifact_order", "c11_schedule"):
+                proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
+                binary = Path(directory) / name
+                bootstrap_gen9.emit_seed(binary, name, proof, proof["target"], name, 2_000_000)
+                self.assertEqual(gen9.digest(binary.read_bytes()), proof["elf_sha256"])
+        self.assertEqual(c11._integer_statement.cache_info().currsize, len(statements))
+
+    def test_integer_refuses_invalid_selectors(self):
+        for op, mode, bits in (("and", "checked", 32), ("add", "unknown", 1),
+                               ("mul", "wrapping", 0), ("or", "wrapping", 65),
+                               ("invalid", "checked", 64)):
+            with self.assertRaises(c11.C11LoweringError):
+                c11._integer_statement(op, mode, bits, False, False, False, False)
+
     def test_schedule_seed_and_sorter_reproduce_native_pages(self):
         from unittest.mock import patch
         import bootstrap_gen9

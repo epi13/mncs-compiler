@@ -9,7 +9,7 @@ require the same transport that the build is trying to obtain.
 
 ## Decision
 
-Keep a compressed VM seed and a receipt for each of the twenty-one MNCS entry
+Keep a compressed VM seed and a receipt for each of the twenty-two MNCS entry
 points. The Gen 10 producer and its ordered source closure determine each
 seed. Using the seeds does not add a dependency on an installed Gen 10
 executable to the Gen 9 bootstrap. Requalification requires the producer,
@@ -19,13 +19,21 @@ A cold build checks compiler source and uncompressed artifact identities,
 then checks C11 and executable digests before publishing the executable
 by atomic replacement. Concurrent compilers may duplicate this work. All
 published bytes must agree. A failed build leaves the previous file intact.
-The Gen 9 selected-product provider includes all twenty-one receipt digests and
+The Gen 9 selected-product provider includes all twenty-two receipt digests and
 the generated scalar, conversion, aggregate, control flow, type layout, runtime, typed codec, C11 admission, DAG admission and provider product catalogue digests in its producer identity. A changed
 receipt invalidates selected products. The provider also includes the
 digest of the frozen scheduler pages. Only the sorter and scheduler cold
 builds use these exact request and response pairs. A missing input fails
 the build. Reproduce the pages with the qualified scheduler before
 changing either seed and check both C and ELF identities.
+
+The sorter, scheduler and integer emitter consume a second projection of
+exact integer statement requests during cold builds. Reproduce these
+statements with the qualified integer emitter whenever those seeds or
+the scalar catalogue change. The provider includes the projection digest.
+Normal builds retain up to 8,192 immutable integer statements keyed by
+operator, intent, width, signedness, direct-add setting and emitter profile.
+
 An in-process cache of decimal spellings and suffixes holds immutable
 results for at most 1024 Nat tuples. A second cache holds up to
 4096 type and instruction encodings. The key includes both wire types,
@@ -52,7 +60,7 @@ consumption. The pinned compiler hashes remain unchanged.
 ## Qualification and limits
 
 Follow the [transport checks](../docs/GENERATION-9.md#native-project-encoding-and-specialization)
-to reproduce all twenty-one seeds. Compare each artifact to its receipt and run the
+to reproduce all twenty-two seeds. Compare each artifact to its receipt and run the
 Gen 10 two-stage rebuild. Check the historical producer-specific artifact
 hashes independently and require identical C11 and executable bytes.
 

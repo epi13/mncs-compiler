@@ -156,6 +156,17 @@ verified closure and has a 4,000,000-byte decompression limit. The
 [scalar encoding replay](../evidence/gen10-native/scalar-encoding-replay.json)
 covers 107 combinations, compiler artifact admission and the byte comparison
 of compiler C11 output against the preceding commit.
+
+The [C11 integer emitter](../src/compiler/c11_integer.mncs) imports the
+same operation catalogue. It checks the width, selects the intent, computes
+masks and signed bounds, and supplies the complete C statement. Python
+binds only compiler-generated names and the output type. The sorter,
+scheduler and integer emitter bootstrap with [eight exact requests](../bootstrap/c11_integer.json).
+Cold builds check the projection and both source identities. The integer
+seed has a 2,000,000-byte decompression limit. The [integer replay](../evidence/gen10-native/integer-replay.json)
+compares all widths from 1 through 64, both signs, ten operators and four
+intents in current and frozen profiles, plus opt-in unsigned checked addition.
+
 The catalogue supplies C expressions for all ten unsigned wrapping
 operators. Checked and trapping arithmetic share five guarded expressions.
 Saturation clamps addition, subtraction and multiplication while preserving
@@ -381,7 +392,7 @@ The driver passes the eight chaining words to the next page and never
 reuses state between messages. Bootstrap trust checks still use an
 independent host digest. See the [digest replay](../evidence/gen10-native/digest-replay.json).
 
-Twenty-one executable tools support discovery, packaging and C11 lowering. Their
+Twenty-two executable tools support discovery, packaging and C11 lowering. Their
 compressed VM seeds in [artifacts/gen9](../artifacts/gen9) break this cycle. Gen 10 produced
 the seeds for the shared Gen 9 and Gen 10 transport. The
 [encoder receipt](../evidence/gen9-native-20261225/project_wire.json),
@@ -403,8 +414,9 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [provenance receipt](../evidence/gen9-native-20261225/artifact_provenance.json),
 [instruction receipt](../evidence/gen9-native-20261225/artifact_instruction.json),
 [scheduler receipt](../evidence/gen9-native-20261225/c11_schedule.json),
-[argument receipt](../evidence/gen9-native-20261225/c11_arguments.json) and
-[argument walker receipt](../evidence/gen9-native-20261225/c11_argument_walk.json)
+[argument receipt](../evidence/gen9-native-20261225/c11_arguments.json),
+[argument walker receipt](../evidence/gen9-native-20261225/c11_argument_walk.json) and
+[integer receipt](../evidence/gen9-native-20261225/c11_integer.json)
 pin the ordered source digests, target, producer, artifact, C11 and ELF.
 The bootstrap checks local compiler sources and the decompressed artifact,
 then reuses the executable only if its digest matches. Rebuilding the
@@ -412,7 +424,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all twenty-one
+input reader to reproduce historical bytes. Newly emitted programs and all twenty-two
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -490,6 +502,9 @@ std=../mncs-stdlib/library/std
     --dependency src/compiler/c11_arguments.mncs tests/c11_arguments_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 \
     --dependency src/compiler/c11_argument_walk.mncs tests/c11_argument_walk_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
+    --dependency "$std/byte_writer.mncs" --dependency src/compiler/scalar_ops.mncs \
+    --dependency src/compiler/c11_integer.mncs tests/c11_integer_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
     --dependency "$std/byte_writer.mncs" --dependency src/compiler/scalar_ops.mncs \
     --dependency src/compiler/artifact_type.mncs \

@@ -38,7 +38,7 @@ def scalar_catalogue():
     source = SCALAR_CATALOGUE.parents[1] / "src/compiler/scalar_ops.mncs"
     if hashlib.sha256(source.read_bytes()).hexdigest() != data["source_sha256"]:
         raise ValueError("stale scalar catalogue")
-    tokens, statements = {}, {}
+    statements = {}
     for row in data["families"]:
         if row["statement"]:
             operators = row["ops"]
@@ -49,10 +49,7 @@ def scalar_catalogue():
             if not operators:
                 forms[None] = row["statement"]
             statements[row["tag"]] = (row["field"], forms, row["arity"])
-        for intent in ("wrapping", "checked", "saturating", "signed_wrapping", "signed_checked", "signed_saturating"):
-            for op, expression in zip(row["ops"], row[intent]):
-                tokens[intent, op["name"]] = expression
-    return tokens, statements
+    return statements
 
 
 def flist(node):

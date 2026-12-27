@@ -1,0 +1,23 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_integer;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_integer.v1 as ints;
+
+test width_and_modes() -> (result: TestResult) {
+    let op: [byte; up_to 12] = [97,100,100];
+    let checked: [byte; up_to 12] = [99,104,101,99,107,101,100];
+    let trapping: [byte; up_to 12] = [116,114,97,112,112,105,110,103];
+    let a: [byte; up_to 1024] = ints.emit(op, checked, 64, false, false, false);
+    let b: [byte; up_to 1024] = ints.emit(op, trapping, 64, false, false, false);
+    let c: [byte; up_to 1024] = ints.emit(op, checked, 64, false, true, false);
+    return from_assertion(equals_bool(true, a.len > 0 && a == b && a != c, 12091));
+}
+
+test invalid_arithmetic() -> (result: TestResult) {
+    let op: [byte; up_to 12] = [97,110,100];
+    let checked: [byte; up_to 12] = [99,104,101,99,107,101,100];
+    let bad: [byte; up_to 1024] = ints.emit(op, checked, 1, true, false, false);
+    let width: [byte; up_to 1024] = ints.emit(op, checked, 65, true, false, false);
+    return from_assertion(equals_bool(true, bad.len == 0 && width.len == 0, 12092));
+}

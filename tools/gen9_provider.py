@@ -92,6 +92,7 @@ class Gen9Provider(CompilerProvider):
                        policy_catalogue=file_digest(self.checkout / "bootstrap/c11_backend_policy.json"),
                        flow_catalogue=file_digest(self.checkout / "bootstrap/c11_flow.json"),
                        schedule_catalogue=file_digest(self.checkout / "bootstrap/c11_schedule.json"),
+                       integer_catalogue=file_digest(self.checkout / "bootstrap/c11_integer.json"),
                        admission_catalogue=file_digest(self.checkout / "bootstrap/artifact_admission.json"),
                        product_catalogue=file_digest(self.checkout / "bootstrap/provider_product.json"),
                        types_catalogue=file_digest(self.checkout / "bootstrap/c11_types.json"),

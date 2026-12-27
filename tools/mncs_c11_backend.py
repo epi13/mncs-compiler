@@ -444,6 +444,33 @@ def _walk_actions(tables):
             yield divmod(action, 1 << 24)
 
 
+@lru_cache(maxsize=1)
+def _integer_bootstrap():
+    data = _verified_catalogue("c11_integer", "5862f6d1ca95644eb631decb9752364784c55467b5c36f6c5260a8b3ae0c4c88")
+    if data["operators_sha256"] != hashlib.sha256((ROOT / "src/compiler/scalar_ops.mncs").read_bytes()).hexdigest():
+        raise ValueError("stale integer operator source")
+    return data["statements"]
+
+
+@lru_cache(maxsize=8192)
+def _integer_statement(op, mode, bits, signed, direct, frozen, seed):
+    from bootstrap_gen9 import run_tool
+    from gen9 import sequence
+
+    operator, intent = op.encode(), mode.encode()
+    if not 0 <= bits < 1 << 64 or max(len(operator), len(intent)) > 12:
+        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid integer operation, intent or width")
+    request = sequence(operator) + sequence(intent) + struct.pack("<Q???", bits, signed, direct, frozen)
+    if seed:
+        # Only the pinned sorter, scheduler and integer emitter may read
+        # these exact requests before native dispatch becomes available.
+        return _integer_bootstrap()[request.hex()]
+    text = bytes(run_tool("c11_integer", request)).decode("ascii")
+    if not text:
+        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid integer operation, intent or width")
+    return text
+
+
 def _argument_item(kind, value=0, run=b""):
     return struct.pack("<Q?Q", kind, value < 0, len(run)) + run + struct.pack("<Q", abs(value))
 
@@ -472,7 +499,7 @@ def _encode_arguments(items, literal):
 class C11Emitter:
     """Deterministic SSA -> strict ISO C11 lowerer."""
 
-    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False, static_byte_literals: bool = False, bootstrap_compat: bool = False, ordering_seed: bool = False):
+    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False, static_byte_literals: bool = False, bootstrap_compat: bool = False, ordering_seed: bool = False, integer_seed: bool = False):
         self.static_byte_literals = static_byte_literals
         # Only the hash-checked Gen 9 and 10 compiler rebuilds reproduce the
         # original widening guards and pre-exact-length runtime driver.
@@ -480,6 +507,7 @@ class C11Emitter:
         # The pinned sorter and scheduler seeds consume their ordered
         # record layouts directly. Its generated C and ELF are checked.
         self.ordering_seed = ordering_seed
+        self.integer_seed = integer_seed or ordering_seed
         self.direct_checked_add = direct_checked_add
         self.mod = ssa_module
         self.type_names: dict[str, str] = {}
@@ -554,7 +582,7 @@ class C11Emitter:
                     if rule["intrinsic"]:
                         data = kind[tag] if isinstance(kind, dict) else None
                         name = data.get("function") if isinstance(data, dict) else None
-                        if name in scalar_catalogue()[1][tag][1]:
+                        if name in scalar_catalogue()[tag][1]:
                             continue
                         detail = f"unsupported float intrinsic {name!r}"
                     else:
@@ -831,43 +859,17 @@ class C11Emitter:
         elif tag == "FloatConstant":
             lines.append(flow_catalogue()[0]["floating"].format(out=out_v, value=_int_val(body["bits"])))
         elif tag == "Integer":
-            op = body["operator"]
-            ot = body["operand_type"]
-            bits = _int_val(ot["bits"])
-            signed = bool(ot["signed"])
+            if len(inps) != 2 or len(outs) != 1:
+                raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid integer operands")
+            operand = body["operand_type"]
             intent = body["intent"]
-            lv = val_var[inps[0]]
-            rv = val_var[inps[1]]
-            intent_name = intent if isinstance(intent, str) else next(iter(intent.keys()))
-            if not self.bootstrap_compat:
-                mode = intent_name.lower()
-                key = "checked" if mode == "trapping" else mode
-                if key not in ("checked", "wrapping", "saturating") or not 1 <= bits <= 64:
-                    raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid integer intent or width")
-                template = scalar_catalogue()[0].get((("signed_" if signed else "") + key, op))
-                if not template:
-                    raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid integer arithmetic operation")
-                if signed:
-                    high = (1 << (bits - 1)) - 1
-                    expr = template.format(a=f"(int64_t){lv}", b=f"(int64_t){rv}", bits=bits,
-                                           lo=f"(-{high}LL - 1LL)", hi=f"{high}LL")
-                else:
-                    mask = f"{(1 << bits) - 1}ULL"
-                    left, right = f"(uint64_t){lv}", f"(uint64_t){rv}"
-                    if mode == "wrapping":
-                        left, right = f"({left} & {mask})", f"({right} & {mask})"
-                    if self.direct_checked_add and mode == "checked" and op == "add":
-                        mask = f"mncs_u_mask({bits})"
-                    expr = template.format(a=left, b=right, bits=bits, max=mask)
-                    if mode == "wrapping":
-                        expr = f"({expr}) & {mask}"
-                lines.append(f"    {out_v} = ({out_ct})({expr});")
-            elif signed:
-                lines.append(f"    {out_v} = ({out_ct})mncs_i_op_{intent_name.lower()}(\"{op}\", (int64_t){lv}, (int64_t){rv}, {bits});")
-            else:
-                lines.append(f"    {out_v} = ({out_ct})mncs_u_op_{intent_name.lower()}(\"{op}\", (uint64_t){lv}, (uint64_t){rv}, {bits});")
-        elif tag in scalar_catalogue()[1]:
-            field, forms, arity = scalar_catalogue()[1][tag]
+            mode = intent if isinstance(intent, str) else next(iter(intent))
+            statement = _integer_statement(body["operator"], mode.lower(), _int_val(operand["bits"]),
+                                           bool(operand["signed"]), self.direct_checked_add,
+                                           self.bootstrap_compat, self.integer_seed)
+            lines.append(statement.format(out=out_v, type=out_ct, a=val_var[inps[0]], b=val_var[inps[1]]))
+        elif tag in scalar_catalogue():
+            field, forms, arity = scalar_catalogue()[tag]
             name = body.get(field) if field else None
             template = forms.get(name)
             if not template or len(outs) != 1 or len(inps) != arity:
