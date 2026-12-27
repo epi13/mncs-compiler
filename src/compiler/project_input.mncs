@@ -1,0 +1,102 @@
+mncs 0.19;
+module mncs.compiler.project_input.v1;
+use mncs.compiler.project_wire.v1 as wire;
+
+// The byte writer outputs the status byte followed by the chunks in
+// order. On success the source hashes precede the complete project.
+// On failure only the native diagnostic code follows the status byte.
+record Source { key: [byte; up_to 256], pages: [[byte; up_to 1024]; up_to 1024] }
+record Block { chunks: [[byte; up_to 1032]; up_to 66] }
+record Output { after: bool, blocks: [Block; up_to 67] }
+record Inputs { rows: [wire.Input; 64], pages: [[byte; up_to 1024]; 4096], size: u64 }
+
+fn refuse(code: u64) -> (result: Output) {
+    let data: [byte; up_to 1032] = [code as byte];
+    return Output { after: true, blocks: [Block { chunks: [data] }] };
+}
+
+fn chunk(data: [byte; up_to 560]) -> (result: [byte; up_to 1032]) {
+    let blank: [byte; 1032] = [0; 1032];
+    let buf: [byte; 1032] = copy_span(blank, 0, data, 0, data.len);
+    return buf[0..data.len];
+}
+
+fn hashes(snapshot: wire.Snapshot, count: u64) -> (result: Block) {
+    let empty: [byte; up_to 1032] = [];
+    iterate i up_to 64 carrying rows: [[byte; up_to 1032]; 66] = [empty; 66] {
+        if i >= count { return Block { chunks: rows[0..count] }; }
+        let blank: [byte; 1032] = [0; 1032];
+        let buf: [byte; 1032] = copy_span(blank, 0, snapshot.hashes[i], 0, 32);
+        next rows = replace(rows, i, buf[0..32]);
+    }
+    return Block { chunks: rows[0..count] };
+}
+
+fn descriptors(plan: wire.Plan, count: u64) -> (result: Block) {
+    let empty: [byte; up_to 1032] = [];
+    let init: [[byte; up_to 1032]; 66] = replace([empty; 66], 0, chunk(plan.header));
+    iterate i up_to 64 carrying rows: [[byte; up_to 1032]; 66] = init {
+        if i == count {
+            let done: [[byte; up_to 1032]; 66] = replace(rows, count + 1, chunk(plan.page_count));
+            return Block { chunks: done[0..count + 2] };
+        }
+        next rows = replace(rows, i + 1, chunk(plan.rows[i]));
+    }
+    let full: [[byte; up_to 1032]; 66] = replace(rows, 65, chunk(plan.page_count));
+    return Block { chunks: full[0..66] };
+}
+
+fn framed(page: [byte; up_to 1024]) -> (result: [byte; up_to 1032]) {
+    let prefix: [byte; 560] = wire.put([0; 560], 0, page.len);
+    let blank: [byte; 1032] = [0; 1032];
+    let head: [byte; 1032] = copy_span(blank, 0, prefix, 0, 8);
+    let buf: [byte; 1032] = copy_span(head, 8, page, 0, page.len);
+    return buf[0..page.len + 8];
+}
+
+fn body(pages: [[byte; up_to 1024]; up_to 4096], first: u64) -> (result: Block) {
+    let empty: [byte; up_to 1032] = [];
+    iterate i up_to 64 carrying chunks: [[byte; up_to 1032]; 66] = [empty; 66] {
+        if first + i == pages.len { return Block { chunks: chunks[0..i] }; }
+        next chunks = replace(chunks, i, framed(pages[first + i]));
+    }
+    return Block { chunks: chunks[0..64] };
+}
+
+fn assemble(snapshot: wire.Snapshot, count: u64, pages: [[byte; up_to 1024]; up_to 4096]) -> (result: Output) {
+    let plan: wire.Plan = snapshot.plan;
+    if plan.error != 0 { return refuse(plan.error); }
+    let empty: Block = Block { chunks: [] };
+    let init: [Block; 67] = replace(replace([empty; 67], 0, hashes(snapshot, count)), 1, descriptors(plan, count));
+    let end: Block = Block { chunks: [chunk(plan.target)] };
+    iterate i up_to 65 carrying blocks: [Block; 67] = init {
+        if i * 64 >= pages.len {
+            let done: [Block; 67] = replace(blocks, i + 2, end);
+            return Output { after: false, blocks: done[0..i + 3] };
+        }
+        next blocks = replace(blocks, i + 2, body(pages, i * 64));
+    }
+    return refuse(3);
+}
+
+fn emit(sources: [Source; up_to 64], target: [byte; up_to 512]) -> (result: Output) {
+    if sources.len == 0 || target.len == 0 { return refuse(1); }
+    let zero: wire.Input = wire.Input { key: [], size: 0 };
+    let empty: [byte; up_to 1024] = [];
+    let init: Inputs = Inputs { rows: [zero; 64], pages: [empty; 4096], size: 0 };
+    iterate i over sources carrying s: Inputs = init {
+        let src: Source = sources[i];
+        let n: u64 = src.pages.len;
+        if n == 0 { return refuse(2); }
+        if src.pages[n - 1].len == 0 { return refuse(4); }
+        if s.size + n > 4096 { return refuse(3); }
+        let length: u64 = (n - 1) * 1024 + src.pages[n - 1].len;
+        let row: wire.Input = wire.Input { key: src.key, size: length };
+        next s = Inputs { rows: replace(s.rows, i, row),
+            pages: copy_span(s.pages, s.size, src.pages, 0, n), size: s.size + n };
+    }
+    let rows: [wire.Input; 64] = s.rows;
+    let data: [[byte; up_to 1024]; 4096] = s.pages;
+    let pages: [[byte; up_to 1024]; up_to 4096] = data[0..s.size];
+    return assemble(wire.snapshot(rows[0..sources.len], target, pages), sources.len, pages);
+}

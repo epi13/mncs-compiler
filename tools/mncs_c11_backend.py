@@ -1322,7 +1322,7 @@ class C11Emitter:
                          seq is not None and seq["element"] in ("byte", "Byte"), "exact" in bound or "Exact" in bound))
         plan = _driver_plan(request, "c11_driver" in self.projections)
         if plan["error"]:
-            reason = {1: "byte page requires artifact JSON writer", 2: "embedded entry requires one result",
+            reason = {1: "byte page requires a native byte writer", 2: "embedded entry requires one result",
                       3: "embedded sequence requires bytes", 4: "unsupported embedded argument"}
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", reason[plan["error"]])
         return plan
@@ -1396,7 +1396,9 @@ class C11Emitter:
         return self._emit_driver(entry_fn_id, byte_page, None)
 
     def _emit_driver(self, entry_fn_id, byte_page, cases):
-        plan = self._driver(page=byte_page, writer=entry_fn_id == "mncs:0.2:function:mncs.compiler.artifact_json.v1::emit")
+        plan = self._driver(page=byte_page, writer=entry_fn_id in (
+            "mncs:0.2:function:mncs.compiler.artifact_json.v1::emit",
+            "mncs:0.2:function:mncs.compiler.project_input.v1::emit"))
         fn_protos, fn_bodies = self._module_functions()
         entry_fn = self.fn_by_id[entry_fn_id]
         entry_cname = self.fn_c_names[entry_fn_id]

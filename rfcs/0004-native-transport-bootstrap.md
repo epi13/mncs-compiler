@@ -9,7 +9,7 @@ require the same transport that the build is trying to obtain.
 
 ## Decision
 
-Keep a compressed VM seed and a receipt for each of the thirty-five MNCS entry
+Keep a compressed VM seed and a receipt for each of the thirty-six MNCS entry
 points. The Gen 10 producer and its ordered source closure determine each
 seed. Using the seeds does not add a dependency on an installed Gen 10
 executable to the Gen 9 bootstrap. Requalification requires the producer,
@@ -19,7 +19,7 @@ A cold build checks compiler source and uncompressed artifact identities,
 then checks C11 and executable digests before publishing the executable
 by atomic replacement. Concurrent compilers may duplicate this work. All
 published bytes must agree. A failed build leaves the previous file intact.
-The Gen 9 selected-product provider includes all thirty-five receipt digests and
+The Gen 9 selected-product provider includes all thirty-six receipt digests and
 the generated scalar, conversion, aggregate, control flow, type layout, runtime, typed codec, C11 admission, DAG admission and provider product catalogue digests in its producer identity. A changed
 receipt invalidates selected products. The provider also includes the
 digest of the frozen scheduler pages. Only the sorter and scheduler cold
@@ -186,9 +186,19 @@ consumption. The pinned compiler hashes remain unchanged.
 ## Qualification and limits
 
 Follow the [transport checks](../docs/GENERATION-9.md#native-project-encoding-and-specialization)
-to reproduce all thirty-five seeds. Compare each artifact to its receipt and run the
+to reproduce all thirty-six seeds. Compare each artifact to its receipt and run the
 Gen 10 two-stage rebuild. Check the historical producer-specific artifact
 hashes independently and require identical C11 and executable bytes.
+
+The [project assembler](../src/compiler/project_input.mncs) binds each
+label to a list of 1,024-byte pages with a possibly shorter final page.
+It derives live lengths, validates the snapshot and writes the same bytes
+it hashed. A successful response begins with zero and one raw digest per
+source. The compiler input follows in dependency order. The first two
+blocks hold digests and descriptors, up to 64 blocks hold framed source
+pages and the last block holds the target. On rejection the only bytes
+are one and the diagnostic code. The host bounds the request before
+dispatch and separates the digest prefix from the compiler input.
 
 Project planning examines at most 64 labels and emits at most 64 descriptors
 of 560 bytes each. Specialization accepts the emitter's 64 Nat arguments
@@ -232,8 +242,8 @@ splits on 256-byte boundaries and submits a page at 4096 events or
 65536 bytes of text, with at most 255 extra bytes in the last event.
 A 1540-byte result span fits 256 six-byte escapes, comma, quotes and
 colon. The writer carries punctuation state between pages. The C11
-backend can emit a byte page for the artifact writer entry only. This
-driver writes the state byte and all returned spans before releasing
+backend enables byte pages for the artifact writer and project assembler.
+This driver writes the state byte and all returned spans before releasing
 the input. A write or flush failure rejects the page. The ordinary JSON
 driver stays available for independent result comparisons.
 

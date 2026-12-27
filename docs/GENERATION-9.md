@@ -39,8 +39,13 @@ page budgets and the exact number of live bytes on each page. It produces
 the snapshot header, descriptors, page count, root entry and ordered source
 digests from the same pages. The project hash includes each file length
 as a big-endian u64 before its contents. Individual hashes cover only file
-bytes. Both streams use the shared MNCS block compressor. The host copies
-the original little-endian length-prefixed pages into the planned wire.
+bytes. Both streams use the shared MNCS block compressor. The [project assembler](../src/compiler/project_input.mncs)
+receives pages grouped by source and derives the descriptor lengths.
+It writes a status byte, one 32-byte hash per source, and the complete
+compiler input. The host separates the hashes and passes the remaining
+bytes directly to the compiler. The [assembler replay](../evidence/gen10-native/project-input-replay.json)
+checks the pinned Gen 10 source bundle, partial pages, 64 sources and
+the full 4,096-page input.
 The [snapshot replay](../evidence/gen10-native/snapshot-replay.json) checks
 the compiler's 15 source hashes, input bytes and emitted wire.
 
@@ -407,8 +412,8 @@ ASCII or little-endian UTF-16 fragments of up to 256 bytes. MNCS checks
 for printable spans and emits complete strings, escapes, punctuation and
 integer digits. Pages end at 4096 events or after the event that brings
 text input to 64 KiB. The C11 byte driver writes a one-byte continuation
-flag and the native byte spans in order. Other entries still emit JSON
-results. The [byte page replay](../evidence/gen10-native/byte-page-replay.json)
+flag and the native byte spans in order. The project assembler also uses this driver.
+Other entries emit JSON results. The [byte page replay](../evidence/gen10-native/byte-page-replay.json)
 checks UTF-16 units, the frozen artifact and both compiler C outputs.
 The [earlier replay](../evidence/gen10-native/writer-replay.json) used
 host-side substitution of printable strings.
@@ -488,10 +493,11 @@ The driver passes the eight chaining words to the next page and never
 reuses state between messages. Bootstrap trust checks still use an
 independent host digest. See the [digest replay](../evidence/gen10-native/digest-replay.json).
 
-Thirty-five executable tools support discovery, packaging and C11 lowering. Their
+Thirty-six executable tools support discovery, packaging and C11 lowering. Their
 compressed VM seeds in [artifacts/gen9](../artifacts/gen9) break this cycle. Gen 10 produced
 the seeds for the shared Gen 9 and Gen 10 transport. The
 [encoder receipt](../evidence/gen9-native-20261225/project_wire.json),
+[project assembler receipt](../evidence/gen9-native-20261225/project_input.json),
 [specialization receipt](../evidence/gen9-native-20261225/specialization.json),
 [type receipt](../evidence/gen9-native-20261225/artifact_type.json),
 [layout receipt](../evidence/gen9-native-20261225/artifact_layout.json),
@@ -533,7 +539,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all thirty-five
+input reader to reproduce historical bytes. Newly emitted programs and all thirty-six
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -551,6 +557,10 @@ std=../mncs-stdlib/library/std
     --dependency "$std/sha256.mncs" --dependency src/compiler/artifact_digest.mncs \
     --dependency src/compiler/project_wire.mncs \
     tests/project_wire_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/encoding.mncs" \
+    --dependency "$std/sha256.mncs" --dependency src/compiler/artifact_digest.mncs \
+    --dependency src/compiler/project_wire.mncs \
+    --dependency src/compiler/project_input.mncs tests/project_input_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency "$std/encoding.mncs" \
     --dependency "$std/sha256.mncs" --dependency src/compiler/artifact_digest.mncs \
     --dependency src/compiler/project_wire.mncs \

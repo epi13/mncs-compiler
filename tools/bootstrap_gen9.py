@@ -43,9 +43,9 @@ def run_tool(name, payload):
         request = Path(directory) / "input"
         request.write_bytes(payload)
         raw = subprocess.check_output([destination, request], timeout=30)
-        if name == "artifact_json":
+        if name in ("artifact_json", "project_input"):
             if not raw or raw[0] > 1:
-                raise ValueError("invalid native JSON byte page")
+                raise ValueError("invalid native byte page")
             return raw
         return json.loads(raw)["value"]
 
@@ -81,7 +81,7 @@ def emit_seed(destination, name, proof, entry, stem, limit):
                          seed_name=name)
     with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
         source = Path(directory) / (stem + ".c")
-        source.write_text(emitter.emit_runtime_binary(entry, byte_page=name == "artifact_json"))
+        source.write_text(emitter.emit_runtime_binary(entry, byte_page=name in ("artifact_json", "project_input")))
         if digest(source.read_bytes()) != proof["c_sha256"]:
             raise ValueError(f"{name} C11 payload mismatch")
         exe = source.with_suffix(".elf")

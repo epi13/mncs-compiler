@@ -42,6 +42,20 @@ class NativeTransport(unittest.TestCase):
         self.assertEqual(wire[8:72], hashlib.sha256(framed).hexdigest().encode())
         self.assertEqual(closure, [(key, hashlib.sha256(data).hexdigest()) for key, data in sources])
 
+    def test_project_input_frames_by_source_and_block(self):
+        from unittest.mock import patch
+        import bootstrap_gen9
+
+        sources = [(str(i), bytes([i]) * (1025 if i == 0 else 1)) for i in range(64)]
+        with patch.object(bootstrap_gen9, "run_tool", wraps=bootstrap_gen9.run_tool) as run:
+            wire, closure = gen9.project_snapshot(sources, TARGET)
+        self.assertEqual(run.call_args_list[0].args[0], "project_input")
+        self.assertEqual(closure, [(key, gen9.digest(raw)) for key, raw in sources])
+        start = 80 + sum(48 + 2 * len(key.encode()) for key, _ in sources)
+        pages = [raw[i:i + 1024] for _, raw in sources for i in range(0, len(raw), 1024)]
+        self.assertEqual(wire[start:-537], gen9.u64(65) + b"".join(map(gen9.sequence, pages)))
+        self.assertEqual(wire[-537:-529], gen9.u64(63))
+
     def test_wire_limits_and_stable_layout(self):
         sources = [("a", b"x" * 1025), ("aπ", b"z" * 1024)]
         self.assertEqual(gen9.digest(gen9.project_bytes(sources, TARGET)), "db5027dbc2f6622ae18b04b6c3736f0ddfd8f2ee252f16e9a0afb1815701cc38")

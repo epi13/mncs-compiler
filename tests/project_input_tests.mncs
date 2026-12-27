@@ -1,0 +1,24 @@
+mncs 0.19;
+module mncs.compiler.tests.project_input;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.project_input.v1 as project;
+
+test complete_stream() -> (result: TestResult) {
+    let src: project.Source = project.Source { key: [97], pages: [[97,98,99]] };
+    let out: project.Output = project.emit([src], [120]);
+    return from_assertion(equals_bool(true, !out.after && out.blocks.len == 4 &&
+        out.blocks[0].chunks[0].len == 32 && out.blocks[0].chunks[0][0] == 186 &&
+        out.blocks[1].chunks[0].len == 80 && out.blocks[1].chunks[1].len == 50 &&
+        out.blocks[1].chunks[2][0] == 1 && out.blocks[2].chunks[0].len == 11 &&
+        out.blocks[2].chunks[0][0] == 3 && out.blocks[2].chunks[0][10] == 99 &&
+        out.blocks[3].chunks[0][16] == 120, 12122));
+}
+
+test reject_malformed_pages() -> (result: TestResult) {
+    let src: project.Source = project.Source { key: [97], pages: [[1],[2]] };
+    let bad: project.Output = project.emit([src], [120]);
+    let dup: project.Output = project.emit([src,src], [120]);
+    return from_assertion(equals_bool(true, bad.after && bad.blocks.len == 1 &&
+        bad.blocks[0].chunks[0][0] == 4 && dup.after && dup.blocks[0].chunks[0][0] == 2, 12123));
+}

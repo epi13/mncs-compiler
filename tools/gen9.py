@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RECEIPT = ROOT / "evidence/gen9-native-20261225/receipt.json"
 GEN10 = ROOT / "evidence/gen10-native/receipt.json"
 GEN10_SEED = ROOT / ".build/gen10/stage3.elf"
-TRANSPORT_TOOLS = ("project_wire", "specialization", "artifact_type", "artifact_layout", "artifact_digest", "c11_cycles", "artifact_identity", "artifact_dag", "artifact_compact", "source_inventory", "source_map", "artifact_walk", "artifact_json", "artifact_order", "artifact_schema", "artifact_symbol", "artifact_provenance", "artifact_instruction", "c11_schedule", "c11_arguments", "c11_argument_walk", "c11_integer", "c11_scalar", "c11_rule", "c11_constant", "c11_transfer", "c11_frame", "c11_declaration", "c11_register", "c11_codec_walk", "c11_driver", "c11_wire", "c11_schema", "c11_values", "c11_input")
+TRANSPORT_TOOLS = ("project_wire", "specialization", "artifact_type", "artifact_layout", "artifact_digest", "c11_cycles", "artifact_identity", "artifact_dag", "artifact_compact", "source_inventory", "source_map", "artifact_walk", "artifact_json", "artifact_order", "artifact_schema", "artifact_symbol", "artifact_provenance", "artifact_instruction", "c11_schedule", "c11_arguments", "c11_argument_walk", "c11_integer", "c11_scalar", "c11_rule", "c11_constant", "c11_transfer", "c11_frame", "c11_declaration", "c11_register", "c11_codec_walk", "c11_driver", "c11_wire", "c11_schema", "c11_values", "c11_input", "project_input")
 
 
 def digest(data):
@@ -39,27 +39,33 @@ def project_snapshot(sources, target):
     name = target.encode()
     if not 0 < len(name) <= 512 or not 1 <= len(sources) <= 64:
         raise ValueError("invalid target or project size")
-    metadata = bytearray(u64(len(sources)))
-    pages = []
+    request = bytearray(u64(len(sources)))
+    remaining = 4096
     for label, raw in sources:
         key = label.encode()
         if len(key) > 256 or len(raw) > 1048576:
             raise ValueError("invalid source size or duplicate project identity")
-        metadata.extend(sequence(key) + u64(len(raw)))
-        pages.extend(sequence(raw[i:i + 1024]) for i in range(0, len(raw), 1024))
-        if len(pages) > 4096:
+        count = (len(raw) + 1023) // 1024
+        remaining -= count
+        if remaining < 0:
             raise ValueError("project exceeds 4096 pages")
-    data = b"".join(pages)
-    snapshot = run_tool("project_wire", metadata + sequence(name) + u64(len(pages)) + data)
-    plan = snapshot["plan"]
-    if plan["error"]:
-        raise ValueError({1: "invalid target or project size",
-                          2: "invalid source size or duplicate project identity",
-                          3: "project exceeds 4096 pages",
-                          4: "source pages disagree with descriptors"}[plan["error"]])
-    payload = (bytes(plan["header"]) + b"".join(map(bytes, plan["rows"]))
-               + bytes(plan["page_count"]) + data + bytes(plan["target"]))
-    return payload, [(label, bytes(snapshot["hashes"][i]).hex()) for i, (label, _) in enumerate(sources)]
+        request.extend(sequence(key) + u64(count))
+        for start in range(0, len(raw), 1024):
+            request.extend(sequence(raw[start:start + 1024]))
+    result = run_tool("project_input", request + sequence(name))
+    if result[0]:
+        errors = {1: "invalid target or project size",
+                  2: "invalid source size or duplicate project identity",
+                  3: "project exceeds 4096 pages",
+                  4: "source pages disagree with descriptors"}
+        if len(result) != 2 or result[1] not in errors:
+            raise ValueError("invalid project input diagnostic")
+        raise ValueError(errors[result[1]])
+    start = 1 + 32 * len(sources)
+    if len(result) <= start:
+        raise ValueError("incomplete native project input")
+    return result[start:], [(label, result[1 + i * 32:33 + i * 32].hex())
+                            for i, (label, _) in enumerate(sources)]
 
 
 def decode(node):
