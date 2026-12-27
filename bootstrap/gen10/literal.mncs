@@ -1,0 +1,28 @@
+mncs 0.19;
+module mncs.compiler.bootstrap.literal;
+use mncs.std.process.v1 as proc;
+
+// /usr/bin/printf '%s|' '$*' '${HOME}' '$$' '' 'a b' 'λ' '%D'
+// The process grant selects printf. No shell interprets these arguments.
+fn verify() -> (result: bool)
+    capability process_capability
+    effect process_run authorized_by process_capability
+{
+    let program: [byte; up_to 1024] = [47,117,115,114,47,98,105,110,47,112,114,105,110,116,102];
+    let format: [byte; up_to 1024] = [37,115,124];
+    let req: proc.ProcessRequest = proc.ProcessRequest {
+        program: program, current_dir: [],
+        argv: [format,[36,42],[36,123,72,79,77,69,125],[36,36],[],[97,32,98],[206,187],[37,68]],
+        argv_count: 8, environment: [], environment_count: 0,
+        resources: proc.ProcessResourceEnvelope { memory_high_bytes: 0, memory_max_bytes: 0,
+            swap_max_bytes: 0, has_swap_max: false, process_max: 0 },
+        stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 128, stderr_limit: 128, deadline_ms: 10000 };
+    let started: proc.ProcessStartResult = proc.start(req);
+    if !started.has_handle { return false; }
+    let done: proc.ProcessObservation = proc.reap(started.handle);
+    let expected: [byte; up_to 1024] = [36,42,124,36,123,72,79,77,69,125,124,36,36,124,124,
+        97,32,98,124,206,187,124,37,68,124];
+    return done.cleanup_complete && done.has_exit_code && done.exit_code == 0
+        && !done.stdout_truncated && done.stdout == expected && done.stderr.len == 0;
+}

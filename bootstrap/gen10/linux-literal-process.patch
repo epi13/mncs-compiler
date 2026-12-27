@@ -1,0 +1,48 @@
+--- a/crates/mncs-model/src/process_runtime.rs
++++ b/crates/mncs-model/src/process_runtime.rs
+@@ -544,6 +544,9 @@
+                 "--user",
+                 "--wait",
+                 "--pipe",
++                // Explicit argv and environment values must reach env -i literally.
++                // Never retry with expansion enabled on an older manager.
++                "--expand-environment=no",
+                 "--quiet",
+                 &format!("--unit={unit}"),
+                 "--slice=mncs-processes.slice",
+@@ -1181,6 +1184,35 @@
+         }
+     }
+
++    // Explicit opt-in so the mandatory live check never passes by skipping
++    // an unavailable service manager.
++    #[cfg(target_os = "linux")]
++    #[test]
++    #[ignore = "requires a user systemd bus, cgroup v2 and /usr/bin/python3"]
++    fn literal_process_arguments_and_environment() {
++        let runtime = ProcessRuntime::new();
++        let args = ["$*", "${HOME}", "$$", "", "a b", "λ", "%D", "0"];
++        let mut argv = vec![
++            "-I",
++            "-S",
++            "-c",
++            "import os,sys,time; time.sleep(.4); print('|'.join(sys.argv[1:]+[os.environ['SAMPLE']]))",
++        ];
++        argv.extend(args);
++        let mut job = request("/usr/bin/python3", &argv, 10_000);
++        job.process
++            .environment
++            .insert("SAMPLE".into(), "${HOME}$$".into());
++        let (handle, _) = runtime.start(job).unwrap();
++        let result = runtime.wait(&handle).unwrap();
++        assert_eq!(result.cleanup_complete, Some(true));
++        assert_eq!(result.exit_code, Some(0));
++        assert_eq!(
++            result.stdout,
++            format!("{}|${{HOME}}$$\n", args.join("|")).as_bytes()
++        );
++    }
++
+     #[test]
+     fn provider_start_waits_for_the_matching_unit_control_group() {
+         let unit = "mncs-owned-test.service";

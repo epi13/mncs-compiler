@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Run from a patched bootstrap checkout. Keep the system runner unchanged.
+set -euo pipefail
+if (( $# != 1 )); then
+    echo 'usage: check-linux.sh STDLIB_LIBRARY' >&2
+    exit 2
+fi
+here=$(cd "$(dirname "$0")" && pwd)
+library=$(realpath -e "$1")
+cargo test --locked -p mncs-model --lib process_runtime::tests::literal_process_arguments_and_environment -- --ignored --exact |
+    grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;'
+cargo build --locked -p mncs-cli
+target=$(cargo metadata --locked --no-deps --format-version=1 | jq -er .target_directory)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+printf '[]\n' >"$work/args"
+"$target/debug/mncs" call "$here/literal.mncs" --library "$library" \
+    --module mncs.compiler.bootstrap.literal --function verify --args "$work/args" \
+    --grant-process process_capability=/usr/bin/printf >"$work/result"
+jq -e '.call.returned[0].boolean.value == true' "$work/result"

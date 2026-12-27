@@ -26,3 +26,30 @@ permitted. Other systems retain the rename, parent sync and grant root
 sync. Failed barriers propagate to the caller. Storage hardware and the
 filesystem must honor flush requests. The tests exercise the API and
 on-disk contents without simulating power loss.
+
+## Linux literal process arguments
+
+The archived Linux process provider passes an explicit argument vector
+through systemd-run. Its default expansion can remove an argument such
+as `$*` and substitute manager values for `${HOME}` before env -i runs.
+The Linux patch disables expansion for the whole command, including
+environment entries. It requires systemd-run with --expand-environment=no.
+There is no retry with expansion enabled.
+
+Use a fresh disposable checkout of the archive pinned above, separate
+from the clean VM oracle. From that checkout on Linux with a user bus,
+cgroup v2, Python 3 and jq, run
+
+```bash
+git apply ../compiler/bootstrap/gen10/windows-publication.patch
+git apply ../compiler/bootstrap/gen10/linux-literal-process.patch
+../compiler/bootstrap/gen10/check-linux.sh ../mncs-stdlib/library
+```
+
+The script runs the explicitly selected live provider regression and
+uses the rebuilt debug CLI for the MNCS probe. Only /usr/bin/printf
+is granted to the probe. The probe checks exact captured bytes, exit
+code and cleanup. A fast exit can still have Unknown lifecycle status
+when the service ended before cgroup observation. This check does not
+certify that readiness was observed. Existing installed runners require
+a rebuild to receive the fix.
