@@ -1,0 +1,51 @@
+mncs 0.19;
+module mncs.compiler.c11_register.v1;
+
+// Keys contain consecutive UTF-8 chunks. A shared prefix can be removed
+// from all keys in a function without changing the equality relation.
+record Key { chunks: [[byte; up_to 4096]; up_to 4096] }
+record State { slots: [u64; 512], count: u64 }
+
+fn equal(a: Key, b: Key) -> (result: bool) {
+    if a.chunks.len != b.chunks.len { return false; }
+    iterate i over a.chunks carrying same: bool = true {
+        if a.chunks[i] != b.chunks[i] { return false; }
+        next same = same;
+    }
+    return same;
+}
+
+fn present(key: Key, rows: [Key; up_to 512], limit: u64) -> (result: bool) {
+    iterate j over rows carrying found: bool = false {
+        if j >= limit { return false; }
+        if equal(key, rows[j]) { return true; }
+        next found = found;
+    }
+    return found;
+}
+
+fn add(s: State, pos: u64, rows: [Key; up_to 512], earlier: [Key; up_to 512],
+       prior: [u64; up_to 512]) -> (result: State) {
+    if prior.len == 0 {
+        if present(rows[pos], rows, pos) { return s; }
+    } else {
+        if prior[pos] == 0 { return s; }
+        if present(rows[pos], earlier, earlier.len) { return s; }
+    }
+    let slot: u64 = s.count + 1;
+    return State { slots: replace(s.slots, pos, slot), count: slot };
+}
+
+// Zero denotes a repeated identity. Positive slots are one-based and
+// preserve input, block parameter, then instruction output order. Each
+// earlier page removes more duplicates and compacts the remaining slots.
+fn assign(rows: [Key; up_to 512], earlier: [Key; up_to 512], prior: [u64; up_to 512],
+          base: u64) -> (result: [u64; up_to 512]) {
+    if (earlier.len == 0 && prior.len != 0) || (earlier.len != 0 && prior.len != rows.len) { return []; }
+    if base > 18446744073709551615 - rows.len { return []; }
+    let blank: [u64; 512] = [0; 512];
+    iterate i over rows carrying state: State = State { slots: blank, count: base } {
+        next state = add(state, i, rows, earlier, prior);
+    }
+    return state.slots[0..rows.len];
+}

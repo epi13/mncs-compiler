@@ -247,8 +247,16 @@ identifies the same target during label discovery and branch emission.
 The [function frame emitter](../src/compiler/c11_frame.mncs) specializes
 the first eleven forms in pages of 16 ordinals. It generates dense local
 names and zero initialization, parameter separators, argument assignments,
-loop counters, labels and function delimiters. Python registers SSA values
-in first-seen order and supplies C types, destinations and bounds.
+loop counters, labels and function delimiters. Python supplies C types,
+destinations and bounds. The [SSA registrar](../src/compiler/c11_register.mncs)
+assigns slots in first-definition order. Python flattens inputs, block
+parameters and instruction outputs and removes the common byte prefix.
+Each key carries up to 4,096 chunks of 4,096 bytes. A page contains up
+to 512 definitions. The registrar first compares within a page, then
+compares against each earlier page, compacting slots after each pass.
+Zero marks a duplicate and leaves the first definition's type intact.
+The [registration replay](../evidence/gen10-native/registration-replay.json)
+covers 52 cases with up to 4,097 definitions and the full compiler.
 The [frame replay](../evidence/gen10-native/frame-replay.json) checks
 188 cases including empty parameter lists and the final unsigned ordinal.
 
@@ -431,7 +439,7 @@ The driver passes the eight chaining words to the next page and never
 reuses state between messages. Bootstrap trust checks still use an
 independent host digest. See the [digest replay](../evidence/gen10-native/digest-replay.json).
 
-Twenty-eight executable tools support discovery, packaging and C11 lowering. Their
+Twenty-nine executable tools support discovery, packaging and C11 lowering. Their
 compressed VM seeds in [artifacts/gen9](../artifacts/gen9) break this cycle. Gen 10 produced
 the seeds for the shared Gen 9 and Gen 10 transport. The
 [encoder receipt](../evidence/gen9-native-20261225/project_wire.json),
@@ -460,8 +468,9 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [aggregate selector receipt](../evidence/gen9-native-20261225/c11_rule.json),
 [constant emitter receipt](../evidence/gen9-native-20261225/c11_constant.json),
 [transfer emitter receipt](../evidence/gen9-native-20261225/c11_transfer.json),
-[function frame receipt](../evidence/gen9-native-20261225/c11_frame.json) and
-[declaration receipt](../evidence/gen9-native-20261225/c11_declaration.json)
+[function frame receipt](../evidence/gen9-native-20261225/c11_frame.json),
+[declaration receipt](../evidence/gen9-native-20261225/c11_declaration.json) and
+[SSA registration receipt](../evidence/gen9-native-20261225/c11_register.json)
 pin the ordered source digests, target, producer, artifact, C11 and ELF.
 The bootstrap checks local compiler sources and the decompressed artifact,
 then reuses the executable only if its digest matches. Rebuilding the
@@ -469,7 +478,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all twenty-eight
+input reader to reproduce historical bytes. Newly emitted programs and all twenty-nine
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -525,6 +534,8 @@ std=../mncs-stdlib/library/std
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
     --dependency "$std/byte_writer.mncs" --dependency src/compiler/c11_types.mncs \
     --dependency src/compiler/c11_declaration.mncs tests/c11_declaration_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_register.mncs \
+    tests/c11_register_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_runtime.mncs \
     tests/c11_runtime_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_codec.mncs \

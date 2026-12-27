@@ -1,0 +1,27 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_register;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_register.v1 as reg;
+
+test first_definition() -> (result: TestResult) {
+    let a: reg.Key = reg.Key { chunks: [[97]] };
+    let b: reg.Key = reg.Key { chunks: [[97], [98]] };
+    let c: reg.Key = reg.Key { chunks: [[97], [99]] };
+    let rows: [reg.Key; up_to 512] = [a, b, a, c, b];
+    let local: [u64; up_to 512] = reg.assign(rows, [], [], 0);
+    return from_assertion(equals_bool(true, local.len == 5 && local[0] == 1 && local[1] == 2
+        && local[2] == 0 && local[3] == 3 && local[4] == 0, 12105));
+}
+
+test earlier_definitions() -> (result: TestResult) {
+    let a: reg.Key = reg.Key { chunks: [[97]] };
+    let b: reg.Key = reg.Key { chunks: [[98]] };
+    let c: reg.Key = reg.Key { chunks: [] };
+    let rows: [reg.Key; up_to 512] = [a, b, a, c];
+    let local: [u64; up_to 512] = reg.assign(rows, [], [], 512);
+    let result_slots: [u64; up_to 512] = reg.assign(rows, [a], local, 512);
+    let invalid: [u64; up_to 512] = reg.assign(rows, [a], [1], 512);
+    return from_assertion(equals_bool(true, result_slots.len == 4 && result_slots[0] == 0
+        && result_slots[1] == 513 && result_slots[2] == 0 && result_slots[3] == 514 && invalid.len == 0, 12106));
+}

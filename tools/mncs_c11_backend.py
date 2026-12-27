@@ -372,6 +372,55 @@ def _constant_statement(ty, value, floating, seed):
 
 
 @lru_cache(maxsize=1)
+def _registration_bootstrap():
+    return _verified_catalogue("c11_register", "4490201aad6042e8434d39d5d62e62b701e6967391322f5e7c440ecf2f1a7fa1")["pages"]
+
+
+@lru_cache(maxsize=1024)
+def _registration_page(request, seed):
+    from bootstrap_gen9 import run_tool
+
+    if seed:
+        return tuple(_registration_bootstrap()[hashlib.sha256(request).hexdigest()])
+    return tuple(run_tool("c11_register", request))
+
+
+def _registrations(fn, seed):
+    """Stream first definitions in native slot order, including unused blocks."""
+    from gen9 import sequence, u64
+
+    values = list(fn.get("inputs", []))
+    for block in fn.get("blocks", []):
+        values.extend(block.get("parameters", []))
+        for instruction in block.get("instructions", []):
+            values.extend(instruction.get("outputs", []))
+    keys = [v["identity"].encode("utf-8", "surrogatepass") for v in values]
+    prefix = len(os.path.commonprefix(keys))
+
+    def wire(key):
+        data = key[prefix:]
+        return u64((len(data) + 4095) // 4096) + b"".join(
+            sequence(data[i:i + 4096]) for i in range(0, len(data), 4096))
+
+    earlier = []
+    base = 0
+    for start in range(0, len(keys), 512):
+        chunk = keys[start:start + 512]
+        page = u64(len(chunk)) + b"".join(map(wire, chunk))
+        slots = _registration_page(page + u64(0) + u64(0) + u64(base), seed)
+        for previous in earlier:
+            prior = struct.pack(f"<{len(slots) + 1}Q", len(slots), *slots)
+            slots = _registration_page(page + previous + prior + u64(base), seed)
+        if len(slots) != len(chunk):
+            raise ValueError("invalid SSA registration page")
+        for i, slot in enumerate(slots):
+            if slot:
+                yield slot - 1, values[start + i]
+                base = slot
+        earlier.append(page)
+
+
+@lru_cache(maxsize=1)
 def _frame_bootstrap():
     data = _verified_catalogue("c11_frame", "6087b8a455307a61ee41249b89bbedfeab3a120a63cf9d2dedf3a4dfc80d7340")
     if data["flow_sha256"] != hashlib.sha256((ROOT / "src/compiler/c11_flow.mncs").read_bytes()).hexdigest():
@@ -651,7 +700,7 @@ class C11Emitter:
         # A cold build uses projections for itself and all later emitters.
         # Earlier emitters can already execute. The two ordering seeds need
         # every projection because both participate in compiling the others.
-        chain = ("c11_integer", "c11_scalar", "c11_rule", "c11_constant", "c11_transfer", "c11_frame", "c11_declaration")
+        chain = ("c11_integer", "c11_scalar", "c11_rule", "c11_constant", "c11_transfer", "c11_frame", "c11_declaration", "c11_register")
         self.ordering_seed = seed_name in ("artifact_order", "c11_schedule")
         self.projections = chain if self.ordering_seed else (
             chain[chain.index(seed_name):] if seed_name in chain else ())
@@ -882,21 +931,12 @@ class C11Emitter:
         val_var: dict[str, str] = {}
         val_ct: dict[str, str] = {}
 
-        def reg_val(vid: str, ty: Any) -> None:
-            if vid not in val_var:
-                name, declaration = self._frame("local", len(val_var))
-                val_var[vid] = name
-                val_ct[vid] = self.c_type(ty)
-                lines.append(declaration.format(type=val_ct[vid]))
-
-        for inp in fn.get("inputs", []):
-            reg_val(inp["identity"], inp["ty"])
-        for blk in fn.get("blocks", []):
-            for p in blk.get("parameters", []):
-                reg_val(p["identity"], p["ty"])
-            for ins in blk.get("instructions", []):
-                for o in ins.get("outputs", []):
-                    reg_val(o["identity"], o["ty"])
+        for slot, value in _registrations(fn, "c11_register" in self.projections):
+            vid = value["identity"]
+            name, declaration = self._frame("local", slot)
+            val_var[vid] = name
+            val_ct[vid] = self.c_type(value["ty"])
+            lines.append(declaration.format(type=val_ct[vid]))
 
         for i, inp in enumerate(fn.get("inputs", [])):
             lines.append(self._frame("argument", i)[1].format(value=val_var[inp["identity"]]))
