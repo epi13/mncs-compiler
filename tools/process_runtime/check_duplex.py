@@ -7,7 +7,7 @@ import tempfile
 from check import build, seq
 
 
-def run(args, root, exe, a, b, cancel=False):
+def run(args, root, exe, a, b, cancel=False, broken=False):
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         inputs = root / "args"
         inputs.write_text(json.dumps([seq(bytes(exe)), seq(tmp.encode()), seq(a), seq(b),
@@ -25,10 +25,10 @@ def run(args, root, exe, a, b, cancel=False):
         events = [e["provenance"] for e in call["effects"]]
         status = fields["error"]["integer"]["value"]
         print("status", status, "effects", len(events), events[-2:], flush=True)
-        if status != (8 if cancel else 0) or not fields["cleaned"]["boolean"]["value"]:
+        if status != (11 if broken else 8 if cancel else 0) or not fields["cleaned"]["boolean"]["value"]:
             raise ValueError([(p.name,p.stat().st_size) for p in Path(tmp).iterdir()])
         assert sum("process_reap" in e for e in events) == 2
-        assert sum("process_cancel" in e for e in events) == (2 if cancel else 0)
+        assert sum("process_cancel" in e for e in events) == (2 if cancel or broken else 0)
         return [dict(fields[k]["record"]["fields"]) for k in ("left","right")]
 
 
@@ -54,3 +54,6 @@ if __name__ == "__main__":
         assert not truncated["stderr_truncated"]["boolean"]["value"]
         assert early["stdout"] == seq(b"E") and early["code"]["byte"]["value"] == 127
         assert not early["stdout_truncated"]["boolean"]["value"]
+        broken = root / "broken"
+        build(broken, "broken_lane.c")
+        run(args, root, broken, b"A", b"B", broken=True)

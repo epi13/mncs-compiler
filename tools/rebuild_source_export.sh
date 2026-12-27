@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Fedora x86-64 bootstrap from the reviewed generated C export.
+set -euo pipefail
+umask 077
+if (( $# != 2 )); then
+    echo 'usage: rebuild_source_export.sh FULL_C_GZ NEW_EXECUTABLE' >&2
+    exit 2
+fi
+tools=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+gzip -dc -- "$1" | head -c 32637214 >"$work/full.c"
+digest=$(sha256sum <"$work/full.c")
+[[ ${digest%% *} == 0bb7a2d7e7c60c8e558c9231623f551ebc27f007c0ff2551d4c64efd51811acb ]] ||
+    { echo 'unrecognized source export' >&2; exit 1; }
+clang -std=c11 -O1 -I"$work" -c "$tools/source_files.c" -o "$work/files.o"
+bash "$tools/link_source_object.sh" "$work/files.o" "$2"
