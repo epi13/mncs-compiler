@@ -63,3 +63,17 @@ for the shared-session rendezvous. Each contained child publishes a unique
 marker and waits for the peer before writing distinct results. The fixture
 holds both processes briefly to make launch observation reliable. Unknown
 fast exits stay unconfirmed. The second run cancels and reaps both children.
+
+### Two live targets
+
+Build bind.c with MNCS_LIVE, MNCS_PAIR and optionally MNCS_PROMPT. The
+VM stream_pair owner supplies lane 0 or 1 as a private first argument.
+Each producer owns separate spool files in the same mode 0700 workspace.
+A lane acknowledges stable windows independently and the other can keep
+making progress. Run check_duplex.py with VM_REPO and LANGUAGE_LIBRARY.
+The cross-ack fixture requires both prompts before either child can
+finish. The suite also checks paired cancellation, asymmetric exit 127
+and truncation while draining. For native MNCS workers set MNCS_PROGRAM
+to the absolute launcher and define MNCS_WORKER_APP, MNCS_WORKER_LIB
+and MNCS_WORKER_STD as trusted absolute paths. That profile supplies a
+fixed run-app argument vector without guest flags or nested grants.

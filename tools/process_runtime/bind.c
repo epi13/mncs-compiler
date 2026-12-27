@@ -25,7 +25,34 @@ static int send_all(int fd, const uint8_t *p, size_t n) {
     return 0;
 }
 
-#ifdef MNCS_LIVE
+#ifdef MNCS_PAIR
+#ifndef MNCS_LIVE
+#error paired transport requires live mode
+#endif
+static char lane;
+static int paired_file(char kind, int flags) {
+    char name[] = {lane, kind, 0};
+    int fd = open(name, flags|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
+    struct stat st;
+    if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) ||
+        st.st_nlink != 1 || st.st_uid != geteuid() || st.st_size) return -1;
+    return fd;
+}
+static int marker_fd, ack_fd;
+static int checkpoint(int round, int eof) {
+    unsigned char item = eof ? 'e' : 'r';
+    if (round >= 10 || send_all(marker_fd, &item, 1)) return 0;
+    struct timespec pause = {0, 10000000};
+    for (int i = 0; i < 500; ++i) {
+        unsigned char ack;
+        ssize_t n = pread(ack_fd, &ack, 1, round);
+        if (n == 1) return ack == 1;
+        if (n < 0 && errno != EINTR) return 0;
+        nanosleep(&pause, NULL);
+    }
+    return 0;
+}
+#elif defined(MNCS_LIVE)
 // Publish a stable prefix. Do not consume another pipe block before
 // the supervisor has acknowledged its reads. EOF also yields a barrier.
 static int checkpoint(int round, int eof) {
@@ -101,16 +128,36 @@ int main(int argc, char **argv) {
     struct stat dir;
     if (!argc || MNCS_PROGRAM[0] != '/' || stat(".", &dir) ||
         dir.st_uid != geteuid() || (dir.st_mode & 077) || !released()) return 111;
+#ifdef MNCS_PAIR
+    if (argc < 2 || (argv[1][0] != '0' && argv[1][0] != '1') || argv[1][1]) return 111;
+    lane = argv[1][0];
+    ++argv;
+    marker_fd = paired_file('m', O_WRONLY|O_APPEND);
+    ack_fd = paired_file('a', O_RDONLY);
+    if (marker_fd < 0 || ack_fd < 0) return 111;
+#endif
     int pipes[2][2], files[2], error[2];
     if (pipe2(error, O_CLOEXEC)) return 111;
     for (int i = 0; i < 2; ++i) {
+#ifdef MNCS_PAIR
+        files[i] = paired_file(i ? 'e' : 'o', O_WRONLY|O_APPEND);
+#else
         files[i] = open(i ? "err" : "out", O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC|O_NOFOLLOW, 0600);
+#endif
         if (files[i] < 0 || pipe2(pipes[i], O_CLOEXEC)) return 111;
     }
     pid_t pid = fork();
     if (pid < 0) return 111;
     if (!pid) {
+#ifdef MNCS_WORKER_APP
+        // A fixed pure worker. Never pass through guest arguments to a CLI.
+        char *worker[] = {MNCS_PROGRAM, "run-app", MNCS_WORKER_APP,
+            "--library", MNCS_WORKER_LIB, "--library", MNCS_WORKER_STD,
+            "--step-budget", "10000000", "--", NULL};
+        argv = worker;
+#else
         argv[0] = MNCS_PROGRAM;
+#endif
         if (dup2(pipes[0][1], 1) >= 0 && dup2(pipes[1][1], 2) >= 0)
             execv(MNCS_PROGRAM, argv);
         uint8_t failed = 1;
