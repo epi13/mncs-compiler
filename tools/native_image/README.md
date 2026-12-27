@@ -79,3 +79,45 @@ matched the existing pins and passed 144 comparisons each. The original
 two-source grant retained its 2056-byte image. The staged mode depends
 on a reviewed compiler executable. It does not reduce the monolithic
 source entry's measured cost or establish bootstrap independence.
+
+## Grant-free source application
+
+On Linux AMD64, use the current Stdlib and VM checkouts and a trusted
+Gen-10 application runner. Run one construction at a time with a memory
+limit. From the compiler root, the following example compiles a source
+unit and publishes an executable at a fresh path.
+
+```sh
+tools/native_image/construct.sh "$VM_REPO" "$STDLIB_REPO/library" \
+    tests/fixtures/native_chain.mncs \
+    mncs:0.2:function:mncs.compiler.live.native_chain::reuse \
+    e490e726bf8176ab96605608cb89df3fbed1b91200e8a7b680613f53869c42d3 \
+    ./reuse
+```
+
+The application takes source bytes on stdin (1–1024 bytes) and three
+arguments, the logical basename, callable identity and reviewed image
+digest. The digest binds the compiled bytecode payload. The operator
+must independently approve the two-u64 input and u64 output ABI. The
+application refuses a malformed pin before compilation, and rejects a
+different payload or unsupported lowering before writing any ELF bytes.
+The binary application output is limited to 1024 bytes. The shell script
+supplies the emitter library and publishes the completed ELF through an
+exclusive hard link in a trusted output directory. It leaves an existing
+destination alone. No guest filesystem or process grants are requested.
+
+This entry uses the project compiler, serializer, VM loader and native
+emitter in one MNCS application. It needs no files compiler, generated
+C translation unit, assembler, external linker or intermediate image.
+The installed Gen-10 runner still elaborates and executes the application.
+This is a bounded source compiler for the scalar profile above.
+
+For differential qualification, run the following commands serially.
+The harness checks the ELF digest before executing it, compares 144
+boundary pairs and 1024 seeded full-width pairs, checks all 16 short record
+lengths, and verifies refusal to replace the output.
+
+```sh
+python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" reuse --application
+python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" reuse --application --wrong-pin
+```

@@ -1,5 +1,7 @@
 mncs 0.19;
 module mncs.compiler.native_source.v1;
+use mncs.std.application.v1 as app;
+use mncs.std.hex.v1 as hex;
 use mncs.compiler.native_image.v1 as native;
 use mncs.compiler.source_image.v1 as source;
 use mncs.compiler.project_wire.v1 as wire;
@@ -11,4 +13,30 @@ fn construct(key: [byte; up_to 256], text: [byte; up_to 1024],
     let file: wire.Input = wire.Input { key: key, size: text.len };
     let image: [byte; up_to 4096] = source.compile_sources([file],[text],target);
     return native.emit(image,pin);
+}
+
+// Source on stdin, logical key, callable identity and independently
+// reviewed image digest in argv. No filesystem or process authority.
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
+    if ctx.argv_count != 3 || ctx.stdin.len == 0 { return app.failure([65],2); }
+    let key: [byte; up_to 1024] = ctx.argv[0];
+    let target: [byte; up_to 1024] = ctx.argv[1];
+    let expected: [byte; up_to 1024] = ctx.argv[2];
+    if key.len == 0 || key.len > 256 || target.len == 0 || target.len > 512 || expected.len != 64 {
+        return app.failure([65],2);
+    }
+    iterate i up_to 32 carrying pin: [byte;32] = [0;32] {
+        let pair: hex.HexByte = hex.decode_byte(expected[2*i],expected[2*i+1]);
+        if !pair.valid { return app.failure([80],3); }
+        next pin = replace(pin,i,pair.value);
+    }
+    let kb: [byte;256] = [0;256];
+    let tb: [byte;512] = [0;512];
+    let label: [byte;256] = copy_span(kb,0,key,0,key.len);
+    let name: [byte;512] = copy_span(tb,0,target,0,target.len);
+    let code: [byte; up_to 4096] = construct(label[0..key.len],ctx.stdin,name[0..target.len],pin);
+    if code.len == 0 || code.len > 1024 { return app.failure([69],4); }
+    let blank: [byte;1024] = [0;1024];
+    let output: [byte;1024] = copy_span(blank,0,code,0,code.len);
+    return app.success(output[0..code.len]);
 }

@@ -25,4 +25,25 @@ input comparisons. This is elapsed time under contention, not a standalone
 benchmark. The RSS sample above is a lower bound on peak usage. The source
 closure used the pure emit module from 029cc28 before addition of its
 application entry. The same emitter code and the later application produced
-identical bytes. The second direct target remains unqualified.
+identical bytes. At that point the second direct target was still unqualified.
+
+## Direct binary application, second target
+
+The grant-free source.json application now qualifies reuse through the
+same project compiler and emitter. The default cached run exhausted a
+12 GiB memory cgroup during cache publication after 563 seconds. The
+unfinished artifact.json occupied 1,490,821,120 bytes. There was no ELF.
+The launcher now uses --no-cache. Under the same one-CPU, 12 GiB,
+zero-swap scope the uncached application completed in 590.72 seconds
+at 11,356,252 KiB peak resident memory. The resulting 427-byte Linux
+AMD64 ELF matched SHA-256
+e86b0dd196e82fbd93b7c0fc817c1b5d15f0be991e319e2ce2572ef38091e3b8
+and passed all 144 operand pairs. Disabling cache publication avoided
+the observed failure. These runs do not isolate the source of the
+remaining high memory use. The installed Gen-10 application runner and
+its frontend are still required. Full compiler self-construction remains open.
+
+The extended harness also passed 1024 seeded random operand pairs and
+refused all input lengths from 0 to 15. A separate run with the same
+source, target and an all-zero image pin returned application status 4
+and diagnostic E, with no published executable.
