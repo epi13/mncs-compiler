@@ -1,0 +1,14 @@
+mncs 0.19;
+module mncs.compiler.native_source.v1;
+use mncs.compiler.native_image.v1 as native;
+use mncs.compiler.source_image.v1 as source;
+use mncs.compiler.project_wire.v1 as wire;
+
+// One bounded source unit. Compile and seal inside the same MNCS call.
+// The caller independently admits the image digest and scalar ABI.
+fn construct(key: [byte; up_to 256], text: [byte; up_to 1024],
+             target: [byte; up_to 512], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
+    let file: wire.Input = wire.Input { key: key, size: text.len };
+    let image: [byte; up_to 4096] = source.compile_sources([file],[text],target);
+    return native.emit(image,pin);
+}

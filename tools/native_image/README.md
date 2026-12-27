@@ -39,3 +39,24 @@ foreign pin, truncated image, altered payload, checked arithmetic and short
 record tests. The files compiler is used only to produce qualification inputs.
 The command above uses no Python, assembler, C compiler, linker or guest
 process/filesystem grants. The Gen-10 application launcher remains required.
+
+## Single-call bounded source experiment
+
+Run one case at a time in an isolated high-memory workspace. From the
+compiler root use the current Stdlib library for the compiler lexer.
+
+```sh
+python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" mix
+```
+
+The pure construct entry in source.mncs takes a source key (up to 256
+bytes), one source unit (up to 1024 bytes), a fully qualified target
+(up to 512 bytes) and an independently trusted 32-byte image pin. It
+calls the project source compiler and feeds its sealed output directly
+to the VM decoder and the native emitter. No compiler subprocess, process
+grant, intermediate file, external assembler or linker is used by construct.
+The test harness supplies arguments and verifies the resulting ELF.
+Gen-10 still elaborates and runs the construction entry on research
+bytecode. See pressure/0040-native-construction.md for the high memory
+cost and the scope of the measured result. Only mix is qualified through
+this combined path. The harness imposes a 900-second timeout.
