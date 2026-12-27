@@ -1,0 +1,47 @@
+mncs 0.19;
+module mncs.compiler.c11_driver.v1;
+use mncs.compiler.c11_runtime.v1 as runtime;
+
+// Unit groups are header, forward declarations, types, printer prototypes,
+// function prototypes, printer bodies, function bodies and driver, in order.
+// Output slot 16 inserts the result printer between runtime sections.
+record Plan {
+    error: u64, header: [u64; up_to 7], order: [u64; up_to 8],
+    driver: [u64; up_to 3], output: [u64; up_to 3], argument: u64, invoke: u64,
+    name: [byte; up_to 32], alias: [byte; up_to 96], parameter: [byte; up_to 64],
+    check: [byte; up_to 192], wrapper: [byte; up_to 256]
+}
+
+fn guard(exact: bool) -> (result: [byte; up_to 192]) {
+    if exact {
+        //     if ({arg}.len != {bound}ULL || ({arg}.len && !{arg}.data)) mncs_trap("invalid byte span");
+        return [32,32,32,32,105,102,32,40,123,97,114,103,125,46,108,101,110,32,33,61,32,123,98,111,117,110,100,125,85,76,76,32,124,124,32,40,123,97,114,103,125,46,108,101,110,32,38,38,32,33,123,97,114,103,125,46,100,97,116,97,41,41,32,109,110,99,115,95,116,114,97,112,40,34,105,110,118,97,108,105,100,32,98,121,116,101,32,115,112,97,110,34,41,59,10];
+    }
+    //     if ({arg}.len > {bound}ULL || ({arg}.len && !{arg}.data)) mncs_trap("invalid byte span");
+    return [32,32,32,32,105,102,32,40,123,97,114,103,125,46,108,101,110,32,62,32,123,98,111,117,110,100,125,85,76,76,32,124,124,32,40,123,97,114,103,125,46,108,101,110,32,38,38,32,33,123,97,114,103,125,46,100,97,116,97,41,41,32,109,110,99,115,95,116,114,97,112,40,34,105,110,118,97,108,105,100,32,98,121,116,101,32,115,112,97,110,34,41,59,10];
+}
+
+fn plan(frozen: bool, embedded: bool, page: bool, writer: bool, one_result: bool,
+        scalar: bool, sequence: bool, octets: bool, exact: bool) -> (result: Plan) {
+    let p: runtime.Profile = runtime.profile(frozen);
+    let base: Plan = Plan { error: 0, header: p.header, order: [0,1,2,3,4,5,6,7],
+        driver: p.driver, output: [p.output[0], 16, p.output[1]], argument: p.output[3],
+        // a_{i}
+        invoke: p.output[4], name: [97,95,123,105,125], alias: [], parameter: [], check: [], wrapper: [] };
+    if page {
+        if !writer || embedded { return Plan { ..base, error: 1 }; }
+        return Plan { ..base, output: [p.output[2]] };
+    }
+    if !embedded { return base; }
+    if !one_result { return Plan { ..base, error: 2 }; }
+    if sequence && !octets { return Plan { ..base, error: 3 }; }
+    if !sequence && !scalar { return Plan { ..base, error: 4 }; }
+    let check: [byte; up_to 192] = select(sequence, guard(exact), []);
+    return Plan { ..base, order: [0,1,2,4,6,7], driver: [], output: [],
+        // arg_{i} | typedef {type} mncs_input_{i};
+        name: [97,114,103,95,123,105,125], alias: [116,121,112,101,100,101,102,32,123,116,121,112,101,125,32,109,110,99,115,95,105,110,112,117,116,95,123,105,125,59,10],
+        // mncs_input_{i} {arg}
+        parameter: [109,110,99,115,95,105,110,112,117,116,95,123,105,125,32,123,97,114,103,125], check: check,
+        // typedef {result} mncs_result; {aliases}static mncs_result mncs_entry({params}) {{ {checks}    return {entry}({args}); }}
+        wrapper: [116,121,112,101,100,101,102,32,123,114,101,115,117,108,116,125,32,109,110,99,115,95,114,101,115,117,108,116,59,10,123,97,108,105,97,115,101,115,125,115,116,97,116,105,99,32,109,110,99,115,95,114,101,115,117,108,116,32,109,110,99,115,95,101,110,116,114,121,40,123,112,97,114,97,109,115,125,41,32,123,123,10,123,99,104,101,99,107,115,125,32,32,32,32,114,101,116,117,114,110,32,123,101,110,116,114,121,125,40,123,97,114,103,115,125,41,59,10,125,125] };
+}

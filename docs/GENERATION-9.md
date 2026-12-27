@@ -318,6 +318,13 @@ still walks the argument and result schemas to emit typed reads and writes.
 The [runtime replay](../evidence/gen10-native/runtime-replay.json) compares
 both compiler profiles and all seven bootstrap tools with their pinned C.
 
+The [driver planner](../src/compiler/c11_driver.mncs) chooses the section
+order and output path for each translation unit. It also supplies the
+embedded entry template, argument aliases and checks for exact and bounded
+byte spans. The host binds C names, types and bounds and inserts the
+typed reader and printer bodies. The [driver replay](../evidence/gen10-native/driver-replay.json)
+compares 92 generated programs and 44 refusals across both profiles.
+
 [Typed wire codecs](../src/compiler/c11_codec.mncs) provide 57 C forms
 for scalar reads, aggregate traversal, variant dispatch and JSON output.
 The [codec traversal planner](../src/compiler/c11_codec_walk.mncs) chooses
@@ -445,7 +452,7 @@ The driver passes the eight chaining words to the next page and never
 reuses state between messages. Bootstrap trust checks still use an
 independent host digest. See the [digest replay](../evidence/gen10-native/digest-replay.json).
 
-Thirty executable tools support discovery, packaging and C11 lowering. Their
+Thirty-one executable tools support discovery, packaging and C11 lowering. Their
 compressed VM seeds in [artifacts/gen9](../artifacts/gen9) break this cycle. Gen 10 produced
 the seeds for the shared Gen 9 and Gen 10 transport. The
 [encoder receipt](../evidence/gen9-native-20261225/project_wire.json),
@@ -476,8 +483,9 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [transfer emitter receipt](../evidence/gen9-native-20261225/c11_transfer.json),
 [function frame receipt](../evidence/gen9-native-20261225/c11_frame.json),
 [declaration receipt](../evidence/gen9-native-20261225/c11_declaration.json),
-[SSA registration receipt](../evidence/gen9-native-20261225/c11_register.json) and
-[codec traversal receipt](../evidence/gen9-native-20261225/c11_codec_walk.json)
+[SSA registration receipt](../evidence/gen9-native-20261225/c11_register.json),
+[codec traversal receipt](../evidence/gen9-native-20261225/c11_codec_walk.json) and
+[driver receipt](../evidence/gen9-native-20261225/c11_driver.json)
 pin the ordered source digests, target, producer, artifact, C11 and ELF.
 The bootstrap checks local compiler sources and the decompressed artifact,
 then reuses the executable only if its digest matches. Rebuilding the
@@ -485,7 +493,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all thirty
+input reader to reproduce historical bytes. Newly emitted programs and all thirty-one
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -545,6 +553,8 @@ std=../mncs-stdlib/library/std
     tests/c11_register_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_codec_walk.mncs \
     tests/c11_codec_walk_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_runtime.mncs \
+    --dependency src/compiler/c11_driver.mncs tests/c11_driver_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_runtime.mncs \
     tests/c11_runtime_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_codec.mncs \

@@ -1,0 +1,25 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_driver;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_driver.v1 as driver;
+
+test output_profiles() -> (result: TestResult) {
+    let current: driver.Plan = driver.plan(false, false, false, false, true, true, false, false, false);
+    let frozen: driver.Plan = driver.plan(true, false, false, false, true, true, false, false, false);
+    let raw: driver.Plan = driver.plan(false, false, true, true, true, true, false, false, false);
+    let bad: driver.Plan = driver.plan(false, false, true, false, true, true, false, false, false);
+    return from_assertion(equals_bool(true, current.driver.len == 3 && frozen.driver.len == 2 &&
+        current.output[1] == 16 && current.output[2] != frozen.output[2] &&
+        raw.output.len == 1 && raw.output[0] == 12 && bad.error == 1, 12109));
+}
+
+test embedded_spans() -> (result: TestResult) {
+    let exact: driver.Plan = driver.plan(false, true, false, false, true, false, true, true, true);
+    let limit: driver.Plan = driver.plan(false, true, false, false, true, false, true, true, false);
+    let bad: driver.Plan = driver.plan(false, true, false, false, true, false, true, false, false);
+    let unsupported: driver.Plan = driver.plan(false, true, false, false, true, false, false, false, false);
+    let void_result: driver.Plan = driver.plan(false, true, false, false, false, true, false, false, false);
+    return from_assertion(equals_bool(true, exact.check.len > 0 && exact.check != limit.check &&
+        exact.wrapper.len > 0 && bad.error == 3 && unsupported.error == 4 && void_result.error == 2, 12110));
+}

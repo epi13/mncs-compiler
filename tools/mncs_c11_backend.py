@@ -235,6 +235,28 @@ def runtime_catalogue():
 
 
 @lru_cache(maxsize=1)
+def _driver_bootstrap():
+    data = _verified_catalogue("c11_driver", "46bbc2cd92ca0b0e7ff3728bbfffb7f2a2c40aaf062a34d8370062c43afaf4eb")
+    if data["runtime_sha256"] != hashlib.sha256((ROOT / "src/compiler/c11_runtime.mncs").read_bytes()).hexdigest():
+        raise ValueError("stale driver runtime source")
+    return data["plans"]
+
+
+def _decode_driver(plan):
+    return {k: bytes(v).decode("ascii") if k in ("name", "alias", "parameter", "check", "wrapper") else v
+            for k, v in plan.items()}
+
+
+@lru_cache(maxsize=256)
+def _driver_plan(request, seed):
+    from bootstrap_gen9 import run_tool
+
+    if seed:
+        return _driver_bootstrap()[request.hex()]
+    return _decode_driver(run_tool("c11_driver", request))
+
+
+@lru_cache(maxsize=1)
 def _scalar_bootstrap():
     data = _verified_catalogue("c11_scalar", "c485ac6ff94ed188aae0d07ea02f6bfa459224d83b15ec1277ae1d8246fef7a4")
     for field, module in (("operators", "scalar_ops"), ("conversions", "c11_conversions")):
@@ -715,7 +737,7 @@ class C11Emitter:
         # A cold build uses projections for itself and all later emitters.
         # Earlier emitters can already execute. The two ordering seeds need
         # every projection because both participate in compiling the others.
-        chain = ("c11_integer", "c11_scalar", "c11_rule", "c11_constant", "c11_transfer", "c11_frame", "c11_declaration", "c11_register", "c11_codec_walk")
+        chain = ("c11_integer", "c11_scalar", "c11_rule", "c11_constant", "c11_transfer", "c11_frame", "c11_declaration", "c11_register", "c11_codec_walk", "c11_driver")
         self.ordering_seed = seed_name in ("artifact_order", "c11_schedule")
         self.projections = chain if self.ordering_seed else (
             chain[chain.index(seed_name):] if seed_name in chain else ())
@@ -1287,13 +1309,27 @@ class C11Emitter:
         """Embed typed case data and share the standalone driver's input reader."""
         return self._emit_driver(entry_fn_id, False, cases)
 
-    def _runtime_parts(self, group):
-        data = runtime_catalogue()
-        profile = data["frozen" if self.bootstrap_compat else "current"]
-        return [data["sections"][i] for i in profile[group]]
+    def _driver(self, *, embedded=False, page=False, writer=False, one_result=True, ty=None):
+        seq = ty.get("sequence") if isinstance(ty, dict) else None
+        scalar = not isinstance(ty, dict) or "integer" in ty or "float" in ty
+        bound = seq["bound"] if seq is not None else {}
+        request = bytes((self.bootstrap_compat, embedded, page, writer, one_result, scalar, seq is not None,
+                         seq is not None and seq["element"] in ("byte", "Byte"), "exact" in bound or "Exact" in bound))
+        plan = _driver_plan(request, "c11_driver" in self.projections)
+        if plan["error"]:
+            reason = {1: "byte page requires artifact JSON writer", 2: "embedded entry requires one result",
+                      3: "embedded sequence requires bytes", 4: "unsupported embedded argument"}
+            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", reason[plan["error"]])
+        return plan
 
-    def _runtime_c_header(self) -> str:
-        return "".join(self._runtime_parts("header"))
+    def _runtime_c_header(self, plan=None) -> str:
+        sections = runtime_catalogue()["sections"]
+        return "".join(sections[i] for i in (plan or self._driver())["header"])
+
+    def _translation_unit(self, plan, protos, bodies, driver):
+        groups = ([self._runtime_c_header(plan)], self.forward_decls, self.type_defs, self.print_protos,
+                  protos, self.print_bodies, bodies, [driver])
+        return "\n\n".join(part for i in plan["order"] for part in groups[i]) + "\n"
 
     def _module_functions(self) -> tuple[list[str], list[str]]:
         self.check_capabilities()
@@ -1332,29 +1368,22 @@ class C11Emitter:
                 if "mncs_arena_" in body:
                     raise C11LoweringError("REFUSED_ARENA_REQUIRED", fn["identity"])
         entry = self.fn_by_id[entry_fn_id]
-        if len(entry.get("outputs", [])) != 1:
-            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "embedded entry requires one result")
-        aliases = [f"typedef {self.c_type(entry['outputs'][0]['ty'])} mncs_result;"]
-        params, args, checks = [], [], []
+        plan = self._driver(embedded=True, one_result=len(entry.get("outputs", [])) == 1)
+        result = self.c_type(entry["outputs"][0]["ty"])
+        aliases, params, args, checks = [], [], [], []
         for i, inp in enumerate(entry.get("inputs", [])):
             ty = inp["ty"]
-            arg = f"arg_{i}"
-            aliases.append(f"typedef {self.c_type(ty)} mncs_input_{i};")
-            params.append(f"mncs_input_{i} {arg}")
+            ct = self.c_type(ty)
+            item = self._driver(embedded=True, ty=ty)
+            arg = item["name"].format(i=i)
+            aliases.append(item["alias"].format(type=ct, i=i))
+            params.append(item["parameter"].format(i=i, arg=arg))
             args.append(arg)
-            if isinstance(ty, dict) and "sequence" in ty:
-                seq = ty["sequence"]
-                if seq["element"] not in ("byte", "Byte"):
-                    raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "embedded sequence requires bytes")
-                bound = seq["bound"]
-                op = "!=" if "exact" in bound or "Exact" in bound else ">"
-                checks.append(f'    if ({arg}.len {op} {_bound_ceiling(bound)}ULL || ({arg}.len && !{arg}.data)) mncs_trap("invalid byte span");')
-            elif isinstance(ty, dict) and not ("integer" in ty or "float" in ty):
-                raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "unsupported embedded argument")
-        wrapper = ["static mncs_result mncs_entry(" + (", ".join(params) or "void") + ") {",
-                   *checks, f"    return {self.fn_c_names[entry_fn_id]}({', '.join(args)});", "}"]
-        return "\n\n".join([self._runtime_c_header(), *self.forward_decls, *self.type_defs,
-                            *protos, *bodies, "\n".join(aliases + wrapper)]) + "\n"
+            if item["check"]:
+                checks.append(item["check"].format(arg=arg, bound=_bound_ceiling(ty["sequence"]["bound"])))
+        wrapper = plan["wrapper"].format(result=result, aliases="".join(aliases), params=", ".join(params) or "void",
+                                         checks="".join(checks), entry=self.fn_c_names[entry_fn_id], args=", ".join(args))
+        return self._translation_unit(plan, protos, bodies, wrapper)
 
     def emit_runtime_binary(self, entry_fn_id: str, *, byte_page=False) -> str:
         """Emit a standalone ISO C11 program taking runtime binary wire args from argv[1]
@@ -1362,16 +1391,16 @@ class C11Emitter:
         return self._emit_driver(entry_fn_id, byte_page, None)
 
     def _emit_driver(self, entry_fn_id, byte_page, cases):
-        if byte_page and entry_fn_id != "mncs:0.2:function:mncs.compiler.artifact_json.v1::emit":
-            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "byte page requires artifact JSON writer")
+        plan = self._driver(page=byte_page, writer=entry_fn_id == "mncs:0.2:function:mncs.compiler.artifact_json.v1::emit")
         fn_protos, fn_bodies = self._module_functions()
         entry_fn = self.fn_by_id[entry_fn_id]
         entry_cname = self.fn_c_names[entry_fn_id]
         ret_ty = entry_fn["outputs"][0]["ty"]
         ret_ct = self.c_type(ret_ty)
 
-        reader, main, *checks = self._runtime_parts("driver")
-        output_start, output_end, page_output, argument, invoke = self._runtime_parts("output")
+        sections = runtime_catalogue()["sections"]
+        reader, main, *checks = (sections[i] for i in plan["driver"])
+        argument, invoke = sections[plan["argument"]], sections[plan["invoke"]]
         if cases is not None:
             main = _encode_arguments(self._case_items(entry_fn, cases), True).decode("ascii")
         # Preserve logical line indices used to name generated temporaries.
@@ -1379,24 +1408,20 @@ class C11Emitter:
         call_args = []
         for ai, inp in enumerate(entry_fn.get("inputs", [])):
             ct = self.c_type(inp["ty"])
-            aname = f"a_{ai}"
+            aname = plan["name"].format(i=ai)
             driver.append(argument.format(type=ct, name=aname))
             self._emit_bin_reader_for_type(inp["ty"], aname, driver, indent="    ")
             call_args.append(aname)
         driver[1:1] = self.read_protos + self.read_bodies
         driver.extend(checks)
         driver.append(invoke.format(type=ret_ct, entry=entry_cname, args=", ".join(call_args)))
-        if byte_page:
-            driver.append(page_output)
-        else:
-            driver.append(output_start)
-            self._emit_json_printer(ret_ty, "res", driver, indent="    ")
-            driver.append(output_end)
+        for section in plan["output"]:
+            if section == 16:
+                self._emit_json_printer(ret_ty, "res", driver, indent="    ")
+            else:
+                driver.append(sections[section])
+        return self._translation_unit(plan, fn_protos, fn_bodies, "\n".join(driver))
 
-        runtime = self._runtime_c_header()
-        return "\n\n".join(
-            [runtime] + self.forward_decls + self.type_defs + self.print_protos + fn_protos + self.print_bodies + fn_bodies + ["\n".join(driver)]
-        ) + "\n"
 
 def c11_value_to_native_vm_emit(val: Any) -> Any:
     """Convert C11 JSON output ({"disc": d, "payload": ...}) into the `$v`/`$p` dict
