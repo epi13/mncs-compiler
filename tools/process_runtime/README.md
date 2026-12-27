@@ -32,5 +32,12 @@ The target status is independent of the adapter's successful exit.
 
 The Fedora integration test checks twelve cases, including five separate
 fast exits, exact-cap binary data, and 65536 stdout plus 131072 stderr
-bytes with both prefixes checked. The MNCS consumer retrieves pages
-after reap. Interactive delivery during execution remains open.
+bytes with both prefixes checked. By default the MNCS consumer retrieves pages
+after reap. For a live first block build with -DMNCS_LIVE and call transact(req,true).
+
+The live binding holds the first nonempty read (or EOF for empty streams)
+stable behind ready until the owner creates ack. The owner consumes
+64-byte pages before release and checks that the final streams extend
+those exact prefixes. The acknowledgement wait is bounded. The integration
+test uses this mode and checks the effect ordering. This is one barrier
+per invocation. Additional data drains concurrently through EOF.

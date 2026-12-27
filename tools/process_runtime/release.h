@@ -1,9 +1,9 @@
 // Cooperative launch in a fresh, private working directory. The supervisor
 // creates go only after acquiring the contained child. Never execute a command.
-static int released(void) {
+static int wait_for_release(const char *name) {
     struct timespec pause = {0, 10000000};
     for (int i = 0; i < 500; ++i) {
-        int fd = open("go", O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+        int fd = open(name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
         if (fd >= 0) {
             struct stat st;
             char b[2];
@@ -16,3 +16,5 @@ static int released(void) {
     }
     return 0;
 }
+
+static int released(void) { return wait_for_release("go"); }

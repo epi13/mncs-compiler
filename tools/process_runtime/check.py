@@ -38,7 +38,7 @@ def main():
             target = (root if name in ("producer", "missing") else Path("/usr/bin")) / name
             exe = root / ("bound-" + name)
             if not exe.exists():
-                build(exe, "bind.c", f'-DMNCS_PROGRAM="{target}"')
+                build(exe, "bind.c", "-DMNCS_LIVE", f'-DMNCS_PROGRAM="{target}"')
             cwd = root / str(i)
             cwd.mkdir(mode=0o700)
             inputs = root / "args"
@@ -52,8 +52,12 @@ def main():
             fields = dict(call["returned"][0]["record"]["fields"])
             trace = [e["provenance"] for e in call["effects"]]
             if not ("status=Running" in trace[1] and "path:go " in trace[2]
-                    and "status=Exited:cleanup=Some(true)" in trace[3]):
-                raise ValueError(trace[:4])
+                    and any("status=Exited:cleanup=Some(true)" in e for e in trace)):
+                raise ValueError(trace[:4]+trace[-3:])
+            ack = next(j for j, e in enumerate(trace) if "path:ack " in e)
+            reap = next(j for j, e in enumerate(trace) if "process_reap" in e)
+            if ack >= reap or ((out or err) and not any("path:out " in e or "path:err " in e for e in trace[:ack])):
+                raise ValueError("no live prefix before reap")
             if (fields["error"]["integer"]["value"] != (4 if name == "missing" else 0)
                     or fields["code"]["byte"]["value"] != code
                     or fields["signalled"]["boolean"]["value"] != (data == b"s")):
@@ -62,7 +66,7 @@ def main():
                 if (fields[key] != seq(expected)
                         or fields[key+"_truncated"]["boolean"]["value"] != (data == b"b")):
                     raise ValueError((i, key))
-            print(i, name, code, len(out), len(err), trace[1], trace[3], flush=True)
+            print(i, name, code, len(out), len(err), ack, reap, trace[reap], flush=True)
 
 
 if __name__ == "__main__":
