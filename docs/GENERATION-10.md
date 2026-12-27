@@ -7,6 +7,11 @@ A green compiler run alone cannot establish that a repository is host-free.
 
 ## Rebuild and use
 
+The [Alpine division and remainder candidate](../pressure/0036-literal-divmod.md)
+has a different compiler source closure. Run the historical commands below
+from an unmodified checkout at `13561732c19ee790e486b551a501d69a8c5692f1`.
+For candidate verification use the isolated replay in the linked note.
+
 From the Compiler checkout on the qualified host, use a fresh work directory.
 The [receipt](../evidence/gen10-native/receipt.json) pins the parent ELF,
 ordered sources, compiler revision, VM, GCC and both outputs.

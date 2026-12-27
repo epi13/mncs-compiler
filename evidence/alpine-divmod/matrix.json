@@ -1,0 +1,397 @@
+{
+  "rows": [
+    {
+      "expression": "4294967296 % span == 0",
+      "stage0": true,
+      "gen10": {
+        "reject": 1
+      },
+      "candidate": {
+        "id": "sha256:8e9332fa9e312a8e979fd184d9118eb06b4edab2da199bccaef5711ec0809c84",
+        "results": [
+          false,
+          true,
+          true,
+          false,
+          true,
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "expression": "4294967296 / span == 16777216",
+      "stage0": true,
+      "gen10": {
+        "reject": 1
+      },
+      "candidate": {
+        "id": "sha256:3969121aff041b6cec283224e6b727bc4e35e3f0174cedb29f3a9a1fc6a8d7d4",
+        "results": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          true,
+          false
+        ]
+      }
+    },
+    {
+      "expression": "100 / span == 14",
+      "stage0": true,
+      "gen10": {
+        "reject": 1
+      },
+      "candidate": {
+        "id": "sha256:65da0121dcf467ce78742a6b945d381173e156b8bda71db80fb1c3e77bd5ba66",
+        "results": [
+          false,
+          false,
+          false,
+          true,
+          false,
+          false,
+          false
+        ]
+      }
+    },
+    {
+      "expression": "100 % span == 2",
+      "stage0": true,
+      "gen10": {
+        "reject": 1
+      },
+      "candidate": {
+        "id": "sha256:050feed4c661ec0d2513a2350c7ce39784c6cc32bdd644913fad843177ba165d",
+        "results": [
+          false,
+          false,
+          false,
+          true,
+          false,
+          false,
+          false
+        ]
+      }
+    },
+    {
+      "expression": "100 % (span + 1) == 4",
+      "stage0": true,
+      "gen10": {
+        "reject": 1
+      },
+      "candidate": {
+        "id": "sha256:434fd04e97de9a0c3b42a7e500979695e3a09b79ee35b62c8b7ecb40792e83b3",
+        "results": [
+          false,
+          false,
+          false,
+          true,
+          false,
+          false,
+          false
+        ]
+      }
+    },
+    {
+      "expression": "(100 as u64) % span == 2",
+      "stage0": true,
+      "gen10": {
+        "id": "sha256:dbc02fda697a63d52869ec28775ac15f7138663fa42f3a68f14db63b93acfaed",
+        "results": [
+          false,
+          false,
+          false,
+          true,
+          false,
+          false,
+          false
+        ]
+      },
+      "candidate": {
+        "id": "sha256:1456cf7460eed607e021340fcd18d80a0e7bfe25d0a254547f1afe8fafe24e59",
+        "results": [
+          false,
+          false,
+          false,
+          true,
+          false,
+          false,
+          false
+        ]
+      }
+    },
+    {
+      "expression": "span % 7 == 0",
+      "stage0": true,
+      "gen10": {
+        "id": "sha256:755d6f2950deb108aa4ed5bc583436cfa4155f80edf313110c6351c8b625d767",
+        "results": [
+          false,
+          false,
+          false,
+          true,
+          false,
+          false,
+          false
+        ]
+      },
+      "candidate": {
+        "id": "sha256:9e75f61ba1feff79ddc228dbca3f863c324596d97764756ce7090c80aae0554b",
+        "results": [
+          false,
+          false,
+          false,
+          true,
+          false,
+          false,
+          false
+        ]
+      }
+    },
+    {
+      "expression": "1 == span",
+      "stage0": false,
+      "gen10": {
+        "reject": 1
+      },
+      "candidate": {
+        "reject": 1
+      }
+    },
+    {
+      "expression": "true % span == 0",
+      "stage0": false,
+      "gen10": {
+        "reject": 1
+      },
+      "candidate": {
+        "reject": 1
+      }
+    },
+    {
+      "expression": "(100 as u32) / span == 14",
+      "stage0": false,
+      "gen10": {
+        "reject": 1
+      },
+      "candidate": {
+        "reject": 1
+      }
+    },
+    {
+      "expression": "4294967296 % (span as u32) == 0",
+      "stage0": true,
+      "gen10": {
+        "reject": 1
+      },
+      "candidate": {
+        "id": "sha256:5faae4c907105d3a6e50d7f06b12fe2459168d88e81b0a82826ef9b90f83f764",
+        "results": [
+          false,
+          {
+            "feature": "constant outside the reference subset",
+            "kind": "unsupported"
+          },
+          {
+            "feature": "constant outside the reference subset",
+            "kind": "unsupported"
+          },
+          {
+            "feature": "constant outside the reference subset",
+            "kind": "unsupported"
+          },
+          {
+            "feature": "constant outside the reference subset",
+            "kind": "unsupported"
+          },
+          {
+            "feature": "constant outside the reference subset",
+            "kind": "unsupported"
+          },
+          {
+            "feature": "constant outside the reference subset",
+            "kind": "unsupported"
+          }
+        ]
+      }
+    },
+    {
+      "expression": "span / 0 == 0",
+      "stage0": true,
+      "gen10": {
+        "id": "sha256:ccd35460ffec0ee2d6d5fc55257b30256a97d75a1484e562e409362ef208f93c",
+        "results": [
+          false,
+          {
+            "detail": "integer div overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer div overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer div overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer div overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer div overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer div overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          }
+        ]
+      },
+      "candidate": {
+        "id": "sha256:20fd6a7015b160c3f68aedd314ed9479b6128ac570a2ea61fbe1cb057cf1342a",
+        "results": [
+          false,
+          {
+            "detail": "integer div overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer div overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer div overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer div overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer div overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer div overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          }
+        ]
+      }
+    },
+    {
+      "expression": "span % 0 == 0",
+      "stage0": true,
+      "gen10": {
+        "id": "sha256:7637b4eaa32a65a4d73efdb875882fb399dbeb29a322ac8cae11f91af2687419",
+        "results": [
+          false,
+          {
+            "detail": "integer mod overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer mod overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer mod overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer mod overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer mod overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer mod overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          }
+        ]
+      },
+      "candidate": {
+        "id": "sha256:b76acf32b666a401a3b6e8c7fce37969b77676abae29ace06a65e5a9a0c27aaf",
+        "results": [
+          false,
+          {
+            "detail": "integer mod overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer mod overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer mod overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer mod overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer mod overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          },
+          {
+            "detail": "integer mod overflow or no value",
+            "kind": "program_failure",
+            "mode": "runtime-failure"
+          }
+        ]
+      }
+    }
+  ],
+  "inputs": [
+    [
+      0
+    ],
+    [
+      1
+    ],
+    [
+      2
+    ],
+    [
+      7
+    ],
+    [
+      8
+    ],
+    [
+      256
+    ],
+    [
+      4294967296
+    ]
+  ]
+}

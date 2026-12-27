@@ -1,0 +1,62 @@
+# CP-0036 Literal dividend type inference
+
+**Compiler frontend, medium severity.** The Alpine SSH listener validates
+packed IPv4 netmasks with the remainder of the address space divided by the
+subnet size. Gen 10 rejects the [small reproducer](repro/alpine-divmod.mncs)
+for every bare left integer in this pattern. The reference frontend emits
+SSA. Naming the address space as a u64 or casting the dividend works, but
+forces consumers to know which arithmetic operators infer different types.
+
+This candidate includes division and remainder in the existing expected
+type propagation for arithmetic. When the dividend is a literal, the
+compiler can learn its type from the divisor. The existing continuation
+preserves operand order. No changes to the parser, VM, diagnostics for
+non-literal mixed types, or upstream language sources were needed.
+
+The ordered compiler source closure changes at 04_decl_lex.mncs. Treat any
+compiler built from it as a new producer. Historical Gen 9 and Gen 10
+receipts, executables and admission policy remain unchanged. The change
+adds a constant number of operator comparisons. It adds no state, service,
+cache, cancellation point or capability.
+
+## Local evidence
+
+The [matrix](../evidence/alpine-divmod/matrix.json) applies each expression
+to the guard and signature of the reproducer. The first five rows fail
+with the pinned Gen 10 producer and run with the candidate. Both retain
+the same three type rejections and divide-by-zero runtime failures. The
+out-of-range literal with a u32 divisor remains an open boundary. Stage-0
+emits SSA, but VM execution reports an unsupported constant. This is not
+evidence of general narrow-integer parity.
+
+The [MNCS regression](../tests/decl_literal_divmod.mncs) checks noncommutative
+operands, a nested divisor, zero guards and the exact 32-bit address-space
+boundary. Its [VM results](../evidence/alpine-divmod/fixtures.json) include
+the [Alpine workload](../evidence/alpine-divmod/ssh_route.mncs) with the
+bare dividend restored. The installed Alpine lab uses the named u64 value
+for compatibility with the qualified seed.
+
+## Reproduction
+
+Run in this candidate checkout. Supply the directory containing sibling
+mncs-compiler, mncs-stdlib, mncs-vm and mncs-language checkouts. The first
+checkout must already contain the qualified Gen 10 executable. Use a
+temporary filesystem with room for the two full compiler artifacts.
+
+    projects=/home/epi13/Documents/Projects
+    "$projects/mncs-language/target/release/mncs" compile pressure/repro/alpine-divmod.mncs --emit ssa --output-dir "$(mktemp -d)" --quiet --omit-result
+    TMPDIR=/var/tmp python3 -B evidence/alpine-divmod/replay.py "$projects"
+
+The [replay](../evidence/alpine-divmod/replay.py) uses the qualified parent
+to build the changed source closure. The resulting candidate rebuilds that
+closure. Both artifacts require independent VM admission. Both C11 files
+and both executables must reproduce the [recorded bytes](../evidence/alpine-divmod/convergence.json).
+GCC records the input basename in the ELF symbol table. Using self.c for
+the second stage produced a different binary. Both stages now use candidate.c
+in separate directories. The two sealed artifacts have different producers.
+This experiment does not install a compiler or establish release qualification.
+
+For the Alpine musl lab, append `--keep /absolute/path/to/new-directory`
+to the replay command. After both stages and the fixture executions pass,
+the replay retains only the second stage's candidate.c and candidate.elf
+in that private directory. The default remains a temporary build.

@@ -1,0 +1,15 @@
+mncs 0.19;
+module mncs.compiler.tests.literal_divmod;
+
+// Return a distinct failure code for each left-literal path. The caller
+// supplies 7, 256 and 3 so none of the divisors are compile-time constants.
+fn probe(seven: u64, block: u64, odd: u64) -> (result: u64) {
+    if seven == 0 || block == 0 || odd == 0 { return 1; }
+    if 100 / seven != 14 { return 2; }
+    if 100 % seven != 2 { return 3; }
+    if 100 % (seven + 1) != 4 { return 4; }
+    if 4294967296 / block != 16777216 { return 5; }
+    if 4294967296 % block != 0 { return 6; }
+    if 4294967296 % odd != 1 { return 7; }
+    return 0;
+}

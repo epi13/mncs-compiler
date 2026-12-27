@@ -782,6 +782,8 @@ fn identity_hex_digit(value: u64) -> (result: byte) {
     return (55 + value) as byte;
 }
 fn is_threaded(op: u64) -> (result: bool) {
+    // Division and remainder adapt a bare left literal to the divisor type.
+    if op == 53 || op == 54 { return true; }
     if op == 50 || op == 51 || op == 52 { return true; }
     if op == 55 || op == 56 || op == 57 { return true; }
     if op == 91 || op == 92 || op == 93 { return true; }

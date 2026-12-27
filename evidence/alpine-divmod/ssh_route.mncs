@@ -1,0 +1,28 @@
+mncs 0.19;
+module mncs.alpine.ssh_route;
+
+// The adapter converts kernel IPv4 addresses to host order once per socket.
+fn host(ip: u64, span: u64) -> (result: bool) {
+    let first: u64 = ip / 16777216;
+    if first == 0 || first == 127 || first >= 224 || ip / 65536 == 43518 { return false; }
+    let offset: u64 = ip % span;
+    return offset != 0 && offset != span - 1;
+}
+
+// Direct IPv4 LAN only. OpenSSH authenticates both parties.
+// 0 drops the connection, 1 selects rescue, 2 selects the workspace.
+fn admit(current: u64, mask: u64, dest: u64, peer: u64,
+         device: u64, bound: u64, port: u64, work: bool) -> (result: u64) {
+    if device == 0 || bound != device || device > 2147483647 { return 0; }
+    if work && port != 2222 { return 0; }
+    if !work && port != 22 { return 0; }
+    let space: u64 = 4294967296;
+    if dest != current || current == peer || mask >= space { return 0; }
+    let span: u64 = space - mask;
+    if span < 4 || span > 2147483648 { return 0; }
+    // Only powers of two divide the IPv4 address space evenly.
+    if 4294967296 % span != 0 { return 0; }
+    if !host(current,span) || !host(peer,span) { return 0; }
+    if current / span != peer / span { return 0; }
+    return select(work,2,1);
+}
