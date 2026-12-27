@@ -1,0 +1,38 @@
+mncs 0.19;
+module mncs.compiler.live.publish;
+use mncs.std.process.v1 as proc;
+use mncs.vm.process_stream.v1 as stream;
+
+// The exact process grant selects create or move and its directory pair.
+// The destination is one opaque component. The transport never shortens it.
+fn publish(program: [byte; up_to 1024], cwd: [byte; up_to 1024],
+           name: [byte; up_to 255], data: [byte; up_to 4094]) -> (result: u64)
+    capability process_capability
+    capability fs_root
+    effect process_run authorized_by process_capability
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    if name.len == 0 || name == [46] || name == [46,46] { return 102; }
+    iterate i up_to 255 carrying valid: bool = true {
+        if i < name.len {
+            if name[i] == 0 || name[i] == 47 { return 102; }
+        }
+        next valid = valid;
+    }
+    let size: u64 = data.len;
+    let header: [byte; up_to 4096] = [(size >> 8) as byte,(size & 255) as byte];
+    let chunks: [[byte; up_to 4096]; up_to 256] = [data];
+    let count: u64 = select(size == 0,0,1);
+    let req: proc.ProcessRequest = proc.ProcessRequest {
+        program: program, argv: [name], argv_count: 1,
+        current_dir: cwd, environment: [], environment_count: 0,
+        resources: proc.ProcessResourceEnvelope { memory_high_bytes: 0, memory_max_bytes: 0,
+            swap_max_bytes: 0, has_swap_max: false, process_max: 0 },
+        stdin: header, stdin_chunks: chunks[0..count], stdin_chunk_count: count,
+        stdout_limit: 4, stderr_limit: 64, deadline_ms: 10000 };
+    let r: stream.Capture = stream.transact(req,true);
+    if r.error != 0 || r.signalled { return 100; }
+    return r.code as u64;
+}

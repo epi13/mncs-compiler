@@ -1,0 +1,27 @@
+mncs 0.19;
+module store.publication_probe;
+use mncs.std.application.v1 as app;
+use mncs.compiler.live.publish as provider;
+
+fn main(context: ApplicationContext) -> (result: ApplicationExit)
+    capability process_capability
+    capability fs_root
+    effect process_run authorized_by process_capability
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    if context.argv_count != 3 { return app.failure([78],1); }
+    let name: [byte; up_to 4096] = context.argv[0];
+    let program: [byte; up_to 4096] = context.argv[1];
+    let cwd: [byte; up_to 4096] = context.argv[2];
+    if name.len > 255 || program.len > 1024 || cwd.len > 1024 { return app.failure([78],1); }
+    let blank: [byte;1024] = [0;1024];
+    let small: [byte;255] = [0;255];
+    let p: [byte;1024] = copy_span(blank,0,program,0,program.len);
+    let d: [byte;1024] = copy_span(blank,0,cwd,0,cwd.len);
+    let n: [byte;255] = copy_span(small,0,name,0,name.len);
+    let status: u64 = provider.publish(p[0..program.len],d[0..cwd.len],n[0..name.len],[1]);
+    if status != 0 { return app.failure([78],1); }
+    return app.success([89]);
+}
