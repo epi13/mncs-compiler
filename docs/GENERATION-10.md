@@ -444,3 +444,13 @@ See [native consumer images](NATIVE-CONSUMERS.md) and the
 The native serializer supersedes the private wire converter for the four
 qualified closures. The resident stdio entry runs compiled handlers in
 process. The canonical seed and general C11 effect policy are unchanged.
+
+### Durable consumers and raw output
+
+The [native image guide](NATIVE-CONSUMERS.md) describes compact instruction
+rows and offline reconstruction with Clang. The original four closures
+retain their bytes. Three additional unmodified Platform closures now
+execute under the native VM, including a replacement with two sync
+barriers and journal recovery after restart. The [qualification record](../evidence/gen10-native/journal-20261227.json)
+distinguishes snapshot replay, translation-unit reconstruction and parent
+reconstruction. Gen-10 remains experimental.

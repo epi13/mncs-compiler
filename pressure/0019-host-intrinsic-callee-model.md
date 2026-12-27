@@ -179,3 +179,14 @@ MNCS-LANG-6EADB5B43079 (compiled structured artifacts) as unresolved and
 needing revalidation. These results are scoped provider evidence and do
 not close either pressure. The resident descriptor adapter supplies a
 bounded snapshot to a pure handler. It does not enable ambient C11 effects.
+
+## Compact closure qualification
+
+The [journal qualification](../evidence/gen10-native/journal-20261227.json)
+extends MNCS-LANG-270D33E72EA5 and MNCS-LANG-973FAC2F4FBD to actual
+replacement, append and recovery through the native loader. Two barriers
+and a verified readback are observable. Power-loss atomicity and portable
+rename semantics still need independent qualification. MNCS-LANG-7181F1DBC345
+remains open for observations beyond the 1024-byte provider snapshot and
+for definitive fast-exit status. Raw byte output does not grant C11 host
+effects or close MNCS-LANG-6EADB5B43079.

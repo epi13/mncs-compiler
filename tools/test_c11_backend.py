@@ -528,6 +528,26 @@ class TestC11Backend(unittest.TestCase):
         roots = list(range(65)) + [520, 521, 522]
         self.assertEqual(c11._recursive_roots(graph, roots), set(roots) - {0, 521})
 
+    @unittest.skipUnless(shutil.which("cc"), "requires a C11 compiler")
+    def test_binary_byte_result(self):
+        import struct
+        entry = "mncs:0.2:function:t::bytes"
+        seq = {"sequence": {"element": "byte", "bound": {"up_to": 8}}}
+        arg = {"identity": "data", "ty": seq}
+        fn = {"identity": "mncs:0.4:ssa:function:t::bytes", "semantic_identity": entry,
+              "inputs": [arg], "outputs": [arg], "blocks": [{"identity": "b0", "parameters": [],
+              "instructions": [], "terminator": {"Return": {"values": ["data"]}}}]}
+        source = c11.C11Emitter({"functions": [fn]}).emit_runtime_binary(entry, raw_bytes=True)
+        with tempfile.TemporaryDirectory() as directory:
+            exe, data = Path(directory) / "bytes", Path(directory) / "input"
+            subprocess.run(["cc", "-std=c11", "-x", "c", "-", "-lm", "-o", exe],
+                           input=source.encode(), check=True)
+            for payload in (b"", bytes([0, 10, 13, 255]), bytes(range(8))):
+                data.write_bytes(struct.pack("<Q", len(payload)) + payload)
+                self.assertEqual(subprocess.check_output([exe, data]), payload)
+            data.write_bytes(struct.pack("<Q", 0) + b"x")
+            self.assertNotEqual(subprocess.run([exe, data], capture_output=True).returncode, 0)
+
     def test_portable_storage_boundaries(self):
         for width in range(1, 65):
             size = max(8, 1 << (width - 1).bit_length())

@@ -27,6 +27,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("compiler", "vm", "stdlib", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--cc", default="gcc")
+    parser.add_argument("--raw", action="store_true", help="write the sealed bytes directly")
+    parser.add_argument("--export-c", type=Path, help="retain the admitted translation unit for offline rebuilding")
     args = parser.parse_args()
     parent = json.loads((ROOT / "evidence/gen10-native/session-20261227.json").read_bytes())
     expected = parent["self_rebuild"]["sha256"]["candidate.elf"]
@@ -58,14 +61,18 @@ def main():
             raise ValueError("serializer identity was not admitted")
         emitter = c11.C11Emitter(c11.decode_dag_ssa_module(product), bootstrap_compat=True, seed_name="full")
         code = work / "full.c"
-        code.write_text(emitter.emit_runtime_binary(TARGET))
+        code.write_text(emitter.emit_runtime_binary(TARGET, raw_bytes=args.raw))
+        if args.export_c:
+            with args.export_c.open("xb") as stream:
+                stream.write(code.read_bytes())
         native = work / "full"
-        subprocess.run(["gcc", "-std=c11", "-O1", code, "-o", native, "-lm"], check=True)
+        subprocess.run([args.cc, "-std=c11", "-O1", code, "-o", native, "-lm"], check=True)
         with args.output.open("xb") as stream:
             stream.write(native.read_bytes())
         args.output.chmod(0o700)
         print(json.dumps(dict(artifact=product["artifact_id"], sha256=gen9.digest(native.read_bytes()),
-                              parent=expected, closure=hashes)))
+                              parent=expected, closure=hashes, cc=args.cc, raw=args.raw,
+                              translation_unit=gen9.digest(code.read_bytes()))))
 
 
 if __name__ == "__main__":

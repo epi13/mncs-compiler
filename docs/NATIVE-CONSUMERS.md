@@ -5,9 +5,9 @@ image. The native entry in full_image.mncs calls the existing project SSA
 and VM emitter. It walks the resulting typed function list directly.
 No host-side instruction map, target-specific literal wrapper or second
 implementation of the source language is involved. The compiler uses its
-normal binary input ABI. Its outer driver currently prints a JSON byte
-array. The offline command below strips that envelope, checks the payload
-digest and writes the binary image.
+normal binary input ABI. With --raw the driver writes sealed bytes directly.
+The offline adapter accepts these bytes and the original JSON envelope,
+checks the payload digest and writes a new image.
 
 ## Reproduction
 
@@ -19,7 +19,7 @@ mncs-language/library/std/process.mncs. Choose new output paths.
 
 ```sh
 python3 tools/build_full_image.py --compiler "$PARENT" --vm "$VM" \
-  --stdlib "$STD" --output ./image-compiler
+  --stdlib "$STD" --output ./image-compiler --cc clang --raw --export-c full.c
 python3 tools/test_full_image.py --compiler ./image-compiler \
   --platform "$PLATFORM" --process "$PROCESS"
 python3 tools/emit_full_image.py --compiler ./image-compiler \
@@ -27,8 +27,13 @@ python3 tools/emit_full_image.py --compiler ./image-compiler \
   --output ./create.bin "$PLATFORM/fs_durable.mncs"
 ```
 
-The snapshot, packaging and admission tools, Python, C11 emitter and GCC
-remain build dependencies. The compiler executable needs only its snapshot
+First construction uses the snapshot and packaging tools, Python, the
+archival admission executable, the C11 emitter and a C compiler. To repeat
+the final construction step offline, verify full.c against the recorded
+translation_unit digest, then run `clang -std=c11 -O1 full.c -o rebuilt -lm`.
+Run `./rebuilt snapshot image` with a trusted binary request. A refused
+closure yields an empty file. Verify the image and its independently
+pinned digest before granting effects. The compiler executable needs only its snapshot
 and output path to serialize the image. The verified parent self-rebuild
 and the new image compiler are separate products. No seed is replaced.
 
@@ -45,19 +50,26 @@ header visit for exit. Each function can have at most one such loop.
 
 The supported profile is limited to the tested, verified closures and the
 instruction subset accepted by the serializer. It supports at most 32
-functions, 64 blocks, 64 instructions, 512 argument slots, 16 arguments
-per operation, 64 local slots per function and a 4096-byte image.
+functions, 64 blocks, 128 instructions, 512 argument slots, 16 arguments
+per operation, 256 local slots per function and a 4096-byte image.
+The limits apply together. Up to 64 instructions use the original 32-byte
+rows and 64 slots. Larger closures set bit 15 of the instruction count
+inside the sealed payload. The 18-byte rows store eight one-byte fields
+(opcode, destination, three sources, intent, operation, argument count)
+and five little-endian words (two auxiliaries, argument offset, type,
+immediate). Out-of-range immediates are refused. Blocks are addressed by
+their SSA IDs even when nested branches precede a lower-numbered join.
 Unsupported programs return no bytes. This profile does not yet include
 general generic specialization, complete schema metadata or full
 failure-edge encoding. The fixed local IDs are 7 for fs_root and 8 for
 process_capability. Neither confers authority. The trusted caller chooses
 the corresponding VM provider, exact image and allowed operations.
 
-The regression checks full closures for create, regular-file read,
-one-argument process execution and start/cancel/reap. Replacement,
-journal append and recovery currently exceed the instruction limit. Keep
-the earlier archived runner evidence for those consumers separate from
-the native loader results.
+The seven regression closures include create, read, replacement, journal
+append and recovery, one-argument execution and start/cancel/reap. The VM
+live fixture exercises both the stale-length refusal and the staged
+replacement. Journal recovery checks magic and record boundaries across
+independent launches. See evidence/gen10-native/journal-20261227.json.
 
 ## Resident stdin and stdout
 

@@ -13,7 +13,7 @@ record Image {
     data: [byte; 4096], ok: bool, functions: vm.VmFunctionList,
     nf: u64, nb: u64, ni: u64, na: u64, nt: u64,
     block_at: u64, inst_at: u64, arg_at: u64,
-    regions: [u64; 64]
+    slots: u64, seen: [bool; 64], regions: [u64; 64]
 }
 
 fn put(s: Image, pos: u64, v: u64) -> (result: Image) {
@@ -51,7 +51,7 @@ fn append_args(s: Image, a: Args, reverse: bool) -> (result: Image) {
     iterate j up_to 16 carrying out: Image = s {
         if j >= a.n { return out; }
         let v: u64 = a.ids[select(reverse, a.n - 1 - j, j)];
-        if v >= 64 { return Image { ..s, ok: false }; }
+        if v >= s.slots { return Image { ..s, ok: false }; }
         let written: Image = put(out, out.arg_at + out.na * 2, v);
         next out = Image { ..written, na: out.na + 1 };
     }
@@ -100,9 +100,9 @@ fn instruction(s: Image, x: vm.VmInstruction) -> (result: Image) {
     let op: u64 = x.opcode;
     let a: Args = collect(x.inputs);
     let indirect: bool = op == 13 || op == 16 || op == 19 || op == 31;
-    if x.result >= 64 || s.ni >= 64 || !ssa.id_list_empty(a.rest) || !vm.vm_nat_list_empty(x.callee_nat_args)
-        || !(indirect || (op >= 1 && op <= 5) || op == 10 || op == 12 || op == 14 || op == 15 || op == 18)
-        || (!indirect && (a.n > 3 || a.ids[0] >= 64 || a.ids[1] >= 64 || a.ids[2] >= 64)) {
+    if x.result >= s.slots || s.ni >= 128 || !ssa.id_list_empty(a.rest) || !vm.vm_nat_list_empty(x.callee_nat_args)
+        || !(indirect || (op >= 1 && op <= 5) || op == 8 || op == 10 || op == 11 || op == 12 || op == 14 || op == 15 || op == 18)
+        || (!indirect && (a.n > 3 || a.ids[0] >= s.slots || a.ids[1] >= s.slots || a.ids[2] >= s.slots)) {
         return Image { ..s, ok: false };
     }
     if op == 31 && x.op_code >= 32 && (x.op_code > 36 || !fields.process_grant(x.field_names)) { return Image { ..s, ok: false }; }
@@ -112,13 +112,22 @@ fn instruction(s: Image, x: vm.VmInstruction) -> (result: Image) {
     }
     let aux: u64 = auxiliary(s,x);
     let extra: u64 = select(op == 31,x.op_code,select(op == 19,x.ty.bound_value,0));
-    let pos: u64 = s.inst_at + s.ni * 32;
+    let pos: u64 = s.inst_at + s.ni * select(s.slots == 256,18,32);
     let ty: u64 = x.ty.kind + 16 * x.ty.bits + select(x.ty.signed, 2048, 0);
     let words: [u64; up_to 12] = [op,x.result,select(indirect,0,a.ids[0]),select(indirect,0,a.ids[1]),
         select(indirect,0,a.ids[2]),x.op_code,x.intent,aux,extra,
         select(indirect,s.na,0),select(indirect,a.n,0),ty];
-    let header: Image = row(s, pos, words);
+
     let v: u64 = select(op == 2, select(x.imm_bool,1,0), x.imm_u64);
+    if s.slots == 256 {
+        if x.intent > 255 || x.op_code > 255 || v > 65535 { return Image { ..s, ok: false }; }
+        let packed: Image = row(s,pos,[op + 256*x.result, words[2] + 256*words[3],
+            words[4] + 256*x.intent, x.op_code + 256*words[10], aux, extra, words[9], ty, v]);
+        let advanced: Image = Image { ..packed, ni: s.ni + 1 };
+        if indirect { return append_args(advanced,a,false); }
+        return advanced;
+    }
+    let header: Image = row(s, pos, words);
     let body: Image = row(header, pos + 24, [v & 65535,(v >> 16) & 65535,(v >> 32) & 65535,v >> 48]);
     let done: Image = Image { ..body, ni: s.ni + 1 };
     if indirect { return append_args(done, a, false); }
@@ -128,7 +137,7 @@ fn instruction(s: Image, x: vm.VmInstruction) -> (result: Image) {
 record Params { rest: vm.VmValueList, start: u64, n: u64, ok: bool }
 fn param(p: Params, id: u64, rest: vm.VmValueList, ascending: bool) -> (result: Params) {
     let good: bool = select(ascending, id == p.n, p.n == 0 || id + 1 == p.start);
-    return Params { rest: rest, start: id, n: p.n + 1, ok: id < 64 && good };
+    return Params { rest: rest, start: id, n: p.n + 1, ok: id < 256 && good };
 }
 fn params(values: vm.VmValueList, ascending: bool) -> (result: Params) {
     iterate i up_to 16 carrying p: Params = Params { rest: values, start: 0, n: 0, ok: true } {
@@ -155,7 +164,7 @@ fn term(s: Image, pos: u64, base: u64, t: vm.VmTerminator) -> (result: Image) {
 
 record Instructions { rest: vm.VmInstructionList, image: Image }
 fn write_inst(s: Image, items: vm.VmInstructionList) -> (result: Image) {
-    iterate i up_to 64 carrying w: Instructions = Instructions { rest: items, image: s } {
+    iterate i up_to 128 carrying w: Instructions = Instructions { rest: items, image: s } {
         if vm.vm_inst_list_empty(w.rest) || !w.image.ok { return w.image; }
         next w = match w.rest {
             VINil => w,
@@ -166,12 +175,12 @@ fn write_inst(s: Image, items: vm.VmInstructionList) -> (result: Image) {
 }
 
 record Blocks { rest: vm.VmBlockList, image: Image }
-fn write_block(s: Image, items: vm.VmBlockList, base: u64, argc: u64) -> (result: Image) {
+fn write_block(s: Image, items: vm.VmBlockList, base: u64, argc: u64, count: u64) -> (result: Image) {
     iterate i up_to 64 carrying w: Blocks = Blocks { rest: items, image: s } {
         if vm.vm_block_list_empty(w.rest) || !w.image.ok { return w.image; }
         next w = match w.rest {
             VBNil => w,
-            VBCons { head: h, tail: t } => Blocks { rest: t, image: block(w.image, h, base, argc) }
+            VBCons { head: h, tail: t } => Blocks { rest: t, image: block(w.image, h, base, argc, count) }
         };
     }
     return Image { ..w.image, ok: w.image.ok && vm.vm_block_list_empty(w.rest) };
@@ -189,11 +198,15 @@ fn write_fn(s: Image, items: vm.VmFunctionList) -> (result: Image) {
     return Image { ..w.image, ok: w.image.ok && vm.vm_fn_list_empty(w.rest) };
 }
 
-fn block(s: Image, b: vm.VmBlock, base: u64, argc: u64) -> (result: Image) {
+fn block(s: Image, b: vm.VmBlock, base: u64, argc: u64, count: u64) -> (result: Image) {
     let p: Params = params(b.parameters, false);
-    if !p.ok || b.id + base != s.nb || s.nb >= 64 || (b.id == 0 && p.n != 0) { return Image { ..s, ok: false }; }
-    let code: Image = write_inst(s, b.instructions);
-    let pos: u64 = s.block_at + s.nb * 24;
+    if !p.ok || p.start + p.n > s.slots || b.id >= count || base + b.id >= 64 || s.nb >= 64 || (b.id == 0 && p.n != 0) { return Image { ..s, ok: false }; }
+    // Nested branches can be emitted before earlier numbered join blocks.
+    // Preserve instruction order, indexing the block table by SSA identity.
+    let index: u64 = base + b.id;
+    if s.seen[index] { return Image { ..s, ok: false }; }
+    let code: Image = write_inst(Image { ..s, seen: replace(s.seen,index,true) }, b.instructions);
+    let pos: u64 = s.block_at + index * 24;
     let header: Image = row(code, pos, [p.start,select(b.id == 0,argc,p.n),s.ni,code.ni - s.ni]);
     return term(Image { ..header, nb: s.nb + 1 }, pos + 8, base, b.terminator);
 }
@@ -213,8 +226,8 @@ fn function(s: Image, f: vm.VmFunction) -> (result: Image) {
         VBINil => s,
         VBICons { head: h, tail: t } => region(s, h, t)
     };
-    let hdr: Image = row(r, 52 + s.nf * 14, [s.nb,p.n,64,s.nb,f.block_count,s.nt,r.nt - s.nt]);
-    let out: Image = write_block(hdr, f.blocks, s.nb, p.n);
+    let hdr: Image = row(r, 52 + s.nf * 14, [s.nb,p.n,s.slots,s.nb,f.block_count,s.nt,r.nt - s.nt]);
+    let out: Image = write_block(hdr, f.blocks, s.nb, p.n, f.block_count);
     return Image { ..out, nf: s.nf + 1, ok: out.ok && out.nb == s.nb + f.block_count && out.ni == s.ni + f.instruction_count };
 }
 
@@ -238,19 +251,19 @@ fn finish(s: Image, end: u64, digest: [byte; 32]) -> (result: [byte; up_to 4096]
 
 fn serialize(v: vm.VmEmitResult, target: decl.SemanticIdentity) -> (result: [byte; up_to 4096]) {
     if !v.ok || v.function_count == 0 || v.function_count > 32 || v.block_count > 64
-        || v.instruction_count > 64 || v.record_type_count > 32 || v.finite_type_count > 1 { return []; }
+        || v.instruction_count > 128 || v.record_type_count > 32 || v.finite_type_count > 1 { return []; }
     let blocks: u64 = 52 + v.function_count * 14;
     let code: u64 = blocks + v.block_count * 24;
-    let args: u64 = code + v.instruction_count * 32;
+    let args: u64 = code + v.instruction_count * select(v.instruction_count > 64,18,32);
     let blank: [byte; 4096] = [0;4096];
     let magic: [byte; up_to 8] = [77,78,67,83,86,77,48,49];
     let init: Image = Image { data: copy_span(blank,0,magic,0,8), ok: true, functions: v.functions,
-        nf: 0, nb: 0, ni: 0, na: 0, nt: 0, block_at: blocks, inst_at: code, arg_at: args, regions: [0;64] };
+        nf: 0, nb: 0, ni: 0, na: 0, nt: 0, block_at: blocks, inst_at: code, arg_at: args, slots: select(v.instruction_count > 64,256,64), seen: [false;64], regions: [0;64] };
     let raw: Image = write_fn(init,v.functions);
     let call: u64 = args + raw.na * 2;
     let end: u64 = call + 24 + raw.nt * 8;
     if !raw.ok || raw.nf != v.function_count || raw.nb != v.block_count || raw.ni != v.instruction_count || end > 4096 { return []; }
-    let sizes: Image = row(raw,40,[raw.nf,raw.nb,raw.ni,raw.na,1,raw.nt]);
+    let sizes: Image = row(raw,40,[raw.nf,raw.nb,raw.ni + select(raw.slots == 256,32768,0),raw.na,1,raw.nt]);
     let entry: Image = row(sizes,call + 8,[42,0,0,0,resolve(v.functions,target)]);
     if !entry.ok { return []; }
     iterate i up_to 32 carrying out: Image = entry {

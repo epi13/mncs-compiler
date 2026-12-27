@@ -6,27 +6,34 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-import gen9
-
 
 def emit(compiler, target, files):
+    import gen9
     source = [(f"{i:02d}_{p.name}", p.read_bytes()) for i, p in enumerate(files)]
     request, closure = gen9.project_snapshot(source, target)
     with tempfile.TemporaryDirectory() as tmp:
         src, dst = Path(tmp) / "snapshot", Path(tmp) / "image"
         src.write_bytes(request)
         subprocess.run([compiler, src, dst], check=True, timeout=180)
-        result = json.loads(dst.read_bytes())
-        if result.get("status") != "ok" or not result.get("value"):
+        return decode_image(dst.read_bytes()), closure
+
+
+def decode_image(raw):
+    if raw.startswith(b"MNCSVM01"):
+        data = raw
+    else:
+        result = json.loads(raw) if raw else {}
+        if not isinstance(result, dict) or result.get("status") != "ok" or not result.get("value"):
             raise ValueError("closure outside the native image profile")
         data = bytes(result["value"])
     if (not 52 <= len(data) <= 4096 or data[:8] != b"MNCSVM01"
             or hashlib.sha256(data[40:]).digest() != data[8:40]):
         raise ValueError("invalid native image")
-    return data, closure
+    return data
 
 
 def main():
+    import gen9
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compiler", type=Path, required=True)
     parser.add_argument("--target", required=True)
