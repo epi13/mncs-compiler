@@ -1,0 +1,70 @@
+mncs 0.19;
+module mncs.compiler.c11_declaration.v1;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.c11_types.v1 as types;
+
+// The declaration owns all punctuation and line breaks. The adapter binds
+// generated names and replaces the members hole with ordered child text.
+record Layout {
+    name: [byte; up_to 128], pointer: [byte; up_to 128], forward: [byte; up_to 128],
+    definition: [byte; up_to 1024], item: [byte; up_to 128]
+}
+
+fn line(out: w.ByteWriter, text: [byte; up_to 128]) -> (result: w.ByteWriter) {
+    iterate i over text carrying buf: w.ByteWriter = out {
+        next buf = w.put(buf, text[i]);
+    }
+    return w.put(buf, 10);
+}
+
+fn storage(bits: u64, negative: bool) -> (result: [byte; up_to 128]) {
+    let rows: [types.Storage; 4] = types.storage();
+    iterate i over rows carrying missing: [byte; up_to 128] = [] {
+        if bits <= rows[i].ceiling {
+            let text: [byte; up_to 12] = select(negative, rows[i].signed_type, rows[i].unsigned_type);
+            let blank: [byte; 128] = [0; 128];
+            let data: [byte; 128] = copy_span(blank, 0, text, 0, text.len);
+            return data[0..text.len];
+        }
+        next missing = missing;
+    }
+    return missing;
+}
+
+fn finite(forms: [types.Form; 21], boxed: bool, populated: bool, empty: Layout) -> (result: Layout) {
+    let start: w.ByteWriter = line(w.open(), select(boxed, forms[6].text, forms[5].text));
+    let tag: w.ByteWriter = line(start, forms[11].text);
+    let members: w.ByteWriter = w.append(line(tag, forms[12].text), [123,109,101,109,98,101,114,115,125]);
+    let body: w.ByteWriter = select(populated, line(members, forms[16].text), tag);
+    let definition: w.ByteWriter = line(body, select(boxed, forms[8].text, forms[7].text));
+    if boxed {
+        return Layout { ..empty, name: forms[1].text, pointer: forms[3].text,
+            forward: forms[4].text, definition: w.finish(definition) };
+    }
+    return Layout { ..empty, name: forms[1].text, definition: w.finish(definition) };
+}
+
+fn emit(kind: [byte; up_to 24], bits: u64, negative: bool, boxed: bool, populated: bool) -> (result: Layout) {
+    let empty: Layout = Layout { name: [], pointer: [], forward: [], definition: [], item: [] };
+    let cat: types.Catalogue = types.catalogue();
+    let forms: [types.Form; 21] = cat.forms;
+    let integer: [byte; up_to 24] = [105,110,116,101,103,101,114];
+    if kind == integer { return Layout { ..empty, name: storage(bits, negative) }; }
+    if kind == forms[18].name { return Layout { ..empty, name: forms[18].text }; }
+    if kind == forms[19].name { return Layout { ..empty, name: forms[19].text }; }
+    if kind == forms[20].name && bits == 64 { return Layout { ..empty, name: forms[20].text }; }
+    if kind == forms[0].name {
+        let start: w.ByteWriter = line(w.open(), forms[5].text);
+        let body: w.ByteWriter = select(populated, w.append(start, [123,109,101,109,98,101,114,115,125]), line(start, forms[9].text));
+        return Layout { ..empty, name: forms[0].text, definition: w.finish(line(body, forms[7].text)), item: forms[10].text };
+    }
+    if kind == forms[1].name { return finite(forms, boxed, populated, empty); }
+    if kind == forms[2].name {
+        return Layout { ..empty, name: forms[2].text, definition: w.finish(line(w.open(), forms[17].text)) };
+    }
+    if kind == forms[13].name && populated {
+        let fields: w.ByteWriter = w.append(line(w.open(), forms[13].text), [123,109,101,109,98,101,114,115,125]);
+        return Layout { ..empty, definition: w.finish(line(fields, forms[15].text)), item: forms[14].text };
+    }
+    return empty;
+}

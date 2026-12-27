@@ -28,7 +28,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS_DIR = str(ROOT / "tools")
@@ -136,14 +136,13 @@ def _type_key(ty: Any) -> str:
     return json.dumps(ty, sort_keys=True, separators=(",", ":"))
 
 
-def _int_c_type(bits: int, signed: bool) -> str:
+def _int_c_type(bits: int, signed: bool, seed=False) -> str:
     if bits > _POLICY["bits"]:
         raise ValueError(f"{_decision(32)}: integer width {bits} > {_POLICY['bits']}")
-    rows = type_catalogue()[1]
-    for row in rows:
-        if bits <= row["ceiling"]:
-            return row["signed_type" if signed else "unsigned_type"]
-    raise ValueError("missing portable integer storage row")
+    name = _declaration("integer", max(bits, 0), signed, False, False, seed).name
+    if not name:
+        raise ValueError("missing portable integer storage row")
+    return name
 
 
 class C11LoweringError(RuntimeError):
@@ -277,14 +276,35 @@ def _aggregate_rule(tag, count, declared, boxed, literal_bytes, discard, frozen,
     return aggregate_catalogue()[index]
 
 
+class _Declaration(NamedTuple):
+    name: str
+    pointer: str
+    forward: str
+    definition: str
+    item: str
+
+    def fields(self, fields):
+        return "".join(self.item.format(type=ty, field=name) + "\n" for name, ty in fields)
+
+
 @lru_cache(maxsize=1)
-def type_catalogue():
-    data = _verified_catalogue("c11_types", "23d3b5b0a21dd7e6c627f4e496f31f9ae9c14a9d7084ab17015a7b0a4c1a8a62")
-    return {row["name"]: row["text"] for row in data["forms"]}, data["storage"]
+def _declaration_bootstrap():
+    data = _verified_catalogue("c11_declaration", "53b6fd8577f048fe34ce221f8131635c4488d3b2c7af97f2f36990ac3788e2c1")
+    if data["types_sha256"] != hashlib.sha256((ROOT / "src/compiler/c11_types.mncs").read_bytes()).hexdigest():
+        raise ValueError("stale declaration type source")
+    return data["layouts"]
 
 
-def _layout(kind, **values):
-    return type_catalogue()[0][kind].format(**values)
+@lru_cache(maxsize=8192)
+def _declaration(kind, bits, signed, boxed, populated, seed):
+    from bootstrap_gen9 import run_tool
+    from gen9 import sequence
+
+    request = sequence(kind.encode()) + struct.pack("<Q???", bits, signed, boxed, populated)
+    if seed:
+        return _Declaration(*_declaration_bootstrap()[request.hex()])
+    layout = run_tool("c11_declaration", request)
+    return _Declaration(*(bytes(layout[k]).decode("ascii") for k in _Declaration._fields))
 
 
 @lru_cache(maxsize=1)
@@ -631,7 +651,7 @@ class C11Emitter:
         # A cold build uses projections for itself and all later emitters.
         # Earlier emitters can already execute. The two ordering seeds need
         # every projection because both participate in compiling the others.
-        chain = ("c11_integer", "c11_scalar", "c11_rule", "c11_constant", "c11_transfer", "c11_frame")
+        chain = ("c11_integer", "c11_scalar", "c11_rule", "c11_constant", "c11_transfer", "c11_frame", "c11_declaration")
         self.ordering_seed = seed_name in ("artifact_order", "c11_schedule")
         self.projections = chain if self.ordering_seed else (
             chain[chain.index(seed_name):] if seed_name in chain else ())
@@ -721,20 +741,24 @@ class C11Emitter:
             if code != _decision(0):
                 raise C11LoweringError(code, details[code])
 
+    def _layout(self, kind, *, bits=0, boxed=False, populated=False):
+        return _declaration(kind, bits, False, boxed, populated, "c11_declaration" in self.projections)
+
     def c_type(self, ty: Any) -> str:
         if ty == "bool" or ty == "Bool":
-            return _layout("boolean")
+            return self._layout("boolean").name
         if ty == "byte" or ty == "Byte":
-            return _layout("byte_type")
+            return self._layout("byte_type").name
         if isinstance(ty, dict):
             if "integer" in ty:
                 info = ty["integer"]
-                return _int_c_type(_int_val(info["bits"]), bool(info["signed"]))
+                return _int_c_type(_int_val(info["bits"]), bool(info["signed"]), "c11_declaration" in self.projections)
             if "float" in ty:
                 bits = _int_val(ty["float"]["bits"])
-                if bits != 64:
+                name = self._layout("float_type", bits=bits).name if 0 <= bits < 1 << 64 else ""
+                if not name:
                     raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"float width {bits} unsupported")
-                return _layout("float_type")
+                return name
             if "vector" in ty or "mask" in ty:
                 raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"SIMD type {ty!r} unsupported")
             if "record" in ty:
@@ -744,7 +768,7 @@ class C11Emitter:
             if "sequence" in ty:
                 return self._register_sequence(ty)
             if "named" in ty and ty["named"] == "bool":
-                return _layout("boolean")
+                return self._layout("boolean").name
         raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"unsupported BodyType {ty!r}")
 
     def _register_record(self, ty: dict[str, Any]) -> str:
@@ -763,17 +787,11 @@ class C11Emitter:
                 norm_fields.append((f[0], f[1]))
         fields = norm_fields if self.ordering_seed else _ordered(norm_fields, key=lambda p: p[0])
         field_ctys = [(fname, self.c_type(fty)) for fname, fty in fields]
-        cname = _layout("record", i=len(self.type_names))
+        layout = self._layout("record", populated=bool(fields))
+        cname = layout.name.format(i=len(self.type_names))
         self.type_names[key] = cname
         self.record_fields[cname] = fields
-        lines = [_layout("start", name=cname)]
-        if not field_ctys:
-            lines.append(_layout("empty"))
-        else:
-            for fname, fct in field_ctys:
-                lines.append(_layout("field", type=fct, field=fname))
-        lines.append(_layout("end", name=cname))
-        self.type_defs.append("\n".join(lines))
+        self.type_defs.append(layout.definition.format(name=cname, members=layout.fields(field_ctys)).rstrip("\n"))
         return cname
 
     def _register_finite(self, ty: dict[str, Any]) -> str:
@@ -801,31 +819,26 @@ class C11Emitter:
                 "payload": norm_payload,
             })
         variants = _ordered(norm_variants, key=lambda v: _int_val(v["discriminant"]))
-        if is_boxed:
-            # Bind the pointer before traversing a recursive payload.
-            struct_name = _layout("finite", i=len(self.type_names))
-            cname = _layout("pointer", name=struct_name)
+        layout = self._layout("finite", boxed=is_boxed, populated=any(v["payload"] for v in variants))
+        if layout.pointer:
+            # Register the pointer before descending into recursive payloads.
+            struct_name = layout.name.format(i=len(self.type_names))
+            cname = layout.pointer.format(name=struct_name)
             self.type_names[key] = cname
             self.boxed_finites.add(cname)
-            self.forward_decls.append(_layout("forward", name=struct_name, ptr=cname))
+            self.forward_decls.append(layout.forward.format(name=struct_name, ptr=cname))
         members = []
         for variant in variants:
-            if not variant["payload"]:
-                continue
-            members.append(_layout("variant"))
-            for field in variant["payload"]:
-                members.append(_layout("payload", type=self.c_type(field["ty"]), field=field["name"]))
-            members.append(_layout("member", disc=variant["discriminant"]))
-        if not is_boxed:
-            struct_name = cname = _layout("finite", i=len(self.type_names))
+            payload = variant["payload"]
+            member = self._layout("variant", populated=bool(payload))
+            fields = member.fields((f["name"], self.c_type(f["ty"])) for f in payload)
+            members.append(member.definition.format(members=fields, disc=variant["discriminant"]))
+        if not layout.pointer:
+            struct_name = cname = layout.name.format(i=len(self.type_names))
             self.type_names[key] = cname
         self.finite_struct_names[cname] = struct_name
         self.finite_variants[cname] = variants
-        lines = [_layout("boxed" if is_boxed else "start", name=struct_name), _layout("tag")]
-        if members:
-            lines.extend([_layout("union"), *members, _layout("union_end")])
-        lines.append(_layout("boxed_end" if is_boxed else "end", name=struct_name))
-        self.type_defs.append("\n".join(lines))
+        self.type_defs.append(layout.definition.format(name=struct_name, members="".join(members)).rstrip("\n"))
         return cname
 
     def _register_sequence(self, ty: dict[str, Any]) -> str:
@@ -838,10 +851,11 @@ class C11Emitter:
         key = f"seq::{elem_ct}"
         if key in self.type_names:
             return self.type_names[key]
-        cname = _layout("sequence", i=len(self.type_names))
+        layout = self._layout("sequence")
+        cname = layout.name.format(i=len(self.type_names))
         self.type_names[key] = cname
         self.seq_info[cname] = (elem_ct, elem_ty, cap)
-        self.type_defs.append(_layout("slice", name=cname, type=elem_ct))
+        self.type_defs.append(layout.definition.format(name=cname, type=elem_ct).rstrip("\n"))
         return cname
 
     def _frame(self, kind, index=0):

@@ -1,0 +1,25 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_declaration;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_declaration.v1 as decl;
+
+test storage_bounds() -> (result: TestResult) {
+    let small: [byte; up_to 128] = [117,105,110,116,56,95,116];
+    let large: [byte; up_to 128] = [105,110,116,54,52,95,116];
+    let invalid: [byte; up_to 128] = decl.storage(65, true);
+    return from_assertion(equals_bool(true, decl.storage(8, false) == small &&
+        decl.storage(33, true) == large && invalid.len == 0, 12103));
+}
+
+test recursive_and_empty_types() -> (result: TestResult) {
+    let kind: [byte; up_to 24] = [102,105,110,105,116,101];
+    let recursive: decl.Layout = decl.emit(kind, 0, false, true, true);
+    let plain: decl.Layout = decl.emit(kind, 0, false, false, false);
+    let empty: decl.Layout = decl.emit([114,101,99,111,114,100], 0, false, false, false);
+    let record_type: decl.Layout = decl.emit([114,101,99,111,114,100], 0, false, false, true);
+    let variant: decl.Layout = decl.emit([118,97,114,105,97,110,116], 0, false, false, false);
+    return from_assertion(equals_bool(true, recursive.forward.len > 0 && recursive.pointer.len > 0 &&
+        plain.forward.len == 0 && plain.pointer.len == 0 && empty.definition != record_type.definition &&
+        variant.definition.len == 0, 12104));
+}

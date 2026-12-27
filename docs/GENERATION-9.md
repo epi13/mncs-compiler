@@ -320,6 +320,13 @@ includes a compiled recursive list round trip and malformed input checks.
 
 [C11 type layouts](../src/compiler/c11_types.mncs) define portable integer
 storage classes and declaration forms for records, finite types and sequences.
+The [declaration emitter](../src/compiler/c11_declaration.mncs) selects the
+first fitting integer storage class, checks double precision and builds
+the declaration templates. These include empty records, tag-only finite
+types, boxed payloads, forward declarations and sequence storage. Python
+binds names and traverses child types. The [declaration replay](../evidence/gen10-native/declaration-replay.json)
+compares 155 cases with the preceding backend, including a recursive type.
+
 [Recursive type detection](../src/compiler/c11_cycles.mncs) propagates up to
 64 finite roots together. Only nonempty paths count. The host extracts
 nominal references, exchanges masks between pages of 512 edges until
@@ -424,7 +431,7 @@ The driver passes the eight chaining words to the next page and never
 reuses state between messages. Bootstrap trust checks still use an
 independent host digest. See the [digest replay](../evidence/gen10-native/digest-replay.json).
 
-Twenty-seven executable tools support discovery, packaging and C11 lowering. Their
+Twenty-eight executable tools support discovery, packaging and C11 lowering. Their
 compressed VM seeds in [artifacts/gen9](../artifacts/gen9) break this cycle. Gen 10 produced
 the seeds for the shared Gen 9 and Gen 10 transport. The
 [encoder receipt](../evidence/gen9-native-20261225/project_wire.json),
@@ -452,8 +459,9 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [scalar emitter receipt](../evidence/gen9-native-20261225/c11_scalar.json),
 [aggregate selector receipt](../evidence/gen9-native-20261225/c11_rule.json),
 [constant emitter receipt](../evidence/gen9-native-20261225/c11_constant.json),
-[transfer emitter receipt](../evidence/gen9-native-20261225/c11_transfer.json) and
-[function frame receipt](../evidence/gen9-native-20261225/c11_frame.json)
+[transfer emitter receipt](../evidence/gen9-native-20261225/c11_transfer.json),
+[function frame receipt](../evidence/gen9-native-20261225/c11_frame.json) and
+[declaration receipt](../evidence/gen9-native-20261225/c11_declaration.json)
 pin the ordered source digests, target, producer, artifact, C11 and ELF.
 The bootstrap checks local compiler sources and the decompressed artifact,
 then reuses the executable only if its digest matches. Rebuilding the
@@ -461,7 +469,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all twenty-seven
+input reader to reproduce historical bytes. Newly emitted programs and all twenty-eight
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -514,6 +522,9 @@ std=../mncs-stdlib/library/std
     --dependency src/compiler/c11_frame.mncs tests/c11_frame_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_types.mncs \
     tests/c11_types_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
+    --dependency "$std/byte_writer.mncs" --dependency src/compiler/c11_types.mncs \
+    --dependency src/compiler/c11_declaration.mncs tests/c11_declaration_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_runtime.mncs \
     tests/c11_runtime_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_codec.mncs \
