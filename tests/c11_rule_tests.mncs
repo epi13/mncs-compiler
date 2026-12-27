@@ -1,0 +1,24 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_rule;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_rule.v1 as rules;
+
+test sequence_storage() -> (result: TestResult) {
+    let tag: [byte; up_to 32] = [83,101,113,117,101,110,99,101,67,111,110,115,116,114,117,99,116];
+    let empty: u64 = rules.choose(tag, 0, 0, false, true, false, false);
+    let literal: u64 = rules.choose(tag, 2, 2, false, true, false, false);
+    let normal: u64 = rules.choose(tag, 2, 2, false, false, false, false);
+    let bad: u64 = rules.choose(tag, 1, 2, false, true, false, false);
+    return from_assertion(equals_bool(true, empty == 11 && literal == 9 && normal == 10 && bad == 102, 12095));
+}
+
+test operands_and_profiles() -> (result: TestResult) {
+    let copy: [byte; up_to 32] = [83,101,113,117,101,110,99,101,67,111,112,121];
+    let record_tag: [byte; up_to 32] = [82,101,99,111,114,100,67,111,110,115,116,114,117,99,116];
+    let current: u64 = rules.choose(copy, 5, 5, false, false, false, false);
+    let frozen: u64 = rules.choose(copy, 5, 5, false, false, false, true);
+    let bad: u64 = rules.choose(copy, 4, 4, false, false, false, true);
+    let fields: u64 = rules.choose(record_tag, 1, 2, false, false, false, false);
+    return from_assertion(equals_bool(true, current == 17 && frozen == 19 && bad == 101 && fields == 101, 12096));
+}

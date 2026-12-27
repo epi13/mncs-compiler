@@ -215,7 +215,11 @@ default C source.
 
 [C11 aggregate lowering](../src/compiler/c11_aggregate.mncs) defines 22
 statement forms for records, finite types, sequences, views, bounds,
-selection and calls. The adapter binds type names and operands to each
+selection and calls. The [native selector](../src/compiler/c11_rule.mncs)
+checks arity, field counts and sequence lengths. It chooses storage and
+copy variants from the operand facts and bootstrap profile. Its seed has
+a 2,000,000-byte decompression limit. The [selector replay](../evidence/gen10-native/aggregate-rule-replay.json)
+covers all 22 rules and invalid requests. The adapter binds names to each
 [projected rule](../bootstrap/c11_aggregate.json). A constructor repeats
 the item statement in input order. The current copy rule checks the
 destination's live length as well as its declared capacity, then copies
@@ -399,7 +403,7 @@ The driver passes the eight chaining words to the next page and never
 reuses state between messages. Bootstrap trust checks still use an
 independent host digest. See the [digest replay](../evidence/gen10-native/digest-replay.json).
 
-Twenty-three executable tools support discovery, packaging and C11 lowering. Their
+Twenty-four executable tools support discovery, packaging and C11 lowering. Their
 compressed VM seeds in [artifacts/gen9](../artifacts/gen9) break this cycle. Gen 10 produced
 the seeds for the shared Gen 9 and Gen 10 transport. The
 [encoder receipt](../evidence/gen9-native-20261225/project_wire.json),
@@ -423,8 +427,9 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [scheduler receipt](../evidence/gen9-native-20261225/c11_schedule.json),
 [argument receipt](../evidence/gen9-native-20261225/c11_arguments.json),
 [argument walker receipt](../evidence/gen9-native-20261225/c11_argument_walk.json),
-[integer receipt](../evidence/gen9-native-20261225/c11_integer.json) and
-[scalar emitter receipt](../evidence/gen9-native-20261225/c11_scalar.json)
+[integer receipt](../evidence/gen9-native-20261225/c11_integer.json),
+[scalar emitter receipt](../evidence/gen9-native-20261225/c11_scalar.json) and
+[aggregate selector receipt](../evidence/gen9-native-20261225/c11_rule.json)
 pin the ordered source digests, target, producer, artifact, C11 and ELF.
 The bootstrap checks local compiler sources and the decompressed artifact,
 then reuses the executable only if its digest matches. Rebuilding the
@@ -432,7 +437,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all twenty-three
+input reader to reproduce historical bytes. Newly emitted programs and all twenty-four
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -470,6 +475,8 @@ std=../mncs-stdlib/library/std
     tests/c11_conversions_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_aggregate.mncs \
     tests/c11_aggregate_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_aggregate.mncs \
+    --dependency src/compiler/c11_rule.mncs tests/c11_rule_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_flow.mncs \
     tests/c11_flow_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_types.mncs \

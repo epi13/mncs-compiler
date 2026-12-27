@@ -28,7 +28,7 @@ def run_tool(name, payload):
     for index, (label, expected) in enumerate(proof["closure"]):
         if index == len(proof["closure"]) - 1:
             module = name
-        elif label[3:] in ("artifact_digest.mncs", "project_wire.mncs", "artifact_admission.mncs", "scalar_ops.mncs", "c11_conversions.mncs"):
+        elif label[3:] in ("artifact_digest.mncs", "project_wire.mncs", "artifact_admission.mncs", "scalar_ops.mncs", "c11_conversions.mncs", "c11_aggregate.mncs"):
             module = Path(label[3:]).stem
         else:
             continue  # External stdlib sources are checked at qualification.
@@ -38,7 +38,7 @@ def run_tool(name, payload):
     if not proof["closure"]:
         raise ValueError(f"empty {name} closure")
     destination = ROOT / ".build/gen9" / (name + ".elf")
-    emit_seed(destination, name, proof, proof["target"], name, {"artifact_type": 4_000_000, "c11_integer": 2_000_000, "c11_scalar": 3_000_000}.get(name, 1_000_000))
+    emit_seed(destination, name, proof, proof["target"], name, {"artifact_type": 4_000_000, "c11_integer": 2_000_000, "c11_scalar": 3_000_000, "c11_rule": 2_000_000}.get(name, 1_000_000))
     with tempfile.TemporaryDirectory() as directory:
         request = Path(directory) / "input"
         request.write_bytes(payload)
@@ -79,7 +79,8 @@ def emit_seed(destination, name, proof, entry, stem, limit):
     artifact = json.loads(raw)
     emitter = C11Emitter(decode_dag_ssa_module(artifact), bootstrap_compat=name == "compiler",
                          ordering_seed=name in ("artifact_order", "c11_schedule"),
-                         integer_seed=name == "c11_integer", scalar_seed=name == "c11_scalar")
+                         integer_seed=name == "c11_integer", scalar_seed=name == "c11_scalar",
+                         rule_seed=name == "c11_rule")
     with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
         source = Path(directory) / (stem + ".c")
         source.write_text(emitter.emit_runtime_binary(entry, byte_page=name == "artifact_json"))

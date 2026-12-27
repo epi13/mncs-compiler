@@ -1,0 +1,44 @@
+mncs 0.19;
+module mncs.compiler.c11_rule.v1;
+use mncs.compiler.c11_aggregate.v1 as aggregate;
+
+// Choose a rule from the same ordered catalogue used to bind C identifiers.
+// Only facts about storage and operands cross the boundary from the host.
+fn variant(tag: [byte; up_to 32], count: u64, boxed: bool, literal_bytes: bool,
+           discard: bool, frozen: bool) -> (result: [byte; up_to 16]) {
+    let call: [byte; up_to 32] = [67,97,108,108];
+    let sequence: [byte; up_to 32] = [83,101,113,117,101,110,99,101,67,111,110,115,116,114,117,99,116];
+    let copy: [byte; up_to 32] = [83,101,113,117,101,110,99,101,67,111,112,121];
+    let construct: [byte; up_to 32] = [70,105,110,105,116,101,67,111,110,115,116,114,117,99,116];
+    let project: [byte; up_to 32] = [70,105,110,105,116,101,80,97,121,108,111,97,100,80,114,111,106,101,99,116];
+    let check: [byte; up_to 32] = [70,105,110,105,116,101,73,115,86,97,114,105,97,110,116];
+    if tag == call && discard { return [118,111,105,100]; }
+    if tag == sequence {
+        if count == 0 { return [101,109,112,116,121]; }
+        if literal_bytes { return [115,116,97,116,105,99]; }
+    }
+    if tag == copy && frozen { return [102,114,111,122,101,110]; }
+    if boxed && (tag == construct || tag == project || tag == check) { return [98,111,120,101,100]; }
+    return [];
+}
+
+// Successful indices start at zero. Reserve 100 for unknown instructions,
+// 101 for operand mismatches and 102 for inconsistent sequence lengths.
+fn choose(tag: [byte; up_to 32], count: u64, declared: u64, boxed: bool,
+          literal_bytes: bool, discard: bool, frozen: bool) -> (result: u64) {
+    let sequence: [byte; up_to 32] = [83,101,113,117,101,110,99,101,67,111,110,115,116,114,117,99,116];
+    let record_tag: [byte; up_to 32] = [82,101,99,111,114,100,67,111,110,115,116,114,117,99,116];
+    let finite: [byte; up_to 32] = [70,105,110,105,116,101,67,111,110,115,116,114,117,99,116];
+    if tag == sequence && declared != count { return 102; }
+    if (tag == record_tag || tag == finite) && declared != count { return 101; }
+    let key: [byte; up_to 16] = variant(tag, count, boxed, literal_bytes, discard, frozen);
+    let rows: [aggregate.Rule; 22] = aggregate.catalogue();
+    iterate i over rows carrying missing: u64 = 100 {
+        if rows[i].tag == tag && rows[i].variant == key {
+            if rows[i].arity != 0 && rows[i].arity != count { return 101; }
+            return i;
+        }
+        next missing = missing;
+    }
+    return missing;
+}

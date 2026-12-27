@@ -246,8 +246,35 @@ def _scalar_statement(tag, name, arity, outputs, byte_inputs, bool_output, src, 
 @lru_cache(maxsize=1)
 def aggregate_catalogue():
     data = _verified_catalogue("c11_aggregate", "f68951c38fa01d2cc73b7b93b7f500a58168fc0afee2a7526a099ca51a8183fb")
-    return {(r["tag"], r["variant"]): (r["arity"], tuple(r["prefix"]), r["item"], r["suffix"])
-            for r in data["rules"]}
+    return tuple((r["arity"], tuple(r["prefix"]), r["item"], r["suffix"]) for r in data["rules"])
+
+
+@lru_cache(maxsize=1)
+def _rule_bootstrap():
+    data = _verified_catalogue("c11_rule", "ecdaabbdab0b79b6f3cfe961cb1582268c4273ee6978ee24ee13b2221206b889")
+    if data["aggregate_sha256"] != hashlib.sha256((ROOT / "src/compiler/c11_aggregate.mncs").read_bytes()).hexdigest():
+        raise ValueError("stale aggregate rule source")
+    return data["indices"]
+
+
+@lru_cache(maxsize=8192)
+def _aggregate_rule(tag, count, declared, boxed, literal_bytes, discard, frozen, seed):
+    from bootstrap_gen9 import run_tool
+    from gen9 import sequence
+
+    if len(tag.encode()) > 32:
+        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"unsupported SSA instruction {tag}")
+    if not 0 <= declared < 1 << 64:
+        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "sequence length mismatch")
+    request = sequence(tag.encode()) + struct.pack("<QQ????", count, declared, boxed, literal_bytes, discard, frozen)
+    index = _rule_bootstrap()[request.hex()] if seed else run_tool("c11_rule", request)
+    if index == 102:
+        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "sequence length mismatch")
+    if index == 101:
+        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"invalid {tag} operands")
+    if not 0 <= index < len(aggregate_catalogue()):
+        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"unsupported SSA instruction {tag}")
+    return aggregate_catalogue()[index]
 
 
 @lru_cache(maxsize=1)
@@ -516,7 +543,7 @@ def _encode_arguments(items, literal):
 class C11Emitter:
     """Deterministic SSA -> strict ISO C11 lowerer."""
 
-    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False, static_byte_literals: bool = False, bootstrap_compat: bool = False, ordering_seed: bool = False, integer_seed: bool = False, scalar_seed: bool = False):
+    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False, static_byte_literals: bool = False, bootstrap_compat: bool = False, ordering_seed: bool = False, integer_seed: bool = False, scalar_seed: bool = False, rule_seed: bool = False):
         self.static_byte_literals = static_byte_literals
         # Only the hash-checked Gen 9 and 10 compiler rebuilds reproduce the
         # original widening guards and pre-exact-length runtime driver.
@@ -526,6 +553,7 @@ class C11Emitter:
         self.ordering_seed = ordering_seed
         self.integer_seed = integer_seed or ordering_seed
         self.scalar_seed = scalar_seed or self.integer_seed
+        self.rule_seed = rule_seed or self.scalar_seed
         self.direct_checked_add = direct_checked_add
         self.mod = ssa_module
         self.type_names: dict[str, str] = {}
@@ -904,12 +932,11 @@ class C11Emitter:
             self._emit_aggregate(lines, tag, body, inps, val_var, val_ct, out_v, out_ct, byte_literals)
 
     def _emit_aggregate(self, lines, tag, body, inputs, names, types, out, out_type, literals):
-        variant = ""
         values = dict(out=out, line=len(lines))
         fields = None
+        declared = len(inputs)
+        boxed = literal_bytes = False
         if tag == "Call":
-            if out is None:
-                variant = "void"
             values.update(callee=self.fn_c_names[body["function"]], args=", ".join(names[x] for x in inputs))
         elif tag == "RecordConstruct":
             fields = body["field_names"]
@@ -919,41 +946,32 @@ class C11Emitter:
             values["disc"] = _int_val(body["discriminant"])
             if tag == "FiniteConstruct":
                 fields = body.get("payload_fields", [])
-                if out_type in self.boxed_finites:
-                    variant = "boxed"
+                boxed = out_type in self.boxed_finites
+                if boxed:
                     values["structure"] = self.finite_struct_names[out_type]
             else:
-                if inputs and types[inputs[0]] in self.boxed_finites:
-                    variant = "boxed"
+                boxed = bool(inputs) and types[inputs[0]] in self.boxed_finites
                 if tag == "FinitePayloadProject":
                     values["field"] = body["field"]
         elif tag == "SequenceConstruct":
-            length = _int_val(body["length"])
-            if length != len(inputs):
-                raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "sequence length mismatch")
-            element = self.seq_info[out_type][0]
-            values.update(length=length, element=element)
-            if not length:
-                variant = "empty"
-            elif element == "uint8_t" and all(x in literals for x in inputs):
-                variant = "static"
+            declared = _int_val(body["length"])
+            storage = self.seq_info.get(out_type)
+            literal_bytes = storage is not None and storage[0] == "uint8_t" and all(x in literals for x in inputs)
+            if literal_bytes:
                 values["values"] = ", ".join(str(literals[x]) for x in inputs)
         elif tag in ("SequenceCopy", "SequenceReplace", "BoundCheck", "ViewConstruct"):
             bound = {"SequenceCopy": "dst_bound", "ViewConstruct": "view_bound"}.get(tag, "bound")
             values["cap"] = _bound_ceiling(body[bound])
             if tag in ("SequenceCopy", "SequenceReplace"):
                 values["element"] = self.seq_info[out_type][0]
-            if tag == "SequenceCopy" and self.bootstrap_compat:
-                variant = "frozen"
         elif tag == "ViewNarrow":
             values["cap"] = _int_val(body["new_cap"])
 
-        rule = aggregate_catalogue().get((tag, variant))
-        if rule is None:
-            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"unsupported SSA instruction {tag}")
-        arity, prefix, item, suffix = rule
-        if (arity and len(inputs) != arity) or (fields is not None and len(fields) != len(inputs)):
-            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"invalid {tag} operands")
+        arity, prefix, item, suffix = _aggregate_rule(
+            tag, len(inputs), len(fields) if fields is not None else declared,
+            boxed, literal_bytes, out is None, self.bootstrap_compat, self.rule_seed)
+        if tag == "SequenceConstruct":
+            values.update(length=declared, element=self.seq_info[out_type][0])
         if arity:
             values.update((f"a{i}", names[x]) for i, x in enumerate(inputs))
         lines.extend("    " + line.format_map(values) for line in prefix)
