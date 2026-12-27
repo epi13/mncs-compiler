@@ -1,0 +1,100 @@
+mncs 0.19;
+module mncs.compiler.c11_argument_walk.v1;
+
+// Schema and value tables are independent. Field keys are interned per
+// request. A schema edge stores a child type index in value. An observed
+// node stores its discriminant or logical sequence length there instead.
+// 0 unwrapped scalar, 1 bool, 2 byte, 3 unsigned, 4 signed, 5 float,
+// 6 record, 7 finite, 8 sequence, 9 contiguous bytes, 10 variant payload.
+record Node { base: u64, count: u64, key: u64, kind: u64, value: u64 }
+record Range { low: u64, high: u64 }
+record Frame { node: u64, schema: u64, step: u64 }
+record State { stack: [Frame; 256], depth: u64, actions: [u64; 512], size: u64, error: u64 }
+record Page { frames: [Frame; up_to 256], actions: [u64; up_to 512], error: u64 }
+
+fn at(table: [[Node; up_to 4096]; up_to 4096], index: u64) -> (result: Node) {
+    return table[index / 4096][index % 4096];
+}
+
+fn find(table: [[Node; up_to 4096]; up_to 4096], row: Node, key: u64) -> (result: u64) {
+    // Named value edges and variant discriminants are indexed by key.
+    // Twenty-five halvings cover every interval in a 4096 x 4096 table.
+    iterate i up_to 25 carrying window: Range = Range { low: 0, high: row.count } {
+        if window.low >= window.high { return 16777216; }
+        let mid: u64 = (window.low + window.high) / 2;
+        let candidate: Node = at(table, row.base + mid);
+        if candidate.key == key { return row.base + mid; }
+        next window = Range { low: select(candidate.key < key, mid + 1, window.low),
+                              high: select(candidate.key > key, mid, window.high) };
+    }
+    return 16777216;
+}
+
+fn action(s: State, kind: u64, node: u64) -> (result: State) {
+    return State { ..s, actions: replace(s.actions, s.size, kind * 16777216 + node), size: s.size + 1 };
+}
+
+fn child(s: State, f: Frame, schema: u64, node: u64) -> (result: State) {
+    let parent: Frame = Frame { ..f, step: f.step + 1 };
+    let nested: Frame = Frame { node: node, schema: schema, step: 0 };
+    let saved: [Frame; 256] = replace(s.stack, s.depth - 1, parent);
+    return State { ..s, depth: s.depth + 1, stack: replace(saved, s.depth, nested) };
+}
+
+fn advance(s: State, types: [[Node; up_to 4096]; up_to 4096], nodes: [[Node; up_to 4096]; up_to 4096]) -> (result: State) {
+    let f: Frame = s.stack[s.depth - 1];
+    let ty: Node = at(types, f.schema);
+    let v: Node = at(nodes, f.node);
+    let pop: State = State { ..s, depth: s.depth - 1 };
+    if ty.kind <= 5 {
+        if v.kind != 0 && v.kind != ty.kind && !(ty.kind == 4 && v.kind == 3) { return State { ..s, error: 1 }; }
+        return action(pop, ty.kind, f.node);
+    }
+    if ty.kind == 7 {
+        if v.kind != 7 { return State { ..s, error: 1 }; }
+        let pos: u64 = find(types, ty, v.value);
+        if pos == 16777216 { return State { ..s, error: 2 }; }
+        let variant: Node = at(types, pos);
+        let payload: Frame = Frame { ..f, schema: variant.value, step: 0 };
+        let selected: State = State { ..s, stack: replace(s.stack, s.depth - 1, payload) };
+        return action(selected, 7, f.node);
+    }
+    if ty.kind == 6 || ty.kind == 10 {
+        if v.kind != select(ty.kind == 6, 6, 7) { return State { ..s, error: 1 }; }
+        if f.step == ty.count { return pop; }
+        let field: Node = at(types, ty.base + f.step);
+        let pos: u64 = find(nodes, v, field.key);
+        if pos == 16777216 { return State { ..s, error: 3 }; }
+        return child(s, f, field.value, pos);
+    }
+    if ty.kind != 8 || (v.kind != 8 && v.kind != 9) { return State { ..s, error: 1 }; }
+    if f.step == 0 {
+        if v.value > ty.count || (ty.base == 1 && v.value != ty.count) { return State { ..s, error: 4 }; }
+        let element: Node = at(types, ty.value);
+        if v.kind == 9 && element.kind != 2 { return State { ..s, error: 1 }; }
+        let started: Frame = Frame { ..f, step: 1 };
+        return action(State { ..s, stack: replace(s.stack, s.depth - 1, started) }, 8, f.node);
+    }
+    if v.kind == 9 { return action(pop, 9, f.node); }
+    if f.step > v.count { return pop; }
+    return child(s, f, ty.value, v.base + f.step - 1);
+}
+
+fn emit(types: [[Node; up_to 4096]; up_to 4096], nodes: [[Node; up_to 4096]; up_to 4096],
+        frames: [Frame; up_to 128]) -> (result: Page) {
+    let zero: Frame = Frame { node: 0, schema: 0, step: 0 };
+    let empty: [Frame; 256] = [zero; 256];
+    let init: State = State { stack: copy_span(empty, 0, frames, 0, frames.len), depth: frames.len,
+                              actions: [0; 512], size: 0, error: 0 };
+    iterate i up_to 512 carrying s: State = init {
+        if s.error != 0 || s.depth == 0 || s.depth == 256 {
+            let saved: [Frame; 256] = s.stack;
+            let done: [u64; 512] = s.actions;
+            return Page { frames: saved[0..s.depth], actions: done[0..s.size], error: s.error };
+        }
+        next s = advance(s, types, nodes);
+    }
+    let pending: [Frame; 256] = s.stack;
+    let out: [u64; 512] = s.actions;
+    return Page { frames: pending[0..s.depth], actions: out[0..s.size], error: s.error };
+}

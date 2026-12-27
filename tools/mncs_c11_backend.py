@@ -368,6 +368,82 @@ def _control_schedule(blocks, regions, edges, frozen=False):
     return indices, labels, entries
 
 
+def _walk_table(rows):
+    if len(rows) > 4096 * 4096:
+        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "argument table exceeds native capacity")
+    data = bytearray(struct.pack("<Q", (len(rows) + 4095) // 4096))
+    for start in range(0, len(rows), 4096):
+        page = rows[start:start + 4096]
+        data.extend(struct.pack("<Q", len(page)))
+        for row in page:
+            data.extend(struct.pack("<5Q", *row))
+    return data
+
+
+def _argument_values(args, keys):
+    # Flatten only the observed wire containers. No type information or
+    # traversal decisions are needed to build this random-access table.
+    pending = [(0, {"record": {"fields": dict(enumerate(args))}})]
+    rows, leaves, orders = [], [], {}
+    for key, item in pending:
+        base = len(pending)
+        tag = number = 0
+        leaf = item
+        if isinstance(item, dict):
+            kinds = item.keys() & {"record", "finite", "sequence", "boolean", "byte", "integer", "float"}
+            if len(kinds) != 1:
+                raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid wire argument shape")
+            kind = kinds.pop()
+            raw = item[kind]
+            tag = {"record": 6, "finite": 7, "sequence": 8, "boolean": 1,
+                   "byte": 2, "integer": 3, "float": 5}[kind]
+            if kind in ("record", "finite"):
+                fields = raw["fields"] if kind == "record" else raw.get("payload", [])
+                if kind == "finite":
+                    number = int(raw["discriminant"])
+                values = fields if isinstance(fields, dict) else dict(
+                    (p["name"], p["value"]) if isinstance(p, dict) else p for p in fields)
+                pairs = [(keys.setdefault(name, len(keys)), value) for name, value in values.items()]
+                labels = tuple(label for label, _ in pairs)
+                if labels not in orders:
+                    orders[labels] = _ordered(list(range(len(labels))), key=labels.__getitem__)
+                pending.extend(pairs[i] for i in orders[labels])
+                leaf = None
+            elif kind == "sequence":
+                seq = raw["values"] if "values" in raw else raw["elements"]
+                number = len(seq)
+                if isinstance(seq, (bytes, bytearray)) or (number and all(
+                        isinstance(x, dict) and "byte" in x for x in seq)):
+                    tag, leaf = 9, seq
+                else:
+                    pending.extend(enumerate(seq))
+                    leaf = None
+            else:
+                leaf = raw
+        rows.append((base, len(pending) - base, key, tag, number))
+        leaves.append(leaf)
+    return _walk_table(rows), rows, leaves
+
+
+def _walk_actions(tables):
+    from bootstrap_gen9 import run_tool
+
+    frames = [(0, 0, 0)]
+    while frames:
+        # A page can push another 128 frames. Spill older ancestors intact.
+        active = frames[-128:]
+        del frames[-128:]
+        request = struct.pack("<Q", len(active)) + b"".join(struct.pack("<3Q", *f) for f in active)
+        page = run_tool("c11_argument_walk", tables + request)
+        if page["error"]:
+            message = {1: "argument type mismatch", 2: "unknown argument variant",
+                       3: "missing argument field", 4: "argument sequence bound mismatch"}
+            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", message[page["error"]])
+        frames.extend((f["node"], f["schema"], f["step"]) for f in page["frames"])
+        for action in page["actions"]:
+            yield divmod(action, 1 << 24)
+
+
 def _argument_item(kind, value=0, run=b""):
     return struct.pack("<Q?Q", kind, value < 0, len(run)) + run + struct.pack("<Q", abs(value))
 
@@ -1008,61 +1084,70 @@ class C11Emitter:
         if boxed:
             bodies.append("\n".join(lines))
 
+    def _argument_schema(self, inputs, keys):
+        # Intern recursive schema references before exposing their edges.
+        types, rows, pending = {}, [], []
+
+        def register(ty):
+            key = _type_key(ty)
+            if key not in types:
+                types[key] = len(rows)
+                pending.append((len(rows), ty))
+                rows.append(None)
+            return types[key]
+
+        def fields(items):
+            return [(keys.setdefault(name, len(keys)), register(ty)) for name, ty in items]
+
+        register(tuple(enumerate(item["ty"] for item in inputs)))
+        for index, ty in pending:
+            kind = "record" if isinstance(ty, tuple) else _codec_kind(ty)
+            tag = {"bool": 1, "byte": 2, "unsigned": 3, "signed": 4, "float": 5,
+                   "record": 6, "finite": 7, "sequence": 8}[kind]
+            if kind == "sequence":
+                seq = ty["sequence"]
+                bound = seq["bound"]
+                exact = int("Exact" in bound or "exact" in bound)
+                rows[index] = (exact, _bound_ceiling(bound), 0, tag, register(seq["element"]))
+                continue
+            edges = []
+            if kind == "record":
+                if index and isinstance(ty, tuple):
+                    tag = 10
+                edges = fields(ty if isinstance(ty, tuple) else self.record_fields[self.c_type(ty)])
+            elif kind == "finite":
+                for variant in self.finite_variants[self.c_type(ty)]:
+                    payload = tuple((p["name"], p["ty"]) for p in variant["payload"])
+                    edges.append((variant["discriminant"], register(payload)))
+            rows[index] = (len(rows), len(edges), 0, tag, 0)
+            rows.extend((0, 0, key, 0, child) for key, child in edges)
+        return _walk_table(rows)
+
     def _argument_items(self, entry, args):
-        # Walk in the same schema order as the generated reader. Keep
-        # recursive payloads on an explicit stack and byte runs bounded.
         inputs = entry.get("inputs", [])
         if len(args) != len(inputs):
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "entry argument count mismatch")
-        stack = [iter(zip((item["ty"] for item in inputs), args))]
-        while stack:
-            pair = next(stack[-1], None)
-            if pair is None:
-                stack.pop()
-                continue
-            ty, value = pair
-            kind = _codec_kind(ty)
-            if kind in ("record", "finite"):
-                ct = self.c_type(ty)
-                row = value[kind]
-                if kind == "record":
-                    fields = self.record_fields[ct]
-                    raw = row["fields"]
+        keys = {}
+        types = self._argument_schema(inputs, keys)
+        nodes, rows, leaves = _argument_values(args, keys)
+        for tag, index in _walk_actions(types + nodes):
+            raw = leaves[index]
+            if tag == 9:
+                for start in range(0, len(raw), 256):
+                    run = bytes(int(e["byte"]["value"]) if isinstance(e, dict) else e
+                                for e in raw[start:start + 256])
+                    yield _argument_item(5, run=run)
+            elif tag in (7, 8):
+                yield _argument_item(3, rows[index][4])
+            elif tag == 5:
+                if isinstance(raw, dict) and "bits" in raw:
+                    bits = int(raw["bits"])
                 else:
-                    disc = int(row["discriminant"])
-                    yield _argument_item(3, disc)
-                    variant = next((v for v in self.finite_variants[ct]
-                                    if _int_val(v["discriminant"]) == disc), None)
-                    if variant is None:
-                        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "unknown argument variant")
-                    fields = [(p["name"], p["ty"]) for p in variant.get("payload", [])]
-                    raw = row.get("payload", [])
-                values = raw if isinstance(raw, dict) else dict(
-                    (p["name"], p["value"]) if isinstance(p, dict) else p for p in raw)
-                stack.append(iter([(child, values[name]) for name, child in fields]))
-            elif kind == "sequence":
-                seq = value["sequence"]
-                elems = seq["values"] if "values" in seq else seq["elements"]
-                yield _argument_item(3, len(elems))
-                child = ty["sequence"]["element"]
-                if child in ("byte", "Byte"):
-                    for start in range(0, len(elems), 256):
-                        run = bytes(int(e["byte"]["value"]) if isinstance(e, dict) else e
-                                    for e in elems[start:start + 256])
-                        yield _argument_item(5, run=run)
-                else:
-                    from itertools import repeat
-                    stack.append(zip(repeat(child), elems))
+                    value = raw["value"] if isinstance(raw, dict) else raw
+                    bits = struct.unpack("<Q", struct.pack("<d", float(value)))[0]
+                yield _argument_item(3, bits)
             else:
-                key = {"signed": "integer", "unsigned": "integer", "bool": "boolean"}.get(kind, kind)
-                raw = value[key] if isinstance(value, dict) else {"value": value}
-                if kind == "float":
-                    bits = (int(raw["bits"]) if "bits" in raw else
-                            struct.unpack("<Q", struct.pack("<d", float(raw["value"])))[0])
-                    yield _argument_item(3, bits)
-                else:
-                    tag = {"bool": 1, "byte": 2, "unsigned": 3, "signed": 4}[kind]
-                    yield _argument_item(tag, int(raw["value"]))
+                yield _argument_item(tag, int(raw["value"] if isinstance(raw, dict) else raw))
 
     def _case_items(self, entry, cases):
         yield _argument_item(6)

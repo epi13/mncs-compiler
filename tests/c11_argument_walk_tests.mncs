@@ -1,0 +1,27 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_argument_walk;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_argument_walk.v1 as walk;
+
+test field_order() -> (result: TestResult) {
+    let root: walk.Node = walk.Node { base: 1, count: 2, key: 0, kind: 6, value: 0 };
+    let x: walk.Node = walk.Node { ..root, key: 9, value: 3 };
+    let y: walk.Node = walk.Node { ..root, key: 3, value: 3 };
+    let scalar: walk.Node = walk.Node { ..root, kind: 2, count: 0 };
+    let low: walk.Node = walk.Node { ..scalar, key: 3 };
+    let high: walk.Node = walk.Node { ..scalar, key: 9 };
+    let f: walk.Frame = walk.Frame { node: 0, schema: 0, step: 0 };
+    let page: walk.Page = walk.emit([[root,x,y,scalar]], [[root,low,high]], [f]);
+    return from_assertion(equals_bool(true, page.error == 0 && page.frames.len == 0
+        && page.actions[0] == 33554434 && page.actions[1] == 33554433, 12089));
+}
+
+test bad_variant_and_bound() -> (result: TestResult) {
+    let sum: walk.Node = walk.Node { base: 1, count: 0, key: 0, kind: 7, value: 9 };
+    let seq: walk.Node = walk.Node { ..sum, kind: 8, count: 3 };
+    let f: walk.Frame = walk.Frame { node: 0, schema: 0, step: 0 };
+    let unknown: walk.Page = walk.emit([[sum]], [[sum]], [f]);
+    let bound: walk.Page = walk.emit([[seq]], [[seq]], [f]);
+    return from_assertion(equals_bool(true, unknown.error == 2 && bound.error == 4, 12090));
+}

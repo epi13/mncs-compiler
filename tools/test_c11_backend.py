@@ -775,6 +775,46 @@ int main(int argc, char **argv) {
                     self.assertEqual(reply.returncode, 0 if n in valid else 42)
                 self.assertEqual(subprocess.run([exe, "4", "null"], capture_output=True).returncode, 42)
 
+    def test_argument_walk_spills_recursive_ancestors(self):
+        import struct
+        ref = {"finite": {"identity": "List"}}
+        schema = {"identity": "List", "variants": [
+            {"discriminant": 7, "payload": []},
+            {"discriminant": 12, "payload": [["tail", ref], ["byte", "byte"]]}]}
+        fn = dict(identity="f", semantic_identity="m::f", inputs=[dict(ty=ref)])
+        emitter = c11.C11Emitter(dict(functions=[fn], finite_types=[schema]))
+        value = {"finite": {"discriminant": 7}}
+        for i in range(600):
+            value = {"finite": {"discriminant": 12, "payload": [["byte", i % 256], ["tail", value]]}}
+        expected = struct.pack("<Q", 12) * 600 + struct.pack("<Q", 7) + bytes(i % 256 for i in range(600))
+        self.assertEqual(emitter.encode_wire_args_binary("f", [value]), expected)
+        with self.assertRaisesRegex(c11.C11LoweringError, "unknown argument variant"):
+            emitter.encode_wire_args_binary("f", [{"finite": {"discriminant": 9}}])
+
+    def test_argument_walk_crosses_table_pages(self):
+        import struct
+        ty = {"sequence": {"element": "bool", "bound": {"exact": 4096}}}
+        fn = dict(identity="f", semantic_identity="m::f", inputs=[dict(ty=ty)])
+        emitter = c11.C11Emitter(dict(functions=[fn]))
+        args = [{"sequence": {"values": [True, False] * 2048}}]
+        expected = struct.pack("<Q", 4096) + bytes([1, 0]) * 2048
+        self.assertEqual(emitter.encode_wire_args_binary("f", args), expected)
+        for count in (4095, 4097):
+            with self.assertRaisesRegex(c11.C11LoweringError, "sequence bound"):
+                emitter.encode_wire_args_binary("f", [{"sequence": {"values": [False] * count}}])
+
+    def test_argument_walk_matches_record_keys(self):
+        ty = {"record": {"identity": "R", "fields": [["z", "bool"], ["a", "byte"]]}}
+        fn = dict(identity="f", semantic_identity="m::f", inputs=[dict(ty=ty)])
+        emitter = c11.C11Emitter(dict(functions=[fn]))
+        self.assertEqual(emitter.encode_wire_args_binary("f", [{"record": {"fields": {"z": True, "a": 42}}}]),
+                         bytes([42, 1]))
+        for invalid in ({}, {"record": {}, "byte": {"value": 0}}):
+            with self.assertRaisesRegex(c11.C11LoweringError, "invalid wire argument shape"):
+                emitter.encode_wire_args_binary("f", [invalid])
+        with self.assertRaisesRegex(c11.C11LoweringError, "missing argument field"):
+            emitter.encode_wire_args_binary("f", [{"record": {"fields": {"a": 42}}}])
+
     def test_native_argument_pages_and_widths(self):
         import struct
         types = ["bool", "byte", {"integer": {"bits": 64, "signed": True}},

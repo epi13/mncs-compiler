@@ -227,13 +227,24 @@ assigning any block parameter. The [control flow replay](../evidence/gen10-nativ
 covers backedge swaps, nested loop counters and compiler output parity.
 
 The [argument encoder](../src/compiler/c11_arguments.mncs) writes both
-standalone binary arguments and embedded case data. Python traverses the
-wire schema in reader order, passing pages of up to 256 leaves with byte
-runs of up to 256 bytes. MNCS checks scalar ranges, serializes words in
+standalone binary arguments and embedded case data. The [native walker](../src/compiler/c11_argument_walk.mncs)
+matches record fields by key, selects finite payloads by discriminant,
+checks exact and maximum sequence bounds and visits leaves in reader
+order. Python flattens the schema and supplied values independently and
+transports the resulting actions in groups of 256 leaves with byte runs
+of up to 256 bytes. MNCS checks scalar ranges, serializes words in
 little-endian order and emits C byte literals for embedded cases. Case
 labels stay outside generated C. Both drivers now use the same typed
 reader, function call and result writer. Incorrect argument counts and
 out-of-range scalar bytes are rejected before running the program.
+
+Each table holds at most 4,096 pages of 4,096 nodes. The walker
+performs up to 512 steps per call. It returns pending frames with each
+page of actions. The adapter keeps older frames while the walker works
+on the newest 128. Each call resends both tables, so large non-byte
+trees incur extra transport cost. The [walker replay](../evidence/gen10-native/argument-walk-replay.json)
+covers 600 nested constructors, a 4,096-element sequence, 250 generated
+comparisons against the prior adapter and a full compiler input replay.
 
 The [argument replay](../evidence/gen10-native/arguments-replay.json)
 records GCC and Clang comparisons on empty, Boolean, byte, signed,
@@ -370,7 +381,7 @@ The driver passes the eight chaining words to the next page and never
 reuses state between messages. Bootstrap trust checks still use an
 independent host digest. See the [digest replay](../evidence/gen10-native/digest-replay.json).
 
-Twenty executable tools support discovery, packaging and C11 lowering. Their
+Twenty-one executable tools support discovery, packaging and C11 lowering. Their
 compressed VM seeds in [artifacts/gen9](../artifacts/gen9) break this cycle. Gen 10 produced
 the seeds for the shared Gen 9 and Gen 10 transport. The
 [encoder receipt](../evidence/gen9-native-20261225/project_wire.json),
@@ -391,8 +402,9 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [symbol receipt](../evidence/gen9-native-20261225/artifact_symbol.json),
 [provenance receipt](../evidence/gen9-native-20261225/artifact_provenance.json),
 [instruction receipt](../evidence/gen9-native-20261225/artifact_instruction.json),
-[scheduler receipt](../evidence/gen9-native-20261225/c11_schedule.json) and
-[argument receipt](../evidence/gen9-native-20261225/c11_arguments.json)
+[scheduler receipt](../evidence/gen9-native-20261225/c11_schedule.json),
+[argument receipt](../evidence/gen9-native-20261225/c11_arguments.json) and
+[argument walker receipt](../evidence/gen9-native-20261225/c11_argument_walk.json)
 pin the ordered source digests, target, producer, artifact, C11 and ELF.
 The bootstrap checks local compiler sources and the decompressed artifact,
 then reuses the executable only if its digest matches. Rebuilding the
@@ -400,7 +412,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all twenty
+input reader to reproduce historical bytes. Newly emitted programs and all twenty-one
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -476,6 +488,8 @@ std=../mncs-stdlib/library/std
     tests/c11_schedule_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
     --dependency src/compiler/c11_arguments.mncs tests/c11_arguments_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 \
+    --dependency src/compiler/c11_argument_walk.mncs tests/c11_argument_walk_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
     --dependency "$std/byte_writer.mncs" --dependency src/compiler/scalar_ops.mncs \
     --dependency src/compiler/artifact_type.mncs \
