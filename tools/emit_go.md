@@ -1,0 +1,5 @@
+# Verified scalar lowering for portable hosts
+
+The optional tools/emit_go.py build adapter takes a single Gen-10 source, target function identity, compiler and VM. It builds and verifies a fresh artifact with the existing generator, decodes the same DAG SSA as the C11 backend and emits a single mncsStep function in package main. The source bytes, target, compiler, VM, decoder and emitter are build inputs. There is no persisted cache. The output must be a new path.
+
+Only unsigned 64-bit arguments, one unsigned 64-bit result, integer constants, comparisons, Boolean conjunction and disjunction, branch arguments and returns are supported. Branch arguments use simultaneous assignment. Unhandled instruction kinds and scalar types fail during generation. This is an experimental host binding for pure decisions. It does not provide general Go backend coverage or native MNCS implementations of TLS, process supervision or ZIP. Those remain platform capability gaps. The portable worker in mncs-fabric exercises the output alongside the same decision vectors in Gen-10. Rebuild and run its deploy/native/build-worker.sh after changes.
