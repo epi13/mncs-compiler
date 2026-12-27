@@ -58,10 +58,10 @@ jobs:
           persist-credentials: false
       - name: Apply the Gen-10 runtime update
         working-directory: bootstrap
+        shell: bash
         run: |
-          git -c core.autocrlf=false checkout-index --force -- crates/mncs-model/src/structured.rs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git -c core.autocrlf=false apply ../compiler/bootstrap/gen10/windows-publication.patch
+          git apply --cached ../compiler/bootstrap/gen10/windows-publication.patch
+          git show :crates/mncs-model/src/structured.rs > crates/mncs-model/src/structured.rs
       - name: Exercise structured publication
         working-directory: bootstrap
         run: cargo test --locked -p mncs-model --lib structured::tests
