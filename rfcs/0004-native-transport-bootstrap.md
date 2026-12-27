@@ -9,7 +9,7 @@ require the same transport that the build is trying to obtain.
 
 ## Decision
 
-Keep a compressed VM seed and a receipt for each of the thirty-four MNCS entry
+Keep a compressed VM seed and a receipt for each of the thirty-five MNCS entry
 points. The Gen 10 producer and its ordered source closure determine each
 seed. Using the seeds does not add a dependency on an installed Gen 10
 executable to the Gen 9 bootstrap. Requalification requires the producer,
@@ -19,7 +19,7 @@ A cold build checks compiler source and uncompressed artifact identities,
 then checks C11 and executable digests before publishing the executable
 by atomic replacement. Concurrent compilers may duplicate this work. All
 published bytes must agree. A failed build leaves the previous file intact.
-The Gen 9 selected-product provider includes all thirty-four receipt digests and
+The Gen 9 selected-product provider includes all thirty-five receipt digests and
 the generated scalar, conversion, aggregate, control flow, type layout, runtime, typed codec, C11 admission, DAG admission and provider product catalogue digests in its producer identity. A changed
 receipt invalidates selected products. The provider also includes the
 digest of the frozen scheduler pages. Only the sorter and scheduler cold
@@ -90,6 +90,15 @@ driver planner. Verify the planner and runtime source hashes, reproduce
 the plan with the native tool and compare all twelve cold ELF digests.
 Embedded adapters and the JSON byte-page writer use live plans.
 
+The [combined input entry](../src/compiler/c11_input.mncs) imports the
+schema, value and wire modules. The host sends declarations, observations,
+byte runs and any resumed frames. Only the last block of each table can
+be short. The input entry derives the arity from the root declaration,
+carries both builders’ cursors across blocks and sends their tables
+directly to the walker. A failed builder returns no output or frames.
+Independent builder seeds remain available for qualification. The combined
+entry needs a 2,000,000-byte decompression limit and no cold projection.
+
 The [argument schema builder](../src/compiler/c11_schema.mncs) receives
 type declarations in first-reference order, followed by their edges.
 Declaration ordinals stay stable for forward and recursive references.
@@ -117,7 +126,7 @@ partial byte runs that resume on another page. Schema indices use 24 bits,
 so frame schema 16777216 is reserved for embedded case sequencing.
 An empty stack starts a batch. Its first ordinal, root count and suite
 size determine whether to emit the switch header and default branch.
-The host supplies tables, keeps spilled frames and joins finished chunks.
+The host keeps spilled frames and joins finished chunks.
 Building a standalone
 runtime needs no case inputs, so this tool requires no bootstrap projection.
 
@@ -157,7 +166,7 @@ consumption. The pinned compiler hashes remain unchanged.
 ## Qualification and limits
 
 Follow the [transport checks](../docs/GENERATION-9.md#native-project-encoding-and-specialization)
-to reproduce all thirty-four seeds. Compare each artifact to its receipt and run the
+to reproduce all thirty-five seeds. Compare each artifact to its receipt and run the
 Gen 10 two-stage rebuild. Check the historical producer-specific artifact
 hashes independently and require identical C11 and executable bytes.
 

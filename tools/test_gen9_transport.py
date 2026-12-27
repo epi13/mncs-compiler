@@ -61,7 +61,7 @@ class NativeTransport(unittest.TestCase):
             proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
             sources = []
             for label, expected in proof["closure"]:
-                base = gen9.ROOT / "src/compiler" if label[3:] in (name + ".mncs", "artifact_digest.mncs", "project_wire.mncs", "artifact_admission.mncs", "scalar_ops.mncs", "c11_conversions.mncs", "c11_aggregate.mncs", "c11_flow.mncs", "c11_types.mncs", "c11_runtime.mncs", "c11_arguments.mncs", "c11_argument_walk.mncs") else std
+                base = gen9.ROOT / "src/compiler" if label[3:] in (name + ".mncs", "artifact_digest.mncs", "project_wire.mncs", "artifact_admission.mncs", "scalar_ops.mncs", "c11_conversions.mncs", "c11_aggregate.mncs", "c11_flow.mncs", "c11_types.mncs", "c11_runtime.mncs", "c11_arguments.mncs", "c11_argument_walk.mncs", "c11_schema.mncs", "c11_values.mncs", "c11_wire.mncs") else std
                 raw = (base / label[3:]).read_bytes()
                 self.assertEqual(gen9.digest(raw), expected)
                 sources.append((label, raw))

@@ -28,7 +28,7 @@ def run_tool(name, payload):
     for index, (label, expected) in enumerate(proof["closure"]):
         if index == len(proof["closure"]) - 1:
             module = name
-        elif label[3:] in ("artifact_digest.mncs", "project_wire.mncs", "artifact_admission.mncs", "scalar_ops.mncs", "c11_conversions.mncs", "c11_aggregate.mncs", "c11_flow.mncs", "c11_types.mncs", "c11_runtime.mncs", "c11_arguments.mncs", "c11_argument_walk.mncs"):
+        elif label[3:] in ("artifact_digest.mncs", "project_wire.mncs", "artifact_admission.mncs", "scalar_ops.mncs", "c11_conversions.mncs", "c11_aggregate.mncs", "c11_flow.mncs", "c11_types.mncs", "c11_runtime.mncs", "c11_arguments.mncs", "c11_argument_walk.mncs", "c11_schema.mncs", "c11_values.mncs", "c11_wire.mncs"):
             module = Path(label[3:]).stem
         else:
             continue  # External stdlib sources are checked at qualification.
@@ -38,7 +38,7 @@ def run_tool(name, payload):
     if not proof["closure"]:
         raise ValueError(f"empty {name} closure")
     destination = ROOT / ".build/gen9" / (name + ".elf")
-    emit_seed(destination, name, proof, proof["target"], name, {"artifact_type": 4_000_000, "c11_integer": 2_000_000, "c11_scalar": 3_000_000, "c11_rule": 2_000_000}.get(name, 1_000_000))
+    emit_seed(destination, name, proof, proof["target"], name, {"artifact_type": 4_000_000, "c11_integer": 2_000_000, "c11_scalar": 3_000_000, "c11_rule": 2_000_000, "c11_input": 2_000_000}.get(name, 1_000_000))
     with tempfile.TemporaryDirectory() as directory:
         request = Path(directory) / "input"
         request.write_bytes(payload)

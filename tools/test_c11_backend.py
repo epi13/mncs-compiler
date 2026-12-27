@@ -1052,6 +1052,18 @@ int main(int argc, char **argv) {
                               if line.startswith("    case ")], list(range(count)))
             self.assertEqual(source.count("break;"), count)
 
+    def test_wire_builders_stay_in_one_native_call(self):
+        import bootstrap_gen9
+        from unittest.mock import patch
+
+        fn = dict(identity="f", semantic_identity="m::f", inputs=[dict(ty="byte")])
+        emitter = c11.C11Emitter(dict(functions=[fn]))
+        with patch.object(bootstrap_gen9, "run_tool", wraps=bootstrap_gen9.run_tool) as run:
+            self.assertEqual(emitter.encode_wire_args_binary("f", [42]), b"*")
+        builders = {"c11_input", "c11_schema", "c11_values", "c11_wire", "c11_argument_walk", "c11_arguments"}
+        tools = [call.args[0] for call in run.call_args_list if call.args[0] in builders]
+        self.assertEqual(tools, ["c11_input"])
+
     def test_wire_value_cursors_across_pages(self):
         import struct
         ty = {"sequence": {"element": "byte", "bound": {"up_to": 257}}}

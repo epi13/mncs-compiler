@@ -1,0 +1,114 @@
+mncs 0.19;
+module mncs.compiler.c11_input.v1;
+use mncs.compiler.c11_argument_walk.v1 as walk;
+use mncs.compiler.c11_schema.v1 as schema;
+use mncs.compiler.c11_values.v1 as values;
+use mncs.compiler.c11_wire.v1 as wire;
+
+// Each table block contains sixteen builder pages. Keep declaration
+// and observation cursors across blocks, without exporting either table.
+record Table {
+    blocks: [[walk.Node; up_to 4096]; 4096], cursor: values.Cursor, error: u64
+}
+record Block { rows: [walk.Node; 4096], cursor: values.Cursor, error: u64 }
+record Shape { declarations: u64, roots: u64, arity: u64, total: u64, runs: u64 }
+
+fn blank(cursor: values.Cursor) -> (result: Table) {
+    let empty: [walk.Node; up_to 4096] = [];
+    return Table { blocks: [empty; 4096], cursor: cursor, error: 0 };
+}
+
+fn schema_block(facts: [schema.Fact; up_to 4096], first: u64, shape: Shape,
+        cursor: values.Cursor) -> (result: Block) {
+    let zero: walk.Node = walk.Node { base: 0, count: 0, key: 0, kind: 0, value: 0 };
+    let init: Block = Block { rows: [zero; 4096], cursor: cursor, error: 0 };
+    let empty: schema.Fact = schema.Fact { kind: [], exact: false, size: 0, target: 0 };
+    let buffer: [schema.Fact; 256] = [empty; 256];
+    iterate i up_to 16 carrying b: Block = init {
+        let offset: u64 = i * 256;
+        if offset >= facts.len { return b; }
+        let left: u64 = facts.len - offset;
+        let size: u64 = select(left > 256, 256, left);
+        let part: [schema.Fact; 256] = copy_span(buffer, 0, facts, offset, size);
+        let page: schema.Page = schema.emit(part[0..size], first + offset, shape.declarations, shape.total, b.cursor.child);
+        if page.error != 0 { return Block { ..b, error: page.error }; }
+        next b = Block { rows: copy_span(b.rows, offset, page.rows, 0, size),
+            cursor: values.Cursor { child: page.cursor, run: 0 }, error: 0 };
+    }
+    return b;
+}
+
+fn schema_table(facts: [[schema.Fact; up_to 4096]; up_to 4096], shape: Shape) -> (result: Table) {
+    let init: Table = blank(values.Cursor { child: shape.declarations, run: 0 });
+    iterate i over facts carrying t: Table = init {
+        if facts[i].len == 0 || (i + 1 < facts.len && facts[i].len != 4096) {
+            return Table { ..t, error: 1 };
+        }
+        let block: Block = schema_block(facts[i], i * 4096, shape, t.cursor);
+        if block.error != 0 { return Table { ..t, error: block.error }; }
+        let rows: [walk.Node; 4096] = block.rows;
+        next t = Table { blocks: replace(t.blocks, i, rows[0..facts[i].len]), cursor: block.cursor, error: 0 };
+    }
+    return t;
+}
+
+fn values_block(facts: [values.Fact; up_to 4096], first: u64, shape: Shape,
+        cursor: values.Cursor) -> (result: Block) {
+    let zero: walk.Node = walk.Node { base: 0, count: 0, key: 0, kind: 0, value: 0 };
+    let init: Block = Block { rows: [zero; 4096], cursor: cursor, error: 0 };
+    let empty: values.Fact = values.Fact { kind: [], bits: 0, children: 0, key: 0, magnitude: 0, negative: false, overflow: false };
+    let buffer: [values.Fact; 256] = [empty; 256];
+    iterate i up_to 16 carrying b: Block = init {
+        let offset: u64 = i * 256;
+        if offset >= facts.len { return b; }
+        let left: u64 = facts.len - offset;
+        let size: u64 = select(left > 256, 256, left);
+        let part: [values.Fact; 256] = copy_span(buffer, 0, facts, offset, size);
+        let page: values.Page = values.emit(part[0..size], first + offset, shape.roots, shape.arity, shape.total, shape.runs, b.cursor);
+        if page.error != 0 { return Block { ..b, error: page.error }; }
+        next b = Block { rows: copy_span(b.rows, offset, page.rows, 0, size),
+            cursor: page.cursor, error: 0 };
+    }
+    return b;
+}
+
+fn values_table(facts: [[values.Fact; up_to 4096]; up_to 4096], shape: Shape) -> (result: Table) {
+    let init: Table = blank(values.Cursor { child: shape.roots, run: 0 });
+    iterate i over facts carrying t: Table = init {
+        if facts[i].len == 0 || (i + 1 < facts.len && facts[i].len != 4096) {
+            return Table { ..t, error: 1 };
+        }
+        let block: Block = values_block(facts[i], i * 4096, shape, t.cursor);
+        if block.error != 0 { return Table { ..t, error: block.error }; }
+        let rows: [walk.Node; 4096] = block.rows;
+        next t = Table { blocks: replace(t.blocks, i, rows[0..facts[i].len]), cursor: block.cursor, error: 0 };
+    }
+    return t;
+}
+
+fn emit(types: [[schema.Fact; up_to 4096]; up_to 4096], declarations: u64,
+        nodes: [[values.Fact; up_to 4096]; up_to 4096], runs: [[wire.Run; up_to 4096]; up_to 4096],
+        frames: [walk.Frame; up_to 128], literal: bool, first: u64, total: u64, count: u64) -> (result: wire.Page) {
+    let bad: wire.Page = wire.Page { frames: [], chunks: [], error: 5, invalid: 0 };
+    if types.len == 0 { return bad; }
+    if types[0].len == 0 { return bad; }
+    if first > total || count > total - first { return wire.Page { ..bad, error: 6 }; }
+    iterate i over runs carrying checked: u64 = 0 {
+        if runs[i].len == 0 || (i + 1 < runs.len && runs[i].len != 4096) {
+            return wire.Page { ..bad, error: 6 };
+        }
+        next checked = checked + runs[i].len;
+    }
+    let size: u64 = (types.len - 1) * 4096 + types[types.len - 1].len;
+    let shape: Shape = Shape { declarations: declarations, roots: count, arity: types[0][0].size, total: size, runs: 0 };
+    let a: Table = schema_table(types, shape);
+    if a.error != 0 { return wire.Page { ..bad, invalid: a.error }; }
+    let n: u64 = match nodes.len { 0 => 0, _ => (nodes.len - 1) * 4096 + nodes[nodes.len - 1].len };
+    let r: u64 = checked;
+    if count > n || (!literal && count != 1) { return wire.Page { ..bad, error: 6 }; }
+    let b: Table = values_table(nodes, Shape { ..shape, total: n, runs: r });
+    if b.error != 0 { return wire.Page { ..bad, error: 5 + b.error }; }
+    let left: [[walk.Node; up_to 4096]; 4096] = a.blocks;
+    let right: [[walk.Node; up_to 4096]; 4096] = b.blocks;
+    return wire.emit(left[0..types.len], right[0..nodes.len], runs, frames, literal, first, total, count);
+}

@@ -300,8 +300,8 @@ covers recursive payloads, reordered fields and distinct sequence bounds.
 The [value builder](../src/compiler/c11_values.mncs) checks entry arity
 and assigns value tags, child ranges and byte-run offsets. Python supplies
 breadth-first observations, including scalar representations and field
-keys. Schema and value pages share one adapter that writes the walker's
-table in blocks of 4,096 rows. The [value replay](../evidence/gen10-native/argument-values-replay.json)
+keys. The [combined encoder](../src/compiler/c11_input.mncs) builds both
+tables in blocks of 4,096 rows and passes them directly to the walker. The [value replay](../evidence/gen10-native/argument-values-replay.json)
 compares the complete tables for 200 generated batches with the previous
 adapter, including nested records, finite payloads and floating-point bits.
 
@@ -317,8 +317,10 @@ branches of a compiled byte echo program.
 Each table holds at most 4,096 pages of 4,096 nodes. The walker
 performs up to 512 steps per call. It returns pending frames with each
 page of encoded chunks. The adapter keeps older frames while the walker works
-on the newest 128. Each call resends the schema, nodes and byte runs.
-Large inputs incur extra transport cost. The [wire replay](../evidence/gen10-native/wire-replay.json)
+on the newest 128. Each call resends the source facts and byte runs and
+rebuilds the tables. The [combined replay](../evidence/gen10-native/argument-input-replay.json)
+measures 17 argument tool calls for 4,096 booleans, down from 35. Large
+inputs still incur repeated layout and transport costs. The [wire replay](../evidence/gen10-native/wire-replay.json)
 compares binary and embedded output with the previous two-tool adapter. The [walker replay](../evidence/gen10-native/argument-walk-replay.json)
 covers 600 nested constructors, a 4,096-element sequence, 250 generated
 comparisons against the prior adapter and a full compiler input replay.
@@ -478,7 +480,7 @@ The driver passes the eight chaining words to the next page and never
 reuses state between messages. Bootstrap trust checks still use an
 independent host digest. See the [digest replay](../evidence/gen10-native/digest-replay.json).
 
-Thirty-four executable tools support discovery, packaging and C11 lowering. Their
+Thirty-five executable tools support discovery, packaging and C11 lowering. Their
 compressed VM seeds in [artifacts/gen9](../artifacts/gen9) break this cycle. Gen 10 produced
 the seeds for the shared Gen 9 and Gen 10 transport. The
 [encoder receipt](../evidence/gen9-native-20261225/project_wire.json),
@@ -513,8 +515,9 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [codec traversal receipt](../evidence/gen9-native-20261225/c11_codec_walk.json),
 [driver receipt](../evidence/gen9-native-20261225/c11_driver.json),
 [wire encoder receipt](../evidence/gen9-native-20261225/c11_wire.json),
-[argument schema receipt](../evidence/gen9-native-20261225/c11_schema.json), and
-[argument values receipt](../evidence/gen9-native-20261225/c11_values.json)
+[argument schema receipt](../evidence/gen9-native-20261225/c11_schema.json),
+[argument values receipt](../evidence/gen9-native-20261225/c11_values.json), and
+[combined argument receipt](../evidence/gen9-native-20261225/c11_input.json)
 pin the ordered source digests, target, producer, artifact, C11 and ELF.
 The bootstrap checks local compiler sources and the decompressed artifact,
 then reuses the executable only if its digest matches. Rebuilding the
@@ -522,7 +525,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all thirty-four
+input reader to reproduce historical bytes. Newly emitted programs and all thirty-five
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -626,6 +629,11 @@ std=../mncs-stdlib/library/std
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 \
     --dependency src/compiler/c11_argument_walk.mncs --dependency src/compiler/c11_values.mncs \
     tests/c11_values_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
+    --dependency src/compiler/c11_arguments.mncs --dependency src/compiler/c11_argument_walk.mncs \
+    --dependency src/compiler/c11_schema.mncs --dependency src/compiler/c11_values.mncs \
+    --dependency src/compiler/c11_wire.mncs --dependency src/compiler/c11_input.mncs \
+    tests/c11_input_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
     --dependency src/compiler/c11_arguments.mncs --dependency src/compiler/c11_argument_walk.mncs \
     --dependency src/compiler/c11_wire.mncs tests/c11_wire_tests.mncs

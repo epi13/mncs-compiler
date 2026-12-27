@@ -1,0 +1,30 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_input;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_schema.v1 as schema;
+use mncs.compiler.c11_values.v1 as values;
+use mncs.compiler.c11_wire.v1 as wire;
+use mncs.compiler.c11_input.v1 as encoder;
+
+test typed_byte() -> (result: TestResult) {
+    let tuple: schema.Fact = schema.Fact { kind: [116,117,112,108,101], exact: false, size: 1, target: 0 };
+    let octet: schema.Fact = schema.Fact { ..tuple, kind: [98,121,116,101], size: 0 };
+    let edge: schema.Fact = schema.Fact { ..octet, kind: [], target: 1 };
+    let root: values.Fact = values.Fact { bits: 0, children: 1, key: 0, kind: [114,101,99,111,114,100],
+        magnitude: 0, negative: false, overflow: false };
+    let v: values.Fact = values.Fact { ..root, kind: [], children: 0, magnitude: 42 };
+    let p: wire.Page = encoder.emit([[tuple, octet, edge]], 2, [[root, v]], [], [], false, 0, 1, 1);
+    return from_assertion(equals_bool(true, p.error == 0 && p.invalid == 0 && p.frames.len == 0 &&
+        p.chunks.len == 1 && p.chunks[0].data[0] == 42, 12118));
+}
+
+test reject_before_walk() -> (result: TestResult) {
+    let tuple: schema.Fact = schema.Fact { kind: [116,117,112,108,101], exact: false, size: 0, target: 0 };
+    let root: values.Fact = values.Fact { bits: 0, children: 1, key: 0, kind: [114,101,99,111,114,100],
+        magnitude: 0, negative: false, overflow: false };
+    let bad: wire.Page = encoder.emit([[tuple], [tuple]], 2, [[root]], [], [], false, 0, 1, 1);
+    let arity: wire.Page = encoder.emit([[tuple]], 1, [[root]], [], [], false, 0, 1, 1);
+    return from_assertion(equals_bool(true, bad.error == 5 && arity.error == 7 &&
+        bad.chunks.len == 0 && arity.chunks.len == 0, 12119));
+}
