@@ -191,9 +191,31 @@ fn named_operation(opcode: u64, code: u64, fields: u64, operands: u64, dst: Wire
         return finish(w.append(w.open(), [123,34,67,97,108,108,34,58,123,34,102,117,110,99,116,105,111,110,34,58,110,117,108,108,44,34,114,101,113,117,105,114,101,100,95,99,97,112,97,98,105,108,105,116,105,101,115,34,58,91,93,125,125]), 1, 0, 0);
     }
     if opcode == 31 {
-        if code != 1 || fields != 1 || operands != 2 || dst.kind != 5 { return reject(14); }
-        // {"HostCall":{"capability":null,"operation":"structured_read"}}
-        return finish(w.append(w.open(), [123,34,72,111,115,116,67,97,108,108,34,58,123,34,99,97,112,97,98,105,108,105,116,121,34,58,110,117,108,108,44,34,111,112,101,114,97,116,105,111,110,34,58,34,115,116,114,117,99,116,117,114,101,100,95,114,101,97,100,34,125,125]), 1, 0, 0);
+        if fields != 1 { return reject(14); }
+        // {"HostCall":{"capability":null,"operation":"
+        let prefix: w.ByteWriter = w.append(w.open(), [123,34,72,111,115,116,67,97,108,108,34,58,123,34,99,97,112,97,98,105,108,105,116,121,34,58,110,117,108,108,44,34,111,112,101,114,97,116,105,111,110,34,58,34]);
+        if code == 1 && operands == 2 && dst.kind == 5 {
+            // structured_read
+            return finish(w.append(prefix, [115,116,114,117,99,116,117,114,101,100,95,114,101,97,100,34,125,125]), 1, 0, 0);
+        }
+        if !(dst.valid) || dst.kind != 3 || dst.bits != 64 || dst.negative { return reject(14); }
+        if code == 2 && operands == 3 {
+            // structured_write
+            return finish(w.append(prefix, [115,116,114,117,99,116,117,114,101,100,95,119,114,105,116,101,34,125,125]), 1, 0, 0);
+        }
+        if code == 14 && operands == 2 {
+            // fs_create_file
+            return finish(w.append(prefix, [102,115,95,99,114,101,97,116,101,95,102,105,108,101,34,125,125]), 1, 0, 0);
+        }
+        if code == 23 && operands == 0 {
+            // fs_list_count
+            return finish(w.append(prefix, [102,115,95,108,105,115,116,95,99,111,117,110,116,34,125,125]), 1, 0, 0);
+        }
+        if code == 24 && operands == 0 {
+            // fs_generation
+            return finish(w.append(prefix, [102,115,95,103,101,110,101,114,97,116,105,111,110,34,125,125]), 1, 0, 0);
+        }
+        return reject(14);
     }
     if opcode == 16 {
         // {"RecordConstruct":{"type_identity":null,"field_names":null}}

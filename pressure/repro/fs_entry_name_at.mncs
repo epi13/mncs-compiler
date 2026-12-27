@@ -1,0 +1,8 @@
+mncs 0.19;
+module gen10.boundary.v1;
+fn probe(index: u64) -> (result: [byte; up_to 64])
+    capability root
+    effect fs_list authorized_by root
+{
+    return fs_entry_name_at(index);
+}

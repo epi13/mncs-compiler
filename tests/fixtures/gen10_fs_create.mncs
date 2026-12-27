@@ -1,0 +1,10 @@
+mncs 0.19;
+module gen10.effect_probe.v1;
+fn create() -> (result: u64)
+    capability fs_root
+    effect fs_write authorized_by fs_root
+{
+    let name: [byte; up_to 64] = [97];
+    let data: [byte; up_to 64] = [65,0,66];
+    return fs_create_file(name, data);
+}

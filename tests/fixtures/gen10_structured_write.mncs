@@ -1,0 +1,11 @@
+mncs 0.19;
+module mncs.compiler.fixtures.structured;
+record Item { count: u64 }
+fn publish(path: [byte; up_to 1024]) -> (result: u64)
+    capability output
+    effect structured_write authorized_by output
+{
+    let schema: [byte; up_to 64] = [118,49];
+    let value: Item = Item { count: 42 };
+    return structured_write(path, schema, value);
+}

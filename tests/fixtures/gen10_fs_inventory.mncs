@@ -1,0 +1,14 @@
+mncs 0.19;
+module gen10.inventory.v1;
+fn count() -> (result: u64)
+    capability directory
+    effect fs_list authorized_by directory
+{
+    return fs_list_count();
+}
+fn generation() -> (result: u64)
+    capability directory
+    effect fs_list authorized_by directory
+{
+    return fs_generation();
+}

@@ -108,3 +108,24 @@ test scalar_integer_intent() -> (result: TestResult) {
     let other: ty.Encoding = ty.encode(3, 1, 1, false, 0, wire(2, 0, 0), src);
     return from_assertion(equals_bool(true, good.error == 0 && bad.error == 17 && other.error == 18, 12081));
 }
+
+test authorized_file_operations() -> (result: TestResult) {
+    let t: ty.WireType = ty.WireType { ..wire(3, 0, 0), bits: 64 };
+    let write: ty.Encoding = ty.encode(31, 2, 1, false, 3, t, t);
+    let create: ty.Encoding = ty.encode(31, 14, 1, false, 2, t, t);
+    let count: ty.Encoding = ty.encode(31, 23, 1, false, 0, t, t);
+    let generation: ty.Encoding = ty.encode(31, 24, 1, false, 0, t, t);
+    return from_assertion(equals_bool(true, write.error == 0 && create.error == 0
+        && count.error == 0 && generation.error == 0 && count.data != generation.data
+        && write.data != create.data, 12082));
+}
+
+test invalid_file_operations() -> (result: TestResult) {
+    let t: ty.WireType = ty.WireType { ..wire(3, 0, 0), bits: 64 };
+    let missing: ty.Encoding = ty.encode(31, 14, 0, false, 2, t, t);
+    let wrong: ty.Encoding = ty.encode(31, 2, 1, false, 2, t, t);
+    let signed: ty.Encoding = ty.encode(31, 23, 1, false, 0, t, ty.WireType { ..t, negative: true });
+    let unknown: ty.Encoding = ty.encode(31, 99, 1, false, 0, t, t);
+    return from_assertion(equals_bool(true, missing.error == 14 && wrong.error == 14
+        && signed.error == 14 && unknown.error == 14, 12083));
+}

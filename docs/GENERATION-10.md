@@ -203,3 +203,68 @@ Both real Atlas input functions compiled and passed VM admission. Atlas
 uses the Language CLI structured provider to decode the original owner
 JSON. The VM file provider consumes typed execution values. This evidence
 does not extend to arbitrary JSON decoding, writes or process execution.
+
+## Experimental file effects, 2026-12-27
+
+The [candidate receipt](../evidence/gen10-native/file-effects-20261227.json)
+identifies an experimental compiler built from the Gen 10 source order with
+the current compiler sources. The pinned Gen 10 seed still rejects the four
+new operations with VM emission error 5. Keep the seed and its promotion
+receipt unchanged. Rebuilding requires the updated artifact_type transport
+seed in this revision. Its source, artifact, C and ELF hashes are bound by
+the [codec receipt](../evidence/gen9-native-20261225/artifact_type.json).
+
+The emitter retains the declared capability name and operation slot on
+opcode 31. It checks arity against the declaration table, rechecks unique
+authorization in the current function, and requires a u64 result for the
+four new operations. The codec independently validates the operation,
+capability count, operand count and result shape. Cache identity depends
+on both the compiler and codec closures. No provider is selected at compile
+time. The C11 backend still refuses all five HostCalls.
+
+| Fixture and entry | Candidate VM evidence |
+| --- | --- |
+| gen10_structured_write.mncs, publish | Exact path and schema v1 created a typed Item with count 42. Missing grant, wrong path and repeated creation failed. |
+| gen10_structured_read.mncs, read | A fresh VM invocation read the same Item from disk. |
+| gen10_fs_create.mncs, create | Denied without fs_root. The recorded request retained name a and bytes 41 00 42. |
+| gen10_fs_inventory.mncs, count and generation | Both zero-argument calls reached capability denial with the directory binding. |
+
+Compile fixtures as separate projects. The read and write fixtures deliberately
+share the nominal record identity. For the writer pass one absolute output
+path as a sequence of byte values. Bind output to the existing VM
+mncs.vm.structured-file-provider/1 with an existing read endpoint and a
+distinct absent write endpoint at that path, schema v1. For the reader
+bind input to a fresh provider with the created file as its read endpoint
+and another absent write endpoint. Pass the absolute path and schema v1 as
+two byte sequences. Check the outcome, returned value and effect record.
+A zero exit code alone also occurs on capability denial.
+
+The execution witness uses the pinned VM executable with its historical
+Rust build origin. It does not qualify the converted VM source, direct
+MNCSVM01 execution, or general filesystem access. The existing VM file
+provider handles typed values only. The three fs operations have admission
+and denial evidence only.
+
+### Remaining Platform boundary
+
+At Platform 88eb5e0, fs_durable_create ran through the Language research
+bytecode runner with a private fs_root. Five effects wrote 41 00 42,
+synchronized once and verified readback. Both native compilers reject the
+whole module with error 1. The isolated [entry name](../pressure/repro/fs_entry_name_at.mncs)
+and [byte read](../pressure/repro/fs_read_bytes_at.mncs) examples also fail
+with error 1 before VM instruction emission. The Language frontend emits
+SSA for both. fs_sync_at and fs_entry_size_at reach error 5 separately.
+Doc regeneration, Doctor repair and journal recovery therefore remain
+unqualified on the candidate. Keep Commons MNCS-LANG-270D33E72EA5 and
+MNCS-LANG-6EADB5B43079 open for their broader requirements.
+
+### Self-rebuild witness
+
+The pinned parent built the candidate in 329.44 seconds. The candidate then
+compiled the same ordered sources in a complete 318.69-second rebuild.
+Both VM artifacts were admitted with distinct producer identities. With
+the same candidate2.c basename and GCC -std=c11 -O1 on Fedora x86-64,
+both C files and both executables matched byte for byte. These single
+runs used different producers and concurrent workloads. They establish
+reproduction, not a performance improvement. Python transport, artifact
+packaging, C11 emission and GCC remain construction dependencies.

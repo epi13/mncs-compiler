@@ -5694,27 +5694,28 @@ fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
     if !(res_ty.valid) {
         return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 4, error_inst: inst.id };
     }
-    // A structured read carries one statically authorized capability.
-    // Keep unsupported host slots closed. The serializer only transports
-    // the resolved binding, never inferring authority from source text.
-    if inst.kind == 9 && inst.operator == 1 {
-        if inst.argc != 2 || res_ty.kind != 5 || !(inst.identity.valid)
-            || proof.op_auth_kind<P, N>(pages, stride, total, 1, signature.effects, signature.capabilities) != 0 {
+    // Preserve the proven operation slot and its unique declared grant.
+    // Unsupported host operations never acquire ambient authority.
+    let slot: u64 = inst.operator;
+    if inst.kind == 9 && (slot == 1 || slot == 2 || slot == 14 || slot == 23 || slot == 24) {
+        let word: bool = res_ty.kind == 3 && res_ty.bits == 64 && !(res_ty.signed);
+        if inst.argc != decl.op_arity(slot) || !select(slot == 1, res_ty.kind == 5, word) || !(inst.identity.valid)
+            || proof.op_auth_kind<P, N>(pages, stride, total, slot, signature.effects, signature.capabilities) != 0 {
             return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 3, error_inst: inst.id };
         }
-        let grant: dlex.OpEffectScan = proof.op_effect_scan<P, N>(pages, stride, total, 1, signature.effects);
+        let grant: dlex.OpEffectScan = proof.op_effect_scan<P, N>(pages, stride, total, slot, signature.effects);
         let name: decl.SemanticIdentity = decl.signature_name_key<P, N>(pages, stride, total, grant.cap_start, grant.cap_end);
         if !(name.valid) || name.len == 0 {
             return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 3, error_inst: inst.id };
         }
-        let read: VmInstruction = VmInstruction {
-            id: inst.id, result: inst.result, opcode: 31, op_code: 1, intent: 0,
+        let host: VmInstruction = VmInstruction {
+            id: inst.id, result: inst.result, opcode: 31, op_code: slot, intent: 0,
             imm_u64: 0, imm_bool: false, ty: res_ty, from_ty: invalid_vm_type(),
             inputs: inst.inputs, callee_identity: VmIdentityRef.VINone,
             callee_nat_args: VmNatArgList.NANil,
             field_names: VmNameList.VNCons { head: name, tail: VmNameList.VNNil }
         };
-        return SpecInstListWalk { ..st, rest: rest, acc: VmInstructionList.VICons { head: read, tail: st.acc }, count: st.count + 1 };
+        return SpecInstListWalk { ..st, rest: rest, acc: VmInstructionList.VICons { head: host, tail: st.acc }, count: st.count + 1 };
     }
     if inst.kind == 5 {
         let fc: InstLowerResult = lower_vm_finite_construct<P, N>(pages, stride, total, st.val_types, schemas, inst, res_ty);
