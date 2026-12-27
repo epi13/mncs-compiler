@@ -178,6 +178,23 @@ class TestC11Backend(unittest.TestCase):
         self.assertEqual(list(c11._render_functions(functions)),
                          ["\n".join(["start"] + [expected] * n + ["end"]) for n in sizes])
 
+    def test_native_signature_across_render_pages(self):
+        emitter = c11.C11Emitter({"functions": []})
+        emitter.fn_c_names["wide"] = "wide"
+        for size in (0, 1, 4097):
+            fn = {"identity": "wide", "inputs": [{"ty": "bool"}] * size}
+            parts = emitter._signature_parts(fn)
+            args = ", ".join(f"bool arg_{i}" for i in range(size)) or "void"
+            self.assertEqual(next(c11._render_functions([parts], separator="")), f"static void wide({args})")
+
+    def test_native_transfer_crosses_move_pages(self):
+        operands = [(f"src_{16-i}", f"dest_{i}", "bool") for i in range(17)]
+        rows = list(c11._transfer_lines("Branch", 0, 17, 17, False, target="23", operands=operands))
+        lines = next(c11._render_functions([rows])).splitlines()
+        self.assertEqual(lines[1:18], [f"        bool _b_{i} = src_{16-i};" for i in range(17)])
+        self.assertEqual(lines[18:35], [f"        dest_{i} = _b_{i};" for i in range(17)])
+        self.assertEqual(lines[-1], "    goto blk_23;")
+
     def test_invalid_statement_page_is_not_published(self):
         for bad in ("{unknown}", "{", "}", "{out}", "{a{b}}"):
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "invalid C11 statement"):

@@ -398,25 +398,31 @@ def _transfer_page(request, seed):
     return page["error"], page["cursor"], bytes(page["text"]).decode("ascii")
 
 
-def _transfer_template(tag, arm, actual, expected, seed):
+def _transfer_lines(tag, arm, actual, expected, seed, *, target="", condition="", operands=()):
     from gen9 import sequence
 
     if len(tag.encode()) > 24:
         raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"unsupported terminator {tag}")
     header = sequence(tag.encode()) + struct.pack("<QQQ", arm, actual, expected)
     cursor = 0
-    parts = []
     while True:
         error, following, text = _transfer_page(header + struct.pack("<Q", cursor), seed)
         if error:
             message = {1: f"unsupported terminator {tag}", 2: "branch argument count mismatch",
                        3: "return value count mismatch"}.get(error, "invalid transfer page")
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", message)
-        parts.append(text)
-        if not following:
-            return "".join(parts)
-        if not cursor < following <= 2 * actual:
+        if following and not cursor < following <= 2 * actual:
             raise ValueError("invalid transfer cursor")
+        # The cursor covers both capture and commit. Supply only the
+        # ordinals visible on this page, including a possible wrap at n.
+        moves = ()
+        if operands:
+            indices = dict.fromkeys(i % actual for i in range(cursor, following or 2 * actual))
+            moves = tuple((i, *operands[i]) for i in indices)
+        for line in text.splitlines():
+            yield _Statement(line, out=target, a=condition, moves=moves)
+        if not following:
+            return
         cursor = following
 
 
@@ -681,9 +687,11 @@ class _Statement(NamedTuple):
     a: str = ""
     b: str = ""
     indent: bool = False
+    moves: tuple[tuple[int, str, str, str], ...] = ()
+    part: int = 0
 
 
-def _render_functions(functions):
+def _render_functions(functions, separator="\n"):
     """Keep logical line numbers stable while binding generated names in batches."""
     from bootstrap_gen9 import run_tool
     from gen9 import sequence, u64
@@ -712,19 +720,26 @@ def _render_functions(functions):
             payload.extend(sequence(row.a.encode("ascii")))
             payload.extend(sequence(row.b.encode("ascii")))
             payload.append(row.indent)
+            payload.extend(u64(len(row.moves)))
+            for index, arg, param, ty in row.moves:
+                payload.extend(sequence(arg.encode("ascii")))
+                payload.extend(u64(index))
+                payload.extend(sequence(param.encode("ascii")))
+                payload.extend(sequence(ty.encode("ascii")))
             payload.extend(sequence(row.out.encode("ascii")))
+            payload.extend(u64(row.part))
             payload.extend(sequence(row.text.encode("ascii")))
             payload.extend(sequence(row.ty.encode("ascii")))
             if len(slots) == 4096:
                 flush()
                 for complete in pending:
-                    yield "\n".join(complete)
+                    yield separator.join(complete)
                 pending.clear()
         pending.append(lines)
     if slots:
         flush()
     for complete in pending:
-        yield "\n".join(complete)
+        yield separator.join(complete)
 
 
 class _WireCapacity(C11LoweringError):
@@ -1110,15 +1125,17 @@ class C11Emitter:
             raise ValueError(f"missing C11 frame form {kind}")
         return row
 
-    def _emit_fn_signature(self, fn: dict[str, Any]) -> str:
+    def _signature_parts(self, fn):
         cname = self.fn_c_names[fn["identity"]]
-        ret_ct = self.c_type(fn["outputs"][0]["ty"]) if fn.get("outputs") else "void"
-        params = "".join(self._frame("parameter", i)[1].format(type=self.c_type(inp["ty"]))
-                         for i, inp in enumerate(fn.get("inputs", [])))
-        return self._frame("signature")[1].format(result=ret_ct, name=cname, args=params or self._frame("no_args")[1])
+        result = self.c_type(fn["outputs"][0]["ty"]) if fn.get("outputs") else "void"
+        template = self._frame("signature")[1]
+        params = [_Statement(self._frame("parameter", i)[1], ty=self.c_type(inp["ty"]))
+                  for i, inp in enumerate(fn.get("inputs", []))]
+        return [_Statement(template, cname, result, part=1),
+                *(params or [self._frame("no_args")[1]]),
+                _Statement(template, cname, result, part=2)]
 
-    def _function_lines(self, fn: dict[str, Any]) -> list[str | _Statement]:
-        sig = self._emit_fn_signature(fn)
+    def _function_lines(self, fn, opening: str) -> list[str | _Statement]:
         edges = flow_edges()
         lines = []
         val_var: dict[str, str] = {}
@@ -1132,7 +1149,7 @@ class C11Emitter:
                                 "c11_body" in self.projections)
         for kind, index in actions:
             if kind == 1:
-                lines.append(self._frame("start")[1].format(signature=sig))
+                lines.append(opening)
             elif kind == 2:
                 for i in range(index):
                     slot, value = locals_[i]
@@ -1163,19 +1180,19 @@ class C11Emitter:
                         target = block_idx_by_id[body[edge["target"]]]
                         params = blocks[target].get("parameters", [])
                         args = body.get(edge["arguments"], [])
-                        template = _transfer_template(tag, arm, len(args), len(params), "c11_transfer" in self.projections)
-                        names = [p["identity"] for p in params]
-                        text = template.format(i=target, condition=val_var[body["condition"]] if edge["opening"] else "",
-                                               types=[val_ct[p] for p in names], params=[val_var[p] for p in names],
-                                               args=[val_var[arg] for arg in args])
-                        lines.extend(text.splitlines())
+                        operands = [(val_var[arg], val_var[p["identity"]], val_ct[p["identity"]])
+                                    for arg, p in zip(args, params)] if len(args) == len(params) else []
+                        condition = val_var[body["condition"]] if edge["opening"] else ""
+                        lines.extend(_transfer_lines(tag, arm, len(args), len(params),
+                                                     "c11_transfer" in self.projections, target=str(target),
+                                                     condition=condition, operands=operands))
                 else:
                     vals = body.get("values", []) if isinstance(body, dict) else []
-                    template = _transfer_template(tag, 0, len(vals), len(fn.get("outputs", [])), "c11_transfer" in self.projections)
-                    lines.append(template.format(value=val_var[vals[0]] if vals else "").rstrip("\n"))
-
+                    lines.extend(_transfer_lines(tag, 0, len(vals), len(fn.get("outputs", [])),
+                                                 "c11_transfer" in self.projections,
+                                                 target=val_var[vals[0]] if vals else ""))
             elif kind == 10:
-                lines.append(self._frame("end")[1].format())
+                lines.append(_Statement(self._frame("end")[1]))
             else:
                 raise ValueError("unknown native C11 body action")
         return lines
@@ -1481,8 +1498,14 @@ class C11Emitter:
                     for o in ins.get("outputs", []):
                         self.c_type(o["ty"])
 
-        fn_protos = [self._emit_fn_signature(fn) + ";" for fn in self.mod.get("functions", [])]
-        fn_bodies = list(_render_functions(self._function_lines(fn) for fn in self.mod.get("functions", [])))
+        functions = self.mod.get("functions", [])
+        signatures = list(_render_functions((self._signature_parts(fn) for fn in functions), separator=""))
+        fn_protos = [signature + ";" for signature in signatures]
+        start = self._frame("start")[1]
+        openings = _render_functions(([_Statement(start, part=1), sig, _Statement(start, part=2)]
+                                      for sig in signatures), separator="")
+        fn_bodies = list(_render_functions(self._function_lines(fn, opening)
+                                           for fn, opening in zip(functions, openings, strict=True)))
         return fn_protos, fn_bodies
 
     def emit_embedded_entry(self, entry_fn_id: str, *, require_arena_free: bool = False) -> str:

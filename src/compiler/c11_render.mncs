@@ -4,7 +4,11 @@ module mncs.compiler.c11_render.v1;
 // The statement emitters leave only generated names and types unbound.
 // An input row is one logical line. Never rescan a substituted identifier.
 // The byte-page writer concatenates the lines, each terminated by LF.
+// A transfer page has at most six moves. Their ordinals are absolute
+// within the edge, including when a page crosses from capture to commit.
+record Move { index: u64, ty: [byte; up_to 128], arg: [byte; up_to 128], param: [byte; up_to 128] }
 record Statement {
+    moves: [Move; up_to 6], part: u64,
     text: [byte; up_to 1024], indent: bool, out: [byte; up_to 128],
     ty: [byte; up_to 128], a: [byte; up_to 128], b: [byte; up_to 128]
 }
@@ -18,19 +22,59 @@ fn bind(s: Cursor, i: u64, value: [byte; up_to 128]) -> (result: Cursor) {
         used: s.used + value.len, start: i + 1, hole: false };
 }
 
+fn indexed(s: Cursor, row: Statement, i: u64, key: [byte; up_to 1024]) -> (result: Cursor) {
+    let bad: Cursor = Cursor { ..s, ok: false };
+    if key.len < 7 || key.len > 28 { return bad; }
+    if key[key.len - 1] != 93 { return bad; }
+    let args: [byte; up_to 1024] = [97,114,103,115,91];
+    let types: [byte; up_to 1024] = [116,121,112,101,115,91];
+    let params: [byte; up_to 1024] = [112,97,114,97,109,115,91];
+    let arg: bool = key[0..5] == args;
+    let ty: bool = key[0..6] == types;
+    if !arg && !ty && key[0..7] != params { return bad; }
+    let start: u64 = select(arg, 5, select(ty, 6, 7));
+    if key.len <= start + 1 { return bad; }
+    let digits: [byte; up_to 1024] = key[start..key.len - 1];
+    if digits.len > 20 { return bad; }
+    iterate j over digits carrying index: u64 = 0 {
+        let c: u64 = digits[j] as u64;
+        if c < 48 || c > 57 { return bad; }
+        let digit: u64 = c - 48;
+        if index > (18446744073709551615 - digit) / 10 { return bad; }
+        next index = index * 10 + digit;
+    }
+    iterate k over row.moves carrying missing: Cursor = bad {
+        let move: Move = row.moves[k];
+        if move.index == index {
+            if arg { return bind(s, i, move.arg); }
+            if ty { return bind(s, i, move.ty); }
+            return bind(s, i, move.param);
+        }
+        next missing = missing;
+    }
+    return missing;
+}
+
 fn close(s: Cursor, row: Statement, i: u64) -> (result: Cursor) {
     let key: [byte; up_to 1024] = row.text[s.start..i];
     let out: [byte; up_to 1024] = [111,117,116];
     let ty: [byte; up_to 1024] = [116,121,112,101];
     let value: [byte; up_to 1024] = [118,97,108,117,101];
     let bound: [byte; up_to 1024] = [98,111,117,110,100];
+    let condition: [byte; up_to 1024] = [99,111,110,100,105,116,105,111,110];
+    let result_type: [byte; up_to 1024] = [114,101,115,117,108,116];
+    let name: [byte; up_to 1024] = [110,97,109,101];
+    if key == result_type { return bind(s, i, row.ty); }
+    if key == name { return bind(s, i, row.out); }
+    if key == condition { return bind(s, i, row.a); }
     if key == out || key == value || key == bound { return bind(s, i, row.out); }
     if key == ty { return bind(s, i, row.ty); }
     if key.len == 1 {
         if key[0] == 97 || key[0] == 120 { return bind(s, i, row.a); }
+        if key[0] == 105 { return bind(s, i, row.out); }
         if key[0] == 98 { return bind(s, i, row.b); }
     }
-    return Cursor { ..s, ok: false };
+    return indexed(s, row, i, key);
 }
 
 fn step(s: Cursor, row: Statement, i: u64) -> (result: Cursor) {
@@ -48,7 +92,7 @@ fn step(s: Cursor, row: Statement, i: u64) -> (result: Cursor) {
         used: s.used + count, start: i + select(escaped, 2, 1), hole: !escaped };
 }
 
-fn render(row: Statement) -> (result: [byte; up_to 2048]) {
+fn line_bytes(row: Statement) -> (result: [byte; up_to 2048]) {
     let blank: [byte; 2048] = [32; 2048];
     let init: Cursor = Cursor { buf: blank, used: select(row.indent, 4, 0), start: 0, hole: false, ok: true };
     iterate i over row.text carrying s: Cursor = init {
@@ -60,6 +104,30 @@ fn render(row: Statement) -> (result: [byte; up_to 2048]) {
     let buf: [byte; 2048] = copy_span(s.buf, s.used, row.text, s.start, tail);
     let line: [byte; 2048] = replace(buf, s.used + tail, 10);
     return line[0..s.used + tail + 1];
+}
+
+// Signature and function opening templates surround variable-length
+// fragments. Emit either side of the splice without bounding the full
+// argument list or counting its fragments as separate lines in the body.
+fn render(row: Statement) -> (result: [byte; up_to 2048]) {
+    if row.part == 0 { return line_bytes(row); }
+    if row.part > 2 { return []; }
+    let args: [byte; up_to 1024] = [123,97,114,103,115,125];
+    let signature: [byte; up_to 1024] = [123,115,105,103,110,97,116,117,114,101,125];
+    iterate i over row.text carrying missing: [byte; up_to 2048] = [] {
+        if row.text[i] == 123 {
+            let end_args: u64 = select(i + args.len <= row.text.len, i + args.len, i);
+            let end_sig: u64 = select(i + signature.len <= row.text.len, i + signature.len, i);
+            let end: u64 = select(row.text[i..end_args] == args, end_args,
+                select(row.text[i..end_sig] == signature, end_sig, i));
+            if end > i {
+                let text: [byte; up_to 1024] = select(row.part == 1, row.text[0..i], row.text[end..row.text.len]);
+                return line_bytes(Statement { ..row, text: text });
+            }
+        }
+        next missing = missing;
+    }
+    return missing;
 }
 
 fn chunk(rows: [Statement; up_to 4096], start: u64) -> (result: Block) {

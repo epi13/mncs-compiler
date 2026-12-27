@@ -271,8 +271,7 @@ declarations, input copies, counters, live labels, resets, increments,
 block contents and the closing delimiter. It consumes 256 observations
 at a time. The current block and any pending increment cross page
 boundaries, so a region can have more resets than fit on one page.
-The adapter supplies SSA objects and binds the scheduled instructions
-and transfers. The [body replay](../evidence/gen10-native/c11-body-replay.json)
+The adapter supplies SSA objects and the scheduled operands. The [body replay](../evidence/gen10-native/c11-body-replay.json)
 covers 100 generated schedules and both compiler emission profiles.
 
 Gen 10 rejected direct equality between two bounded `u64` sequences in
@@ -302,7 +301,14 @@ The [transfer emitter](../src/compiler/c11_transfer.mncs) checks branch
 and return arity and emits conditional arms, jumps, returns and failures.
 Each page carries up to six moves. A single cursor spans both phases, so
 the final capture precedes the first assignment even across pages.
-Python binds generated type names, variables and target block indices.
+The statement renderer resolves indexed type, argument and parameter
+slots against each page's move table. It also inserts branch conditions,
+jump targets and return values. Missing or overflowing indices reject
+the page. A signature is a stream of rendered fragments on either side
+of the parameter list. The function opening wraps the completed signature,
+so even a prototype spanning multiple pages occupies one logical line.
+The [branch replay](../evidence/gen10-native/c11-branches-replay.json)
+compares 4,425 transfer lines and signatures up to 4,097 parameters.
 The [transfer replay](../evidence/gen10-native/transfer-replay.json)
 compares reversed arguments through 256 parameters and checks refusals. The [control flow replay](../evidence/gen10-native/flow-replay.json)
 covers backedge swaps, nested loop counters and compiler output parity.

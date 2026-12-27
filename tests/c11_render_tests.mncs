@@ -5,7 +5,7 @@ use mncs.test.suite;
 use mncs.compiler.c11_render.v1 as renderer;
 
 fn row(text: [byte; up_to 1024]) -> (result: renderer.Statement) {
-    return renderer.Statement { text: text, indent: true, out: [121], ty: [84], a: [120], b: [122] };
+    return renderer.Statement { moves: [], part: 0, text: text, indent: true, out: [121], ty: [84], a: [120], b: [122] };
 }
 
 test typed_operands() -> (result: TestResult) {
@@ -40,4 +40,39 @@ test block_boundary() -> (result: TestResult) {
     return from_assertion(equals_bool(true, !page.after && page.blocks.len == 2
         && page.blocks[0].chunks.len == 64 && page.blocks[1].chunks.len == 1
         && page.blocks[1].chunks[0] == expected, 12953));
+}
+
+test indexed_move() -> (result: TestResult) {
+    let move: renderer.Move = renderer.Move { index: 127, ty: [84], arg: [118,95,49], param: [118,95,50] };
+    // {types[127]} {params[127]} = {args[127]};
+    let base: renderer.Statement = row([123,116,121,112,101,115,91,49,50,55,93,125,32,123,112,97,114,97,109,115,91,49,50,55,93,125,32,61,32,123,97,114,103,115,91,49,50,55,93,125,59]);
+    let input: renderer.Statement = renderer.Statement { ..base, moves: [move] };
+    let expected: [byte; up_to 2048] = [32,32,32,32,84,32,118,95,50,32,61,32,118,95,49,59,10];
+    return from_assertion(equals_bool(true, renderer.render(input) == expected, 12940));
+}
+
+test invalid_indices() -> (result: TestResult) {
+    let move: renderer.Move = renderer.Move { index: 0, ty: [84], arg: [120], param: [121] };
+    let bad: renderer.Statement = row([123,97,114,103,115,91,49,93,125]);
+    let empty: renderer.Statement = row([123,116,121,112,101,115,91,93,125]);
+    let overflow: renderer.Statement = row([123,112,97,114,97,109,115,91,49,56,52,52,54,55,52,52,48,55,51,55,48,57,53,53,49,54,49,54,93,125]);
+    let a: [byte; up_to 2048] = renderer.render(renderer.Statement { ..bad, moves: [move] });
+    let b: [byte; up_to 2048] = renderer.render(renderer.Statement { ..empty, moves: [move] });
+    let c: [byte; up_to 2048] = renderer.render(renderer.Statement { ..overflow, moves: [move] });
+    return from_assertion(equals_bool(true, a.len == 0 && b.len == 0 && c.len == 0, 12941));
+}
+
+test signature_splice() -> (result: TestResult) {
+    let base: renderer.Statement = row([115,116,97,116,105,99,32,123,114,101,115,117,108,116,125,32,123,110,97,109,101,125,40,123,97,114,103,115,125,41]);
+    let left: renderer.Statement = renderer.Statement { ..base, part: 1, indent: false };
+    let right: renderer.Statement = renderer.Statement { ..base, part: 2, indent: false };
+    let prefix: [byte; up_to 2048] = [115,116,97,116,105,99,32,84,32,121,40,10];
+    let suffix: [byte; up_to 2048] = [41,10];
+    return from_assertion(equals_bool(true, renderer.render(left) == prefix && renderer.render(right) == suffix, 12942));
+}
+
+test conditional_jump() -> (result: TestResult) {
+    let branch: renderer.Statement = row([105,102,32,40,123,99,111,110,100,105,116,105,111,110,125,41,32,123,123,32,103,111,116,111,32,98,108,107,95,123,105,125,59,32,125,125]);
+    let expected: [byte; up_to 2048] = [32,32,32,32,105,102,32,40,120,41,32,123,32,103,111,116,111,32,98,108,107,95,121,59,32,125,10];
+    return from_assertion(equals_bool(true, renderer.render(branch) == expected, 12943));
 }

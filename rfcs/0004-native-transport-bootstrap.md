@@ -78,6 +78,19 @@ execution and reproduce all eight ELF digests after changes. A single
 seed name now identifies which projections a cold build needs. Earlier
 emitters can execute while the current and later ones use projections.
 
+The statement renderer receives up to six distinct moves with each
+transfer line. The cursor ranges over captures followed by commits,
+so a page straddling the two phases can refer to both high and low
+ordinals. The renderer reads decimal indices with checked arithmetic
+and selects each source argument, parameter or type by absolute index.
+An unresolved binding rejects the entire page.
+
+The same renderer splits signature and opening templates at the
+argument or signature placeholder. Part 0 renders a whole line, part 1
+the prefix and part 2 the suffix. Parameter fragments keep their
+frame-supplied separators. The adapter concatenates fragments without
+newlines before assigning body line numbers.
+
 The [declaration projection](../bootstrap/c11_declaration.json) contains
 seven distinct layouts for those eight seeds and the declaration emitter.
 Its source checks cover the emitter and the type catalogue. Reproduce
