@@ -33,3 +33,15 @@ test executable_layout_and_refusal() -> (result: TestResult) {
         && x[68] == 5 && x[124] == 6 && x[178] == 2 && x[179] == 1
         && x[188] == 7 && x[211] == 15 && x[212] == 5, 12101));
 }
+
+test wrapping_shifts_only() -> (result: TestResult) {
+    let left: [byte; up_to 592] = elf.object(3,9,2,64,false);
+    let right: [byte; up_to 592] = elf.object(3,10,2,64,false);
+    let checked: [byte; up_to 592] = elf.object(3,9,1,64,false);
+    let signed_shift: [byte; up_to 592] = elf.object(3,10,2,64,true);
+    let exe: [byte; up_to 216] = elf.executable(10,256,65);
+    return from_assertion(equals_bool(true,left.len == 592 && right.len == 592
+        && left[120] == 9 && left[304] == 9 && left[71] == 224 && right[71] == 232
+        && right[72] == 195 && exe.len == 216 && exe[212] == 15 && exe[213] == 5
+        && checked.len == 0 && signed_shift.len == 0,12102));
+}

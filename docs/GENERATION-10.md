@@ -465,3 +465,13 @@ The unsplit pair exercises high SSA IDs in a short closure. Compact layout
 is retried when wide serialization fails. The same representability
 checks apply to both attempts, with narrower immediates in compact mode.
 See [the measured build and live results](../evidence/gen10-native/supervision-20261227.json).
+
+### Direct unsigned shifts
+
+The ELF64 construction probe also emits wrapping u64 shl and shr
+(catalogue operations 9 and 10). The x86-64 CL count is masked to six
+bits as required by the VM wrapping intent. The only additional scratch
+register is caller-saved RCX. Checked, signed and narrower shifts remain
+outside this profile. On Linux x86-64 run python3 tools/test_elf_shifts.py
+to exercise 512 full-width linked calls and six independently emitted
+static executables. The latter expose only the low exit byte.

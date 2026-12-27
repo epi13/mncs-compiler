@@ -3,9 +3,9 @@ module mncs.compiler.elf64_leaf.v1;
 use mncs.compiler.scalar_ops.v1 as ops;
 
 // Experimental construction probe over the existing scalar catalogue.
-// SysV AMD64 leaf: rdi and rsi are inputs, rax is the only destination.
+// SysV AMD64 leaf: rdi and rsi are inputs, rax returns the result. Shifts also use caller-saved rcx.
 // No stack, external references, relocations or effectful calls.
-fn instruction(code: u64) -> (result: [byte; up_to 8]) {
+fn instruction(code: u64) -> (result: [byte; up_to 9]) {
     // mov rax,rdi followed by the selected operation on rax,rsi and ret.
     if code == 1 { return [72,137,248,72,1,240,195]; }
     if code == 2 { return [72,137,248,72,41,240,195]; }
@@ -13,6 +13,9 @@ fn instruction(code: u64) -> (result: [byte; up_to 8]) {
     if code == 6 { return [72,137,248,72,33,240,195]; }
     if code == 7 { return [72,137,248,72,9,240,195]; }
     if code == 8 { return [72,137,248,72,49,240,195]; }
+    // mov ecx,esi. A 64-bit shift by cl masks the count modulo 64.
+    if code == 9 { return [72,137,248,137,241,72,211,224,195]; }
+    if code == 10 { return [72,137,248,137,241,72,211,232,195]; }
     return [];
 }
 
@@ -34,7 +37,7 @@ fn object(opcode: u64, code: u64, intent: u64, bits: u64, signed_value: bool) ->
     if opcode != row.opcode || !row.integer || row.arity != 2 || bits != 64 || signed_value { return []; }
     if intent != row.intents[1].code || code == 0 || code > row.ops.len { return []; }
     let which: ops.Op = row.ops[code - 1];
-    let text: [byte; up_to 8] = instruction(code);
+    let text: [byte; up_to 9] = instruction(code);
     if which.code != code || text.len == 0 || which.name.len > 3 { return []; }
     // ELF64 little endian, ET_REL, EM_X86_64. Section headers begin at 208.
     let blank: [byte; 592] = [0; 592];
@@ -72,7 +75,7 @@ fn immediate(buf: [byte; 216], offset: u64, value: u64) -> (result: [byte; 216])
 // Linux AMD64, one RX load segment and a non-executable GNU stack.
 // Evaluate the same wrapping leaf on two constants and exit with its low byte.
 fn executable(code: u64, left: u64, right: u64) -> (result: [byte; up_to 216]) {
-    let text: [byte; up_to 8] = instruction(code);
+    let text: [byte; up_to 9] = instruction(code);
     if text.len == 0 { return []; }
     let zero: [byte; 216] = [0; 216];
     let header: [byte; up_to 24] = [127,69,76,70,2,1,1,0,0,0,0,0,0,0,0,0,2,0,62,0,1,0,0,0];
