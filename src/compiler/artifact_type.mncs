@@ -1,6 +1,7 @@
 mncs 0.19;
 module mncs.compiler.artifact_type.v1;
 use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.scalar_ops.v1 as opspec;
 
 // VmType to ordered SSA JSON. Records and finite types leave one empty
 // object for the schema reference. Its complete identity may exceed the
@@ -278,7 +279,66 @@ fn structure(code: u64, variant: u64, flag: bool) -> (result: Encoding) {
     return reject(16);
 }
 
+// The catalogue is the single source of operation codes for both VM
+// packaging and C11 emission. Only its fixed ASCII spellings are quoted.
+fn spelling(ops: [opspec.Op; up_to 10], code: u64) -> (result: [byte; up_to 12]) {
+    iterate i over ops carrying empty: [byte; up_to 12] = [] {
+        if ops[i].code == code { return ops[i].name; }
+        next empty = empty;
+    }
+    return empty;
+}
+
+fn quoted(out: w.ByteWriter, name: [byte; up_to 12]) -> (result: w.ByteWriter) {
+    iterate i over name carrying buf: w.ByteWriter = w.put(out, 34) {
+        next buf = w.put(buf, name[i]);
+    }
+    return w.put(buf, 34);
+}
+
+fn scalar_operation(row: opspec.Family, code: u64, intent: u64, src: WireType) -> (result: Encoding) {
+    let start: w.ByteWriter = w.open();
+    let head: w.ByteWriter = select(row.field.len == 0, start, w.put(start, 123));
+    iterate i over row.tag carrying tag: w.ByteWriter = w.put(head, 34) {
+        next tag = w.put(tag, row.tag[i]);
+    }
+    if row.field.len == 0 { return finish(w.put(tag, 34), 1, 0, 0); }
+    let name: [byte; up_to 12] = spelling(row.ops, code);
+    if name.len == 0 { return reject(17); }
+    let field: w.ByteWriter = quoted(w.append(tag, [34,58,123]), row.field);
+    let body: w.ByteWriter = quoted(w.put(field, 58), name);
+    if !row.integer { return finish(w.append(body, [125,125]), 1, 0, 0); }
+    if src.kind != 3 { return reject(18); }
+    let shape: Shape = shape_of(src);
+    if shape.error != 0 { return reject(shape.error); }
+    // ,"operand_type": followed by the inner object of {"integer":...}
+    let key: w.ByteWriter = w.append(body, [44,34,111,112,101,114,97,110,100,95,116,121,112,101,34,58]);
+    let typed: w.ByteWriter = w.append_span(key, shape.data, 11, shape.data.len - 1);
+    if row.intents.len == 0 { return finish(w.append(typed, [125,125]), 1, 0, 0); }
+    iterate j over row.intents carrying missing: bool = true {
+        if row.intents[j].code == intent {
+            // ,"intent":
+            let mode: w.ByteWriter = w.append(typed, [44,34,105,110,116,101,110,116,34,58]);
+            return finish(w.append(quoted(mode, row.intents[j].name), [125,125]), 1, 0, 0);
+        }
+        next missing = missing;
+    }
+    return reject(17);
+}
+
+fn encode_scalar(opcode: u64, code: u64, intent: u64, src: WireType) -> (result: Encoding) {
+    let rows: [opspec.Family; 12] = opspec.catalogue();
+    iterate i over rows carrying error: u64 = 13 {
+        if rows[i].opcode == opcode { return scalar_operation(rows[i], code, intent, src); }
+        next error = error;
+    }
+    return reject(error);
+}
+
 fn encode(opcode: u64, code: u64, value: u64, flag: bool, operands: u64, src: WireType, dst: WireType) -> (result: Encoding) {
+    if (opcode >= 3 && opcode <= 10) || (opcode >= 27 && opcode <= 30) {
+        return encode_scalar(opcode, code, value, src);
+    }
     if opcode == 0 && code != 0 { return structure(code, value, flag); }
     if opcode == 13 || opcode == 16 || opcode == 18 || opcode == 20 || opcode == 21 || opcode == 22 || opcode == 31 {
         return named_operation(opcode, code, value, operands, dst);

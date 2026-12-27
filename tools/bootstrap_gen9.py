@@ -28,7 +28,7 @@ def run_tool(name, payload):
     for index, (label, expected) in enumerate(proof["closure"]):
         if index == len(proof["closure"]) - 1:
             module = name
-        elif label[3:] in ("artifact_digest.mncs", "project_wire.mncs", "artifact_admission.mncs"):
+        elif label[3:] in ("artifact_digest.mncs", "project_wire.mncs", "artifact_admission.mncs", "scalar_ops.mncs"):
             module = Path(label[3:]).stem
         else:
             continue  # External stdlib sources are checked at qualification.
@@ -38,7 +38,7 @@ def run_tool(name, payload):
     if not proof["closure"]:
         raise ValueError(f"empty {name} closure")
     destination = ROOT / ".build/gen9" / (name + ".elf")
-    emit_seed(destination, name, proof, proof["target"], name, 2_000_000 if name == "artifact_type" else 1_000_000)
+    emit_seed(destination, name, proof, proof["target"], name, 4_000_000 if name == "artifact_type" else 1_000_000)
     with tempfile.TemporaryDirectory() as directory:
         request = Path(directory) / "input"
         request.write_bytes(payload)

@@ -38,7 +38,7 @@ def scalar_catalogue():
     source = SCALAR_CATALOGUE.parents[1] / "src/compiler/scalar_ops.mncs"
     if hashlib.sha256(source.read_bytes()).hexdigest() != data["source_sha256"]:
         raise ValueError("stale scalar catalogue")
-    families, tokens, statements = {}, {}, {}
+    tokens, statements = {}, {}
     for row in data["families"]:
         if row["statement"]:
             operators = row["ops"]
@@ -52,10 +52,7 @@ def scalar_catalogue():
         for intent in ("wrapping", "checked", "saturating", "signed_wrapping", "signed_checked", "signed_saturating"):
             for op, expression in zip(row["ops"], row[intent]):
                 tokens[intent, op["name"]] = expression
-        families[row["opcode"]] = (row["tag"], row["field"], row["integer"],
-                                    {op["code"]: op["name"] for op in row["ops"]},
-                                    {op["code"]: op["name"] for op in row["intents"]})
-    return families, tokens, statements
+    return tokens, statements
 
 
 def flist(node):
@@ -154,8 +151,9 @@ def _encoding(request):
             12: "sequence update requires exact destination", 13: "unsupported VmInstruction opcode",
             14: "invalid structured read wire", 15: "projection requires exactly one field",
             16: "unsupported SSA structure or variant",
+            17: "invalid scalar operation or intent", 18: "expected integer VmType",
         }[error]
-        if error in (2, 6, 7, 8, 11, 12, 15):
+        if error in (2, 6, 7, 8, 11, 12, 15, 18):
             raise AssertionError(message)
         raise ValueError(message)
     return bytes(result["data"]), result["source_slot"], result["result_slot"], result["copies"]
@@ -210,12 +208,6 @@ def _bind_slots(raw, marker, bindings):
 
 def _body_type(vm_ty, record_names=None, finite_names=None, rec_by_index=None, fin_by_index=None):
     return _bind(_shape(vm_ty), None, vm_ty, record_names, finite_names, rec_by_index, fin_by_index)
-
-
-def _integer_type(vm_ty):
-    if vm_ty["kind"] != 3:
-        raise AssertionError(f"expected integer VmType: {vm_ty}")
-    return _body_type(vm_ty)["integer"]
 
 
 @lru_cache(maxsize=1024)
@@ -330,19 +322,6 @@ def _vm_inst_kind(
         if operands is not None:
             operands *= encoding[3]
         return kind
-    family = scalar_catalogue()[0].get(opcode)
-    if family is not None:
-        tag, field, integer, ops, intents = family
-        if not field:
-            return tag
-        if inst["op_code"] not in ops or (intents and inst["intent"] not in intents):
-            raise ValueError(f"invalid {tag} operation or intent")
-        body = {field: ops[inst["op_code"]]}
-        if integer:
-            body["operand_type"] = _integer_type(inst["from_ty"])
-        if intents:
-            body["intent"] = intents[inst["intent"]]
-        return {tag: body}
     if opcode == 31:
         names = flist(inst["field_names"])
         if len(names) != 1 or not names[0]["valid"]:
@@ -390,7 +369,13 @@ def _vm_inst_kind(
         elif opcode == 16 or fields:
             slots.append(fields)
         return _named_instruction(opcode, *slots, code=disc, fields=len(fields))
-    raise ValueError(f"unsupported VmInstruction opcode: {opcode}")
+    if not 0 < opcode <= 31 or opcode == 25:
+        raise ValueError(f"unsupported VmInstruction opcode: {opcode}")
+    # Scalar instructions carry the arithmetic intent in the value slot.
+    # The native encoder selects the family and validates its discriminants.
+    header = _REQUEST.pack(opcode, inst.get("op_code", 0), inst.get("intent", 0), False, 0)
+    request = header + _wire_type(inst.get("from_ty", {})) + bytes(_TYPE.size)
+    return json.loads(_encoding(request)[0])
 
 
 @lru_cache(maxsize=32)

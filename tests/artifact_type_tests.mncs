@@ -91,3 +91,20 @@ test structural_variants() -> (result: TestResult) {
         && ret.data != failure.data && unknown.error == 16 && absent.error == 16
         && sequence.data.len > attempts.data.len && cyclic.data.len > acyclic.data.len, 12015));
 }
+
+test scalar_families() -> (result: TestResult) {
+    let t: ty.WireType = wire(1, 0, 0);
+    let negation: ty.Encoding = ty.encode(10, 0, 0, false, 0, t, t);
+    let expected: [byte; up_to 1024] = [34,66,111,111,108,101,97,110,78,111,116,34];
+    let bad: ty.Encoding = ty.encode(8, 1, 0, false, 0, t, t);
+    return from_assertion(equals_bool(true, negation.data == expected && bad.error == 17, 12080));
+}
+
+test scalar_integer_intent() -> (result: TestResult) {
+    let t: ty.WireType = wire(3, 0, 0);
+    let src: ty.WireType = ty.WireType { ..t, bits: 32, negative: true };
+    let good: ty.Encoding = ty.encode(3, 1, 1, false, 0, src, src);
+    let bad: ty.Encoding = ty.encode(3, 1, 99, false, 0, src, src);
+    let other: ty.Encoding = ty.encode(3, 1, 1, false, 0, wire(2, 0, 0), src);
+    return from_assertion(equals_bool(true, good.error == 0 && bad.error == 17 && other.error == 18, 12081));
+}

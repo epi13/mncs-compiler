@@ -135,7 +135,14 @@ The [scalar catalogue](../src/compiler/scalar_ops.mncs) defines operator
 names, valid opcode families, integer intents and C11 tokens. Its
 [bootstrap projection](../bootstrap/scalar_ops.json) is the decoded result
 of the zero-argument catalogue function with ASCII byte views represented
-as strings. The packager checks the projection and its source digests.
+as strings. The C11 backend checks the projection and its source digests.
+The VM encoder imports the catalogue directly. It selects the operation
+and integer intent, checks the operand type and writes ordered JSON for
+all twelve scalar families. Its seed includes the scalar source in the
+verified closure and has a 4,000,000-byte decompression limit. The
+[scalar encoding replay](../evidence/gen10-native/scalar-encoding-replay.json)
+covers 107 combinations, compiler artifact admission and the byte comparison
+of compiler C11 output against the preceding commit.
 The catalogue supplies C expressions for all ten unsigned wrapping
 operators. Checked and trapping arithmetic share five guarded expressions.
 Saturation clamps addition, subtraction and multiplication while preserving
@@ -162,7 +169,8 @@ compiler seed.
 
 For a catalogue change, use the previous qualified checkout to compile the
 new source with label `00_scalar_ops.mncs`. Regenerate the projection and
-its digest together before switching the consuming checkout.
+its digest together. Rebuild the artifact type seed with the updated
+catalogue and verify its receipt before switching the consuming checkout.
 
 [C11 conversions](../src/compiler/c11_conversions.mncs) selects a statement
 for each source class, destination class and destination width from 1 to
@@ -411,8 +419,9 @@ std=../mncs-stdlib/library/std
     --dependency ../mncs-stdlib/library/std/sha256.mncs \
     --dependency ../mncs-stdlib/library/std/json_emit.mncs \
     --dependency src/compiler/artifact_provenance.mncs tests/artifact_provenance_tests.mncs
-../mncs-test/bin/mncs-test gen9 --dependency "$std/json_emit.mncs" \
-    --dependency "$std/byte_writer.mncs" --dependency src/compiler/artifact_type.mncs \
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
+    --dependency "$std/byte_writer.mncs" --dependency src/compiler/scalar_ops.mncs \
+    --dependency src/compiler/artifact_type.mncs \
     tests/artifact_type_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency "$std/json_emit.mncs" \
     --dependency "$std/byte_writer.mncs" --dependency src/compiler/artifact_layout.mncs \

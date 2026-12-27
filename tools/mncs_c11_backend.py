@@ -391,7 +391,7 @@ class C11Emitter:
                     if rule["intrinsic"]:
                         data = kind[tag] if isinstance(kind, dict) else None
                         name = data.get("function") if isinstance(data, dict) else None
-                        if name in scalar_catalogue()[2][tag][1]:
+                        if name in scalar_catalogue()[1][tag][1]:
                             continue
                         detail = f"unsupported float intrinsic {name!r}"
                     else:
@@ -700,7 +700,7 @@ class C11Emitter:
                 key = "checked" if mode == "trapping" else mode
                 if key not in ("checked", "wrapping", "saturating") or not 1 <= bits <= 64:
                     raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid integer intent or width")
-                template = scalar_catalogue()[1].get((("signed_" if signed else "") + key, op))
+                template = scalar_catalogue()[0].get((("signed_" if signed else "") + key, op))
                 if not template:
                     raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid integer arithmetic operation")
                 if signed:
@@ -722,8 +722,8 @@ class C11Emitter:
                 lines.append(f"    {out_v} = ({out_ct})mncs_i_op_{intent_name.lower()}(\"{op}\", (int64_t){lv}, (int64_t){rv}, {bits});")
             else:
                 lines.append(f"    {out_v} = ({out_ct})mncs_u_op_{intent_name.lower()}(\"{op}\", (uint64_t){lv}, (uint64_t){rv}, {bits});")
-        elif tag in scalar_catalogue()[2]:
-            field, forms, arity = scalar_catalogue()[2][tag]
+        elif tag in scalar_catalogue()[1]:
+            field, forms, arity = scalar_catalogue()[1][tag]
             name = body.get(field) if field else None
             template = forms.get(name)
             if not template or len(outs) != 1 or len(inps) != arity:

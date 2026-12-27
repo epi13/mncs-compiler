@@ -12,6 +12,33 @@ if str(TOOLS_DIR) not in sys.path:
 import native_vm_artifact as nva  # noqa: E402
 
 
+class ScalarEncodingTests(unittest.TestCase):
+    def test_every_catalogue_operation_and_intent(self):
+        import json
+        for row in json.loads(nva.SCALAR_CATALOGUE.read_bytes())["families"]:
+            for op in row["ops"] or [None]:
+                for intent in row["intents"] or [None]:
+                    for signed in (False, True) if row["integer"] else (False,):
+                        inst = dict(opcode=row["opcode"], op_code=op["code"] if op else 0,
+                                    intent=intent["code"] if intent else 0,
+                                    from_ty=dict(valid=True, kind=3, signed=signed, bits=64))
+                        body = {row["field"]: op["name"]} if op else {}
+                        if row["integer"]:
+                            body["operand_type"] = dict(bits=64, signed=signed)
+                        if intent:
+                            body["intent"] = intent["name"]
+                        expected = {row["tag"]: body} if body else row["tag"]
+                        self.assertEqual(json.dumps(nva._vm_inst_kind(inst)), json.dumps(expected))
+
+    def test_unknown_operation_and_missing_integer(self):
+        with self.assertRaisesRegex(ValueError, "operation or intent"):
+            nva._vm_inst_kind(dict(opcode=8, op_code=1))
+        with self.assertRaisesRegex(AssertionError, "expected integer"):
+            nva._vm_inst_kind(dict(opcode=3, op_code=1, intent=1))
+
+
+
+
 class ProvenanceTests(unittest.TestCase):
     def test_single_source(self):
         import hashlib
