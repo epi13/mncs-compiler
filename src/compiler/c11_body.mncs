@@ -1,0 +1,66 @@
+mncs 0.19;
+module mncs.compiler.c11_body.v1;
+
+// The low byte identifies an observation or action, the remaining bits
+// carry its ordinal. Each observation emits at most three actions.
+record State { block: u64, region: u64, live: bool, pending: bool }
+record Buffer { words: [u64; 1024], used: u64, state: State }
+record Page { actions: [u64; up_to 1024], state: State }
+
+fn initial() -> (result: State) {
+    return State { block: 0, region: 0, live: false, pending: false };
+}
+
+fn put(b: Buffer, kind: u64, ordinal: u64) -> (result: Buffer) {
+    return Buffer { ..b, words: replace(b.words, b.used, (ordinal << 8) | kind), used: b.used + 1 };
+}
+
+fn begin(b: Buffer, locals: u64, inputs: u64, regions: u64) -> (result: Buffer) {
+    // Start, declarations, input copies, counter declarations.
+    let start: Buffer = put(b, 1, 0);
+    let values: Buffer = put(start, 2, locals);
+    let args: Buffer = put(values, 3, inputs);
+    return put(args, 4, regions);
+}
+
+fn increment(b: Buffer) -> (result: Buffer) {
+    let s: State = b.state;
+    if !s.pending { return b; }
+    let updated: Buffer = put(b, 8, s.region);
+    return Buffer { ..updated, state: State { ..s, pending: false } };
+}
+
+fn step(b: Buffer, event: u64) -> (result: Buffer) {
+    let kind: u64 = event & 255;
+    let index: u64 = event >> 8;
+    let s: State = b.state;
+    // Reset observations (3 absent, 4 present) precede their owner's
+    // increment, even when the entry's observations cross a page.
+    if kind == 3 || kind == 4 {
+        if kind == 4 && s.pending { return put(b, 7, index); }
+        return b;
+    }
+    let ready: Buffer = increment(b);
+    if kind == 2 {
+        return Buffer { ..ready, state: State { ..s, region: index, pending: s.live } };
+    }
+    // A new block or function end flushes the prior instructions and
+    // terminator. Only marked blocks receive labels or emit their body.
+    let closed: Buffer = select(s.live, put(ready, 9, s.block), ready);
+    if kind == 5 { return put(Buffer { ..closed, state: initial() }, 10, 0); }
+    let entry: Buffer = select(index == 0, put(closed, 5, 0), closed);
+    let next_block: State = State { block: index, live: kind == 1, pending: false, region: 0 };
+    let opened: Buffer = Buffer { ..entry, state: next_block };
+    if kind == 1 { return put(opened, 6, index); }
+    return opened;
+}
+
+fn plan(s: State, first: bool, locals: u64, inputs: u64, regions: u64,
+        events: [u64; up_to 256]) -> (result: Page) {
+    let blank: Buffer = Buffer { words: [0; 1024], used: 0, state: s };
+    let start: Buffer = select(first, begin(blank, locals, inputs, regions), blank);
+    iterate i over events carrying b: Buffer = start {
+        next b = step(b, events[i]);
+    }
+    return Page { actions: b.words[0..b.used], state: b.state };
+}

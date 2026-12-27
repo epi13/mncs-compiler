@@ -615,6 +615,45 @@ def _control_schedule(blocks, regions, edges, frozen=False):
     return indices, labels, entries
 
 
+@lru_cache(maxsize=1)
+def _body_bootstrap():
+    return _verified_catalogue("c11_body", "d224f545e81d720dc3d5755479275c16a19aaaf921af7b632685d45cfab4f793")["pages"]
+
+
+@lru_cache(maxsize=4096)
+def _body_page(request, seed):
+    from bootstrap_gen9 import run_tool
+
+    if seed:
+        return _body_bootstrap()[hashlib.sha256(request).hexdigest()]
+    return run_tool("c11_body", request)
+
+
+def _body_actions(blocks, labels, entries, locals_count, inputs, regions, seed):
+    from itertools import islice
+
+    def observations():
+        for i, block in enumerate(blocks):
+            yield (i << 8) | labels[i]
+            for region, resets in entries.get(block["identity"], ()):
+                yield (region << 8) | 2
+                for j, marked in enumerate(resets):
+                    yield (j << 8) | (3 + marked)
+        yield 5
+
+    events = observations()
+    state = dict(block=0, live=False, pending=False, region=0)
+    first = True
+    while chunk := list(islice(events, 256)):
+        request = struct.pack(f"<Q??Q?4Q{len(chunk)}Q", state["block"], state["live"],
+                              state["pending"], state["region"], first, locals_count,
+                              inputs, regions, len(chunk), *chunk)
+        page = _body_page(request, seed)
+        first, state = False, page["state"]
+        for word in page["actions"]:
+            yield word & 255, word >> 8
+
+
 class _WireCapacity(C11LoweringError):
     """A batch can be retried with fewer roots."""
 
@@ -781,7 +820,7 @@ class C11Emitter:
         # A cold build uses projections for itself and all later emitters.
         # Earlier emitters can already execute. The two ordering seeds need
         # every projection because both participate in compiling the others.
-        chain = ("c11_integer", "c11_scalar", "c11_rule", "c11_constant", "c11_transfer", "c11_frame", "c11_declaration", "c11_register", "c11_codec_walk", "c11_driver")
+        chain = ("c11_integer", "c11_scalar", "c11_rule", "c11_constant", "c11_transfer", "c11_frame", "c11_declaration", "c11_register", "c11_codec_walk", "c11_driver", "c11_body")
         self.ordering_seed = seed_name in ("artifact_order", "c11_schedule")
         self.projections = chain if self.ordering_seed else (
             chain[chain.index(seed_name):] if seed_name in chain else ())
@@ -1008,61 +1047,64 @@ class C11Emitter:
     def _emit_function(self, fn: dict[str, Any]) -> str:
         sig = self._emit_fn_signature(fn)
         edges = flow_edges()
-        lines = [self._frame("start")[1].format(signature=sig)]
+        lines = []
         val_var: dict[str, str] = {}
         val_ct: dict[str, str] = {}
-
-        for slot, value in _registrations(fn, "c11_register" in self.projections):
-            vid = value["identity"]
-            name, declaration = self._frame("local", slot)
-            val_var[vid] = name
-            val_ct[vid] = self.c_type(value["ty"])
-            lines.append(declaration.format(type=val_ct[vid]))
-
-        for i, inp in enumerate(fn.get("inputs", [])):
-            lines.append(self._frame("argument", i)[1].format(value=val_var[inp["identity"]]))
-
+        locals_ = list(_registrations(fn, "c11_register" in self.projections))
+        inputs = fn.get("inputs", [])
         regions = fn.get("bounded_iterations", [])
-        for ri in range(len(regions)):
-            lines.append(self._frame("counter", ri)[1])
         blocks = fn.get("blocks", [])
         block_idx_by_id, labels, entries = _control_schedule(blocks, regions, edges, self.ordering_seed)
-        if blocks:
-            lines.append(self._frame("entry")[1])
+        actions = _body_actions(blocks, labels, entries, len(locals_), len(inputs), len(regions),
+                                "c11_body" in self.projections)
+        for kind, index in actions:
+            if kind == 1:
+                lines.append(self._frame("start")[1].format(signature=sig))
+            elif kind == 2:
+                for i in range(index):
+                    slot, value = locals_[i]
+                    vid = value["identity"]
+                    name, declaration = self._frame("local", slot)
+                    val_var[vid] = name
+                    val_ct[vid] = self.c_type(value["ty"])
+                    lines.append(declaration.format(type=val_ct[vid]))
+            elif kind == 3:
+                for i in range(index):
+                    lines.append(self._frame("argument", i)[1].format(value=val_var[inputs[i]["identity"]]))
+            elif kind == 4:
+                lines.extend(self._frame("counter", i)[1] for i in range(index))
+            elif kind in (5, 6, 7):
+                lines.append(self._frame(("entry", "label", "reset")[kind - 5], index)[1])
+            elif kind == 8:
+                bound = _int_val(regions[index]["bound"])
+                lines.append(self._frame("increment", index)[1].format(bound=bound))
+            elif kind == 9:
+                blk = blocks[index]
+                byte_literals: dict[str, int] = {}
+                for ins in blk.get("instructions", []):
+                    self._emit_inst(lines, ins, val_var, val_ct, byte_literals)
 
-        for bi, blk in enumerate(blocks):
-            if not labels[bi]:
-                continue
-            lines.append(self._frame("label", bi)[1])
-            for ri, resets in entries.get(blk["identity"], ()):
-                for ni, reset in enumerate(resets):
-                    if reset:
-                        lines.append(self._frame("reset", ni)[1])
-                bound = _int_val(regions[ri]["bound"])
-                lines.append(self._frame("increment", ri)[1].format(bound=bound))
+                tag, body = next(iter(blk["terminator"].items()))
+                if tag in edges:
+                    for arm, edge in enumerate(edges[tag]):
+                        target = block_idx_by_id[body[edge["target"]]]
+                        params = blocks[target].get("parameters", [])
+                        args = body.get(edge["arguments"], [])
+                        template = _transfer_template(tag, arm, len(args), len(params), "c11_transfer" in self.projections)
+                        names = [p["identity"] for p in params]
+                        text = template.format(i=target, condition=val_var[body["condition"]] if edge["opening"] else "",
+                                               types=[val_ct[p] for p in names], params=[val_var[p] for p in names],
+                                               args=[val_var[arg] for arg in args])
+                        lines.extend(text.splitlines())
+                else:
+                    vals = body.get("values", []) if isinstance(body, dict) else []
+                    template = _transfer_template(tag, 0, len(vals), len(fn.get("outputs", [])), "c11_transfer" in self.projections)
+                    lines.append(template.format(value=val_var[vals[0]] if vals else "").rstrip("\n"))
 
-            byte_literals: dict[str, int] = {}
-            for ins in blk.get("instructions", []):
-                self._emit_inst(lines, ins, val_var, val_ct, byte_literals)
-
-            tag, body = next(iter(blk["terminator"].items()))
-            if tag in edges:
-                for arm, edge in enumerate(edges[tag]):
-                    target = block_idx_by_id[body[edge["target"]]]
-                    params = blocks[target].get("parameters", [])
-                    args = body.get(edge["arguments"], [])
-                    template = _transfer_template(tag, arm, len(args), len(params), "c11_transfer" in self.projections)
-                    names = [p["identity"] for p in params]
-                    text = template.format(i=target, condition=val_var[body["condition"]] if edge["opening"] else "",
-                                           types=[val_ct[p] for p in names], params=[val_var[p] for p in names],
-                                           args=[val_var[arg] for arg in args])
-                    lines.extend(text.splitlines())
+            elif kind == 10:
+                lines.append(self._frame("end")[1].format())
             else:
-                vals = body.get("values", []) if isinstance(body, dict) else []
-                template = _transfer_template(tag, 0, len(vals), len(fn.get("outputs", [])), "c11_transfer" in self.projections)
-                lines.append(template.format(value=val_var[vals[0]] if vals else "").rstrip("\n"))
-
-        lines.append(self._frame("end")[1].format())
+                raise ValueError("unknown native C11 body action")
         return "\n".join(lines)
 
     def _emit_inst(

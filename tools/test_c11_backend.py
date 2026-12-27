@@ -123,6 +123,47 @@ class TestC11Backend(unittest.TestCase):
                 data.write_bytes(bad)
                 self.assertEqual(subprocess.run([exe, data], capture_output=True).returncode, 42)
 
+    def test_body_seed_plans_and_cold_build(self):
+        import bootstrap_gen9
+        import gen9
+        from unittest.mock import patch
+        run = bootstrap_gen9.run_tool
+        page = c11._body_page
+        requests = {}
+
+        def dispatch(name, data):
+            self.assertNotEqual(name, "c11_body", "recursive body bootstrap")
+            return run(name, data)
+
+        def capture(request, seed):
+            result = page(request, seed)
+            if seed:
+                requests[request] = result
+            return result
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(bootstrap_gen9, "run_tool", dispatch), \
+                patch.object(c11, "_body_page", capture):
+            for name in ("c11_body", "c11_driver", "c11_codec_walk", "c11_register", "c11_declaration", "c11_frame", "c11_transfer", "c11_constant",
+                         "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule"):
+                proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
+                binary = Path(directory) / name
+                bootstrap_gen9.emit_seed(binary, name, proof, proof["target"], name, 3_000_000)
+                self.assertEqual(gen9.digest(binary.read_bytes()), proof["elf_sha256"])
+        self.assertEqual(len(requests), len(c11._body_bootstrap()))
+        for request, expected in requests.items():
+            self.assertEqual(page(request, False), expected)
+
+    def test_body_schedule_spans_pages(self):
+        blocks = [{"identity": i} for i in range(513)]
+        labels = [1] + [0] * 511 + [1]
+        resets = bytearray(513)
+        resets[254] = resets[512] = 1
+        entries = {0: [(1, resets)], 2: [(3, resets)], 512: [(4, bytearray(513))]}
+        self.assertEqual(list(c11._body_actions(blocks, labels, entries, 17, 8, 513, False)),
+                         [(1, 0), (2, 17), (3, 8), (4, 513), (5, 0), (6, 0),
+                          (7, 254), (7, 512), (8, 1), (9, 0), (6, 512), (8, 4),
+                          (9, 512), (10, 0)])
+
     def test_driver_seed_plans_and_cold_build(self):
         import bootstrap_gen9
         import gen9

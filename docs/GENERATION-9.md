@@ -249,6 +249,22 @@ records the C, executable and wire comparisons for the full compiler.
 signatures, local initialization, constants, counters, labels, block
 transfers, returns and failure statements. Each [edge description](../bootstrap/c11_flow.json)
 identifies the same target during label discovery and branch emission.
+The [function body planner](../src/compiler/c11_body.mncs) schedules
+declarations, input copies, counters, live labels, resets, increments,
+block contents and the closing delimiter. It consumes 256 observations
+at a time. The current block and any pending increment cross page
+boundaries, so a region can have more resets than fit on one page.
+The adapter supplies SSA objects and binds the scheduled instructions
+and transfers. The [body replay](../evidence/gen10-native/c11-body-replay.json)
+covers 100 generated schedules and both compiler emission profiles.
+
+Gen 10 rejected direct equality between two bounded `u64` sequences in
+the body tests with error 1. The test helper compares lengths and each
+element explicitly. This preserves full sequence checks but duplicates
+the comparison loop in test code. Replacing the helper call in
+`empty_function` with `p.actions == expected` reproduces the frontend
+limitation on this producer.
+
 The [function frame emitter](../src/compiler/c11_frame.mncs) specializes
 the first eleven forms in pages of 16 ordinals. It generates dense local
 names and zero initialization, parameter separators, argument assignments,
@@ -527,6 +543,7 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [aggregate selector receipt](../evidence/gen9-native-20261225/c11_rule.json),
 [constant emitter receipt](../evidence/gen9-native-20261225/c11_constant.json),
 [transfer emitter receipt](../evidence/gen9-native-20261225/c11_transfer.json),
+[body planner receipt](../evidence/gen9-native-20261225/c11_body.json),
 [function frame receipt](../evidence/gen9-native-20261225/c11_frame.json),
 [declaration receipt](../evidence/gen9-native-20261225/c11_declaration.json),
 [SSA registration receipt](../evidence/gen9-native-20261225/c11_register.json),
@@ -543,7 +560,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all thirty-seven
+input reader to reproduce historical bytes. Newly emitted programs and all thirty-eight
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -609,6 +626,8 @@ std=../mncs-stdlib/library/std
     tests/c11_codec_walk_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_runtime.mncs \
     --dependency src/compiler/c11_driver.mncs tests/c11_driver_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency src/compiler/c11_body.mncs \
+    tests/c11_body_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_runtime.mncs \
     tests/c11_runtime_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/c11_codec.mncs \

@@ -9,7 +9,7 @@ require the same transport that the build is trying to obtain.
 
 ## Decision
 
-Keep a compressed VM seed and a receipt for each of the thirty-seven MNCS entry
+Keep a compressed VM seed and a receipt for each of the thirty-eight MNCS entry
 points. The Gen 10 producer and its ordered source closure determine each
 seed. Using the seeds does not add a dependency on an installed Gen 10
 executable to the Gen 9 bootstrap. Requalification requires the producer,
@@ -19,7 +19,7 @@ A cold build checks compiler source and uncompressed artifact identities,
 then checks C11 and executable digests before publishing the executable
 by atomic replacement. Concurrent compilers may duplicate this work. All
 published bytes must agree. A failed build leaves the previous file intact.
-The Gen 9 selected-product provider includes all thirty-seven receipt digests and
+The Gen 9 selected-product provider includes all thirty-eight receipt digests and
 the generated scalar, conversion, aggregate, control flow, type layout, runtime, typed codec, C11 admission, DAG admission and provider product catalogue digests in its producer identity. A changed
 receipt invalidates selected products. The provider also includes the
 digest of the frozen scheduler pages. Only the sorter and scheduler cold
@@ -89,6 +89,17 @@ standalone driver plan shared by the eleven preceding seeds and the
 driver planner. Verify the planner and runtime source hashes, reproduce
 the plan with the native tool and compare all twelve cold ELF digests.
 Embedded adapters and the JSON byte-page writer use live plans.
+
+The [function body projection](../bootstrap/c11_body.json) stores 121
+plans for the preceding twelve seeds and the body planner itself.
+The request digest covers the current block and region, live and pending
+flags, first-page flag, declaration counts and the observation sequence.
+The low byte identifies the observation or action and higher bits carry
+an ordinal or count. A block transition flushes pending increments before
+its instructions and terminator. A function end flushes the final block.
+The cold-build test forbids dispatching the planner during all thirteen
+builds and compares every recorded plan with live native output. The
+provider includes the projection digest in its cache identity.
 
 The [combined input entry](../src/compiler/c11_input.mncs) imports the
 schema, value and wire modules. The host sends declarations, observations,
@@ -186,7 +197,7 @@ consumption. The pinned compiler hashes remain unchanged.
 ## Qualification and limits
 
 Follow the [transport checks](../docs/GENERATION-9.md#native-project-encoding-and-specialization)
-to reproduce all thirty-seven seeds. Compare each artifact to its receipt and run the
+to reproduce all thirty-eight seeds. Compare each artifact to its receipt and run the
 Gen 10 two-stage rebuild. Check the historical producer-specific artifact
 hashes independently and require identical C11 and executable bytes.
 
