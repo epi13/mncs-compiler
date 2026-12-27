@@ -1,6 +1,74 @@
 --- a/crates/mncs-model/src/process_runtime.rs
 +++ b/crates/mncs-model/src/process_runtime.rs
-@@ -544,6 +544,9 @@
+@@ -515,6 +515,60 @@
+     }
+ }
+
++// A transient unit can disappear before the first systemctl query.
++// Keep its pre-start process in the unit until the provider verifies the
++// matching control group. The payload never opens the rendezvous file.
++#[cfg(target_os = "linux")]
++struct StartGate(PathBuf);
++
++#[cfg(target_os = "linux")]
++impl StartGate {
++    fn create(unit: &str) -> Result<Self, ProcessRuntimeError> {
++        use std::os::unix::fs::MetadataExt;
++        // SAFETY: geteuid takes no arguments and cannot fail.
++        let uid = unsafe { libc::geteuid() };
++        let dir = PathBuf::from(format!("/run/user/{uid}"));
++        let meta = std::fs::symlink_metadata(&dir).map_err(|e| {
++            ProcessRuntimeError::Unsupported(format!("user runtime directory: {e}"))
++        })?;
++        if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o077 != 0 {
++            return Err(ProcessRuntimeError::Unsupported(
++                "private user runtime directory required".into(),
++            ));
++        }
++        let path = dir.join(format!(".{unit}.start"));
++        let name = std::ffi::CString::new(path.as_os_str().as_encoded_bytes())
++            .map_err(|_| ProcessRuntimeError::Invalid("invalid start path".into()))?;
++        // SAFETY: the generated path is NUL-terminated and remains live.
++        if unsafe { libc::mkfifo(name.as_ptr(), 0o600) } != 0 {
++            return Err(ProcessRuntimeError::Unsupported(format!(
++                "start gate: {}",
++                std::io::Error::last_os_error()
++            )));
++        }
++        Ok(Self(path))
++    }
++
++    fn release(&self) -> bool {
++        use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
++        // ENXIO until the pre-start reader arrives. Closing the writer
++        // delivers EOF, leaving the target's stdin and stdout untouched.
++        std::fs::OpenOptions::new()
++            .write(true)
++            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
++            .open(&self.0)
++            .and_then(|file| file.metadata())
++            .is_ok_and(|m| m.file_type().is_fifo())
++    }
++}
++
++#[cfg(target_os = "linux")]
++impl Drop for StartGate {
++    fn drop(&mut self) {
++        let _ = std::fs::remove_file(&self.0);
++    }
++}
++
+ fn start_systemd_process(
+     unit: &str,
+     request: &OwnedProcessRequest,
+@@ -538,15 +592,21 @@
+                 "the explicit-environment launcher is unavailable".to_owned(),
+             )
+         })?;
++        let gate = StartGate::create(unit)?;
+         let mut command = Command::new(systemd_run);
+         command
+             .args([
                  "--user",
                  "--wait",
                  "--pipe",
@@ -10,7 +78,54 @@
                  "--quiet",
                  &format!("--unit={unit}"),
                  "--slice=mncs-processes.slice",
-@@ -1181,6 +1184,35 @@
++                &format!("--property=ExecStartPre=/usr/bin/cat {}", gate.0.display()),
++                &format!("--property=TimeoutStartSec={}ms", START_GRACE.as_millis()),
+                 &format!(
+                     "--working-directory={}",
+                     request
+@@ -647,20 +707,24 @@
+             active_slots,
+             slot_released: AtomicBool::new(false),
+         };
+-        let ready_deadline = started + START_GRACE;
++        let ready_deadline = (started + START_GRACE).min(managed.deadline);
+         loop {
+             let (properties, complete) = systemd_properties(unit);
+             let control_group = ready_control_group(&properties, unit)
+                 .and_then(cgroup_path)
+                 .filter(|path| path.is_dir() && path.join("cgroup.events").is_file());
+-            if let Some(path) = control_group {
++            if let Some(path) = control_group.filter(|_| {
++                complete
++                    && properties.get("SubState").is_some_and(|s| s == "start-pre")
++                    && Instant::now() < ready_deadline
++                    && gate.release()
++            }) {
+                 *lock(&managed.cgroup) = Some(path);
+                 managed.provider_ready.store(true, Ordering::Release);
+                 return Ok(managed);
+             }
+             let exited = lock(&managed.child).try_wait().ok().flatten();
+             if exited.is_some() || Instant::now() >= ready_deadline {
+-                let _ = complete;
+                 return Ok(managed);
+             }
+             thread::sleep(REAP_POLL);
+@@ -746,13 +810,6 @@
+             *lock(&process.cgroup) = Some(path);
+         }
+     }
+-    if properties
+-        .get("LoadState")
+-        .is_some_and(|state| state == "loaded")
+-        && properties.get("Id").is_some_and(|id| id == &process.unit)
+-    {
+-        process.provider_ready.store(true, Ordering::Release);
+-    }
+     let cgroup = lock(&process.cgroup).clone();
+     let mut raw = cgroup.as_deref().map(read_cgroup_observations);
+     // systemd retains the unit's peak value after it removes the transient
+@@ -1181,6 +1238,80 @@
          }
      }
 
@@ -41,6 +156,51 @@
 +            result.stdout,
 +            format!("{}|${{HOME}}$$\n", args.join("|")).as_bytes()
 +        );
++    }
++
++    #[cfg(target_os = "linux")]
++    #[test]
++    #[ignore = "requires live user systemd and cgroup v2"]
++    fn fast_exit_after_verified_start_gate() {
++        let runtime = ProcessRuntime::new();
++        let unit = format!("mncs-gate-test-{}.service", std::process::id());
++        let gate = StartGate::create(&unit).unwrap();
++        let path = gate.0.clone();
++        assert!(!gate.release());
++        assert!(StartGate::create(&unit).is_err());
++        drop(gate);
++        assert!(!path.exists());
++
++        let mut cat = request("/usr/bin/cat", &[], 5000);
++        cat.process.stdin = (0..=255).collect();
++        let (handle, _) = runtime.start(cat).unwrap();
++        let echo = runtime.wait(&handle).unwrap();
++        assert_eq!(echo.status, ProcessLifecycleStatus::Exited);
++        assert_eq!(echo.stdout, (0..=255).collect::<Vec<u8>>());
++        assert_eq!(echo.cleanup_complete, Some(true));
++        for i in 0..24 {
++            let mut job = if i % 2 == 0 {
++                request("/usr/bin/printf", &["%s", "exact"], 5000)
++            } else {
++                request("/usr/bin/false", &[], 5000)
++            };
++            job.process.stdin = b"input".to_vec();
++            let (handle, _) = runtime.start(job).unwrap();
++            let result = runtime.wait(&handle).unwrap();
++            assert_eq!(result.status, ProcessLifecycleStatus::Exited, "{result:?}");
++            assert_eq!(result.exit_code, Some(i % 2));
++            assert_eq!(
++                result.stdout,
++                if i % 2 == 0 {
++                    b"exact".to_vec()
++                } else {
++                    vec![]
++                }
++            );
++            assert!(result.stderr.is_empty());
++            assert!(result.containment_supported && result.launcher_reaped);
++            assert_eq!(result.cleanup_complete, Some(true));
++        }
 +    }
 +
      #[test]

@@ -7,8 +7,10 @@ if (( $# != 1 )); then
 fi
 here=$(cd "$(dirname "$0")" && pwd)
 library=$(realpath -e "$1")
-cargo test --locked -p mncs-model --lib process_runtime::tests::literal_process_arguments_and_environment -- --ignored --exact |
-    grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;'
+for probe in literal_process_arguments_and_environment fast_exit_after_verified_start_gate; do
+    cargo test --locked -p mncs-model --lib "process_runtime::tests::$probe" -- --ignored --exact |
+        grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;'
+done
 cargo build --locked -p mncs-cli
 target=$(cargo metadata --locked --no-deps --format-version=1 | jq -er .target_directory)
 work=$(mktemp -d)

@@ -46,10 +46,20 @@ git apply ../compiler/bootstrap/gen10/linux-literal-process.patch
 ../compiler/bootstrap/gen10/check-linux.sh ../mncs-stdlib/library
 ```
 
-The script runs the explicitly selected live provider regression and
-uses the rebuilt debug CLI for the MNCS probe. Only /usr/bin/printf
-is granted to the probe. The probe checks exact captured bytes, exit
-code and cleanup. A fast exit can still have Unknown lifecycle status
-when the service ended before cgroup observation. This check does not
-certify that readiness was observed. Existing installed runners require
-a rebuild to receive the fix.
+The script runs both live provider regressions and uses the rebuilt
+debug CLI for the MNCS probe. Only /usr/bin/printf is granted to MNCS.
+The probe requires Exited, containment, exact bytes, a successful exit
+code, launcher reap and cleanup. Installed runners require a rebuild.
+
+The Linux service first runs /usr/bin/cat on a fresh 0600 FIFO under
+the operator's private /run/user/UID directory. The provider waits for
+the matching loaded unit in start-pre and its cgroup.events file, then
+opens and closes the FIFO writer to release the reader. The target
+inherits the original streams. A nonblocking writer cannot release a
+missing reader. The provider stops trying at the earlier of the request
+deadline or two seconds. TimeoutStartSec bounds a stalled reader even
+if the provider exits. The gate is unlinked on scope exit. A hard crash
+can leave a stale FIFO until the runtime directory is retired. Names
+are unique per unit and creation refuses collisions. As with the user
+bus itself, other processes running as the operator must be trusted.
+No late unit lookup alone establishes readiness.
