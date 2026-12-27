@@ -9,7 +9,7 @@ require the same transport that the build is trying to obtain.
 
 ## Decision
 
-Keep a compressed VM seed and a receipt for each of the thirty-three MNCS entry
+Keep a compressed VM seed and a receipt for each of the thirty-four MNCS entry
 points. The Gen 10 producer and its ordered source closure determine each
 seed. Using the seeds does not add a dependency on an installed Gen 10
 executable to the Gen 9 bootstrap. Requalification requires the producer,
@@ -19,7 +19,7 @@ A cold build checks compiler source and uncompressed artifact identities,
 then checks C11 and executable digests before publishing the executable
 by atomic replacement. Concurrent compilers may duplicate this work. All
 published bytes must agree. A failed build leaves the previous file intact.
-The Gen 9 selected-product provider includes all thirty-three receipt digests and
+The Gen 9 selected-product provider includes all thirty-four receipt digests and
 the generated scalar, conversion, aggregate, control flow, type layout, runtime, typed codec, C11 admission, DAG admission and provider product catalogue digests in its producer identity. A changed
 receipt invalidates selected products. The provider also includes the
 digest of the frozen scheduler pages. Only the sorter and scheduler cold
@@ -100,6 +100,17 @@ declaration prefix. The adapter discards the table on any page error.
 This tool runs only for supplied arguments and embedded cases. No cold
 bootstrap projection is needed.
 
+The [value builder](../src/compiler/c11_values.mncs) accepts pages of
+up to 256 observations. Its child cursor starts after the root prefix.
+The run cursor starts at zero and advances by the number of 256-byte
+chunks consumed by each contiguous sequence. These cursors are independent
+of the schema. Each observation must already be reachable, and both
+cursors must consume their tables exactly. An arity or range failure
+discards the batch before encoding. Bare numeric observations preserve
+both their floating-point bits and integer conversion status until the
+walker selects the declared type. Like the schema builder, this tool is
+only used with supplied arguments and needs no bootstrap projection.
+
 The [wire encoder](../src/compiler/c11_wire.mncs) imports the argument
 walker and serializer. It consumes actions in the same process, including
 partial byte runs that resume on another page. Schema indices use 24 bits,
@@ -146,7 +157,7 @@ consumption. The pinned compiler hashes remain unchanged.
 ## Qualification and limits
 
 Follow the [transport checks](../docs/GENERATION-9.md#native-project-encoding-and-specialization)
-to reproduce all thirty-three seeds. Compare each artifact to its receipt and run the
+to reproduce all thirty-four seeds. Compare each artifact to its receipt and run the
 Gen 10 two-stage rebuild. Check the historical producer-specific artifact
 hashes independently and require identical C11 and executable bytes.
 

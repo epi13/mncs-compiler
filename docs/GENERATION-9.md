@@ -297,6 +297,14 @@ declarations followed by edges. The native builder processes 256 facts
 per page. The [argument schema replay](../evidence/gen10-native/argument-schema-replay.json)
 covers recursive payloads, reordered fields and distinct sequence bounds.
 
+The [value builder](../src/compiler/c11_values.mncs) checks entry arity
+and assigns value tags, child ranges and byte-run offsets. Python supplies
+breadth-first observations, including scalar representations and field
+keys. Schema and value pages share one adapter that writes the walker's
+table in blocks of 4,096 rows. The [value replay](../evidence/gen10-native/argument-values-replay.json)
+compares the complete tables for 200 generated batches with the previous
+adapter, including nested records, finite payloads and floating-point bits.
+
 Embedded cases share one schema. The adapter sends at most 128 roots
 per batch and splits a batch if its tables exceed capacity. The encoder
 writes the switch, case labels, per-case data and default branch. A
@@ -470,7 +478,7 @@ The driver passes the eight chaining words to the next page and never
 reuses state between messages. Bootstrap trust checks still use an
 independent host digest. See the [digest replay](../evidence/gen10-native/digest-replay.json).
 
-Thirty-three executable tools support discovery, packaging and C11 lowering. Their
+Thirty-four executable tools support discovery, packaging and C11 lowering. Their
 compressed VM seeds in [artifacts/gen9](../artifacts/gen9) break this cycle. Gen 10 produced
 the seeds for the shared Gen 9 and Gen 10 transport. The
 [encoder receipt](../evidence/gen9-native-20261225/project_wire.json),
@@ -504,8 +512,9 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [SSA registration receipt](../evidence/gen9-native-20261225/c11_register.json),
 [codec traversal receipt](../evidence/gen9-native-20261225/c11_codec_walk.json),
 [driver receipt](../evidence/gen9-native-20261225/c11_driver.json),
-[wire encoder receipt](../evidence/gen9-native-20261225/c11_wire.json) and
-[argument schema receipt](../evidence/gen9-native-20261225/c11_schema.json)
+[wire encoder receipt](../evidence/gen9-native-20261225/c11_wire.json),
+[argument schema receipt](../evidence/gen9-native-20261225/c11_schema.json), and
+[argument values receipt](../evidence/gen9-native-20261225/c11_values.json)
 pin the ordered source digests, target, producer, artifact, C11 and ELF.
 The bootstrap checks local compiler sources and the decompressed artifact,
 then reuses the executable only if its digest matches. Rebuilding the
@@ -513,7 +522,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all thirty-three
+input reader to reproduce historical bytes. Newly emitted programs and all thirty-four
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -614,6 +623,9 @@ std=../mncs-stdlib/library/std
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 \
     --dependency src/compiler/c11_argument_walk.mncs --dependency src/compiler/c11_schema.mncs \
     tests/c11_schema_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 \
+    --dependency src/compiler/c11_argument_walk.mncs --dependency src/compiler/c11_values.mncs \
+    tests/c11_values_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
     --dependency src/compiler/c11_arguments.mncs --dependency src/compiler/c11_argument_walk.mncs \
     --dependency src/compiler/c11_wire.mncs tests/c11_wire_tests.mncs

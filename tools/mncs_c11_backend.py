@@ -603,54 +603,57 @@ class _WireCapacity(C11LoweringError):
     """A batch can be retried with fewer roots."""
 
 
-def _walk_table(rows):
-    if len(rows) > 4096 * 4096:
+def _node_table(tool, facts, total, context, cursor):
+    from bootstrap_gen9 import run_tool
+    from gen9 import u64
+    from itertools import islice
+
+    if total > 4096 * 4096:
         raise _WireCapacity("REFUSED_UNSUPPORTED_OP", "argument table exceeds native capacity")
-    data = bytearray(struct.pack("<Q", (len(rows) + 4095) // 4096))
-    for start in range(0, len(rows), 4096):
-        page = rows[start:start + 4096]
-        data.extend(struct.pack("<Q", len(page)))
-        for row in page:
-            data.extend(struct.pack("<5Q", *row))
+    data = bytearray(u64((total + 4095) // 4096))
+    facts = iter(facts)
+    for first in range(0, total, 256):
+        group = list(islice(facts, 256))
+        request = u64(len(group)) + b"".join(group) + u64(first) + context + cursor
+        page = run_tool(tool, request)
+        if page["error"]:
+            if tool == "c11_schema":
+                detail = f"invalid argument schema at row {page['error'] - 1}"
+            else:
+                detail = "entry argument count mismatch" if page["error"] == 2 else "invalid wire argument shape"
+            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", detail)
+        if len(page["rows"]) != min(256, total - first):
+            raise ValueError("incomplete argument table page")
+        state = page["cursor"]
+        cursor = u64(state) if tool == "c11_schema" else struct.pack("<QQ", state["child"], state["run"])
+        if first % 4096 == 0:
+            data.extend(u64(min(4096, total - first)))
+        for row in page["rows"]:
+            data.extend(struct.pack("<5Q", row["base"], row["count"], row["key"], row["kind"], row["value"]))
     return data
 
 
 def _schema_table(declarations, edges):
-    from bootstrap_gen9 import run_tool
-    from gen9 import sequence
-    from itertools import chain, islice
+    from gen9 import sequence, u64
+    from itertools import chain
 
-    cursor = len(declarations)
-    total = cursor + len(edges)
-    if total > 4096 * 4096:
-        raise _WireCapacity("REFUSED_UNSUPPORTED_OP", "argument table exceeds native capacity")
+    total = len(declarations) + len(edges)
     facts = chain(declarations, (("", False, key, target) for key, target in edges))
-    rows = []
-    while group := list(islice(facts, 256)):
-        request = bytearray(struct.pack("<Q", len(group)))
-        for kind, exact, size, target in group:
-            request.append(exact)
-            request.extend(sequence(kind.encode("ascii")))
-            request.extend(struct.pack("<QQ", size, target))
-        request.extend(struct.pack("<4Q", len(rows), len(declarations), total, cursor))
-        page = run_tool("c11_schema", bytes(request))
-        if page["error"]:
-            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"invalid argument schema at row {page['error'] - 1}")
-        if len(page["rows"]) != len(group):
-            raise ValueError("incomplete argument schema page")
-        cursor = page["cursor"]
-        rows.extend((r["base"], r["count"], r["key"], r["kind"], r["value"]) for r in page["rows"])
-    return _walk_table(rows)
+    encoded = (bytes([exact]) + sequence(kind.encode("ascii")) + struct.pack("<QQ", size, target)
+               for kind, exact, size, target in facts)
+    return _node_table("c11_schema", encoded, total, u64(len(declarations)) + u64(total), u64(len(declarations)))
 
 
-def _argument_values(roots, keys):
-    # Flatten only the observed wire containers. No type information or
-    # traversal decisions are needed to build this random-access table.
+def _argument_values(roots, keys, arity):
+    from gen9 import sequence, u64
+
     pending = [(0, {"record": {"fields": dict(enumerate(args))}}) for args in roots]
-    rows, runs, orders = [], [], {}
+    facts, runs, orders = [], [], {}
     for key, item in pending:
         base = len(pending)
-        tag = number = 0
+        kind = ""
+        bits = number = 0
+        negative = overflow = False
         leaf = item
         if isinstance(item, dict):
             kinds = item.keys() & {"record", "finite", "sequence", "boolean", "byte", "integer", "float"}
@@ -658,8 +661,6 @@ def _argument_values(roots, keys):
                 raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid wire argument shape")
             kind = kinds.pop()
             raw = item[kind]
-            tag = {"record": 6, "finite": 7, "sequence": 8, "boolean": 1,
-                   "byte": 2, "integer": 3, "float": 5}[kind]
             if kind in ("record", "finite"):
                 fields = raw["fields"] if kind == "record" else raw.get("payload", [])
                 if kind == "finite":
@@ -674,45 +675,42 @@ def _argument_values(roots, keys):
                 leaf = None
             elif kind == "sequence":
                 seq = raw["values"] if "values" in raw else raw["elements"]
-                number = len(seq)
-                if isinstance(seq, (bytes, bytearray)) or (number and all(
+                if isinstance(seq, (bytes, bytearray)) or (len(seq) and all(
                         isinstance(x, dict) and "byte" in x for x in seq)):
-                    tag, leaf = 9, seq
+                    kind, leaf = "bytes", seq
                 else:
                     pending.extend(enumerate(seq))
                     leaf = None
             else:
                 leaf = raw
-        count = len(pending) - base
-        if tag == 9:
-            base = len(runs)
-            for start in range(0, number, 256):
+        children = len(pending) - base
+        if kind == "bytes":
+            children = len(leaf)
+            for start in range(0, children, 256):
                 part = leaf[start:start + 256]
                 runs.append(bytes(part) if isinstance(part, (bytes, bytearray)) else
                             bytes(int(e["byte"]["value"]) for e in part))
-            count = len(runs) - base
-        elif tag < 6:
-            # Untagged values can be consumed as integers or as f64.
-            base = count = 0
-            if tag == 5 and isinstance(leaf, dict) and "bits" in leaf:
-                count = int(leaf["bits"])
+        elif kind not in ("record", "finite", "sequence"):
+            if kind == "float" and isinstance(leaf, dict) and "bits" in leaf:
+                bits = int(leaf["bits"])
             else:
                 value = leaf["value"] if isinstance(leaf, dict) else leaf
-                if tag in (0, 5):
-                    count = struct.unpack("<Q", struct.pack("<d", float(value)))[0]
-                if tag != 5:
+                if kind in ("", "float"):
+                    bits = struct.unpack("<Q", struct.pack("<d", float(value)))[0]
+                if kind != "float":
                     try:
                         signed = int(value)
-                        base, number = int(signed < 0), abs(signed)
+                        negative, number = signed < 0, abs(signed)
                     except (OverflowError, ValueError):
-                        base = 2
+                        overflow = True
                     if number >= 1 << 64:
-                        base, number = 2, 0
-        rows.append((base, count, key, tag, number))
-    from gen9 import sequence, u64
+                        overflow, number = True, 0
+        facts.append(struct.pack("<3Q", bits, children, key) + sequence(kind.encode("ascii")) +
+                     struct.pack("<Q??", number, negative, overflow))
     if len(runs) > 4096 * 4096:
         raise _WireCapacity("REFUSED_UNSUPPORTED_OP", "argument runs exceed native capacity")
-    data = bytearray(_walk_table(rows))
+    context = struct.pack("<4Q", len(roots), arity, len(facts), len(runs))
+    data = _node_table("c11_values", facts, len(facts), context, struct.pack("<QQ", len(roots), 0))
     data.extend(u64((len(runs) + 4095) // 4096))
     for start in range(0, len(runs), 4096):
         group = runs[start:start + 4096]
@@ -1311,14 +1309,12 @@ class C11Emitter:
 
     def _wire_arguments(self, entry, roots, literal):
         inputs = entry.get("inputs", [])
-        if any(len(args) != len(inputs) for args in roots):
-            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "entry argument count mismatch")
         keys = {}
         types = self._argument_schema(inputs, keys)
 
         def batch(first, group):
             try:
-                values = _argument_values(group, keys)
+                values = _argument_values(group, keys, len(inputs))
             except _WireCapacity:
                 if len(group) < 2:
                     raise

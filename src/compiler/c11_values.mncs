@@ -1,0 +1,74 @@
+mncs 0.19;
+module mncs.compiler.c11_values.v1;
+use mncs.compiler.c11_argument_walk.v1 as walk;
+
+// Breadth-first observations. Children of the roots follow the entire
+// root prefix. Contiguous bytes use a separate stream of 256-byte runs.
+record Fact {
+    bits: u64, children: u64, key: u64, kind: [byte; up_to 8],
+    magnitude: u64, negative: bool, overflow: bool
+}
+record Cursor { child: u64, run: u64 }
+record State { rows: [walk.Node; 256], cursor: Cursor, error: u64 }
+record Page { rows: [walk.Node; up_to 256], cursor: Cursor, error: u64 }
+
+fn tag(name: [byte; up_to 8]) -> (result: u64) {
+    if name.len == 0 { return 0; }
+    // boolean, byte, integer, float
+    if name == [98,111,111,108,101,97,110] { return 1; }
+    if name == [98,121,116,101] { return 2; }
+    if name == [105,110,116,101,103,101,114] { return 3; }
+    if name == [102,108,111,97,116] { return 5; }
+    // record, finite, sequence, bytes
+    if name == [114,101,99,111,114,100] { return 6; }
+    if name == [102,105,110,105,116,101] { return 7; }
+    if name == [115,101,113,117,101,110,99,101] { return 8; }
+    if name == [98,121,116,101,115] { return 9; }
+    return 10;
+}
+
+fn step(s: State, f: Fact, i: u64, root: bool, arity: u64, total: u64, runs: u64) -> (result: State) {
+    let kind: u64 = tag(f.kind);
+    let bad: State = State { ..s, error: 1 };
+    if kind == 10 || (root && kind != 6) { return bad; }
+    if root && f.children != arity { return State { ..s, error: 2 }; }
+    let row: walk.Node = walk.Node { key: f.key, kind: kind, value: f.magnitude, base: 0, count: 0 };
+    if kind < 6 {
+        if f.children != 0 { return bad; }
+        // A bare float may have no integer representation. Preserve its
+        // bit pattern and defer interpretation to the declared type.
+        let sign: u64 = select(f.overflow, 2, select(f.negative, 1, 0));
+        let scalar: walk.Node = walk.Node { ..row, base: sign, count: f.bits };
+        return State { ..s, rows: replace(s.rows, i, scalar) };
+    }
+    let c: Cursor = s.cursor;
+    if kind == 9 {
+        let count: u64 = f.children / 256 + select(f.children % 256 == 0, 0, 1);
+        if count > runs - c.run { return bad; }
+        let span: walk.Node = walk.Node { ..row, base: c.run, count: count, value: f.children };
+        return State { ..s, rows: replace(s.rows, i, span), cursor: Cursor { ..c, run: c.run + count } };
+    }
+    if f.children > total - c.child { return bad; }
+    let node: walk.Node = walk.Node { ..row, base: c.child, count: f.children,
+        value: select(kind == 8, f.children, f.magnitude) };
+    return State { ..s, rows: replace(s.rows, i, node), cursor: Cursor { ..c, child: c.child + f.children } };
+}
+
+fn emit(facts: [Fact; up_to 256], first: u64, roots: u64, arity: u64,
+        total: u64, runs: u64, cursor: Cursor) -> (result: Page) {
+    let bad: Page = Page { rows: [], cursor: cursor, error: 1 };
+    if total > 16777216 || runs > 16777216 || cursor.child > total || cursor.run > runs ||
+       cursor.child < roots || first > total { return bad; }
+    if facts.len > total - first || (first == 0 && (cursor.child != roots || cursor.run != 0)) { return bad; }
+    let zero: walk.Node = walk.Node { base: 0, count: 0, key: 0, kind: 0, value: 0 };
+    let init: State = State { rows: [zero; 256], cursor: cursor, error: 0 };
+    iterate i over facts carrying s: State = init {
+        if first + i >= s.cursor.child { return bad; }
+        let updated: State = step(s, facts[i], i, first + i < roots, arity, total, runs);
+        if updated.error != 0 { return Page { ..bad, error: updated.error }; }
+        next s = updated;
+    }
+    if first + facts.len == total && (s.cursor.child != total || s.cursor.run != runs) { return bad; }
+    let rows: [walk.Node; 256] = s.rows;
+    return Page { rows: rows[0..facts.len], cursor: s.cursor, error: 0 };
+}

@@ -1052,6 +1052,18 @@ int main(int argc, char **argv) {
                               if line.startswith("    case ")], list(range(count)))
             self.assertEqual(source.count("break;"), count)
 
+    def test_wire_value_cursors_across_pages(self):
+        import struct
+        ty = {"sequence": {"element": "byte", "bound": {"up_to": 257}}}
+        fn = dict(identity="f", semantic_identity="m::f", inputs=[dict(ty=ty)] * 258)
+        emitter = c11.C11Emitter(dict(functions=[fn]))
+        runs = [bytes([i % 256]) * (0, 1, 256, 257)[i % 4] for i in range(258)]
+        args = [{"sequence": {"values": data}} for data in runs]
+        expected = b"".join(struct.pack("<Q", len(data)) + data for data in runs)
+        self.assertEqual(emitter.encode_wire_args_binary("f", args), expected)
+        with self.assertRaisesRegex(c11.C11LoweringError, "argument count"):
+            emitter._wire_arguments(fn, [args, args[:-1]], True)
+
     def test_wire_schema_crosses_declaration_and_edge_pages(self):
         import struct
         inputs = [dict(ty={"sequence": {"element": "byte", "bound": {"up_to": i}}})

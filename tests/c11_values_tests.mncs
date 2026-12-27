@@ -1,0 +1,27 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_values;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_values.v1 as values;
+
+test resume_children_and_runs() -> (result: TestResult) {
+    let root: values.Fact = values.Fact { bits: 0, children: 2, key: 0, kind: [114,101,99,111,114,100],
+        magnitude: 0, negative: false, overflow: false };
+    let span: values.Fact = values.Fact { ..root, kind: [98,121,116,101,115], children: 257 };
+    let last: values.Fact = values.Fact { ..span, key: 1, children: 1 };
+    let c: values.Cursor = values.Cursor { child: 1, run: 0 };
+    let a: values.Page = values.emit([root, span], 0, 1, 2, 3, 3, c);
+    let b: values.Page = values.emit([last], 2, 1, 2, 3, 3, a.cursor);
+    return from_assertion(equals_bool(true, a.error == 0 && b.error == 0 && a.rows[0].base == 1 &&
+        a.rows[1].count == 2 && b.rows[0].base == 2 && b.rows[0].value == 1 && b.cursor.run == 3, 12116));
+}
+
+test reject_orphan_and_wrong_arity() -> (result: TestResult) {
+    let root: values.Fact = values.Fact { bits: 0, children: 0, key: 0, kind: [114,101,99,111,114,100],
+        magnitude: 0, negative: false, overflow: false };
+    let c: values.Cursor = values.Cursor { child: 1, run: 0 };
+    let orphan: values.Page = values.emit([root, root], 0, 1, 0, 2, 0, c);
+    let wrong: values.Page = values.emit([root], 0, 1, 1, 1, 0, c);
+    return from_assertion(equals_bool(true, orphan.error == 1 && wrong.error == 2 &&
+        orphan.rows.len == 0 && wrong.rows.len == 0, 12117));
+}
