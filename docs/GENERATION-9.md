@@ -294,7 +294,7 @@ The [schema builder](../src/compiler/c11_schema.mncs) assigns the walker’s
 numeric type tags, lays out field and variant ranges, and checks references.
 Python interns source types before following their children and supplies
 declarations followed by edges. The native builder processes 256 facts
-per page. The [schema replay](../evidence/gen10-native/schema-replay.json)
+per page. The [argument schema replay](../evidence/gen10-native/argument-schema-replay.json)
 covers recursive payloads, reordered fields and distinct sequence bounds.
 
 Embedded cases share one schema. The adapter sends at most 128 roots
