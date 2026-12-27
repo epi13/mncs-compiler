@@ -39,6 +39,34 @@ class TestAdmission(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "string node"):
             self.decode(["N", {"O": [[0, 0]]}])
 
+    def test_summary_pages(self):
+        # Boundary inside a node, followed by both prior and local edges.
+        nodes = [{"S": "a"}, {"A": [0] * 4095}, {"A": [1, 0]}]
+        self.assertEqual(self.decode(nodes), [["a"] * 4095, "a"])
+        with self.assertRaisesRegex(ValueError, "sorted"):
+            self.decode(nodes[:2] + [{"O": [[0, 1], [0, 1]]}])
+        with self.assertRaisesRegex(ValueError, "string node"):
+            self.decode(nodes[:2] + [{"O": [[1, 0]]}])
+        with self.assertRaisesRegex(ValueError, "expansion"):
+            self.decode(nodes[:2] + [{"A": [1] * 2200}])
+
+    def test_decoder_bootstrap_projection(self):
+        import gzip
+        import bootstrap_gen9
+        import gen9
+        from unittest.mock import patch
+        name = "artifact_decode"
+        proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
+        with tempfile.TemporaryDirectory() as directory:
+            exe = Path(directory) / "decoder"
+            with patch.object(bootstrap_gen9, "run_tool", side_effect=AssertionError("recursive decoder")):
+                bootstrap_gen9.emit_seed(exe, name, proof, proof["target"], name, 1_000_000)
+            self.assertEqual(gen9.digest(exe.read_bytes()), proof["elf_sha256"])
+        seed = gzip.decompress((ROOT / "artifacts/gen9/artifact_decode.artifact.json.gz").read_bytes())
+        module = c11.decode_dag_ssa_module(json.loads(seed))
+        source = c11.C11Emitter(module).emit_runtime_binary(proof["target"]).encode()
+        self.assertEqual(source, gzip.decompress((ROOT / "bootstrap/artifact_decode.c.gz").read_bytes()))
+
     def test_limits(self):
         chain = ["N"] + [{"A": [i]} for i in range(128)]
         self.decode(chain[:-1])
@@ -350,8 +378,14 @@ class TestC11Backend(unittest.TestCase):
         for request, result in pages.items():
             self.assertEqual(bootstrap_gen9.run_tool("c11_schedule", bytes.fromhex(request)), result)
         c11._schedule_page.cache_clear()
+        run = bootstrap_gen9.run_tool
+
+        def decoder_only(tool, request):
+            self.assertEqual(tool, "artifact_decode", "recursive ordering bootstrap")
+            return run(tool, request)
+
         with tempfile.TemporaryDirectory() as directory, patch.object(
-                bootstrap_gen9, "run_tool", side_effect=AssertionError("recursive bootstrap")):
+                bootstrap_gen9, "run_tool", side_effect=decoder_only):
             for name in ("c11_schedule", "artifact_order"):
                 proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
                 binary = Path(directory) / name

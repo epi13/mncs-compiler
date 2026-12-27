@@ -76,12 +76,17 @@ def emit_seed(destination, name, proof, entry, stem, limit):
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.is_file() and digest(destination.read_bytes()) == proof["elf_sha256"]:
         return
-    artifact = json.loads(raw)
-    emitter = C11Emitter(decode_dag_ssa_module(artifact), bootstrap_compat=name == "compiler",
-                         seed_name=name)
     with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
         source = Path(directory) / (stem + ".c")
-        source.write_text(emitter.emit_runtime_binary(entry, byte_page=name in ("artifact_json", "project_input")))
+        if name == "artifact_decode":
+            # This tool admits its own compressed SSA. Cold builds use the
+            # exact C projection reproduced from that SSA by qualification.
+            source.write_bytes(_verify_seed(ROOT / "bootstrap/artifact_decode.c.gz",
+                                            name, proof["c_sha256"], 1_000_000))
+        else:
+            emitter = C11Emitter(decode_dag_ssa_module(json.loads(raw)),
+                                 bootstrap_compat=name == "compiler", seed_name=name)
+            source.write_text(emitter.emit_runtime_binary(entry, byte_page=name in ("artifact_json", "project_input")))
         if digest(source.read_bytes()) != proof["c_sha256"]:
             raise ValueError(f"{name} C11 payload mismatch")
         exe = source.with_suffix(".elf")

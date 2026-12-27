@@ -511,6 +511,7 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [compaction receipt](../evidence/gen9-native-20261225/artifact_compact.json),
 [inventory receipt](../evidence/gen9-native-20261225/source_inventory.json),
 [map receipt](../evidence/gen9-native-20261225/source_map.json),
+[decoder receipt](../evidence/gen9-native-20261225/artifact_decode.json),
 [traversal receipt](../evidence/gen9-native-20261225/artifact_walk.json),
 [JSON writer receipt](../evidence/gen9-native-20261225/artifact_json.json),
 [ordering receipt](../evidence/gen9-native-20261225/artifact_order.json),
@@ -542,7 +543,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all thirty-six
+input reader to reproduce historical bytes. Newly emitted programs and all thirty-seven
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -622,6 +623,8 @@ std=../mncs-stdlib/library/std
     tests/artifact_compact_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/artifact_admission.mncs \
     --dependency src/compiler/artifact_walk.mncs tests/artifact_walk_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/artifact_admission.mncs \
+    --dependency src/compiler/artifact_decode.mncs tests/artifact_decode_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency "$std/json_emit.mncs" \
     --dependency src/compiler/artifact_json.mncs tests/artifact_json_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --dependency src/compiler/artifact_order.mncs \
@@ -695,11 +698,22 @@ The older whole-module provider and application builder retain their own
 contracts. Gen 9 does not substitute an oracle when a build fails.
 
 The [DAG admission module](../src/compiler/artifact_admission.mncs) supplies
-decoder depth and expansion limits and object key diagnostics. Stage-0 and
-the C11 backend check the [projection](../bootstrap/artifact_admission.json)
-against source and digest. Both adapters walk backward references and count
-each use of a shared child. The [compiler replay](../evidence/gen10-native/admission-replay.json)
-checks both C outputs and the current executable's wire output.
+decoder depth and expansion limits and object key diagnostics. Stage-0
+checks the [projection](../bootstrap/artifact_admission.json). The C11
+backend invokes the [MNCS decoder](../src/compiler/artifact_decode.mncs)
+on pages of up to 4096 events. Each node boundary emits its expanded size
+and depth. Repeated edges charge the full child size. Host storage retains
+older summaries, decoded values and reachability marks. The
+[decoder replay](../evidence/gen10-native/dag-decode-replay.json)
+compares accepted values and diagnostics with the prior adapter and checks
+the compiler rebuild and wire output.
+
+The decoder limit test exposed a Gen 10 type inference issue. In a function
+returning `u64`, `return 1 << 8;` produced error 1 before any block was
+emitted. Giving the left operand a typed local works. This affected one
+test and adds a declaration solely for inference. The replay records
+the small source variants and results for the compiler frontend to
+investigate. The diagnostic does not identify which operand needs a type.
 
 The [product policy](../src/compiler/provider_product.mncs) defines cache
 reuse, publication diagnostics and the layouts of artifact references,

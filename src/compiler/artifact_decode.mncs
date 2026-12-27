@@ -1,0 +1,54 @@
+mncs 0.19;
+module mncs.compiler.artifact_decode.v1;
+use mncs.compiler.artifact_admission.v1 as admission;
+
+// Summary words store the expanded node count above the low depth byte.
+// Each edge consumes its child's full summary, even for a repeated child.
+// Node boundaries emit one summary. An unfinished node crosses pages in
+// the accumulator, while older summaries reside in the caller's arena.
+record State { count: u64, size: u64, depth: u64, status: u64 }
+record Page { rows: [u64; 4096], state: State }
+
+fn initial() -> (result: State) {
+    return State { count: 0, size: 1, depth: 1, status: 0 };
+}
+
+fn refuse(p: Page, code: u64) -> (result: Page) {
+    let s: State = p.state;
+    return Page { ..p, state: State { ..s, status: code } };
+}
+
+// Zero closes a node. Otherwise the high bits hold a reference, bit
+// zero marks an edge and bits 1..4 hold optional object-key observations.
+// External summaries are aligned with events and ignored for same-page edges.
+fn step(p: Page, first: u64, event: u64, older: u64) -> (result: Page) {
+    let s: State = p.state;
+    if event == 0 {
+        if !admission.bounded(s.depth, s.size) { return refuse(p, 3); }
+        return Page { rows: replace(p.rows, s.count - first, (s.size << 8) | s.depth),
+            state: State { count: s.count + 1, size: 1, depth: 1, status: 0 } };
+    }
+    let child: u64 = event >> 8;
+    if (event & 1) == 0 || child >= s.count { return refuse(p, 4); }
+    if (event & 2) != 0 {
+        let code: u64 = admission.key_error((event >> 2) & 7);
+        if code != 0 { return refuse(p, code); }
+    }
+    let within: bool = child >= first;
+    let index: u64 = child - select(within, first, 0);
+    let word: u64 = select(within, p.rows[select(within, index, 0)], older);
+    let depth: u64 = (word & 255) + 1;
+    let size: u64 = s.size + (word >> 8);
+    if word == 0 || !admission.bounded(depth, size) { return refuse(p, 3); }
+    return Page { ..p, state: State { ..s, size: size, depth: select(depth > s.depth, depth, s.depth) } };
+}
+
+fn reduce_page(s: State, events: [u64; up_to 4096], prior: [u64; up_to 4096]) -> (result: Page) {
+    let start: Page = Page { rows: [0; 4096], state: s };
+    if events.len != prior.len { return refuse(start, 4); }
+    iterate i over events carrying p: Page = start {
+        if p.state.status != 0 { return p; }
+        next p = step(p, s.count, events[i], prior[i]);
+    }
+    return p;
+}

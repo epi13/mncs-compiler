@@ -1,0 +1,43 @@
+mncs 0.19;
+module mncs.compiler.tests.artifact_decode;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.artifact_decode.v1 as decoder;
+
+test shared_edges_and_page_cut() -> (result: TestResult) {
+    let a: decoder.Page = decoder.reduce_page(decoder.initial(), [0, 1, 1, 0, 257], [0, 0, 0, 0, 0]);
+    let b: decoder.Page = decoder.reduce_page(a.state, [257, 0], [a.rows[1], 0]);
+    return from_assertion(equals_bool(true, a.state.count == 2 && a.rows[0] == 257
+        && a.rows[1] == 770 && a.state.size == 4 && a.state.depth == 3
+        && b.state.status == 0 && b.rows[0] == 1795 && b.state.count == 3, 12980));
+}
+
+test bad_references() -> (result: TestResult) {
+    let future: decoder.Page = decoder.reduce_page(decoder.initial(), [0, 257], [0, 257]);
+    let short_page: decoder.Page = decoder.reduce_page(decoder.initial(), [0, 0], [0]);
+    let malformed: decoder.Page = decoder.reduce_page(decoder.initial(), [2], [0]);
+    return from_assertion(equals_bool(true, future.state.status == 4
+        && short_page.state.status == 4 && malformed.state.status == 4, 12981));
+}
+
+test object_observations() -> (result: TestResult) {
+    let bad_key: decoder.Page = decoder.reduce_page(decoder.initial(), [0, 3], [0, 0]);
+    let duplicate: decoder.Page = decoder.reduce_page(decoder.initial(), [0, 15], [0, 0]);
+    let ordered: decoder.Page = decoder.reduce_page(decoder.initial(), [0, 31, 1, 0], [0, 0, 0, 0]);
+    return from_assertion(equals_bool(true, bad_key.state.status == 1 && duplicate.state.status == 2
+        && ordered.state.status == 0 && ordered.rows[1] == 770, 12982));
+}
+
+test exact_expansion_limits() -> (result: TestResult) {
+    let prior: decoder.Page = decoder.reduce_page(decoder.initial(), [0], [0]);
+    let s: decoder.State = prior.state;
+    let child_size: u64 = 8999999;
+    let child_word: u64 = (child_size << 8) | 127;
+    let at_limit: decoder.Page = decoder.reduce_page(s, [1, 0], [child_word, 0]);
+    let deeper: u64 = child_word + 1;
+    let larger: u64 = child_word + 256;
+    let too_deep: decoder.Page = decoder.reduce_page(s, [1], [deeper]);
+    let too_many: decoder.Page = decoder.reduce_page(s, [1], [larger]);
+    return from_assertion(equals_bool(true, at_limit.state.status == 0 && at_limit.rows[0] == 2304000128
+        && too_deep.state.status == 3 && too_many.state.status == 3, 12983));
+}

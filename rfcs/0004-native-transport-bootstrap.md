@@ -9,7 +9,7 @@ require the same transport that the build is trying to obtain.
 
 ## Decision
 
-Keep a compressed VM seed and a receipt for each of the thirty-six MNCS entry
+Keep a compressed VM seed and a receipt for each of the thirty-seven MNCS entry
 points. The Gen 10 producer and its ordered source closure determine each
 seed. Using the seeds does not add a dependency on an installed Gen 10
 executable to the Gen 9 bootstrap. Requalification requires the producer,
@@ -19,7 +19,7 @@ A cold build checks compiler source and uncompressed artifact identities,
 then checks C11 and executable digests before publishing the executable
 by atomic replacement. Concurrent compilers may duplicate this work. All
 published bytes must agree. A failed build leaves the previous file intact.
-The Gen 9 selected-product provider includes all thirty-six receipt digests and
+The Gen 9 selected-product provider includes all thirty-seven receipt digests and
 the generated scalar, conversion, aggregate, control flow, type layout, runtime, typed codec, C11 admission, DAG admission and provider product catalogue digests in its producer identity. A changed
 receipt invalidates selected products. The provider also includes the
 digest of the frozen scheduler pages. Only the sorter and scheduler cold
@@ -186,7 +186,7 @@ consumption. The pinned compiler hashes remain unchanged.
 ## Qualification and limits
 
 Follow the [transport checks](../docs/GENERATION-9.md#native-project-encoding-and-specialization)
-to reproduce all thirty-six seeds. Compare each artifact to its receipt and run the
+to reproduce all thirty-seven seeds. Compare each artifact to its receipt and run the
 Gen 10 two-stage rebuild. Check the historical producer-specific artifact
 hashes independently and require identical C11 and executable bytes.
 
@@ -224,10 +224,21 @@ advance by a positive multiple of 64. MNCS checks alignment and the maximum
 representable SHA-256 bit length before finalization. Bootstrap checks of
 seed and executable bytes remain independent of the digest executable.
 
-The two DAG readers share a projected MNCS policy for expansion limits and
-object key diagnostics. The compiler artifact expands to 8,526,479 nodes.
-A full native decoder traversal still needs compact indexed storage for child
-summaries and access to variable-length key bytes across input pages.
+Stage-0 consumes the admission catalogue. The C11 backend uses the
+MNCS decoder to check backward references, key observations and expansion
+limits. A zero event completes a node. Each edge carries the child index
+above the low byte, an edge bit, a key bit and three key observations.
+A parallel column supplies summaries for children from earlier pages.
+The decoder resolves newer references against its own output and carries
+the unfinished node's size and depth forward. The host retains values,
+compares key strings and checks the final root and reachability.
+
+The decoder cannot admit its own seed on a cold build. Its compressed
+[C projection](../bootstrap/artifact_decode.c.gz) must reproduce the C
+digest in the decoder receipt before GCC runs. The regular seed and ELF
+checks still apply. The bootstrap test regenerates the projection from
+the admitted seed and compares all bytes. Recreate the projection with
+gzip without a timestamp whenever the qualified C output changes.
 
 The encoder reports null, array open, close, object open, boolean,
 integer and string as events 0 through 6 respectively. The MNCS walker

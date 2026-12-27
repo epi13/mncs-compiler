@@ -49,24 +49,56 @@ def decode_dag_ssa_module(artifact_doc: dict[str, Any]) -> dict[str, Any]:
     root = mod["root"]
     if type(root) is not int or not nodes or root != len(nodes) - 1:
         raise ValueError("DAG root must be the final node")
-    rules = admission_catalogue()
-    sizes = array("I")
-    depths = bytearray()
+    from bootstrap_gen9 import run_tool
+
     referenced = bytearray(len(nodes))
     referenced[root] = 1
     values = []
+    summaries = array("Q")
+    events, prior = [], []
+    size = depth = 1
 
-    def child(ref):
+    def flush():
         nonlocal size, depth
+        count = len(summaries)
+        n = len(events)
+        request = struct.pack(f"<5Q{n}QQ{n}Q", count, depth, size, 0, n, *events, n, *prior)
+        page = run_tool("artifact_decode", request)
+        state = page["state"]
+        if state["status"]:
+            raise ValueError(("", "object key must be a string node",
+                              "object keys must be unique and sorted",
+                              "DAG expansion exceeds decoder limits",
+                              "DAG references must point backward")[state["status"]])
+        summaries.extend(page["rows"][:state["count"] - count])
+        size, depth = state["size"], state["depth"]
+        events.clear()
+        prior.clear()
+
+    def child(ref, key=False, prev=None):
+        # Only index addressable host values. Replay the offending edge
+        # before failing so earlier errors in this page keep precedence.
         if type(ref) is not int or not 0 <= ref < len(values):
-            raise ValueError("DAG references must point backward")
+            events.append(2)
+            prior.append(0)
+            flush()
+            raise AssertionError("invalid edge admitted")
         referenced[ref] = 1
-        size += sizes[ref]
-        depth = max(depth, depths[ref] + 1)
-        return values[ref]
+        value = values[ref]
+        event = (ref << 8) | 1
+        if key:
+            string = isinstance(value, str) and isinstance(nodes[ref], dict) and "S" in nodes[ref]
+            facts = int(string) | ((prev is not None) << 1)
+            if string and prev is not None and prev < value:
+                facts |= 4
+            event |= 2 | (facts << 2)
+        events.append(event)
+        prior.append(summaries[ref] if ref < len(summaries) else 0)
+        if len(events) == 4096 or (key and not string):
+            flush()
+        return value
 
     for n in nodes:
-        size = depth = 1
         if not isinstance(n, dict):
             r = None if n == "Null" else n
         elif "S" in n:
@@ -87,25 +119,18 @@ def decode_dag_ssa_module(artifact_doc: dict[str, Any]) -> dict[str, Any]:
             r = {}
             prev = None
             for k, v in n["O"]:
-                key = child(k)
-                string = isinstance(key, str) and isinstance(nodes[k], dict) and "S" in nodes[k]
-                facts = int(string) | ((prev is not None) << 1)
-                if string and prev is not None and prev < key:
-                    facts |= 4
-                error = rules["keys"][facts]
-                if error == 1:
-                    raise ValueError("object key must be a string node")
-                if error:
-                    raise ValueError("object keys must be unique and sorted")
+                key = child(k, True, prev)
                 r[key] = child(v)
                 prev = key
         else:
             r = n
-        if depth > rules["depth"] or size > rules["nodes"]:
-            raise ValueError("DAG expansion exceeds decoder limits")
-        sizes.append(size)
-        depths.append(depth)
         values.append(r)
+        events.append(0)
+        prior.append(0)
+        if len(events) == 4096:
+            flush()
+    if events:
+        flush()
     # With strictly backward edges, every disconnected component has
     # a highest index with no parent. The final root alone is exempt.
     if 0 in referenced:
@@ -180,11 +205,6 @@ def _instruction_rule(tag):
     if tag in _EXACT:
         return _EXACT[tag]
     return next((rule for rule in _PREFIX if tag.startswith(rule["tag"])), None)
-
-
-@lru_cache(maxsize=1)
-def admission_catalogue():
-    return _verified_catalogue("artifact_admission", "bcff59af4361a829cc94c5f92c7b3496c06835ab0713da361eb2aa30cdba6b4b")
 
 
 @lru_cache(maxsize=1)
