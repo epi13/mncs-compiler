@@ -1052,6 +1052,19 @@ int main(int argc, char **argv) {
                               if line.startswith("    case ")], list(range(count)))
             self.assertEqual(source.count("break;"), count)
 
+    def test_wire_schema_crosses_declaration_and_edge_pages(self):
+        import struct
+        inputs = [dict(ty={"sequence": {"element": "byte", "bound": {"up_to": i}}})
+                  for i in range(513)]
+        fn = dict(identity="f", semantic_identity="m::f", inputs=inputs)
+        emitter = c11.C11Emitter(dict(functions=[fn]))
+        args = [{"sequence": {"values": bytes([i % 256]) if i else b""}} for i in range(513)]
+        expected = bytes(8) + b"".join(struct.pack("<QB", 1, i % 256) for i in range(1, 513))
+        self.assertEqual(emitter.encode_wire_args_binary("f", args), expected)
+        args[0] = {"sequence": {"values": b"x"}}
+        with self.assertRaisesRegex(c11.C11LoweringError, "sequence bound"):
+            emitter.encode_wire_args_binary("f", args)
+
     def test_wire_byte_runs_resume_inside_a_sequence(self):
         import struct
         data = bytes(range(256)) * 260 + b"end"

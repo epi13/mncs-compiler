@@ -1,0 +1,25 @@
+mncs 0.19;
+module mncs.compiler.tests.c11_schema;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.c11_schema.v1 as schema;
+
+test recursive_layout() -> (result: TestResult) {
+    let root: schema.Fact = schema.Fact { kind: [116,117,112,108,101], exact: false, size: 1, target: 0 };
+    let sum_type: schema.Fact = schema.Fact { ..root, kind: [102,105,110,105,116,101] };
+    let edge: schema.Fact = schema.Fact { ..root, kind: [], size: 0, target: 1 };
+    let variant: schema.Fact = schema.Fact { ..edge, size: 42, target: 2 };
+    let a: schema.Page = schema.emit([root, sum_type], 0, 3, 6, 3);
+    let b: schema.Page = schema.emit([root, edge, variant, edge], 2, 3, 6, a.cursor);
+    return from_assertion(equals_bool(true, a.error == 0 && b.error == 0 && a.rows[0].kind == 6 &&
+        a.rows[1].base == 4 && b.rows[0].kind == 10 && b.rows[0].base == 5 &&
+        b.rows[2].key == 42 && b.rows[3].value == 1 && b.cursor == 6, 12114));
+}
+
+test reject_bad_reference() -> (result: TestResult) {
+    let root: schema.Fact = schema.Fact { kind: [116,117,112,108,101], exact: false, size: 1, target: 0 };
+    let edge: schema.Fact = schema.Fact { ..root, kind: [], size: 0, target: 1 };
+    let bad: schema.Page = schema.emit([root, edge], 0, 1, 2, 1);
+    let short: schema.Page = schema.emit([root], 0, 1, 1, 1);
+    return from_assertion(equals_bool(true, bad.error == 2 && bad.rows.len == 0 && short.error == 1, 12115));
+}

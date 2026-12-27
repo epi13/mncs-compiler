@@ -1,0 +1,66 @@
+mncs 0.19;
+module mncs.compiler.c11_schema.v1;
+use mncs.compiler.c11_argument_walk.v1 as walk;
+
+// Declarations precede edges. A reference names a declaration ordinal,
+// including forward and recursive references. Size is the number of
+// members, sequence bound or edge key, depending on the fact.
+record Fact { kind: [byte; up_to 8], exact: bool, size: u64, target: u64 }
+record Page { rows: [walk.Node; up_to 256], cursor: u64, error: u64 }
+record State { rows: [walk.Node; 256], cursor: u64, failed: bool }
+
+fn tag(name: [byte; up_to 8], index: u64) -> (result: u64) {
+    // bool, byte, unsigned, signed, float
+    if name == [98,111,111,108] { return 1; }
+    if name == [98,121,116,101] { return 2; }
+    if name == [117,110,115,105,103,110,101,100] { return 3; }
+    if name == [115,105,103,110,101,100] { return 4; }
+    if name == [102,108,111,97,116] { return 5; }
+    // record, finite, sequence, tuple (entry inputs or variant payload)
+    if name == [114,101,99,111,114,100] { return 6; }
+    if name == [102,105,110,105,116,101] { return 7; }
+    if name == [115,101,113,117,101,110,99,101] { return 8; }
+    if name == [116,117,112,108,101] { return select(index == 0, 6, 10); }
+    return 0;
+}
+
+fn reject(position: u64) -> (result: Page) {
+    return Page { rows: [], cursor: 0, error: position + 1 };
+}
+
+fn step(s: State, f: Fact, pos: u64, i: u64, declarations: u64, total: u64) -> (result: State) {
+    let zero: walk.Node = walk.Node { base: 0, count: 0, key: 0, kind: 0, value: 0 };
+    let bad: State = State { ..s, failed: true };
+    if pos >= declarations {
+        if f.kind.len != 0 || f.target >= declarations || s.cursor != total { return bad; }
+        let edge: walk.Node = walk.Node { ..zero, key: f.size, value: f.target };
+        return State { ..s, rows: replace(s.rows, i, edge) };
+    }
+    let kind: u64 = tag(f.kind, pos);
+    if kind == 0 || (pos == 0 && kind != 6) { return bad; }
+    if kind == 8 {
+        if f.target >= declarations { return bad; }
+        let seq: walk.Node = walk.Node { ..zero, base: select(f.exact, 1, 0),
+            count: f.size, kind: kind, value: f.target };
+        return State { ..s, rows: replace(s.rows, i, seq) };
+    }
+    if f.size > total - s.cursor || (kind <= 5 && f.size != 0) { return bad; }
+    let row: walk.Node = walk.Node { ..zero, base: s.cursor, count: f.size, kind: kind };
+    return State { ..s, rows: replace(s.rows, i, row), cursor: s.cursor + f.size };
+}
+
+fn emit(facts: [Fact; up_to 256], first: u64, declarations: u64, total: u64, cursor: u64) -> (result: Page) {
+    if declarations == 0 || declarations > total || total > 16777216 || first > total ||
+       cursor < declarations || cursor > total { return reject(0); }
+    if facts.len > total - first || (first == 0 && cursor != declarations) { return reject(first); }
+    let zero: walk.Node = walk.Node { base: 0, count: 0, key: 0, kind: 0, value: 0 };
+    let init: State = State { rows: [zero; 256], cursor: cursor, failed: false };
+    iterate i over facts carrying s: State = init {
+        let updated: State = step(s, facts[i], first + i, i, declarations, total);
+        if updated.failed { return reject(first + i); }
+        next s = updated;
+    }
+    if first + facts.len == total && s.cursor != total { return reject(total); }
+    let rows: [walk.Node; 256] = s.rows;
+    return Page { rows: rows[0..facts.len], cursor: s.cursor, error: 0 };
+}

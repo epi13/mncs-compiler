@@ -615,6 +615,34 @@ def _walk_table(rows):
     return data
 
 
+def _schema_table(declarations, edges):
+    from bootstrap_gen9 import run_tool
+    from gen9 import sequence
+    from itertools import chain, islice
+
+    cursor = len(declarations)
+    total = cursor + len(edges)
+    if total > 4096 * 4096:
+        raise _WireCapacity("REFUSED_UNSUPPORTED_OP", "argument table exceeds native capacity")
+    facts = chain(declarations, (("", False, key, target) for key, target in edges))
+    rows = []
+    while group := list(islice(facts, 256)):
+        request = bytearray(struct.pack("<Q", len(group)))
+        for kind, exact, size, target in group:
+            request.append(exact)
+            request.extend(sequence(kind.encode("ascii")))
+            request.extend(struct.pack("<QQ", size, target))
+        request.extend(struct.pack("<4Q", len(rows), len(declarations), total, cursor))
+        page = run_tool("c11_schema", bytes(request))
+        if page["error"]:
+            raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"invalid argument schema at row {page['error'] - 1}")
+        if len(page["rows"]) != len(group):
+            raise ValueError("incomplete argument schema page")
+        cursor = page["cursor"]
+        rows.extend((r["base"], r["count"], r["key"], r["kind"], r["value"]) for r in page["rows"])
+    return _walk_table(rows)
+
+
 def _argument_values(roots, keys):
     # Flatten only the observed wire containers. No type information or
     # traversal decisions are needed to build this random-access table.
@@ -1251,43 +1279,35 @@ class C11Emitter:
         yield from steps(plan(kind, any(v["payload"] for v in variants)), values, indent, child)
 
     def _argument_schema(self, inputs, keys):
-        # Intern recursive schema references before exposing their edges.
-        types, rows, pending = {}, [], []
+        # Intern by source identity before following recursive references.
+        types, pending, declarations, edges = {}, [], [], []
 
         def register(ty):
             key = _type_key(ty)
             if key not in types:
-                types[key] = len(rows)
-                pending.append((len(rows), ty))
-                rows.append(None)
+                types[key] = len(pending)
+                pending.append(ty)
             return types[key]
 
-        def fields(items):
-            return [(keys.setdefault(name, len(keys)), register(ty)) for name, ty in items]
-
         register(tuple(enumerate(item["ty"] for item in inputs)))
-        for index, ty in pending:
-            kind = "record" if isinstance(ty, tuple) else _codec_kind(ty)
-            tag = {"bool": 1, "byte": 2, "unsigned": 3, "signed": 4, "float": 5,
-                   "record": 6, "finite": 7, "sequence": 8}[kind]
+        for ty in pending:
+            kind = "tuple" if isinstance(ty, tuple) else _codec_kind(ty)
             if kind == "sequence":
                 seq = ty["sequence"]
                 bound = seq["bound"]
-                exact = int("Exact" in bound or "exact" in bound)
-                rows[index] = (exact, _bound_ceiling(bound), 0, tag, register(seq["element"]))
+                declarations.append((kind, "Exact" in bound or "exact" in bound,
+                                     _bound_ceiling(bound), register(seq["element"])))
                 continue
-            edges = []
-            if kind == "record":
-                if index and isinstance(ty, tuple):
-                    tag = 10
-                edges = fields(ty if isinstance(ty, tuple) else self.record_fields[self.c_type(ty)])
+            start = len(edges)
+            if kind in ("tuple", "record"):
+                fields = ty if kind == "tuple" else self.record_fields[self.c_type(ty)]
+                edges.extend((keys.setdefault(name, len(keys)), register(field)) for name, field in fields)
             elif kind == "finite":
                 for variant in self.finite_variants[self.c_type(ty)]:
                     payload = tuple((p["name"], p["ty"]) for p in variant["payload"])
                     edges.append((variant["discriminant"], register(payload)))
-            rows[index] = (len(rows), len(edges), 0, tag, 0)
-            rows.extend((0, 0, key, 0, child) for key, child in edges)
-        return _walk_table(rows)
+            declarations.append((kind, False, len(edges) - start, 0))
+        return _schema_table(declarations, edges)
 
     def _wire_arguments(self, entry, roots, literal):
         inputs = entry.get("inputs", [])
