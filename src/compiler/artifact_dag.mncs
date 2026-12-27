@@ -40,25 +40,26 @@ fn bucket(key: Key, h: u64, depth: u64, fanout: u64) -> (result: u64) {
     return chunk[pos % 4096] as u64;
 }
 
-// The high bits are zero for aliases and final rows. A survivor carries
-// its one-based bucket number until partitioning replaces it with a link.
 fn fanout_for(total: u64) -> (result: u64) {
     if total <= 4096 { return 1; }
     if total >= 786432 { return 256; }
     return (total + 3071) / 3072;
 }
 
-fn route(key: Key, h: u64, depth: u64, fanout: u64, first: u64, i: u64) -> (result: u64) {
-    if fanout == 1 || first != i { return first; }
-    return i | ((bucket(key, h, depth, fanout) + 1) << 12);
+// Only the local lookup uses one-based links. The exported positions
+// and representatives are zero-based ordinals within the input page.
+// Occupancy saturates at two because a second survivor schedules a pass.
+record Block {
+    links: [u16; 64], refs: [u16; 64], positions: [u16; 64], buckets: [u16; 64], size: u64
 }
+record Table { heads: [u16; 256], blocks: [Block; 64], occupancy: [byte; 257] }
+record Work { heads: [u16; 256], block: Block, occupancy: [byte; 257] }
+record Output { rows: [u16; up_to 64], positions: [u16; up_to 64], buckets: [u16; up_to 64] }
+record Plan { blocks: [Output; up_to 64], depth: u64, occupancy: [byte; 257], scheduled: [u16; up_to 257] }
 
-// Links are one-based, so zero always terminates a chain. A packed
-// result stores the page-local representative in its low twelve bits.
-record Block { links: [u16; 64], refs: [u32; 64] }
-record Table { heads: [u16; 256], blocks: [Block; 64] }
-record Work { heads: [u16; 256], block: Block }
-record Output { rows: [u32; 64] }
+fn blank() -> (result: Block) {
+    return Block { links: [0; 64], refs: [0; 64], positions: [0; 64], buckets: [0; 64], size: 0 };
+}
 
 fn lookup(keys: [Key; up_to 4096], table: Table, work: Work, start: u64, i: u64, slot: u64) -> (result: u64) {
     iterate attempt_index over keys carrying cursor: u16 = work.heads[slot] {
@@ -75,96 +76,70 @@ fn insert(keys: [Key; up_to 4096], table: Table, work: Work, start: u64, offset:
     let h: u64 = fingerprint(keys[i]);
     let slot: u64 = (h ^ (h >> 32)) & 255;
     let first: u64 = lookup(keys, table, work, start, i, slot);
-    let code: u64 = route(keys[i], h, depth, fanout, first, i);
-    let refs: [u32; 64] = replace(work.block.refs, offset, code as u32);
+    let refs: [u16; 64] = replace(work.block.refs, offset, first as u16);
     if first != i { return Work { ..work, block: Block { ..work.block, refs: refs } }; }
     let links: [u16; 64] = replace(work.block.links, offset, work.heads[slot]);
-    return Work { heads: replace(work.heads, slot, (i + 1) as u16), block: Block { links: links, refs: refs } };
+    let heads: [u16; 256] = replace(work.heads, slot, (i + 1) as u16);
+    let row: Block = Block { ..work.block, links: links, refs: refs };
+    if fanout == 1 { return Work { ..work, heads: heads, block: row }; }
+    let digit: u64 = bucket(keys[i], h, depth, fanout);
+    let n: byte = select(work.occupancy[digit] == 0, 1, 2) as byte;
+    let spill: Block = Block { ..row, positions: replace(row.positions, row.size, i as u16),
+        buckets: replace(row.buckets, row.size, digit as u16), size: row.size + 1 };
+    return Work { heads: heads, block: spill, occupancy: replace(work.occupancy, digit, n) };
 }
 
 fn fill(keys: [Key; up_to 4096], table: Table, start: u64, depth: u64, fanout: u64) -> (result: Work) {
-    let blank: Block = Block { links: [0; 64], refs: [0; 64] };
-    iterate j up_to 64 carrying work: Work = Work { heads: table.heads, block: blank } {
+    let empty: Block = blank();
+    iterate j up_to 64 carrying work: Work = Work { heads: table.heads, block: empty, occupancy: table.occupancy } {
         if start + j >= keys.len { return work; }
         next work = insert(keys, table, work, start, j, depth, fanout);
     }
     return work;
 }
 
-fn build(keys: [Key; up_to 4096], depth: u64, fanout: u64) -> (result: Table) {
-    let blank: Block = Block { links: [0; 64], refs: [0; 64] };
-    let init: Table = Table { heads: [0; 256], blocks: [blank; 64] };
+fn build(keys: [Key; up_to 4096], depth: u64, fanout: u64, prior: [byte; 257]) -> (result: Table) {
+    let empty: Block = blank();
+    let init: Table = Table { heads: [0; 256], blocks: [empty; 64], occupancy: prior };
     iterate i up_to 64 carrying table: Table = init {
         if i * 64 >= keys.len { return table; }
         let work: Work = fill(keys, table, i * 64, depth, fanout);
-        next table = Table { heads: work.heads, blocks: replace(table.blocks, i, work.block) };
+        next table = Table { heads: work.heads, occupancy: work.occupancy, blocks: replace(table.blocks, i, work.block) };
     }
     return table;
 }
 
-// Slots 0..256 contain survivors
-// for each radix digit, including the end marker. Build links backward
-// so each chain is read in original input order. One-based links occupy
-// the high bits of each row, above the local representative.
-record Partition { heads: [u16; 257], rows: [u32; 64] }
-record Chains { heads: [u16; 257], blocks: [Output; 64] }
-record Plan { heads: [u16; up_to 257], blocks: [Output; 64], depth: u64 }
+record Queue { ids: [u16; 257], size: u64 }
 
-fn prepend(part: Partition, code: u64, start: u64, j: u64) -> (result: Partition) {
-    if code < 4096 {
-        return Partition { ..part, rows: replace(part.rows, j, code as u32) };
+fn schedule(occupancy: [byte; 257]) -> (result: [u16; up_to 257]) {
+    iterate i over occupancy carrying q: Queue = Queue { ids: [0; 257], size: 0 } {
+        let more: Queue = Queue { ids: replace(q.ids, q.size, i as u16), size: q.size + 1 };
+        next q = select(occupancy[i] == 2, more, q);
     }
-    let slot: u64 = (code >> 12) - 1;
-    let row: u64 = ((part.heads[slot] as u64) << 12) | (code & 4095);
-    return Partition { heads: replace(part.heads, slot, (start + j + 1) as u16),
-        rows: replace(part.rows, j, row as u32) };
+    let ids: [u16; 257] = q.ids;
+    return ids[0..q.size];
 }
 
-fn partition(codes: [u32; 64], heads: [u16; 257], start: u64) -> (result: Partition) {
-    let init: Partition = Partition { heads: heads, rows: [0; 64] };
-    iterate i up_to 64 carrying part: Partition = init {
-        next part = prepend(part, codes[63 - i] as u64, start, 63 - i);
-    }
-    return part;
+fn output(block: Block, n: u64) -> (result: Output) {
+    let rows: [u16; 64] = block.refs;
+    let positions: [u16; 64] = block.positions;
+    let buckets: [u16; 64] = block.buckets;
+    return Output { rows: rows[0..n], positions: positions[0..block.size], buckets: buckets[0..block.size] };
 }
 
-fn chains(table: Table, count: u64) -> (result: Chains) {
-    let zero: Output = Output { rows: [0; 64] };
-    let init: Chains = Chains { heads: [0; 257], blocks: [zero; 64] };
-    iterate k up_to 64 carrying result_page: Chains = init {
-        if k >= count { return result_page; }
-        let at: u64 = count - 1 - k;
-        let part: Partition = partition(table.blocks[at].refs, result_page.heads, at * 64);
-        next result_page = Chains { heads: part.heads,
-            blocks: replace(result_page.blocks, at, Output { rows: part.rows }) };
-    }
-    return result_page;
-}
-
-// Mark every non-singleton bucket for another pass. A prior page can
-// supply the first survivor. A marked head stays scheduled by the host.
-fn schedule(page: Chains, occupied: [bool; 257]) -> (result: [u16; 257]) {
-    iterate i up_to 257 carrying heads: [u16; 257] = page.heads {
-        let head: u64 = page.heads[i] as u64;
-        let pos: u64 = select(head == 0, 1, head) - 1;
-        let linked: bool = page.blocks[pos / 64].rows[pos % 64] >= 4096;
-        let mark: u64 = select(head != 0 && (occupied[i] || linked), 8192, 0);
-        next heads = replace(heads, i, (head | mark) as u16);
-    }
-    return heads;
-}
-
-fn intern(keys: [Key; up_to 4096], depth: u64, total: u64, occupied: [bool; 257]) -> (result: Plan) {
+fn intern(keys: [Key; up_to 4096], depth: u64, total: u64, prior: [byte; 257]) -> (result: Plan) {
     let fanout: u64 = fanout_for(total);
-    let table: Table = build(keys, depth, fanout);
-    if fanout > 1 {
-        let page: Chains = chains(table, (keys.len + 63) / 64);
-        return Plan { heads: schedule(page, occupied), blocks: page.blocks, depth: depth + 1 };
+    let table: Table = build(keys, depth, fanout, prior);
+    let empty: Output = Output { rows: [], positions: [], buckets: [] };
+    let count: u64 = (keys.len + 63) / 64;
+    iterate i up_to 64 carrying blocks: [Output; 64] = [empty; 64] {
+        if i >= count {
+            return Plan { blocks: blocks[0..count], depth: depth + select(fanout > 1, 1, 0),
+                occupancy: table.occupancy, scheduled: schedule(table.occupancy) };
+        }
+        let left: u64 = keys.len - i * 64;
+        next blocks = replace(blocks, i, output(table.blocks[i], select(left < 64, left, 64)));
     }
-    let zero: Output = Output { rows: [0; 64] };
-    iterate k up_to 64 carrying out: [Output; 64] = [zero; 64] {
-        if k * 64 >= keys.len { return Plan { heads: [], blocks: out, depth: depth }; }
-        next out = replace(out, k, Output { rows: table.blocks[k].refs });
-    }
-    return Plan { heads: [], blocks: out, depth: depth };
+    return Plan { blocks: blocks[0..count], depth: depth + select(fanout > 1, 1, 0),
+        occupancy: table.occupancy, scheduled: schedule(table.occupancy) };
 }

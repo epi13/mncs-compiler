@@ -509,29 +509,27 @@ def _dag_classes(rows, refs):
     one = u64(1)
     # Work in height-local ordinals. Absolute positions can be sparse.
     links = array("Q", [0]) * len(rows)
+    if not rows:
+        return
     pending = [(0, range(len(rows)))]
     while pending:
         depth, batch = pending.pop()
         spills = [[] for _ in range(257)]
-        scheduled = {}
+        occupancy = bytes(len(spills))
         for start in range(0, len(batch), 4096):
             page = batch[start:start + 4096]
             request = (u64(len(page)) + b"".join(encode(rows[i][0]) for i in page)
                        + u64(depth) + u64(len(batch)) + u64(len(spills))
-                       + bytes(map(bool, spills)))
+                       + occupancy)
             plan = run_tool("artifact_dag", request)
-            codes = [code for block in plan["blocks"] for code in block["rows"]]
-            for ordinal, code in zip(page, codes):
-                links[ordinal] = page[code & 4095]
-            for slot, head in enumerate(plan["heads"]):
-                if head & 8192:
-                    scheduled[slot] = spills[slot]
-                link = head & 8191
-                while link:
-                    index = link - 1
+            occupancy = bytes(plan["occupancy"])
+            representatives = (ref for block in plan["blocks"] for ref in block["rows"])
+            for ordinal, ref in zip(page, representatives, strict=True):
+                links[ordinal] = page[ref]
+            for block in plan["blocks"]:
+                for slot, index in zip(block["buckets"], block["positions"], strict=True):
                     spills[slot].append(page[index])
-                    link = codes[index] >> 12
-        pending.extend((plan["depth"], group) for group in scheduled.values())
+        pending.extend((plan["depth"], spills[slot]) for slot in plan["scheduled"])
     if len(rows) > 4096:
         for _ in _dag_pages(links, canonical=True):
             pass

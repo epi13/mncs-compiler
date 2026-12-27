@@ -148,11 +148,19 @@ class NativeTransport(unittest.TestCase):
     def test_dag_alias_chain_last_slot_and_late_singleton(self):
         from native_vm_artifact import _dag_classes
         # The only two distinct keys in page one both reappear in page two.
-        # The final row of each page exercises one-based link 4096.
+        # The final row exercises the last valid page-local ordinal.
         keys = [b"a"] * 4095 + [b"b"] + [b"b"] * 4095 + [b"a"]
         refs = [0] * len(keys)
         _dag_classes([(key, i) for i, key in enumerate(keys)], refs)
         self.assertEqual(refs, [0] * 4095 + [4095] * 4096 + [0])
+
+    def test_dag_occupancy_survives_an_unrelated_middle_page(self):
+        from native_vm_artifact import _dag_classes
+        keys = [b"a"] * 4096 + [b"b"] * 4096 + [b"a", b"b", b"c"]
+        refs = [None] * len(keys)
+        _dag_classes(list(zip(keys, range(len(keys)))), refs)
+        self.assertEqual(refs, [0] * 4096 + [4096] * 4096 + [0, 4096, 8194])
+        _dag_classes([], [])
 
     def test_dag_postorder_and_type_separation(self):
         import native_vm_artifact as n

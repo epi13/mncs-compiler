@@ -446,19 +446,19 @@ at a time, with children already resolved. Each MNCS page compares up to
 4096 keys using 256 collision chains. Only exact equality of all key chunks
 permits reuse. The hash determines where to look and where to send survivors.
 
-MNCS groups survivors into stable chains. The low 12 bits of each row
-identify its representative within the page. For survivors the high bits
-hold a one-based link to the next row, including position 4096. Aliases
-carry only their representative. Heads 0 through 256 correspond to hash
-or radix buckets, including the end marker. A final page without spills
-has an empty head list.
+MNCS emits the representative of each row and two parallel lists of
+survivor positions and destination buckets. Positions are zero-based
+within a page. Blocks hold at most 64 rows and omit unused entries.
+Reading the blocks in order preserves the first occurrence of every key.
 
-The adapter supplies one occupancy bit per bucket for earlier pages.
-MNCS marks a chain for another pass if it has multiple rows or joins a
-previously occupied bucket. It supplies the next depth, advancing through
-hash octets and then exact key bytes. The adapter follows the links and
-stores pending pages. The [partition replay](../evidence/gen10-native/partition-replay.json)
-records the earlier format with a separate alias chain.
+The native interner tracks whether each bucket has zero, one or at
+least two survivors across all pages of a pass. It returns the complete
+list of buckets needing another pass and advances the depth through
+hash octets and then exact key bytes. The adapter stores pending keys
+and relays the occupancy bytes. The [routing replay](../evidence/gen10-native/dag-routing-replay.json)
+compares 235,212 rows with the previous interner and an independent
+first-occurrence calculation. The [partition replay](../evidence/gen10-native/partition-replay.json)
+records an earlier format.
 
 For a height spanning multiple pages, the [native compactor](../src/compiler/artifact_compact.mncs)
 resolves aliases in ascending order within the height. Each link names

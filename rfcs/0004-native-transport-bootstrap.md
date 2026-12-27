@@ -229,10 +229,13 @@ object key diagnostics. The compiler artifact expands to 8,526,479 nodes.
 A full native decoder traversal still needs compact indexed storage for child
 summaries and access to variable-length key bytes across input pages.
 
-Native DAG routing uses backward construction of one-based links to
-preserve input order across 64-row blocks. Each partition receives prior
-bucket occupancy and marks exactly those nonempty chains that need
-another pass. The compactor resolves indirect links in height order before
+Native DAG routing emits survivors in input order as it interns each
+64-row block. Only the local equality lookup uses collision chains.
+The adapter stores survivor positions in the indicated buckets and
+passes 257 occupancy bytes to the next page. Counts saturate at two.
+The final page schedules every bucket that reached two, including
+buckets with no survivors on that page. Single-page passes produce
+representatives directly. The compactor resolves indirect links in height order before
 parents consume their child identities. Final compaction requires direct
 local links and returns dense IDs. Host memory still holds pending keys
 and the result of each completed page.
