@@ -38,18 +38,8 @@ def scalar_catalogue():
     source = SCALAR_CATALOGUE.parents[1] / "src/compiler/scalar_ops.mncs"
     if hashlib.sha256(source.read_bytes()).hexdigest() != data["source_sha256"]:
         raise ValueError("stale scalar catalogue")
-    statements = {}
-    for row in data["families"]:
-        if row["statement"]:
-            operators = row["ops"]
-            expressions = row["expressions"] or [""] * len(operators)
-            forms = {}
-            for op, expr in zip(operators, expressions, strict=True):
-                forms[op["name"]] = row["statement"].replace("{expr}", expr).replace("{op}", op["token"])
-            if not operators:
-                forms[None] = row["statement"]
-            statements[row["tag"]] = (row["field"], forms, row["arity"])
-    return statements
+    return {row["tag"]: (row["field"], frozenset(op["name"] for op in row["ops"]))
+            for row in data["families"] if row["statement"]}
 
 
 def flist(node):

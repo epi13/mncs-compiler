@@ -1,0 +1,115 @@
+mncs 0.19;
+module mncs.compiler.c11_scalar.v1;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.scalar_ops.v1 as ops;
+use mncs.compiler.c11_conversions.v1 as conv;
+
+record Bindings { token: [byte; up_to 2], expr: [byte; up_to 96], bits: u64, mask: u64 }
+record Scan { out: w.ByteWriter, skip: u64 }
+
+// Preserve identifier holes and escaped block braces for the final C binding.
+fn step(s: Scan, text: [byte; up_to 256], i: u64, b: Bindings) -> (result: Scan) {
+    if s.skip > 0 { return Scan { ..s, skip: s.skip - 1 }; }
+    let plain: Scan = Scan { out: w.put(s.out, text[i]), skip: 0 };
+    if text[i] != 123 || i + 4 > text.len { return plain; }
+    // {op}
+    let op: [byte; up_to 256] = [123,111,112,125];
+    // {hi}
+    let hi: [byte; up_to 256] = [123,104,105,125];
+    // {lo}
+    let lo: [byte; up_to 256] = [123,108,111,125];
+    let key: [byte; up_to 256] = text[i..i + 4];
+    if key == op {
+        iterate j over b.token carrying token: w.ByteWriter = s.out {
+            next token = w.put(token, b.token[j]);
+        }
+        return Scan { out: token, skip: 3 };
+    }
+    if key == hi { return Scan { out: w.put_u64(s.out, b.mask / 2), skip: 3 }; }
+    if key == lo { return Scan { out: w.put_u64(w.put(s.out, 45), b.mask / 2 + 1), skip: 3 }; }
+    if i + 5 > text.len { return plain; }
+    // {max}
+    let maximum: [byte; up_to 256] = [123,109,97,120,125];
+    if text[i..i + 5] == maximum { return Scan { out: w.put_u64(s.out, b.mask), skip: 4 }; }
+    if i + 6 > text.len { return plain; }
+    // {bits}
+    let width: [byte; up_to 256] = [123,98,105,116,115,125];
+    // {expr}
+    let expression: [byte; up_to 256] = [123,101,120,112,114,125];
+    if text[i..i + 6] == width { return Scan { out: w.put_u64(s.out, b.bits), skip: 5 }; }
+    if text[i..i + 6] == expression {
+        iterate k over b.expr carrying expr: w.ByteWriter = s.out {
+            next expr = w.put(expr, b.expr[k]);
+        }
+        return Scan { out: expr, skip: 5 };
+    }
+    return plain;
+}
+
+fn render(text: [byte; up_to 256], b: Bindings) -> (result: [byte; up_to 1024]) {
+    iterate i over text carrying scan: Scan = Scan { out: w.open(), skip: 0 } {
+        next scan = step(scan, text, i, b);
+    }
+    return w.finish(scan.out);
+}
+
+fn historical(id: u64, name: [byte; up_to 12]) -> (result: [byte; up_to 1024]) {
+    let helper: [byte; up_to 1024] = match id {
+        // op
+        27 => [111,112],
+        // cmp
+        28 => [99,109,112],
+        // intrinsic
+        _ => [105,110,116,114,105,110,115,105,99]
+    };
+    // {out} = mncs_f64_
+    let prefix: w.ByteWriter = w.append(w.open(), [123,111,117,116,125,32,61,32,109,110,99,115,95,102,54,52,95]);
+    iterate i over name carrying call: w.ByteWriter = w.append(w.append(prefix, helper), [40,34]) {
+        next call = w.put(call, name[i]);
+    }
+    // , {a});
+    if id == 29 { return w.finish(w.append(w.put(call, 34), [44,32,123,97,125,41,59])); }
+    // , {a}, {b});
+    return w.finish(w.append(w.put(call, 34), [44,32,123,97,125,44,32,123,98,125,41,59]));
+}
+
+fn operation(row: ops.Family, name: [byte; up_to 12], frozen: bool, b: Bindings) -> (result: [byte; up_to 1024]) {
+    if row.ops.len == 0 && name.len == 0 { return render(row.statement, b); }
+    iterate i over row.ops carrying missing: [byte; up_to 1024] = [] {
+        if row.ops[i].name == name {
+            if frozen && row.opcode >= 27 && row.opcode <= 29 { return historical(row.opcode, name); }
+            if i < row.expressions.len { return render(row.statement, Bindings { ..b, expr: row.expressions[i] }); }
+            return render(row.statement, Bindings { ..b, token: row.ops[i].token });
+        }
+        next missing = missing;
+    }
+    return missing;
+}
+
+fn emit(tag: [byte; up_to 24], name: [byte; up_to 12], arity: u64, outputs: u64,
+        byte_inputs: bool, bool_output: bool, src: u64, dst: u64, bits: u64, frozen: bool) -> (result: [byte; up_to 1024]) {
+    if outputs != 1 { return []; }
+    // Convert
+    let convert: [byte; up_to 24] = [67,111,110,118,101,114,116];
+    let b: Bindings = Bindings { token: [], expr: [], bits: bits, mask: 0 };
+    if tag == convert {
+        if arity != 1 || name.len != 0 || src > 4 || dst > 4 || bits == 0 || bits > 64 { return []; }
+        let id: byte = conv.choose(select(frozen && src == 1, 5, src), dst, bits);
+        let forms: [[byte; up_to 224]; 15] = conv.statements();
+        let text: [byte; up_to 224] = forms[id as u64];
+        let blank: [byte; 256] = [0; 256];
+        let buf: [byte; 256] = copy_span(blank, 0, text, 0, text.len);
+        let all: u64 = 18446744073709551615;
+        return render(buf[0..text.len], Bindings { ..b, mask: all >> (64 - bits) });
+    }
+    let rows: [ops.Family; 12] = ops.catalogue();
+    iterate i over rows carrying missing: [byte; up_to 1024] = [] {
+        if rows[i].tag == tag {
+            if rows[i].statement.len == 0 || rows[i].arity != arity { return []; }
+            if rows[i].opcode == 30 && (!byte_inputs || !bool_output) { return []; }
+            return operation(rows[i], name, frozen, b);
+        }
+        next missing = missing;
+    }
+    return missing;
+}

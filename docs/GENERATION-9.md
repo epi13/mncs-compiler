@@ -157,6 +157,13 @@ verified closure and has a 4,000,000-byte decompression limit. The
 covers 107 combinations, compiler artifact admission and the byte comparison
 of compiler C11 output against the preceding commit.
 
+The [C11 scalar emitter](../src/compiler/c11_scalar.mncs) checks operation
+names, arity and byte comparison operands. It expands operator tokens,
+floating-point expressions, conversion widths and range guards. The host
+supplies type facts and binds generated identifiers. The [scalar replay](../evidence/gen10-native/scalar-emission-replay.json)
+compares 82 operation cases and 1,310 conversions across both profiles.
+The scalar seed has a 3,000,000-byte decompression limit.
+
 The [C11 integer emitter](../src/compiler/c11_integer.mncs) imports the
 same operation catalogue. It checks the width, selects the intent, computes
 masks and signed bounds, and supplies the complete C statement. Python
@@ -392,7 +399,7 @@ The driver passes the eight chaining words to the next page and never
 reuses state between messages. Bootstrap trust checks still use an
 independent host digest. See the [digest replay](../evidence/gen10-native/digest-replay.json).
 
-Twenty-two executable tools support discovery, packaging and C11 lowering. Their
+Twenty-three executable tools support discovery, packaging and C11 lowering. Their
 compressed VM seeds in [artifacts/gen9](../artifacts/gen9) break this cycle. Gen 10 produced
 the seeds for the shared Gen 9 and Gen 10 transport. The
 [encoder receipt](../evidence/gen9-native-20261225/project_wire.json),
@@ -415,8 +422,9 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [instruction receipt](../evidence/gen9-native-20261225/artifact_instruction.json),
 [scheduler receipt](../evidence/gen9-native-20261225/c11_schedule.json),
 [argument receipt](../evidence/gen9-native-20261225/c11_arguments.json),
-[argument walker receipt](../evidence/gen9-native-20261225/c11_argument_walk.json) and
-[integer receipt](../evidence/gen9-native-20261225/c11_integer.json)
+[argument walker receipt](../evidence/gen9-native-20261225/c11_argument_walk.json),
+[integer receipt](../evidence/gen9-native-20261225/c11_integer.json) and
+[scalar emitter receipt](../evidence/gen9-native-20261225/c11_scalar.json)
 pin the ordered source digests, target, producer, artifact, C11 and ELF.
 The bootstrap checks local compiler sources and the decompressed artifact,
 then reuses the executable only if its digest matches. Rebuilding the
@@ -424,7 +432,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all twenty-two
+input reader to reproduce historical bytes. Newly emitted programs and all twenty-three
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -505,6 +513,10 @@ std=../mncs-stdlib/library/std
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
     --dependency "$std/byte_writer.mncs" --dependency src/compiler/scalar_ops.mncs \
     --dependency src/compiler/c11_integer.mncs tests/c11_integer_tests.mncs
+../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
+    --dependency "$std/byte_writer.mncs" --dependency src/compiler/scalar_ops.mncs \
+    --dependency src/compiler/c11_conversions.mncs --dependency src/compiler/c11_scalar.mncs \
+    tests/c11_scalar_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
     --dependency "$std/byte_writer.mncs" --dependency src/compiler/scalar_ops.mncs \
     --dependency src/compiler/artifact_type.mncs \

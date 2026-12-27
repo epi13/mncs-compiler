@@ -221,9 +221,26 @@ def runtime_catalogue():
 
 
 @lru_cache(maxsize=1)
-def conversion_catalogue():
-    data = _verified_catalogue("c11_conversions", "0038b30e88954ee39e406e764667890518ccdefefff7995069f7b7c803724254")
-    return tuple(tuple(row) for row in data["choices"]), tuple(data["statements"]), tuple(data["maxima"])
+def _scalar_bootstrap():
+    data = _verified_catalogue("c11_scalar", "c485ac6ff94ed188aae0d07ea02f6bfa459224d83b15ec1277ae1d8246fef7a4")
+    for field, module in (("operators", "scalar_ops"), ("conversions", "c11_conversions")):
+        if data[field + "_sha256"] != hashlib.sha256((ROOT / f"src/compiler/{module}.mncs").read_bytes()).hexdigest():
+            raise ValueError(f"stale scalar dependency {module}")
+    return data["statements"]
+
+
+@lru_cache(maxsize=8192)
+def _scalar_statement(tag, name, arity, outputs, byte_inputs, bool_output, src, dst, bits, frozen, seed):
+    from bootstrap_gen9 import run_tool
+    from gen9 import sequence
+
+    if not isinstance(name, str) or len(name.encode()) > 12 or not 0 <= bits < 1 << 64:
+        return ""
+    request = sequence(tag.encode()) + sequence(name.encode()) + struct.pack(
+        "<QQ??QQQ?", arity, outputs, byte_inputs, bool_output, src, dst, bits, frozen)
+    if seed:
+        return _scalar_bootstrap()[request.hex()]
+    return bytes(run_tool("c11_scalar", request)).decode("ascii")
 
 
 @lru_cache(maxsize=1)
@@ -499,7 +516,7 @@ def _encode_arguments(items, literal):
 class C11Emitter:
     """Deterministic SSA -> strict ISO C11 lowerer."""
 
-    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False, static_byte_literals: bool = False, bootstrap_compat: bool = False, ordering_seed: bool = False, integer_seed: bool = False):
+    def __init__(self, ssa_module: dict[str, Any], *, direct_checked_add: bool = False, static_byte_literals: bool = False, bootstrap_compat: bool = False, ordering_seed: bool = False, integer_seed: bool = False, scalar_seed: bool = False):
         self.static_byte_literals = static_byte_literals
         # Only the hash-checked Gen 9 and 10 compiler rebuilds reproduce the
         # original widening guards and pre-exact-length runtime driver.
@@ -508,6 +525,7 @@ class C11Emitter:
         # record layouts directly. Its generated C and ELF are checked.
         self.ordering_seed = ordering_seed
         self.integer_seed = integer_seed or ordering_seed
+        self.scalar_seed = scalar_seed or self.integer_seed
         self.direct_checked_add = direct_checked_add
         self.mod = ssa_module
         self.type_names: dict[str, str] = {}
@@ -869,23 +887,17 @@ class C11Emitter:
                                            self.bootstrap_compat, self.integer_seed)
             lines.append(statement.format(out=out_v, type=out_ct, a=val_var[inps[0]], b=val_var[inps[1]]))
         elif tag in scalar_catalogue():
-            field, forms, arity = scalar_catalogue()[tag]
-            name = body.get(field) if field else None
-            template = forms.get(name)
-            if not template or len(outs) != 1 or len(inps) != arity:
+            field = scalar_catalogue()[tag][0]
+            name = body.get(field) if field else ""
+            byte_inputs = all(self.seq_info.get(val_ct[x], (None, None))[1] in ("byte", "Byte") for x in inps)
+            template = _scalar_statement(tag, name, len(inps), len(outs), byte_inputs, out_ct == "bool",
+                                         0, 0, 0, self.bootstrap_compat, self.scalar_seed)
+            if not template:
+                if tag == "ByteSequenceCompare" and (not byte_inputs or out_ct != "bool"):
+                    raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid byte sequence comparison")
                 raise C11LoweringError("REFUSED_UNSUPPORTED_OP", f"invalid {tag} operation {name!r}")
-            if tag == "ByteSequenceCompare" and (
-                out_ct != "bool" or any(val_ct[x] not in self.seq_info or self.seq_info[val_ct[x]][1] not in ("byte", "Byte")
-                                        for x in inps)
-            ):
-                raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid byte sequence comparison")
-            args = [val_var[x] for x in inps]
-            if self.bootstrap_compat and tag in ("Float", "FloatCompare", "FloatIntrinsic"):
-                helper = {"Float": "op", "FloatCompare": "cmp", "FloatIntrinsic": "intrinsic"}[tag]
-                lines.append(f'    {out_v} = mncs_f64_{helper}("{name}", {", ".join(args)});')
-            else:
-                text = template.format(out=out_v, a=args[0], b=args[-1])
-                lines.extend("    " + line for line in text.splitlines())
+            text = template.format(out=out_v, a=val_var[inps[0]], b=val_var[inps[-1]])
+            lines.extend("    " + line for line in text.splitlines())
         elif tag == "Convert":
             self._emit_convert(lines, out_v, out_ct, val_var[inps[0]], body["from"], body["to"])
         else:
@@ -964,16 +976,12 @@ class C11Emitter:
         dst_ty: Any,
     ) -> None:
         src, dst = _conversion_class(src_ty), _conversion_class(dst_ty)
-        if self.bootstrap_compat and src == 1:
-            src = 5
         bits = _int_val(dst_ty["integer"]["bits"]) if dst in (2, 3) else 8
-        if not 1 <= bits <= 64:
+        template = _scalar_statement("Convert", "", 1, 1, False, False, src, dst, bits,
+                                     self.bootstrap_compat, self.scalar_seed)
+        if not template:
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid conversion width")
-        choices, statements, maxima = conversion_catalogue()
-        template = statements[choices[5 * src + dst][bits - 1]]
-        maximum = maxima[bits - 1]
-        high = maximum // 2
-        text = template.format(out=out_v, type=out_ct, x=sv, bits=bits, max=maximum, hi=high, lo=-high - 1)
+        text = template.format(out=out_v, type=out_ct, x=sv)
         lines.extend("    " + line for line in text.splitlines())
 
     def _emit_json_printer(self, ty, expr, lines, indent="    "):
