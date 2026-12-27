@@ -1,0 +1,24 @@
+mncs 0.19;
+module mncs.compiler.indexed_binding.v1;
+use mncs.compiler.decl_lex.v1 as lex;
+
+// The caller has admitted the artifact and bound its exact capability
+// identities to one root. Recheck the operation against the grant on every
+// dispatch. Zero refuses. Routes 1, 2 and 3 are list, read and write.
+// Bit i in views means operand i is a bounded byte view, otherwise u64.
+fn route(operation: [byte; up_to 32], granted: [byte; up_to 32], arity: u64, views: u64) -> (result: u64) {
+    if operation.len == 0 || operation != granted { return 0; }
+    let pages: [[byte; up_to 32]; up_to 1] = [operation];
+    let slot: u64 = lex.op_slot_at<1,32>(pages, 32, operation.len, 0, operation.len);
+    if slot == 23 || slot == 24 { return select(arity == 0 && views == 0, 1, 0); }
+    if slot == 0 || slot == 3 || slot == 4 || slot == 30 {
+        return select(arity == 1 && views == 0, 1, 0);
+    }
+    if slot == 31 { return select(arity == 3 && views == 0, 2, 0); }
+    if slot == 14 { return select(arity == 2 && views == 3, 3, 0); }
+    if slot == 15 || slot == 17 { return select(arity == 1 && views == 0, 3, 0); }
+    if slot == 16 || slot == 19 { return select(arity == 2 && views == 2, 3, 0); }
+    if slot == 18 { return select(arity == 1 && views == 1, 3, 0); }
+    if slot == 20 { return select(arity == 3 && views == 4, 3, 0); }
+    return 0;
+}

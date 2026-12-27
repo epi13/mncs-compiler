@@ -312,3 +312,87 @@ The receipt reports elapsed seconds per phase excluding initial producer
 wait, and separate process high-water marks in KiB. Packaging dominated
 elapsed time. Native compiler emission had the largest memory peak.
 The observations are single runs. The frozen compiler seed remains unchanged.
+
+## Indexed provider and native construction, 2026-12-27
+
+The [qualification record](../evidence/gen10-native/indexed-20261227.json)
+extends the bounded view work. The compiler and its policy probes remain
+experimental. The checked-in [binding](../src/compiler/indexed_binding.mncs)
+is a pure operation router. Its caller must verify the artifact, the full
+ordered capability identities, the local capability and canonical root.
+For each request the caller looks up an explicit operation grant and
+passes its name, the requested operation, arity and byte-view mask. The
+policy uses the compiler's lexer slots and returns zero on refusal. It
+runs as an admitted artifact with an empty capability environment. The
+adapter also checks the Language effect kind and operand types. Only
+the existing Language filesystem implementation performs I/O.
+
+The Fedora replay uses the archived VM provider interface and a private
+test adapter. The production native VM has no new provider installed.
+The adapter is bound to trusted test artifacts in isolated directories.
+The VM records requests, outcomes, provider identities and usage, but
+replaces provider notes with a generic marker. Full OS provenance and
+concurrent adversarial mutation remain outside this evidence.
+
+* All 14 distinct raw operations completed on real files. Negative cases
+  cover missing operation, zero effect budget, wrong artifact, traversal,
+  duplicate creation, occupied staging name and a symlink read.
+* Doc replaced a stale projection and preserved README. Doctor changed
+  health from 2 to 0, verified again in another process. Both verified
+  readback and two barriers. A 32-byte journal recovered two records.
+  Truncation to 31 bytes gave status 3, one record and 15 trailing bytes.
+  This tests restart and partial input, without a power-loss guarantee.
+* A retained VM session served four MCP inputs including a real state
+  mutation. The unmodified Platform LSP success reply declared 97 bytes
+  and wrote 98. A private patch fixes the count and validates the incoming
+  length. The [frame fixture](../tests/fixtures/compiler/stream_frames.mncs)
+  handled all 80 incomplete prefixes, coalescing, early cancellation,
+  malformed lengths and EOF. A separate retained application session
+  answered three fragmented or coalesced inputs with workspace reads.
+  The harness still transports bytes over VM JSONL. There is no native
+  resident editor transport or in-flight request cancellation here.
+
+### Construction experiments
+
+The native instruction planner now selects the binding count and checks
+the identifier for opcode 13 directly. The transport no longer models a
+guarded call as opcode 31. The artifact type seed occupies 4,003,128
+uncompressed bytes. Its bounded verification limit is now 4 MiB and
+the digest check remains mandatory.
+
+The [ELF64 probe](../src/compiler/elf64_leaf.mncs) consumes the existing
+scalar catalogue's opcode, operation, intent and width. It emits one
+relocation-free SysV leaf per object. The VM produced six 592-byte
+relocatable objects without a C compiler or assembler. GNU ld linked
+them into test libraries. Each operation passed the Cartesian product
+of 16 operands including 0, 1, the high bit and the maximum u64. Nine
+unsupported combinations returned no bytes. This is a construction
+probe. General SSA selection, allocation, branches, relocation, linking,
+runtime metadata and capability invocation remain open.
+
+### Process lowering and verification
+
+Slots 32 through 36 cover run, start, observe, cancel and reap under the
+existing process_run effect. The source and SSA checks distinguish request,
+handle, observation, start result, ordinary result and paged capture.
+Long nominal references compare the full module and record name. Inline
+identities require the record prefix and schema delimiter. Provider-side
+schema validation is still required.
+
+The six standard entry points, Platform run_one_arg, start_cancel_reap
+and run_discovered_suite all passed admission. The three Platform entries
+refused missing grants. C11 refused all nine. Seven invalid sources were
+rejected, including a foreign module and swapped handle and request roles.
+The run_one_arg artifact produced the correct stdout and exit 0 through
+a separate one-shot adapter to the existing research runtime. Its grant
+was restricted to /usr/bin/echo. A different executable failed. No
+lifecycle or Test execution through this adapter is claimed. Those need
+session-owned handles and separate filesystem and executable bindings.
+
+The new compiler reproduced 40 previously successful target wires and
+three new qualification inputs. Platform consumers were repackaged with
+the new producer and rerun. The native binding itself and the isolated
+14-operation matrix used the prior producer. Windows checks verified
+the seed sizes and digests, projected operation sets and the Python Call
+transport with mocked planner and encoder boundaries. Live provider
+and ELF execution were qualified only on Fedora.

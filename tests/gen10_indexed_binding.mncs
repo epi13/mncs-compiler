@@ -1,0 +1,21 @@
+mncs 0.19;
+module mncs.compiler.tests.indexed_binding;
+use mncs.compiler.indexed_binding.v1 as binding;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+test read_requires_matching_grant() -> (result: TestResult) {
+    let read: [byte; up_to 32] = [102,115,95,114,101,97,100,95,98,121,116,101,115,95,97,116];
+    let name: [byte; up_to 32] = [102,115,95,101,110,116,114,121,95,110,97,109,101,95,97,116];
+    return from_assertion(equals_bool(true, binding.route(read, read, 3, 0) == 2
+        && binding.route(name, name, 1, 0) == 1 && binding.route(read, name, 3, 0) == 0
+        && binding.route(read, read, 2, 0) == 0 && binding.route(read, read, 3, 1) == 0, 12091));
+}
+
+test reject_wrong_write_views() -> (result: TestResult) {
+    let create: [byte; up_to 32] = [102,115,95,99,114,101,97,116,101,95,102,105,108,101];
+    let run: [byte; up_to 32] = [112,114,111,99,101,115,115,95,114,117,110];
+    return from_assertion(equals_bool(true, binding.route(create, create, 2, 3) == 3
+        && binding.route(create, create, 2, 1) == 0 && binding.route(run, run, 1, 0) == 0
+        && binding.route([], [], 0, 0) == 0, 12092));
+}

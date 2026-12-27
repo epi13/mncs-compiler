@@ -1500,6 +1500,7 @@ fn close_paren_top<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
 // structured_write, 3 fs_entry_size_at, 4 fs_entry_mtime_at; slot 5 means
 // "not an operation".
 fn op_arity(slot: u64) -> (result: u64) {
+    if slot >= 32 && slot <= 36 { return 1; }
     if slot == 1 { return 2; }
     if slot == 2 { return 3; }
     if slot == 0 || slot == 3 || slot == 4 || slot == 30 { return 1; }
@@ -7463,7 +7464,66 @@ fn op_is_byte_seq(ty: SemType) -> (result: bool) {
         TPoison => false
     };
 }
+// Process operations use the standard nominal records. A local record
+// with the same unqualified name cannot satisfy the provider contract.
+// Long records use the canonical record-type-ref key without a schema
+// suffix. Compare its complete module and name, including the delimiter.
+// Inline identities must have the same name followed by the schema separator.
+fn process_record_prefix(id: SemanticIdentity, name: [byte; up_to 64]) -> (result: bool) {
+    if !(id.valid) || id.len > id.bytes.len { return false; }
+    let indirect: bool = is_long_record_ref_key(id);
+    let offset: u64 = select(indirect, 25, 21);
+    if indirect {
+        if id.len != offset + name.len { return false; }
+    } else {
+        let tag: [byte; 21] = [109,110,99,115,58,48,46,50,58,114,101,99,111,114,100,45,116,121,112,101,58];
+        if id.len < offset + name.len + 2 { return false; }
+        iterate j up_to 21 carrying valid_tag: bool = true {
+            if id.bytes[j] != tag[j] { return false; }
+            next valid_tag = true;
+        }
+        if id.bytes[offset + name.len] != 58 || id.bytes[offset + name.len + 1] != 58 { return false; }
+    }
+    iterate i up_to 64 carrying ok: bool = true {
+        if i >= name.len { return ok; }
+        if id.bytes[offset + i] != name[i] { return false; }
+        next ok = true;
+    }
+    return true;
+}
+fn process_record_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: NominalTypeIdentityList, start: u64, end: u64, role: u64) -> (result: bool) {
+    let direct: NominalLookup = nominal_identity_at<P, N>(pages, stride, total, nominals, start, end);
+    let local: NominalLookup = nominal_identity_by_name<P, N>(pages, stride, total, nominals, start, end);
+    let id: SemanticIdentity = process_record_identity(direct, local);
+    if role == 0 { return process_record_prefix(id, [109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,82,101,113,117,101,115,116]); } // ProcessRequest
+    if role == 1 { return process_record_prefix(id, [109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,72,97,110,100,108,101]); } // ProcessHandle
+    if role == 2 && process_record_prefix(id, [109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,67,97,112,116,117,114,101]) { return true; } // ProcessCapture
+    if role == 2 { return process_record_prefix(id, [109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,82,101,115,117,108,116]); } // ProcessResult
+    if role == 3 { return process_record_prefix(id, [109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,83,116,97,114,116,82,101,115,117,108,116]); } // ProcessStartResult
+    if role == 4 { return process_record_prefix(id, [109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,79,98,115,101,114,118,97,116,105,111,110]); } // ProcessObservation
+    return false;
+}
+fn process_record_identity(direct: NominalLookup, local: NominalLookup) -> (result: SemanticIdentity) {
+    if direct.found { return direct.identity; }
+    if local.found { return local.identity; }
+    return invalid_semantic_identity();
+}
+fn process_record_ok<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: NominalTypeIdentityList, ty: SemType, role: u64) -> (result: bool) {
+    return match ty {
+        TNamed { start: s, end: e } => process_record_at<P, N>(pages, stride, total, nominals, s, e, role),
+        TBool => false,
+        TByte => false,
+        TF64 => false,
+        TInt { width: w, signed: g } => false,
+        TSeq => false,
+        TSeqExact { element: elem, length: n, length_valid: valid } => false,
+        TPoison => false
+    };
+}
 fn op_operand_kind<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, slot: u64, index: u64, ty: SemType, nominals: NominalTypeIdentityList, rectab: RecordList, enumtab: EnumList) -> (result: u64) {
+    if slot >= 32 && slot <= 36 {
+        return select(index == 0 && process_record_ok<P, N>(pages, stride, total, nominals, ty, select(slot <= 33, 0, 1)), 0, 67);
+    }
     if slot == 1 { return op_read_operand_kind(index, ty); }
     if slot == 2 { return op_write_operand_kind<P, N>(pages, stride, total, index, ty, nominals, rectab, enumtab); }
     if slot == 12 { return op_value_resolved_kind<P, N>(pages, stride, total, ty, nominals, rectab, enumtab, 67); }

@@ -42,7 +42,8 @@ fn emit(op: u64, resolve: bool, names: u64, schema: bool, width: u64, variant: b
         index: u64, capability: [byte; up_to 512]) -> (result: Plan) {
     let p: Plan = route(op);
     if !resolve || p.error != 0 { return p; }
-    if p.route == 4 {
+    if p.route == 3 && names == 0 && capability.len == 0 { return p; }
+    if p.route == 3 || p.route == 4 {
         if names != 1 { return Plan { ..p, error: 2 }; }
         if !identifier(capability) { return Plan { ..p, error: 3 }; }
         return Plan { ..p, fields: 1 };

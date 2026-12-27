@@ -160,3 +160,12 @@ The outstanding Commons relationships include MNCS-LANG-973FAC2F4FBD
 for rename and metadata and MNCS-LANG-7181F1DBC345 for bounded observations.
 The compiler preserves operation identity. Provider guarantees remain
 a separate qualification.
+
+## Indexed provider qualification
+
+See the [real provider results](../evidence/gen10-native/indexed-20261227.json)
+for MNCS-LANG-270D33E72EA5, MNCS-LANG-973FAC2F4FBD and
+MNCS-LANG-7181F1DBC345. The compiled Platform targets exercised real
+effects with an experimental binding on the archived runner. Native VM
+provider integration and the mediated compiled backend remain open.
+MNCS-LANG-6EADB5B43079 still applies. The C11 refusal is unchanged.

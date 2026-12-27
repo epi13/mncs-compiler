@@ -2352,7 +2352,7 @@ fn lower_top_op<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, 
     if slot == 9 { return lower_sequence_view_op<P, N>(pages, stride, total, st, rest, ty, argc, popped.arguments, popped.stack, ns, ne, identity, start, end); }
     if slot == 10 { return lower_sequence_replace_op<P, N>(pages, stride, total, st, rest, ty, argc, popped.arguments, popped.stack, ns, ne, identity, start, end); }
     if slot == 11 { return lower_sequence_copy_op<P, N>(pages, stride, total, st, rest, ty, argc, popped.arguments, popped.stack, ns, ne, identity, start, end); }
-    if slot > 4 && (slot < 12 || slot > 31) { return ExprBuild { ..st, rest: rest, ok: false }; }
+    if slot > 4 && (slot < 12 || slot > 36) { return ExprBuild { ..st, rest: rest, ok: false }; }
     let value: Value = Value { id: st.next_value, ty: ty, owner_block: st.block, kind: 2, index: st.sequence };
     let inst: Instruction = Instruction { id: st.next_instruction, sequence: st.sequence, kind: 9, operator: slot, result: value.id, ty: ty, inputs: popped.arguments, argc: argc, params: decl.BindList.BNil, identity: identity, nominal_identity: st.empty_id, variant_start: 0, variant_end: 0, binding_start: ns, binding_end: ne, effects: decl.EffectIdentityList.EINil, capabilities: decl.CapabilityIdentityList.CINil, start: start, end: end };
     return ExprBuild { rest: rest, env: st.env, stack: ValueStack.WCons { head: value, tail: popped.stack }, instructions: InstructionList.QCons { head: inst, tail: st.instructions }, values: ValueList.VCons { head: value, tail: st.values }, next_value: st.next_value + 1, next_instruction: st.next_instruction + 1, sequence: st.sequence + 1, block: st.block, parameters: st.parameters, generated_blocks: st.generated_blocks, next_block_id: st.next_block_id, nominals: st.nominals, empty_id: st.empty_id, ok: st.ok && supported_value_type<P, N>(pages, stride, total, ty, st.nominals), failure_op: st.failure_op };
@@ -4100,16 +4100,20 @@ fn binary_operands_match_class<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
 // the same per-slot contract the proof enforces (shared via decl), and the
 // instruction is source-anchored by re-parsing, mirroring projections.
 fn verify_op_instruction<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, inst: Instruction) -> (result: bool) {
-    if (inst.operator > 4 && inst.operator != 8 && (inst.operator < 12 || inst.operator > 31)) || inst.argc != decl.op_arity(inst.operator) || !(inst.binding_end > inst.binding_start) { return false; }
+    if (inst.operator > 4 && inst.operator != 8 && (inst.operator < 12 || inst.operator > 36)) || inst.argc != decl.op_arity(inst.operator) || !(inst.binding_end > inst.binding_start) { return false; }
     if !(inst.identity.valid) || inst.identity.len == 0 || !(decl.canonical_operation_identity_matches<P, N>(pages, stride, total, inst.identity, inst.binding_start, inst.binding_end)) { return false; }
     let source_ok: bool = select(inst.operator == 8, decl.op_source_valid<P, N>(pages, stride, total, inst.operator, inst.ty, inst.binding_start, inst.binding_end, inst.argc, inst.start, inst.end), op_source_valid<P, N>(pages, stride, total, inst.operator, inst.binding_start, inst.binding_end, inst.argc, inst.start, inst.end));
     if !(source_ok) { return false; }
     if !(op_result_shape_ok(inst.operator, inst.ty)) { return false; }
+    if inst.operator >= 32 && inst.operator <= 36 {
+        let role: u64 = select(inst.operator == 32, 2, select(inst.operator == 33, 3, 4));
+        if !(decl.process_record_ok<P, N>(pages, stride, total, function.nominals, inst.ty, role)) { return false; }
+    }
     let inputs_ok: bool = select(inst.operator == 8, select_inputs_valid<P, N>(pages, stride, total, function.values, inst.inputs, inst.ty, function.nominals), op_inputs_match<P, N>(pages, stride, total, function.values, inst.inputs, inst.operator, function.nominals));
     return id_count<P, N>(pages, stride, total, inst.inputs) == inst.argc && inputs_ok && bind_list_empty(inst.params) && !(inst.nominal_identity.valid) && inst.variant_start == 0 && inst.variant_end == 0 && decl.signature_identity_valid<P, N>(pages, stride, total, inst.effects, inst.capabilities) && supported_value_type<P, N>(pages, stride, total, inst.ty, function.nominals);
 }
 fn op_result_shape_ok(slot: u64, ty: decl.SemType) -> (result: bool) {
-    if slot == 1 || slot == 8 || slot == 13 || slot == 26 { return !(decl.is_poison(ty)); }
+    if slot == 1 || slot == 8 || slot == 13 || slot == 26 || (slot >= 32 && slot <= 36) { return !(decl.is_poison(ty)); }
     if slot == 12 || slot == 22 || slot == 30 || slot == 31 { return sequence_value_type(ty); }
     if slot == 21 { return decl.is_bool_ty(ty); }
     if slot >= 27 && slot <= 29 { return decl.is_f64_ty(ty); }

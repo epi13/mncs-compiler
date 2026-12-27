@@ -1,0 +1,63 @@
+mncs 0.19;
+module mncs.compiler.elf64_leaf.v1;
+use mncs.compiler.scalar_ops.v1 as ops;
+
+// Experimental construction probe over the existing scalar catalogue.
+// SysV AMD64 leaf: rdi and rsi are inputs, rax is the only destination.
+// No stack, external references, relocations or effectful calls.
+fn instruction(code: u64) -> (result: [byte; up_to 8]) {
+    // mov rax,rdi followed by the selected operation on rax,rsi and ret.
+    if code == 1 { return [72,137,248,72,1,240,195]; }
+    if code == 2 { return [72,137,248,72,41,240,195]; }
+    if code == 3 { return [72,137,248,72,15,175,198,195]; }
+    if code == 6 { return [72,137,248,72,33,240,195]; }
+    if code == 7 { return [72,137,248,72,9,240,195]; }
+    if code == 8 { return [72,137,248,72,49,240,195]; }
+    return [];
+}
+
+// The fixed layout keeps every nonzero field within one byte.
+// The remaining bytes of each ELF64 field are zero in the initial image.
+fn section(buf: [byte; 592], at: u64, name: byte, kind: byte, flags: byte,
+           offset: byte, size: byte, align: byte) -> (result: [byte; 592]) {
+    let a: [byte; 592] = replace(buf, at, name);
+    let b: [byte; 592] = replace(a, at + 4, kind);
+    let c: [byte; 592] = replace(b, at + 8, flags);
+    let d: [byte; 592] = replace(c, at + 24, offset);
+    let e: [byte; 592] = replace(d, at + 32, size);
+    return replace(e, at + 48, align);
+}
+
+fn object(opcode: u64, code: u64, intent: u64, bits: u64, signed_value: bool) -> (result: [byte; up_to 592]) {
+    let catalogue: [ops.Family; 12] = ops.catalogue();
+    let row: ops.Family = catalogue[0];
+    if opcode != row.opcode || !row.integer || row.arity != 2 || bits != 64 || signed_value { return []; }
+    if intent != row.intents[1].code || code == 0 || code > row.ops.len { return []; }
+    let which: ops.Op = row.ops[code - 1];
+    let text: [byte; up_to 8] = instruction(code);
+    if which.code != code || text.len == 0 || which.name.len > 3 { return []; }
+    // ELF64 little endian, ET_REL, EM_X86_64. Section headers begin at 208.
+    let blank: [byte; 592] = [0; 592];
+    let header: [byte; up_to 24] = [127,69,76,70,2,1,1,0,0,0,0,0,0,0,0,0,1,0,62,0,1,0,0,0];
+    let sizes: [byte; up_to 12] = [64,0,0,0,0,0,64,0,6,0,4,0];
+    let h: [byte; 592] = copy_span(blank, 0, header, 0, header.len);
+    let image: [byte; 592] = copy_span(replace(h, 40, 208), 52, sizes, 0, sizes.len);
+    let body: [byte; 592] = copy_span(image, 64, text, 0, text.len);
+    // Null symbol at 80, global STT_FUNC at 104 in section 1.
+    let sym: [byte; up_to 8] = [1,0,0,0,18,0,1,0];
+    let symbols: [byte; 592] = copy_span(body, 104, sym, 0, sym.len);
+    let sized: [byte; 592] = replace(symbols, 120, text.len as byte);
+    // NUL, mncs_u64_, operation name, NUL.
+    let prefix: [byte; up_to 10] = [0,109,110,99,115,95,117,54,52,95];
+    let names: [byte; 592] = copy_span(sized, 128, prefix, 0, prefix.len);
+    let named: [byte; 592] = copy_span(names, 138, which.name, 0, which.name.len);
+    let strings: [byte; up_to 64] = [0,46,116,101,120,116,0,46,115,121,109,116,97,98,0,46,115,116,114,116,97,98,0,46,115,104,115,116,114,116,97,98,0,46,110,111,116,101,46,71,78,85,45,115,116,97,99,107,0];
+    let ready: [byte; 592] = copy_span(named, 144, strings, 0, strings.len);
+    let code_section: [byte; 592] = section(ready, 272, 1, 1, 6, 64, text.len as byte, 16);
+    let table: [byte; 592] = section(code_section, 336, 7, 2, 0, 80, 48, 8);
+    let link: [byte; 592] = replace(replace(replace(table, 376, 3), 380, 1), 392, 24);
+    let strtab: [byte; 592] = section(link, 400, 15, 3, 0, 128, 14, 1);
+    let shstrtab: [byte; 592] = section(strtab, 464, 23, 3, 0, 144, strings.len as byte, 1);
+    let complete: [byte; 592] = section(shstrtab, 528, 33, 1, 0, 0, 0, 1);
+    return complete[0..592];
+}

@@ -38,7 +38,7 @@ def run_tool(name, payload):
     if not proof["closure"]:
         raise ValueError(f"empty {name} closure")
     destination = ROOT / ".build/gen9" / (name + ".elf")
-    emit_seed(destination, name, proof, proof["target"], name, {"artifact_type": 4_000_000, "c11_integer": 2_000_000, "c11_scalar": 3_000_000, "c11_rule": 2_000_000, "c11_input": 2_000_000, "c11_codec_visit": 2_000_000}.get(name, 1_000_000))
+    emit_seed(destination, name, proof, proof["target"], name, {"artifact_type": 4_194_304, "c11_integer": 2_000_000, "c11_scalar": 3_000_000, "c11_rule": 2_000_000, "c11_input": 2_000_000, "c11_codec_visit": 2_000_000}.get(name, 1_000_000))
     with tempfile.TemporaryDirectory() as directory:
         request = Path(directory) / "input"
         request.write_bytes(payload)

@@ -34,3 +34,24 @@ test signed_decimal_exponents() -> (result: TestResult) {
     return from_assertion(equals_bool(true, a.valid && b.valid && a.finite && b.finite
         && a.bits == 4609434218613702656 && b.bits == 4639481672377565184, 12089));
 }
+
+test lifecycle_authority() -> (result: TestResult) {
+    // process_run process_start process_observe process_cancel process_reap
+    let pages: [[byte; up_to 16]; up_to 5] = [
+        [112,114,111,99,101,115,115,95,114,117,110,32,112,114,111,99],
+        [101,115,115,95,115,116,97,114,116,32,112,114,111,99,101,115],
+        [115,95,111,98,115,101,114,118,101,32,112,114,111,99,101,115],
+        [115,95,99,97,110,99,101,108,32,112,114,111,99,101,115,115],
+        [95,114,101,97,112]
+    ];
+    let a: u64 = lex.op_slot_at<5,16>(pages,16,69,0,11);
+    let b: u64 = lex.op_slot_at<5,16>(pages,16,69,12,25);
+    let c: u64 = lex.op_slot_at<5,16>(pages,16,69,26,41);
+    let d: u64 = lex.op_slot_at<5,16>(pages,16,69,42,56);
+    let e: u64 = lex.op_slot_at<5,16>(pages,16,69,57,69);
+    let ok: bool = lex.op_effect_matches<5,16>(pages,16,69,e,0,11)
+        && !lex.op_effect_matches<5,16>(pages,16,69,b,12,25)
+        && lex.op_slot_at<5,16>(pages,16,69,57,68) == 5;
+    return from_assertion(equals_bool(true, ok && a == 32 && b == 33
+        && c == 34 && d == 35 && e == 36, 12096));
+}

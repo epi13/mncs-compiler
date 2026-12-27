@@ -203,6 +203,14 @@ fn named_operation(opcode: u64, code: u64, fields: u64, operands: u64, dst: Wire
             // structured_read
             return finish(w.append(prefix, [115,116,114,117,99,116,117,114,101,100,95,114,101,97,100,34,125,125]), 1, 0, 0);
         }
+        if code >= 32 && code <= 36 {
+            if operands != 1 || !(dst.valid) || dst.kind != 5 { return reject(14); }
+            if code == 32 { return finish(w.append(prefix, [112,114,111,99,101,115,115,95,114,117,110,34,125,125]), 1, 0, 0); } // process_run
+            if code == 33 { return finish(w.append(prefix, [112,114,111,99,101,115,115,95,115,116,97,114,116,34,125,125]), 1, 0, 0); } // process_start
+            if code == 34 { return finish(w.append(prefix, [112,114,111,99,101,115,115,95,111,98,115,101,114,118,101,34,125,125]), 1, 0, 0); } // process_observe
+            if code == 35 { return finish(w.append(prefix, [112,114,111,99,101,115,115,95,99,97,110,99,101,108,34,125,125]), 1, 0, 0); } // process_cancel
+            if code == 36 { return finish(w.append(prefix, [112,114,111,99,101,115,115,95,114,101,97,112,34,125,125]), 1, 0, 0); } // process_reap
+        }
         if code == 30 || code == 31 {
             if !(dst.valid) || dst.kind != 4 || dst.bits != 0 || dst.negative
                 || dst.mode != 2 || dst.size != 64 { return reject(14); }

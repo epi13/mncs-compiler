@@ -74,9 +74,24 @@ fn scalar_pattern_valid_int(width: u64, signed: bool, negative: bool, value: u64
     }
     return false;
 }
+// Match a complete intrinsic across source page boundaries.
+fn process_span<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64, expected: [byte; up_to 24]) -> (result: bool) {
+    if end < start || end > total || end - start != expected.len { return false; }
+    iterate i up_to 24 carrying ok: bool = true {
+        if i >= expected.len { return ok; }
+        if segment.byte_at_global<P, N>(pages, stride, total, start + i) != (expected[i] as u64) { return false; }
+        next ok = true;
+    }
+    return true;
+}
 fn op_slot_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, ns: u64, ne: u64) -> (result: u64) {
     if ne < ns { return 5; }
     let len: u64 = ne - ns;
+    if len == 11 && process_span<P, N>(pages, stride, total, ns, ne, [112,114,111,99,101,115,115,95,114,117,110]) { return 32; } // process_run
+    if len == 13 && process_span<P, N>(pages, stride, total, ns, ne, [112,114,111,99,101,115,115,95,115,116,97,114,116]) { return 33; } // process_start
+    if len == 15 && process_span<P, N>(pages, stride, total, ns, ne, [112,114,111,99,101,115,115,95,111,98,115,101,114,118,101]) { return 34; } // process_observe
+    if len == 14 && process_span<P, N>(pages, stride, total, ns, ne, [112,114,111,99,101,115,115,95,99,97,110,99,101,108]) { return 35; } // process_cancel
+    if len == 12 && process_span<P, N>(pages, stride, total, ns, ne, [112,114,111,99,101,115,115,95,114,101,97,112]) { return 36; } // process_reap
     if len == 3 { return op_slot_len3<P, N>(pages, stride, total, ns); }
     if len == 8 { return op_slot_len8<P, N>(pages, stride, total, ns); }
     if len == 10 { return op_slot_len10<P, N>(pages, stride, total, ns); }
@@ -801,6 +816,7 @@ fn op_effect_matches<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: 
     if ke < ks { return false; }
     let len: u64 = ke - ks;
     if slot == 0 || slot == 3 || slot == 4 || slot == 23 || slot == 24 || slot == 30 { return op_span_is_fs_list<P, N>(pages, stride, total, ks, ke); }
+    if slot >= 32 && slot <= 36 { return process_span<P, N>(pages, stride, total, ks, ke, [112,114,111,99,101,115,115,95,114,117,110]); }
     if slot == 31 { return len == 7 && span_is_fs_read<P, N>(pages, stride, total, ks); }
     if slot == 1 { return len == 15 && span_is_structured_read<P, N>(pages, stride, total, ks); }
     if slot == 2 { return len == 16 && span_is_structured_write<P, N>(pages, stride, total, ks); }

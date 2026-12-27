@@ -1,0 +1,26 @@
+mncs 0.19;
+module mncs.compiler.tests.elf64_leaf;
+use mncs.compiler.elf64_leaf.v1 as elf;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+test elf_header_and_symbol() -> (result: TestResult) {
+    let a: [byte; up_to 592] = elf.object(3, 1, 2, 64, false);
+    let m: [byte; up_to 592] = elf.object(3, 3, 2, 64, false);
+    let ok: bool = a.len == 592 && m.len == 592 && a[0] == 127 && a[1] == 69
+        && a[16] == 1 && a[18] == 62 && a[40] == 208 && a[60] == 6
+        && a[108] == 18 && a[110] == 1 && a[120] == 7 && m[120] == 8
+        && a[70] == 195 && m[71] == 195 && a[138] == 97 && m[138] == 109
+        && a[304] == 7 && m[304] == 8 && a[376] == 3 && a[392] == 24;
+    return from_assertion(equals_bool(true, ok, 12094));
+}
+
+test reject_unsupported_leaf() -> (result: TestResult) {
+    let host: [byte; up_to 592] = elf.object(31, 1, 2, 64, false);
+    let checked: [byte; up_to 592] = elf.object(3, 1, 1, 64, false);
+    let div: [byte; up_to 592] = elf.object(3, 4, 2, 64, false);
+    let narrow: [byte; up_to 592] = elf.object(3, 1, 2, 32, false);
+    let negative: [byte; up_to 592] = elf.object(3, 1, 2, 64, true);
+    return from_assertion(equals_bool(true, host.len == 0 && checked.len == 0
+        && div.len == 0 && narrow.len == 0 && negative.len == 0, 12095));
+}

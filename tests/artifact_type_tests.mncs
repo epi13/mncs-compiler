@@ -163,3 +163,19 @@ test call_grant_binding() -> (result: TestResult) {
     return from_assertion(equals_bool(true, plain.error == 0 && guarded.error == 0
         && guarded.data.len == plain.data.len + 4 && extra.error == 14, 12086));
 }
+
+test process_host_calls() -> (result: TestResult) {
+    let rec: ty.WireType = wire(5, 0, 0);
+    let run: ty.Encoding = ty.encode(31, 32, 1, false, 1, rec, rec);
+    let start: ty.Encoding = ty.encode(31, 33, 1, false, 1, rec, rec);
+    let observe: ty.Encoding = ty.encode(31, 34, 1, false, 1, rec, rec);
+    let cancel: ty.Encoding = ty.encode(31, 35, 1, false, 1, rec, rec);
+    let reap: ty.Encoding = ty.encode(31, 36, 1, false, 1, rec, rec);
+    let unbound: ty.Encoding = ty.encode(31, 32, 0, false, 1, rec, rec);
+    let wrong: ty.Encoding = ty.encode(31, 36, 1, false, 1, rec, wire(3, 0, 0));
+    let extra: ty.Encoding = ty.encode(31, 34, 1, false, 2, rec, rec);
+    return from_assertion(equals_bool(true, run.error == 0 && start.error == 0
+        && observe.error == 0 && cancel.error == 0 && reap.error == 0
+        && run.data != start.data && observe.data != cancel.data && cancel.data != reap.data
+        && unbound.error == 14 && wrong.error == 14 && extra.error == 14, 12090));
+}
