@@ -101,3 +101,31 @@ invalid descriptor, transport error or invalid reply. The loop is serial
 and blocking. Use supervisor deadlines for untrusted peers. There is no
 in-flight cancellation or general LSP implementation. The Platform probe
 used a private pure handler adapted from its corrected response functions.
+
+## Native compilation from source files
+
+Build the source entry with the same pinned inputs and add --sources to
+--raw. The resulting executable accepts source descriptors and pages
+instead of a previously prepared project snapshot. The Fedora driver
+copies each regular file once into private temporary storage. It supplies
+the labels, lengths, 1024-byte pages and target. The MNCS project planner
+validates the layout and computes the fingerprint. The compiler builds
+the typed project, verifies the closure and emits the sealed image.
+The driver checks the payload digest and uses an exclusive hard link to
+publish a new file. Grant effects only against an independent reviewed pin.
+
+```sh
+python3 tools/build_full_image.py --compiler "$PARENT" --vm "$VM" \
+  --stdlib "$STD" --sources --raw --cc clang --output ./source-compiler
+tools/compile_sources.sh ./source-compiler \
+  mncs:0.2:function:mncs.platform.fs_durable.v1::fs_durable_replace \
+  ./replace.bin "$PLATFORM/fs_durable.mncs"
+tools/test_source_image.sh ./source-compiler "$PLATFORM" "$PROCESS" \
+  "$VM_REPO/tests/live/children.mncs"
+```
+
+The last two commands need Bash and GNU core utilities. They require
+no Python, external project-input seed, archival VM, C compiler or JSON
+adapter. First construction still uses those bootstrap tools. The raw
+entry assumes trusted, bounded binary transport. Use the file driver for
+untrusted file contents. An output digest alone never confers authority.

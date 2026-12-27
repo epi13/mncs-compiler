@@ -1,0 +1,34 @@
+mncs 0.19;
+module mncs.compiler.source_image.v1;
+use mncs.compiler.project_wire.v1 as wire;
+use mncs.compiler.project.v1 as project;
+use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.full_image.v1 as image;
+
+// Input is just ordered file labels, sizes, byte pages and the target.
+// The existing project planner validates page boundaries and hashes the
+// live source bytes. Neither a fingerprint nor a root index is supplied.
+record Sources { items: [project.ProjectSource;64], at: u64 }
+fn compile_sources(inputs: [wire.Input; up_to 64], pages: [[byte; up_to 1024]; up_to 4096],
+                   name: [byte; up_to 512]) -> (result: [byte; up_to 4096]) {
+    let checked: wire.Snapshot = wire.snapshot(inputs,name,pages);
+    let plan: wire.Plan = checked.plan;
+    if plan.error != 0 || plan.header.len != 80 || inputs.len == 0 { return []; }
+    let blank: project.ProjectSource = project.ProjectSource {
+        source_id: [], source_path: [], page_start: 0, page_count: 0, stride: 0, total: 0 };
+    iterate i over inputs carrying s: Sources = Sources { items: [blank;64], at: 0 } {
+        let file: wire.Input = inputs[i];
+        let count: u64 = (file.size + plan.stride - 1) / plan.stride;
+        let row: project.ProjectSource = project.ProjectSource { source_id: file.key, source_path: file.key,
+            page_start: s.at, page_count: count, stride: plan.stride, total: file.size };
+        next s = Sources { items: replace(s.items,i,row), at: s.at + count };
+    }
+    let rows: [project.ProjectSource;64] = s.items;
+    let header: [byte; up_to 560] = plan.header;
+    let snapshot: project.ProjectSnapshot = project.ProjectSnapshot {
+        fingerprint: header[8..72], sources: rows[0..inputs.len] };
+    let zero: [byte;512] = [0;512];
+    let target: decl.SemanticIdentity = decl.SemanticIdentity {
+        bytes: copy_span(zero,0,name,0,name.len), len: name.len, valid: true };
+    return image.compile_image(snapshot,pages,inputs.len-1,target);
+}

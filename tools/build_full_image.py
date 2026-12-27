@@ -12,7 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGET = "mncs:0.2:function:mncs.compiler.full_image.v1::compile_image"
 
 
-def closure(std):
+SOURCE_TARGET = "mncs:0.2:function:mncs.compiler.source_image.v1::compile_sources"
+
+
+def closure(std, sources=False):
     labels = [s["source_id"] for s in json.loads(gen9.GEN10.read_bytes())["sources"]]
     src = ROOT / "src/compiler"
     files = [(label, ((std if i < 3 else src) / label[3:]).read_bytes())
@@ -20,6 +23,9 @@ def closure(std):
     for name, base in [("10_encoding.mncs", std), ("10_sha256.mncs", std),
                        ("11_image_fields.mncs", src), ("12_full_image.mncs", src)]:
         files.append((name, (base / name[3:]).read_bytes()))
+    if sources:
+        for name in ("13_artifact_digest.mncs", "14_project_wire.mncs", "15_source_image.mncs"):
+            files.append((name, (src / name[3:]).read_bytes()))
     return files
 
 
@@ -30,14 +36,16 @@ def main():
     parser.add_argument("--cc", default="gcc")
     parser.add_argument("--raw", action="store_true", help="write the sealed bytes directly")
     parser.add_argument("--export-c", type=Path, help="retain the admitted translation unit for offline rebuilding")
+    parser.add_argument("--sources", action="store_true", help="construct the snapshot from file descriptors and pages")
     args = parser.parse_args()
+    target = SOURCE_TARGET if args.sources else TARGET
     parent = json.loads((ROOT / "evidence/gen10-native/session-20261227.json").read_bytes())
     expected = parent["self_rebuild"]["sha256"]["candidate.elf"]
     binary = args.compiler.read_bytes()
     if gen9.digest(binary) != expected:
         parser.error("compiler does not match the verified session parent")
-    files = closure(args.stdlib)
-    request, hashes = gen9.project_snapshot(files, TARGET)
+    files = closure(args.stdlib, args.sources)
+    request, hashes = gen9.project_snapshot(files, target)
     entry = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]["entry_id"]
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -61,7 +69,7 @@ def main():
             raise ValueError("serializer identity was not admitted")
         emitter = c11.C11Emitter(c11.decode_dag_ssa_module(product), bootstrap_compat=True, seed_name="full")
         code = work / "full.c"
-        code.write_text(emitter.emit_runtime_binary(TARGET, raw_bytes=args.raw))
+        code.write_text(emitter.emit_runtime_binary(target, raw_bytes=args.raw))
         if args.export_c:
             with args.export_c.open("xb") as stream:
                 stream.write(code.read_bytes())
@@ -71,7 +79,7 @@ def main():
             stream.write(native.read_bytes())
         args.output.chmod(0o700)
         print(json.dumps(dict(artifact=product["artifact_id"], sha256=gen9.digest(native.read_bytes()),
-                              parent=expected, closure=hashes, cc=args.cc, raw=args.raw,
+                              parent=expected, closure=hashes, cc=args.cc, raw=args.raw, target=target,
                               translation_unit=gen9.digest(code.read_bytes()))))
 
 
