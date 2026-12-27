@@ -37,9 +37,43 @@ fn bind_item(s: State, walker: walk.State, row: walk.Node, kind: u64,
     return State { walker: next_path, items: replace(s.items, s.size, item), size: s.size + 1 };
 }
 
+// Schema indices fit in 24 bits. The reserved frame below a case root
+// remembers its ordinal and whether the next boundary opens or closes it.
+// Keeping it on the stack also preserves it across deep ancestor spills.
+fn boundary(s: State, f: walk.Frame, first: u64, total: u64, count: u64) -> (result: State) {
+    let w: walk.State = s.walker;
+    let marker: wire.Item = wire.Item { kind: 6, negative: false, run: [], value: 0 };
+    if f.step == 0 && first == 0 {
+        let start: walk.Frame = walk.Frame { ..f, step: 1 };
+        let opened: walk.State = walk.State { ..w, stack: replace(w.stack, 0, start) };
+        return State { walker: opened, items: replace(s.items, s.size, marker), size: s.size + 1 };
+    }
+    if f.step == 2 {
+        let after: walk.Frame = walk.Frame { ..f, step: 1, node: f.node + 1 };
+        let done: walk.State = walk.State { ..w, stack: replace(w.stack, 0, after) };
+        let end_case: wire.Item = wire.Item { ..marker, kind: 8 };
+        return State { walker: done, items: replace(s.items, s.size, end_case), size: s.size + 1 };
+    }
+    if f.node == count {
+        let stop: walk.State = walk.State { ..w, depth: 0 };
+        if first + count < total { return State { ..s, walker: stop }; }
+        let trailer: wire.Item = wire.Item { ..marker, kind: 9 };
+        return State { walker: stop, items: replace(s.items, s.size, trailer), size: s.size + 1 };
+    }
+    let close: walk.Frame = walk.Frame { ..f, step: 2 };
+    let root: walk.Frame = walk.Frame { node: f.node, schema: 0, step: 0 };
+    let stack: [walk.Frame; 256] = replace(w.stack, 0, close);
+    let entered: walk.State = walk.State { ..w, stack: replace(stack, 1, root), depth: 2 };
+    let label: wire.Item = wire.Item { ..marker, kind: 7, value: first + f.node };
+    return State { walker: entered, items: replace(s.items, s.size, label), size: s.size + 1 };
+}
+
 fn advance(s: State, types: [[walk.Node; up_to 4096]; up_to 4096],
            nodes: [[walk.Node; up_to 4096]; up_to 4096],
-           runs: [[Run; up_to 4096]; up_to 4096]) -> (result: State) {
+           runs: [[Run; up_to 4096]; up_to 4096],
+           first: u64, total: u64, count: u64) -> (result: State) {
+    let f: walk.Frame = s.walker.stack[s.walker.depth - 1];
+    if f.schema == 16777216 { return boundary(s, f, first, total, count); }
     let walker: walk.State = walk.advance(s.walker, types, nodes);
     if walker.size == 0 { return State { ..s, walker: walker }; }
     let action: u64 = walker.actions[0];
@@ -56,14 +90,10 @@ fn finish(s: State, literal: bool) -> (result: Page) {
 
 fn emit(types: [[walk.Node; up_to 4096]; up_to 4096], nodes: [[walk.Node; up_to 4096]; up_to 4096],
         runs: [[Run; up_to 4096]; up_to 4096],
-        frames: [walk.Frame; up_to 128], literal: bool, marker: u64, index: u64) -> (result: Page) {
-    if marker != 0 {
-        if !literal || marker < 6 || marker > 9 { return Page { frames: [], chunks: [], error: 0, invalid: 1 }; }
-        return Page { frames: [], chunks: [wire.driver(marker, index)], error: 0, invalid: 0 };
-    }
-    let zero: walk.Frame = walk.Frame { node: 0, schema: 0, step: 0 };
+        frames: [walk.Frame; up_to 128], literal: bool, first: u64, total: u64, count: u64) -> (result: Page) {
+    let zero: walk.Frame = walk.Frame { node: 0, schema: select(literal, 16777216, 0), step: 0 };
     let blank: [walk.Frame; 256] = [zero; 256];
-    let walker: walk.State = walk.State { stack: copy_span(blank, 0, frames, 0, frames.len), depth: frames.len,
+    let walker: walk.State = walk.State { stack: copy_span(blank, 0, frames, 0, frames.len), depth: select(frames.len == 0, 1, frames.len),
         actions: [0; 512], size: 0, error: 0 };
     let unused: wire.Item = wire.Item { kind: 0, negative: false, run: [], value: 0 };
     let init: State = State { walker: walker, items: [unused; 256], size: 0 };
@@ -71,7 +101,7 @@ fn emit(types: [[walk.Node; up_to 4096]; up_to 4096], nodes: [[walk.Node; up_to 
         if s.walker.error != 0 || s.walker.depth == 0 || s.walker.depth == 256 || s.size == 256 {
             return finish(s, literal);
         }
-        next s = advance(s, types, nodes, runs);
+        next s = advance(s, types, nodes, runs, first, total, count);
     }
     return finish(s, literal);
 }

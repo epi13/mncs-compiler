@@ -9,7 +9,7 @@ test negative_word() -> (result: TestResult) {
     let ty: walk.Node = walk.Node { base: 0, count: 0, key: 0, kind: 4, value: 0 };
     let v: walk.Node = walk.Node { ..ty, kind: 3, base: 1, value: 2 };
     let f: walk.Frame = walk.Frame { node: 0, schema: 0, step: 0 };
-    let p: codec.Page = codec.emit([[ty]], [[v]], [], [f], false, 0, 0);
+    let p: codec.Page = codec.emit([[ty]], [[v]], [], [f], false, 0, 1, 1);
     return from_assertion(equals_bool(true, p.error == 0 && p.invalid == 0 && p.frames.len == 0 &&
         p.chunks[0].data.len == 8 && p.chunks[0].data[0] == 254 && p.chunks[0].data[7] == 255, 12111));
 }
@@ -18,6 +18,16 @@ test invalid_byte() -> (result: TestResult) {
     let ty: walk.Node = walk.Node { base: 0, count: 0, key: 0, kind: 2, value: 0 };
     let v: walk.Node = walk.Node { ..ty, kind: 0, value: 256 };
     let f: walk.Frame = walk.Frame { node: 0, schema: 0, step: 0 };
-    let p: codec.Page = codec.emit([[ty]], [[v]], [], [f], false, 0, 0);
+    let p: codec.Page = codec.emit([[ty]], [[v]], [], [f], false, 0, 1, 1);
     return from_assertion(equals_bool(true, p.error == 0 && p.invalid == 1, 12112));
+}
+
+test case_boundaries() -> (result: TestResult) {
+    let ty: walk.Node = walk.Node { base: 0, count: 0, key: 0, kind: 6, value: 0 };
+    let start: codec.Page = codec.emit([[ty]], [[ty]], [], [], true, 0, 2, 1);
+    let end_page: codec.Page = codec.emit([[ty]], [[ty]], [], [], true, 1, 2, 1);
+    let empty: codec.Page = codec.emit([[ty]], [], [], [], true, 0, 0, 0);
+    return from_assertion(equals_bool(true, start.chunks.len == 3 && end_page.chunks.len == 3 &&
+        empty.chunks.len == 2 && start.chunks[0].data == empty.chunks[0].data &&
+        end_page.chunks[2].data == empty.chunks[1].data && start.chunks[1].data != end_page.chunks[0].data, 12113));
 }

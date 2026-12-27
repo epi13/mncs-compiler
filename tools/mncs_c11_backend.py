@@ -599,9 +599,13 @@ def _control_schedule(blocks, regions, edges, frozen=False):
     return indices, labels, entries
 
 
+class _WireCapacity(C11LoweringError):
+    """A batch can be retried with fewer roots."""
+
+
 def _walk_table(rows):
     if len(rows) > 4096 * 4096:
-        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "argument table exceeds native capacity")
+        raise _WireCapacity("REFUSED_UNSUPPORTED_OP", "argument table exceeds native capacity")
     data = bytearray(struct.pack("<Q", (len(rows) + 4095) // 4096))
     for start in range(0, len(rows), 4096):
         page = rows[start:start + 4096]
@@ -611,10 +615,10 @@ def _walk_table(rows):
     return data
 
 
-def _argument_values(args, keys):
+def _argument_values(roots, keys):
     # Flatten only the observed wire containers. No type information or
     # traversal decisions are needed to build this random-access table.
-    pending = [(0, {"record": {"fields": dict(enumerate(args))}})]
+    pending = [(0, {"record": {"fields": dict(enumerate(args))}}) for args in roots]
     rows, runs, orders = [], [], {}
     for key, item in pending:
         base = len(pending)
@@ -679,7 +683,7 @@ def _argument_values(args, keys):
         rows.append((base, count, key, tag, number))
     from gen9 import sequence, u64
     if len(runs) > 4096 * 4096:
-        raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "argument runs exceed native capacity")
+        raise _WireCapacity("REFUSED_UNSUPPORTED_OP", "argument runs exceed native capacity")
     data = bytearray(_walk_table(rows))
     data.extend(u64((len(runs) + 4095) // 4096))
     for start in range(0, len(runs), 4096):
@@ -690,18 +694,18 @@ def _argument_values(args, keys):
     return bytes(data)
 
 
-def _wire_pages(tables, literal):
+def _wire_pages(tables, literal, first, total, count):
     from bootstrap_gen9 import run_tool
 
     out = bytearray()
     offset = 0
-    frames = [(0, 0, 0)]
-    while frames:
+    frames = []
+    while True:
         # A page can push another 128 frames. Spill older ancestors intact.
         active = frames[-128:]
         del frames[-128:]
         request = struct.pack("<Q", len(active)) + b"".join(struct.pack("<3Q", *f) for f in active)
-        page = run_tool("c11_wire", tables + request + struct.pack("<?QQ", literal, 0, 0))
+        page = run_tool("c11_wire", tables + request + struct.pack("<?QQQ", literal, first, total, count))
         if page["error"]:
             message = {1: "argument type mismatch", 2: "unknown argument variant",
                        3: "missing argument field", 4: "argument sequence bound mismatch"}
@@ -713,15 +717,8 @@ def _wire_pages(tables, literal):
         for chunk in page["chunks"]:
             out.extend(chunk["data"])
         offset += len(page["chunks"])
-    return bytes(out)
-
-
-@lru_cache(maxsize=256)
-def _wire_marker(marker, index=0):
-    from bootstrap_gen9 import run_tool
-
-    page = run_tool("c11_wire", bytes(32) + struct.pack("<?QQ", True, marker, index))
-    return bytes(page["chunks"][0]["data"])
+        if not frames:
+            return bytes(out)
 
 
 @lru_cache(maxsize=1)
@@ -1292,25 +1289,29 @@ class C11Emitter:
             rows.extend((0, 0, key, 0, child) for key, child in edges)
         return _walk_table(rows)
 
-    def _wire_arguments(self, entry, args, literal):
+    def _wire_arguments(self, entry, roots, literal):
         inputs = entry.get("inputs", [])
-        if len(args) != len(inputs):
+        if any(len(args) != len(inputs) for args in roots):
             raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "entry argument count mismatch")
         keys = {}
         types = self._argument_schema(inputs, keys)
-        return _wire_pages(types + _argument_values(args, keys), literal)
 
-    def _wire_cases(self, entry, cases):
-        out = bytearray(_wire_marker(6))
-        for index, (_, args) in enumerate(cases):
-            out.extend(_wire_marker(7, index))
-            out.extend(self._wire_arguments(entry, args, True))
-            out.extend(_wire_marker(8))
-        out.extend(_wire_marker(9))
-        return bytes(out)
+        def batch(first, group):
+            try:
+                values = _argument_values(group, keys)
+            except _WireCapacity:
+                if len(group) < 2:
+                    raise
+                mid = len(group) // 2
+                return batch(first, group[:mid]) + batch(first + mid, group[mid:])
+            return _wire_pages(types + values, literal, first, len(roots), len(group))
+
+        # Bound retransmission on large suites. An empty suite still emits
+        # the switch and its default branch.
+        return b"".join(batch(i, roots[i:i + 128]) for i in range(0, max(1, len(roots)), 128))
 
     def encode_wire_args_binary(self, entry_fn_id: str, wire_args: list[dict[str, Any]]) -> bytes:
-        return self._wire_arguments(self.fn_by_id[entry_fn_id], wire_args, False)
+        return self._wire_arguments(self.fn_by_id[entry_fn_id], [wire_args], False)
 
     def emit_program(self, entry_fn_id: str, cases: list[tuple[str, list[dict[str, Any]]]]) -> str:
         """Embed typed case data and share the standalone driver's input reader."""
@@ -1409,7 +1410,7 @@ class C11Emitter:
         reader, main, *checks = (sections[i] for i in plan["driver"])
         argument, invoke = sections[plan["argument"]], sections[plan["invoke"]]
         if cases is not None:
-            main = self._wire_cases(entry_fn, cases).decode("ascii")
+            main = self._wire_arguments(entry_fn, [args for _, args in cases], True).decode("ascii")
         # Preserve logical line indices used to name generated temporaries.
         driver = [reader, *main.splitlines()]
         call_args = []

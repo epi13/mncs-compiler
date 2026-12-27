@@ -92,9 +92,23 @@ Embedded adapters and the JSON byte-page writer use live plans.
 
 The [wire encoder](../src/compiler/c11_wire.mncs) imports the argument
 walker and serializer. It consumes actions in the same process, including
-partial byte runs that resume on another page. The host supplies tables,
-keeps spilled frames and joins finished chunks. Building a standalone
+partial byte runs that resume on another page. Schema indices use 24 bits,
+so frame schema 16777216 is reserved for embedded case sequencing.
+An empty stack starts a batch. Its first ordinal, root count and suite
+size determine whether to emit the switch header and default branch.
+The host supplies tables, keeps spilled frames and joins finished chunks.
+Building a standalone
 runtime needs no case inputs, so this tool requires no bootstrap projection.
+
+**Open compiler pressure on record equality.** In the Gen 10 closure
+for [case_boundaries](../tests/c11_wire_tests.mncs), comparing the returned
+chunks directly (for example, `start.chunks[0] == empty.chunks[0]`) causes
+native VM emission to reject the project with error 1 and no location.
+Removing `.data` from the three chunk comparisons reproduces this with
+the wire test command in the [generation guide](../docs/GENERATION-9.md).
+Comparing the byte sequences covers the only current field. Future fields
+would need separate assertions. This affects test authoring. Compiler
+diagnostics should identify the unsupported comparison and its type.
 
 An in-process cache of decimal spellings and suffixes holds immutable
 results for at most 1024 Nat tuples. A second cache holds up to

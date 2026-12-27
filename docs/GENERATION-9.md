@@ -290,6 +290,15 @@ labels stay outside generated C. Both drivers now use the same typed
 reader, function call and result writer. Incorrect argument counts and
 out-of-range scalar bytes are rejected before running the program.
 
+Embedded cases share one schema. The adapter sends at most 128 roots
+per batch and splits a batch if its tables exceed capacity. The encoder
+writes the switch, case labels, per-case data and default branch. A
+reserved frame below the active root preserves the case index and
+opening or closing step when traversal spills. An empty suite still
+produces a valid switch. The [case replay](../evidence/gen10-native/case-replay.json)
+compares binary and embedded bytes for 270 inputs and checks all 257
+branches of a compiled byte echo program.
+
 Each table holds at most 4,096 pages of 4,096 nodes. The walker
 performs up to 512 steps per call. It returns pending frames with each
 page of encoded chunks. The adapter keeps older frames while the walker works

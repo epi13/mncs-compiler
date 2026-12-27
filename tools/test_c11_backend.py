@@ -1040,6 +1040,18 @@ int main(int argc, char **argv) {
                     self.assertEqual(reply.returncode, 0 if n in valid else 42)
                 self.assertEqual(subprocess.run([exe, "4", "null"], capture_output=True).returncode, 42)
 
+    def test_embedded_case_batch_boundaries(self):
+        fn = dict(identity="f", semantic_identity="m::f", inputs=[dict(ty="byte")])
+        emitter = c11.C11Emitter(dict(functions=[fn]))
+        for count in (0, 1, 128, 129, 257):
+            roots = [[i % 256] for i in range(count)]
+            source = emitter._wire_arguments(fn, roots, True).decode("ascii")
+            self.assertEqual(source.count("switch ("), 1)
+            self.assertEqual(source.count("default:"), 1)
+            self.assertEqual([int(line.split()[1][:-1]) for line in source.splitlines()
+                              if line.startswith("    case ")], list(range(count)))
+            self.assertEqual(source.count("break;"), count)
+
     def test_wire_byte_runs_resume_inside_a_sequence(self):
         import struct
         data = bytes(range(256)) * 260 + b"end"
