@@ -58,3 +58,13 @@ and typed paths at SHA-256
 It passed 1,168 input pairs, refused 16 short records and preserved the
 existing output on retry. The installed runner remains necessary. The
 scalar profile still excludes loops, function calls and guest effects.
+
+## Direct metered loop
+
+At 7cc7f6f the uncached fold source application completed in 10:20.36
+with 11,404,836 KiB peak RSS under the 12 GiB limit. The 990-byte ELF
+passed 1,168 input pairs and 16 short-input refusals. A second publication
+preserved the existing file. The later e1b9246 typed, binary application
+and staged runs produced the same fold executable and additionally
+qualified internal calls. The direct source run covered fold only.
+Construction memory remains high.

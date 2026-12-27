@@ -1,0 +1,108 @@
+{
+  "schema": "mncs.compiler.gen10-scalar-control/1",
+  "experimental": true,
+  "platform": "Linux AMD64",
+  "compiler": "e1b92463bd3644342672fc42a1def138481d13e9",
+  "vm": "d317abc2f47bc8dce25188c241bc0cf1c5480426",
+  "stdlib": "90eaa0c5a94355ab7f3ecaf46c0f93c79d62e4b0",
+  "files_sha256": "ac04715cf6552f16c6cae7551c6358468c46cfd6b5b0cc8882b6d0cd1bd5c8fb",
+  "runner_sha256": "bc370c85ddddad5acaedd0c0339652c8089abe5273657ad1fc9c91d1e48413dd",
+  "profiles": [
+    "typed",
+    "binary application",
+    "supervised staged source"
+  ],
+  "pairs_per_case_per_profile": 1168,
+  "short_inputs_per_case_per_profile": 16,
+  "typed_and_application_rejections": {
+    "invalid_regions": 5,
+    "malformed_control_flow": 8,
+    "malformed_calls": 9
+  },
+  "direct_source": {
+    "compiler": "7cc7f6f80f720a7a45d1a05d837720ff5b3c55d6",
+    "case": "fold",
+    "elapsed": "10:20.36",
+    "peak_rss_kib": 11404836,
+    "existing_output_preserved": true
+  },
+  "cases": {
+    "mix": {
+      "bytes": 366,
+      "sha256": "db96be292bd0dab367bb9dcbc926a343dc895ea3e220a27b83674a76b0d56ddd",
+      "image_pin": "196c837af001c555f64355b709306df817be345b8f1a6071b4b93e8547e70389",
+      "source": "native_chain.mncs"
+    },
+    "reuse": {
+      "bytes": 427,
+      "sha256": "e86b0dd196e82fbd93b7c0fc817c1b5d15f0be991e319e2ce2572ef38091e3b8",
+      "image_pin": "e490e726bf8176ab96605608cb89df3fbed1b91200e8a7b680613f53869c42d3",
+      "source": "native_chain.mncs"
+    },
+    "checked": {
+      "bytes": 301,
+      "sha256": "93f77406ab1d971523c2b6dd03115f0be1418cac191df0debf8f8aaf259cdc92",
+      "image_pin": "b504098de16ddf88c7c830a82b84f4a6663f72e95bfba7822fe854fb7c813cdf",
+      "source": "native_chain.mncs"
+    },
+    "fold": {
+      "bytes": 990,
+      "sha256": "058b86f45b3a302363b1c06af9a22bb35ece83d8c21b9a955f17d1340e688ab0",
+      "image_pin": "4ee5188e9dab4fb8b84445ee5880e7f3acee70d10e60a97fbfb37a143db9f4b2",
+      "source": "native_branch.mncs"
+    },
+    "distance": {
+      "bytes": 616,
+      "sha256": "5283d774dedd1ca8884fa0ce63100f514a0577ba7a56a153a3b392e18dea91cc",
+      "image_pin": "95b633cc6a5a7c2471cc17f9dc500638f05180f0904f3ab2126047ca35c78357",
+      "source": "native_branch.mncs"
+    },
+    "maximum": {
+      "bytes": 329,
+      "sha256": "a301f594ee71955b42ca87c11ac2ea21597e6cbdeec4bdd5861311d8bf8f1c04",
+      "image_pin": "9e77b643590f6c37f67fb943f2ff2f399979b97684c63dc2e7225afd1a3259de",
+      "source": "native_branch.mncs"
+    },
+    "classify": {
+      "bytes": 909,
+      "sha256": "3131e4f98a3938b983b654f744069f60a8bcd1556724cd36d5e73386fda9554d",
+      "image_pin": "0cbbdd617ad0715aa7d3e3e4f48004ca821deaa0335b933f0087150e3268f85e",
+      "source": "native_branch.mncs"
+    },
+    "flags": {
+      "bytes": 503,
+      "sha256": "5fa8680f570d245b9557d16c1cea703b26824b7a8ac1556d4b5e9c08975d32e9",
+      "image_pin": "16fba4dac8375b71c612ae180952bd662ca799109e6adf29cebb739e490c9bfa",
+      "source": "native_branch.mncs"
+    },
+    "power": {
+      "bytes": 1014,
+      "sha256": "22a8fc8c36130171982593c9b83b791b6ec43a32270d432c0a69b292af2f050e",
+      "image_pin": "ef69fd17a5160be524c94b23593d31eeb10e6eddbc7487d5dc22fe929ed1ce6b",
+      "source": "calls.mncs"
+    },
+    "combine": {
+      "bytes": 431,
+      "sha256": "ee70346b50c590832c8cfc53619ab566ac64df02361d67db3d77e30b677c6397",
+      "image_pin": "2a637eacf3b0b7943155d02471789aa5914d86f109066e289da2a915ee976693",
+      "source": "calls.mncs"
+    },
+    "nested": {
+      "bytes": 486,
+      "sha256": "31c80d9fbb03857698be877116b3b3d6142b3349b598f586189a552dcbd48b20",
+      "image_pin": "45d11c7372cb73b2eb8a7c51140340e05bf2b883b047c24b13efb1c05107f789",
+      "source": "calls.mncs"
+    },
+    "choose": {
+      "bytes": 614,
+      "sha256": "d1cedd11c5ae70d05123ebca7978054a49353d38261471f2d866db7cc9d8a890",
+      "image_pin": "a94d18e61a45964695a4259123482da8ac4a48f488eb118e4c8d910070b6feb0",
+      "source": "calls.mncs"
+    }
+  },
+  "limitations": [
+    "Direct source still uses the installed Gen-10 runner.",
+    "The three full suites depend on the pinned files compiler.",
+    "Only the scalar profile in tools/native_image is qualified."
+  ]
+}

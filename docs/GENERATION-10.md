@@ -475,3 +475,19 @@ register is caller-saved RCX. Checked, signed and narrower shifts remain
 outside this profile. On Linux x86-64 run python3 tools/test_elf_shifts.py
 to exercise 512 full-width linked calls and six independently emitted
 static executables. The latter expose only the low exit byte.
+
+## Scalar control flow and internal calls, 2026-12-27
+
+The experimental [native image emitter](../tools/native_image/README.md)
+now constructs Linux AMD64 filters with metered iteration, checked u64
+addition and direct calls to later helpers. The compiler emits a separate
+frame per helper. The power case calls a helper six times from a loop and
+fits the binary application boundary at 1,014 bytes.
+
+The [qualification record](../evidence/gen10-native/scalar-control-20261227.json)
+pins the source image and ELF for each of 12 cases. Each of the typed,
+binary application and supervised staged paths passed 14,016 input pairs
+and 192 short-input checks. These suites use the pinned files compiler.
+The separate direct fold test runs through the installed Gen-10 application
+runner and bypasses the files compiler. These measurements do not establish
+compiler self-construction or authorize promotion.
