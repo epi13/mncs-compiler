@@ -1,0 +1,74 @@
+mncs 0.19;
+module mncs.compiler.artifact_instruction.v1;
+
+// Phase one selects transport inputs without inspecting opaque identities.
+// Routes: typed, scalar, call, read, nominal. A nominal request selects
+// its schema table (5 record, 7 finite) and source or result type.
+// Phase two selects ordered slots after the adapter has looked up the row.
+// Slots: 1 type, 2 explicit variant, 3 schema variant, 4 explicit names,
+// 5 schema names, 6 explicit field, 7 indexed schema field.
+record Plan {
+    route: u64, table: u64, result_type: bool, code: bool, immediate: bool,
+    boolean: bool, names: bool, slots: [u64; up_to 3], fields: u64, error: u64
+}
+
+fn route(op: u64) -> (result: Plan) {
+    let base: Plan = Plan { route: 1, table: 0, result_type: false, code: false,
+        immediate: false, boolean: false, names: false, slots: [], fields: 0, error: 0 };
+    if op == 0 || op == 25 || op > 31 { return Plan { ..base, error: 1 }; }
+    if (op >= 3 && op <= 10) || (op >= 27 && op <= 30) { return Plan { ..base, route: 2 }; }
+    if op == 13 { return Plan { ..base, route: 3 }; }
+    if op == 31 { return Plan { ..base, route: 4 }; }
+    if op == 16 || op == 18 {
+        return Plan { ..base, route: 5, table: 5, result_type: op == 16, names: true };
+    }
+    if op >= 20 && op <= 22 {
+        return Plan { ..base, route: 5, table: 7, result_type: op == 20, code: true, names: op != 22 };
+    }
+    return Plan { ..base, code: op == 19, immediate: op == 1 || op == 19 || op == 26, boolean: op == 2 };
+}
+
+fn identifier(text: [byte; up_to 512]) -> (result: bool) {
+    iterate i over text carrying valid: bool = text.len > 0 {
+        let b: u64 = text[i] as u64;
+        let letter: bool = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95;
+        if !letter && (i == 0 || b < 48 || b > 57) { return false; }
+        next valid = valid;
+    }
+    return valid;
+}
+
+fn emit(op: u64, resolve: bool, names: u64, schema: bool, width: u64, variant: bool,
+        index: u64, capability: [byte; up_to 512]) -> (result: Plan) {
+    let p: Plan = route(op);
+    if !resolve || p.error != 0 { return p; }
+    if p.route == 4 {
+        if names != 1 { return Plan { ..p, error: 2 }; }
+        if !identifier(capability) { return Plan { ..p, error: 3 }; }
+        return Plan { ..p, fields: 1 };
+    }
+    if p.route != 5 { return p; }
+    if op == 16 {
+        if names == 0 && schema { return Plan { ..p, slots: [1,5], fields: width }; }
+        return Plan { ..p, slots: [1,4], fields: names };
+    }
+    if op == 18 {
+        if names == 0 && schema {
+            if index >= width { return Plan { ..p, error: 4 }; }
+            return Plan { ..p, slots: [1,7], fields: 1 };
+        }
+        if names != 1 { return Plan { ..p, error: 5 }; }
+        return Plan { ..p, slots: [1,6], fields: 1 };
+    }
+    if !variant && !schema { return Plan { ..p, error: 6 }; }
+    let v: u64 = select(variant, 2, 3);
+    if op == 21 {
+        if names != 1 { return Plan { ..p, error: 5 }; }
+        return Plan { ..p, slots: [1,v,6], fields: 1 };
+    }
+    if op == 20 {
+        if names > 0 { return Plan { ..p, slots: [1,v,4], fields: names }; }
+        if schema && width > 0 { return Plan { ..p, slots: [1,v,5], fields: width }; }
+    }
+    return Plan { ..p, slots: [1,v] };
+}

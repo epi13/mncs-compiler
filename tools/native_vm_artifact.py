@@ -299,6 +299,72 @@ def _named_instruction(opcode, *bindings, code=0, fields=0, operands=0, dst=None
     return _bind_slots(raw, b"null", bindings)
 
 
+_Plan = namedtuple("_Plan", "route table result_type code immediate boolean names slots fields")
+
+
+@lru_cache(maxsize=4096)
+def _instruction_plan(opcode, resolve=False, names=0, schema=False, width=0,
+                      variant=False, index=0, capability=b""):
+    from bootstrap_gen9 import run_tool
+    from gen9 import sequence
+
+    request = struct.pack("<Q?Q?Q?Q", opcode, resolve, names, schema, width, variant, index)
+    row = run_tool("artifact_instruction", request + sequence(capability))
+    error = row.pop("error")
+    if error == 5:
+        raise AssertionError("projection requires exactly one field")
+    if error:
+        raise ValueError({
+            1: f"unsupported VmInstruction opcode: {opcode}",
+            2: "invalid structured read wire",
+            3: "invalid structured read capability",
+            4: "record field index outside schema",
+            6: "missing finite variant identity",
+        }[error])
+    row["slots"] = tuple(row["slots"])
+    return _Plan(**row)
+
+
+def _nominal_instruction(inst, route, rec_by_index, fin_by_index, records, finites):
+    ty = inst["ty" if route.result_type else "from_ty"]
+    indexes = {5: rec_by_index, 7: fin_by_index}[route.table]
+    identity = _identity_ref_str(ty["nominal_identity"], indexes)
+    fields = flist(inst["field_names"]) if route.names else []
+    code = int(inst.get("op_code", 0))
+    ref = inst.get("callee_identity")
+    explicit = ref is not None and not _is_identity_ref_none(ref)
+    variant = None
+    if route.table == 5:
+        schema = (records or {}).get(identity)
+    else:
+        variants = (finites or {}).get(identity)
+        try:
+            variant, schema = variants[code] if variants is not None else (None, None)
+        except (KeyError, IndexError) as exc:
+            raise ValueError(f"unknown finite discriminant {code}") from exc
+    plan = _instruction_plan(inst["opcode"], True, len(fields), schema is not None,
+                             len(schema or ()), explicit, 0 if route.code else code)
+    slots = []
+    for slot in plan.slots:
+        if slot == 1:
+            slots.append(identity)
+        elif slot == 2:
+            slots.append(_identity_ref_str(ref))
+        elif slot == 3:
+            slots.append(variant)
+        elif slot == 4:
+            slots.append([_semantic_id_str(field) for field in fields])
+        elif slot == 5:
+            slots.append(list(schema))
+        elif slot == 6:
+            slots.append(_semantic_id_str(fields[0]))
+        elif slot == 7:
+            slots.append(schema[code])
+        else:
+            raise ValueError("unknown native instruction slot")
+    return _named_instruction(inst["opcode"], *slots, code=code if route.code else 0, fields=plan.fields)
+
+
 def _vm_inst_kind(
     inst,
     record_names=None,
@@ -311,27 +377,27 @@ def _vm_inst_kind(
     declarations=None,
 ):
     opcode = inst["opcode"]
-    if opcode in (1, 2, 11, 12, 14, 15, 17, 19, 23, 24, 26):
+    route = _instruction_plan(opcode)
+    if route.route == 1:
         src, dst = inst.get("from_ty", {}), inst.get("ty", {})
         count = len(operands) if operands is not None else len(flist(inst.get("inputs")))
-        value = inst["imm_u64"] if opcode in (1, 19, 26) else 0
-        header = _REQUEST.pack(opcode, inst["op_code"] if opcode == 19 else 0, value,
-                               inst["imm_bool"] if opcode == 2 else False, count)
+        value = inst["imm_u64"] if route.immediate else 0
+        header = _REQUEST.pack(opcode, inst["op_code"] if route.code else 0, value,
+                               inst["imm_bool"] if route.boolean else False, count)
         encoding = _encoding(header + _wire_type(src) + _wire_type(dst))
         kind = _bind(encoding, src, dst, record_names, finite_names, rec_by_index, fin_by_index)
         if operands is not None:
             operands *= encoding[3]
         return kind
-    if opcode == 31:
+    if route.route == 4:
         names = flist(inst["field_names"])
-        if len(names) != 1 or not names[0]["valid"]:
+        if names and not names[0]["valid"]:
             raise ValueError("invalid structured read wire")
-        name = _semantic_id_str(names[0])
-        if not name.isascii() or not name.isidentifier():
-            raise ValueError("invalid structured read capability")
-        return _named_instruction(opcode, name, code=inst["op_code"], fields=len(names),
+        name = _semantic_id_str(names[0]) if names else ""
+        plan = _instruction_plan(opcode, True, len(names), capability=name.encode())
+        return _named_instruction(opcode, name, code=inst["op_code"], fields=plan.fields,
                                   operands=len(flist(inst["inputs"])), dst=inst["ty"])
-    if opcode == 13:
+    if route.route == 3:
         base_sem_id = _identity_ref_str(inst["callee_identity"])
         callee_nats = flist(inst.get("callee_nat_args"))
         if callee_nats:
@@ -341,36 +407,11 @@ def _vm_inst_kind(
         else:
             callee_sem_id = base_sem_id
         return _named_instruction(opcode, callee_sem_id)
-    if opcode in (16, 18, 20, 21, 22):
-        ty = inst["ty" if opcode in (16, 20) else "from_ty"]
-        record = opcode in (16, 18)
-        identity = _identity_ref_str(ty["nominal_identity"], rec_by_index if record else fin_by_index)
-        fields = [] if opcode == 22 else [_semantic_id_str(n) for n in flist(inst["field_names"])]
-        slots = [identity]
-        disc = 0
-        if record:
-            if not fields and rec_fields_by_id and identity in rec_fields_by_id:
-                schema = rec_fields_by_id[identity]
-                fields = list(schema) if opcode == 16 else [schema[int(inst["op_code"])]]
-        else:
-            disc = int(inst["op_code"])
-            ref = inst["callee_identity"]
-            variants = (fin_variants_by_id or {}).get(identity)
-            if _is_identity_ref_none(ref) and variants is not None:
-                slots.append(variants[disc][0])
-            else:
-                slots.append(_identity_ref_str(ref))
-            if opcode == 20 and variants is not None:
-                schema_fields = variants[disc][1]
-                if not fields and schema_fields:
-                    fields = list(schema_fields)
-        if opcode in (18, 21):
-            slots.extend(fields)
-        elif opcode == 16 or fields:
-            slots.append(fields)
-        return _named_instruction(opcode, *slots, code=disc, fields=len(fields))
-    if not 0 < opcode <= 31 or opcode == 25:
-        raise ValueError(f"unsupported VmInstruction opcode: {opcode}")
+    if route.route == 5:
+        return _nominal_instruction(inst, route, rec_by_index, fin_by_index,
+                                    rec_fields_by_id, fin_variants_by_id)
+    if route.route != 2:
+        raise ValueError("unknown native instruction route")
     # Scalar instructions carry the arithmetic intent in the value slot.
     # The native encoder selects the family and validates its discriminants.
     header = _REQUEST.pack(opcode, inst.get("op_code", 0), inst.get("intent", 0), False, 0)

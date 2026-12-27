@@ -246,6 +246,40 @@ class StructureEncodingTests(unittest.TestCase):
         self.assertIs(second["outputs"][0], fields["output"])
 
 
+class InstructionPlanTests(unittest.TestCase):
+    def test_all_wire_routes(self):
+        routes = [1, 1, *([2] * 8), 1, 1, 3, 1, 1, 5, 1, 5, 1, 5, 5, 5, 1, 1, None, 1, 2, 2, 2, 2, 4]
+        for op, expected in enumerate([None, *routes, None]):
+            if expected is None:
+                with self.assertRaisesRegex(ValueError, "unsupported VmInstruction"):
+                    nva._instruction_plan(op)
+            else:
+                self.assertEqual(nva._instruction_plan(op).route, expected)
+
+    def test_explicit_names_precede_schema(self):
+        def name(text):
+            return dict(valid=True, len=len(text), bytes=list(text.encode()))
+        fields = {"$v": 1, "$p": dict(head=name("null"), tail=None)}
+        inst = dict(opcode=20, op_code=5, ty=dict(nominal_identity=name("T")),
+                    callee_identity=name("V"), field_names=fields)
+        result = nva._vm_inst_kind(inst, fin_variants_by_id={"T": {5: ("other", ["schema"])}})
+        self.assertEqual(result["FiniteConstruct"], dict(type_identity="T", variant_identity="V",
+                                                        discriminant=5, payload_fields=["null"]))
+        inst.update(opcode=22, from_ty=inst["ty"])
+        tag = nva._vm_inst_kind(inst)["FiniteIsVariant"]
+        self.assertNotIn("payload_fields", tag)
+        self.assertEqual(tag["variant_identity"], "V")
+        for opcode in (21, 22):
+            with self.assertRaisesRegex(ValueError, "unknown finite discriminant"):
+                nva._vm_inst_kind(dict(inst, opcode=opcode), fin_variants_by_id={"T": {}})
+
+    def test_read_capability_validation(self):
+        for raw in (b"1a", b"a-b", b"", b"\xc3\xa9", b"a\0"):
+            with self.assertRaisesRegex(ValueError, "capability"):
+                nva._instruction_plan(31, True, 1, capability=raw)
+        self.assertEqual(nva._instruction_plan(31, True, 1, capability=b"_a9").fields, 1)
+
+
 class InstructionEncodingTests(unittest.TestCase):
     def test_finite_constructor_binds_schema_after_encoding(self):
         inst = dict(opcode=20, op_code=0, callee_identity={"$v": "VINone"},

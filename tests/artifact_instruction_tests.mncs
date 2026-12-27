@@ -1,0 +1,29 @@
+mncs 0.19;
+module mncs.compiler.tests.artifact_instruction;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.artifact_instruction.v1 as ins;
+
+test record_resolution() -> (result: TestResult) {
+    let explicit: ins.Plan = ins.emit(18, true, 1, true, 0, false, 99, []);
+    let inferred: ins.Plan = ins.emit(18, true, 0, true, 3, false, 2, []);
+    let bad: ins.Plan = ins.emit(18, true, 0, true, 3, false, 3, []);
+    return from_assertion(equals_bool(true, explicit.slots[1] == 6 && inferred.slots[1] == 7 && bad.error == 4, 12082));
+}
+
+test finite_resolution() -> (result: TestResult) {
+    let empty: ins.Plan = ins.emit(20, true, 0, true, 0, false, 0, []);
+    let payload: ins.Plan = ins.emit(20, true, 0, true, 2, true, 0, []);
+    let projected: ins.Plan = ins.emit(21, true, 0, true, 2, true, 0, []);
+    let tag: ins.Plan = ins.emit(22, true, 0, false, 0, false, 0, []);
+    return from_assertion(equals_bool(true, empty.slots.len == 2 && empty.slots[1] == 3
+        && payload.slots[1] == 2 && payload.slots[2] == 5 && projected.error == 5 && tag.error == 6, 12083));
+}
+
+test capability_and_route() -> (result: TestResult) {
+    let compact: ins.Plan = ins.route(19);
+    let hole: ins.Plan = ins.route(25);
+    return from_assertion(equals_bool(true, compact.code && compact.immediate && hole.error == 1
+        && ins.identifier([95,97,90,48]) && !ins.identifier([49,97]) && !ins.identifier([195,169])
+        && !ins.identifier([]), 12084));
+}

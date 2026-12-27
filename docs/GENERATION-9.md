@@ -106,6 +106,19 @@ both nominal slots before expanding the operand list. The
 [Gen 10 replay](../evidence/gen10-native/instruction-encoding-replay.json)
 records the resulting second-stage artifact and VM admission.
 
+The [instruction planner](../src/compiler/artifact_instruction.mncs) selects
+the encoding route, immediate fields and nominal schema for each opcode.
+After lookup it selects the ordered slots for explicit or inferred names,
+checks projection bounds and validates structured read capability names.
+The host caches immutable plans keyed by wire metadata. Schema identities
+and field names stay local to each artifact. A supplied variant table must
+contain the requested discriminant, including for explicit projections
+and tag tests. The [instruction replay](../evidence/gen10-native/instruction-plan-replay.json)
+compares the previous packager on five nominal opcodes with zero to three
+explicit fields, absent schemas or widths zero to four, discriminants zero
+to four and both explicit and inferred variants. Each supplied finite
+schema in that comparison contains the requested discriminant.
+
 Calls, structured reads, record construction and projection, and the three
 finite-type instructions use ordered JSON templates from the same encoder.
 The adapter resolves schema references and binds null leaves after splitting
@@ -322,7 +335,7 @@ The driver passes the eight chaining words to the next page and never
 reuses state between messages. Bootstrap trust checks still use an
 independent host digest. See the [digest replay](../evidence/gen10-native/digest-replay.json).
 
-Seventeen executable tools support discovery, packaging and C11 lowering. Their
+Eighteen executable tools support discovery, packaging and C11 lowering. Their
 compressed VM seeds in [artifacts/gen9](../artifacts/gen9) break this cycle. Gen 10 produced
 the seeds for the shared Gen 9 and Gen 10 transport. The
 [encoder receipt](../evidence/gen9-native-20261225/project_wire.json),
@@ -340,8 +353,9 @@ the seeds for the shared Gen 9 and Gen 10 transport. The
 [JSON writer receipt](../evidence/gen9-native-20261225/artifact_json.json),
 [ordering receipt](../evidence/gen9-native-20261225/artifact_order.json),
 [schema receipt](../evidence/gen9-native-20261225/artifact_schema.json),
-[symbol receipt](../evidence/gen9-native-20261225/artifact_symbol.json) and
-[provenance receipt](../evidence/gen9-native-20261225/artifact_provenance.json)
+[symbol receipt](../evidence/gen9-native-20261225/artifact_symbol.json),
+[provenance receipt](../evidence/gen9-native-20261225/artifact_provenance.json) and
+[instruction receipt](../evidence/gen9-native-20261225/artifact_instruction.json)
 pin the ordered source digests, target, producer, artifact, C11 and ELF.
 The bootstrap checks local compiler sources and the decompressed artifact,
 then reuses the executable only if its digest matches. Rebuilding the
@@ -349,7 +363,7 @@ seeds from source also checks every stdlib dependency and VM admission.
 It requires the qualified Gen 10 executable, stdlib and VM.
 
 The frozen compiler rebuilds select the original C11 widening guards and
-input reader to reproduce historical bytes. Newly emitted programs and all seventeen
+input reader to reproduce historical bytes. Newly emitted programs and all eighteen
 transport tools reject trailing input. Python still drives bootstrap, page
 transport, container enumeration, page storage and C11 generation.
 
@@ -419,6 +433,8 @@ std=../mncs-stdlib/library/std
     --dependency ../mncs-stdlib/library/std/sha256.mncs \
     --dependency ../mncs-stdlib/library/std/json_emit.mncs \
     --dependency src/compiler/artifact_provenance.mncs tests/artifact_provenance_tests.mncs
+../mncs-test/bin/mncs-test gen9 --dependency src/compiler/artifact_instruction.mncs \
+    tests/artifact_instruction_tests.mncs
 ../mncs-test/bin/mncs-test gen9 --step-budget 1000000 --dependency "$std/json_emit.mncs" \
     --dependency "$std/byte_writer.mncs" --dependency src/compiler/scalar_ops.mncs \
     --dependency src/compiler/artifact_type.mncs \
