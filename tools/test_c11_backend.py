@@ -694,6 +694,27 @@ int main(int argc, char **argv) {
         for form in forms:
             self.assertEqual(actual[id(form)], form.text.format(**values))
 
+    def test_native_paths_cross_blocks_and_pages(self):
+        from unittest.mock import patch
+        import bootstrap_gen9
+        root = c11._Form("{x}", dict(x="λ{field}"))
+        rows = [root] + [c11._Form("{x}", dict(x=root)) for _ in range(4095)]
+        rows.append(c11._Form("{a}:{b}", dict(a=rows[-1], b=rows[63])))
+        rows.append(c11._Form("({x})", dict(x=rows[-1])))
+        run = bootstrap_gen9.run_tool
+        pages = []
+
+        def capture(name, payload):
+            raw = run(name, payload)
+            self.assertNotIn(b"\0", raw[1:])
+            pages.append(raw.count(b"\xff"))
+            return raw
+
+        with patch.object(bootstrap_gen9, "run_tool", capture):
+            output = c11._render_forms(rows)
+        self.assertEqual(output[id(rows[-1])], "(λ{field}:λ{field})")
+        self.assertEqual(pages, [4096, 2])
+
     def test_nested_codec_references_cross_pages(self):
         field = "Ω{x}\0base\0" * 400
         path = c11._Form("{x}.f_{field}", dict(x="a", field=field))

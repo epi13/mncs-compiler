@@ -142,12 +142,21 @@ unchanged between fragments, so braces in those names are never parsed.
 Member lists can span requests without changing the order of definitions.
 
 Part 7 resolves named slots using the binding table alone. Unknown
-names fail even if they coincide with positional operands. The host
-queues nested forms before their uses. For a deferred expression or a
-value exceeding 128 bytes, the slot carries its name between NUL bytes.
-Literal C templates contain no NUL. Values containing NUL also travel
-by reference. The adapter expands each reference once after rendering,
-so substituted bytes cannot introduce more slots or references.
+names fail even if they coincide with positional operands. Part 8 supplies one
+link per named binding in the span table, with identical keys in order.
+An empty link selects the supplied binding. Two little-endian bytes
+select an earlier row within this page. A self reference, forward
+reference or mismatched key invalidates the page. The renderer strips
+the transport delimiter and copies completed values up to 128 bytes.
+A longer value or one containing NUL retains the caller's fallback
+binding. This prevents a placeholder from being interpreted in a
+different row's namespace.
+
+The host queues expressions before their uses and supplies completed
+values from earlier pages. Fallback bindings contain a key between NUL
+bytes. Literal C templates contain no NUL. The adapter expands each
+remaining reference once, including opaque values containing NUL and
+expressions whose indentation exceeds the template capacity.
 
 Each result fragment occupies at most 2,048 bytes including the delimiter.
 The byte writer replaces its final LF with 255, which cannot appear in

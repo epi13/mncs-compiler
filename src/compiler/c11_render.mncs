@@ -207,11 +207,60 @@ fn render(row: Statement) -> (result: [byte; up_to 2048]) {
     return missing;
 }
 
-fn chunk(rows: [Statement; up_to 4096], start: u64) -> (result: Block) {
+// The page is topologically ordered. Refer only to completed rows and
+// exclude their transport terminator. An unresolved splice must remain
+// opaque, since its keys belong to the producing row, not the consumer.
+fn materialize(binding: Span, line: [byte; up_to 2048]) -> (result: Span) {
+    if line.len == 0 || line.len > 129 { return binding; }
+    iterate i over line carrying ready: bool = true {
+        if line[i] == 0 { return binding; }
+        next ready = ready;
+    }
+    let text: [byte; up_to 256] = line[0..line.len - 1];
+    return Span { ..binding, text: text };
+}
+
+fn resolve_link(original: Span, link: Span, index: u64, blocks: [Block; 64],
+                lines: [[byte; up_to 2048]; 64]) -> (result: Span) {
+    if link.text.len == 0 { return original; }
+    let invalid: Span = Span { key: [], text: [] };
+    if link.text.len != 2 { return invalid; }
+    let prior: u64 = (link.text[0] as u64) + 256 * (link.text[1] as u64);
+    if prior >= index { return invalid; }
+    let block: u64 = prior / 64;
+    let slot: u64 = prior % 64;
+    if block == index / 64 { return materialize(original, lines[slot]); }
+    if slot >= blocks[block].chunks.len { return invalid; }
+    return materialize(original, blocks[block].chunks[slot]);
+}
+
+fn dependent(row: Statement, index: u64, blocks: [Block; 64],
+             lines: [[byte; up_to 2048]; 64]) -> (result: [byte; up_to 2048]) {
+    if row.spans.len != row.bindings.len { return []; }
+    let empty: Span = Span { key: [], text: [] };
+    iterate i over row.bindings carrying resolved: [Span; 16] = [empty; 16] {
+        let link: Span = row.spans[i];
+        let original: Span = row.bindings[i];
+        if link.key != original.key { return []; }
+        let value: Span = resolve_link(original, link, index, blocks, lines);
+        if value.key.len == 0 { return []; }
+        next resolved = replace(resolved, i, value);
+    }
+    return line_bytes(Statement { ..row, part: 7, bindings: resolved[0..row.bindings.len] });
+}
+
+fn page_line(row: Statement, index: u64, blocks: [Block; 64],
+             lines: [[byte; up_to 2048]; 64]) -> (result: [byte; up_to 2048]) {
+    if row.part == 8 { return dependent(row, index, blocks, lines); }
+    return render(row);
+}
+
+fn chunk(rows: [Statement; up_to 4096], start: u64, blocks: [Block; 64]) -> (result: Block) {
     let empty: [byte; up_to 2048] = [];
     iterate i up_to 64 carrying lines: [[byte; up_to 2048]; 64] = [empty; 64] {
         if start + i >= rows.len { return Block { chunks: lines[0..i] }; }
-        let line: [byte; up_to 2048] = render(rows[start + i]);
+        let row: Statement = rows[start + i];
+        let line: [byte; up_to 2048] = page_line(row, start + i, blocks, lines);
         if line.len == 0 { return Block { chunks: [] }; }
         let blank: [byte; 2048] = [0; 2048];
         let data: [byte; 2048] = copy_span(blank, 0, line, 0, line.len - 1);
@@ -225,7 +274,7 @@ fn emit(rows: [Statement; up_to 4096]) -> (result: Page) {
     let empty: Block = Block { chunks: [] };
     iterate i up_to 64 carrying blocks: [Block; 64] = [empty; 64] {
         if i * 64 >= rows.len { return Page { blocks: blocks[0..i], after: false }; }
-        let part: Block = chunk(rows, i * 64);
+        let part: Block = chunk(rows, i * 64, blocks);
         if part.chunks.len == 0 { return Page { blocks: [], after: true }; }
         next blocks = replace(blocks, i, part);
     }

@@ -136,3 +136,16 @@ test named_slots() -> (result: TestResult) {
     let failed: [byte; up_to 2048] = renderer.render(missing);
     return from_assertion(equals_bool(true, renderer.render(named) == expected && failed.len == 0, 12934));
 }
+
+test prior_expression() -> (result: TestResult) {
+    let first: renderer.Statement = row([97]);
+    let base: renderer.Statement = row([40,123,120,125,41]);
+    let key: renderer.Span = renderer.Span { key: [120], text: [0,120,0] };
+    let link: renderer.Span = renderer.Span { key: [120], text: [0,0] };
+    let next_row: renderer.Statement = renderer.Statement { ..base, indent: false, part: 8, spans: [link], bindings: [key] };
+    let page: renderer.Page = renderer.emit([first,next_row]);
+    let bad: renderer.Page = renderer.emit([next_row]);
+    let expected: [byte; up_to 2048] = [40,32,32,32,32,97,41,255];
+    if page.after || !bad.after { return from_assertion(equals_bool(true, false, 12935)); }
+    return from_assertion(equals_bool(true, page.blocks[0].chunks[1] == expected && bad.blocks.len == 0, 12935));
+}

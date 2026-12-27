@@ -215,28 +215,52 @@ class _Form(NamedTuple):
 
 
 def _render_forms(forms):
-    """Batch dependent forms in creation order, including nested access paths."""
+    """Send prior-row links inside each page. Carry only completed values across pages."""
     from gen9 import sequence, u64
 
-    def requests():
-        for form in forms:
-            pairs = []
-            for key, value in form.values.items():
-                raw = b"" if isinstance(value, _Form) else str(value).encode("utf-8", "surrogatepass")
-                # Carry a reference for paths that have yet to be rendered
-                # or exceed a slot. No literal C template contains NUL.
-                if isinstance(value, _Form) or len(raw) > 128 or b"\0" in raw:
-                    raw = b"\0" + key.encode() + b"\0"
-                pairs.append(sequence(key.encode()) + sequence(raw))
-            yield [_Statement(form.text, part=7, bindings=u64(len(pairs)) + b"".join(pairs))]
-
     results = {}
-    for form, text in zip(forms, _render_functions(requests()), strict=True):
-        parts = text.split("\0")
-        for i in range(1, len(parts), 2):
-            value = form.values[parts[i]]
-            parts[i] = results[id(value)] if isinstance(value, _Form) else str(value)
-        results[id(form)] = form.margin + "".join(parts)
+    for start in range(0, len(forms), 4096):
+        page = forms[start:start + 4096]
+        positions = {}
+        requests, margins = [], []
+        for index, form in enumerate(page):
+            pairs, links = [], []
+            linked = False
+            for key, value in form.values.items():
+                name = sequence(key.encode())
+                link = b""
+                deferred = isinstance(value, _Form) and id(value) in positions
+                if deferred:
+                    prior = positions[id(value)]
+                    if not margins[prior]:
+                        link = struct.pack("<H", prior)
+                        linked = True
+                    raw = b""
+                else:
+                    if isinstance(value, _Form):
+                        value = results[id(value)]
+                    raw = str(value).encode("utf-8", "surrogatepass")
+                if deferred or len(raw) > 128 or b"\0" in raw:
+                    raw = b"\0" + key.encode() + b"\0"
+                pairs.append(name + sequence(raw))
+                links.append(name + sequence(link))
+            positions[id(form)] = index
+            # Keep exceptionally deep indentation outside the bounded row.
+            inline = not form.margin.strip(" ") and len(form.margin) + len(form.text) <= 1024
+            margins.append("" if inline else form.margin)
+            template = form.margin + form.text if inline else form.text
+            requests.append([_Statement(template, part=8 if linked else 7,
+                                        bindings=u64(len(pairs)) + b"".join(pairs),
+                                        spans=u64(len(links)) + b"".join(links) if linked else bytes(8))])
+
+        for form, margin, text in zip(page, margins, _render_functions(requests), strict=True):
+            if "\0" in text:
+                parts = text.split("\0")
+                for i in range(1, len(parts), 2):
+                    value = form.values[parts[i]]
+                    parts[i] = results[id(value)] if isinstance(value, _Form) else str(value)
+                text = "".join(parts)
+            results[id(form)] = margin + text
     return results
 
 

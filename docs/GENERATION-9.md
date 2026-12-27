@@ -418,8 +418,11 @@ field separators, finite payload cases, helper registration and tail
 continuations. The host keeps a stack of suspended visits and queues
 expressions before their uses. The [renderer](../src/compiler/c11_render.mncs)
 binds named slots in all 57 forms, type names and driver templates.
-The adapter resolves references to earlier expressions and opaque long
-values after each page. The [named binding replay](../evidence/gen10-native/c11-named-replay.json)
+MNCS reuses completed expressions of up to 128 bytes inside a page,
+including across 64-row block boundaries. The adapter carries results
+between pages and expands oversized or unresolved bindings. The
+[path replay](../evidence/gen10-native/c11-paths-replay.json) compares
+112 reader and printer outputs before and after this change. The [named binding replay](../evidence/gen10-native/c11-named-replay.json)
 compares 112 reader and printer outputs against the previous formatter. The [traversal replay](../evidence/gen10-native/codec-walk-replay.json)
 compares 162 reader and printer outputs including nested sequences,
 recursive lists and mutually recursive variants. For recursive
