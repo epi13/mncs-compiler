@@ -61,7 +61,13 @@ jobs:
         shell: bash
         run: |
           git apply --cached ../compiler/bootstrap/gen10/windows-publication.patch
-          git show :crates/mncs-model/src/structured.rs > crates/mncs-model/src/structured.rs
+          git apply --cached ../compiler/bootstrap/gen10/owned-admission.patch
+          for file in crates/mncs-model/src/structured.rs crates/mncs-cli/src/main.rs crates/mncs-embed/src/lib.rs crates/mncs-embed/tests/embedding.rs; do
+            git show ":$file" > "$file"
+          done
+      - name: Compare owned and frozen artifact admission
+        working-directory: bootstrap
+        run: cargo test --locked -p mncs-embed --test embedding owned_and_frozen_admission_agree -- --exact
       - name: Exercise structured publication
         working-directory: bootstrap
         run: cargo test --locked -p mncs-model --lib structured::tests

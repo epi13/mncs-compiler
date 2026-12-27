@@ -1,0 +1,159 @@
+--- a/crates/mncs-cli/src/main.rs
++++ b/crates/mncs-cli/src/main.rs
+@@ -1983,45 +1983,47 @@
+             }
+         }
+     }
+-    let envelope =
+-        SourceEnvelope::inline(SourceArtifactKind::Program, "native-application", source);
+-    let resolver = FileModuleResolver::with_explicit_libraries(source_path, libraries);
+-    let front_end = compiler.front_end_with_resolver(envelope, &resolver);
+-    if !front_end.is_valid() {
+-        return Err(format!(
+-            "source front end is invalid: {:?}",
+-            front_end.diagnostics
+-        ));
+-    }
+-    let program = front_end
+-        .program
+-        .ok_or_else(|| "compiler admitted no executable program".to_owned())?;
+-    let emit = [
+-        ArtifactRepresentation::Semantic,
+-        ArtifactRepresentation::Hir,
+-        ArtifactRepresentation::Ssa,
+-        ArtifactRepresentation::TargetLoweringPlan,
+-        ArtifactRepresentation::BackendArtifact,
+-    ]
+-    .into_iter()
+-    .collect();
+-    let request = compiler
+-        .request_for_program_with_backend(
+-            &program,
+-            emit,
+-            mncs_codegen::RESEARCH_BYTECODE_BACKEND_NAME,
+-        )
+-        .map_err(|diagnostic| format!("compiler request rejected: {diagnostic:?}"))?;
+-    let compilation = compiler.compile(request, &program);
+-    let backend = compilation.emissions.backend.ok_or_else(|| {
+-        format!(
+-            "compilation emitted no backend: {:?}",
+-            compilation.diagnostics
+-        )
+-    })?;
+-    let bytes = serde_json::to_vec(&backend)
+-        .map_err(|error| format!("native application artifact serialization failed: {error}"))?;
+-    let artifact = EmbedArtifact::from_json(&bytes).map_err(|error| error.to_string())?;
++    // Retire the frontend and intermediate emissions before admission and
++    // cache publication. Keep the original request and evidence identities.
++    let backend = {
++        let envelope =
++            SourceEnvelope::inline(SourceArtifactKind::Program, "native-application", source);
++        let resolver = FileModuleResolver::with_explicit_libraries(source_path, libraries);
++        let front_end = compiler.front_end_with_resolver(envelope, &resolver);
++        if !front_end.is_valid() {
++            return Err(format!(
++                "source front end is invalid: {:?}",
++                front_end.diagnostics
++            ));
++        }
++        let program = front_end
++            .program
++            .ok_or_else(|| "compiler admitted no executable program".to_owned())?;
++        let emit = [
++            ArtifactRepresentation::Semantic,
++            ArtifactRepresentation::Hir,
++            ArtifactRepresentation::Ssa,
++            ArtifactRepresentation::TargetLoweringPlan,
++            ArtifactRepresentation::BackendArtifact,
++        ]
++        .into_iter()
++        .collect();
++        let request = compiler
++            .request_for_program_with_backend(
++                &program,
++                emit,
++                mncs_codegen::RESEARCH_BYTECODE_BACKEND_NAME,
++            )
++            .map_err(|diagnostic| format!("compiler request rejected: {diagnostic:?}"))?;
++        let compilation = compiler.compile(request, &program);
++        compilation.emissions.backend.ok_or_else(|| {
++            format!(
++                "compilation emitted no backend: {:?}",
++                compilation.diagnostics
++            )
++        })?
++    };
++    let artifact = EmbedArtifact::from_backend(backend).map_err(|error| error.to_string())?;
+     if let Some(cache) = cache {
+         let publish_started = Instant::now();
+         cache.store(&key, &artifact).map_err(|error| {
+--- a/crates/mncs-embed/src/lib.rs
++++ b/crates/mncs-embed/src/lib.rs
+@@ -83,12 +83,18 @@
+     /// still refused on the original bytes) and re-validate under the
+     /// upgraded schema before admission.
+     pub fn from_json(bytes: &[u8]) -> Result<Self, EmbedError> {
+-        let mut artifact: BackendArtifact = serde_json::from_slice(bytes).map_err(|error| {
++        let artifact: BackendArtifact = serde_json::from_slice(bytes).map_err(|error| {
+             EmbedError::new(
+                 "invalid_artifact",
+                 format!("artifact JSON rejected: {error}"),
+             )
+         })?;
++        Self::from_backend(artifact)
++    }
++
++    /// Admit an owned compiler emission through exactly the same validation
++    /// as a decoded frozen artifact, without allocating a second wire image.
++    pub fn from_backend(mut artifact: BackendArtifact) -> Result<Self, EmbedError> {
+         if let Some(identity) = artifact.ambiguous_callable_identity() {
+             return Err(EmbedError::new(
+                 "ambiguous_callable_identity",
+@@ -190,12 +196,7 @@
+                 "compilation emitted no backend artifact",
+             ));
+         };
+-        Self::from_json(&serde_json::to_vec(&artifact).map_err(|error| {
+-            EmbedError::new(
+-                "invalid_artifact",
+-                format!("artifact re-serialization failed: {error}"),
+-            )
+-        })?)
++        Self::from_backend(artifact)
+     }
+
+     /// Re-serialize the verified artifact (e.g. to ship frozen bytes to
+--- a/crates/mncs-embed/tests/embedding.rs
++++ b/crates/mncs-embed/tests/embedding.rs
+@@ -486,3 +486,31 @@
+         "{unseeded:?}"
+     );
+ }
++
++#[test]
++fn owned_and_frozen_admission_agree() {
++    for source in [SOURCE, TYPED_SOURCE] {
++        let backend = reference_compilation(source).emissions.backend.unwrap();
++        let bytes = serde_json::to_vec(&backend).unwrap();
++        let frozen = Artifact::from_json(&bytes).unwrap();
++        let owned = Artifact::from_backend(backend.clone()).unwrap();
++        assert_eq!(owned.to_json_bytes(), frozen.to_json_bytes());
++        assert_eq!(owned.artifact_identity(), frozen.artifact_identity());
++        assert_eq!(owned.digest(), frozen.digest());
++
++        let mut stale = backend.clone();
++        stale.bytes_hex.push_str("00");
++        let mut repeated = backend;
++        repeated
++            .callable_bindings
++            .push(repeated.callable_bindings[0].clone());
++        for (bad, expected) in [
++            (stale, "invalid_identity"),
++            (repeated, "ambiguous_callable_identity"),
++        ] {
++            let wire = serde_json::to_vec(&bad).unwrap();
++            assert_eq!(Artifact::from_json(&wire).err().unwrap().code, expected);
++            assert_eq!(Artifact::from_backend(bad).err().unwrap().code, expected);
++        }
++    }
++}

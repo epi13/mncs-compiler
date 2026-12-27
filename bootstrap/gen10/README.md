@@ -8,7 +8,11 @@ checkout alongside it, run
 ```bash
 set -eu
 git apply --cached ../compiler/bootstrap/gen10/windows-publication.patch
-git show :crates/mncs-model/src/structured.rs > crates/mncs-model/src/structured.rs
+git apply --cached ../compiler/bootstrap/gen10/owned-admission.patch
+for file in crates/mncs-model/src/structured.rs crates/mncs-cli/src/main.rs crates/mncs-embed/src/lib.rs crates/mncs-embed/tests/embedding.rs; do
+    git show ":$file" > "$file"
+done
+cargo test --locked -p mncs-embed --test embedding owned_and_frozen_admission_agree -- --exact
 cargo test --locked -p mncs-model --lib structured::tests
 cargo build --locked -p mncs-cli
 ```
@@ -43,6 +47,7 @@ cgroup v2, Python 3 and jq, run
 ```bash
 git apply ../compiler/bootstrap/gen10/windows-publication.patch
 git apply ../compiler/bootstrap/gen10/linux-literal-process.patch
+git apply ../compiler/bootstrap/gen10/owned-admission.patch
 ../compiler/bootstrap/gen10/check-linux.sh ../mncs-stdlib/library
 ```
 
@@ -63,3 +68,13 @@ can leave a stale FIFO until the runtime directory is retired. Names
 are unique per unit and creation refuses collisions. As with the user
 bus itself, other processes running as the operator must be trusted.
 No late unit lookup alone establishes readiness.
+
+## Owned backend admission
+
+The pinned bootstrap previously serialized each freshly compiled backend
+as JSON and immediately deserialized it for admission. The CLI now releases
+the frontend and unused compiler emissions before moving the backend into
+the same validator used by frozen JSON. Both paths check callable uniqueness,
+artifact identity and legacy normalization. The compilation request and
+cache wire format are unchanged. This patch affects bootstrap memory use.
+It still requires the reference compiler.
