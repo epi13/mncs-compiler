@@ -17,3 +17,25 @@ The build harness still needs the source compiler and research toolchain.
 Cache per verified image digest, ABI, loader and emitter revision. Emission
 is pure and bounded by the fixed image buffer. No partial outputs escape
 on refusal. The qualification covers 288 input pairs and refusal cases.
+
+## Grant-free binary application
+
+The native application profile removes JSON byte arrays and a host driver
+from the image-to-executable step. Supply a trusted lowercase image digest
+separately from the binary stdin stream. Both input and output must fit the
+1024-byte application boundary. For larger images use the existing emit
+entry. Use a fresh private output path and check the exit code before use.
+
+```sh
+mncs-gen10 run-app tools/native_image/filter.json --library src \
+  --library "$VM_REPO/src" --library "$LANGUAGE_LIBRARY" \
+  --step-budget 10000000 -- "$REVIEWED_PIN" < "$IMAGE" > "$NEW_ELF"
+```
+
+Exit 2 indicates an invalid argument or short header, 3 a pin mismatch,
+4 a rejected image or output bound. Rejection writes no executable bytes.
+Run the check.py invocation above with --application for all 288 comparisons,
+foreign pin, truncated image, altered payload, checked arithmetic and short
+record tests. The files compiler is used only to produce qualification inputs.
+The command above uses no Python, assembler, C compiler, linker or guest
+process/filesystem grants. The Gen-10 application launcher remains required.

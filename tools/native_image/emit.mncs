@@ -1,5 +1,6 @@
 mncs 0.19;
 module mncs.compiler.native_image.v1;
+use mncs.std.application.v1 as app;
 use mncs.compiler.elf64_leaf.v1 as elf;
 use mncs.vm.loader.v1 as loader;
 use mncs.vm.bytecode.v1 as bc;
@@ -76,4 +77,26 @@ fn finish(s: Code, id: u64) -> (result: [byte; up_to 4096]) {
     if !code.ok { return []; }
     let bytes: [byte;4096] = copy_span(code.bytes,0,elf.linux_header(code.n),0,176);
     return bytes[0..code.n];
+}
+
+// Binary application entry. The independently supplied lowercase pin is
+// checked before decoding. Loader verifies the payload digest. No grants.
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
+    if ctx.argv_count != 1 || ctx.stdin.len < 52 { return app.failure([65],2); }
+    let expected: [byte; up_to 1024] = ctx.argv[0];
+    if expected.len != 64 { return app.failure([80],2); }
+    let source: [byte; up_to 1024] = ctx.stdin;
+    let digits: [byte;16] = [48,49,50,51,52,53,54,55,56,57,97,98,99,100,101,102];
+    iterate i up_to 32 carrying pin: [byte;32] = [0;32] {
+        let x: u64 = source[8+i] as u64;
+        if digits[x >> 4] != expected[2*i] || digits[x & 15] != expected[2*i+1] {
+            return app.failure([80],3);
+        }
+        next pin = replace(pin,i,x as byte);
+    }
+    let code: [byte; up_to 4096] = emit(source,pin);
+    if code.len == 0 || code.len > 1024 { return app.failure([69],4); }
+    let blank: [byte;1024] = [0;1024];
+    let buf: [byte;1024] = copy_span(blank,0,code,0,code.len);
+    return app.success(buf[0..code.len]);
 }

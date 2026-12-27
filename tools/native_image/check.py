@@ -24,11 +24,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("compiler", "vm", "library"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--application", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
 
         def emit(image, pin):
+            if args.application:
+                cmd = ["mncs-gen10", "run-app", HERE / "filter.json", "--library", ROOT / "src",
+                       "--library", args.vm / "src", "--library", args.library,
+                       "--step-budget", "10000000", "--", pin.hex()]
+                result = subprocess.run(cmd, input=image, capture_output=True, timeout=90)
+                if result.returncode:
+                    if result.returncode not in (3, 4) or result.stdout or result.stderr not in (b"P", b"E"):
+                        raise ValueError((result.returncode, result.stderr[:500]))
+                    return b""
+                return result.stdout
             inputs = work / "args"
             inputs.write_text(json.dumps([seq(image), seq(pin)]))
             cmd = ["mncs-gen10", "call", HERE / "emit.mncs", "--library", ROOT / "src",
@@ -54,7 +65,7 @@ def main():
                     raise ValueError("checked arithmetic admitted")
                 continue
             if name == "mix":
-                if emit(raw, bytes(32)) or emit(raw[:-1], pin):
+                if emit(raw, bytes(32)) or emit(raw[:-1], pin) or emit(raw[:-1]+bytes([raw[-1]^1]), pin):
                     raise ValueError("foreign pin or truncated input admitted")
             if code[:4] != b"\x7fELF" or len(code) > 4096:
                 raise ValueError("missing native output")
