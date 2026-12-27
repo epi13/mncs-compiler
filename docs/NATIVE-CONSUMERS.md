@@ -130,3 +130,46 @@ no Python, external project-input seed, archival VM, C compiler or JSON
 adapter. First construction still uses those bootstrap tools. The raw
 entry assumes trusted, bounded binary transport. Use the file driver for
 untrusted file contents. An output digest alone never confers authority.
+
+### Direct file entry and producer readiness (Fedora experiment)
+
+Build the preceding --sources --raw target with --export-c DIR/full.c.
+The export used for qualification has SHA-256
+0bb7a2d7e7c60c8e558c9231623f551ebc27f007c0ff2551d4c64efd51811acb.
+The following command links the generated entry to a replaceable file
+adapter tied to that generated ABI. Use a trusted, isolated include directory.
+
+```sh
+clang -std=c11 -O1 -IDIR tools/source_files.c -o files -lm -lcrypto
+./files mncs:0.2:function:mncs.vm.live.children::pair ./pair.bin \
+  "$PROCESS" "$VM_REPO/tests/live/children.mncs"
+MNCS_DIRECT_FILES=1 tools/test_source_image.sh ./files "$PLATFORM" "$PROCESS" \
+  "$VM_REPO/tests/live/children.mncs"
+python3 tools/test_owned_compile.py ./files "$LANGUAGE_LIBRARY" \
+  "$VM_REPO/tests/live/children.mncs"
+```
+
+The executable snapshots up to 64 regular files (1 MiB each, 4096
+1024-byte pages total) into the native descriptor ABI. It verifies
+the sealed result with libcrypto and publishes by exclusive hard link.
+No shell, dd, Python, binary request file or compiler subprocess runs
+during ordinary compilation. The export still depends on the pinned
+parent, archival VM, Python and C11 construction. Replace this adapter
+when native file and process entry construction covers those operations.
+
+The opt-in live test requires a Fedora user bus and mncs-gen10. Only
+grant this executable to trusted callers with reviewed paths. Its OS
+file access is independent of the supervisor's fs_root. The supervisor
+uses an empty, private cwd identical to fs_root. In --owned mode the
+producer waits for a one-byte go file (500 bounded polls), then compiles
+and publishes image. The MNCS supervisor releases only a contained
+Running handle, requires confirmed exit and cleanup, and reads the
+file in 64-byte pages. Single-byte returns 1 through 8 are failures.
+Use a new directory per attempt. Never retry unknown process outcomes
+as successes. The test compares every returned byte against an
+independently pinned build and rejects reuse before launch.
+
+This is cooperative readiness and bounded file capture for a producer
+with an explicit output contract. Ordinary process pipes retain the
+1024-byte per-stream limit. The supervisor runs on research bytecode.
+The new fixture does not establish mixed-effect lowering on every backend.

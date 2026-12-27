@@ -6,6 +6,10 @@ if (( $# != 4 )); then
     exit 2
 fi
 driver=$(dirname "$0")/compile_sources.sh
+if [[ ${MNCS_DIRECT_FILES:-0} == 1 ]]; then
+    direct_files() { local exe=$1; shift; "$exe" "$@"; }
+    driver=direct_files
+fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 while read -r module name expected; do
