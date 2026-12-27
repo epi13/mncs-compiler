@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Fedora x86-64. A reviewed relocatable seed is still required.
+set -euo pipefail
+umask 077
+if (( $# != 2 )); then
+    echo 'usage: link_source_object.sh FILES_OBJECT NEW_EXECUTABLE' >&2
+    exit 2
+fi
+pin=b86cac410c304e8ce9995066793cc5bb85613b244ddb6f4846f924846ac61b77
+work=$(mktemp -d -- "$(dirname -- "$2")/.mncs-link.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+cp -- "$1" "$work/seed.o"
+digest=$(sha256sum <"$work/seed.o")
+[[ ${digest%% *} == "$pin" ]] || { echo 'unrecognized compiler seed' >&2; exit 1; }
+ld --hash-style=gnu --build-id --eh-frame-hdr -m elf_x86_64 \
+    -dynamic-linker /lib64/ld-linux-x86-64.so.2 -o "$work/compiler" \
+    /usr/lib64/crt1.o /usr/lib64/crti.o "$work/seed.o" \
+    -L/usr/lib64 -lm -lc /usr/lib64/crtn.o
+ln -T -- "$work/compiler" "$2"

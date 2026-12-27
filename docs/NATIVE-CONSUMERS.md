@@ -176,3 +176,24 @@ This is cooperative readiness and bounded file capture for a producer
 with an explicit output contract. Ordinary process pipes retain the
 1024-byte per-stream limit. The supervisor runs on research bytecode.
 The new fixture does not establish mixed-effect lowering on every backend.
+
+### Relocatable seed, Fedora x86-64
+
+The qualified direct file entry can be reconstructed with GNU ld and
+glibc startup files, without invoking Python, GCC, Clang, the archival VM
+or a previous compiler executable. Use the reviewed files.o in the live
+Gen-10 evidence bundle. The script snapshots and verifies that input
+before linking and refuses to replace the output.
+
+```sh
+tools/link_source_object.sh files.o ./files
+MNCS_DIRECT_FILES=1 tools/test_source_image.sh ./files "$PLATFORM" \
+  "$PROCESS" "$VM_REPO/tests/live/children.mncs"
+```
+
+The seed remains a compiled bootstrap input. To regenerate it from the
+pinned full.c export above, run clang -std=c11 -O1 -IDIR -c
+tools/source_files.c -o files.o. Toolchain differences can change the
+object digest. A new object requires independent qualification and pin
+review. The initial export still requires the compiler parent, Python,
+and archived admission path. This is a link-stage independence result.
