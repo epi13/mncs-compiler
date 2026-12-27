@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import random
 from pathlib import Path
 import struct
 import subprocess
@@ -16,8 +17,105 @@ PINS = {
 }
 
 
+BRANCH = {
+    "distance": "95b633cc6a5a7c2471cc17f9dc500638f05180f0904f3ab2126047ca35c78357",
+    "maximum": "9e77b643590f6c37f67fb943f2ff2f399979b97684c63dc2e7225afd1a3259de",
+    "classify": "0cbbdd617ad0715aa7d3e3e4f48004ca821deaa0335b933f0087150e3268f85e",
+    "flags": "16fba4dac8375b71c612ae180952bd662ca799109e6adf29cebb739e490c9bfa",
+}
+
+
+EXPECTED = {
+    "distance": "5283d774dedd1ca8884fa0ce63100f514a0577ba7a56a153a3b392e18dea91cc",
+    "maximum": "a301f594ee71955b42ca87c11ac2ea21597e6cbdeec4bdd5861311d8bf8f1c04",
+    "classify": "3131e4f98a3938b983b654f744069f60a8bcd1556724cd36d5e73386fda9554d",
+    "flags": "5fa8680f570d245b9557d16c1cea703b26824b7a8ac1556d4b5e9c08975d32e9",
+
+    "mix": "db96be292bd0dab367bb9dcbc926a343dc895ea3e220a27b83674a76b0d56ddd",
+    "reuse": "e86b0dd196e82fbd93b7c0fc817c1b5d15f0be991e319e2ce2572ef38091e3b8",
+}
+
+
+def qualify(name, code, folder):
+    if name == "checked":
+        if code:
+            raise ValueError("checked arithmetic admitted")
+        print("checked refused", flush=True)
+        return
+    digest = hashlib.sha256(code).hexdigest()
+    if digest != EXPECTED[name]:
+        raise ValueError((name, len(code), digest))
+    exe = folder / name
+    exe.write_bytes(code)
+    exe.chmod(0o500)
+    mask = (1 << 64) - 1
+    words = [0, 1, 2, 19, 37, 255, 256, 65535, 2**32, 2**63-1, 2**63, mask]
+    pairs = [(a, b) for a in words for b in words]
+    rng = random.Random(20)
+    pairs.extend((rng.getrandbits(64), rng.getrandbits(64)) for _ in range(1024))
+    for a, b in pairs:
+        value = {
+            "mix": (a+b)*37-a,
+            "reuse": ((a-b)**2+b+19)*(a-b),
+            "distance": abs(a-b),
+            "maximum": max(a,b),
+            "classify": 10 if a == b else 20 if a > b else 30,
+            "flags": int(a != b) + 2*int(a <= b),
+        }[name]
+        out = subprocess.check_output([exe], input=struct.pack("<QQ", a, b), timeout=3)
+        if out != struct.pack("<Q", value & mask):
+            raise ValueError((a, b, out))
+    for n in range(16):
+        short = subprocess.run([exe], input=bytes(n), capture_output=True, timeout=3)
+        if short.returncode != 1 or short.stdout:
+            raise ValueError(("short record admitted", n))
+    print(name, len(code), digest, len(pairs), "16 short records refused", flush=True)
+
+
 def seq(data):
     return {"sequence": {"values": [{"byte": {"value": b}} for b in data]}}
+
+
+def check_edges(emit, raw, work):
+    # The pinned distance image has one function, five 24-byte blocks
+    # and three 32-byte instructions. Reseal each change so these tests
+    # exercise lowering beyond the ordinary payload identity check.
+    block = 66
+    instr = block + 5*24
+    args = instr + 3*32
+
+    def changed(edits):
+        image = bytearray(raw)
+        for offset, value in edits:
+            struct.pack_into("<H", image, offset, value)
+        image[8:40] = hashlib.sha256(image[40:]).digest()
+        return emit(bytes(image), bytes(image[8:40]))
+
+    for offset, value in [
+        (block+12, 0),        # backward edge
+        (block+14, 5),        # missing target
+        (block+18, 1),        # wrong arity
+        (block+10, 0),        # integer condition
+        (block+24+10, 256),   # return outside this block's live slots
+        (instr+10, 7),        # unknown unsigned comparison
+        (args, 2),            # boolean supplied as a u64 parameter
+        (args, 64),           # out-of-range argument
+    ]:
+        if changed([(offset, value)]):
+            raise ValueError(("invalid control flow accepted", offset, value))
+
+    # Move (b,a) onto (a,b). Sequential writes would lose the old a.
+    swapped = changed([(block+24, 0), (instr+32+4, 0), (instr+32+6, 1)])
+    if not swapped:
+        raise ValueError("overlapping transfer refused")
+    exe = work / "overlap"
+    exe.write_bytes(swapped)
+    exe.chmod(0o500)
+    for a, b in [(1, 9), (2**63, 2**64-1), (18, 3)]:
+        out = subprocess.check_output([exe], input=struct.pack("<QQ", a, b), timeout=3)
+        if out != struct.pack("<Q", abs(a-b)):
+            raise ValueError(("overlap", a, b, out))
+    print("8 malformed images refused and 3 overlapping transfers verified", flush=True)
 
 
 def main():
@@ -49,40 +147,24 @@ def main():
             call = json.loads(subprocess.check_output(cmd, timeout=90))["call"]
             return bytes(b["byte"]["value"] for b in call["returned"][0]["sequence"]["values"])
 
-        mask = (1 << 64) - 1
-        words = [0, 1, 2, 19, 37, 255, 256, 65535, 2**32, 2**63-1, 2**63, mask]
-        for name, digest in PINS.items():
+        (work / "executables").mkdir()
+        for name, digest in (PINS | BRANCH).items():
+            stem = "native_branch" if name in BRANCH else "native_chain"
             path = work / name
-            subprocess.run([args.compiler.resolve(), "mncs:0.2:function:mncs.compiler.live.native_chain::"+name,
-                            path, ROOT / "tests/fixtures/native_chain.mncs"], check=True, stdout=subprocess.PIPE)
+            subprocess.run([args.compiler.resolve(), f"mncs:0.2:function:mncs.compiler.live.{stem}::{name}",
+                            path, ROOT / "tests/fixtures" / (stem+".mncs")], check=True, stdout=subprocess.PIPE)
             raw = path.read_bytes()
             pin = bytes.fromhex(digest)
             if raw[8:40] != pin or hashlib.sha256(raw[40:]).digest() != pin:
                 raise ValueError("unexpected source image")
             code = emit(raw, pin)
-            if name == "checked":
-                if code:
-                    raise ValueError("checked arithmetic admitted")
-                continue
+            qualify(name, code, work / "executables")
             if name == "mix":
                 if emit(raw, bytes(32)) or emit(raw[:-1], pin) or emit(raw[:-1]+bytes([raw[-1]^1]), pin):
                     raise ValueError("foreign pin or truncated input admitted")
-            if code[:4] != b"\x7fELF" or len(code) > 4096:
-                raise ValueError("missing native output")
-            exe = work / (name + ".elf")
-            exe.write_bytes(code)
-            exe.chmod(0o500)
-            for a in words:
-                for b in words:
-                    expect = (a+b)*37-a if name == "mix" else ((a-b)**2+b+19)*(a-b)
-                    out = subprocess.check_output([exe], input=struct.pack("<QQ", a, b), timeout=3)
-                    if out != struct.pack("<Q", expect & mask):
-                        raise ValueError((name, a, b, out))
-            bad = subprocess.run([exe], input=bytes(15), capture_output=True, timeout=3)
-            if bad.returncode != 1 or bad.stdout:
-                raise ValueError("short input accepted")
-            print(name, len(code), hashlib.sha256(code).hexdigest(), len(words)**2, flush=True)
-        print("foreign pin, truncation, checked arithmetic and short input refused")
+            if name == "distance":
+                check_edges(emit, raw, work)
+        print("foreign pin, truncation, malformed edges and checked arithmetic refused")
 
 
 if __name__ == "__main__":

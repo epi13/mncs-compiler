@@ -7,7 +7,7 @@ use mncs.vm.bytecode.v1 as bc;
 
 // Standalone Linux AMD64 filter. The host grants two little-endian u64
 // operands on stdin and one u64 result on stdout. No guest effects.
-record Code { bytes: [byte;4096], n: u64, live: [bool;64], ok: bool }
+record Code { bytes: [byte;4096], n: u64, live: [byte;64], ok: bool }
 
 fn append(s: Code, data: [byte; up_to 64]) -> (result: Code) {
     if !s.ok || s.n > 4096 - data.len { return Code { ..s, ok: false }; }
@@ -16,28 +16,46 @@ fn append(s: Code, data: [byte; up_to 64]) -> (result: Code) {
 
 // Stack slots are at rsp + 8*id. Only caller-saved registers are used.
 fn slot(s: Code, action: byte, reg: byte, id: u64) -> (result: Code) {
-    if id >= 64 { return Code { ..s, ok: false }; }
+    if id >= 128 { return Code { ..s, ok: false }; }
     let off: u64 = 8 * id;
     return append(s,[72,action,reg,36,(off & 255) as byte,(off >> 8) as byte,0,0]);
 }
 
 fn lower(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
     let bad: Code = Code { ..s, ok: false };
-    if x.result_ty.kind != 3 || x.result_ty.bits != 64 || x.result_ty.signed
-        || x.dst >= slots || x.arg_count != 0 { return bad; }
+    if x.dst >= slots || x.arg_count != 0 { return bad; }
+    if x.opcode == 4 {
+        if x.result_ty.kind != 1 || x.result_ty.bits != 1 || x.result_ty.signed
+            || x.src0 >= slots || x.src1 >= slots || x.op_code < 1 || x.op_code > 6 { return bad; }
+        if s.live[x.src0] != 3 || s.live[x.src1] != 3 { return bad; }
+        // cmp rdi,rsi then setcc al and zero extend to a canonical bool.
+        let cc: [byte;6] = [148,149,146,150,151,147];
+        let args: Code = slot(slot(s,139,188,x.src0),139,180,x.src1);
+        let cmp: Code = append(args,[72,57,247,15,cc[x.op_code-1],192,15,182,192]);
+        return slot(Code { ..cmp, live: replace(s.live,x.dst,1) },137,132,x.dst);
+    }
+    if x.result_ty.kind != 3 || x.result_ty.bits != 64 || x.result_ty.signed { return bad; }
+    if x.opcode == 12 {
+        if x.src0 >= slots || x.src1 >= slots || x.src2 >= slots { return bad; }
+        if s.live[x.src0] != 1 || s.live[x.src1] != 3 || s.live[x.src2] != 3 { return bad; }
+        // Start with the false value, then cmovne rax,rdi.
+        let args: Code = slot(slot(slot(s,139,180,x.src0),139,188,x.src1),139,132,x.src2);
+        let chosen: Code = append(args,[72,133,246,72,15,69,199]);
+        return slot(Code { ..chosen, live: replace(s.live,x.dst,3) },137,132,x.dst);
+    }
     if x.opcode == 1 {
         let blank: [byte;216] = [0;216];
         let imm: [byte;216] = elf.immediate(blank,0,x.imm_u64);
         let mov: Code = append(append(s,[72,184]),imm[0..8]);
-        return slot(Code { ..mov, live: replace(s.live,x.dst,true) },137,132,x.dst);
+        return slot(Code { ..mov, live: replace(s.live,x.dst,3) },137,132,x.dst);
     }
     if x.opcode != 3 || x.intent != 2 || x.src0 >= slots || x.src1 >= slots { return bad; }
-    if !s.live[x.src0] || !s.live[x.src1] { return bad; }
+    if s.live[x.src0] != 3 || s.live[x.src1] != 3 { return bad; }
     let op: [byte; up_to 9] = elf.instruction(x.op_code);
     if op.len == 0 { return bad; }
     let args: Code = slot(slot(s,139,188,x.src0),139,180,x.src1);
     let body: Code = append(args,op[0..op.len-1]);
-    return slot(Code { ..body, live: replace(s.live,x.dst,true) },137,132,x.dst);
+    return slot(Code { ..body, live: replace(s.live,x.dst,3) },137,132,x.dst);
 }
 
 fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
@@ -45,38 +63,139 @@ fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096
     let p: bc.VmProgram = d.program;
     if !d.ok || p.artifact_digest != pin || p.function_count != 1 || p.callable_count != 1
         || p.callables[0].is_generic || p.callables[0].fn_index != 0 || p.callables[0].fn_id_hash != 42
-        || p.required_cap_count != 0 || p.iter_count != 0 || p.arg_slot_count != 0 { return []; }
+        || p.required_cap_count != 0 || p.iter_count != 0 || p.arg_slot_count > 512 { return []; }
     let f: bc.FunctionDef = p.functions[0];
     if f.param_count != 2 || f.slot_count < 2 || f.slot_count > 64 || f.entry_block != 0
-        || f.block_start != 0 || f.block_count != p.block_count || p.block_count > 2 { return []; }
+        || f.block_start != 0 || f.block_count != p.block_count || p.block_count == 0 || p.block_count > 64 { return []; }
     let block: bc.BlockDef = p.blocks[0];
     if block.param_count != 2 || block.param_slot_start != 0 || block.instr_start != 0
-        || block.instr_count != p.instr_count || p.instr_count > 110 || block.term_kind != 0
-        || !block.term_has_value || block.term_cond >= f.slot_count { return []; }
-    if p.block_count == 2 && (p.blocks[1].instr_count != 0 || p.blocks[1].term_kind != 3) { return []; }
-    let zero: [byte;4096] = [0;4096];
-    let empty: [bool;64] = [false;64];
-    let start: Code = Code { bytes: zero, n: 176, ok: true, live: replace(replace(empty,0,true),1,true) };
-    // Allocate 512 bytes. Read a single 16-byte record. Short read exits 1.
-    let prologue: [byte; up_to 64] = [72,129,236,0,2,0,0,49,192,49,255,72,137,230,186,16,0,0,0,15,5,
+        || p.instr_count > 110 { return []; }
+    let start: Code = Code { bytes: [0;4096], n: 176, ok: true, live: [0;64] };
+    // Reserve a second set of 64 slots for simultaneous edge transfers.
+    let high: byte = select(p.arg_slot_count == 0,2,4) as byte;
+    let prologue: [byte; up_to 64] = [72,129,236,0,high,0,0,49,192,49,255,72,137,230,186,16,0,0,0,15,5,
         72,131,248,16,116,12,191,1,0,0,0,184,60,0,0,0,15,5];
-    iterate i up_to 110 carrying s: Code = append(start,prologue) {
-        if !s.ok { return []; }
-        if i >= p.instr_count { return finish(s,block.term_cond); }
-        next s = lower(s,p.instrs[i],f.slot_count);
+    let reachable: [bool;64] = [false;64];
+    let init: Flow = Flow { code: append(start,prologue), labels: [0;64], reached: replace(reachable,0,true),
+        patches: [0;128], targets: [0;128], count: 0, next_inst: 0 };
+    iterate i up_to 64 carrying flow: Flow = init {
+        if !flow.code.ok { return []; }
+        if i >= p.block_count { return seal(flow,p.instr_count); }
+        next flow = emit_block(flow,p,i,f.slot_count);
     }
-    return finish(s,block.term_cond);
+    return seal(flow,p.instr_count);
 }
 
-fn finish(s: Code, id: u64) -> (result: [byte; up_to 4096]) {
-    if !s.ok || !s.live[id] { return []; }
-    // lea rsi,[rsp+id*8], write(1,rsi,8), exit(bytes_written != 8).
-    let tail: [byte; up_to 64] = [184,1,0,0,0,191,1,0,0,0,186,8,0,0,0,15,5,
-        49,255,72,131,248,8,64,15,149,199,184,60,0,0,0,15,5];
-    let code: Code = append(slot(s,141,180,id),tail);
+record Flow {
+    code: Code, labels: [u64;64], reached: [bool;64],
+    patches: [u64;128], targets: [u64;128], count: u64, next_inst: u64
+}
+
+fn reject(f: Flow) -> (result: Flow) {
+    return Flow { ..f, code: Code { ..f.code, ok: false } };
+}
+
+// Each block starts with only its explicitly transferred u64 parameters.
+// No branch can read a value produced exclusively on another path.
+fn emit_block(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
+    let b: bc.BlockDef = p.blocks[i];
+    if b.instr_start != f.next_inst || b.instr_start+b.instr_count > p.instr_count
+        || b.param_slot_start+b.param_count > slots { return reject(f); }
+    if !f.reached[i] {
+        if b.term_kind == 3 && b.instr_count == 0 && b.param_count == 0 { return f; }
+        return reject(f);
+    }
+    iterate k up_to 64 carrying live: [byte;64] = [0;64] {
+        next live = replace(live,k,select(k >= b.param_slot_start && k < b.param_slot_start+b.param_count,3,0) as byte);
+    }
+    let head: Flow = Flow { ..f, labels: replace(f.labels,i,f.code.n), next_inst: b.instr_start+b.instr_count };
+    iterate j up_to 110 carrying code: Code = Code { ..f.code, live: live } {
+        if !code.ok { return reject(f); }
+        if j >= b.instr_count { return terminate(Flow { ..head, code: code },p,i,slots); }
+        next code = lower(code,p.instrs[b.instr_start+j],slots);
+    }
+    return terminate(Flow { ..head, code: code },p,i,slots);
+}
+
+fn terminate(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
+    let b: bc.BlockDef = p.blocks[i];
+    if !f.code.ok { return reject(f); }
+    if b.term_kind == 1 {
+        return edge(f,p,i,b.term_target0,b.term_arg_start,b.term_arg_count,slots);
+    }
+    if b.term_cond >= slots { return reject(f); }
+    if b.term_kind == 0 && b.term_has_value && f.code.live[b.term_cond] == 3 {
+        return Flow { ..f, code: finish(f.code,b.term_cond) };
+    }
+    if b.term_kind != 2 || f.code.live[b.term_cond] != 1 { return reject(f); }
+    // test rax,rax, jz over the true transfer and its unconditional jump.
+    let test: Code = append(slot(f.code,139,132,b.term_cond),[72,133,192,15,132,0,0,0,0]);
+    if !test.ok { return reject(f); }
+    let yes: Flow = edge(Flow { ..f, code: test },p,i,b.term_target0,b.term_arg_start,b.term_arg_count,slots);
+    if !yes.code.ok { return reject(f); }
+    let patched: Code = fix(yes.code,test.n-4,yes.code.n);
+    return edge(Flow { ..yes, code: patched },p,i,b.term_target1,b.term_else_arg_start,b.term_else_arg_count,slots);
+}
+
+fn edge(f: Flow, p: bc.VmProgram, i: u64, target: u64, at: u64, count: u64, slots: u64) -> (result: Flow) {
+    if target <= i || target >= p.block_count || at+count > p.arg_slot_count || f.count >= 128 { return reject(f); }
+    let b: bc.BlockDef = p.blocks[target];
+    if count != b.param_count || b.param_slot_start+count > slots { return reject(f); }
+    let moved: Code = transfer(f.code,p,at,count,b.param_slot_start,slots);
+    let jump: Code = append(moved,[233,0,0,0,0]);
+    if !jump.ok { return reject(f); }
+    return Flow { ..f, code: jump, reached: replace(f.reached,target,true),
+        patches: replace(f.patches,f.count,jump.n-4), targets: replace(f.targets,f.count,target), count: f.count+1 };
+}
+
+fn transfer(s: Code, p: bc.VmProgram, at: u64, count: u64, dst: u64, slots: u64) -> (result: Code) {
+    iterate k up_to 64 carrying snapshot: Code = s {
+        if k >= count { return restore(snapshot,dst,count); }
+        let src: u64 = p.arg_slots[at+k];
+        if src >= slots { return Code { ..s, ok: false }; }
+        if s.live[src] != 3 { return Code { ..s, ok: false }; }
+        next snapshot = slot(slot(snapshot,139,132,src),137,132,64+k);
+    }
+    return restore(snapshot,dst,count);
+}
+
+fn restore(s: Code, dst: u64, count: u64) -> (result: Code) {
+    iterate k up_to 64 carrying code: Code = s {
+        if k >= count { return code; }
+        next code = slot(slot(code,139,132,64+k),137,132,dst+k);
+    }
+    return code;
+}
+
+// Displacements are forward and bounded by the 4096-byte output buffer.
+fn fix(s: Code, at: u64, dest: u64) -> (result: Code) {
+    if at+4 > dest || dest > s.n { return Code { ..s, ok: false }; }
+    let rel: u64 = dest-at-4;
+    let lo: [byte;4096] = replace(s.bytes,at,(rel & 255) as byte);
+    return Code { ..s, bytes: replace(lo,at+1,(rel >> 8) as byte) };
+}
+
+fn seal(f: Flow, instructions: u64) -> (result: [byte; up_to 4096]) {
+    if !f.code.ok || f.next_inst != instructions { return []; }
+    iterate i up_to 128 carrying code: Code = f.code {
+        if !code.ok { return []; }
+        if i >= f.count { return executable(code); }
+        next code = fix(code,f.patches[i],f.labels[f.targets[i]]);
+    }
+    return executable(code);
+}
+
+fn executable(code: Code) -> (result: [byte; up_to 4096]) {
     if !code.ok { return []; }
     let bytes: [byte;4096] = copy_span(code.bytes,0,elf.linux_header(code.n),0,176);
     return bytes[0..code.n];
+}
+
+fn finish(s: Code, id: u64) -> (result: Code) {
+    // lea rsi,[rsp+id*8], write(1,rsi,8), exit(bytes_written != 8).
+    let tail: [byte; up_to 64] = [184,1,0,0,0,191,1,0,0,0,186,8,0,0,0,15,5,
+        49,255,72,131,248,8,64,15,149,199,184,60,0,0,0,15,5];
+    return append(slot(s,141,180,id),tail);
 }
 
 // Binary application entry. The independently supplied lowercase pin is

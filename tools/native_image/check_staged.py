@@ -7,8 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
-from check import HERE, ROOT, PINS, seq
-from check_source import qualify
+from check import HERE, ROOT, PINS, BRANCH, qualify, seq
 
 parser = argparse.ArgumentParser(description=__doc__)
 for key in ("files", "vm", "library"):
@@ -23,12 +22,14 @@ with tempfile.TemporaryDirectory() as tmp:
     (modules / "live").mkdir(parents=True)
     shutil.copyfile(HERE / "emit.mncs", modules / "native_image.mncs")
     shutil.copyfile(ROOT / "tests/fixtures/gen10_owned_compile.mncs", modules / "live/owned.mncs")
-    for index, name in enumerate((*PINS, "mix")):
+    pins = PINS | BRANCH
+    for index, name in enumerate((*pins, "mix")):
         work = root / str(index)
         work.mkdir(mode=0o700)
-        target = "mncs:0.2:function:mncs.compiler.live.native_chain::" + name
-        source = ROOT / "tests/fixtures/native_chain.mncs"
-        pin = bytes.fromhex(PINS[name]) if index < len(PINS) else bytes(32)
+        stem = "native_branch" if name in BRANCH else "native_chain"
+        target = f"mncs:0.2:function:mncs.compiler.live.{stem}::{name}"
+        source = ROOT / "tests/fixtures" / (stem+".mncs")
+        pin = bytes.fromhex(pins[name]) if index < len(pins) else bytes(32)
         values = [bytes(files), bytes(work), target.encode(), bytes(source), pin]
         inputs = root / "args"
         inputs.write_text(json.dumps(list(map(seq, values))))
@@ -45,7 +46,7 @@ with tempfile.TemporaryDirectory() as tmp:
         if not any("status=Exited:cleanup=Some(true)" in e for e in trace):
             raise ValueError(trace[:5])
         raw = (work / "image").read_bytes()
-        if hashlib.sha256(raw[40:]).hexdigest() != PINS[name]:
+        if hashlib.sha256(raw[40:]).hexdigest() != pins[name]:
             raise ValueError("unexpected intermediate image")
         code = bytes(b["byte"]["value"] for b in call["returned"][0]["sequence"]["values"])
         if not any(pin):

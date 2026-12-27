@@ -47,3 +47,14 @@ The extended harness also passed 1024 seeded random operand pairs and
 refused all input lengths from 0 to 15. A separate run with the same
 source, target and an all-zero image pin returned application status 4
 and diagnostic E, with no published executable.
+
+## Forward branches from source
+
+The uncached classify application compiled nested unsigned comparisons
+and forward branches directly from native_branch.mncs in 10:09.15 with
+11,398,692 KiB peak RSS. Its 909-byte AMD64 executable matched the staged
+and typed paths at SHA-256
+3131e4f98a3938b983b654f744069f60a8bcd1556724cd36d5e73386fda9554d.
+It passed 1,168 input pairs, refused 16 short records and preserved the
+existing output on retry. The installed runner remains necessary. The
+scalar profile still excludes loops, function calls and guest effects.

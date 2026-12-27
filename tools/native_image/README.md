@@ -3,10 +3,16 @@
 Run python3 -B tools/native_image/check.py "$FILES" "$VM_REPO" "$LANGUAGE_LIBRARY"
 on Linux x86-64. The existing source compiler produces pinned MNCSVM01.
 The native MNCS emitter imports the VM decoder and shared ELF leaf encoder.
-It accepts one nongeneric function with two u64 inputs, a straight-line
-return, up to 110 instructions and 64 slots. Only unsigned u64 constants
-and supported wrapping operations are selected. An unused failure block
-is permitted. The input signature is an operator obligation of the trusted
+It accepts one nongeneric function with two u64 inputs and a u64
+return, up to 110 instructions, 64 slots and 64 blocks. Supported operations
+are unsigned u64 constants, wrapping arithmetic, unsigned comparisons and
+u64 selection. Branch targets must be forward and transfer exactly the
+destination block's u64 parameters. The emitter snapshots the arguments in
+separate stack slots before writing any parameters. Every block starts with
+only its parameters live. A condition requires a Boolean defined inside that
+block. Reachable failure blocks, loops, calls, effects, implicit cross-block
+values and unsupported arithmetic are refused. Empty unreachable failure
+blocks are permitted. The input signature is an operator obligation of the trusted
 pin because bytecode does not carry complete parameter types.
 
 The static ELF reads a single 16-byte little-endian stdin record, writes
@@ -16,7 +22,7 @@ linking, compiler, assembler or external linker are needed to execute it.
 The build harness still needs the source compiler and research toolchain.
 Cache per verified image digest, ABI, loader and emitter revision. Emission
 is pure and bounded by the fixed image buffer. No partial outputs escape
-on refusal. The qualification covers 288 input pairs and refusal cases.
+on refusal. The qualification covers 7008 input pairs per interface and refusal cases.
 
 ## Grant-free binary application
 
@@ -34,7 +40,7 @@ mncs-gen10 run-app tools/native_image/filter.json --library src \
 
 Exit 2 indicates an invalid argument or short header, 3 a pin mismatch,
 4 a rejected image or output bound. Rejection writes no executable bytes.
-Run the check.py invocation above with --application for all 288 comparisons,
+Run the check.py invocation above with --application for all 7008 comparisons,
 foreign pin, truncated image, altered payload, checked arithmetic and short
 record tests. The files compiler is used only to produce qualification inputs.
 The command above uses no Python, assembler, C compiler, linker or guest
@@ -72,7 +78,7 @@ image read, digest verification and native emission. Use trusted source
 paths and operator-pinned callable signatures. Never grant the compiler to
 untrusted callers. Use one workspace per invocation.
 
-The four serial cases (mix, reuse, checked and wrong pin) took 27.75 s
+The original four serial cases (mix, reuse, checked and wrong pin) took 27.75 s
 with 564756 KiB maximum RSS reported by GNU time for the test process
 tree. This excludes separate systemd worker units. Both successful ELFs
 matched the existing pins and passed 144 comparisons each. The original
@@ -120,4 +126,23 @@ lengths, and verifies refusal to replace the output.
 ```sh
 python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" reuse --application
 python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" reuse --application --wrong-pin
+```
+
+
+## Conditional regression cases
+
+The tests compile native_branch.mncs with the reviewed files compiler,
+check the four bytecode identities and then check independently pinned
+ELF hashes. The cases exercise unsigned order across the sign boundary,
+all six comparisons, data selection and nested control flow. Both the
+typed emitter and the binary application are exercised by check.py.
+Resealed test images cover overlapping parameter transfers, invalid
+types, malformed argument lists, out-of-range targets and back edges.
+The staged harness also runs all four cases.
+
+To repeat direct source construction for the three-way classifier, use
+the isolated resource settings described in pressure/0040 and run
+
+```sh
+python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" classify --application
 ```

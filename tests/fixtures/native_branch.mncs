@@ -1,0 +1,23 @@
+mncs 0.19;
+module mncs.compiler.live.native_branch;
+
+fn distance(a: u64, b: u64) -> (result: u64) {
+    if a < b { return b -% a; }
+    return a -% b;
+}
+
+fn maximum(a: u64, b: u64) -> (result: u64) {
+    return select(a >= b,a,b);
+}
+
+fn classify(a: u64, b: u64) -> (result: u64) {
+    if a == b { return 10; }
+    if a > b { return 20; }
+    return 30;
+}
+
+fn flags(a: u64, b: u64) -> (result: u64) {
+    let neq: u64 = select(a != b,1,0);
+    let le: u64 = select(a <= b,2,0);
+    return neq +% le;
+}
