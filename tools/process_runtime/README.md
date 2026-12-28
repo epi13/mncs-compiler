@@ -160,3 +160,15 @@ Ordinary process results retain intent 0. The mixed fixture requests the
 same limits twice and checks both flat and nested representations. The
 negative cases deny operation 32 or supply an unknown intent. Neither
 may launch a target. Deploy the matching VM before trusting new images.
+
+### Direct live process observation
+
+    python3 -B tools/process_runtime/check_progress.py "$FILES" "$VM_REPO" "$STDLIB_LIBRARY"
+
+On Linux with a user manager, this compiles a bytecode guest and grants
+only the fixed test target. Two children each write a random byte before
+waiting for the guest to relay it. Successful release lets each write
+4096 bytes per stream. A denied observe must leave both children cleaned
+up without releasing either writer. The test also checks acceptance of
+a 4 MiB provider limit and refusal one byte above it. Flat observation
+and result views remain bounded at 1024 bytes per stream.
