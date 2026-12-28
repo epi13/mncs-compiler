@@ -62,9 +62,13 @@ jobs:
         run: |
           git apply --cached ../compiler/bootstrap/gen10/windows-publication.patch
           git apply --cached ../compiler/bootstrap/gen10/owned-admission.patch
-          for file in crates/mncs-model/src/structured.rs crates/mncs-cli/src/main.rs crates/mncs-embed/src/lib.rs crates/mncs-embed/tests/embedding.rs; do
+          git apply --cached ../compiler/bootstrap/gen10/paged-observation.patch
+          for file in crates/mncs-compiler/src/frontend.rs crates/mncs-model/src/execution.rs crates/mncs-model/src/structured.rs crates/mncs-cli/src/main.rs crates/mncs-embed/src/lib.rs crates/mncs-embed/tests/embedding.rs; do
             git show ":$file" > "$file"
           done
+      - name: Check process lifecycle typing
+        working-directory: bootstrap
+        run: cargo test --locked -p mncs-compiler --test process_lifecycle
       - name: Compare owned and frozen artifact admission
         working-directory: bootstrap
         run: cargo test --locked -p mncs-embed --test embedding owned_and_frozen_admission_agree -- --exact

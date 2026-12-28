@@ -1,6 +1,9 @@
 // Test target only. Both live writers require a challenge byte relayed by
 // the guest from the other side of the process observation boundary.
 #define _GNU_SOURCE
+#ifndef ROUND_BYTES
+#define ROUND_BYTES 256
+#endif
 #include <fcntl.h>
 #include <string.h>
 #include <sys/random.h>
@@ -47,12 +50,12 @@ static int rounds(unsigned char tag) {
     if (tag != 'a' && tag != 'b') return 11;
     ready[6] = reply[6] = tag;
     int side = tag == 'a' ? 1 : 2;
-    unsigned char data[256];
+    unsigned char data[ROUND_BYTES];
     for (int i = 0; i < 4; ++i) {
         ready[7] = reply[7] = '0' + i;
         if (getrandom(data, sizeof data, 0) != sizeof data ||
             write(side, data, sizeof data) != sizeof data ||
-            publish(ready, 1) || await_byte(reply, data[255])) return 12;
+            publish(ready, 1) || await_byte(reply, data[sizeof data - 1])) return 12;
     }
     return 0;
 }

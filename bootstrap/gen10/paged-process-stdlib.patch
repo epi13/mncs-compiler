@@ -1,0 +1,67 @@
+--- a/std/process.mncs
++++ b/std/process.mncs
+@@ -182,3 +182,64 @@
+     }
+     return size;
+ }
++
++// Cumulative snapshots. Page boundaries never set the provider truncation flags.
++record ProcessPagedObservation {
++    status: ProcessStatus,
++    exit_code: i64,
++    has_exit_code: bool,
++    success: bool,
++    stdout: [[byte; up_to 4096]; up_to 1024],
++    stderr: [[byte; up_to 4096]; up_to 1024],
++    stdout_truncated: bool,
++    stderr_truncated: bool,
++    output_exhausted: bool,
++    deadline_exceeded: bool,
++    cancellation_requested: bool,
++    cancellation_complete: bool,
++    memory_high_events: u64,
++    has_memory_high_events: bool,
++    memory_max_events: u64,
++    has_memory_max_events: bool,
++    oom_events: u64,
++    has_oom_events: bool,
++    oom_kill_events: u64,
++    has_oom_kill_events: bool,
++    process_limit_events: u64,
++    has_process_limit_events: bool,
++    memory_peak_bytes: u64,
++    has_memory_peak_bytes: bool,
++    swap_peak_bytes: u64,
++    has_swap_peak_bytes: bool,
++    process_peak: u64,
++    has_process_peak: bool,
++    containment_supported: bool,
++    tree_empty: bool,
++    has_tree_empty: bool,
++    launcher_reaped: bool,
++    cleanup_complete: bool,
++    has_cleanup_result: bool,
++    observation_complete: bool,
++    duration_ms: u64
++}
++
++fn observe_pages(handle: ProcessHandle) -> (result: ProcessPagedObservation)
++    capability process_capability
++    effect process_run authorized_by process_capability
++{
++    return process_observe(handle);
++}
++
++fn cancel_pages(handle: ProcessHandle) -> (result: ProcessPagedObservation)
++    capability process_capability
++    effect process_run authorized_by process_capability
++{
++    return process_cancel(handle);
++}
++
++fn reap_pages(handle: ProcessHandle) -> (result: ProcessPagedObservation)
++    capability process_capability
++    effect process_run authorized_by process_capability
++{
++    return process_reap(handle);
++}

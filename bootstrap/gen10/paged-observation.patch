@@ -1,0 +1,74 @@
+--- a/crates/mncs-compiler/src/frontend.rs
++++ b/crates/mncs-compiler/src/frontend.rs
+@@ -8723,7 +8723,9 @@
+             ));
+             return None;
+         };
+-        if !is_standard_record(&result_ty, expected_result) {
++        let paged = operation != "process_start"
++            && is_standard_record(&result_ty, "ProcessPagedObservation");
++        if !paged && !is_standard_record(&result_ty, expected_result) {
+             diagnostics.push(elaboration_diagnostic(
+                 "MNE287",
+                 format!("{operation} result must be mncs.std.process.v1::{expected_result}"),
+--- a/crates/mncs-model/src/execution.rs
++++ b/crates/mncs-model/src/execution.rs
+@@ -1463,7 +1463,9 @@
+     let BodyType::Record { identity, name } = result_type else {
+         return Err("process observation result is not a nominal record type".to_owned());
+     };
+-    validate_standard_process_record_type(program, identity, name, "ProcessObservation")?;
++    let paged = name == "ProcessPagedObservation";
++    let contract = if paged { "ProcessPagedObservation" } else { "ProcessObservation" };
++    validate_standard_process_record_type(program, identity, name, contract)?;
+     let declaration = program
+         .record_types
+         .iter()
+@@ -1474,13 +1476,18 @@
+     // budget bounds execution.
+     let mut fields = Vec::with_capacity(declaration.fields.len());
+     for field in &declaration.fields {
+-        let value =
+-            process_observation_field(program, &field.name, observation).ok_or_else(|| {
++        let value = match (paged, field.name.as_str()) {
++            (true, "stdout") => process_capture_pages(&observation.stdout),
++            (true, "stderr") => process_capture_pages(&observation.stderr),
++            (true, "stdout_truncated") => ExecutionValue::Boolean { value: observation.stdout_truncated },
++            (true, "stderr_truncated") => ExecutionValue::Boolean { value: observation.stderr_truncated },
++            _ => process_observation_field(program, &field.name, observation).ok_or_else(|| {
+                 format!(
+                     "process observation contains unsupported field {:?}",
+                     field.name
+                 )
+-            })?;
++            })?,
++        };
+         fields.push((field.name.clone(), value));
+     }
+     Ok(ExecutionValue::Record {
+@@ -1774,7 +1781,7 @@
+         ],
+         "ProcessHandle" => &["token"],
+         "ProcessStartResult" => &["handle", "has_handle", "observation"],
+-        "ProcessObservation" => &[
++        "ProcessObservation" | "ProcessPagedObservation" => &[
+             "cancellation_complete",
+             "cancellation_requested",
+             "cleanup_complete",
+@@ -1935,7 +1942,15 @@
+                 "observation" => standard_record("ProcessObservation"),
+                 _ => None,
+             },
+-            "ProcessObservation" => match field {
++            "ProcessObservation" | "ProcessPagedObservation" => match field {
++                "stdout" | "stderr" if expected_name == "ProcessPagedObservation" => {
++                    Some(BodyType::Sequence {
++                        element: Box::new(byte_view(SequenceBound::UpTo(
++                            PROCESS_CAPTURE_PAGE as u32,
++                        ))),
++                        bound: SequenceBound::UpTo(PROCESS_CAPTURE_PAGES as u32),
++                    })
++                }
+                 "status" => status_type.clone(),
+                 "exit_code" => Some(i64_type.clone()),
+                 "stdout" | "stderr" => Some(byte_view(SequenceBound::UpTo(1024))),

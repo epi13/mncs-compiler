@@ -78,3 +78,40 @@ the same validator used by frozen JSON. Both paths check callable uniqueness,
 artifact identity and legacy normalization. The compilation request and
 cache wire format are unchanged. This patch affects bootstrap memory use.
 It still requires the reference compiler.
+
+## Live paged observations on Linux
+
+Use the pinned disposable archive above with the Linux literal process
+patch. Keep the installed Stdlib unchanged. From the archive root with
+COMPILER pointing to this checkout and STDLIB pointing to mncs-stdlib
+at 90eaa0c, run
+
+```bash
+set -eu
+patches="$COMPILER/bootstrap/gen10"
+git apply "$patches/paged-observation.patch"
+cargo build --locked -p mncs-cli
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+mkdir "$work/std"
+cp "$STDLIB/library/std/process.mncs" "$work/std/"
+(cd "$work" && git apply "$patches/paged-process-stdlib.patch")
+"$patches/check-rounds.sh" target/debug/mncs "$work"
+```
+
+The optional mncs.std.process.v1 overlay adds observe_pages, cancel_pages
+and reap_pages. Each takes a ProcessHandle and returns ProcessPagedObservation
+under the existing process_run authority. The fields match ProcessObservation
+except stdout and stderr are each [[byte; up_to 4096]; up_to 1024].
+Read the cumulative length with captured_length and consume bytes after
+the previous length. These snapshots rematerialize the captured prefix.
+Truncation means the provider discarded bytes. The original observe
+still reports truncation at its 1024-byte transport boundary. Only reap
+confirms cleanup.
+
+The fixture grants one executable. Two writers on separate streams wait
+for random challenges to be returned at 2048, 4096, 6144 and 8192 bytes.
+It checks four flat and eight paged running observations and two paged
+reaps. This extension targets the pinned bootstrap CLI. The standalone
+MNCS VM still requires a distinct sealed lifecycle result schema and
+pool accounting before its guests can use the overlay.
