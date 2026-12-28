@@ -293,7 +293,7 @@ with the matching file compiler and constructor exports. The test compares
 sealed image and ELF digests, then runs the generated code against independent
 oracles. It includes a call to the compiler's UTF-8 lead-byte classifier.
 
-Records store scalar u64, byte and Boolean fields. Construction copies
+Records store u64, byte, Boolean, record and byte sequence fields. Construction copies
 each operand, so later slot reuse cannot change a projected field. Byte
 sequences support literals, repeated values, actual length and dynamic
 indexing. Out-of-range access exits 2 before loading a byte and writes
@@ -303,7 +303,7 @@ Each block has 48 scalar snapshot slots. A compact repeat uses one slot
 for up to 4096 bytes. The source compiler switches to this encoding above
 16 operands, the image loader's argument limit. A bounded sequence can be
 shorter than its declared capacity. Only its initialized length is readable.
-Internal helpers and branches accept u64, Boolean, byte, scalar record
+Internal helpers and branches accept u64, Boolean, byte, record
 and byte sequence arguments. All six unsigned byte comparisons operate
 on zero-extended values. Public inputs and the public result remain u64.
 
@@ -312,7 +312,7 @@ each block's physical layout. Other calls, forward edges and loop backedges
 must agree on scalar tags, record field order and types, sequence length
 and compact representation. This conservatively refuses some valid source
 programs, including calls with different actual lengths at the same helper.
-Nested aggregates remain unsupported.
+Sequences of records and sequences of sequences remain unsupported.
 
 A scalar argument position holds zero for an aggregate. Before transferring
 control, generated code pushes up to 48 field words using the original stack
@@ -332,7 +332,7 @@ python3 -B tools/native_image/check.py "$FILES" "$VM_REPO" "$LANGUAGE_LIBRARY" -
 
 ## Internal helper results
 
-Helpers can return one u64, Boolean, byte, flat record or byte sequence.
+Helpers can return one u64, Boolean, byte, record or byte sequence.
 The VM call instruction supplies a result kind but no record layout or
 actual sequence length. On first use of an aggregate result the emitter
 checks the helper body with the caller's argument layout. It discards
@@ -355,3 +355,24 @@ through a source wrapper and checks incompatible results and frame limits.
 ```sh
 python3 -B tools/native_image/check_returns.py "$FILES" exports/emitter --constructor ./constructor
 ```
+
+## Nested record fields
+
+The emitter flattens a record into its block's 48 snapshot words. Each
+nested record or literal byte sequence costs one header plus the payload.
+An empty nested sequence still has a header. A nested compact byte repeat
+uses two headers for the exact length and one word for its value. Runtime
+header words are zero. The emitter tracks field boundaries in compile-time
+metadata that accompanies block transfers, calls and results.
+
+Field indices count direct children. Projection skips nested payloads and
+checks the requested type before exposing an immutable subrange. A later
+construction copies the selected words. No address enters a guest slot.
+Two incoming layouts must have the same boundaries even if they occupy
+the same number of words.
+
+The return suite above includes the production c11_codec_walk helpers
+action, visit and outer, a three-level record, updates across a loop,
+and repeat lengths 16, 17, 255, 256, 257, 4095 and 4096. It checks that
+a 48-word snapshot fits and a 50-word expansion fails independently of
+which fields the caller reads.

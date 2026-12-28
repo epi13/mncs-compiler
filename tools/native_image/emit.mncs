@@ -50,20 +50,86 @@ fn construct(s: Code, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result: C
     } else {
         if x.result_ty.kind != 5 || x.op_code != 0 { return bad; }
     }
+    // Record layouts count physical words. A nested field has a header
+    // followed by its immutable payload, so a projection needs no pointer.
     let layout: Layout = Layout { base: s.used, count: n, repeated: repeated };
-    let init: Code = Code { ..s, used: s.used+x.arg_count, layouts: replace(s.layouts,x.dst,layout),
+    let init: Code = Code { ..s, layouts: replace(s.layouts,x.dst,layout),
         live: replace(s.live,x.dst,select(seq,7,5) as byte) };
     iterate i up_to 16 carrying buf: Code = init {
-        if i >= x.arg_count { return buf; }
+        if !buf.ok || i >= x.arg_count { return buf; }
         let src: u64 = p.arg_slots[x.arg_start+i];
         if src >= slots { return bad; }
         let tag: byte = s.live[src];
-        if tag < 1 || tag > 3 || (seq && tag != 2) { return bad; }
-        let pos: u64 = s.used+i;
-        let copy: Code = slot(slot(buf,139,132,src),137,132,80+pos);
-        next buf = Code { ..copy, fields: replace(buf.fields,pos,tag) };
+        if tag == 0 || (seq && tag != 2) { return bad; }
+        next buf = capture_field(buf,x.dst,src,tag,s.layouts[src]);
     }
     return buf;
+}
+
+// Header tags 8..55 encode record payload widths, 64..80 literal
+// byte lengths, and 128..144 the high byte of a compact repeat count.
+// Compact repeats carry the low byte in a second header. Header words
+// are zeroed since transfers copy the entire initialized snapshot.
+fn capture_field(s: Code, dst: u64, src: u64, tag: byte, a: Layout) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    let pos: u64 = s.used;
+    if pos >= 48 { return bad; }
+    if tag <= 3 {
+        let copy: Code = slot(slot(s,139,132,src),137,132,80+pos);
+        return Code { ..copy, used: pos+1, fields: replace(s.fields,pos,tag) };
+    }
+    let n: u64 = select(a.repeated,1,a.count);
+    let headers: u64 = select(a.repeated,2,1);
+    let base: u64 = pos+headers;
+    if (tag != 5 && tag != 7) || a.base+n > pos || base+n > 48 { return bad; }
+    let prefix: u64 = select(tag == 5,8,64);
+    let marker: byte = select(a.repeated,128+(a.count >> 8),prefix+a.count) as byte;
+    let blank: Code = slot(append(s,[49,192]),137,132,80+pos);
+    let tagged: Code = second_header(Code { ..blank, fields: replace(s.fields,pos,marker) },a);
+    let fields: [byte;48] = copy_span(tagged.fields,base,s.fields,a.base,n);
+    let parent: Layout = s.layouts[dst];
+    let wider: Layout = Layout { ..parent, count: parent.count+headers+n-1 };
+    let ready: Code = Code { ..tagged, used: base+n, fields: fields, layouts: replace(s.layouts,dst,wider) };
+    if n == 0 { return ready; }
+    let both: Code = slot(slot(ready,141,180,80+a.base),141,188,80+base);
+    return append(both,[185,n as byte,0,0,0,243,72,165]);
+}
+
+fn second_header(s: Code, a: Layout) -> (result: Code) {
+    if !a.repeated { return s; }
+    let low: byte = (a.count & 255) as byte;
+    return slot(Code { ..s, fields: replace(s.fields,s.used+1,low) },137,132,81+s.used);
+}
+
+fn field_position(s: Code, a: Layout, index: u64) -> (result: u64) {
+    let end: u64 = a.base+a.count;
+    iterate i up_to 16 carrying pos: u64 = a.base {
+        if pos >= end || i == index { return pos; }
+        let marker: u64 = s.fields[pos] as u64;
+        let payload: u64 = marker & 63;
+        let width: u64 = select(marker >= 128,3,select(marker >= 64,1+payload,select(marker >= 8,marker-%7,1)));
+        next pos = pos+width;
+    }
+    return end;
+}
+
+fn project_nested(s: Code, x: bc.InstrDef, pos: u64, marker: u64) -> (result: Code) {
+    let seq: bool = marker >= 64;
+    if x.result_ty.signed || x.result_ty.bits != 0 || x.result_ty.kind != select(seq,4,5) {
+        return Code { ..s, ok: false };
+    }
+    let a: Layout = nested_layout(s,pos,marker);
+    return Code { ..s, live: replace(s.live,x.dst,select(seq,7,5) as byte),
+        layouts: replace(s.layouts,x.dst,a) };
+}
+
+fn nested_layout(s: Code, pos: u64, marker: u64) -> (result: Layout) {
+    if marker >= 128 {
+        let n: u64 = (marker-128)*256+(s.fields[pos+1] as u64);
+        return Layout { base: pos+2, count: n, repeated: true };
+    }
+    let prefix: u64 = select(marker >= 64,64,8);
+    return Layout { base: pos+1, count: marker-prefix, repeated: false };
 }
 
 fn project(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
@@ -73,8 +139,10 @@ fn project(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
     let layout: Layout = s.layouts[x.src0];
     if x.opcode == 18 {
         if tag != 5 || x.aux >= layout.count { return bad; }
-        let pos: u64 = layout.base+x.aux;
+        let pos: u64 = field_position(s,layout,x.aux);
+        if pos >= layout.base+layout.count { return bad; }
         let field: byte = s.fields[pos];
+        if field >= 8 { return project_nested(s,x,pos,field as u64); }
         if !scalar_type(x,field) { return bad; }
         return save_scalar(slot(s,139,132,80+pos),x.dst,field);
     }

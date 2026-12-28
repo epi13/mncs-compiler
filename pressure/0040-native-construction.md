@@ -231,3 +231,15 @@ See tools/native_image/check_returns.py and evidence/gen10-native/native-returns
 The public filter ABI remains scalar. Nested aggregates, variable result
 layouts, broader frontend coverage and construction without the pinned
 parent or host toolchain remain open.
+
+### Nested record snapshots
+
+The AMD64 constructor now carries records containing records and byte
+sequences through helpers and loop edges. Source wrappers exercise the
+unmodified c11_codec_walk.action, visit and outer helpers. Nested field
+boundaries participate in layout checks, including equal-width results
+with different sequence lengths. The executable probes and receipts are
+in tools/native_image/check_returns.py and evidence/gen10-native/native-nested.json.
+
+Sequences of records, variable layouts at control-flow joins and direct
+construction of the full compiler without its pinned parent remain open.

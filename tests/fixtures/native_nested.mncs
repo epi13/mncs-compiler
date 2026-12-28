@@ -1,0 +1,85 @@
+mncs 0.19;
+module mncs.compiler.live.native_nested;
+
+record Pair { x: u64, y: u64 }
+record Item { head: byte, pair: Pair, valid: bool }
+record Packet { first: Item, data: [byte;4], tail: u64 }
+
+fn pack(a: u64, b: u64) -> (result: Packet) {
+    let p: Pair = Pair { x: a, y: b };
+    let i: Item = Item { head: (a & 255) as byte, pair: p, valid: a < b };
+    return Packet { first: i, data: [2,3,5,7], tail: a ^ b };
+}
+
+fn read(p: Packet, index: u64) -> (result: u64) {
+    let k: u64 = select(p.first.valid,p.first.pair.x,p.first.pair.y);
+    return k +% p.tail +% (p.data[index] as u64) +% (p.first.head as u64);
+}
+
+fn packet(a: u64, b: u64) -> (result: u64) {
+    return read(pack(a,b),b & 3);
+}
+
+record Run { start: u64, data: [byte;4096], end: u64 }
+
+fn make_run(a: u64) -> (result: Run) {
+    return Run { start: a, data: [(a & 255) as byte;4096], end: a ^ 31 };
+}
+
+fn nested_run(a: u64, b: u64) -> (result: u64) {
+    let r: Run = make_run(a);
+    return r.start +% r.end +% (r.data[b] as u64) +% r.data.len;
+}
+
+record Envelope { value: Pair, id: u64 }
+
+fn exchange(e: Envelope) -> (result: Envelope) {
+    let p: Pair = Pair { x: e.value.y, y: e.value.x };
+    return Envelope { ..e, value: p };
+}
+
+fn looped(a: u64, b: u64) -> (result: u64) {
+    let p: Pair = Pair { x: a, y: b };
+    iterate i up_to 5 carrying e: Envelope = Envelope { value: p, id: a ^ b } {
+        next e = exchange(e);
+    }
+    return e.value.x *% 31 +% e.value.y +% e.id;
+}
+
+record Grid {
+    p0: Pair, p1: Pair, p2: Pair, p3: Pair, p4: Pair, p5: Pair, p6: Pair, p7: Pair,
+    p8: Pair, p9: Pair, p10: Pair, p11: Pair, p12: Pair, p13: Pair, p14: Pair, last: u64
+}
+
+fn boundary(a: u64, b: u64) -> (result: u64) {
+    let p: Pair = Pair { x: a, y: b };
+    let g: Grid = Grid {
+        p0: p, p1: p, p2: p, p3: p, p4: p, p5: p, p6: p, p7: p,
+        p8: p, p9: p, p10: p, p11: p, p12: p, p13: p, p14: p, last: b
+    };
+    return g.p14.x +% g.last;
+}
+
+record Doubled { left: Grid, right: Grid }
+
+fn overflow(a: u64, b: u64) -> (result: u64) {
+    let p: Pair = Pair { x: a, y: b };
+    let g: Grid = Grid {
+        p0: p, p1: p, p2: p, p3: p, p4: p, p5: p, p6: p, p7: p,
+        p8: p, p9: p, p10: p, p11: p, p12: p, p13: p, p14: p, last: b
+    };
+    let z: Doubled = Doubled { left: g, right: g };
+    return z.left.last +% z.right.last;
+}
+
+record Split { left: [byte; up_to 4], right: [byte; up_to 4] }
+
+fn split(a: u64) -> (result: Split) {
+    if a == 0 { return Split { left: [1], right: [2,3] }; }
+    return Split { left: [1,2], right: [3] };
+}
+
+fn incompatible(a: u64, b: u64) -> (result: u64) {
+    let s: Split = split(a);
+    return s.left.len +% b;
+}
