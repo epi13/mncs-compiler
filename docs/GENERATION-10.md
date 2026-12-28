@@ -90,6 +90,21 @@ pins the current successor. Only this exact executable can be installed as
 selects it before the paged-index parent and builds its own scanners.
 A missing or changed input fails qualification. To reproduce the successor,
 use `--self-rebuild` with that executable and a fresh output directory.
+The [two-pass receipt](../evidence/gen10-native/checkout-self-rebuild.json)
+was produced from the b02b1dd driver in an export without Git metadata,
+bootstrap archives or earlier compiler executables. It contained the checkout
+executable and 40 renewed helpers. Both passes matched the third generation
+byte for byte for compiler JSON, C and ELF. Together they took 10m39.21s
+with peak RSS 6,555,772 KiB. This tests an installed compiler with external
+VM, standard library and system tools. It still requires an initial seed.
+
+```sh
+python3 -B tools/rebuild_decimal.py --self-rebuild \
+  --seed "$PWD/.build/gen10/checkout.elf" --vm "$vm" --std "$std" \
+  --work "$work/replay"
+cmp "$work/replay/proof.json" evidence/gen10-native/checkout-self-rebuild.json
+```
+
 The same seed can renew the helpers with `--transport`. The
 [qualification report](../evidence/gen10-native/checkout-qualification.json)
 records the renewed artifacts, compiler constructor SSA, integer readback,

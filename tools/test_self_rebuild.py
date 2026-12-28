@@ -94,6 +94,11 @@ class SelfRebuild(unittest.TestCase):
         self.assertEqual(second, third)
         self.assertEqual(first["elf_sha256"], gen9.CHECKOUT_SHA256)
         self.assertEqual(first["compiler_sha256"], gen9.PAGED_SHA256)
+        replay = json.loads(gen9.CHECKOUT.with_name("checkout-self-rebuild.json").read_bytes())
+        self.assertEqual(replay["schema"], "mncs.compiler.checkout-self-rebuild/1")
+        self.assertEqual(replay["base"], gen9.CHECKOUT_RECEIPT_SHA256)
+        self.assertEqual(replay["vm_sha256"], proof["vm_sha256"])
+        self.assertEqual(replay["stages"], [third, third])
         with patch.object(gen9, "CHECKOUT", gen9.PAGED), self.assertRaisesRegex(
             ValueError, "checkout rebuild receipt drift"
         ):
@@ -147,6 +152,26 @@ class SelfRebuild(unittest.TestCase):
                     driver.build_child(child, [("source", b"source")], "entry", None, folder,
                                        gen9.digest(b"compiled"))
                 self.assertFalse((folder / "compiler.json").exists())
+
+    def test_renewal_matches_all_pinned_transport_outputs(self):
+        renewal = json.loads(gen9.CHECKOUT.with_name("transport-renewal.json").read_bytes())
+        self.assertEqual(set(renewal), set(gen9.TRANSPORT_TOOLS))
+        qualification = json.loads(gen9.CHECKOUT.with_name("checkout-qualification.json").read_bytes())
+        self.assertEqual(qualification["compiler"], gen9.CHECKOUT_SHA256)
+        self.assertEqual(set(qualification["renewed_helpers"]), set(renewal))
+        for name, result in renewal.items():
+            with self.subTest(name=name):
+                reference = json.loads(gen9.RECEIPT.with_name(name + ".json").read_bytes())
+                self.assertEqual(result["compiler_sha256"], gen9.PAGED_SHA256)
+                for field in ("target", "closure", "c_sha256", "elf_sha256"):
+                    self.assertEqual(result[field], reference[field])
+        for name in ("discovery.json", "function_span.json"):
+            paged = json.loads(gen9.PAGED.with_name(name).read_bytes())
+            child = json.loads(gen9.CHECKOUT.with_name("checkout-" + name).read_bytes())
+            self.assertEqual(paged["compiler_sha256"], gen9.PAGED_SHA256)
+            self.assertEqual(child["compiler_sha256"], gen9.CHECKOUT_SHA256)
+            for field in ("target", "closure", "elf_sha256"):
+                self.assertEqual(child[field], paged[field])
 
     def test_published_fixed_point(self):
         original = json.loads(gen9.DIVMOD.read_bytes())
