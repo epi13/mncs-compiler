@@ -190,3 +190,17 @@ slots. The source runs cover arities through 16, with larger entry cases
 exercised at the bytecode boundary. The complete frontend still depends
 on records, sequences and other operations outside this scalar backend.
 This is partial native construction, with no full compiler fixed point.
+
+### Local aggregate lowering
+
+The Linux AMD64 constructor now snapshots scalar record fields and byte
+sequence operands within a block. The executable tests cover record
+updates, a live record across a helper call, checked dynamic indexing
+and the production source.utf8_lead_continuations helper for all 256
+input bytes. Sequence repeats above 16 use the existing compact VM
+encoding, including the previously refused range 17 through 256.
+
+See tools/native_image/check_values.py and evidence/gen10-native/native-values.json.
+Both source-to-image and combined source-to-ELF paths still require a
+pinned parent for their own construction. Aggregate arguments, returns,
+control-flow transfers and nested values remain open.

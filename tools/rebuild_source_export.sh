@@ -11,7 +11,8 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 gzip -dc -- "$1" | head -c 32748526 >"$work/full.c"
 digest=$(sha256sum <"$work/full.c")
-[[ ${digest%% *} == 0bb7a2d7e7c60c8e558c9231623f551ebc27f007c0ff2551d4c64efd51811acb ||
+[[ ${digest%% *} == 37d3364e631a056d5bf1c04651056badfd6d5b14a0da6fdfd054850fc41e590c ||
+   ${digest%% *} == 0bb7a2d7e7c60c8e558c9231623f551ebc27f007c0ff2551d4c64efd51811acb ||
    ${digest%% *} == 9d02c0e757dacd4bb528a0f42f78bedc0f2635f37e811dbbda78e084b03cf446 ||
    ${digest%% *} == 728f4b0f547b731e87c47777057db9e9a7f29d45607a9b04fbaa59c2cd52a81c ||
    ${digest%% *} == 28b68f753f166a0224517d6d55a7d029d0d664396058953c81fb642bad410670 ||

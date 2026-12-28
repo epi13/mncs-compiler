@@ -11,7 +11,8 @@ work=$(mktemp -d -- "$(dirname -- "$2")/.mncs-link.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cp -- "$1" "$work/seed.o"
 digest=$(sha256sum <"$work/seed.o")
-[[ ${digest%% *} == "$pin" ||
+[[ ${digest%% *} == 555de18b8e9e52127889d279886c0104005fe46db6350bc7cc273ff38137c7ed ||
+   ${digest%% *} == "$pin" ||
    ${digest%% *} == c6bafbbf62da8e0d7d7f87a90edc79f1540e96550cd74b5957a0dc0a24ca6480 ||
    ${digest%% *} == 03d8dc37f4d63e346f45ca6814e9908c6a6ad29d7bb853525516316c2c5ca679 ||
    ${digest%% *} == e152feb47fb11220504607bf945a7498ffc4c378548f932487aa6849608a552f ||

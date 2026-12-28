@@ -1,0 +1,57 @@
+mncs 0.19;
+module mncs.compiler.live.native_values;
+
+record Pair { left: u64, right: u64 }
+
+fn record_mix(a: u64, b: u64) -> (result: u64) {
+    let p: Pair = Pair { left: a+%b, right: a^b };
+    return p.right *% 31 +% p.left;
+}
+
+fn lookup(i: u64, b: u64) -> (result: u64) {
+    let data: [byte;4] = [17,33,129,255];
+    return data[i] as u64 +% b;
+}
+
+fn count(a: u64, b: u64) -> (result: u64) {
+    let data: [byte; up_to 8] = [17,33,129,255];
+    return data.len +% a +% b;
+}
+
+fn repeated(i: u64, b: u64) -> (result: u64) {
+    let data: [byte;4096] = [19;4096];
+    return data[i] as u64 +% b;
+}
+
+fn update(a: u64, b: u64) -> (result: u64) {
+    let p: Pair = Pair { left: a, right: b };
+    let q: Pair = Pair { ..p, left: b+%p.right };
+    return p.left ^ q.left ^ q.right;
+}
+
+fn low(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;3] = [(b & 255) as byte,55,77];
+    return data[a] as u64;
+}
+
+record Token { flag: bool, tag: byte, payload: u64 }
+
+fn mix(x: u64, y: u64, z: u64) -> (result: u64) {
+    return (x +% y) ^ z;
+}
+
+fn across(a: u64, b: u64) -> (result: u64) {
+    let token: Token = Token { flag: a < b, tag: (a & 255) as byte, payload: b };
+    let v: u64 = mix(a,b,17);
+    return select(token.flag,token.tag as u64,token.payload) +% v;
+}
+
+fn bounded(i: u64, b: u64) -> (result: u64) {
+    let data: [byte; up_to 12] = [17,33,129,255];
+    return data[i] as u64 +% b;
+}
+
+fn medium(i: u64, b: u64) -> (result: u64) {
+    let data: [byte;64] = [29;64];
+    return data[i] as u64 +% b;
+}

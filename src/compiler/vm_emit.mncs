@@ -2861,9 +2861,9 @@ fn lower_vm_seq_repeat_one(val_types: VmValueList, inst: ssa.Instruction, res_ty
     if !(id_list_empty(rest)) { return inst_error(7); }
     let arg_lk: VmValTypeLookup = lookup_vm_value_type(val_types, arg_id);
     if !(arg_lk.found) || !(vm_type_equal(arg_lk.ty, elem_ty)) { return inst_error(7); }
-    // Long runs would overflow the recursive list transport. Encode the
+    // The image loader admits at most 16 arguments. Encode the
     // checked SSA operand once and carry the exact repetition count.
-    if inst.operator > 256 {
+    if inst.operator > 16 {
         return InstLowerResult {
             ok: true, error_code: 0,
             inst: VmInstruction {

@@ -7,7 +7,8 @@ use mncs.vm.bytecode.v1 as bc;
 
 // Standalone Linux AMD64 filter. The host grants a fixed record of little-endian u64
 // operands on stdin and one u64 result on stdout. No guest effects.
-record Code { bytes: [byte;4096], n: u64, live: [byte;64], ok: bool }
+record Code { bytes: [byte;4096], n: u64, live: [byte;64], ok: bool,
+    used: u64, fields: [byte;48], layouts: [Layout;64] }
 
 fn append(s: Code, data: [byte; up_to 64]) -> (result: Code) {
     if !s.ok || s.n > 4096 - data.len { return Code { ..s, ok: false }; }
@@ -21,9 +22,99 @@ fn slot(s: Code, action: byte, reg: byte, id: u64) -> (result: Code) {
     return append(s,[72,action,reg,36,(off & 255) as byte,(off >> 8) as byte,0,0]);
 }
 
+// Slots 64..79 hold simultaneous transfers (the loader admits at most
+// 16 operands). Slots 80..127 retain immutable scalar fields in this block.
+// Aggregate metadata is compile-time only and cannot escape as an address.
+record Layout { base: u64, count: u64, repeated: bool }
+
+fn scalar_type(x: bc.InstrDef, tag: byte) -> (result: bool) {
+    if x.result_ty.signed || x.result_ty.kind != tag as u64 { return false; }
+    return (tag == 1 && x.result_ty.bits == 1) || (tag == 2 && x.result_ty.bits == 8)
+        || (tag == 3 && x.result_ty.bits == 64);
+}
+
+fn save_scalar(s: Code, dst: u64, tag: byte) -> (result: Code) {
+    return slot(Code { ..s, live: replace(s.live,dst,tag) },137,132,dst);
+}
+
+fn construct(s: Code, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    if x.dst >= slots || x.arg_count > 16 || x.arg_start+x.arg_count > p.arg_slot_count
+        || s.used+x.arg_count > 48 || x.result_ty.signed || x.result_ty.bits != 0 { return bad; }
+    let seq: bool = x.opcode == 19;
+    let repeated: bool = seq && x.op_code == 1;
+    let n: u64 = select(repeated,x.imm_u64,x.arg_count);
+    if seq {
+        if x.result_ty.kind != 4 || x.aux != 2 || x.op_code > 1 || n > x.aux2 || x.aux2 > 4096
+            || (repeated && (n == 0 || x.arg_count != 1)) { return bad; }
+    } else {
+        if x.result_ty.kind != 5 || x.op_code != 0 { return bad; }
+    }
+    let layout: Layout = Layout { base: s.used, count: n, repeated: repeated };
+    let init: Code = Code { ..s, used: s.used+x.arg_count, layouts: replace(s.layouts,x.dst,layout),
+        live: replace(s.live,x.dst,select(seq,7,5) as byte) };
+    iterate i up_to 16 carrying buf: Code = init {
+        if i >= x.arg_count { return buf; }
+        let src: u64 = p.arg_slots[x.arg_start+i];
+        if src >= slots { return bad; }
+        let tag: byte = s.live[src];
+        if tag < 1 || tag > 3 || (seq && tag != 2) { return bad; }
+        let pos: u64 = s.used+i;
+        let copy: Code = slot(slot(buf,139,132,src),137,132,80+pos);
+        next buf = Code { ..copy, fields: replace(buf.fields,pos,tag) };
+    }
+    return buf;
+}
+
+fn project(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    if x.dst >= slots || x.src0 >= slots || x.arg_count != 0 { return bad; }
+    let tag: byte = s.live[x.src0];
+    let layout: Layout = s.layouts[x.src0];
+    if x.opcode == 18 {
+        if tag != 5 || x.aux >= layout.count { return bad; }
+        let pos: u64 = layout.base+x.aux;
+        let field: byte = s.fields[pos];
+        if !scalar_type(x,field) { return bad; }
+        return save_scalar(slot(s,139,132,80+pos),x.dst,field);
+    }
+    if tag != 7 { return bad; }
+    let lo: byte = (layout.count & 255) as byte;
+    let hi: byte = (layout.count >> 8) as byte;
+    if x.opcode == 14 {
+        if !scalar_type(x,3) { return bad; }
+        return save_scalar(append(s,[184,lo,hi,0,0]),x.dst,3);
+    }
+    if !scalar_type(x,2) || x.src1 >= slots { return bad; }
+    if s.live[x.src1] != 3 { return bad; }
+    // cmp rax,length ; jb valid ; exit(2) before any indexed load.
+    let index: Code = slot(s,139,132,x.src1);
+    let checked: Code = append(index,[72,61,lo,hi,0,0,114,12,191,2,0,0,0,184,60,0,0,0,15,5]);
+    if layout.repeated { return save_scalar(slot(checked,139,132,80+layout.base),x.dst,2); }
+    let offset: u64 = (80+layout.base)*8;
+    let load: Code = append(checked,[72,139,132,196,(offset & 255) as byte,(offset >> 8) as byte,0,0]);
+    return save_scalar(load,x.dst,2);
+}
+
+fn convert(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    if x.src0 >= slots { return bad; }
+    let tag: byte = s.live[x.src0];
+    if tag < 1 || tag > 3 { return bad; }
+    let value: Code = slot(s,139,132,x.src0);
+    if scalar_type(x,3) { return save_scalar(value,x.dst,3); }
+    if scalar_type(x,2) { return save_scalar(append(value,[15,182,192]),x.dst,2); }
+    return bad;
+}
+
 fn lower(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
     let bad: Code = Code { ..s, ok: false };
     if x.dst >= slots || x.arg_count != 0 { return bad; }
+    if x.opcode == 11 { return convert(s,x,slots); }
+    if x.opcode == 1 && scalar_type(x,2) {
+        if x.imm_u64 > 255 { return bad; }
+        return save_scalar(append(s,[184,x.imm_u64 as byte,0,0,0]),x.dst,2);
+    }
     if x.opcode == 2 || x.opcode == 8 || x.opcode == 10 {
         return boolean(s,x,slots);
     }
@@ -149,7 +240,8 @@ fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096
     let block: bc.BlockDef = p.blocks[0];
     if block.param_count != f.param_count || block.param_slot_start != 0 || block.instr_start != 0
         || p.instr_count > 110 { return []; }
-    let start: Code = Code { bytes: [0;4096], n: 176, ok: true, live: [0;64] };
+    let start: Code = Code { bytes: [0;4096], n: 176, ok: true, live: [0;64], used: 0, fields: [0;48],
+        layouts: [Layout { base: 0, count: 0, repeated: false };64] };
     // Reserve a second set of 64 slots for simultaneous edge transfers.
     let high: byte = select(p.arg_slot_count == 0,2,4) as byte;
     let prologue: Code = read_inputs(start,high,f.param_count);
@@ -228,6 +320,8 @@ fn argument_base(s: Code, count: u64) -> (result: Code) {
 }
 
 fn instruction(f: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result: Flow) {
+    if x.opcode == 16 || x.opcode == 19 { return Flow { ..f, code: construct(f.code,p,x,slots) }; }
+    if x.opcode == 14 || x.opcode == 15 || x.opcode == 18 { return Flow { ..f, code: project(f.code,x,slots) }; }
     if x.opcode != 13 { return Flow { ..f, code: lower(f.code,x,slots) }; }
     if x.aux <= f.owner || x.aux >= p.function_count || x.arg_count > 64
         || x.arg_start+x.arg_count > p.arg_slot_count || f.count >= 128 || x.dst >= slots
@@ -256,7 +350,7 @@ fn emit_block(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
         next live = replace(live,k,select(k >= b.param_slot_start && k < b.param_slot_start+b.param_count,3,0) as byte);
     }
     let head: Flow = Flow { ..f, labels: replace(f.labels,i,f.code.n), next_inst: b.instr_start+b.instr_count };
-    let start: Code = Code { ..enter(f.code,p,i), live: live };
+    let start: Code = Code { ..enter(f.code,p,i), live: live, used: 0 };
     iterate j up_to 110 carrying state: Flow = Flow { ..head, code: start } {
         if !state.code.ok { return reject(f); }
         if j >= b.instr_count { return terminate(state,p,i,slots); }

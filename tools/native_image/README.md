@@ -286,3 +286,23 @@ zero-argument helpers and calls inside a bounded loop. Source tests reach
 16 inputs. Separately resealed images exercise 64 entry slots and refusal
 above the entry and helper limits. These kernels cover a subset of the
 compiler. Building the full constructor still requires the pinned parent.
+
+## Block-local records and byte sequences
+
+Run `python3 -B tools/native_image/check_values.py "$FILES" exports/emitter ./constructor`
+with the matching file compiler and constructor exports. The test compares
+sealed image and ELF digests, then runs the generated code against independent
+oracles. It includes a call to the compiler's UTF-8 lead-byte classifier.
+
+Records store scalar u64, byte and Boolean fields. Construction copies
+each operand, so later slot reuse cannot change a projected field. Byte
+sequences support literals, repeated values, actual length and dynamic
+indexing. Out-of-range access exits 2 before loading a byte and writes
+nothing. Conversions to byte retain the low eight bits.
+
+Each block has 48 scalar snapshot slots. A compact repeat uses one slot
+for up to 4096 bytes. The source compiler switches to this encoding above
+16 operands, the image loader's argument limit. A bounded sequence can be
+shorter than its declared capacity. Only its initialized length is readable.
+Aggregate layouts are local to a block. Parameters, returns and branch
+transfers still require u64. Nested aggregates remain unsupported.

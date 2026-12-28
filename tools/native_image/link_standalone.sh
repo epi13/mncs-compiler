@@ -17,6 +17,7 @@ digest=$(sha256sum <project.c)
 case "${digest%% *}" in
     69b2fce2d70aaa781bdc0547a2bf8403fc87afb2d0849a3b8cbefe0174db543a) ;;
     82a30e9032003a4ea06115ee975d6ad85b9b38887f7896e323a441029cce9e79) ;;
+    6c0a726ece482c8af3aeb67e1a4df194e1b432e17c931919c2e394406754c542) ;;
     *) echo "unrecognized constructor export" >&2; exit 1 ;;
 esac
 clang -std=c11 -O1 -I. "$here/source_stage.c" "$here/standalone.c" -o constructor -lm

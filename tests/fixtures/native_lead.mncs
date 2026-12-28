@@ -1,0 +1,12 @@
+mncs 0.19;
+module mncs.compiler.live.native_lead;
+use mncs.compiler.source.v1 as source;
+
+record Span { start: u64, width: u64 }
+
+fn advance(i: u64, value: u64) -> (result: u64) {
+    let bytes: [byte;4] = [65,194,224,(value & 255) as byte];
+    let n: u64 = source.utf8_lead_continuations(bytes[i] as u64);
+    let span: Span = Span { start: i, width: n+1 };
+    return span.start+span.width;
+}
