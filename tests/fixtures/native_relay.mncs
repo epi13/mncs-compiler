@@ -1,0 +1,7 @@
+mncs 0.19;
+module mncs.compiler.live.native_relay.v1;
+use mncs.compiler.live.native_provider.v1 as calc;
+
+fn relay(a: u64, b: u64) -> (result: u64) {
+    return calc.derive(b,a) -% b;
+}

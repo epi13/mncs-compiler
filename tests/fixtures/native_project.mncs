@@ -1,0 +1,13 @@
+mncs 0.19;
+module mncs.compiler.live.native_project;
+use mncs.compiler.live.native_provider.v1 as calc;
+use mncs.compiler.live.native_relay.v1 as middle;
+
+fn combine(a: u64, b: u64) -> (result: u64) {
+    let x: u64 = calc.derive(a,b);
+    return calc.derive(b,x) +% a;
+}
+
+fn nested(a: u64, b: u64) -> (result: u64) {
+    return middle.relay(a,b) +% b;
+}

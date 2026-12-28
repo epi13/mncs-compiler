@@ -208,8 +208,27 @@ python3 -B tools/native_image/check_standalone.py ./constructor
 The two MNCS entry points are compile_sources and emit. Each has an
 independently admitted translation unit. The link script checks both
 hashes before using their private generated layouts. The C adapters
-transport one regular file (1–1024 bytes), its basename, a callable ID,
+transport ordered regular files as 1024-byte pages, a callable ID,
 the intermediate image in memory and a caller-supplied image digest.
 The digest is 64 lowercase hexadecimal digits. The output must be new.
 The constructor needs no installed compiler, VM, assembler or linker.
 Regenerating it still uses the bootstrap chain and Clang.
+
+Supply the root first and append its providers after the output path,
+in dependency order. The adapter submits providers followed by the root
+to compile_sources, using the same numbered basenames as source_files.
+No module search or implicit file access is needed.
+
+```sh
+./constructor tests/fixtures/native_project.mncs \
+    mncs:0.2:function:mncs.compiler.live.native_project::nested \
+    45d11c7372cb73b2eb8a7c51140340e05bf2b883b047c24b13efb1c05107f789 ./nested.elf \
+    tests/fixtures/native_provider.mncs tests/fixtures/native_relay.mncs
+```
+
+Transport limits are 64 files including the root, 1 MiB per nonempty
+file and 4096 pages total. Each file starts a new page. Final-component
+symlinks and nonregular inputs are refused. These bounds do not guarantee
+compiler admission. The sealed image and ELF each still have a 4096-byte
+ceiling. Pins identify compiled images, so whitespace-only changes can
+retain the same pin.

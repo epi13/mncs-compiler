@@ -1,4 +1,5 @@
 #include <stddef.h>
 #include <stdint.h>
 
-size_t compile_unit(char *key, uint8_t *source, size_t n, char *target, uint8_t image[4096]);
+// Providers in dependency order followed by the target source.
+int compile_project(char **paths, int count, char *target, uint8_t image[4096], size_t *len);

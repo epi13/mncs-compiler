@@ -104,3 +104,14 @@ provider wrapper both compile in a smaller closure. Keep the combined
 closure issue open. The linked constructor removes runtime bootstrap
 dependencies for this profile only. Building the two exports still
 requires the pinned parent, archival admission and C11 generation.
+
+## Paged project inputs
+
+The linked constructor now accepts the same ordered page layout as
+source_files. The standalone test checks an imported function across
+1024, 1025, 4097 and 65536 byte providers, a transitive call with a
+multi-page root, a changed provider and a stale pin. A separate probe
+of the pinned source export refused a 1 MiB provider padded with comments.
+That size is a transport ceiling. The refusal has not been isolated to
+a particular compiler phase. The combined compiler and emitter provider
+materialization issue above remains open.
