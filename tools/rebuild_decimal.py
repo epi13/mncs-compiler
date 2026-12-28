@@ -10,7 +10,7 @@ import gen9
 from mncs_c11_backend import C11Emitter, decode_dag_ssa_module
 
 
-def sources_for(proof, std):
+def sources_for(proof, std, integer=False):
     sources = []
     for index, row in enumerate(proof["sources"]):
         label = row["source_id"]
@@ -34,6 +34,24 @@ def sources_for(proof, std):
             if data.count(old) != 1 or fixed not in (gen9.ROOT / path).read_bytes():
                 raise ValueError("decimal correction drift")
             data = data.replace(old, fixed)
+        if integer and label == "05_decl.mncs":
+            current = (gen9.ROOT / path).read_bytes().splitlines()
+            for marker in (
+                b"    let negative: u64 = negative_payload(parsed.value);",
+                b"        let node: Expr = Expr.Integer { start: tok.start,",
+                b"    iterate i up_to 1024 carrying d: dlex.IntAcc",
+            ):
+                indices = [i for i, line in enumerate(current) if line.startswith(marker)]
+                if len(indices) != 1 or data.count(marker) != 1:
+                    raise ValueError("integer correction drift")
+                guard = current[indices[0] - 1]
+                if not guard.lstrip().startswith(b"if "):
+                    raise ValueError("missing integer guard")
+                data = data.replace(marker, guard + b"\n" + marker)
+        if integer and label == "05_decl_prove.mncs":
+            current = (gen9.ROOT / path).read_bytes()
+            start, end = b"fn finish_int<", b"fn finish_int_f64<"
+            data = data[:data.index(start)] + current[current.index(start):current.index(end)] + data[data.index(end):]
         sources.append((label, data))
     return sources
 
@@ -107,14 +125,14 @@ def emit(folder, entry):
     return dict(c_sha256=gen9.digest(c.read_bytes()), elf_sha256=gen9.digest(exe.read_bytes()))
 
 
-def rebuild(seed, vm, std, work):
+def rebuild(seed, vm, std, work, integer=False):
     proof = json.loads(gen9.GEN10.read_bytes())
     if (
         gen9.digest(seed.read_bytes()) != proof["parent_sha256"]
         or gen9.digest(vm.read_bytes()) != proof["vm_sha256"]
     ):
         raise ValueError("expected pinned Gen 9 and VM")
-    sources = sources_for(proof, std)
+    sources = sources_for(proof, std, integer)
     entry = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]["entry_id"]
     work.mkdir(parents=True, exist_ok=False)
     stages = []
@@ -136,7 +154,7 @@ def rebuild(seed, vm, std, work):
         if stages[0][key] != stages[1][key]:
             raise ValueError("fixed point mismatch: " + key)
     receipt = dict(
-        schema="mncs.compiler.decimal-rebuild/1",
+        schema="mncs.compiler.integer-rebuild/1" if integer else "mncs.compiler.decimal-rebuild/1",
         base=gen9.digest(gen9.GEN10.read_bytes()),
         vm_sha256=proof["vm_sha256"],
         gcc=subprocess.check_output(["gcc", "--version"], text=True).splitlines()[0],
@@ -149,4 +167,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("seed", "vm", "std", "work"):
         parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument("--integer", action="store_true")
     rebuild(**vars(parser.parse_args()))

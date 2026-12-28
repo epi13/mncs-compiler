@@ -15,9 +15,11 @@ PROOF = ROOT / "evidence/gen9-native-20261225/discovery.json"
 TARGET = "mncs:0.2:function:mncs.compiler.discovery.v1::discover"
 # Discovery stays pinned to its own qualification across compiler generations.
 SCANNER_SEED = ROOT / ".build/gen9/stage3.elf"
-# Preserve historical installs, but never retry a rejected decimal build
-# with the older compiler. gen9.build checks the selected digest.
-GEN10_COMPILER = gen9.DECIMAL_SEED if (gen9.DECIMAL_SEED.exists() or gen9.DECIMAL_SEED.is_symlink()) else gen9.GEN10_SEED
+# Never retry a rejected successor with an older compiler.
+GEN10_COMPILER = next(
+    (p for p in (gen9.INTEGER_SEED, gen9.DECIMAL_SEED) if p.exists() or p.is_symlink()),
+    gen9.GEN10_SEED,
+)
 SEED = {"9": SCANNER_SEED, "10": GEN10_COMPILER}[os.environ.get("MNCS_COMPILER_GENERATION", "9")]
 
 

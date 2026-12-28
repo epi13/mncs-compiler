@@ -1973,17 +1973,31 @@ fn finish_name_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u6
 }
 fn finish_int<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, value: u64, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
     return match exp {
-        XNone => finish_int_plain(st, value, start, end),
+        XNone => finish_int_checked<P, N>(pages, stride, total, st, value, dcore.SemType.TInt { width: 64, signed: true }, 64, true, start, end),
         XSome { ty: r } => finish_int_req<P, N>(pages, stride, total, st, value, r, start, end)
     };
 }
-fn finish_int_plain(st: dcore.SemState, value: u64, start: u64, end: u64) -> (result: dcore.SemState) {
-    let ty: dcore.SemType = dcore.SemType.TInt { width: 64, signed: true };
+// Payloads are two's complement. Inspect the token sign before deciding
+// whether a high bit denotes a negative value or an out-of-range positive.
+fn finish_int_checked<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, value: u64, ty: dcore.SemType, width: u64, signed: bool, start: u64, end: u64) -> (result: dcore.SemState) {
+    let negative: bool = end > start && segment.byte_at_global<P, N>(pages, stride, total, start) == 45;
+    let magnitude: u64 = select(negative, 0 -% value, value);
+    let upper: u64 = match width {
+        8 => 255,
+        16 => 65535,
+        32 => 4294967295,
+        64 => 18446744073709551615,
+        _ => 0
+    };
+    let limit: u64 = select(signed, upper / 2 + select(negative, 1, 0), upper);
+    if upper == 0 || magnitude > limit || (negative && !(signed) && magnitude != 0) {
+        return dcore.sem_drain(dcore.sem_emit(st, 3, start, end, 1));
+    }
     return dcore.sem_accept_top(st, ty, dcore.TOp.TInt { value: value, ty: ty, start: start, end: end });
 }
 fn finish_int_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, value: u64, r: dcore.SemType, start: u64, end: u64) -> (result: dcore.SemState) {
     return match r {
-        TInt { width: w, signed: g } => dcore.sem_accept_top(st, r, dcore.TOp.TInt { value: value, ty: r, start: start, end: end }),
+        TInt { width: w, signed: g } => finish_int_checked<P, N>(pages, stride, total, st, value, r, w, g, start, end),
         TByte => finish_int_byte(st, value, start, end),
         TF64 => finish_int_f64<P, N>(pages, stride, total, st, value, start, end),
         TBool => finish_int_fail(st, value, start, end),

@@ -1380,6 +1380,7 @@ fn shift_negative_integer<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], str
     }
     if literal.kind != 5 { return expr_fail(st, minus.start, minus.end); }
     let parsed: IntVal = int_value<P, N>(pages, stride, total, literal.start, literal.end);
+    if parsed.overflow || parsed.value > 9223372036854775808 { return expr_fail(st, minus.start, literal.end); }
     let negative: u64 = negative_payload(parsed.value);
     let node: Expr = Expr.Integer { start: minus.start, end: literal.end, value: negative, overflow: parsed.overflow };
     return ExprState { ok: true, err_start: 0, err_end: 0, cursor: literal.end, operands: ExprList.ECons { head: node, tail: st.operands }, operators: st.operators, depth: st.depth, done: false, expect_operand: false, profile_013: st.profile_013, allow_construct: st.allow_construct, allow_index: true, allow_cast: true };
@@ -1425,6 +1426,7 @@ fn reduce_inner(st: ExprState, op: Op, rest: OpList, r: Expr, t1: ExprList, err_
 fn shift_operand<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprState, tok: lexer.Token) -> (result: ExprState) {
     if tok.kind == 5 {
         let value: IntVal = int_value<P, N>(pages, stride, total, tok.start, tok.end);
+        if value.overflow { return expr_fail(st, tok.start, tok.end); }
         let node: Expr = Expr.Integer { start: tok.start, end: tok.end, value: value.value, overflow: value.overflow };
         return ExprState { ok: true, err_start: 0, err_end: 0, cursor: tok.end, operands: ExprList.ECons { head: node, tail: st.operands }, operators: st.operators, depth: st.depth, done: false, expect_operand: false, profile_013: st.profile_013, allow_construct: st.allow_construct, allow_index: true, allow_cast: true };
     }
@@ -2464,6 +2466,7 @@ fn generic_param_lookup_cons<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
 // arithmetic never traps: values at or beyond 2^64 set overflow instead.
 record IntVal { value: u64, overflow: bool }
 fn int_value<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64) -> (result: IntVal) {
+    if end > start && end - start > 1024 { return IntVal { value: 0, overflow: true }; }
     iterate i up_to 1024 carrying d: dlex.IntAcc = dlex.IntAcc { value: 0, overflow: false } {
         let pos: u64 = start + i;
         // Positions outside the exact token are identity steps in int_step;

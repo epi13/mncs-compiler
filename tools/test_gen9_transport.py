@@ -15,6 +15,20 @@ SOURCE = b"mncs 0.18; module example.native; fn value() -> (r: u64) { return 42;
 
 
 class NativeTransport(unittest.TestCase):
+    def test_integer_successor_is_distinct_from_decimal(self):
+        import json
+        from unittest.mock import patch
+
+        producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
+        gen9.check_rebuild(producer, "integer", gen9.INTEGER,
+                           gen9.INTEGER_RECEIPT_SHA256, gen9.INTEGER_SHA256)
+        with self.assertRaisesRegex(ValueError, "lineage"):
+            gen9.check_rebuild(producer, "integer", gen9.DECIMAL,
+                               gen9.DECIMAL_RECEIPT_SHA256, gen9.INTEGER_SHA256)
+        with patch.object(gen9, "INTEGER_SEED", gen9.DECIMAL):
+            with self.assertRaisesRegex(ValueError, "unrecognized Gen 10 integer"):
+                gen9.build([], TARGET, gen9.DECIMAL, VM, gen9.DECIMAL)
+
     def test_decimal_lineage_and_tampering(self):
         import json
         from unittest.mock import patch

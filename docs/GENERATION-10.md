@@ -513,7 +513,39 @@ install -m755 .build/decimal-replay/second/stage3.elf .build/gen10/decimal.elf
 ```
 
 Use a fresh work directory for each replay. With MNCS_COMPILER_GENERATION=10
-discovery prefers decimal.elf when installed. Explicit stage3.elf callers
+discovery uses decimal.elf when installed without integer.elf. Explicit stage3.elf callers
 still get the historical binary. The check restores literals in a temporary
 VM scalar test and checks exact bits for nine examples. This qualifies that
 workload only. The rebuild still uses the Python C emitter and GCC.
+
+### Native integer boundaries (CP-0041)
+
+The integer successor includes the decimal correction. Its archived source
+closure also includes the parser guards and integer typing functions from
+the compiler checkout. Follow the same prerequisites as the decimal replay.
+
+```sh
+set -e
+vm=../mncs-vm/target/release/mncs-vm
+python3 tools/rebuild_decimal.py --integer --seed .build/gen9/stage3.elf \
+  --vm "$vm" --std ../mncs-stdlib/library/std --work .build/integer-replay
+cmp .build/integer-replay/proof.json evidence/gen10-native/integer-rebuild.json
+exe=.build/integer-replay/second/stage3.elf
+python3 tools/check_integer.py --compiler "$exe" --vm "$vm"
+python3 tools/check_decimal.py --compiler "$exe" --vm "$vm" --projects ..
+mkdir -p .build/gen10
+install -m755 "$exe" .build/gen10/integer.elf
+```
+
+Gen-10 discovery prefers integer.elf, then decimal.elf, then stage3.elf.
+An installed successor must match its pinned digest and fixed-point receipt.
+The earlier executables remain available for explicit replay.
+
+The integer check covers extrema and adjacent invalid values for signed
+and unsigned 8/16/32/64-bit destinations, oversized decimal tokens, typed
+locals, arithmetic operands, negative zero and wrapping subtraction. A
+rejected case must fail in the producer and leave no artifact. Accepted
+values must survive VM admission and execution with the exact width, sign
+and value. An unconstrained literal defaults to i64 before an explicit
+cast. Use a typed u64 binding for values above i64::MAX. These checks do
+not qualify a 128-bit interchange format.
