@@ -568,3 +568,15 @@ Cranelift and portable WASM must return 263 exact typed results and reject
 the two invalid inputs. The sample covers every high byte with the low 24
 bits set, the original Store canary values, and adjacent successful and
 failing additions and table lookups. This does not exhaust all u32 inputs.
+
+### Bitwise integer intervals
+
+Run `python3 check_bit_ranges.py /absolute/path/to/mncs` to check the
+proof records, verifier and runtime together. For nonnegative OR and XOR
+operands the solver keeps the common high bits of each interval and allows
+all values of the variable low bits. It passes the resulting bounds into
+checked arithmetic and sequence indexing. Repeated uses of one SSA value
+also permit exact cancellation under XOR. Distinct operands with identical
+ranges cannot use this identity. The model test
+`bitwise_intervals_enclose_all_four_bit_pairs` enumerates every pair of
+four-bit intervals and every pair of values in them.

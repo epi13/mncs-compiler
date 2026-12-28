@@ -99,6 +99,9 @@ jobs:
       - name: Verify signed quotient and remainder ranges
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_signed_ranges.py target/debug/mncs.exe
+      - name: Verify bitwise intervals and retained traps
+        working-directory: bootstrap
+        run: python ../compiler/bootstrap/gen10/check_bit_ranges.py target/debug/mncs.exe
       - name: Check generated proof records
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_static_proofs.py target/debug/mncs.exe

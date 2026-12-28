@@ -496,14 +496,14 @@
                      operand_type,
                      ..
 -                } if matches!(operator.as_str(), "add" | "sub" | "mul") => {
-+                } if matches!(operator.as_str(), "add" | "sub" | "mul" | "and" | "div" | "mod") => {
++                } if matches!(operator.as_str(), "add" | "sub" | "mul" | "and" | "or" | "xor" | "div" | "mod") => {
                      let dest = integer_bounds(*operand_type);
 -                    let interval = range_interval(
 +                    let interval = operand_interval(operation,
                          operator,
                          operation
                              .operands
-@@ -1392,10 +1679,32 @@
+@@ -1392,10 +1679,33 @@
              }
          }
      }
@@ -522,7 +522,8 @@
 +    let (lo, hi) = lhs?;
 +    if matches!(operation.operands.as_slice(), [a,b] if a == b) {
 +        match operator {
-+            "sub" => return Some((0, 0)),
++            "sub" | "xor" => return Some((0, 0)),
++            "and" | "or" => return Some((lo, hi)),
 +            "div" if lo > 0 || hi < 0 => return Some((1, 1)),
 +            "mod" if lo > 0 || hi < 0 => return Some((0, 0)),
 +            "mul" if lo < 0 && hi > 0 => {
@@ -538,7 +539,7 @@
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1716,31 @@
+@@ -1407,6 +1717,51 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
@@ -563,6 +564,26 @@
 +            let limit = (blo.unsigned_abs().max(bhi.unsigned_abs()) - 1) as i128;
 +            Some((alo.min(0).max(-limit), ahi.max(0).min(limit)))
 +        }
++        // Above the highest varying bit every value in an interval
++        // shares a prefix. Below it, allow either bit independently.
++        // Restrict to nonnegative operands so extension preserves the
++        // source bit pattern regardless of integer width.
++        "or" | "xor" if alo >= 0 && blo >= 0 => {
++            let known = |lo: i128, hi: i128| {
++                let varying = i128::MAX >> ((lo ^ hi).leading_zeros() - 1);
++                (lo & !varying, hi | varying)
++            };
++            let (a_must, a_may) = known(alo, ahi);
++            let (b_must, b_may) = known(blo, bhi);
++            if operator == "or" {
++                Some((alo.max(blo).max(a_must | b_must), a_may | b_may))
++            } else {
++                Some((
++                    (a_must & !b_may) | (b_must & !a_may),
++                    (a_may & !b_must) | (b_may & !a_must),
++                ))
++            }
++        }
 +        // A nonnegative mask clears the sign bit even for signed inputs.
 +        "and" if alo >= 0 && blo >= 0 => Some((0, ahi.min(bhi))),
 +        "and" if alo >= 0 => Some((0, ahi)),
@@ -570,7 +591,7 @@
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -1443,7 +1777,7 @@
+@@ -1443,7 +1798,7 @@
          return false;
      }
      let dest = integer_bounds(*operand_type);
@@ -579,7 +600,7 @@
          operator,
          operation
              .operands
-@@ -1482,12 +1816,8 @@
+@@ -1482,12 +1837,8 @@
  /// Push the explicit checked-division obligations for one scalar `div`/`mod`
  /// operation (ENG-PRESSURE-0008):
  ///
@@ -594,7 +615,7 @@
  ///
  /// Both obligations carry canonical digest-bound identities through the
  /// existing constructors, record the same function assumptions as every
-@@ -1506,6 +1836,7 @@
+@@ -1506,6 +1857,7 @@
      operation: &crate::BodyOperation,
      operand_type: &crate::IntegerType,
      body_constants: &BTreeMap<String, (i128, crate::IntegerType)>,
@@ -602,7 +623,7 @@
  ) {
      let assumptions: Vec<SemanticId> = function
          .assumptions
-@@ -1522,7 +1853,15 @@
+@@ -1522,7 +1874,15 @@
          .first()
          .and_then(|operand| body_constants.get(operand))
          .copied();
@@ -619,7 +640,7 @@
      push_single_obligation(
          obligations,
          function_identity,
-@@ -1530,7 +1869,11 @@
+@@ -1530,7 +1890,11 @@
          subject,
          "divisor-nonzero",
          divisor_nonzero,
@@ -632,7 +653,7 @@
          "runtime-checked-division",
          Some("retain the zero-divisor runtime guard"),
      );
-@@ -1538,7 +1881,7 @@
+@@ -1538,7 +1902,7 @@
          // Signed minimum for this width; only `MIN / -1` (and, by the same
          // conservative rule, `MIN % -1`) can overflow.
          let minimum = -(1_i128 << (operand_type.bits.saturating_sub(1)));
@@ -641,7 +662,7 @@
              && divisor.is_some_and(|(value, _)| {
                  value != -1 || dividend.is_some_and(|(dividend, _)| dividend != minimum)
              });
-@@ -1548,8 +1891,12 @@
+@@ -1548,8 +1912,12 @@
              &assumptions,
              subject,
              "signed-division-overflow",
@@ -656,7 +677,7 @@
              "runtime-checked-signed-division",
              Some("retain the signed-division-overflow runtime guard"),
          );
-@@ -2148,6 +2495,21 @@
+@@ -2148,6 +2516,21 @@
      }
 
      #[test]
@@ -678,7 +699,7 @@
      fn exact_sequence_clamp_refuses_empty_wrong_fallback_wrong_sequence_and_wrong_predicate() {
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
-@@ -2171,8 +2533,8 @@
+@@ -2171,8 +2554,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -689,7 +710,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2610,1889 @@
+@@ -2248,3 +2631,1915 @@
          );
      }
  }
@@ -1052,6 +1073,32 @@
 +#[cfg(test)]
 +mod static_proofs {
 +    use super::*;
++    #[test]
++    fn bitwise_intervals_enclose_all_four_bit_pairs() {
++        let ranges: Vec<_> = (0i128..16)
++            .flat_map(|lo| (lo..16).map(move |hi| (lo, hi)))
++            .collect();
++        for &a in &ranges {
++            for &b in &ranges {
++                for op in ["or", "xor"] {
++                    let (lo, hi) = range_interval(op, Some(a), Some(b)).unwrap();
++                    for x in a.0..=a.1 {
++                        for y in b.0..=b.1 {
++                            let v = if op == "or" { x | y } else { x ^ y };
++                            assert!(lo <= v && v <= hi);
++                        }
++                    }
++                }
++            }
++        }
++        let high = 1i128 << 63;
++        for op in ["or", "xor"] {
++            assert_eq!(range_interval(op, Some((0, 7)), Some((high, high))),
++                       Some((high, high + 7)));
++            assert_eq!(range_interval(op, Some((-1, 7)), Some((1, 1))), None);
++        }
++    }
++
 +    #[test]
 +    fn guarded_intervals_enclose_every_selected_value() {
 +        let intervals: Vec<_> = (-3i128..=3)

@@ -68,6 +68,7 @@ Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_invento
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_test_receipt.py", $build, "$env:MNCS_TEST_ROOT\native", "$env:MNCS_LIBRARY_PATH")
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_static_proofs.py", $build)
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_signed_ranges.py", $build)
+Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_bit_ranges.py", $build)
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_decoder.py", $build)
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_finite_guards.py", $build)
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_proof_joins.py", $build)

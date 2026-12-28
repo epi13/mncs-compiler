@@ -14,6 +14,7 @@ done
 cargo build --locked -p mncs-cli
 target=$(cargo metadata --locked --no-deps --format-version=1 | jq -er .target_directory)
 python3 "$here/check_decoder.py" "$target/debug/mncs"
+python3 "$here/check_bit_ranges.py" "$target/debug/mncs"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 printf '[]\n' >"$work/args"

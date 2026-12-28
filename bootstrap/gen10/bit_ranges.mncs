@@ -1,0 +1,10 @@
+mncs 0.19;
+module proofs.bits;
+fn inside(a: [u64; 16], x: u64) -> (result: u64) { return a[(x & 7) | 8]; }
+fn outside(a: [u64; 15], x: u64) -> (result: u64) { return a[(x & 7) | 8]; }
+fn offset(a: [u64; 8], x: u64) -> (result: u64) { return a[((x & 7) ^ 8) - 8]; }
+fn below(a: [u64; 8], x: u64) -> (result: u64) { return a[((x & 7) ^ 8) - 9]; }
+fn cancel(a: [u64; 1], x: u64) -> (result: u64) { return a[x ^ x]; }
+fn unrelated(a: [u64; 1], x: u64, y: u64) -> (result: u64) { return a[x ^ y]; }
+fn signed(x: i64) -> (result: i64) { return (x | 1) + 1; }
+fn toggled(a: [u64; 8], x: u64) -> (result: u64) { return a[((x & 7) | 8) ^ 8]; }
