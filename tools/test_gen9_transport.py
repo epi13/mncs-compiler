@@ -192,6 +192,24 @@ class NativeTransport(unittest.TestCase):
                 for key in ("artifact_id", "sha256", "compiler_sha256"):
                     self.assertEqual(result[key], proof[key])
 
+    def test_compact_sequence_loader_boundary(self):
+        from native_vm_artifact import _REQUEST, _TYPE, _encoding
+
+        def encode(count, operands=1, code=1, bound=None):
+            header = _REQUEST.pack(19, code, count, False, operands)
+            dst = _TYPE.pack(8, 0, 0, 4, 1, False, count if bound is None else bound, True)
+            return _encoding(header + bytes(_TYPE.size) + dst)
+
+        for count in (17, 255, 256, 257, 4096):
+            self.assertEqual(encode(count)[3], count)
+            self.assertEqual(encode(count)[0], encode(count, count, 0)[0])
+        self.assertEqual(encode(16, 16, 0)[3], 1)
+        for count, operands in ((16, 1), (17, 0), (17, 2), (4097, 1)):
+            with self.assertRaisesRegex(ValueError, "invalid compact sequence"):
+                encode(count, operands)
+        with self.assertRaisesRegex(AssertionError, "outside result bound"):
+            encode(17, bound=18)
+
     def test_postorder_crosses_pages(self):
         from native_vm_artifact import _postorder
         root, levels, values, tags = _postorder([None] * 4094 + [{"z": [], "a": [True]}])

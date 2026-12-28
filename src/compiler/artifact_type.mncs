@@ -153,8 +153,8 @@ fn update_operation(opcode: u64, code: u64, count: u64, operands: u64, src: Wire
     let element: Shape = element_of(dst);
     if element.error != 0 { return reject(element.error); }
     if opcode == 19 {
-        // Gen 10 stores runs above 256 as a single input and its count.
-        if code > 1 || (code == 1 && (operands != 1 || count <= 256 || count > 4096)) { return reject(9); }
+        // The image loader has 16 operand slots. Store longer runs as a single input and its count.
+        if code > 1 || (code == 1 && (operands != 1 || count <= 16 || count > 4096)) { return reject(9); }
         if code == 0 && count != operands { return reject(10); }
         if count > dst.size || (dst.mode == 1 && count != dst.size) { return reject(11); }
         // {"SequenceConstruct":{"element_type":
