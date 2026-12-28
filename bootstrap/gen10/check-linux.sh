@@ -13,6 +13,7 @@ for probe in literal_process_arguments_and_environment fast_exit_after_verified_
 done
 cargo build --locked -p mncs-cli
 target=$(cargo metadata --locked --no-deps --format-version=1 | jq -er .target_directory)
+python3 "$here/check_decoder.py" "$target/debug/mncs"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 printf '[]\n' >"$work/args"

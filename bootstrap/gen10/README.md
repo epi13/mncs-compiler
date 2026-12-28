@@ -552,3 +552,13 @@ python3 bootstrap/gen10/check_finite_wire.py mncs-gen10 \
   ../mncs-doc/native/mncs/doc/region.mncs \
   ../mncs-language-stage0/examples/source/profile06-payload-sums.mncs
 ```
+
+### Checked Store decoder
+
+Run `python3 check_decoder.py /absolute/path/to/mncs` for Store P1-021.
+The Profile 0.19 fixture uses ordinary checked operations in the four-byte
+namespace decoder. The maximum sum fits exactly in u32. Adding one must
+retain a possible overflow. A doubled byte plus one indexes 512 slots safely
+and can exceed a 511-slot table. The gate compares both proof surfaces and
+executes both boundaries. This covers the bootstrap call backend only.
+Store's separate C11 trap report P1-B01 still requires backend qualification.

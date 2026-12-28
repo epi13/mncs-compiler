@@ -1,0 +1,20 @@
+mncs 0.19;
+module proofs.decoder;
+fn object_namespace(id: [byte; 12]) -> (result: u32) {
+    let high: u32 = ((id[0] as u32) * 16777216)
+        + ((id[1] as u32) * 65536)
+        + ((id[2] as u32) * 256);
+    return high + (id[3] as u32);
+}
+fn too_large(id: [byte; 12]) -> (result: u32) {
+    let high: u32 = ((id[0] as u32) * 16777216)
+        + ((id[1] as u32) * 65536)
+        + ((id[2] as u32) * 256);
+    return 1 + high + (id[3] as u32);
+}
+fn last_slot(id: [byte; 12], table: [u32; 512]) -> (result: u32) {
+    return table[(id[0] as u64) * 2 + 1];
+}
+fn one_short(id: [byte; 12], table: [u32; 511]) -> (result: u32) {
+    return table[(id[0] as u64) * 2 + 1];
+}
