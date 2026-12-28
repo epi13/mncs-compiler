@@ -434,3 +434,20 @@ when a three-element slice is widened in length to four without changing
 its destination capacity. Construction still passes, narrowing stays
 UNKNOWN, and execution traps. The unguarded array prefix also stays UNKNOWN
 when the endpoint comes from an unrestricted parameter.
+
+## Doctor provider import regression
+
+Run this optional family test from the compiler checkout with Doctor,
+Commons and Test as siblings. Doctor must expose its provider at
+`mncs/doctor/projection/provider.mncs` under its library root.
+
+```sh
+mncs-gen10 test bootstrap/gen10/doctor_imports.mncs \
+  --library ../mncs-test/native --library ../mncs-doctor/mncs \
+  --library ../MNCS-Commons/src/mncs_commons/mesh --format json
+```
+
+All three tests must pass without fallback. They call the provider through
+its public module and exercise the nested aliases for health, provenance
+and repair. This covers the compiler side of MNCS-COMPILER-3ED14D656459.
+Forge artifact publication and the retained C ABI require separate checks.

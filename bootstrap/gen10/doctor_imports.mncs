@@ -1,0 +1,41 @@
+mncs 0.19;
+module mncs.compiler.tests.doctor_imports;
+
+use mncs.test.assertions;
+use mncs.test.suite;
+use doctor.projection.provider.v1 as doctor;
+
+// The production wrapper and its imported callee are both named health.
+// Resolving by the final name alone can recurse or produce MNE131.
+test projection_health() -> (result: TestResult) {
+    let ok: bool = doctor.health(1,1,1,1,1,1,1,1,0) == 0
+        && doctor.health(1,1,1,1,1,1,0,1,0) == 1
+        && doctor.health(1,0,1,1,1,1,1,1,0) == 2
+        && doctor.health(1,1,1,1,1,0,1,1,0) == 3
+        && doctor.health(0,1,1,1,1,1,1,1,0) == 4
+        && doctor.health(1,1,0,1,1,1,1,1,0) == 5
+        && doctor.health(1,1,1,1,0,1,1,1,0) == 6
+        && doctor.health(1,1,1,0,1,1,1,1,0) == 7
+        && doctor.health(1,1,1,1,1,1,1,0,0) == 8
+        && doctor.health(1,1,1,1,1,1,1,1,1) == 9;
+    return from_assertion(equals_bool(true, ok, 76101));
+}
+
+test provenance_state() -> (result: TestResult) {
+    let a: [byte; 32] = [0; 32];
+    let b: [byte; 32] = [1; 32];
+    let ok: bool = doctor.state(a,a,0,1,1) == 0
+        && doctor.state(a,a,1,1,1) == 1
+        && doctor.state(a,b,1,1,1) == 2
+        && doctor.state(a,a,1,1,0) == 2;
+    return from_assertion(equals_bool(true, ok, 76102));
+}
+
+test repair_decision() -> (result: TestResult) {
+    let ok: bool = doctor.repair(1,1,1,1,0) == 0
+        && doctor.repair(2,1,1,1,0) == 1
+        && doctor.repair(2,1,1,0,0) == 2
+        && doctor.repair(2,1,1,1,1) == 2
+        && doctor.repair(0,1,1,1,0) == 3;
+    return from_assertion(equals_bool(true, ok, 76103));
+}
