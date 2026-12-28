@@ -135,3 +135,23 @@ stdin capacity to the chosen limit. This is a whole-input interface.
 The launcher reads at most one extra byte to detect overflow and rejects
 an oversized input before calling the entry. Interactive terminals still
 supply empty input. No process, environment or filesystem grant is added.
+
+## Install the Windows command
+
+Run `powershell.exe -NoProfile -File bootstrap\gen10\install-windows.ps1` as the
+user that runs workloads. This requires Git, the MSVC Rust toolchain with
+Cargo, the Windows SDK and Visual C++ build tools. The script fetches pinned
+public Git snapshots, applies the Windows bootstrap patches, handles drive
+letters with Rust's platform path parser, and builds the locked release CLI.
+Build files stay under %LOCALAPPDATA%\MNCS-Gen10. The installer runs an
+MNCS test with the pinned test and standard libraries before publishing
+bin\mncs-gen10.exe and updating this user's PATH and MNCS library roots.
+It leaves other developer checkouts alone. Reopen the shell and restart
+long-running workers to pick up the installation.
+
+Verify from a new PowerShell session with the following commands.
+
+```powershell
+Get-Command mncs-gen10
+mncs-gen10 test "$env:LOCALAPPDATA\MNCS-Gen10\build-652de54\gen10-path.mncs" --library "$env:MNCS_TEST_ROOT\native" --library "$env:MNCS_LIBRARY_PATH" --format json
+```
