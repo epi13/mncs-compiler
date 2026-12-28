@@ -51,6 +51,21 @@ jobs:
           ref: 92659d4606ebde1845ae97d01eb9cf9a228b5fc9
           path: doc
           persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/MNCS-Commons
+          ref: f45cd8e331b76d67d28aac8ea5f379a8a1f9ea64
+          path: commons
+          sparse-checkout: src/mncs_commons/mesh/mncs/commons/pressure
+          persist-credentials: false
+      - name: Verify Commons selection operands in assembled LLVM IR
+        run: |
+          if ! command -v llvm-as || ! command -v llvm-dis; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+          python3 compiler/bootstrap/gen10/check_llvm_selections.py bootstrap/target/debug/mncs \
+            commons/src/mncs_commons/mesh/mncs/commons/pressure/lifecycle.mncs
       - name: Check named finite inputs and resolved finite observations
         run: |
           python3 compiler/bootstrap/gen10/check_finite_wire.py bootstrap/target/debug/mncs \

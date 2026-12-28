@@ -599,3 +599,18 @@ For example, a lower bound of 1 rules out a value below 1 but still
 allows equality. The comparison and both eager arm expressions keep
 their own obligations. The discarded-arm regression checks that division
 by negative zero still traps before selection.
+
+### Commons selection evidence
+
+Run `python3 bootstrap/gen10/check_llvm_selections.py MNCS LIFECYCLE`
+with the patched CLI and the Commons pressure lifecycle source pinned in
+the backend workflow. The gate needs llvm-as and llvm-dis on PATH. It
+recompiles the module, binds selected SSA to the LLVM artifact, and checks
+the ordered loads, predicate, select and store in each requested block of
+the assembled and disassembled IR. It rejects an inverted predicate,
+exchanged candidates and an equivalent branch/phi replacement.
+
+The result concerns only the contiguous scalar selection sequences in
+this LLVM emitter and fixture. It does not establish absence of branches
+elsewhere, native instruction selection, or constant-time execution.
+Source obligations stay UNKNOWN. A changed emitter layout needs review.
