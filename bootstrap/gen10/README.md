@@ -687,3 +687,18 @@ The comparison budget model now counts equal lengths without a defensive
 post-loop guard. The sequence gate checks all five lengths of a capacity
 four input for additive, multiplicative and binary64 updates. It also
 requires runtime traps on unsafe empty, intermediate and full inputs.
+
+### Doctor bounded views
+
+Commons pressure `MNCS-COMPILER-F124E232DEB3` concerns nested records with
+variable-length byte sequences. Use Doctor `8344c56` immediately before
+the fixed-width workaround, Stdlib `f04c01f` and Commons `2a61412`.
+Run `python3 bootstrap/gen10/check_doctor_views.py MNCS DOCTOR STDLIB COMMONS`
+with the patched CLI and the three checkout roots.
+
+Each backend compiles the original family and checks all ten corpus
+results. The checker reopens that same artifact with nine direct
+FileClassInput records. Prefix, suffix and extension have independent
+lengths, including zero and 64. An embedded zero after the extension must
+prevent a match. The gate checks execution and reports the separate
+experiment verdict, which may retain unresolved proof obligations.

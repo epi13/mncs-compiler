@@ -10,7 +10,7 @@ permissions:
 jobs:
   backend-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
@@ -54,9 +54,9 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: epi13/MNCS-Commons
-          ref: f45cd8e331b76d67d28aac8ea5f379a8a1f9ea64
+          ref: 2a61412a4ddd9a19e39f890ad62d4947e4fd4f55
           path: commons
-          sparse-checkout: src/mncs_commons/mesh/mncs/commons/pressure
+          sparse-checkout: src/mncs_commons/mesh
           persist-credentials: false
       - name: Verify Commons selection operands in assembled LLVM IR
         run: |
@@ -94,3 +94,23 @@ jobs:
         run: python3 compiler/bootstrap/gen10/check_view_spans.py bootstrap/target/debug/mncs
       - name: Verify finite guards, subnormal arithmetic and square bounds
         run: python3 compiler/bootstrap/gen10/check_finite_guards.py bootstrap/target/debug/mncs
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-doctor
+          ref: 8344c568f4d6b53fb3b754138150fabbb96e8d42
+          path: doctor
+          sparse-checkout: |
+            mncs
+            fixtures/backend
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-stdlib
+          ref: f04c01fb8b7729b1fd00b4419b462c411f2c4413
+          path: stdlib
+          sparse-checkout: library
+          persist-credentials: false
+      - name: Replay unpadded Doctor discovery and nested record inputs on five backends
+        run: |
+          python3 compiler/bootstrap/gen10/check_doctor_views.py \
+            bootstrap/target/debug/mncs doctor stdlib commons
