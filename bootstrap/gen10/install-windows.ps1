@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $env:GIT_TERMINAL_PROMPT='0'
 $root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$work=Join-Path $root 'build-69764f9'
+$work=Join-Path $root 'build-70917ed'
 New-Item -ItemType Directory -Force $work | Out-Null
 function Invoke-Checked([string]$Program,[string[]]$Arguments) {
     & $Program @Arguments
@@ -19,7 +19,7 @@ function Get-Snapshot($Name,$Revision,[string[]]$Paths) {
     Invoke-Checked git (@('-C',$dir,'-c','core.autocrlf=false','checkout',$Revision,'--')+$Paths)
 }
 Get-Snapshot mncs-language f06513c35583ab74258b360ca4a903d9b487f14f @('Cargo.toml','Cargo.lock','crates','library')
-Get-Snapshot mncs-compiler 69764f95c3048647727aeb97c2b44172612541d3 @('bootstrap/gen10')
+Get-Snapshot mncs-compiler 70917ed2a472e4fa5b8c697532c4f73ebc26cefb @('bootstrap/gen10')
 Get-Snapshot mncs-stdlib 90eaa0c5a94355ab7f3ecaf46c0f93c79d62e4b0 @('library')
 Get-Snapshot mncs-test 312bb983067d60b160424fe5397e9a53b917dad5 @('native','native-applications','schemas','mncs-test.toml')
 Push-Location "$work\mncs-language"
@@ -31,7 +31,7 @@ try {
 } finally { Pop-Location }
 $ErrorActionPreference='Stop'
 $root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$work=Join-Path $root 'build-69764f9'
+$work=Join-Path $root 'build-70917ed'
 $bin=Join-Path $root 'bin'
 $cli=Join-Path $bin 'mncs-gen10.exe'
 $build=Join-Path $work 'mncs-language\target\release\mncs.exe'
@@ -67,6 +67,8 @@ if ($result.classification -ne 'passed' -or $result.execution.fallback -ne $fals
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_inventory_closure.py", $build)
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_test_receipt.py", $build, "$env:MNCS_TEST_ROOT\native", "$env:MNCS_LIBRARY_PATH")
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_static_proofs.py", $build)
+Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_signed_ranges.py", $build)
+Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_finite_guards.py", $build)
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_proof_joins.py", $build)
 New-Item -ItemType Directory -Force $bin | Out-Null
 Copy-Item $build "$cli.new" -Force
