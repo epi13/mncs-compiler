@@ -201,6 +201,10 @@ int main(int argc, char **argv) {
         args[15] = "--";
         args[16] = MNCS_WORKER;
         next = 17;
+#ifdef MNCS_WORKER_WIDTH
+        // project() already validated the one-digit worker ceiling.
+        args[next++] = argv[3];
+#endif
     }
 #endif
     for (int i = 4; i < argc; ++i) args[next++] = argv[i];

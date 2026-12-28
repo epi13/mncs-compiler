@@ -185,3 +185,8 @@ Linux releases the lease on final close. The launcher reserves descriptor
 only as an operator entry point, never as an unrestricted guest grant.
 All participants must cooperate. A process invoking run-app directly can
 bypass advisory locking. A failed refresh must be repeated before writing.
+
+For parallel refresh commands, define MNCS_WORKER_WIDTH together with
+MNCS_PARALLEL_APP to pass the validated worker ceiling as the argument
+immediately following the fixed worker path. Serial commands and builds
+without this opt-in keep their existing argument layout.
