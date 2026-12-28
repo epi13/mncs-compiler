@@ -1,0 +1,8 @@
+mncs 0.19;
+module mncs.fleet.probe;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.std.hex.v1 as hex;
+test gen10_path() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, hex.encode_nibble(10) == 97, 80131));
+}

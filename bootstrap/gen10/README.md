@@ -155,3 +155,36 @@ Verify from a new PowerShell session with the following commands.
 Get-Command mncs-gen10
 mncs-gen10 test "$env:LOCALAPPDATA\MNCS-Gen10\build-652de54\gen10-path.mncs" --library "$env:MNCS_TEST_ROOT\native" --library "$env:MNCS_LIBRARY_PATH" --format json
 ```
+
+## Linux and FreeBSD installation
+
+From a full compiler checkout with sibling mncs-language-stage0, mncs-stdlib
+and mncs-test repositories, run the following commands. The builder reads
+pinned Git trees and patches a temporary source directory. It does not
+modify the checkouts. Override the paths with MNCS_BOOTSTRAP_ROOT,
+MNCS_STDLIB_ROOT and MNCS_TEST_ROOT.
+
+```sh
+bootstrap/gen10/build-unix.sh x86_64-unknown-linux-musl /tmp/gen10.tgz
+sha256sum /tmp/gen10.tgz
+```
+
+Use Rust 1.99.1 with the selected target installed. Omit the arguments for
+the host target. The Linux musl targets use rust-lld and support x86_64
+and aarch64. For x86_64-unknown-freebsd, build on FreeBSD or configure
+CARGO_TARGET_X86_64_UNKNOWN_FREEBSD_LINKER with a matching FreeBSD sysroot.
+The optimized dev profile keeps the build bounded on small build hosts.
+
+Transfer the archive to the matching machine, verify its hash against the
+build output and extract it into a clean directory. From there run
+`sh install-unix.sh /usr/local` as administrator, or
+`sh install-unix.sh "$HOME/.local"` for a user whose ~/.local/bin is on
+PATH. Keep the prefix's bin directory on PATH. The installer runs the
+included MNCS test with both libraries before changing the active version.
+It preserves the previous managed directory alongside the new installation
+and refuses to replace an unrelated command.
+
+For interactive tests, use `mncs-gen10 test SOURCE --library
+PREFIX/lib/mncs-gen10/mncs-test/native --library
+PREFIX/lib/mncs-gen10/mncs-stdlib/library --format json` with the actual
+source and prefix. The Fabric worker sets the library environment for jobs.
