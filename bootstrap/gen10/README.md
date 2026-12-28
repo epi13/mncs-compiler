@@ -445,6 +445,15 @@ requires a nonempty source or a positive exact length.
 Run check_guarded_sequences.py with the built CLI. The fixture covers
 five proofs, 24 controls, four exact returns and a failing read.
 
+### Unsigned subtraction after comparisons
+
+For checked or trapping unsigned x - y, the compiler tracks whether x >= y
+holds on every path to the operation. A true conjunction or a false
+disjunction can establish the order. Rebinding either operand clears it.
+Signed differences still require range evidence because an ordered pair
+can overflow the signed result. The branch suite checks both directions,
+all six predicates, four widths, joins and a stale loop guard.
+
 ### View construction and narrowing
 
 For a slice [start..end], the Stage-0 obligation pass checks endpoint

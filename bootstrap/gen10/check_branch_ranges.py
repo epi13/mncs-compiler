@@ -210,3 +210,100 @@ with tempfile.TemporaryDirectory() as directory:
         ):
             raise SystemExit(f"Wrong floating result {name} {call}")
 print("Verified three binary64 results and three division traps")
+
+# Two unrelated intervals cover the whole type. Only the comparison orders
+# them. Representatives cover all three possible orderings and both edges.
+lines = ["mncs 0.13;", "module proofs.order;"]
+cases = {}
+for op, reverse, truth, bits in itertools.product(ops, [True, False], [True, False], [8, 16, 32, 64]):
+    name = f"order{len(cases)}"
+    condition = f"y {op} x" if reverse else f"x {op} y"
+    first, last = ("x - y", "x") if truth else ("x", "x - y")
+    lines.append(
+        f"fn {name}(x: u{bits}, y: u{bits}) -> (result: u{bits}) {{ "
+        f"if {condition} {{ return {first}; }} else {{}} return {last}; }}"
+    )
+    safe = all(
+        x >= y for x, y in itertools.product([0, 1, 2**bits - 1], repeat=2)
+        if (ops[op](y, x) if reverse else ops[op](x, y)) == truth
+    )
+    cases[name] = "PASS" if safe else "UNKNOWN"
+for name, condition, status in [
+    ("either", "x < y || flag", "PASS"),
+    ("both", "x < y && flag", "UNKNOWN"),
+    ("foreign", "x < z", "UNKNOWN"),
+]:
+    lines.append(
+        f"fn {name}(x: u64, y: u64, z: u64, flag: bool) -> (result: u64) {{ "
+        f"if {condition} {{ return x; }} else {{}} return x - y; }}"
+    )
+    cases[name] = status
+lines.extend([
+    "fn signed(x: i64, y: i64) -> (result: i64) { if x >= y { return x - y; } else {} return x; }",
+    "fn bypass(x: u64, y: u64) -> (result: u64) { if x < y {} else {} return x - y; }",
+    "fn joined_order(x: u64, y: u64, flag: bool) -> (result: u64) { "
+    "if flag { if x < y { return x; } else {} } else { if y > x { return y; } else {} } return x - y; }",
+])
+cases.update(signed="UNKNOWN", bypass="UNKNOWN", joined_order="PASS")
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / "order.mncs"
+    path.write_text("\n".join(lines) + "\n", encoding="ascii")
+    records = read("obligations", path)["obligations"]
+    actual = Counter()
+    for row in records:
+        if ":integer-overflow:" not in row["identity"]:
+            continue
+        actual[row["subject"].split("::")[1], row["status"]] += 1
+        if row["status"] == "PASS":
+            assert row["method"] == "language-ordered-unsigned-subtraction"
+            assert any(":block:" in dep for dep in row["dependencies"])
+        assert bool(row.get("fallback")) == (row["status"] == "UNKNOWN")
+    if actual != Counter(cases.items()):
+        raise SystemExit(f"Incorrect subtraction checks {actual - Counter(cases.items())}")
+print(f"Verified {len(cases)} relational subtraction checks")
+
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / "carry.mncs"
+    path.write_text("""mncs 0.13;
+module proofs.carry;
+fn guarded(x: u64, y: u64) -> (result: u64) {
+    iterate i up_to 3 carrying n: u64 = x {
+        if n < y { return n; } else {}
+        next n = n - y;
+    }
+    return n;
+}
+fn stale(x: u64, y: u64) -> (result: u64) {
+    if x < y { return x; } else {}
+    iterate i up_to 3 carrying n: u64 = x {
+        next n = n - y;
+    }
+    return n;
+}
+""", encoding="ascii")
+    raw = read("obligations", path)["obligations"]
+    checks = Counter(
+        (r["subject"].split("::")[1], r["status"])
+        for r in raw if ":integer-overflow:" in r["identity"]
+        and r["method"] != "language-bounded-iteration-counter-decrement"
+        and "counted_index" not in r["subject"]
+    )
+    if checks != Counter({("guarded", "PASS"): 1, ("stale", "UNKNOWN"): 1}):
+        raise SystemExit(f"Incorrect carried subtraction evidence {checks}")
+    args = Path(directory) / "args.json"
+    for name, x, y, expected in [
+        ("guarded", 5, 3, 2), ("guarded", 2**64 - 1, 2**64 - 1, 0),
+        ("stale", 5, 3, None), ("stale", 9, 3, 0),
+    ]:
+        args.write_text(json.dumps([{"integer": {"value": v}} for v in (x, y)]))
+        result = subprocess.run(
+            [cli, "call", str(path), "--module", "proofs.carry", "--function", name, "--args", str(args)],
+            capture_output=True, timeout=120,
+        )
+        call = json.loads(result.stdout)["call"]
+        if expected is None:
+            assert result.returncode == 1 and call["status"] == "runtime_failure", call
+            assert "integer sub overflow" in call["failure_reason"], call
+        else:
+            assert result.returncode == 0 and call["returned"][0]["integer"]["value"] == expected, call
+print("Verified carried subtraction, three results and one retained underflow trap")

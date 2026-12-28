@@ -13,13 +13,19 @@ expected = {
     "uri": ["byte_at", "split_target"],
     "version": ["byte_at"],
 }
+subtractions = {"query": ["key_eq"], "router": ["param_match", "prefix_eq"]}
 for module, functions in expected.items():
     source = Path(web) / "src" / "web" / (module + ".mncs")
     report = json.loads(subprocess.check_output([cli, "obligations", source], timeout=120))
     indices = [r for r in report["obligations"] if ":sequence-index-bounds:" in r["identity"]]
     if Counter(r["subject"].split("::")[1] for r in indices) != Counter(functions):
         raise SystemExit(f"Unexpected projection inventory in {module}")
-    for record in indices:
+    arithmetic = [r for r in report["obligations"] if ":integer-overflow:" in r["identity"]]
+    ordered = [r["subject"].split("::")[1] for r in arithmetic
+               if r["method"] == "language-ordered-unsigned-subtraction"]
+    if sorted(ordered) != subtractions.get(module, []):
+        raise SystemExit(f"Unexpected ordered subtraction proofs in {module}: {ordered}")
+    for record in indices + arithmetic:
         if record["status"] != "PASS" or record["freshness"] != "current" or record.get("fallback"):
-            raise SystemExit(f"Unproved Web access {record['subject']}")
-print("Verified 15 Web index obligations across five modules")
+            raise SystemExit(f"Unproved Web operation {record['subject']}")
+print("Verified 15 Web index obligations and three ordered subtractions across five modules")
