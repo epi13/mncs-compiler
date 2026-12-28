@@ -185,11 +185,12 @@ fn value_bytes(value: &Value) -> Result<Vec<u8>, String> {
 
 fn infer_value_type(module: &SsaModule, value: &Value) -> Result<BodyType, String> {
     match value {
-        Value::Record { type_id, name, .. } => {
+        Value::Record(storage) => {
+            let (type_id, name) = (storage.type_id(), storage.name());
             let declaration = module
                 .record_types
                 .iter()
-                .find(|record| record.identity.0 == *type_id && record.name == *name)
+                .find(|record| record.identity.0 == type_id && record.name == name)
                 .ok_or_else(|| {
                     format!("structured digest has no SSA record declaration for {name}")
                 })?;
@@ -198,10 +199,13 @@ fn infer_value_type(module: &SsaModule, value: &Value) -> Result<BodyType, Strin
                 name: declaration.name.clone(),
             })
         }
-        Value::Finite { type_id, .. } => Ok(BodyType::Finite {
-            identity: SemanticId(type_id.clone()),
-            name: type_id.rsplit("::").next().unwrap_or(type_id).to_owned(),
-        }),
+        Value::Finite(storage) => {
+            let type_id = storage.type_id();
+            Ok(BodyType::Finite {
+                identity: SemanticId(type_id.to_owned()),
+                name: type_id.rsplit("::").next().unwrap_or(type_id).to_owned(),
+            })
+        }
         Value::Sequence { elements } => {
             let first = elements.first().ok_or_else(|| {
                 "structured digest cannot infer the type of an empty top-level sequence".to_owned()
@@ -298,23 +302,20 @@ fn external_value(
                 .collect::<Result<Vec<_>, _>>()
                 .map(serde_json::Value::Array)
         }
-        (BodyType::Record { identity, name }, Value::Record { type_id, name: value_name, fields })
-            if identity.0 == *type_id && name == value_name =>
+        (BodyType::Record { identity, name }, Value::Record(storage))
+            if identity.0 == storage.type_id() && name == storage.name() =>
         {
             let declaration = module
                 .record_types
                 .iter()
                 .find(|record| record.identity == *identity)
                 .ok_or_else(|| format!("structured digest has no SSA record declaration for {name}"))?;
-            if fields.len() != declaration.fields.len() {
+            if storage.values.len() != declaration.fields.len() {
                 return Err(format!("typed record {name} does not match its declared fields"));
             }
             let mut object = serde_json::Map::new();
             for (field_name, field_type) in &declaration.fields {
-                let field_value = fields
-                    .iter()
-                    .find(|(actual_name, _)| actual_name == field_name)
-                    .map(|(_, actual_value)| actual_value)
+                let field_value = storage.field(field_name)
                     .ok_or_else(|| format!("typed record {name} is missing field {field_name}"))?;
                 object.insert(
                     field_name.clone(),
@@ -323,10 +324,10 @@ fn external_value(
             }
             Ok(serde_json::Value::Object(object))
         }
-        (BodyType::Finite { identity, .. }, Value::Finite { type_id, variant_id, payload, .. })
-            if identity.0 == *type_id && payload.is_empty() =>
+        (BodyType::Finite { identity, .. }, Value::Finite(storage))
+            if identity.0 == storage.type_id() && storage.values.is_empty() =>
         {
-            let variant = variant_id
+            let variant = storage.variant_id()
                 .rsplit("::")
                 .next()
                 .filter(|name| !name.is_empty())

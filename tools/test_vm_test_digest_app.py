@@ -9,6 +9,7 @@ from pathlib import Path
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -60,10 +61,9 @@ ARTIFACT_PATH = ROOT / os.environ.get(
     '.build/native-app-readiness/test-digest-app.vm.json',
 )
 RUNNER_SOURCE = ROOT / 'tools/native_app_vm_runner.rs'
-RUNNER_MANIFEST = ROOT / os.environ.get(
-    'MNCS_TEST_DIGEST_APP_RUNNER_MANIFEST',
-    '.build/native-app-readiness/vm-capability-runner-batch/Cargo.toml',
-)
+# Last Cargo VM before host retirement, and its matching Stage-0 model.
+VM_ORACLE = '062e3dfc2b80fdf3b40e3b052bc27200915fe2eb'
+LANGUAGE_ORACLE = 'f06513c35583ab74258b360ca4a903d9b487f14f'
 RUNNER_TARGET = ROOT / os.environ.get(
     'MNCS_TEST_DIGEST_APP_RUNNER_TARGET',
     '.build/native-app-readiness/vm-capability-target-batch',
@@ -203,6 +203,39 @@ def require_language_fact_v3(build: dict, label: str) -> dict:
     return work
 
 
+def digest_request(argument, artifact):
+    """Project the preserved digest corpus into Test's current nested request."""
+    nodes = artifact['code']['mncs-selected-ssa']['module']['nodes']
+
+    def record(name, **fields):
+        prefix = f'mncs:0.2:record-type:mncs.test.digest::{name}::'
+        identities = {node['S'] for node in nodes
+                      if isinstance(node, dict) and node.get('S', '').startswith(prefix)}
+        if len(identities) != 1:
+            raise ValueError(f'expected one SSA identity for {name}, found {len(identities)}')
+        return wire_record(name, fields, identities.pop())
+
+    old = dict(argument['record']['fields'])
+    run = dict(old['run']['record']['fields'])
+    rows = []
+    for item in old['tests']['sequence']['values']:
+        row = dict(item['record']['fields'])
+        kind = row.pop('failure_kind')['finite']['variant_identity'].split('::')[-1]
+        span = record('DigestInputSpan', line=row.pop('line'), column=row.pop('column'))
+        semantic = record('DigestInputSemantic', qualified_name=row.pop('qualified_name'),
+                          semantic_fingerprint=row.pop('semantic_fingerprint'))
+        rows.append(record('DigestInputTest', source=row.pop('source'), source_span=span,
+                           semantic=semantic, native_result=record(
+                               'DigestInputNativeResult', failure_kind=byte_sequence(kind), **row)))
+    document = record('DigestInputDocument', schema_version=byte_sequence('mncs.test-result/1'),
+                      run_id=run['run_id'], tests={'sequence': {'values': rows}},
+                      scope=record('DigestInputScope', module_name=run['module_name'], source=run['source']),
+                      execution=record('DigestInputExecution', backend=run['backend'],
+                                       artifact_identity=run['artifact_identity']))
+    return record('DigestRequest', schema_version=old['schema_version'],
+                  max_failures=old['max_failures'], result=document)
+
+
 def oracle_call(argument: dict) -> dict:
     return {
         'schema_version': '0.1',
@@ -213,7 +246,7 @@ def oracle_call(argument: dict) -> dict:
     }
 
 
-def runner_manifest() -> str:
+def runner_manifest(vm: Path) -> str:
     return f'''[package]
 name = "mncs-compiler-native-app-vm-runner"
 version = "0.1.0"
@@ -226,22 +259,45 @@ name = "mncs-compiler-native-app-vm-runner"
 path = "{RUNNER_SOURCE}"
 
 [dependencies]
-mncs-model = {{ path = "{LANGUAGE_ROOT / 'crates/mncs-model'}" }}
-mncs-vm = {{ path = "{VM_ROOT}" }}
+mncs-model = {{ path = "{vm.parent / 'mncs-language-stage0/crates/mncs-model'}" }}
+mncs-vm = {{ path = "{vm}" }}
 serde_json = "1"
 '''
 
 
 def build_runner() -> tuple[Path, str, str]:
-    RUNNER_MANIFEST.parent.mkdir(parents=True, exist_ok=True)
-    RUNNER_MANIFEST.write_text(runner_manifest(), encoding='utf-8')
-    lockfile = RUNNER_MANIFEST.parent / 'Cargo.lock'
+    # Replay from local Git objects without switching or modifying family checkouts.
+    with tempfile.TemporaryDirectory(prefix='digest-oracle-') as directory:
+        root = Path(directory)
+        vm = root / 'mncs-vm'
+        for repo, revision, destination, paths in (
+            (VM_ROOT, VM_ORACLE, vm, ['src', 'native', 'Cargo.toml', 'Cargo.lock',
+                                       'build.rs', 'build_support.rs']),
+            (LANGUAGE_ROOT, LANGUAGE_ORACLE, root / 'mncs-language-stage0',
+             ['Cargo.toml', 'Cargo.lock', 'crates', 'library']),
+        ):
+            archive = root / 'inputs.tar'
+            subprocess.run(['git', '--no-replace-objects', '-C', str(repo), 'archive',
+                            '--output', str(archive), revision, *paths], check=True)
+            with tarfile.open(archive) as bundle:
+                bundle.extractall(destination, filter='data')
+        (root / 'mncs-compiler').symlink_to(ROOT, target_is_directory=True)
+        (root / 'mncs-stdlib').symlink_to(STDLIB_ROOT, target_is_directory=True)
+        return compile_runner(vm)
+
+
+def compile_runner(vm: Path) -> tuple[Path, str, str]:
+    manifest = ROOT / os.environ.get('MNCS_TEST_DIGEST_APP_RUNNER_MANIFEST',
+                                     str(vm.parent / 'runner' / 'Cargo.toml'))
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(runner_manifest(vm), encoding='utf-8')
+    lockfile = manifest.parent / 'Cargo.lock'
     if not lockfile.exists():
-        lockfile.write_bytes((VM_ROOT / 'Cargo.lock').read_bytes())
+        lockfile.write_bytes((vm / 'Cargo.lock').read_bytes())
     env = os.environ.copy()
     env['CARGO_TARGET_DIR'] = str(RUNNER_TARGET)
     proc = subprocess.run(
-        ['cargo', 'build', '--offline', '--release', '--manifest-path', str(RUNNER_MANIFEST)],
+        ['cargo', 'build', '--offline', '--release', '--manifest-path', str(manifest)],
         cwd=ROOT,
         env=env,
         capture_output=True,
@@ -537,6 +593,7 @@ def main() -> None:
                 )
             ARTIFACT_PATH.parent.mkdir(parents=True, exist_ok=True)
             ARTIFACT_PATH.write_bytes(APP_ARTIFACT_BYTES)
+            arguments = [digest_request(arg, artifact) for arg in arguments]
             calls = [oracle_call(argument) for argument in arguments]
             oracle, oracle_metrics = probe.send({'project_oracle': {
                 'root': root, 'modules': modules, 'calls': calls,
@@ -790,14 +847,13 @@ def main() -> None:
     producer = {
         'compiler_revision': git(ROOT, 'rev-parse', 'HEAD'),
         'compiler_status': git(ROOT, 'status', '--short'),
-        'language_revision': git(LANGUAGE_ROOT, 'rev-parse', 'HEAD'),
+        'language_revision': LANGUAGE_ORACLE,
         'test_revision': git(TEST_ROOT, 'rev-parse', 'HEAD'),
         'test_status': git(TEST_ROOT, 'status', '--short'),
         'stdlib_revision': git(STDLIB_ROOT, 'rev-parse', 'HEAD'),
         'stdlib_status': git(STDLIB_ROOT, 'status', '--short'),
-        'vm_revision': git(VM_ROOT, 'rev-parse', 'HEAD'),
-        'vm_status': git(VM_ROOT, 'status', '--short'),
-        'vm_binary_sha256': sha(support.VM_BIN.read_bytes()),
+        'vm_revision': VM_ORACLE,
+        'vm_source': 'frozen Cargo differential oracle from Git archives',
         'stage0_probe_sha256': sha(support.PROBE.read_bytes()),
         'stage0_project_oracle_metrics': oracle_metrics,
         'vm_runner_source_sha256': sha(RUNNER_SOURCE.read_bytes()),
@@ -960,7 +1016,7 @@ def main() -> None:
             'incorrect_artifact_identity': mismatched_artifact,
         },
         'feature_evidence': [
-            'real mncs-test source module with three imported modules',
+            'real mncs-test source module with its Test and Stdlib closure',
             'cold digest application body facts are produced by Language verification fact v4',
             'the effectful digest application artifact is reused from a fresh probe process without invoking the frontend',
             'a comment-only edit in an imported Test module reruns the frontend, reuses every verified body fact, and retains identical executable artifact bytes',
@@ -974,6 +1030,7 @@ def main() -> None:
             'invalid typed input and an exhausted per-call step budget publish no result, while later calls in the same retained session still succeed',
         ],
         'limitations': [
+            'This differential test links the frozen Cargo VM. It does not exercise the pure MNCS VM checkout.',
             'The file provider is a bounded test adapter for the canonical VM Provider API; it is not a production MNCS service provider.',
             'This digest-specific run proves comment-only Language v4 fact reuse; changed-body and dependency invalidation are measured in the native incremental Gate B workload.',
             'The pure digest body is compared to Stage-0; this does not prove full mncs-test command parity or compiler succession.',

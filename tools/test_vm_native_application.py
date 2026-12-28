@@ -39,7 +39,8 @@ def resolve_workspace_root() -> Path:
     candidates.extend(ROOT.parents)
     for candidate in candidates:
         if ((candidate / 'mncs-test/native/mncs/test/assertions.mncs').is_file()
-                and (candidate / 'mncs-vm/Cargo.toml').is_file()):
+                and ((candidate / 'mncs-vm/Cargo.toml').is_file()
+                     or (candidate / 'mncs-vm/src/vm/engine.mncs').is_file())):
             return candidate
     raise FileNotFoundError(
         'could not find the workspace containing mncs-test and mncs-vm; '
