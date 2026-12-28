@@ -180,6 +180,7 @@ python3 ../compiler/bootstrap/gen10/check_finite_recurrences.py target/debug/mnc
 python3 ../compiler/bootstrap/gen10/check_chain.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_guarded_loops.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_transforms.py target/debug/mncs
+python3 ../compiler/bootstrap/gen10/check_products.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_nested.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_chain.py target/debug/mncs crossing
 ```
@@ -385,3 +386,16 @@ largest intermediate offsets as well as the final offset from the input.
 It checks each phase against the destination type, using separate ranges
 for the outer state and transformed inner seed. Binary64 replay evaluates
 the seed afresh on each outer iteration, including every rounding step.
+
+### Non-additive integer loops
+
+When additive bounds are unavailable, the compiler can replay integer
+updates in execution order. Products, masks, nonnegative quotients and
+remainders use the existing interval rules. Integer replay has 65,536
+work units per body and uses the same phase order as binary64 replay.
+An unsupported or overflowing intermediate cannot supply a later operand.
+A failed replay contributes no partial proof.
+
+Repeated uses of one SSA value preserve their correlation. Subtracting
+a value from itself gives zero. Division by itself gives one and remainder
+gives zero only when the range excludes zero.

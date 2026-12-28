@@ -1,0 +1,59 @@
+mncs 0.13;
+module proofs.products;
+fn double(a: [u64; 257]) -> (result: u64) {
+    iterate i up_to 8 carrying x: u64 = 1 {
+        next x = x * 2;
+    }
+    return a[x];
+}
+fn short(a: [u64; 256]) -> (result: u64) {
+    iterate i up_to 8 carrying x: u64 = 1 {
+        next x = x * 2;
+    }
+    return a[x];
+}
+fn half(a: [u64; 2]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 4294967296 {
+        next x = x / 2;
+    }
+    return a[x];
+}
+fn cycle(a: [u64; 2]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 1 {
+        next x = (x * 3 + 1) % 17;
+    }
+    return a[x];
+}
+fn overflow(a: [u64; 7]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 9223372036854775808 {
+        next x = (x * 2) % 7;
+    }
+    return a[x];
+}
+fn divide(a: [u64; 1]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 65536 {
+        next x = x / 2;
+    }
+    return a[x];
+}
+fn square(a: [u64; 257]) -> (result: u64) {
+    iterate i up_to 3 carrying x: u64 = 2 {
+        next x = x * x;
+    }
+    return a[x];
+}
+fn nested(a: [u64; 257]) -> (result: u64) {
+    iterate i up_to 4 carrying x: u64 = 1 {
+        iterate j up_to 3 carrying y: u64 = x {
+            next y = y * 2;
+        }
+        next x = y / 2;
+    }
+    return a[x];
+}
+fn cancel(x: u64, a: [u64; 1]) -> (result: u64) { return a[x - x]; }
+fn ratio(x: u64, a: [u64; 2]) -> (result: u64) {
+    if x == 0 { return 0; } else {}
+    return a[x / x];
+}
+fn unsafe_ratio(x: u64, a: [u64; 2]) -> (result: u64) { return a[x / x]; }

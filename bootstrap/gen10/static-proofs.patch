@@ -374,7 +374,7 @@
                  crate::body::BodyOperationKind::Constant { value, ty } => {
                      for result in &operation.results {
                          if pinned.contains(&result.id) {
-@@ -1352,11 +1551,53 @@
+@@ -1352,13 +1551,55 @@
                          }
                      }
                  }
@@ -427,9 +427,12 @@
 -                } if matches!(operator.as_str(), "add" | "sub" | "mul") => {
 +                } if matches!(operator.as_str(), "add" | "sub" | "mul" | "and" | "div" | "mod") => {
                      let dest = integer_bounds(*operand_type);
-                     let interval = range_interval(
+-                    let interval = range_interval(
++                    let interval = operand_interval(operation,
                          operator,
-@@ -1392,10 +1633,9 @@
+                         operation
+                             .operands
+@@ -1392,10 +1633,32 @@
              }
          }
      }
@@ -437,17 +440,42 @@
  }
 
 -/// Closed interval of `add`/`sub`/`mul` over operand ranges, or `None` when
++// Equal SSA operands denote one value. Preserve this correlation even
++// when their interval spans the entire destination type.
++fn operand_interval(
++    operation: &crate::BodyOperation,
++    operator: &str,
++    lhs: Option<(i128, i128)>,
++    rhs: Option<(i128, i128)>,
++) -> Option<(i128, i128)> {
++    let (lo, hi) = lhs?;
++    if matches!(operation.operands.as_slice(), [a,b] if a == b) {
++        match operator {
++            "sub" => return Some((0, 0)),
++            "div" if lo > 0 || hi < 0 => return Some((1, 1)),
++            "mod" if lo > 0 || hi < 0 => return Some((0, 0)),
++            "mul" if lo < 0 && hi > 0 => {
++                return Some((0, lo.saturating_mul(lo).max(hi.saturating_mul(hi))));
++            }
++            _ => {}
++        }
++    }
++    range_interval(operator, lhs, rhs)
++}
++
 +/// Enclosing interval of supported integer operations over operand ranges, or `None` when
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1647,14 @@
+@@ -1407,6 +1670,16 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
 +        // Positive divisors and nonnegative dividends avoid both singular
 +        // cases. Remainders cannot exceed the dividend or reach the divisor.
 +        "div" if alo >= 0 && blo > 0 => Some((alo / bhi, ahi / blo)),
++        "mod" if alo >= 0 && blo > 0 && blo == bhi && alo / blo == ahi / blo =>
++            Some((alo % blo, ahi % blo)),
 +        "mod" if alo >= 0 && blo > 0 => Some((0, ahi.min(bhi - 1))),
 +        // A nonnegative mask clears the sign bit even for signed inputs.
 +        "and" if alo >= 0 && blo >= 0 => Some((0, ahi.min(bhi))),
@@ -456,7 +484,16 @@
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -1482,12 +1730,8 @@
+@@ -1443,7 +1716,7 @@
+         return false;
+     }
+     let dest = integer_bounds(*operand_type);
+-    let Some((lo, hi)) = range_interval(
++    let Some((lo, hi)) = operand_interval(operation,
+         operator,
+         operation
+             .operands
+@@ -1482,12 +1755,8 @@
  /// Push the explicit checked-division obligations for one scalar `div`/`mod`
  /// operation (ENG-PRESSURE-0008):
  ///
@@ -471,7 +508,7 @@
  ///
  /// Both obligations carry canonical digest-bound identities through the
  /// existing constructors, record the same function assumptions as every
-@@ -1506,6 +1750,7 @@
+@@ -1506,6 +1775,7 @@
      operation: &crate::BodyOperation,
      operand_type: &crate::IntegerType,
      body_constants: &BTreeMap<String, (i128, crate::IntegerType)>,
@@ -479,7 +516,7 @@
  ) {
      let assumptions: Vec<SemanticId> = function
          .assumptions
-@@ -1522,7 +1767,15 @@
+@@ -1522,7 +1792,15 @@
          .first()
          .and_then(|operand| body_constants.get(operand))
          .copied();
@@ -496,7 +533,7 @@
      push_single_obligation(
          obligations,
          function_identity,
-@@ -1530,7 +1783,11 @@
+@@ -1530,7 +1808,11 @@
          subject,
          "divisor-nonzero",
          divisor_nonzero,
@@ -509,7 +546,7 @@
          "runtime-checked-division",
          Some("retain the zero-divisor runtime guard"),
      );
-@@ -1538,7 +1795,7 @@
+@@ -1538,7 +1820,7 @@
          // Signed minimum for this width; only `MIN / -1` (and, by the same
          // conservative rule, `MIN % -1`) can overflow.
          let minimum = -(1_i128 << (operand_type.bits.saturating_sub(1)));
@@ -518,7 +555,7 @@
              && divisor.is_some_and(|(value, _)| {
                  value != -1 || dividend.is_some_and(|(dividend, _)| dividend != minimum)
              });
-@@ -1548,8 +1805,12 @@
+@@ -1548,8 +1830,12 @@
              &assumptions,
              subject,
              "signed-division-overflow",
@@ -533,7 +570,7 @@
              "runtime-checked-signed-division",
              Some("retain the signed-division-overflow runtime guard"),
          );
-@@ -2148,6 +2409,21 @@
+@@ -2148,6 +2434,21 @@
      }
 
      #[test]
@@ -555,7 +592,7 @@
      fn exact_sequence_clamp_refuses_empty_wrong_fallback_wrong_sequence_and_wrong_predicate() {
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
-@@ -2171,8 +2447,8 @@
+@@ -2171,8 +2472,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -566,7 +603,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2524,1395 @@
+@@ -2248,3 +2549,1469 @@
          );
      }
  }
@@ -1048,6 +1085,7 @@
 +        return limits;
 +    }
 +    let sequences = collect_body_sequence_bounds(body);
++    let mut budget = 65536usize;
 +    let mut exits = BTreeMap::<_, std::rc::Rc<IntegerRanges>>::new();
 +    for (it, reached) in ordered_counts(body) {
 +        let base = exits
@@ -1061,8 +1099,16 @@
 +            outer,
 +            exhausted,
 +            before_adjustment,
-+        }) = counted_state(body, it, base, &update, paths.get(&it.preheader))
-+        {
++        }) = counted_state(body, it, base, &update, paths.get(&it.preheader)).or_else(|| {
++            replay_integer(
++                body,
++                it,
++                base,
++                &update,
++                paths.get(&it.preheader),
++                &mut budget,
++            )
++        }) {
 +            // One analysis per phase, shared across all branch arms.
 +            let mut phase = base.clone();
 +            phase.insert(it.header_state.clone(), outer);
@@ -1380,7 +1426,7 @@
 +    incoming: Option<&FloatFacts>,
 +    budget: &mut usize,
 +) -> Option<LoopRanges<FloatSet>> {
-+    let (pre, step, next) = (update.pre, update.step, update.next);
++    let pre = update.pre;
 +    // Only carry values established before this loop. Unknown parameters,
 +    // arbitrary calls and loads never become constants by iteration.
 +    *budget = budget.checked_sub(pre.operations.len())?;
@@ -1390,11 +1436,8 @@
 +    for op in &pre.operations {
 +        update_float_facts(op, &mut initial, &mut guards);
 +    }
-+    let mut state = *initial.get(&it.initial_value)?;
-+    let mut active: Option<FloatSet> = None;
-+    let mut outer = state;
-+    let mut before_adjustment: Option<FloatSet> = None;
-+    let mut apply = |block: &crate::BodyBlock, input: &str, value, output: &str| {
++    let state = *initial.get(&it.initial_value)?;
++    let apply = |block: &crate::BodyBlock, input: &str, value, output: &str| {
 +        let cost = block
 +            .operations
 +            .len()
@@ -1409,6 +1452,22 @@
 +        }
 +        facts.get(output).copied()
 +    };
++    replay_groups(it, update, state, apply, FloatSet::join)
++}
++
++// Reuse the exact same phase order and fixed-point rules for integers
++// and binary64. Callers charge every transfer against a per-body budget.
++fn replay_groups<T: Copy + PartialEq>(
++    it: &crate::BodyBoundedIteration,
++    update: &CountedUpdate<'_>,
++    mut state: T,
++    mut apply: impl FnMut(&crate::BodyBlock, &str, T, &str) -> Option<T>,
++    join: impl Fn(T, T) -> T,
++) -> Option<LoopRanges<T>> {
++    let (step, next) = (update.step, update.next);
++    let mut active: Option<T> = None;
++    let mut outer = state;
++    let mut before_adjustment: Option<T> = None;
 +    let (groups, steps) = if update.adjustment.is_some() || update.seed.is_some() {
 +        (it.bound, u64::from(update.owner.bound))
 +    } else {
@@ -1416,12 +1475,12 @@
 +    };
 +    for _ in 0..groups {
 +        let start = state;
-+        outer = outer.join(start);
++        outer = join(outer, start);
 +        if let Some(seed) = update.seed {
 +            state = apply(seed, &it.header_state, start, &update.owner.initial_value)?;
 +        }
 +        for _ in 0..steps {
-+            active = Some(active.map_or(state, |r| r.join(state)));
++            active = Some(active.map_or(state, |r| join(r, state)));
 +            let updated = apply(step, &update.owner.header_state, state, next)?;
 +            if updated == state {
 +                break;
@@ -1429,7 +1488,7 @@
 +            state = updated;
 +        }
 +        if let Some((block, output)) = update.adjustment {
-+            before_adjustment = Some(before_adjustment.map_or(state, |r| r.join(state)));
++            before_adjustment = Some(before_adjustment.map_or(state, |r| join(r, state)));
 +            state = apply(block, &update.owner.exit_state, state, output)?;
 +        }
 +        // A stable inner update alone cannot skip the outer adjustment.
@@ -1443,6 +1502,58 @@
 +        outer: if update.seed.is_some() { outer } else { active },
 +        exhausted: state,
 +        before_adjustment,
++    })
++}
++
++// For non-additive updates evaluate the actual operations in order.
++// A failed operation has no usable result, even if a later mask or
++// remainder would otherwise bring it back into range.
++fn replay_integer(
++    body: &crate::FunctionBody,
++    it: &crate::BodyBoundedIteration,
++    base: &IntegerRanges,
++    update: &CountedUpdate<'_>,
++    incoming: Option<&IntegerRanges>,
++    budget: &mut usize,
++) -> Option<LoopRanges<(i128, i128)>> {
++    scalar_value_bounds(&it.state_type)?;
++    let mut local = incoming.cloned().unwrap_or_default();
++    local_integer_ranges(update.pre, base, &mut local);
++    let state = *local
++        .get(&it.initial_value)
++        .or_else(|| base.get(&it.initial_value))?;
++    let parameters: BTreeSet<_> = body.parameters.iter().map(|p| &p.id).collect();
++    let apply = |block: &crate::BodyBlock, input: &str, value, output: &str| {
++        *budget = budget.checked_sub(block.operations.len().checked_add(1)?)?;
++        let mut facts = BTreeMap::from([(input.to_owned(), value)]);
++        for op in &block.operations {
++            let [result] = op.results.as_slice() else {
++                continue;
++            };
++            let lookup = |key: &String| {
++                if parameters.contains(key) {
++                    local.get(key).or_else(|| base.get(key)).copied()
++                } else {
++                    facts.get(key).copied()
++                }
++            };
++            let interval = match (&op.kind, op.operands.as_slice()) {
++                (BodyOperationKind::Constant { value, .. }, _) => Some((*value, *value)),
++                (BodyOperationKind::Integer { operator, .. }, [a, b]) => {
++                    operand_interval(op, operator, lookup(a), lookup(b))
++                }
++                _ => None,
++            };
++            if let (Some((a, b)), Some((lo, hi))) = (interval, scalar_value_bounds(&result.ty)) {
++                if lo <= a && a <= b && b <= hi {
++                    facts.insert(result.id.clone(), (a, b));
++                }
++            }
++        }
++        facts.get(output).copied()
++    };
++    replay_groups(it, update, state, apply, |a, b| {
++        (a.0.min(b.0), a.1.max(b.1))
 +    })
 +}
 +
