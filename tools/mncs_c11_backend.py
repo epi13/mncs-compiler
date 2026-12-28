@@ -1768,12 +1768,12 @@ class C11Emitter:
                                          checks="".join(checks), entry=self.fn_c_names[entry_fn_id], args=", ".join(args))
         return self._translation_unit(plan, protos, bodies, wrapper)
 
-    def emit_runtime_binary(self, entry_fn_id: str, *, byte_page=False, raw_bytes=False) -> str:
+    def emit_runtime_binary(self, entry_fn_id: str, *, byte_page=False, raw_bytes=False, strict_input=False) -> str:
         """Emit a standalone ISO C11 program taking runtime binary wire args from argv[1]
         and writing JSON, a bounded byte sequence or a native writer page to argv[2] (or stdout)."""
-        return self._emit_driver(entry_fn_id, byte_page, None, raw_bytes)
+        return self._emit_driver(entry_fn_id, byte_page, None, raw_bytes, strict_input)
 
-    def _emit_driver(self, entry_fn_id, byte_page, cases, raw_bytes=False):
+    def _emit_driver(self, entry_fn_id, byte_page, cases, raw_bytes=False, strict_input=False):
         plan = self._driver(page=byte_page, writer=entry_fn_id in (
             "mncs:0.2:function:mncs.compiler.artifact_json.v1::emit",
             "mncs:0.2:function:mncs.compiler.project_input.v1::emit",
@@ -1803,8 +1803,8 @@ class C11Emitter:
             seq = ret_ty.get("sequence", {}) if isinstance(ret_ty, dict) else {}
             if byte_page or seq.get("element") not in ("byte", "Byte"):
                 raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "raw output requires a byte sequence")
-            if not checks:
-                checks = [sections[9]]  # Require exact input framing even on bootstrap builds.
+        if (raw_bytes or strict_input) and not checks:
+            checks = [sections[9]]  # Require exact input framing even on bootstrap builds.
         driver.extend(checks)
         driver.append(_named(invoke, type=ret_ct, entry=entry_cname, args=", ".join(call_args)))
         if raw_bytes:

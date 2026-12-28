@@ -46,6 +46,22 @@ class Discovery(unittest.TestCase):
     def setUpClass(cls):
         cls.exe = frontend.materialize(VM, STD)
 
+    @unittest.skipUnless(frontend.SCANNER_SEED.is_file(), "historical compiler required")
+    def test_legacy_scanners_keep_pins_and_strict_framing(self):
+        import subprocess
+
+        for name, binary in (("discovery", "discover"), ("function_span", "function_span")):
+            receipt = frontend.PROOF.with_name(name + ".json")
+            proof = json.loads(receipt.read_bytes())
+            exe = frontend.materialize_scanner(VM, STD, receipt, binary, proof["target"],
+                                               seed=frontend.SCANNER_SEED)
+            self.assertEqual(frontend.gen9.digest(exe.read_bytes()), proof["elf_sha256"])
+            if name == "discovery":
+                raw = b"mncs 0.18; module a; fn value() -> (r:u64) { return 1; }"
+                frontend.scan_pages(raw, exe)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    frontend.scan_pages(raw, exe, b"\x00")
+
     def test_cross_page_and_trivia(self):
         prefix = b"mncs 0.18; module tests.check; use mncs.test.assertions; // test fake() {}\n"
         raw = prefix.ljust(1022) + b"test x() -> (r:u64) {return 42;} /* test y() */"

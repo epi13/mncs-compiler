@@ -48,8 +48,8 @@ def materialize_scanner(vm, std, receipt, executable, target, *, seed=None):
     sources = []
     for i, (label, expected) in enumerate(proof["closure"]):
         raw = ((std if i < 3 else ROOT / "src/compiler") / label[3:]).read_bytes()
-        if i >= 3 and receipt == PROOF and gen9.digest(raw) != expected:
-            # Discovery was qualified independently of later lexer revisions.
+        if i >= 3 and not current and receipt in (PROOF, PROOF.with_name("function_span.json")) and gen9.digest(raw) != expected:
+            # Both historical scanners were qualified independently of later lexer revisions.
             raw = subprocess.check_output([
                 "git", "show", "1ef66ad463a376e28b3636dfc6a6b4b71da1cbca:src/compiler/" + label[3:]
             ], cwd=ROOT)
@@ -63,8 +63,11 @@ def materialize_scanner(vm, std, receipt, executable, target, *, seed=None):
             if result["sha256"] != proof["sha256"]:
                 raise ValueError("scanner artifact drift")
             c = Path(tmp) / (executable + ".c")
-            c.write_text(C11Emitter(decode_dag_ssa_module(json.loads(
-                product.read_bytes()))).emit_runtime_binary(target))
+            # Gen 9 scanners used the original arithmetic templates but
+            # already required the strict trailing-byte check in the driver.
+            module = decode_dag_ssa_module(json.loads(product.read_bytes()))
+            c.write_text(C11Emitter(module, bootstrap_compat=not current).emit_runtime_binary(
+                target, strict_input=True))
             binary = c.with_suffix("")
             subprocess.run(["gcc", "-std=c11", "-O1", c, "-lm", "-o", binary],
                            check=True, timeout=180)
