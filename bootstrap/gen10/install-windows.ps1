@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $env:GIT_TERMINAL_PROMPT='0'
 $root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$work=Join-Path $root 'build-f1b64d5'
+$work=Join-Path $root 'build-614e88c'
 New-Item -ItemType Directory -Force $work | Out-Null
 function Invoke-Checked([string]$Program,[string[]]$Arguments) {
     & $Program @Arguments
@@ -19,28 +19,19 @@ function Get-Snapshot($Name,$Revision,[string[]]$Paths) {
     Invoke-Checked git (@('-C',$dir,'-c','core.autocrlf=false','checkout',$Revision,'--')+$Paths)
 }
 Get-Snapshot mncs-language f06513c35583ab74258b360ca4a903d9b487f14f @('Cargo.toml','Cargo.lock','crates','library')
-Get-Snapshot mncs-compiler f1b64d57c730169b1c6f378218f5c45840b7813c @('bootstrap/gen10')
+Get-Snapshot mncs-compiler 614e88c1439bd8d2626d595b1da368ca80849093 @('bootstrap/gen10')
 Get-Snapshot mncs-stdlib 90eaa0c5a94355ab7f3ecaf46c0f93c79d62e4b0 @('library')
 Get-Snapshot mncs-test 312bb983067d60b160424fe5397e9a53b917dad5 @('native','native-applications','schemas','mncs-test.toml')
 Push-Location "$work\mncs-language"
 try {
-    foreach ($patch in 'windows-publication','owned-admission','paged-observation','application-stdin','static-proofs') {
+    foreach ($patch in 'windows-publication','owned-admission','paged-observation','application-stdin','static-proofs','native-call-files','native-cache-lock','inventory-closure') {
         Invoke-Checked git @('-c','core.autocrlf=false','apply','--index',"$work\mncs-compiler\bootstrap\gen10\$patch.patch")
     }
-    $src='crates\mncs-cli\src\main.rs'
-    $text=[IO.File]::ReadAllText((Resolve-Path $src))
-    $before=[regex]::new('(?s)fn library_roots\(\) -> Vec<PathBuf> \{.*?\n\}')
-    if ($before.Matches($text).Count -ne 1) { throw 'Unexpected path resolver' }
-    $after='fn library_roots() -> Vec<PathBuf> {
-    std::env::split_paths(&std::env::var_os("MNCS_LIBRARY_PATH").unwrap_or_default())
-        .filter(|path| !path.as_os_str().is_empty()).collect()
-}'
-    [IO.File]::WriteAllText((Resolve-Path $src),$before.Replace($text,$after),[Text.UTF8Encoding]::new($false))
     Invoke-Checked cargo @('build','--locked','-p','mncs-cli','--release','-j','4')
 } finally { Pop-Location }
 $ErrorActionPreference='Stop'
 $root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$work=Join-Path $root 'build-f1b64d5'
+$work=Join-Path $root 'build-614e88c'
 $bin=Join-Path $root 'bin'
 $cli=Join-Path $bin 'mncs-gen10.exe'
 $build=Join-Path $work 'mncs-language\target\release\mncs.exe'
@@ -73,6 +64,7 @@ $report=& $build test $fixture --library "$env:MNCS_TEST_ROOT\native" --library 
 if ($LASTEXITCODE -ne 0) {throw "Gen-10 test failed: $report"}
 $result=$report | ConvertFrom-Json
 if ($result.classification -ne 'passed' -or $result.execution.fallback -ne $false -or $result.tests.Count -ne 1) {throw 'Unexpected test evidence'}
+Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_inventory_closure.py", $build)
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_static_proofs.py", $build)
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_proof_joins.py", $build)
 New-Item -ItemType Directory -Force $bin | Out-Null
