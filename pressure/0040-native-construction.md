@@ -243,3 +243,13 @@ in tools/native_image/check_returns.py and evidence/gen10-native/native-nested.j
 
 Sequences of records, variable layouts at control-flow joins and direct
 construction of the full compiler without its pinned parent remain open.
+
+### Homogeneous record sequences
+
+The native emitter now constructs, transfers, returns and indexes VM
+record sequences. The fixtures consume production c11_codec_walk.action
+and visit results and project nested byte sequences. See
+tools/native_image/check_returns.py and evidence/gen10-native/native-rows.json.
+Physical layouts must match for all elements, even where logical field
+types agree. Sequences with heterogeneous physical layouts, direct
+sequences of sequences, and bootstrap independence remain open.

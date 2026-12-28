@@ -1,0 +1,17 @@
+mncs 0.19;
+module mncs.compiler.live.native_actions;
+use mncs.compiler.c11_codec_walk.v1 as codec;
+
+fn actions(a: u64, b: u64) -> (result: u64) {
+    let one: codec.Action = codec.visit([(a & 255) as byte,31],a);
+    let two: codec.Action = codec.visit([129,(b & 255) as byte],b);
+    let data: [codec.Action; up_to 16] = [one,two];
+    let item: codec.Action = data[b & 1];
+    return item.op +% item.spaces +% (item.form[a & 1] as u64);
+}
+
+fn plan(a: u64, b: u64) -> (result: u64) {
+    let data: [codec.Action; up_to 16] = [codec.action(a),codec.action(b),codec.action(9)];
+    let item: codec.Action = data[b];
+    return item.op +% item.spaces +% item.form.len;
+}

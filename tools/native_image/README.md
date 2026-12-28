@@ -293,7 +293,7 @@ with the matching file compiler and constructor exports. The test compares
 sealed image and ELF digests, then runs the generated code against independent
 oracles. It includes a call to the compiler's UTF-8 lead-byte classifier.
 
-Records store u64, byte, Boolean, record and byte sequence fields. Construction copies
+Records store u64, byte, Boolean, record, byte sequence and record sequence fields. Construction copies
 each operand, so later slot reuse cannot change a projected field. Byte
 sequences support literals, repeated values, actual length and dynamic
 indexing. Out-of-range access exits 2 before loading a byte and writes
@@ -303,8 +303,8 @@ Each block has 48 scalar snapshot slots. A compact repeat uses one slot
 for up to 4096 bytes. The source compiler switches to this encoding above
 16 operands, the image loader's argument limit. A bounded sequence can be
 shorter than its declared capacity. Only its initialized length is readable.
-Internal helpers and branches accept u64, Boolean, byte, record
-and byte sequence arguments. All six unsigned byte comparisons operate
+Internal helpers and branches accept u64, Boolean, byte, record, byte
+sequence and record sequence arguments. All six unsigned byte comparisons operate
 on zero-extended values. Public inputs and the public result remain u64.
 
 The image omits full parameter types. The first incoming transfer fixes
@@ -312,7 +312,7 @@ each block's physical layout. Other calls, forward edges and loop backedges
 must agree on scalar tags, record field order and types, sequence length
 and compact representation. This conservatively refuses some valid source
 programs, including calls with different actual lengths at the same helper.
-Sequences of records and sequences of sequences remain unsupported.
+Direct sequences of sequences remain unsupported.
 
 A scalar argument position holds zero for an aggregate. Before transferring
 control, generated code pushes up to 48 field words using the original stack
@@ -332,7 +332,7 @@ python3 -B tools/native_image/check.py "$FILES" "$VM_REPO" "$LANGUAGE_LIBRARY" -
 
 ## Internal helper results
 
-Helpers can return one u64, Boolean, byte, record or byte sequence.
+Helpers can return one u64, Boolean, byte, record, byte sequence or record sequence.
 The VM call instruction supplies a result kind but no record layout or
 actual sequence length. On first use of an aggregate result the emitter
 checks the helper body with the caller's argument layout. It discards
@@ -376,3 +376,31 @@ action, visit and outer, a three-level record, updates across a loop,
 and repeat lengths 16, 17, 255, 256, 257, 4095 and 4096. It checks that
 a 48-word snapshot fits and a 50-word expansion fails independently of
 which fields the caller reads.
+
+## Record sequences
+
+The emitter accepts VM sequence kind 8 with record elements. Rows must
+have the same physical layout, including nested field tags and lengths.
+The first two words of a nonempty snapshot describe the actual row count
+and repeat mode. Each stored row has a header followed by its flattened
+fields. An empty sequence uses no words and supports length queries.
+An indexed read from a statically empty record sequence is refused during
+construction because there is no element layout to project.
+
+The emitter checks the unsigned index against the logical count before
+computing a row address. Out-of-range indices exit 2 with no output.
+A compact repeat stores only one row, even at length 4096. Other dynamic
+reads copy the selected payload into fresh snapshot slots. The original
+48-word block limit includes headers, source rows and projected values.
+
+The return suite covers sequences built from the compiler's codec actions,
+a table containing rows nested inside another sequence, loop transfers,
+empty lengths, compact repeats, and both sides of the snapshot limit.
+It refuses equal-width rows with different field boundaries.
+
+Add `--runtime "$VM_REPO" "$LANGUAGE_LIBRARY"` to check_returns.py
+to compare four pinned cases against the Gen-10 call and application
+paths. The call path emits all four. The application matches no_rows and
+page. It refuses actions at the 1024-byte input boundary and grid at the
+1024-byte output boundary. Use the direct emitter or combined constructor
+for the larger images.

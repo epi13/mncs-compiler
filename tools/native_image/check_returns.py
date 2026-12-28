@@ -1,5 +1,7 @@
 """Qualify caller-owned result buffers and scalar helper results on AMD64."""
 import argparse
+import json
+import os
 from hashlib import sha256
 from pathlib import Path
 import random
@@ -7,10 +9,34 @@ import struct
 import subprocess
 import tempfile
 
-from check import ROOT
+from check import ROOT, seq
 from check_values import MASK, start
 
 PINS = {
+    "access": ("8e3eb4573eaeb0dbf54f72340145cfd193300d12b0a3670b2449352a9a5271ef",
+                "a82b237ed279e27b4bfd09f70689a6688988890e3d0197e66edcc9168bfd021b"),
+    "actions": ("81b8aad1b64ee2419428cc1490d125c96956e9facf1211654e7a3b015a8e5be5",
+                "94e0211be0e9eb33f688e81d2beb7a1a6b0feb829bdea8e3d22777b301c62009"),
+    "different_rows": ("7a5fd65b0732a6148688d9d923a31df3b728347ffd67c8e88f0e73d9f98d6650",
+                None),
+    "row_fold": ("1fefe22ef4675d851a43f388b50735dc691fa07c9e395273e36a28bfbb549f63",
+                "f8f984137a7b0d69fbfd7696217bf7e6695e92d21c68a1dc7b4cde4f23328c92"),
+    "grid": ("af5f55ba727b0b3ecf2fdd4bc11bd27e9d66fc9f3826a5d40e1aa61bd8016d1f",
+                "a291b7c4a5b40ab127e37c34432cf94e730790eebb3db21f4cb0aa1d99b54233"),
+    "many": ("4939e7cbf07c529839b007ac6d96eb6f5dd1529fb350b13e54bc85b14654ab6f",
+                "3ffa375a09808a4947312aae139ff519a7fd06248dc2416cf0a078da7158fffe"),
+    "no_rows": ("cdac567a88abe4bfd244f5ab1c8861735e2e81a3b149221f6b7097451d767fcf",
+                "fb8289b1662f381c2ae9f0f01d96fa858e81e05168007c32d3d5e019f2cc8d7c"),
+    "ordered": ("7ce275bbc63438259994ed3279d7dc798449110edef36448844689f36b98772b",
+                "b5d6f0382761bf6d9e0074f0cc2b2b7df0a9bd664bc9c0f5f0bbe5f7032f708a"),
+    "page": ("838bb048e011425d6fd91cefced8240a0101d12f2862847c1489c7d42e8b4ae9",
+                "211b269a9df2f4451f51a4b8285767c00e312da9c6ec531e6cd213d5aa21724b"),
+    "plan": ("9611ca03fe67bbd0902cb8a009ec7fcc5c96a6e2a2ed9bcea7af70a8c97949c7",
+                "5bb93f2f8ae1cf24071141a38439c6c7e11eb0da8c0a5a718414486fbc3f65ae"),
+    "row_repeat": ("d51c8f6f2d9d568a8dac48df717f4aa398449ba458ace14d3a4fb6de42fe1e91",
+                "3ee5b44cbe877397fba7302248ad12665967d44e755b70bcbfcb850417e2863a"),
+    "too_many": ("2fd0571ceac9307643293a9eac8a0b9c682a1b03caa290a15bb90211d5d6118f",
+                None),
     "run16": ("13e8b499e8dafe2a188b12bec8af9a30016a7ce0e1f2005e9c67c614e74e3c5a",
                 "aaedd6a5d3160ec1cd3c4e3386ec3142b62d2916d6a764b2ca651f19bab51d06"),
     "run17": ("1ac8bcba6923adf88c37c48e53e60331e19f4ebfa2afb295d7bf76585014dd93",
@@ -69,6 +95,34 @@ PINS = {
 
 
 def oracle(name, a, b):
+    if name == "ordered":
+        x, y = (b, a) if b & 1 else (a, b)
+        return x*17+y+2
+    if name == "access":
+        if b >= 2:
+            return None
+        x, y = (b, a) if b else (a, b)
+        return a+b+x*7+y
+    if name == "grid":
+        x, y = (b, a) if a & 1 else (a, b)
+        return (y if b & 1 else x)+y
+    if name == "row_fold":
+        return (a+b*3)*11+b+a*3
+    if name == "no_rows":
+        return a+b
+    if name == "many":
+        return a+b if b < 14 else None
+    if name in ("row_repeat", "page"):
+        n = 4096 if name == "row_repeat" else 257
+        return a+n if b < n else None
+    if name == "actions":
+        form, spaces = ([129, b & 255], b) if b & 1 else ([a & 255, 31], a)
+        return 2+spaces+form[a & 1]
+    if name == "plan":
+        if b >= 3:
+            return None
+        op = [a, b, 9][b]
+        return op+(8 if op in (5, 9) else 0)
     if name == "visit":
         return 2+b+[a & 255, 31, 129, b & 255][a & 3]
     if name == "empty":
@@ -120,6 +174,9 @@ def verify(name, exe):
     cases.extend((rng.randrange(2048), rng.randrange(4096)) for _ in range(256))
     if name == "empty":
         cases.extend((op, b) for op in (5, 9) for b in (0, MASK))
+    if name in ("page", "many", "plan", "actions", "grid"):
+        cases.extend((a, b) for a in (5, 9, MASK, 256)
+                     for b in (0, 1, 2, 3, 13, 14, 255, 256, 257, 258))
     if name.startswith("run"):
         length = int(name[3:])
         cases.extend((MASK, i) for i in (length-1, length, length+1))
@@ -136,11 +193,44 @@ def verify(name, exe):
     print(name, len(cases), "comparisons, 16 short inputs refused", flush=True)
 
 
+def check_runtime(runtime, name, raw, code, cache):
+    vm, library = runtime
+    here = ROOT / "tools/native_image"
+    libs = ["--library", ROOT / "src", "--library", vm / "src", "--library", library,
+            "--step-budget", "10000000"]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "args"
+        path.write_text(json.dumps([seq(raw), seq(raw[8:40])]))
+        cmd = ["mncs-gen10", "call", here / "emit.mncs", *libs,
+               "--module", "mncs.compiler.native_image.v1", "--function", "emit", "--args", path]
+        call = json.loads(subprocess.check_output(cmd, timeout=180))["call"]
+        actual = bytes(x["byte"]["value"] for x in call["returned"][0]["sequence"]["values"])
+        if actual != code:
+            raise ValueError((name, "call mismatch"))
+    cmd = ["mncs-gen10", "run-app", here / "filter.json", *libs, "--", raw[8:40].hex()]
+    env = dict(os.environ, MNCS_NATIVE_APPLICATION_CACHE_DIR=str(cache))
+    app = subprocess.run(cmd, input=raw, capture_output=True, timeout=180, env=env)
+    if len(raw) > 1024:
+        if app.returncode <= 0 or app.stdout or b"stdin exceeds the 1024-byte bound" not in app.stderr:
+            raise ValueError((name, "application input bound", app))
+        outcome = "input refused"
+    elif len(code) > 1024:
+        if (app.returncode, app.stdout, app.stderr) != (4, b"", b"E"):
+            raise ValueError((name, "application output bound", app))
+        outcome = "output refused"
+    else:
+        if app.returncode or app.stdout != code:
+            raise ValueError((name, "application mismatch", app))
+        outcome = "matched"
+    print(name, "call matched, run-app", outcome, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("files", type=Path)
     parser.add_argument("emitter", type=Path)
     parser.add_argument("--constructor", type=Path)
+    parser.add_argument("--runtime", nargs=2, type=Path, metavar=("VM_REPO", "LIBRARY"))
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -152,7 +242,13 @@ def main():
 
         for name, (pin, elf) in PINS.items():
             providers = []
-            if name in ("address", "accounting"):
+            if name in ("ordered", "access", "row_fold", "grid", "no_rows", "many",
+                        "too_many", "different_rows", "row_repeat", "page"):
+                module = "native_rows"
+            elif name in ("actions", "plan"):
+                module = "native_actions"
+                providers = [ROOT / "src/compiler/c11_codec_walk.mncs"]
+            elif name in ("address", "accounting"):
                 module = "native_address"
                 providers = [ROOT / "src/compiler/source.mncs"]
             elif name in ("visit", "empty", "checked"):
@@ -192,6 +288,8 @@ def main():
                 continue
             if sha256(code).hexdigest() != elf or exe.read_bytes() != code:
                 raise ValueError((name, "ELF mismatch"))
+            if args.runtime and name in ("actions", "grid", "page", "no_rows"):
+                check_runtime(args.runtime, name, raw, code, root / "app-cache")
             verify(name, exe)
 
         # Reseal call kind changes, conflicting record widths and field
@@ -199,6 +297,10 @@ def main():
         for name, mutations in {
             # An ordinal inside a flattened payload is not a source
             # field. Also reject scalar/aggregate and record/sequence swaps.
+            "ordered": [(0, 22, 4), (6, 14, 2), (6, 16, 1), (6, 22, 4),
+                        (7, 22, 130), (7, 6, 0), (15, 18, 1)],
+            "row_repeat": [(1, 24, 0), (1, 24, 4097), (1, 20, 2), (2, 22, 4)],
+            "grid": [(4, 22, 4), (4, 22, 5), (7, 22, 8)],
             "packet": [(17, 22, 4), (17, 22, 1027), (18, 14, 3), (20, 22, 4),
                        (26, 14, 3), (28, 22, 5), (33, 22, 17)],
             "nested_run": [(4, 22, 5), (8, 14, 3)],
@@ -219,7 +321,7 @@ def main():
         raw[8:40] = sha256(raw[40:]).digest()
         if emit(raw):
             raise ValueError("dead return slot")
-        print("25 incompatible or malformed returns refused")
+        print("39 incompatible or malformed returns refused")
 
         # Keep both projections on the penultimate Pair. Expanding the
         # unused final scalar to a Pair must independently fail the frame
