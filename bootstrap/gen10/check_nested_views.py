@@ -61,11 +61,30 @@ with tempfile.TemporaryDirectory() as directory:
             loop, = [it for it in body["bounded_iterations"] if it["id"] == level]
             block, = [b for b in body["blocks"] if b["id"] == loop["backedge"]]
             block["operations"][-2]["kind"]["constant"]["value"] = 2
-        altered.write_text(json.dumps(changed))
-        probes = [r for r in read("obligations", altered)["obligations"]
-                  if "sequence-index-bounds" in r["identity"] or "float-finite" in r["identity"]]
-        if len(probes) != 13 or any(r["status"] != "UNKNOWN" for r in probes):
-            raise SystemExit("Accepted altered countdown " + level)
+        # When only the outer countdown is broken, the inner loop still
+        # starts with a checked total + 1. Adding 1 to any finite binary64
+        # stays finite. A large increment must lose even that local proof.
+        outer = next(f for f in changed["functions"] if f["name"] == "empty_outer")
+        inner = next(it for it in outer["body"]["bounded_iterations"] if it["id"] == "j")
+        update = next(b for b in outer["body"]["blocks"] if b["id"] == inner["backedge"])
+        increments = [op["kind"]["float_constant"] for block in outer["body"]["blocks"]
+                      if any(op["kind"].get("float", {}).get("operator") == "add"
+                             for op in block["operations"])
+                      for op in block["operations"] if "float_constant" in op["kind"]]
+        assert len(increments) == 2
+        for delta in (1.0, 1.0e308):
+            for constant in increments:
+                constant["bits"] = int.from_bytes(struct.pack(">d", delta), "big")
+            altered.write_text(json.dumps(changed))
+            probes = [r for r in read("obligations", altered)["obligations"]
+                      if "sequence-index-bounds" in r["identity"] or "float-finite" in r["identity"]]
+            passed = [r["subject"].split("::")[1:3] for r in probes if r["status"] == "PASS"]
+            expected = [["empty_outer", update["id"]]] if level == "i" and delta == 1.0 else []
+            if len(probes) != 13 or passed != expected or any(
+                r["status"] != "PASS" and (r["status"] != "UNKNOWN" or not r["fallback"])
+                for r in probes
+            ):
+                raise SystemExit(f"Unexpected countdown evidence {level} {delta} {passed}")
     req = path.with_name("request.json")
 
     def check(name, args, answer):
