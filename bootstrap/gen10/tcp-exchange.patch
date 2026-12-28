@@ -1,0 +1,265 @@
+--- a/crates/mncs-cli/src/main.rs
++++ b/crates/mncs-cli/src/main.rs
+@@ -1,4 +1,5 @@
+ mod digest_grants;
++mod tcp_exchange;
+ mod issuance;
+ mod launcher;
+ mod workspace_cache;
+@@ -757,6 +758,8 @@
+     #[serde(default)]
+     stdin_limit: Option<usize>,
+     #[serde(default)]
++    tcp_exchange: Option<String>,
++    #[serde(default)]
+     libraries: Vec<String>,
+     /// Environment is opt-in and allow-listed.  A host process often has
+     /// more variables than the bounded application record admits; silently
+@@ -769,6 +772,7 @@
+
+ #[derive(Debug, Default)]
+ struct NativeApplicationOptions {
++    tcp: Option<tcp_exchange::Grant>,
+     launcher: Option<launcher::Launcher>,
+     descriptor_path: Option<PathBuf>,
+     application_arguments: Vec<String>,
+@@ -1014,6 +1018,19 @@
+                 }
+                 options.structured_grants.push(value);
+             }
++            "--grant-tcp-listen" | "--grant-tcp-connect" => {
++                if options.tcp.is_some() {
++                    return native_application_usage("only one TCP endpoint may be granted");
++                }
++                let value = match next(&mut index, argument) {
++                    Ok(value) => value,
++                    Err(code) => return code,
++                };
++                options.tcp = match tcp_exchange::Grant::parse(argument == "--grant-tcp-listen", &value) {
++                    Ok(grant) => Some(grant),
++                    Err(reason) => return native_application_usage(reason),
++                };
++            }
+             "--grant-fs" => {
+                 let value = match next(&mut index, "--grant-fs") {
+                     Ok(value) => value,
+@@ -1100,7 +1117,7 @@
+ fn native_application_usage(message: &str) -> ExitCode {
+     eprintln!("error: {message}");
+     eprintln!(
+-        "usage: mncs run-app DESCRIPTOR [--cache-dir PATH|--workspace-cache ROOT|--no-cache] [--library ROOT ...] [--grant-read capability=path] [--grant-read-page capability=path] [--grant-sha256 capability=path|-] [--grant-time capability] [--admit-provider DESCRIPTOR --grant-provider capability=locator ...] [--grant-process capability=executable] [--grant-structured capability] [--grant-fs capability=root-path] [--step-budget N] [--interface-identity ID] [-- APP_ARG ...]"
++        "usage: mncs run-app DESCRIPTOR [--cache-dir PATH|--workspace-cache ROOT|--no-cache] [--library ROOT ...] [--grant-read capability=path] [--grant-read-page capability=path] [--grant-sha256 capability=path|-] [--grant-time capability] [--admit-provider DESCRIPTOR --grant-provider capability=locator ...] [--grant-process capability=executable] [--grant-structured capability] [--grant-fs capability=root-path] [--step-budget N] [--interface-identity ID] [--grant-tcp-listen 127.0.0.1:port|--grant-tcp-connect 127.0.0.1:port] [-- APP_ARG ...]"
+     );
+     ExitCode::from(2)
+ }
+@@ -1410,6 +1427,24 @@
+                 .map(|(capability, _)| capability.as_str()),
+         )
+         .collect::<BTreeSet<_>>();
++    let mut granted_capabilities = granted_capabilities;
++    if descriptor.tcp_exchange.is_some() || options.tcp.is_some() {
++        let Some(grant) = options.tcp else {
++            return native_application_usage("TCP descriptor requires an explicit endpoint grant");
++        };
++        if descriptor.tcp_exchange.as_deref() != Some(grant.role)
++            || descriptor.required_capabilities != [grant.role]
++            || descriptor.profile != "0.19"
++            || !granted_capabilities.is_empty()
++            || !options.provider_grants.is_empty()
++            || !options.admitted_providers.is_empty()
++            || !descriptor.environment_keys.is_empty()
++            || options.launcher.is_some()
++        {
++            return native_application_usage("TCP requires a matching single-capability Profile 0.19 descriptor");
++        }
++        granted_capabilities.insert(grant.role);
++    }
+     let missing_capabilities = descriptor
+         .required_capabilities
+         .iter()
+@@ -1523,10 +1558,26 @@
+             return ExitCode::from(4);
+         }
+     };
++    let mut accepted = None;
++    let request = if let Some(grant) = options.tcp.filter(|g| g.role == "tcp_listen") {
++        let limit = descriptor.stdin_limit.unwrap_or(APPLICATION_CONTEXT_DEFAULT_STDIN);
++        match grant.accept().and_then(|s| {
++            let bytes = tcp_exchange::receive(&s, limit)?;
++            accepted = Some(s);
++            Ok(bytes)
++        }) {
++            Ok(bytes) => Some(bytes),
++            Err(e) => {
++                eprintln!("error: TCP request failed: {e}");
++                return ExitCode::from(3);
++            }
++        }
++    } else { None };
+     let context = match application_context_host_value(
+         &descriptor.application_identity,
+         &options.application_arguments,
+         &descriptor.environment_keys,
++        request,
+         options.launcher.is_none(),
+         descriptor.stdin_limit.unwrap_or(APPLICATION_CONTEXT_DEFAULT_STDIN),
+         &identity_hash_session,
+@@ -1645,6 +1696,17 @@
+             return launcher.dispatch(&stdout);
+         }
+     }
++    let stdout = match options.tcp {
++        Some(grant) if exit_code == 0 => match tcp_exchange::publish(grant, accepted, &stdout) {
++            Ok(bytes) => bytes,
++            Err(e) => {
++                eprintln!("error: TCP exchange failed: {e}");
++                return ExitCode::from(3);
++            }
++        },
++        Some(_) => Vec::new(),
++        None => stdout,
++    };
+     let publication_started = Instant::now();
+     let mut stdout_handle = io::stdout().lock();
+     if let Err(error) = stdout_handle.write_all(&stdout) {
+@@ -1700,6 +1762,7 @@
+     application_identity: &str,
+     application_arguments: &[String],
+     environment_keys: &[String],
++    request: Option<Vec<u8>>,
+     consume_stdin: bool,
+     stdin_limit: usize,
+     identity_hash_session: &EmbedSession,
+@@ -1752,7 +1815,7 @@
+     // An interactive terminal without piped/redirected input waits on manual
+     // EOF rather than feeding request bytes; keep stdin empty instead of
+     // hanging non-interactive `run-app` invocations from shells or agents.
+-    let stdin = if consume_stdin && !io::stdin().is_terminal() {
++    let stdin = if let Some(bytes) = request { bytes } else if consume_stdin && !io::stdin().is_terminal() {
+         read_application_stdin(io::stdin().lock(), stdin_limit)?
+     } else {
+         Vec::new()
+@@ -2302,7 +2365,9 @@
+     let material = (
+         reads, time, process, structured, filesystem, providers, admitted,
+     );
+-    let bytes = if !options.digest_grants.is_empty() {
++    let bytes = if let Some(tcp) = options.tcp {
++        serde_json::to_vec(&(material, tcp.role, tcp.address))
++    } else if !options.digest_grants.is_empty() {
+         // Grant order determines the order of digest slots. Recompute their
+         // bytes for every invocation, including a compiled-artifact cache hit.
+         serde_json::to_vec(&(material, pages, &options.digest_grants))
+--- /dev/null
++++ b/crates/mncs-cli/src/tcp_exchange.rs
+@@ -0,0 +1,110 @@
++//! One bounded, half-close framed loopback exchange per run-app invocation.
++//! The host owns socket lifetime. Request and response policy remain in MNCS.
++use std::io::{self, Read, Write};
++use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpListener, TcpStream};
++use std::time::{Duration, Instant};
++
++const WAIT: Duration = Duration::from_secs(30);
++
++#[derive(Clone, Copy, Debug)]
++pub(super) struct Grant {
++    pub(super) role: &'static str,
++    pub(super) address: SocketAddrV4,
++}
++
++impl Grant {
++    pub(super) fn parse(listen: bool, value: &str) -> Result<Self, &'static str> {
++        let address = value
++            .parse::<SocketAddrV4>()
++            .map_err(|_| "expected 127.0.0.1:port")?;
++        if *address.ip() != Ipv4Addr::LOCALHOST || (!listen && address.port() == 0) {
++            return Err("TCP grants require 127.0.0.1 and a concrete destination for connect");
++        }
++        Ok(Self {
++            role: if listen { "tcp_listen" } else { "tcp_connect" },
++            address,
++        })
++    }
++
++    pub(super) fn accept(self) -> io::Result<TcpStream> {
++        let listener = TcpListener::bind(self.address)?;
++        listener.set_nonblocking(true)?;
++        eprintln!("mncs tcp_listen ready {}", listener.local_addr()?);
++        let deadline = Instant::now() + WAIT;
++        loop {
++            remaining(deadline)?;
++            match listener.accept() {
++                Ok((stream, peer)) if peer.ip().is_loopback() => {
++                    stream.set_nonblocking(false)?;
++                    return Ok(stream);
++                }
++                Ok(_) => return Err(io::ErrorKind::PermissionDenied.into()),
++                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
++                    std::thread::sleep(Duration::from_millis(5))
++                }
++                Err(e) => return Err(e),
++            }
++        }
++    }
++}
++
++fn remaining(deadline: Instant) -> io::Result<Duration> {
++    deadline
++        .checked_duration_since(Instant::now())
++        .filter(|d| !d.is_zero())
++        .ok_or_else(|| io::ErrorKind::TimedOut.into())
++}
++
++pub(super) fn receive(mut stream: &TcpStream, limit: usize) -> io::Result<Vec<u8>> {
++    let deadline = Instant::now() + WAIT;
++    let mut bytes = vec![0; limit + 1];
++    let mut used = 0;
++    loop {
++        stream.set_read_timeout(Some(remaining(deadline)?))?;
++        let n = stream.read(&mut bytes[used..])?;
++        if n == 0 {
++            bytes.truncate(used);
++            return Ok(bytes);
++        }
++        used += n;
++        if used > limit {
++            return Err(io::Error::new(
++                io::ErrorKind::InvalidData,
++                "TCP input exceeds byte limit",
++            ));
++        }
++    }
++}
++
++pub(super) fn publish(
++    grant: Grant,
++    accepted: Option<TcpStream>,
++    mut bytes: &[u8],
++) -> io::Result<Vec<u8>> {
++    if bytes.len() > super::APPLICATION_CONTEXT_MAX_STDIN {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "TCP output exceeds byte limit",
++        ));
++    }
++    let mut stream = match (grant.role, accepted) {
++        ("tcp_listen", Some(stream)) => stream,
++        ("tcp_connect", None) => TcpStream::connect_timeout(&grant.address.into(), WAIT)?,
++        _ => return Err(io::ErrorKind::InvalidInput.into()),
++    };
++    let deadline = Instant::now() + WAIT;
++    while !bytes.is_empty() {
++        stream.set_write_timeout(Some(remaining(deadline)?))?;
++        let n = stream.write(bytes)?;
++        if n == 0 {
++            return Err(io::ErrorKind::WriteZero.into());
++        }
++        bytes = &bytes[n..];
++    }
++    stream.shutdown(Shutdown::Write)?;
++    if grant.role == "tcp_connect" {
++        receive(&stream, super::APPLICATION_CONTEXT_MAX_STDIN)
++    } else {
++        Ok(Vec::new())
++    }
++}

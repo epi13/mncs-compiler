@@ -110,6 +110,19 @@ jobs:
           path: stdlib
           sparse-checkout: library
           persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-web
+          ref: a29b2fc7291799a40558062b7501abd06dc5c84b
+          path: web
+          sparse-checkout: |
+            src
+            examples/tcp
+          persist-credentials: false
+      - name: Verify granted TCP exchange with the Web HTTP parser and router
+        run: |
+          python3 compiler/bootstrap/gen10/check_tcp_exchange.py \
+            bootstrap/target/debug/mncs web stdlib
       - name: Replay unpadded Doctor discovery and nested record inputs on five backends
         run: |
           python3 compiler/bootstrap/gen10/check_doctor_views.py \

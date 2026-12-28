@@ -707,3 +707,38 @@ FileClassInput records. Prefix, suffix and extension have independent
 lengths, including zero and 64. An embedded zero after the extension must
 prevent a match. The gate checks execution and reports the separate
 experiment verdict, which may retain unresolved proof obligations.
+
+### TCP application exchange (Unix)
+
+The patched `run-app` boundary can grant one IPv4 loopback exchange.
+A Profile 0.19 application descriptor must set both `tcp_exchange` and the
+single entry of `required_capabilities` to the same role. The endpoint
+comes exclusively from the operator, never the application.
+
+| Role | Required option | Application input | Successful application stdout |
+| --- | --- | --- | --- |
+| `tcp_listen` | `--grant-tcp-listen 127.0.0.1:0` | Received request | Sent as the response |
+| `tcp_connect` | `--grant-tcp-connect 127.0.0.1:PORT` | Normal bounded stdin | Sent as the request |
+
+The listener can use a specific port or let the OS choose with port zero.
+Its readiness line on stderr reports the actual bound address. After one
+accept the listener closes. The connector prints the received response on
+local stdout. Application diagnostics stay local. A failed entry sends no
+application output. Ordinary applications retain their stdin/stdout behavior.
+
+Each sender half-closes after its message. Each receiver reads to EOF and
+rejects oversize input before delivery. The server uses its descriptor's
+stdin limit (default 1024). Network output and connector response limits are
+4096 bytes. Accept, connect, read and write phases each have a 30-second
+budget. These limits do not bound compilation or guest execution. A peer
+can observe a partial write on transport failure. No automatic retry occurs.
+
+Use a trusted local machine. Loopback does not authenticate clients. Other
+host grants, environment imports, launchers, DNS names and non-loopback
+addresses are refused. Grant role and requested endpoint participate in the
+cache key. No socket survives an invocation. This is application transport,
+not a portable guest socket API. WEB-P-001 still needs source-level effects,
+explicit connection lifetimes and streaming backpressure.
+
+Run `python3 bootstrap/gen10/check_tcp_exchange.py /path/to/mncs /path/to/mncs-web /path/to/mncs-stdlib`
+to test real loopback traffic and refusal controls.
