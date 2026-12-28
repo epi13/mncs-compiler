@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $env:GIT_TERMINAL_PROMPT='0'
 $root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$work=Join-Path $root 'build-652de54'
+$work=Join-Path $root 'build-f932407'
 New-Item -ItemType Directory -Force $work | Out-Null
 function Invoke-Checked([string]$Program,[string[]]$Arguments) {
     & $Program @Arguments
@@ -19,12 +19,12 @@ function Get-Snapshot($Name,$Revision,[string[]]$Paths) {
     Invoke-Checked git (@('-C',$dir,'-c','core.autocrlf=false','checkout',$Revision,'--')+$Paths)
 }
 Get-Snapshot mncs-language f06513c35583ab74258b360ca4a903d9b487f14f @('Cargo.toml','Cargo.lock','crates','library')
-Get-Snapshot mncs-compiler 652de54519beb158c5f0e6fa64c7de68eb39c7d7 @('bootstrap/gen10')
+Get-Snapshot mncs-compiler f9324075499eebc30b4b368a6bd45657190e23e6 @('bootstrap/gen10')
 Get-Snapshot mncs-stdlib 90eaa0c5a94355ab7f3ecaf46c0f93c79d62e4b0 @('library')
 Get-Snapshot mncs-test 312bb983067d60b160424fe5397e9a53b917dad5 @('native','native-applications','schemas','mncs-test.toml')
 Push-Location "$work\mncs-language"
 try {
-    foreach ($patch in 'windows-publication','owned-admission','paged-observation','application-stdin') {
+    foreach ($patch in 'windows-publication','owned-admission','paged-observation','application-stdin','static-proofs') {
         Invoke-Checked git @('-c','core.autocrlf=false','apply','--index',"$work\mncs-compiler\bootstrap\gen10\$patch.patch")
     }
     $src='crates\mncs-cli\src\main.rs'
@@ -40,7 +40,7 @@ try {
 } finally { Pop-Location }
 $ErrorActionPreference='Stop'
 $root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$work=Join-Path $root 'build-652de54'
+$work=Join-Path $root 'build-f932407'
 $bin=Join-Path $root 'bin'
 $cli=Join-Path $bin 'mncs-gen10.exe'
 $build=Join-Path $work 'mncs-language\target\release\mncs.exe'
