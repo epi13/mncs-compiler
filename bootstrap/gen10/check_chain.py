@@ -36,7 +36,9 @@ def check(path, altered=False):
             name,
             it["exit"],
             "float-finite" if floating else "sequence-index-bounds",
-            "UNKNOWN" if unsafe or name == "outside" else "PASS",
+            # The multiplication can trap. On a normal exit y is finite,
+            # and y + 1.0 cannot overflow binary64.
+            "UNKNOWN" if not floating and (unsafe or name == "outside") else "PASS",
         ] += 1
     actual = Counter()
     for r in read("obligations", path)["obligations"]:

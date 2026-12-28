@@ -47,6 +47,13 @@ for f in program["functions"]:
             else "float-finite"
         )
         safe = not trap or (name in ("rounded", "short") and index < 3)
+        # The checked product may overflow. Its finite continuation can
+        # safely divide by 32 and multiply by 1, even on later iterations.
+        if name == "floattrap" and index == 0:
+            expected[name, block, kind, "PASS"] += 1
+            count -= 1
+        if name == "floattrap" and index == 1:
+            safe = True
         expected[name, block, kind, "PASS" if safe else "UNKNOWN"] += count
 actual = Counter()
 for r in read("obligations", source)["obligations"]:

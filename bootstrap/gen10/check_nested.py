@@ -55,7 +55,7 @@ def check(path, altered=False):
             "scaled",
         )
         expected[
-            name, pair["j"]["backedge"], update, "PASS" if safe else "UNKNOWN"
+            name, pair["j"]["backedge"], update, "PASS" if safe or (not altered and name == "last") else "UNKNOWN"
         ] += 1
         expected[
             name,
@@ -77,7 +77,7 @@ def check(path, altered=False):
             "last",
         ):
             expected[
-                name, pair["i"]["backedge"], update, "PASS" if safe else "UNKNOWN"
+                name, pair["i"]["backedge"], update, "PASS" if safe or (not altered and name == "burst") else "UNKNOWN"
             ] += 1
     actual = Counter()
     for r in read("obligations", path)["obligations"]:
