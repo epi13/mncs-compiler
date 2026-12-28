@@ -7,7 +7,7 @@ It accepts one nongeneric public entry and up to seven internal helpers.
 The entry returns one u64 and accepts 0–64 u64 slots in a verified
 image. Internal calls accept 0–16 typed operands, the loader limit.
 The source frontend may impose a tighter bound. The image has at most
-110 instructions and 64 blocks, with 64 physical slots per block. Supported operations
+128 instructions and 64 blocks, with 64 physical slots per block. Supported operations
 include unsigned u64 constants, arithmetic, bitwise operations, comparisons,
 Boolean literals and logic, and u64 selection. Branches transfer exactly the
 destination block's typed parameters. The emitter snapshots the arguments in
@@ -539,3 +539,21 @@ fails because the gap below it is unavailable. The across case fails
 because its outgoing arguments require 58 words. The branch case passes
 after projecting earlier values to scalars. The repeated_view case
 checks a 4096-byte repeated field and dynamic bounds.
+
+## Compact instruction boundary
+
+The constructor accepts the serializer's full 128 instructions. Last uses
+occupy positions 1 through 128, outgoing edges use 129, and 255 still
+means undefined. The 4096-byte image and executable limits both apply.
+Build with the pinned paged-index parent or the qualified session parent,
+then execute the boundary controls on Linux AMD64.
+
+```sh
+python3 -B tools/build_full_image.py --compiler "$PAGED" --stdlib "$STD" \
+  --native-emitter "$VM_REPO" --vm "$VM" --raw --output "$EMITTER"
+python3 -B tools/native_image/check_instruction_limit.py "$EMITTER"
+```
+
+The check executes the actual generated code at 110, 111 and 128
+instructions. It reseals two negative controls so a bad digest cannot
+mask acceptance of a 129th instruction or a duplicate last definition.

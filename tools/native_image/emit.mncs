@@ -411,7 +411,7 @@ fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096
     if p.iter_count == 1 && p.iters[0].header_block >= f.block_count { return []; }
     let block: bc.BlockDef = p.blocks[0];
     if block.param_count != f.param_count || block.param_slot_start != 0 || block.instr_start != 0
-        || p.instr_count > 110 { return []; }
+        || p.instr_count > 128 { return []; }
     let start: Code = Code { compact: false, mapping: [255;256], bytes: [0;4096], n: 176, ok: true, live: [0;64], used: 0, fields: [0;48],
         layouts: [Layout { base: 0, count: 0, repeated: false };64] };
     // Reserve a second set of 64 slots for simultaneous edge transfers.
@@ -723,7 +723,7 @@ fn block_map(compact: bool, b: bc.BlockDef, p: bc.VmProgram) -> (result: Allocat
     iterate k up_to 64 carrying ids: [byte;256] = [255;256] {
         next ids = bind_id(ids,b,k);
     }
-    iterate j up_to 110 carrying a: Allocation = Allocation { ids: ids, used: b.param_count } {
+    iterate j up_to 128 carrying a: Allocation = Allocation { ids: ids, used: b.param_count } {
         if a.used > 64 { return reuse_map(b,p); }
         if j >= b.instr_count { return a; }
         let dst: u64 = p.instrs[b.instr_start+j].dst;
@@ -737,8 +737,8 @@ fn block_map(compact: bool, b: bc.BlockDef, p: bc.VmProgram) -> (result: Allocat
 
 // The fast map above preserves existing binaries. If it overflows,
 // prove each use follows its definition before sharing physical words.
-// 255 means undefined, 0 means defined but unused, 1..110 number the
-// instructions and 111 keeps a value through both outgoing transfers.
+// 255 means undefined, 0 means defined but unused, 1..128 number the
+// instructions and 129 keeps a value through both outgoing transfers.
 record Lifetimes { ends: [byte;256], ok: bool }
 record Placement { ids: [byte;256], busy: [byte;64] }
 
@@ -773,7 +773,7 @@ fn last_uses(b: bc.BlockDef, p: bc.VmProgram) -> (result: Lifetimes) {
         let param: bool = k >= b.param_slot_start && k < b.param_slot_start+b.param_count;
         next initial = replace(initial,k,select(param,0,255) as byte);
     }
-    iterate j up_to 110 carrying t: Lifetimes = Lifetimes { ends: initial, ok: true } {
+    iterate j up_to 128 carrying t: Lifetimes = Lifetimes { ends: initial, ok: true } {
         if !t.ok || j >= b.instr_count { return terminal_uses(t,b,p); }
         let x: bc.InstrDef = p.instrs[b.instr_start+j];
         if t.ends[x.dst] != 255 { return Lifetimes { ..t, ok: false }; }
@@ -784,11 +784,11 @@ fn last_uses(b: bc.BlockDef, p: bc.VmProgram) -> (result: Lifetimes) {
 }
 
 fn terminal_uses(t: Lifetimes, b: bc.BlockDef, p: bc.VmProgram) -> (result: Lifetimes) {
-    if b.term_kind == 0 { return touch(t,b.term_cond,111); }
-    let yes: Lifetimes = touch_args(t,p,b.term_arg_start,b.term_arg_count,111);
+    if b.term_kind == 0 { return touch(t,b.term_cond,129); }
+    let yes: Lifetimes = touch_args(t,p,b.term_arg_start,b.term_arg_count,129);
     if b.term_kind == 1 { return yes; }
     if b.term_kind != 2 { return Lifetimes { ..t, ok: false }; }
-    return touch_args(touch(yes,b.term_cond,111),p,b.term_else_arg_start,b.term_else_arg_count,111);
+    return touch_args(touch(yes,b.term_cond,129),p,b.term_else_arg_start,b.term_else_arg_count,129);
 }
 
 fn free_word(busy: [byte;64], at: u64) -> (result: u64) {
@@ -811,7 +811,7 @@ fn reuse_map(b: bc.BlockDef, p: bc.VmProgram) -> (result: Allocation) {
     iterate k up_to 64 carrying init: Placement = Placement { ids: [255;256], busy: [0;64] } {
         next init = Placement { ..init, ids: bind_id(init.ids,b,k), busy: replace(init.busy,k,initial_end(t,b,k)) };
     }
-    iterate j up_to 110 carrying state: Placement = init {
+    iterate j up_to 128 carrying state: Placement = init {
         if j >= b.instr_count { return Allocation { ids: state.ids, used: 64 }; }
         let dst: u64 = p.instrs[b.instr_start+j].dst;
         // Reserve every current operand until the instruction completes.
@@ -885,7 +885,7 @@ fn tail_start(s: Code, t: Lifetimes, b: bc.BlockDef, p: bc.VmProgram, j: u64) ->
     iterate k up_to 64 carrying high: u64 = 0 {
         next high = retain_param(s,t,b,k,j+1,high);
     }
-    iterate k up_to 110 carrying end: u64 = high {
+    iterate k up_to 128 carrying end: u64 = high {
         if k >= j || end >= s.used { return end; }
         next end = retain_end(s,t,p.instrs[b.instr_start+k].dst,j+1,end);
     }
@@ -906,7 +906,7 @@ fn trim_tail(s: Code, t: Lifetimes, b: bc.BlockDef, p: bc.VmProgram, j: u64, op:
 
 fn block_body(initial: Flow, p: bc.VmProgram, i: u64, slots: u64, t: Lifetimes) -> (result: Flow) {
     let b: bc.BlockDef = p.blocks[i];
-    iterate j up_to 110 carrying state: Flow = initial {
+    iterate j up_to 128 carrying state: Flow = initial {
         if !state.code.ok { return state; }
         if j >= b.instr_count { return terminate(state,p,i,slots); }
         let x: bc.InstrDef = local_instruction(state.code,p.instrs[b.instr_start+j]);
