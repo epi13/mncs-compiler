@@ -10,6 +10,116 @@ import rebuild_decimal as driver
 
 
 class SelfRebuild(unittest.TestCase):
+    def test_checkout_reads_live_modules_without_history(self):
+        seed, vm = Mock(), Mock()
+        proof = json.loads(gen9.PAGED.read_bytes())
+        seed.read_bytes.return_value = b"seed"
+        vm.read_bytes.return_value = b"vm"
+        proof["vm_sha256"] = gen9.digest(b"vm")
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            gen9, "PAGED_SHA256", gen9.digest(b"seed")
+        ), patch.object(gen9, "PAGED") as paged, patch.object(
+            gen9, "check_paged_lineage"
+        ) as lineage, patch.object(driver, "sources_for", side_effect=AssertionError):
+            paged.read_bytes.return_value = json.dumps(proof).encode()
+            std = Path(directory)
+            labels = [k for k, _ in proof["stages"][1]["closure"]]
+            for label in labels[:3]:
+                (std / label[3:]).write_bytes(label.encode())
+            _, sources, _ = driver.self_inputs(seed, vm, std, checkout=True)
+            lineage.assert_called_once()
+            self.assertEqual([name for name, _ in sources], labels)
+            self.assertEqual(sources[0][1], labels[0].encode())
+            self.assertEqual(sources[-2][1], (gen9.ROOT / "src/compiler/vm_emit.mncs").read_bytes())
+
+    def test_only_pinned_transport_can_skip_archive(self):
+        import bootstrap_gen9 as bootstrap
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            bootstrap, "ROOT", Path(directory)
+        ):
+            exe = Path(directory) / "tool"
+            exe.write_bytes(b"installed")
+            proof = {"elf_sha256": gen9.digest(exe.read_bytes()), "sha256": "missing"}
+            bootstrap.emit_seed(exe, "project_input", proof, "", "", 4)
+            with self.assertRaises(FileNotFoundError):
+                bootstrap.emit_seed(exe, "compiler", proof, "", "", 4)
+            exe.write_bytes(b"changed")
+            with self.assertRaises(FileNotFoundError):
+                bootstrap.emit_seed(exe, "project_input", proof, "", "", 4)
+
+    @patch("builtins.print", new=lambda *args, **kwargs: None)
+    def test_checkout_requires_both_successive_producers(self):
+        proof = json.loads(gen9.PAGED.read_bytes())
+        expected = proof["stages"][1]
+        output = {"elf_sha256": "child", "c_sha256": "source"}
+        first = dict(closure=[], artifact_id="parent", target=expected["target"], compiler_sha256=gen9.PAGED_SHA256)
+        second = dict(first, compiler_sha256="child", artifact_id="stable")
+        for drift in (False, True):
+            with self.subTest(drift=drift), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp) / "build"
+                third = dict(second, artifact_id="changed") if drift else second.copy()
+                with patch.object(driver, "self_inputs", return_value=(proof, [], expected)), patch.object(
+                    gen9, "build", return_value=first.copy()
+                ), patch.object(driver, "build_child", side_effect=[second.copy(), third]) as child, patch.object(
+                    driver, "emit", return_value=output
+                ), patch.object(driver.subprocess, "check_output", return_value="gcc"):
+                    if drift:
+                        with self.assertRaisesRegex(ValueError, "successor receipt mismatch"):
+                            driver.rebuild(Path("seed"), None, None, work, checkout=True)
+                    else:
+                        driver.rebuild(Path("seed"), None, None, work, checkout=True)
+                    self.assertEqual([call.args[0] for call in child.call_args_list],
+                                     [work / "first/stage3.elf", work / "second/stage3.elf"])
+                    self.assertEqual((work / "proof.json").exists(), not drift)
+
+    def test_transport_rejects_stale_sources_and_unqualified_parent(self):
+        import bootstrap_gen9 as bootstrap
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "probe.mncs"
+            source.write_bytes(b"stale")
+            proof = {"closure": [["00_probe.mncs", gen9.digest(b"expected")]]}
+            with self.assertRaisesRegex(ValueError, "stale transport source"):
+                bootstrap.tool_sources(proof, root)
+            with self.assertRaisesRegex(ValueError, "paged-index producer"):
+                bootstrap.renew_transport(source, source, root, root / "out")
+            self.assertFalse((root / "out").exists())
+
+    def test_checkout_lineage_requires_exact_successor(self):
+        producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
+        gen9.check_checkout_lineage(producer)
+        proof = json.loads(gen9.CHECKOUT.read_bytes())
+        first, second, third = proof["stages"]
+        self.assertEqual(second, third)
+        self.assertEqual(first["elf_sha256"], gen9.CHECKOUT_SHA256)
+        self.assertEqual(first["compiler_sha256"], gen9.PAGED_SHA256)
+        with patch.object(gen9, "CHECKOUT", gen9.PAGED), self.assertRaisesRegex(
+            ValueError, "checkout rebuild receipt drift"
+        ):
+            gen9.check_checkout_lineage(producer)
+        with patch.object(gen9, "CHECKOUT_SEED", gen9.PAGED), self.assertRaisesRegex(
+            ValueError, "unrecognized Gen 10 checkout"
+        ):
+            gen9.build([], "", gen9.PAGED, None, None)
+
+    def test_pinned_checkout_rejects_source_drift_before_emission(self):
+        seed, vm = Mock(), Mock()
+        seed.read_bytes.return_value = b"compiler"
+        vm.read_bytes.return_value = b"vm"
+        proof = json.loads(gen9.CHECKOUT.read_bytes())
+        proof["vm_sha256"] = gen9.digest(b"vm")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            gen9, "CHECKOUT_SHA256", gen9.digest(b"compiler")
+        ), patch.object(gen9, "CHECKOUT") as receipt, patch.object(gen9, "check_checkout_lineage"):
+            receipt.read_bytes.return_value = json.dumps(proof).encode()
+            std = Path(tmp)
+            for label, _ in proof["stages"][1]["closure"][:3]:
+                (std / label[3:]).write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "checkout self-rebuild source drift"):
+                driver.rebuild(seed, vm, std, std / "out", self_rebuild=True)
+            self.assertFalse((std / "out").exists())
+
     def test_published_fixed_point(self):
         original = json.loads(gen9.DIVMOD.read_bytes())
         replay = json.loads(gen9.DIVMOD.with_name("divmod-self-rebuild.json").read_bytes())

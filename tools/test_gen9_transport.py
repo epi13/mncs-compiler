@@ -177,16 +177,12 @@ class NativeTransport(unittest.TestCase):
 
     @unittest.skipUnless(gen9.GEN10_SEED.is_file() and VM.is_file(), "Gen 10 ELF and VM required")
     def test_native_tools_reproduce_seeds(self):
+        from bootstrap_gen9 import tool_sources
         import json
         std = Path(os.environ.get("MNCS_STDLIB_ROOT", gen9.ROOT.parent / "mncs-stdlib")) / "library/std"
         for name in gen9.TRANSPORT_TOOLS:
             proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
-            sources = []
-            for label, expected in proof["closure"]:
-                base = gen9.ROOT / "src/compiler" if label[3:] in (name + ".mncs", "artifact_digest.mncs", "project_wire.mncs", "artifact_admission.mncs", "scalar_ops.mncs", "c11_conversions.mncs", "c11_aggregate.mncs", "c11_flow.mncs", "c11_types.mncs", "c11_runtime.mncs", "c11_arguments.mncs", "c11_argument_walk.mncs", "c11_schema.mncs", "c11_values.mncs", "c11_wire.mncs", "c11_codec_walk.mncs", "c11_codec.mncs") else std
-                raw = (base / label[3:]).read_bytes()
-                self.assertEqual(gen9.digest(raw), expected)
-                sources.append((label, raw))
+            sources = tool_sources(proof, std)
             with tempfile.TemporaryDirectory() as directory:
                 result = gen9.build(sources, proof["target"], gen9.GEN10_SEED, VM, Path(directory) / "seed.json")
                 for key in ("artifact_id", "sha256", "compiler_sha256"):

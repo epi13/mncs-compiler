@@ -152,11 +152,14 @@ def emit(folder, entry):
     return dict(c_sha256=gen9.digest(c.read_bytes()), elf_sha256=gen9.digest(exe.read_bytes()))
 
 
-def self_inputs(seed, vm, std):
+def self_inputs(seed, vm, std, checkout=False):
     """Bind the installed producer and every source before any compilation."""
     producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
     identity = gen9.digest(seed.read_bytes())
-    if identity == gen9.PAGED_SHA256:
+    if identity == gen9.CHECKOUT_SHA256:
+        gen9.check_checkout_lineage(producer)
+        proof = json.loads(gen9.CHECKOUT.read_bytes())
+    elif identity == gen9.PAGED_SHA256:
         gen9.check_paged_lineage(producer)
         proof = json.loads(gen9.PAGED.read_bytes())
     elif identity == gen9.DIVMOD_SHA256:
@@ -168,6 +171,19 @@ def self_inputs(seed, vm, std):
     expected = proof["stages"][1]
     if gen9.digest(vm.read_bytes()) != proof["vm_sha256"]:
         raise ValueError("expected pinned VM")
+    if checkout or identity == gen9.CHECKOUT_SHA256:
+        if checkout and identity != gen9.PAGED_SHA256:
+            raise ValueError("checkout construction requires the paged-index parent")
+        # Only the ordered ABI labels come from the pinned receipt. Freeze
+        # the live source bytes once for every generation of this run.
+        labels = [label for label, _ in expected["closure"]]
+        sources = [(label, ((std if i < 3 else gen9.ROOT / "src/compiler")
+                            / label[3:]).read_bytes())
+                   for i, label in enumerate(labels[:-1])]
+        sources.append((labels[-1], (gen9.ROOT / "bootstrap" / labels[-1]).read_bytes()))
+        if not checkout and [[k, gen9.digest(v)] for k, v in sources] != expected["closure"]:
+            raise ValueError("Gen 10 checkout self-rebuild source drift")
+        return proof, sources, expected
     sources = sources_for(json.loads(gen9.GEN10.read_bytes()), std, divmod=True)
     if identity == gen9.PAGED_SHA256:
         sources = indexed_sources(sources)
@@ -176,18 +192,25 @@ def self_inputs(seed, vm, std):
     return proof, sources, expected
 
 
-def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False, paged_index=False):
+def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False, paged_index=False, checkout=False):
     base = gen9.GEN10
-    if self_rebuild or paged_index:
-        proof, sources, expected = self_inputs(seed, vm, std)
+    if self_rebuild or paged_index or checkout:
+        proof, sources, expected = self_inputs(seed, vm, std, checkout)
         entry = expected["target"]
         base = gen9.DIVMOD
         schema = "mncs.compiler.divmod-self-rebuild/1"
-        if expected["elf_sha256"] == gen9.PAGED_SHA256:
+        if expected["elf_sha256"] == gen9.CHECKOUT_SHA256:
+            if paged_index:
+                raise ValueError("paged-index construction requires the divmod parent")
+            base = gen9.CHECKOUT
+            schema = "mncs.compiler.checkout-self-rebuild/1"
+        elif expected["elf_sha256"] == gen9.PAGED_SHA256:
             if paged_index:
                 raise ValueError("paged-index construction requires the divmod parent")
             base = gen9.PAGED
             schema = "mncs.compiler.paged-index-self-rebuild/1"
+            if checkout:
+                schema = "mncs.compiler.checkout-rebuild/1"
         elif paged_index:
             sources = indexed_sources(sources)
             schema = "mncs.compiler.paged-index-rebuild/1"
@@ -204,10 +227,11 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False
         schema = f"mncs.compiler.{variant}-rebuild/1"
     work.mkdir(parents=True, exist_ok=False)
     stages = []
-    for name in ["first", "second"]:
+    names = ["first", "second", "third"] if checkout else ["first", "second"]
+    for index, name in enumerate(names):
         folder = work / name
         folder.mkdir()
-        if paged_index and name == "first":
+        if (paged_index or checkout) and name == "first":
             result = gen9.build(sources, entry, seed, vm, folder / "compiler.json", gen10=True)
         elif self_rebuild:
             compiler = seed if name == "first" else work / "first/stage3.elf"
@@ -218,7 +242,7 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False
             result = gen9.build(sources, entry, seed, vm, folder / "compiler.json")
         else:
             result = build_child(
-                work / "first/stage3.elf", sources, entry, vm, folder, stages[0]["elf_sha256"]
+                work / names[index - 1] / "stage3.elf", sources, entry, vm, folder, stages[-1]["elf_sha256"]
             )
         print(name, "admitted", result["artifact_id"], flush=True)
         result.update(emit(folder, entry))
@@ -230,6 +254,8 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False
     for key in ("closure", "target", "c_sha256", "elf_sha256"):
         if stages[0][key] != stages[1][key]:
             raise ValueError("fixed point mismatch: " + key)
+    if checkout and stages[1] != stages[2]:
+        raise ValueError("successor receipt mismatch")
     receipt = dict(
         schema=schema,
         base=gen9.digest(base.read_bytes()),
@@ -249,4 +275,13 @@ if __name__ == "__main__":
     variants.add_argument("--divmod", action="store_true")
     variants.add_argument("--self-rebuild", action="store_true")
     variants.add_argument("--paged-index", action="store_true")
-    rebuild(**vars(parser.parse_args()))
+    variants.add_argument("--checkout", action="store_true",
+                          help="compile current sources and compare two successive rebuilds")
+    variants.add_argument("--transport", action="store_true",
+                          help="reproduce the native helper set from checked MNCS sources")
+    args = vars(parser.parse_args())
+    if args.pop("transport"):
+        from bootstrap_gen9 import renew_transport
+        renew_transport(args["seed"], args["vm"], args["std"], args["work"])
+    else:
+        rebuild(**args)

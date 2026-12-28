@@ -5,6 +5,100 @@ The acceptance criterion for retiring a host path is an equivalent MNCS
 implementation, tests included, with observable failure behavior preserved.
 A green compiler run alone cannot establish that a repository is host-free.
 
+## Current compiler and helper reconstruction
+
+The paged-index parent can compile the current checkout without Git history.
+Use a qualified Linux x86-64 host, its matching GCC toolchain and the VM
+identified by the paged-index receipt. Both output directories must be new.
+
+```sh
+seed=$PWD/.build/gen10/paged-index.elf
+vm=$PWD/../mncs-vm/target/release/mncs-vm
+std=$PWD/../mncs-stdlib/library/std
+work=$(mktemp -d)
+python3 -B tools/rebuild_decimal.py --transport --seed "$seed" --vm "$vm" \
+  --std "$std" --work "$work/helpers"
+python3 -B tools/rebuild_decimal.py --checkout --seed "$seed" --vm "$vm" \
+  --std "$std" --work "$work/compiler"
+```
+
+The transport command rebuilds the helper set from the source hashes in
+each receipt. The running tool set packages the new artifacts. The VM must
+admit each artifact and the generated C and ELF must independently match
+their pinned hashes, including the three helpers that normally bootstrap
+from compressed C. Only a completed run writes the top-level proof.
+The output is separate from the installed tools. To exercise the renewed
+set, copy its ELF files into an empty `.build/gen9` in a fresh source export.
+
+The [renewal proof](../evidence/gen10-native/transport-renewal.json) covers
+40 helpers. An isolated export rebuilt them from the following 30 installed
+executables. Each name below has the suffix `.elf` under `.build/gen9`.
+
+```text
+artifact_compact
+artifact_dag
+artifact_decode
+artifact_digest
+artifact_identity
+artifact_instruction
+artifact_json
+artifact_layout
+artifact_order
+artifact_provenance
+artifact_schema
+artifact_symbol
+artifact_type
+artifact_walk
+c11_body
+c11_codec_visit
+c11_constant
+c11_cycles
+c11_declaration
+c11_driver
+c11_frame
+c11_integer
+c11_register
+c11_render
+c11_rule
+c11_scalar
+c11_schedule
+c11_transfer
+project_input
+specialization
+```
+
+An installed transport executable with the expected digest needs no archive
+read. A missing or mismatched executable still requires the verified archive.
+The historical compiler installer retains its archive check. For an
+archive-free test, omit `artifacts/gen9`, all `.gz` files, the Git directory
+and the Gen-9 compiler executable. Keep the JSON receipts, bootstrap JSON
+tables, compiler sources, bootstrap caller, Python tools and installed
+transport executables. Supply the paged-index parent and VM explicitly.
+
+The checkout command freezes three standard modules, eleven current
+compiler modules and the bootstrap entry in the order of the pinned
+parent ABI. It does not splice historical source text. The first child
+compiles the second, which compiles the third. Admission runs independently
+at each generation. The first and second C and ELF hashes must agree.
+The last two receipts must agree in full, including artifact identity
+and producer. A child stays local to this run and is never automatically
+registered as a trusted seed.
+
+The [three-generation receipt](../evidence/gen10-native/checkout-rebuild.json)
+pins the current successor. Only this exact executable can be installed as
+`.build/gen10/checkout.elf`. With `MNCS_COMPILER_GENERATION=10`, discovery
+selects it before the paged-index parent and builds its own scanners.
+A missing or changed input fails qualification. To reproduce the successor,
+use `--self-rebuild` with that executable and a fresh output directory.
+The same seed can renew the helpers with `--transport`. The
+[qualification report](../evidence/gen10-native/checkout-qualification.json)
+records the renewed artifacts, compiler constructor SSA, integer readback,
+binary64 literals and three original VM scalar tests.
+
+Both modes still require an existing native tool set or its bootstrap
+archives, Python packaging and orchestration, the VM and a C11 compiler.
+They do not establish cold reconstruction from MNCS source alone.
+
 ## Rebuild and use
 
 The [Alpine division and remainder candidate](../pressure/0036-literal-divmod.md)

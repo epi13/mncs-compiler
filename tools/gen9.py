@@ -18,6 +18,10 @@ DECIMAL = GEN10.with_name("decimal-rebuild.json")
 DECIMAL_SEED = GEN10_SEED.with_name("decimal.elf")
 DECIMAL_SHA256 = "d97e6ff65101e961f9d52ee7ab7b0c921ed56749cfbc13eaf8d24ec68318c6d0"
 DECIMAL_RECEIPT_SHA256 = "62b75c18a45df05a4b7c2a9fd907885cd2b91dd484f51e77d09ae5973478a361"
+CHECKOUT = GEN10.with_name("checkout-rebuild.json")
+CHECKOUT_SEED = GEN10_SEED.with_name("checkout.elf")
+CHECKOUT_SHA256 = "c4c797ec0d32fdd62114f13703a100c4503f4b2d47be540ab8f8a0aa4a603d7d"
+CHECKOUT_RECEIPT_SHA256 = "079722bc17f946a1e5f962c87801484ac39d33f8c311bf9ff95fef20aba0c278"
 PAGED = GEN10.with_name("paged-index-rebuild.json")
 PAGED_SEED = GEN10_SEED.with_name("paged-index.elf")
 PAGED_SHA256 = "deadbf9a4fcff244866feed5c5508586675cc7e900cf5eddfe713dd5f8aa204e"
@@ -102,12 +106,24 @@ def check_paged_lineage(producer):
                   base=DIVMOD)
 
 
+def check_checkout_lineage(producer):
+    check_paged_lineage(producer)
+    parent = dict(elf_sha256=PAGED_SHA256, entry_id=producer["entry_id"])
+    check_rebuild(parent, "checkout", CHECKOUT, CHECKOUT_RECEIPT_SHA256,
+                  CHECKOUT_SHA256, base=PAGED)
+
+
 def check_rebuild(producer, name, path, receipt_digest, binary_digest, *, base=GEN10):
     raw = path.read_bytes()
     if digest(raw) != receipt_digest:
         raise ValueError(f"{name} rebuild receipt drift")
     proof = json.loads(raw)
-    first, second = proof["stages"]
+    if name == "checkout":
+        first, second, third = proof["stages"]
+        if second != third:
+            raise ValueError("inconsistent Gen 10 checkout successors")
+    else:
+        first, second = proof["stages"]
     if (proof["schema"] != f"mncs.compiler.{name}-rebuild/1"
             or proof["base"] != digest(base.read_bytes())
             or first["compiler_sha256"] != producer["elf_sha256"]
@@ -126,6 +142,8 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None,
     producer = receipt["builds"][2]["compiler"]
     binary = compiler.read_bytes()
     binary_digest = digest(binary)
+    if compiler.absolute() == CHECKOUT_SEED and binary_digest != CHECKOUT_SHA256:
+        raise ValueError("unrecognized Gen 10 checkout compiler")
     if compiler.absolute() == PAGED_SEED and binary_digest != PAGED_SHA256:
         raise ValueError("unrecognized Gen 10 paged-index compiler")
     if compiler.absolute() == DIVMOD_SEED and binary_digest != DIVMOD_SHA256:
@@ -134,8 +152,10 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None,
         raise ValueError("unrecognized Gen 10 integer compiler")
     if compiler.absolute() == DECIMAL_SEED and binary_digest != DECIMAL_SHA256:
         raise ValueError("unrecognized Gen 10 decimal compiler")
-    if binary_digest in (DECIMAL_SHA256, INTEGER_SHA256, DIVMOD_SHA256, PAGED_SHA256):
-        if binary_digest == PAGED_SHA256:
+    if binary_digest in (DECIMAL_SHA256, INTEGER_SHA256, DIVMOD_SHA256, PAGED_SHA256, CHECKOUT_SHA256):
+        if binary_digest == CHECKOUT_SHA256:
+            check_checkout_lineage(producer)
+        elif binary_digest == PAGED_SHA256:
             check_paged_lineage(producer)
         elif binary_digest == DIVMOD_SHA256:
             check_rebuild(producer, "divmod", DIVMOD, DIVMOD_RECEIPT_SHA256, DIVMOD_SHA256)
@@ -143,7 +163,6 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None,
             check_rebuild(producer, "integer", INTEGER, INTEGER_RECEIPT_SHA256, INTEGER_SHA256)
         else:
             check_decimal_lineage(producer)
-        # This closure is an archived snapshot plus a source correction.
         # Use the exact executable identity, never the unmodified revision.
         revision = None
         producer_identity = "sha256:" + binary_digest

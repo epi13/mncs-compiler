@@ -17,7 +17,7 @@ TARGET = "mncs:0.2:function:mncs.compiler.discovery.v1::discover"
 SCANNER_SEED = ROOT / ".build/gen9/stage3.elf"
 # Never retry a rejected successor with an older compiler.
 GEN10_COMPILER = next(
-    (p for p in (gen9.PAGED_SEED, gen9.DIVMOD_SEED, gen9.INTEGER_SEED, gen9.DECIMAL_SEED) if p.exists() or p.is_symlink()),
+    (p for p in (gen9.CHECKOUT_SEED, gen9.PAGED_SEED, gen9.DIVMOD_SEED, gen9.INTEGER_SEED, gen9.DECIMAL_SEED) if p.exists() or p.is_symlink()),
     gen9.GEN10_SEED,
 )
 SEED = {"9": SCANNER_SEED, "10": GEN10_COMPILER}[os.environ.get("MNCS_COMPILER_GENERATION", "9")]
@@ -28,19 +28,21 @@ def materialize(vm, std, *, seed=None):
 
 
 def materialize_scanner(vm, std, receipt, executable, target, *, seed=None):
-    # Only the paged generation owns current-source scanner receipts.
+    # Current-source scanner receipts are tied to one producer each.
     # The Gen 9 provider explicitly retains its original qualification.
     selected = SEED if seed is None else seed
-    current = selected == gen9.PAGED_SEED
+    current = selected in (gen9.CHECKOUT_SEED, gen9.PAGED_SEED)
     producer = selected if current else SCANNER_SEED
     if current:
-        receipt = gen9.PAGED.with_name(receipt.name)
-        if gen9.digest(producer.read_bytes()) != gen9.PAGED_SHA256:
-            raise ValueError("unrecognized paged scanner producer")
+        checkout = selected == gen9.CHECKOUT_SEED
+        receipt = gen9.PAGED.with_name(("checkout-" if checkout else "") + receipt.name)
+        expected = gen9.CHECKOUT_SHA256 if checkout else gen9.PAGED_SHA256
+        if gen9.digest(producer.read_bytes()) != expected:
+            raise ValueError("unrecognized Gen 10 scanner producer")
     proof = json.loads(receipt.read_bytes())
     if proof["target"] != target:
         raise ValueError("scanner target drift")
-    if current and proof["compiler_sha256"] != gen9.PAGED_SHA256:
+    if current and proof["compiler_sha256"] != expected:
         raise ValueError("scanner producer drift")
     exe = producer.with_name(executable)
     sources = []

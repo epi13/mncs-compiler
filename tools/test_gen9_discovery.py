@@ -23,7 +23,7 @@ class PagedScanners(unittest.TestCase):
             seed.write_bytes(b"not a compiler")
             with patch.object(frontend.gen9, "PAGED_SEED", seed), patch.object(
                 frontend.gen9, "build", side_effect=AssertionError
-            ), self.assertRaisesRegex(ValueError, "paged scanner producer"):
+            ), self.assertRaisesRegex(ValueError, "Gen 10 scanner producer"):
                 frontend.materialize(VM, STD, seed=seed)
 
     @unittest.skipUnless(frontend.gen9.PAGED_SEED.is_file() and VM.is_file() and STD.is_dir(),

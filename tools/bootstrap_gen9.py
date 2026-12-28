@@ -68,6 +68,11 @@ def _tool_seed(compressed, name, expected, limit):
 
 
 def emit_seed(destination, name, proof, entry, stem, limit):
+    # Installed transport is itself pinned. A cache miss still requires
+    # the verified archive, and compiler materialization always checks it.
+    if (name in TRANSPORT_TOOLS and destination.is_file()
+            and digest(destination.read_bytes()) == proof["elf_sha256"]):
+        return
     path = ROOT / "artifacts/gen9" / (name + ".artifact.json.gz")
     if name in TRANSPORT_TOOLS and path.stat().st_size <= 2_000_000:
         raw = _tool_seed(path.read_bytes(), name, proof["sha256"], limit)
@@ -76,9 +81,13 @@ def emit_seed(destination, name, proof, entry, stem, limit):
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.is_file() and digest(destination.read_bytes()) == proof["elf_sha256"]:
         return
+    render_seed(destination, name, proof, entry, stem, raw, projections=True)
+
+
+def render_seed(destination, name, proof, entry, stem, raw, *, projections):
     with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
         source = Path(directory) / (stem + ".c")
-        if name in ("artifact_decode", "c11_render", "c11_codec_visit"):
+        if projections and name in ("artifact_decode", "c11_render", "c11_codec_visit"):
             # These tools participate in emitting
             # their own C. Verify the independently reproduced projections.
             source.write_bytes(_verify_seed(ROOT / "bootstrap" / (name + ".c.gz"),
@@ -95,6 +104,49 @@ def emit_seed(destination, name, proof, entry, stem, limit):
         if digest(exe.read_bytes()) != proof["elf_sha256"]:
             raise ValueError("this GCC/host build does not reproduce the qualified ELF")
         exe.replace(destination)
+
+
+def tool_sources(proof, std):
+    sources = []
+    for label, expected in proof["closure"]:
+        source = ROOT / "src/compiler" / label[3:]
+        if not source.is_file():
+            source = std / label[3:]
+        raw = source.read_bytes()
+        if digest(raw) != expected:
+            raise ValueError(f"stale transport source: {label}")
+        sources.append((label, raw))
+    return sources
+
+
+def renew_transport(seed, vm, std, work):
+    """Rebuild all approved tools using the running generation as transport."""
+    import gen9
+
+    identity = digest(seed.read_bytes())
+    producer = json.loads(RECEIPT.read_bytes())["builds"][2]["compiler"]
+    if identity == gen9.CHECKOUT_SHA256:
+        gen9.check_checkout_lineage(producer)
+    elif identity == gen9.PAGED_SHA256:
+        gen9.check_paged_lineage(producer)
+    else:
+        raise ValueError("expected pinned checkout or paged-index producer")
+    if digest(vm.read_bytes()) != json.loads(gen9.PAGED.read_bytes())["vm_sha256"]:
+        raise ValueError("expected pinned VM")
+    work.mkdir(parents=True, exist_ok=False)
+    results = {}
+    for name in TRANSPORT_TOOLS:
+        proof = json.loads((RECEIPT.parent / (name + ".json")).read_bytes())
+        sources = tool_sources(proof, std)
+        with tempfile.TemporaryDirectory() as tmp:
+            artifact = Path(tmp) / "artifact.json"
+            result = gen9.build(sources, proof["target"], seed, vm, artifact, gen10=True)
+            render_seed(work / (name + ".elf"), name, proof, proof["target"], name,
+                        artifact.read_bytes(), projections=False)
+        result.update(c_sha256=proof["c_sha256"], elf_sha256=proof["elf_sha256"])
+        results[name] = result
+        print(name, result["elf_sha256"], flush=True)
+    (work / "proof.json").write_text(json.dumps(results, indent=2) + "\n")
 
 
 if __name__ == "__main__":
