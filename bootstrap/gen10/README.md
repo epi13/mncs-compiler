@@ -368,9 +368,13 @@ Exhausted values can also cross intervening branches. At a join every
 incoming edge must have passed through the same exit. Propagation stops
 at a loop header or an unaccounted predecessor.
 
-For two nested countdowns, Gen-10 checks that the outer state directly
-seeds the inner loop and the inner result directly feeds the outer
-backedge. It verifies both executable counters before multiplying the
-trip counts. Integer bounds cover every intermediate step. Binary64
-updates still round at each step and share the existing replay budget.
+For two nested countdowns, Gen-10 verifies both executable counters
+and checks that the outer state directly seeds the inner loop. The
+outer update may forward the inner result or adjust it. For integer
+addition and subtraction the compiler bounds the net change per outer
+iteration, then checks all inner steps from the range of outer seeds.
+A later subtraction cannot cancel an earlier overflow. Binary64 replay
+rounds each operation and applies the adjustment after every inner loop,
+even when the inner state stops changing. Both phases share the replay
+budget. Independent outer updates retain their own analysis.
 The inner active range applies only on its positive-counter branch.

@@ -1,4 +1,4 @@
-"""Exercise nested countdowns with direct state transfer."""
+"""Exercise nested countdowns with direct and adjusted state transfer."""
 
 from collections import Counter
 import copy
@@ -27,9 +27,33 @@ loops = {
 def check(path, altered=False):
     expected = Counter()
     for name, pair in loops.items():
-        floating = name in ("grow", "overflow", "tiny")
+        floating = name in (
+            "grow",
+            "overflow",
+            "tiny",
+            "stable",
+            "scaled",
+            "burst",
+            "last",
+        )
         update = "float-finite" if floating else "integer-overflow"
-        safe = not altered and name in ("grow", "tiny", "safe", "short")
+        if name == "independent":
+            status = "UNKNOWN" if altered == "i" else "PASS"
+            expected[name, pair["j"]["backedge"], update, "UNKNOWN"] += 1
+            expected[name, pair["i"]["backedge"], update, status] += 1
+            expected[name, pair["i"]["exit"], "sequence-index-bounds", status] += 1
+            continue
+        safe = not altered and name in (
+            "grow",
+            "tiny",
+            "safe",
+            "short",
+            "adjusted",
+            "raised",
+            "reduced",
+            "stable",
+            "scaled",
+        )
         expected[
             name, pair["j"]["backedge"], update, "PASS" if safe else "UNKNOWN"
         ] += 1
@@ -37,10 +61,24 @@ def check(path, altered=False):
             name,
             pair["i"]["exit"],
             "float-finite" if floating else "sequence-index-bounds",
-            "PASS" if safe and name in ("grow", "safe") else "UNKNOWN",
+            "PASS"
+            if safe
+            and name in ("grow", "safe", "raised", "reduced", "stable", "scaled")
+            else "UNKNOWN",
         ] += 1
-        if name == "adjusted":
-            expected[name, pair["i"]["backedge"], update, "UNKNOWN"] += 1
+        if name in (
+            "adjusted",
+            "raised",
+            "reduced",
+            "hidden",
+            "stable",
+            "scaled",
+            "burst",
+            "last",
+        ):
+            expected[
+                name, pair["i"]["backedge"], update, "PASS" if safe else "UNKNOWN"
+            ] += 1
     actual = Counter()
     for r in read("obligations", path)["obligations"]:
         kind = r["identity"].split(":")[4]
@@ -81,7 +119,7 @@ with tempfile.TemporaryDirectory() as d:
                 "kind"
             ]["constant"]["value"] += 1
         path.write_text(json.dumps(altered), encoding="ascii")
-        check(path, True)
+        check(path, level)
     for name, n, trap in [
         ("safe", 129, None),
         ("short", 128, "sequence index"),
@@ -90,6 +128,14 @@ with tempfile.TemporaryDirectory() as d:
         ("grow", 0, None),
         ("overflow", 0, "float mul"),
         ("tiny", 0, "float div"),
+        ("raised", 161, None),
+        ("independent", 33, None),
+        ("reduced", 97, None),
+        ("hidden", 1, "integer add"),
+        ("stable", 0, None),
+        ("scaled", 0, None),
+        ("burst", 0, "float mul"),
+        ("last", 0, "float mul"),
     ]:
         args = (
             [{"sequence": {"values": [{"integer": {"value": i}} for i in range(n)]}}]
@@ -123,10 +169,16 @@ with tempfile.TemporaryDirectory() as d:
             ):
                 raise SystemExit(f"Missing {name} trap {call}")
         elif result.returncode or (
-            call["returned"][0]["integer"]["value"] != 128
+            call["returned"][0]["integer"]["value"] != n - 1
             if n
             else call["returned"][0]["float"]["bits"]
-            != int.from_bytes(struct.pack(">d", 2.0**-1023), "big")
+            != int.from_bytes(
+                struct.pack(
+                    ">d",
+                    {"grow": 2.0**-1023, "stable": 1.0 / 33, "scaled": 2.0**-64}[name],
+                ),
+                "big",
+            )
         ):
             raise SystemExit(f"Wrong result {name} {call}")
-print("Verified 60 nested loop checks, two exact results and five traps")
+print("Verified 156 nested loop checks, seven exact results and eight traps")

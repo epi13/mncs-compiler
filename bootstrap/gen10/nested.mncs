@@ -63,3 +63,75 @@ fn tiny() -> (result: f64) {
     }
     return 1.0 / x;
 }
+fn raised(a: [u64; 161]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 0 {
+        iterate j up_to 4 carrying y: u64 = x {
+            next y = y + 1;
+        }
+        next x = y + 1;
+    }
+    return a[x];
+}
+fn reduced(a: [u64; 97]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 0 {
+        iterate j up_to 4 carrying y: u64 = x {
+            next y = y + 2;
+        }
+        next x = y - 5;
+    }
+    return a[x];
+}
+fn hidden(a: [u64; 1]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 18446744073709551612 {
+        iterate j up_to 4 carrying y: u64 = x {
+            next y = y + 1;
+        }
+        next x = y - 4;
+    }
+    return a[x];
+}
+fn stable() -> (result: f64) {
+    iterate i up_to 32 carrying x: f64 = 1.0 {
+        iterate j up_to 4 carrying y: f64 = x {
+            next y = y * 1.0;
+        }
+        next x = y + 1.0;
+    }
+    return 1.0 / x;
+}
+fn scaled() -> (result: f64) {
+    iterate i up_to 32 carrying x: f64 = 1.0 {
+        iterate j up_to 4 carrying y: f64 = x {
+            next y = y * 2.0;
+        }
+        next x = y / 4.0;
+    }
+    return 1.0 / x;
+}
+fn burst() -> (result: f64) {
+    iterate i up_to 32 carrying x: f64 = 1.0e307 {
+        iterate j up_to 4 carrying y: f64 = x {
+            next y = y * 4.0;
+        }
+        next x = y / 256.0;
+    }
+    return 1.0 / x;
+}
+fn last() -> (result: f64) {
+    iterate i up_to 32 carrying x: f64 = 1.0 {
+        iterate j up_to 4 carrying y: f64 = x {
+            next y = y * 1.0;
+        }
+        next x = y * 4294967296.0;
+    }
+    return 1.0 / x;
+}
+fn independent(a: [u64; 33]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 0 {
+        iterate j up_to 4 carrying y: u64 = x {
+            next y = y + 1;
+        }
+        next x = x + 1;
+    }
+    return a[x];
+}
