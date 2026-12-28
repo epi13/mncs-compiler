@@ -702,3 +702,28 @@ PY
 (ulimit -v 8388608; /usr/bin/time -v "$exe" "$work/input" "$work/paged.wire")
 cmp "$work/parent.wire" "$work/paged.wire"
 ```
+
+### Commons selection sites on x86-64 Linux
+
+With Commons at `f45cd8e`, the patched CLI at `$MNCS`, LLVM assembler and
+disassembler, Clang 22.1.8 and GNU objdump 2.46.1, run from the compiler root
+
+```sh
+work=$(mktemp -d)
+source=../MNCS-Commons/src/mncs_commons/mesh/mncs/commons/pressure/lifecycle.mncs
+"$MNCS" compile "$source" --target mncs-llvm-ir --emit ssa,backend --output-dir "$work" --quiet
+python3 tools/check_selection_object.py "$work" > "$work/report.json"
+cmp "$work/report.json" evidence/gen10-native/commons-llvm-selections.json
+```
+
+The checker starts with independently checked LLVM selections. It compiles
+the same IR twice through Clang stdin at -O0 for the host target, then swaps
+each pair of select candidates separately. Each mutation must change exactly
+one byte in the entire object and reverse a distinct conditional move in the
+expected function. The contiguous loads, comparison, conditional move and
+store are checked in disassembly. A different code layout requires review.
+
+This evidence covers three sequences in the identified relocatable ELF.
+It does not describe a linked binary, optimized builds, other targets,
+constant-time execution or whole-function control flow. It grants no
+source-level promise and does not change the exact iteration cost verdicts.
