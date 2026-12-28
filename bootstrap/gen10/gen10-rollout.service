@@ -1,0 +1,11 @@
+[Unit]
+Description=Qualify each approved Gen-10 deployment through Fabric
+After=mncs-fabric-controller.service
+
+[Service]
+Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=true
+TimeoutStartSec=1h
+ExecStart=%h/.local/share/mncs-fabric/venv/bin/python -I %h/.local/share/mncs-gen10/rollout.py %h/.config/mncs-gen10/approved.json --hooks %h/.config/mncs-gen10/hooks

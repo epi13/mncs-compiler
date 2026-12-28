@@ -30,5 +30,5 @@ export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$tmp/target}
     cargo build --locked --target "$target" -p mncs-cli
 )
 cp "$CARGO_TARGET_DIR/$target/debug/mncs" "$tmp/pkg/bin/mncs-gen10"
-cp "$here/install-unix.sh" "$here/probe.mncs" "$tmp/pkg/"
-tar -czf "$output" -C "$tmp/pkg" bin mncs-stdlib mncs-test install-unix.sh probe.mncs
+cp "$here/check_static_proofs.py" "$here/static_proofs.mncs" "$here/install-unix.sh" "$here/probe.mncs" "$tmp/pkg/"
+tar -czf "$output" -C "$tmp/pkg" bin mncs-stdlib mncs-test install-unix.sh probe.mncs check_static_proofs.py static_proofs.mncs

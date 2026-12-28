@@ -18,6 +18,9 @@ chmod 755 "$stage" "$stage/bin/mncs-gen10"
 "$stage/bin/mncs-gen10" test probe.mncs --library "$stage/mncs-test/native" --library "$stage/mncs-stdlib/library" --format json >"$stage/install-test.json"
 grep -q '"classification": "passed"' "$stage/install-test.json"
 grep -q '"fallback": false' "$stage/install-test.json"
+python=${MNCS_PYTHON:-python3}
+if [ -z "${MNCS_PYTHON:-}" ] && ! command -v python3 >/dev/null; then python=python3.14; fi
+"$python" -I check_static_proofs.py "$stage/bin/mncs-gen10" >"$stage/static-proofs.log"
 if [ -e "$root" ]; then
     test -f "$root/install-test.json" && test ! -L "$root" || exit 1
     mv "$root" "$stage.previous"
