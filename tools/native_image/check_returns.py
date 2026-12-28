@@ -225,12 +225,38 @@ def check_runtime(runtime, name, raw, code, cache):
     print(name, "call matched, run-app", outcome, flush=True)
 
 
+def check_wide(runtime, name, raw, code, cache):
+    cli, vm, library = runtime
+    cmd = [cli.resolve(), "run-app", ROOT / "tools/native_image/wide_filter.json",
+           "--library", ROOT / "src", "--library", vm / "src", "--library", library,
+           "--step-budget", "10000000", "--"]
+    env = dict(os.environ, MNCS_NATIVE_APPLICATION_CACHE_DIR=str(cache))
+    pin = raw[8:40].hex()
+
+    def verify(data, status, diagnostic, expected_pin=pin):
+        reply = subprocess.run([*cmd, expected_pin], input=data, capture_output=True,
+                               timeout=300, env=env)
+        valid_error = diagnostic in reply.stderr if len(data) > 4096 else reply.stderr == diagnostic
+        if reply.returncode != status or reply.stdout != (b"" if status else code) or not valid_error:
+            raise ValueError((name, len(data), status, reply.returncode, reply.stderr[:500]))
+
+    verify(raw, 0, b"")
+    if name == "actions":
+        verify(raw[:51], 2, b"A")
+        verify(raw, 3, b"P", "0"*64)
+        verify(raw[:-1]+bytes([raw[-1]^1]), 4, b"E")
+        verify(raw.ljust(4096, b"X"), 4, b"E")
+        verify(raw.ljust(4097, b"X"), 2, b"stdin exceeds the 4096-byte bound")
+    print(name, "wide run-app matched", len(raw), len(code), flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("files", type=Path)
     parser.add_argument("emitter", type=Path)
     parser.add_argument("--constructor", type=Path)
     parser.add_argument("--runtime", nargs=2, type=Path, metavar=("VM_REPO", "LIBRARY"))
+    parser.add_argument("--wide-runtime", nargs=3, type=Path, metavar=("CLI", "VM_REPO", "LIBRARY"))
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -288,6 +314,8 @@ def main():
                 continue
             if sha256(code).hexdigest() != elf or exe.read_bytes() != code:
                 raise ValueError((name, "ELF mismatch"))
+            if args.wide_runtime and name in ("actions", "grid", "page", "no_rows"):
+                check_wide(args.wide_runtime, name, raw, code, root / "wide-cache")
             if args.runtime and name in ("actions", "grid", "page", "no_rows"):
                 check_runtime(args.runtime, name, raw, code, root / "app-cache")
             verify(name, exe)

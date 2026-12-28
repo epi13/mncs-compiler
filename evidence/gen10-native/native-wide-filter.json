@@ -1,0 +1,57 @@
+{
+  "bootstrap": "f06513c35583ab74258b360ca4a903d9b487f14f",
+  "compiler_base": "687b309",
+  "vm": "3b54504",
+  "stdlib": "90eaa0c",
+  "windows_bootstrap_run": "https://github.com/epi13/mncs-compiler/actions/runs/52219719970",
+  "platform": "Linux AMD64",
+  "sha256": {
+    "seed/target/release/mncs": "a3f8930cace3b92084a3d73ec1229be7b5e720c1555c9853a660f69dffa5ffb7",
+    "actions.bin": "82b20a0fb0507d9cd14680ec1e980a1ad2fd3d3617555bcea37f50ffc7b9ce40",
+    "out": "94e0211be0e9eb33f688e81d2beb7a1a6b0feb829bdea8e3d22777b301c62009",
+    "emitter": "6707a05a1c6740d491fd1bfc3edff7e9787167895068b5e71bf3cbf6d9f11b71",
+    "project.c": "d4d6bbc160a9f16343f99a079e168853c2465e784a7fbadfaf3ea906e51038ff",
+    "c/tools/native_image/emit.mncs": "df84ceb288a3d8a7f95df8e39fa9cd4b33f22dd10c3cd3c4e66b840d9c803c57",
+    "c/tools/native_image/wide_filter.json": "9deb054e872e238e36b90af594d987e3c3eb922aacfd162bd357ba72c5092b1f",
+    "c/bootstrap/gen10/application-stdin.patch": "7f7fa9a3fe0c01583e3468ffb42f38f34ba8e5c449cd9ed6628d08ebb3b2c236"
+  },
+  "command": "python3 -B tools/native_image/check_returns.py FILES EMITTER --constructor CONSTRUCTOR --runtime VM LIBRARY --wide-runtime CLI VM LIBRARY",
+  "cli_unit_tests": 18,
+  "native_application_integration_tests": 9,
+  "binary_boundary_cases": 9,
+  "wide_image_and_elf_bytes": {
+    "actions": [
+      1090,
+      1152
+    ],
+    "grid": [
+      970,
+      1168
+    ],
+    "no_rows": [
+      266,
+      330
+    ],
+    "page": [
+      434,
+      523
+    ]
+  },
+  "legacy": [
+    "actions call matched, run-app input refused",
+    "grid call matched, run-app output refused",
+    "no_rows call matched, run-app matched",
+    "page call matched, run-app matched"
+  ],
+  "actions_refusals": [
+    "short header",
+    "wrong pin",
+    "altered payload",
+    "4096 bytes padded",
+    "4097 bytes over limit"
+  ],
+  "programs": 33,
+  "comparisons": 24543,
+  "short_reads": 528,
+  "limitations": "Single bounded input and single output page. Launcher requires a patched bootstrap. Native emitter and constructor still require a seed for construction."
+}

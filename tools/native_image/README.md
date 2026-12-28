@@ -70,8 +70,8 @@ and --application for the direct loop experiment.
 The native application profile removes JSON byte arrays and a host driver
 from the image-to-executable step. Supply a trusted lowercase image digest
 separately from the binary stdin stream. Both input and output must fit the
-1024-byte application boundary. For larger images use the existing emit
-entry. Use a fresh private output path and check the exit code before use.
+1024-byte boundary of filter.json. For larger images use wide_filter.json
+with the patched launcher or call emit directly. Use a fresh private output path and check the exit code before use.
 
 ```sh
 mncs-gen10 run-app tools/native_image/filter.json --library src \
@@ -402,5 +402,24 @@ Add `--runtime "$VM_REPO" "$LANGUAGE_LIBRARY"` to check_returns.py
 to compare four pinned cases against the Gen-10 call and application
 paths. The call path emits all four. The application matches no_rows and
 page. It refuses actions at the 1024-byte input boundary and grid at the
-1024-byte output boundary. Use the direct emitter or combined constructor
-for the larger images.
+1024-byte output boundary.
+
+## Whole-image application through 4096 bytes
+
+Use a CLI with the [application stdin patch](../../bootstrap/gen10/README.md#bounded-application-input).
+The wider entry has a separate descriptor and typed context. It consumes
+one sealed VM image, checks its pin and payload, and returns one binary
+page. Both directions support up to 4096 bytes. This still requires EOF.
+Use an independently reviewed digest and a fresh private destination.
+
+```sh
+(umask 077; set -C; "$CLI" run-app tools/native_image/wide_filter.json \
+  --library src --library "$VM_REPO/src" --library "$LANGUAGE_LIBRARY" \
+  --step-budget 10000000 -- "$REVIEWED_PIN" < "$IMAGE" > "$NEW_ELF")
+```
+
+Check exit status before using the file. A rejected input can leave an
+empty redirection target. Add `--wide-runtime "$CLI" "$VM_REPO" "$LANGUAGE_LIBRARY"`
+to check_returns.py for byte comparisons with the native emitter on
+actions, grid, no_rows and page. The test also checks short headers,
+foreign pins, payload corruption, padding to capacity and overflow.

@@ -831,3 +831,44 @@ fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
     let buf: [byte;1024] = copy_span(blank,0,code,0,code.len);
     return app.success(buf[0..code.len]);
 }
+
+// Opt in to a single whole sealed image. The standard application
+// context and the old filter keep their 1024-byte contract.
+record ApplicationContext {
+    application_identity: [byte;32],
+    argv: [[byte; up_to 1024]; up_to 256],
+    argv_count: u64,
+    environment: [app.EnvironmentEntry; up_to 256],
+    environment_count: u64,
+    current_dir: [byte; up_to 1024],
+    stdin: [byte; up_to 4096]
+}
+
+record PagedApplicationExit {
+    exit_code: i64,
+    stderr: [byte; up_to 1024],
+    stdout: [[byte; up_to 4096]; up_to 1]
+}
+
+fn wide_filter(ctx: ApplicationContext) -> (result: PagedApplicationExit) {
+    if ctx.argv_count != 1 || ctx.stdin.len < 52 {
+        return PagedApplicationExit { exit_code: 2, stderr: [65], stdout: [] };
+    }
+    let expected: [byte; up_to 1024] = ctx.argv[0];
+    if expected.len != 64 {
+        return PagedApplicationExit { exit_code: 2, stderr: [80], stdout: [] };
+    }
+    let digits: [byte;16] = [48,49,50,51,52,53,54,55,56,57,97,98,99,100,101,102];
+    iterate i up_to 32 carrying pin: [byte;32] = [0;32] {
+        let x: u64 = ctx.stdin[8+i] as u64;
+        if digits[x >> 4] != expected[2*i] || digits[x & 15] != expected[2*i+1] {
+            return PagedApplicationExit { exit_code: 3, stderr: [80], stdout: [] };
+        }
+        next pin = replace(pin,i,x as byte);
+    }
+    let code: [byte; up_to 4096] = emit(ctx.stdin,pin);
+    if code.len == 0 {
+        return PagedApplicationExit { exit_code: 4, stderr: [69], stdout: [] };
+    }
+    return PagedApplicationExit { exit_code: 0, stderr: [], stdout: [code] };
+}

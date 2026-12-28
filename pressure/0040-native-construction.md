@@ -253,3 +253,9 @@ tools/native_image/check_returns.py and evidence/gen10-native/native-rows.json.
 Physical layouts must match for all elements, even where logical field
 types agree. Sequences with heterogeneous physical layouts, direct
 sequences of sequences, and bootstrap independence remain open.
+
+The optional wide_filter.json application admits one sealed image and
+returns a single output page, each up to 4096 bytes. This covers the
+actions input and grid output that exceed filter.json's default limits.
+The patched launcher is still a bootstrap dependency. Neither incremental
+stdin nor source-to-executable bootstrap independence follows from this test.
