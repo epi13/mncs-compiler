@@ -710,7 +710,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2631,1915 @@
+@@ -2248,3 +2631,1918 @@
          );
      }
  }
@@ -2335,7 +2335,10 @@
 +    let length = |id: &String| {
 +        def(id).is_some_and(|op| {
 +            matches!(&op.kind,SequenceLength{bound:b} if b==bound)
-+                && op.operands.as_slice() == [sequence.as_str()]
++                // Re-reading a field of the same immutable parameter can
++                // produce a fresh SSA name. Never equate unrelated records
++                // or different fields merely because their capacities agree.
++                && matches!(op.operands.as_slice(), [src] if src == sequence || same(src, sequence))
 +        })
 +    };
 +    // Recognize min(candidate, sequence.len), including repeated length reads.

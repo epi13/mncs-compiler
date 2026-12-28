@@ -46,3 +46,18 @@ fn empty_run() -> (result: u64) {
 fn invalid_run() -> (result: u64) {
     return unchecked([1,2,3,4,5,6,7,8], 9);
 }
+
+record Buffer { values: [u64; up_to 8], other: [u64; up_to 8], count: u64, alternate: u64 }
+fn projected(b: Buffer, peer: Buffer) -> (result: u64) {
+    if b.count > b.values.len { return 0; }
+    let v: [u64; up_to 8] = b.values[0..b.count];
+    return v.len;
+}
+fn projected_run() -> (result: u64) {
+    let b: Buffer = Buffer { values: [1,2,3], other: [], count: 3, alternate: 0 };
+    return projected(b, b);
+}
+fn projected_short() -> (result: u64) {
+    let b: Buffer = Buffer { values: [1,2], other: [1,2,3], count: 3, alternate: 0 };
+    return projected(b, b);
+}

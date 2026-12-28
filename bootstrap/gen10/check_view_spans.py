@@ -9,6 +9,12 @@ import tempfile
 cli = sys.argv[1]
 fixture = Path(__file__).with_name("view_spans.mncs").read_text()
 cases = [
+    ("projected", "b.values[0..b.count]", "peer.values[0..b.count]"),
+    ("projected", "b.values[0..b.count]", "b.other[0..b.count]"),
+    ("projected", "b.count > b.values.len", "b.count > peer.values.len"),
+    ("projected", "b.count > b.values.len", "b.count > b.other.len"),
+    ("projected", "b.count > b.values.len", "b.alternate > b.values.len"),
+    ("projected", "b.count > b.values.len", "b.count > 8"),
     ("fixed", "a[2..8]", "a[2..9]"),
     ("fixed", "a[2..8]", "a[2..1]"),
     ("guarded", "first > last ||", "first > last &&"),
@@ -39,7 +45,7 @@ def check(path, changed=None):
         else:
             assert row["status"] == "PASS" and row["freshness"] == "current", row
             assert row["method"] == "language-proven-view-span" and row["dependencies"]
-    assert actual == Counter(fixed=1, guarded=1, generic=1, narrow=2, unchecked=1, common=1, smaller=1)
+    assert actual == Counter(fixed=1, guarded=1, generic=1, narrow=2, unchecked=1, common=1, smaller=1, projected=1)
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -52,7 +58,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert fixture.count(old) == 1, old
         path.write_text(fixture.replace(old, new))
         check(path, fn)
-    for fn, expected in (("run", 2), ("empty_run", 0), ("narrow_run", 3),
+    for fn, expected in (("projected_run", 3), ("projected_short", 0), ("run", 2), ("empty_run", 0), ("narrow_run", 3),
                          ("invalid_run", "view range end"), ("narrow_run", "narrowed capacity")):
         path.write_text(fixture.replace("a[2..5]", "a[2..6]") if expected == "narrowed capacity" else fixture)
         run = subprocess.run([cli, "call", str(path), "--module", "proof.spans", "--function",
@@ -63,4 +69,4 @@ with tempfile.TemporaryDirectory() as tmp:
             assert expected in call["failure_reason"]
         else:
             assert run.returncode == 0 and call["returned"][0]["integer"]["value"] == expected
-print("Verified seven span proofs, an unguarded slice, 12 controls, three returns and two traps")
+print("Verified eight span proofs, an unguarded slice, 18 controls, five returns and two traps")

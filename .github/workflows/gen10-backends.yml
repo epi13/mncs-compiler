@@ -64,3 +64,5 @@ jobs:
           cargo test --locked -p mncs-model --lib bitwise_intervals_enclose_all_four_bit_pairs |
             grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;'
           python3 ../compiler/bootstrap/gen10/check_bit_ranges.py target/debug/mncs
+      - name: Verify guarded view spans and record projection identity
+        run: python3 compiler/bootstrap/gen10/check_view_spans.py bootstrap/target/debug/mncs
