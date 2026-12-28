@@ -660,6 +660,22 @@ The general machine-code promise, source obligations and constant-time
 properties remain UNKNOWN. Other targets, optimizations and compiler
 versions need their own evidence.
 
+### Index proofs for aggregate loop state
+
+A verified countdown bounds its remaining count inside the loop body
+even when the carried state is a sequence or record. Gen-10 checks the
+actual control edges, initial count, positive guard and unit decrement
+before propagating that fact. It leaves the final header and exit alone.
+For a 32-trip traversal, the resulting index interval is 0 through 31.
+The two output positions `2*i` and `2*i+1` fit a 64-element sequence.
+Wrapping expressions keep a narrow interval only when justified.
+
+`python3 bootstrap/gen10/check_aggregate_indices.py mncs` checks the
+interleaved output, altered guards and decrements, a short destination
+and unsigned subtraction at zero. The last two retain runtime failures.
+The Environment pressure regression checks all nine indexed reads and
+updates across three imported Stdlib formatting functions.
+
 ### Inspect traversal costs before execution
 
 Build the full Unix patch set with `apply-unix.sh` or follow the Windows

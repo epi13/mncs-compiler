@@ -1,0 +1,24 @@
+mncs 0.19;
+module proofs.aggregate_indices;
+
+fn interleave(data: [byte; 32]) -> (result: [byte; 64]) {
+    iterate i up_to 32 carrying out: [byte; 64] = [0; 64] {
+        let left: [byte; 64] = replace(out, i *% 2, data[i]);
+        next out = replace(left, (i *% 2) +% 1, data[i]);
+    }
+    return out;
+}
+
+fn short(data: [byte; 3]) -> (result: [byte; 5]) {
+    iterate i up_to 3 carrying out: [byte; 5] = [0; 5] {
+        next out = replace(out, (i *% 2) +% 1, data[i]);
+    }
+    return out;
+}
+
+fn wrap(data: [byte; 3]) -> (result: [byte; 3]) {
+    iterate i up_to 3 carrying out: [byte; 3] = [0; 3] {
+        next out = replace(out, i -% 1, data[i]);
+    }
+    return out;
+}

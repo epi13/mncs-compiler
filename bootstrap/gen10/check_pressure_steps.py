@@ -34,6 +34,12 @@ def replay(root):
     os.chdir(root)
     program = json.loads(run("canonicalize", source)["json"])
     Path("program.json").write_text(json.dumps(program))
+    ledger = run("obligations", "program.json")["obligations"]
+    for name in ("encode_digest_64", "encode_fingerprint_32", "format_sha256_id"):
+        accesses = [r for r in ledger if f":mncs.std.hex.v1::{name}::" in r["subject"]
+                    and any(k in r["identity"] for k in ("sequence-index-bounds", "sequence-replace-bounds"))]
+        assert len(accesses) == 3 and all(r["status"] == "PASS" for r in accesses), accesses
+        assert sum("sequence-replace-bounds" in r["identity"] for r in accesses) == 2
     report = run("iteration-steps", "program.json")
     bounds = next(row["bounds"] for row in report["returningCalls"]
                   if row["subject"] == "mncs:0.2:function:mncs.environment.pressure_sync.v1::run")

@@ -112,6 +112,9 @@ jobs:
       - name: Compare intervals with concrete branch choices
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_interval_cases.py target/debug/mncs.exe
+      - name: Check aggregate countdown indices and out-of-bounds traps
+        working-directory: bootstrap
+        run: python ../compiler/bootstrap/gen10/check_aggregate_indices.py target/debug/mncs.exe
       - name: Verify integer loop exit bounds
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_loop_bounds.py target/debug/mncs.exe

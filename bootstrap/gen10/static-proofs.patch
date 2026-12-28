@@ -59,14 +59,16 @@
                          match &operation.kind {
                              BodyOperationKind::RecordConstruct { .. }
                              | BodyOperationKind::RecordProject { .. }
-@@ -379,6 +403,27 @@
+@@ -379,6 +403,29 @@
                                      ),
                                  });
                              }
 +                            BodyOperationKind::SequenceReplace {
 +                                bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, ..
 +                            } if operation.operands.first().and_then(|id| body_sequence_bounds.get(id)) == Some(bound)
-+                                && relational.is_some() => {
++                                && (relational.is_some() || index_fits(bound, operation.operands.get(1)
++                                    .and_then(|id| body_ranges.get(id).copied()))) => {
++                                let guarded = relational.is_some();
 +                                let mut dependencies = relational.unwrap_or_default();
 +                                dependencies.extend([function_identity.clone(), subject.clone()]);
 +                                dependencies.sort();
@@ -77,7 +79,7 @@
 +                                    requirement: requirement_id("sequence-replace-bounds", &subject),
 +                                    subject,
 +                                    status: ObligationStatus::Pass,
-+                                    method: "language-guarded-sequence-range".to_owned(),
++                                    method: if guarded { "language-guarded-sequence-range" } else { "language-exact-sequence-range" }.to_owned(),
 +                                    assumptions: function.assumptions.iter().map(|a| assumption_id(namespace, a)).collect(),
 +                                    dependencies,
 +                                    freshness: EvidenceFreshness::Current,
@@ -87,7 +89,7 @@
                              // A checked-bound claim on a functional update is
                              // never established by elaboration (only
                              // projections discharge through checked indices);
-@@ -456,12 +501,17 @@
+@@ -456,12 +503,17 @@
                                                  })
                                                  == Some(bound)
                                      });
@@ -107,7 +109,7 @@
                                      dependencies.sort();
                                      dependencies.dedup();
                                      obligations.push(ObligationRecord {
-@@ -476,7 +526,7 @@
+@@ -476,7 +528,7 @@
                                              &subject,
                                          ),
                                          status: ObligationStatus::Pass,
@@ -116,7 +118,7 @@
                                          assumptions: function
                                              .assumptions
                                              .iter()
-@@ -523,11 +573,24 @@
+@@ -523,11 +575,24 @@
                                  ..
                              }
                              | BodyOperationKind::SequenceProject { .. } => {}
@@ -146,7 +148,7 @@
                              BodyOperationKind::ViewConstruct { .. }
                              | BodyOperationKind::ViewNarrow { .. } => {
                                  let requirement = requirement_id("view-range-valid", &subject);
-@@ -550,21 +613,14 @@
+@@ -550,21 +615,14 @@
                              BodyOperationKind::Float { .. }
                              | BodyOperationKind::FloatCompare { .. }
                              | BodyOperationKind::FloatIntrinsic { .. } => {
@@ -170,7 +172,7 @@
                                      assumptions: function
                                          .assumptions
                                          .iter()
-@@ -573,8 +629,8 @@
+@@ -573,8 +631,8 @@
                                          })
                                          .collect(),
                                      dependencies: vec![function_identity.clone(), subject],
@@ -181,7 +183,7 @@
                                          "retain the non-finite trap or prove finiteness upstream"
                                              .to_owned(),
                                      ),
-@@ -604,15 +660,16 @@
+@@ -604,15 +662,16 @@
                                      operation,
                                      operand_type,
                                      &body_constants,
@@ -200,7 +202,7 @@
                                      });
                                  let total_by_semantics = matches!(
                                      intent,
-@@ -634,13 +691,18 @@
+@@ -634,13 +693,18 @@
                                          operand_type,
                                          operator,
                                          op_intent,
@@ -221,7 +223,7 @@
                                  let requirement = requirement_id("integer-overflow", &subject);
                                  obligations.push(ObligationRecord {
                                      schema_version: OBLIGATION_SCHEMA_VERSION.to_owned(),
-@@ -656,6 +718,8 @@
+@@ -656,6 +720,8 @@
                                          "language-bounded-iteration-counter-decrement".to_owned()
                                      } else if total_by_semantics {
                                          format!("language-explicit-{intent:?}-semantics")
@@ -230,7 +232,7 @@
                                      } else if range_discharged {
                                          "language-range-arithmetic-sound".to_owned()
                                      } else {
-@@ -668,7 +732,8 @@
+@@ -668,7 +734,8 @@
                                              assumption_id(namespace, assumption)
                                          })
                                          .collect(),
@@ -240,7 +242,7 @@
                                      freshness: if discharged {
                                          EvidenceFreshness::Current
                                      } else {
-@@ -1264,18 +1329,171 @@
+@@ -1264,18 +1331,171 @@
  ///   the precise interval when it fits the destination, else the full
  ///   destination — execution past a checked operation implies no trap fired,
  ///   so the destination bound always holds downstream;
@@ -421,7 +423,7 @@
      let mut ranges: BTreeMap<String, (i128, i128)> = BTreeMap::new();
      let mut pinned: BTreeSet<String> = BTreeSet::new();
      let mut def_counts: BTreeMap<String, usize> = BTreeMap::new();
-@@ -1290,7 +1508,10 @@
+@@ -1290,7 +1510,10 @@
          for parameter in &block.parameters {
              pinned.insert(parameter.id.clone());
              if let Some(bounds) = scalar_value_bounds(&parameter.ty) {
@@ -433,7 +435,7 @@
              }
          }
      }
-@@ -1315,9 +1536,62 @@
+@@ -1315,9 +1538,62 @@
              }
          }
      }
@@ -497,7 +499,7 @@
                  crate::body::BodyOperationKind::Constant { value, ty } => {
                      for result in &operation.results {
                          if pinned.contains(&result.id) {
-@@ -1352,13 +1626,55 @@
+@@ -1352,13 +1628,55 @@
                          }
                      }
                  }
@@ -555,7 +557,7 @@
                          operator,
                          operation
                              .operands
-@@ -1392,10 +1708,33 @@
+@@ -1392,10 +1710,33 @@
              }
          }
      }
@@ -591,7 +593,7 @@
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1746,54 @@
+@@ -1407,6 +1748,54 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
@@ -646,7 +648,7 @@
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -1443,7 +1830,7 @@
+@@ -1443,7 +1832,7 @@
          return false;
      }
      let dest = integer_bounds(*operand_type);
@@ -655,7 +657,7 @@
          operator,
          operation
              .operands
-@@ -1482,12 +1869,8 @@
+@@ -1482,12 +1871,8 @@
  /// Push the explicit checked-division obligations for one scalar `div`/`mod`
  /// operation (ENG-PRESSURE-0008):
  ///
@@ -670,7 +672,7 @@
  ///
  /// Both obligations carry canonical digest-bound identities through the
  /// existing constructors, record the same function assumptions as every
-@@ -1506,6 +1889,7 @@
+@@ -1506,6 +1891,7 @@
      operation: &crate::BodyOperation,
      operand_type: &crate::IntegerType,
      body_constants: &BTreeMap<String, (i128, crate::IntegerType)>,
@@ -678,7 +680,7 @@
  ) {
      let assumptions: Vec<SemanticId> = function
          .assumptions
-@@ -1522,7 +1906,15 @@
+@@ -1522,7 +1908,15 @@
          .first()
          .and_then(|operand| body_constants.get(operand))
          .copied();
@@ -695,7 +697,7 @@
      push_single_obligation(
          obligations,
          function_identity,
-@@ -1530,7 +1922,11 @@
+@@ -1530,7 +1924,11 @@
          subject,
          "divisor-nonzero",
          divisor_nonzero,
@@ -708,7 +710,7 @@
          "runtime-checked-division",
          Some("retain the zero-divisor runtime guard"),
      );
-@@ -1538,7 +1934,7 @@
+@@ -1538,7 +1936,7 @@
          // Signed minimum for this width; only `MIN / -1` (and, by the same
          // conservative rule, `MIN % -1`) can overflow.
          let minimum = -(1_i128 << (operand_type.bits.saturating_sub(1)));
@@ -717,7 +719,7 @@
              && divisor.is_some_and(|(value, _)| {
                  value != -1 || dividend.is_some_and(|(dividend, _)| dividend != minimum)
              });
-@@ -1548,8 +1944,12 @@
+@@ -1548,8 +1946,12 @@
              &assumptions,
              subject,
              "signed-division-overflow",
@@ -732,7 +734,7 @@
              "runtime-checked-signed-division",
              Some("retain the signed-division-overflow runtime guard"),
          );
-@@ -2148,7 +2548,38 @@
+@@ -2148,7 +2550,38 @@
      }
 
      #[test]
@@ -771,7 +773,7 @@
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
              .body
-@@ -2171,8 +2602,8 @@
+@@ -2171,8 +2604,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -782,7 +784,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2679,2164 @@
+@@ -2248,3 +2681,2180 @@
          );
      }
  }
@@ -1455,6 +1457,22 @@
 +                    return BTreeMap::new();
 +                }
 +            }
++        }
++    }
++    // The iteration counter is independent of the carried value. Even an
++    // opaque aggregate update preserves the countdown when its executable
++    // guard, entry, decrement and backedge have all been checked. Restrict
++    // the positive range to body blocks, never the final header or exit.
++    for it in &body.bounded_iterations {
++        if it.body_blocks.iter().all(|id| limits.contains_key(id))
++            || counted_shape(body, it, &sequences).is_none()
++        {
++            continue;
++        }
++        let active = BTreeMap::from([(it.header_counter.clone(), (1, i128::from(it.bound)))]);
++        let facts = std::rc::Rc::new(evaluate_ranges(body, &active));
++        for id in &it.body_blocks {
++            limits.entry(id.clone()).or_insert_with(|| facts.clone());
 +        }
 +    }
 +    limits
