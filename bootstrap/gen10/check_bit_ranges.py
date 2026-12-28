@@ -25,14 +25,16 @@ if Counter((r["identity"], r["status"]) for r in rows) != Counter(
     raise SystemExit("Bitwise proof and verification disagree")
 expected = Counter()
 for name, count in dict(inside=2, outside=2, offset=2, below=2, cancel=1,
-                        unrelated=1, signed=1, toggled=3).items():
+                        unrelated=1, signed=1, toggled=3, masked=3,
+                        short=3, cleared=2, under=3).items():
     expected[name, "PASS", "language-explicit-Wrapping-semantics"] = count
-for name in ("inside", "offset", "cancel", "toggled"):
+for name in ("inside", "offset", "cancel", "toggled", "masked", "cleared"):
     expected[name, "PASS", "language-exact-sequence-range"] = 1
-for name in ("outside", "below", "unrelated"):
+for name in ("outside", "below", "unrelated", "short", "under"):
     expected[name, "UNKNOWN", "runtime-checked-sequence-index"] = 1
-expected["offset", "PASS", "language-range-arithmetic-sound"] = 1
-for name in ("below", "signed"):
+for name in ("offset", "masked", "short"):
+    expected[name, "PASS", "language-range-arithmetic-sound"] = 1
+for name in ("below", "signed", "under"):
     expected[name, "UNKNOWN", "symbolic-Checked"] = 1
 actual = Counter((r["subject"].split("::")[1], r["status"], r["method"]) for r in rows)
 if expected != actual:
@@ -46,6 +48,9 @@ def integer(n):
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory) / "args.json"
     for name, length, values, answer in [
+        ("masked", 4, [0], 0), ("masked", 4, [2**64 - 1], 3),
+        ("short", 3, [3], "bounds"), ("under", 4, [0], "overflow"),
+        ("cleared", 1, [7], 0),
         ("inside", 16, [7], 15), ("outside", 15, [7], "bounds"),
         ("offset", 8, [7], 7), ("below", 8, [0], "overflow"),
         ("cancel", 1, [123], 0), ("unrelated", 1, [0, 1], "bounds"),
@@ -63,4 +68,4 @@ with tempfile.TemporaryDirectory() as directory:
                 raise SystemExit(f"{name}: {call}")
         elif call["returned"][0]["integer"]["value"] != answer:
             raise SystemExit(f"{name}: {call}")
-print(f"Verified {len(rows)} bitwise proof outcomes, four results and four traps")
+print(f"Verified {len(rows)} bitwise proof outcomes, seven results and six traps")

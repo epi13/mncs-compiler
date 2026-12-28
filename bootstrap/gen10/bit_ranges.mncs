@@ -8,3 +8,7 @@ fn cancel(a: [u64; 1], x: u64) -> (result: u64) { return a[x ^ x]; }
 fn unrelated(a: [u64; 1], x: u64, y: u64) -> (result: u64) { return a[x ^ y]; }
 fn signed(x: i64) -> (result: i64) { return (x | 1) + 1; }
 fn toggled(a: [u64; 8], x: u64) -> (result: u64) { return a[((x & 7) | 8) ^ 8]; }
+fn masked(a: [u64; 4], x: u64) -> (result: u64) { return a[(((x & 7) | 8) & 11) - 8]; }
+fn short(a: [u64; 3], x: u64) -> (result: u64) { return a[(((x & 7) | 8) & 11) - 8]; }
+fn cleared(a: [u64; 1], x: u64) -> (result: u64) { return a[8 & (x & 7)]; }
+fn under(a: [u64; 4], x: u64) -> (result: u64) { return a[(((x & 7) | 8) & 11) - 9]; }

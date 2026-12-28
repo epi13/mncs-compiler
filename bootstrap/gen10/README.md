@@ -579,7 +579,11 @@ checked arithmetic and sequence indexing. Repeated uses of one SSA value
 also permit exact cancellation under XOR. Distinct operands with identical
 ranges cannot use this identity. The model test
 `bitwise_intervals_enclose_all_four_bit_pairs` enumerates every pair of
-four-bit intervals and every pair of values in them.
+four-bit intervals and every pair of values in them for AND, OR and XOR.
+AND preserves bits required by both operands and clears bits excluded
+by either. For example, masking an integer in [8, 15] with 11 gives
+[8, 11]. Subtracting 8 then proves an index into four elements. Three
+elements still require a bounds check.
 
 The finite guard gate checks both signed zeros and the nearest nonzero
 binary64 values. A successful comparison excluding zero splits the value
