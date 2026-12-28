@@ -16,7 +16,7 @@
  #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
  pub struct ObligationRecord {
      pub schema_version: String,
-@@ -298,8 +289,30 @@
+@@ -298,9 +289,38 @@
                          });
                      }
                  }
@@ -45,9 +45,45 @@
                      for (operation_index, operation) in block.operations.iter().enumerate() {
 +                        let finite = update_float_facts(operation, &mut floats, &mut guards);
                          let subject = operation.identity(namespace, &function.name, &block.id);
++                        let relational = match &operation.kind {
++                            BodyOperationKind::SequenceProject {bound: bound @ crate::SequenceBound::UpTo(_), evidence: crate::BoundsEvidence::RuntimeChecked { .. }}
++                            | BodyOperationKind::SequenceReplace {bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, ..}
++                                if operation.operands.first().and_then(|id| body_sequence_bounds.get(id)) == Some(bound) =>
++                                guarded_sequence_access(body, block, operation, bound, namespace, &function.name),
++                            _ => None,
++                        };
                          match &operation.kind {
                              BodyOperationKind::RecordConstruct { .. }
-@@ -456,12 +469,16 @@
+                             | BodyOperationKind::RecordProject { .. }
+@@ -379,6 +399,27 @@
+                                     ),
+                                 });
+                             }
++                            BodyOperationKind::SequenceReplace {
++                                bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, ..
++                            } if operation.operands.first().and_then(|id| body_sequence_bounds.get(id)) == Some(bound)
++                                && relational.is_some() => {
++                                let mut dependencies = relational.unwrap_or_default();
++                                dependencies.extend([function_identity.clone(), subject.clone()]);
++                                dependencies.sort();
++                                dependencies.dedup();
++                                obligations.push(ObligationRecord {
++                                    schema_version: OBLIGATION_SCHEMA_VERSION.to_owned(),
++                                    identity: body_obligation_id("sequence-replace-bounds", &subject),
++                                    requirement: requirement_id("sequence-replace-bounds", &subject),
++                                    subject,
++                                    status: ObligationStatus::Pass,
++                                    method: "language-guarded-sequence-range".to_owned(),
++                                    assumptions: function.assumptions.iter().map(|a| assumption_id(namespace, a)).collect(),
++                                    dependencies,
++                                    freshness: EvidenceFreshness::Current,
++                                    fallback: None,
++                                });
++                            }
+                             // A checked-bound claim on a functional update is
+                             // never established by elaboration (only
+                             // projections discharge through checked indices);
+@@ -456,12 +497,17 @@
                                                  })
                                                  == Some(bound)
                                      });
@@ -56,26 +92,27 @@
 +                                    .and_then(|id| body_sequence_bounds.get(id)) == Some(bound)
 +                                    && index_fits(bound, operation.operands.get(1)
 +                                        .and_then(|id| body_ranges.get(id).copied()));
-+                                if clamp.is_some() || in_range {
++                                if clamp.is_some() || in_range || relational.is_some() {
                                      let mut dependencies = vec![
                                          function_identity.clone(),
                                          subject.clone(),
                                      ];
 -                                    dependencies.extend(clamp.evidence.iter().cloned());
 +                                    if let Some(clamp) = clamp { dependencies.extend(clamp.evidence.iter().cloned()); }
++                                    if let Some(proof) = relational { dependencies.extend(proof); }
                                      dependencies.sort();
                                      dependencies.dedup();
                                      obligations.push(ObligationRecord {
-@@ -476,7 +493,7 @@
+@@ -476,7 +522,7 @@
                                              &subject,
                                          ),
                                          status: ObligationStatus::Pass,
 -                                        method: "language-exact-sequence-clamp".to_owned(),
-+                                        method: if clamp.is_some() { "language-exact-sequence-clamp" } else { "language-exact-sequence-range" }.to_owned(),
++                                        method: if clamp.is_some() { "language-exact-sequence-clamp" } else if in_range { "language-exact-sequence-range" } else { "language-guarded-sequence-range" }.to_owned(),
                                          assumptions: function
                                              .assumptions
                                              .iter()
-@@ -550,21 +567,14 @@
+@@ -550,21 +596,14 @@
                              BodyOperationKind::Float { .. }
                              | BodyOperationKind::FloatCompare { .. }
                              | BodyOperationKind::FloatIntrinsic { .. } => {
@@ -99,7 +136,7 @@
                                      assumptions: function
                                          .assumptions
                                          .iter()
-@@ -573,8 +583,8 @@
+@@ -573,8 +612,8 @@
                                          })
                                          .collect(),
                                      dependencies: vec![function_identity.clone(), subject],
@@ -110,7 +147,7 @@
                                          "retain the non-finite trap or prove finiteness upstream"
                                              .to_owned(),
                                      ),
-@@ -604,15 +614,16 @@
+@@ -604,15 +643,16 @@
                                      operation,
                                      operand_type,
                                      &body_constants,
@@ -129,7 +166,7 @@
                                      });
                                  let total_by_semantics = matches!(
                                      intent,
-@@ -634,7 +645,7 @@
+@@ -634,7 +674,7 @@
                                          operand_type,
                                          operator,
                                          op_intent,
@@ -138,7 +175,7 @@
                                      ),
                                      _ => false,
                                  };
-@@ -1264,18 +1275,171 @@
+@@ -1264,18 +1304,171 @@
  ///   the precise interval when it fits the destination, else the full
  ///   destination — execution past a checked operation implies no trap fired,
  ///   so the destination bound always holds downstream;
@@ -319,7 +356,7 @@
      let mut ranges: BTreeMap<String, (i128, i128)> = BTreeMap::new();
      let mut pinned: BTreeSet<String> = BTreeSet::new();
      let mut def_counts: BTreeMap<String, usize> = BTreeMap::new();
-@@ -1290,7 +1454,10 @@
+@@ -1290,7 +1483,10 @@
          for parameter in &block.parameters {
              pinned.insert(parameter.id.clone());
              if let Some(bounds) = scalar_value_bounds(&parameter.ty) {
@@ -331,7 +368,7 @@
              }
          }
      }
-@@ -1315,9 +1482,41 @@
+@@ -1315,9 +1511,41 @@
              }
          }
      }
@@ -374,7 +411,7 @@
                  crate::body::BodyOperationKind::Constant { value, ty } => {
                      for result in &operation.results {
                          if pinned.contains(&result.id) {
-@@ -1352,13 +1551,55 @@
+@@ -1352,13 +1580,55 @@
                          }
                      }
                  }
@@ -432,7 +469,7 @@
                          operator,
                          operation
                              .operands
-@@ -1392,10 +1633,32 @@
+@@ -1392,10 +1662,32 @@
              }
          }
      }
@@ -467,7 +504,7 @@
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1670,16 @@
+@@ -1407,6 +1699,16 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
@@ -484,7 +521,7 @@
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -1443,7 +1716,7 @@
+@@ -1443,7 +1745,7 @@
          return false;
      }
      let dest = integer_bounds(*operand_type);
@@ -493,7 +530,7 @@
          operator,
          operation
              .operands
-@@ -1482,12 +1755,8 @@
+@@ -1482,12 +1784,8 @@
  /// Push the explicit checked-division obligations for one scalar `div`/`mod`
  /// operation (ENG-PRESSURE-0008):
  ///
@@ -508,7 +545,7 @@
  ///
  /// Both obligations carry canonical digest-bound identities through the
  /// existing constructors, record the same function assumptions as every
-@@ -1506,6 +1775,7 @@
+@@ -1506,6 +1804,7 @@
      operation: &crate::BodyOperation,
      operand_type: &crate::IntegerType,
      body_constants: &BTreeMap<String, (i128, crate::IntegerType)>,
@@ -516,7 +553,7 @@
  ) {
      let assumptions: Vec<SemanticId> = function
          .assumptions
-@@ -1522,7 +1792,15 @@
+@@ -1522,7 +1821,15 @@
          .first()
          .and_then(|operand| body_constants.get(operand))
          .copied();
@@ -533,7 +570,7 @@
      push_single_obligation(
          obligations,
          function_identity,
-@@ -1530,7 +1808,11 @@
+@@ -1530,7 +1837,11 @@
          subject,
          "divisor-nonzero",
          divisor_nonzero,
@@ -546,7 +583,7 @@
          "runtime-checked-division",
          Some("retain the zero-divisor runtime guard"),
      );
-@@ -1538,7 +1820,7 @@
+@@ -1538,7 +1849,7 @@
          // Signed minimum for this width; only `MIN / -1` (and, by the same
          // conservative rule, `MIN % -1`) can overflow.
          let minimum = -(1_i128 << (operand_type.bits.saturating_sub(1)));
@@ -555,7 +592,7 @@
              && divisor.is_some_and(|(value, _)| {
                  value != -1 || dividend.is_some_and(|(dividend, _)| dividend != minimum)
              });
-@@ -1548,8 +1830,12 @@
+@@ -1548,8 +1859,12 @@
              &assumptions,
              subject,
              "signed-division-overflow",
@@ -570,7 +607,7 @@
              "runtime-checked-signed-division",
              Some("retain the signed-division-overflow runtime guard"),
          );
-@@ -2148,6 +2434,21 @@
+@@ -2148,6 +2463,21 @@
      }
 
      #[test]
@@ -592,7 +629,7 @@
      fn exact_sequence_clamp_refuses_empty_wrong_fallback_wrong_sequence_and_wrong_predicate() {
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
-@@ -2171,8 +2472,8 @@
+@@ -2171,8 +2501,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -603,7 +640,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2549,1469 @@
+@@ -2248,3 +2578,1708 @@
          );
      }
  }
@@ -2072,6 +2109,245 @@
 +        &BTreeSet::new(),
 +        &counts,
 +    );
++}
++
++// A branch edge is a usable premise only when cutting it makes the use
++// unreachable. Only compare loop-invariant keys across blocks. In particular,
++// a block parameter may change on a backedge even when its SSA name does not.
++fn guarded_sequence_access(
++    body: &crate::FunctionBody,
++    use_block: &crate::BodyBlock,
++    access: &crate::BodyOperation,
++    bound: &crate::SequenceBound,
++    namespace: &str,
++    function: &str,
++) -> Option<Vec<SemanticId>> {
++    use crate::BodyTerminator::*;
++    use BodyOperationKind::*;
++    let [sequence, index, ..] = access.operands.as_slice() else {
++        return None;
++    };
++    if body.blocks.len() > 128
++        || body
++            .blocks
++            .iter()
++            .map(|b| b.operations.len())
++            .sum::<usize>()
++            > 512
++        || !body
++            .blocks
++            .iter()
++            .any(|b| matches!(b.terminator, ConditionalBranch { .. }))
++        || !unique_body_names(body)
++    {
++        return None;
++    }
++    let blocks: BTreeMap<_, _> = body.blocks.iter().map(|b| (&b.id, b)).collect();
++    if blocks.len() != body.blocks.len() {
++        return None;
++    }
++    let mut defs = BTreeMap::new();
++    for b in &body.blocks {
++        for op in &b.operations {
++            if let [r] = op.results.as_slice() {
++                defs.insert(&r.id, op);
++            }
++        }
++    }
++    let def = |id: &String| defs.get(id).copied();
++    let parameter = |id: &String| body.parameters.iter().any(|p| p.id == *id);
++    let invariant = |id: &String| {
++        parameter(id)
++            || def(id).is_some_and(|op| {
++                matches!(op.kind, RecordProject { .. })
++                    && matches!(op.operands.as_slice(),[base] if parameter(base))
++            })
++    };
++    let same = |x: &String, y: &String| {
++        invariant(x)
++            && (x == y
++                || matches!((def(x),def(y)),
++        (Some(l),Some(r)) if l.kind==r.kind && l.operands==r.operands))
++    };
++    let constant = |id: &String| match &def(id)?.kind {
++        Constant { value, ty } if is_unsigned_u64(ty) => u64::try_from(*value).ok(),
++        _ => None,
++    };
++    let compare = |id: &String| {
++        let op = def(id)?;
++        if let (
++            IntegerCompare {
++                predicate,
++                operand_type,
++            },
++            [a, b],
++        ) = (&op.kind, op.operands.as_slice())
++        {
++            if operand_type.bits == 64 && !operand_type.signed {
++                return Some((predicate.as_str(), a, b));
++            }
++        }
++        None
++    };
++    let length = |id: &String| {
++        def(id).is_some_and(|op| {
++            matches!(&op.kind,SequenceLength{bound:b} if b==bound)
++                && op.operands.as_slice() == [sequence.as_str()]
++        })
++    };
++    // Recognize min(candidate, sequence.len), including repeated length reads.
++    let capped = |id: &String| {
++        if length(id) {
++            return true;
++        }
++        let Some(op) = def(id) else { return false };
++        matches!((&op.kind,op.operands.as_slice()),(Select{..},[c,x,y]) if length(y)
++            && matches!(compare(c),Some(("lt"|"le",a,b)) if same(a,x) && length(b)))
++    };
++    let add = |id: &String| {
++        let op = def(id)?;
++        if let (
++            Integer {
++                operator,
++                operand_type,
++                ..
++            },
++            [a, b],
++        ) = (&op.kind, op.operands.as_slice())
++        {
++            if operator == "add" && operand_type.bits == 64 && !operand_type.signed {
++                return Some((a, b));
++            }
++        }
++        None
++    };
++    let reaches = |cut: Option<(&String, bool)>| {
++        let mut pending = vec![&body.entry];
++        let mut seen = BTreeSet::new();
++        while let Some(id) = pending.pop() {
++            if !seen.insert(id) {
++                continue;
++            }
++            if id == &use_block.id {
++                return true;
++            }
++            let Some(b) = blocks.get(id) else { return true };
++            match &b.terminator {
++                Branch { target, .. } => pending.push(target),
++                ConditionalBranch {
++                    then_target,
++                    else_target,
++                    ..
++                } => {
++                    if cut != Some((id, true)) {
++                        pending.push(then_target)
++                    }
++                    if cut != Some((id, false)) {
++                        pending.push(else_target)
++                    }
++                }
++                _ => {}
++            }
++        }
++        false
++    };
++    if !invariant(sequence) || !reaches(None) {
++        return None;
++    }
++    let mut guards = Vec::new();
++    let mut evidence = Vec::new();
++    for b in &body.blocks {
++        let ConditionalBranch { condition, .. } = &b.terminator else {
++            continue;
++        };
++        for truth in [true, false] {
++            if reaches(Some((&b.id, truth))) {
++                continue;
++            }
++            let mut terms = std::slice::from_ref(condition);
++            if let Some(op) = def(condition) {
++                if matches!(&op.kind,BooleanOp{operator} if operator==if truth{"and"}else{"or"}) {
++                    terms = &op.operands;
++                }
++            }
++            for term in terms {
++                if let Some((p, a, b)) = compare(term) {
++                    match (p, truth) {
++                        ("lt", true) | ("ge", false) => guards.push((a, b, true)),
++                        ("le", true) | ("gt", false) => guards.push((a, b, false)),
++                        ("gt", true) | ("le", false) => guards.push((b, a, true)),
++                        ("ge", true) | ("lt", false) => guards.push((b, a, false)),
++                        _ => {}
++                    }
++                }
++            }
++        }
++    }
++    let below = |id: &String| {
++        guards
++            .iter()
++            .any(|&(a, b, strict)| strict && same(id, a) && capped(b))
++    };
++    let proved = match bound {
++        crate::SequenceBound::Exact(n) => guards.iter().any(|&(a, b, strict)| {
++            same(index, a)
++                && constant(b).is_some_and(|v| v < u64::from(*n) || (strict && v == u64::from(*n)))
++        }),
++        crate::SequenceBound::UpTo(_) if below(index) => true,
++        crate::SequenceBound::UpTo(cap) => {
++            // start < length proves the zero fallback valid. The independent
++            // count bound rules out wrap in start+count. On the selected arm
++            // i<count, so start+i is also exact and strictly below length.
++            let op = defining_op(use_block, index)?;
++            let (Select { .. }, [live, slot, zero]) = (&op.kind, op.operands.as_slice()) else {
++                return None;
++            };
++            // Require the comparison and addition on this same loop visit.
++            defining_op(use_block, live)?;
++            defining_op(use_block, slot)?;
++            let ("lt", i, count) = compare(live)? else {
++                return None;
++            };
++            let (start, offset) = add(slot)?;
++            constant(zero) == Some(0)
++                && i == offset
++                && below(start)
++                && invariant(count)
++                && guards.iter().any(|&(a, b, _)| {
++                    same(a, count)
++                        && constant(b).is_some_and(|max| max.checked_add(u64::from(*cap)).is_some())
++                })
++                && guards.iter().any(|&(a, b, _)| {
++                    capped(b) && matches!(add(a),Some((s,n)) if same(s,start) && same(n,count))
++                })
++        }
++        _ => false,
++    };
++    if !proved {
++        return None;
++    }
++    // Include controlling blocks and source operations for invalidation.
++    for b in &body.blocks {
++        evidence.push(crate::identity::block_id(namespace, function, &b.id));
++        evidence.extend(
++            b.operations
++                .iter()
++                .filter(|op| {
++                    matches!(
++                        op.kind,
++                        IntegerCompare { .. }
++                            | BooleanOp { .. }
++                            | SequenceLength { .. }
++                            | Select { .. }
++                            | RecordProject { .. }
++                            | Integer { .. }
++                            | Constant { .. }
++                    )
++                })
++                .map(|op| op.identity(namespace, function, &b.id)),
++        );
++    }
++    Some(evidence)
 +}
 --- a/crates/mncs-compiler/src/frontend.rs
 +++ b/crates/mncs-compiler/src/frontend.rs

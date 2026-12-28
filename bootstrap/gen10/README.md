@@ -399,3 +399,22 @@ A failed replay contributes no partial proof.
 Repeated uses of one SSA value preserve their correlation. Subtracting
 a value from itself gives zero. Division by itself gives one and remainder
 gives zero only when the range excludes zero.
+
+### Guarded sequence access
+
+The Stage-0 obligation pass can use a comparison on a mandatory control
+edge. Removing that edge must disconnect the access from entry. Only
+function parameters and identical field projections of immutable parameters
+are matched across blocks. The pass limits this analysis to functions
+with at most 128 blocks and 512 operations.
+
+For a bounded view, the index must be below the actual length or a minimum
+clamped to that same length. A selected window offset also needs a
+nonempty view, a bounded count excluding addition wrap, a checked end,
+and a strict live-arm comparison on the same iteration. For replacement
+in an exact sequence, the guarded index must be strictly below its size.
+The runtime checks remain in place. An unguarded slice in a separate
+function cannot inherit the caller's invariant.
+
+Run check_guarded_sequences.py with the built CLI. The fixture covers
+three proofs, fourteen controls, three exact returns and a failing read.

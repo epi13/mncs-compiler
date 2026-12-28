@@ -125,6 +125,9 @@ jobs:
       - name: Verify non-additive integer loops and correlated operands
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_products.py target/debug/mncs.exe
+      - name: Verify dominating sequence guards and missing premises
+        working-directory: bootstrap
+        run: python ../compiler/bootstrap/gen10/check_guarded_sequences.py target/debug/mncs.exe
       - name: Verify nested countdowns and intervening branches
         working-directory: bootstrap
         run: |
