@@ -29,9 +29,38 @@ static int await_byte(const char *name, unsigned char expected) {
     return 1;
 }
 
+static int rounds(unsigned char tag) {
+    char ready[] = "ready-a0", reply[] = "reply-a0";
+    if (tag == 'w' || tag == 'r') {
+        unsigned char i, a, b;
+        if (read(0, &i, 1) != 1 || i >= 4) return 8;
+        ready[7] = reply[7] = '0' + i;
+        if (tag == 'w') {
+            if (await_byte(ready, 1)) return 9;
+            ready[6] = 'b';
+            return await_byte(ready, 1);
+        }
+        if (read(0, &a, 1) != 1 || read(0, &b, 1) != 1 || publish(reply, a)) return 10;
+        reply[6] = 'b';
+        return publish(reply, b);
+    }
+    if (tag != 'a' && tag != 'b') return 11;
+    ready[6] = reply[6] = tag;
+    int side = tag == 'a' ? 1 : 2;
+    unsigned char data[256];
+    for (int i = 0; i < 4; ++i) {
+        ready[7] = reply[7] = '0' + i;
+        if (getrandom(data, sizeof data, 0) != sizeof data ||
+            write(side, data, sizeof data) != sizeof data ||
+            publish(ready, 1) || await_byte(reply, data[255])) return 12;
+    }
+    return 0;
+}
+
 int main(void) {
     unsigned char tag;
     if (read(0, &tag, 1) != 1) return 1;
+    if (tag >= 'a') return rounds(tag);
     if (tag == 'W') return await_byte("ready-a", 1) || await_byte("ready-b", 1);
     if (tag == 'R') {
         unsigned char a, b;

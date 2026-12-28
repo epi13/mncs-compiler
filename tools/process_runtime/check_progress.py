@@ -30,6 +30,43 @@ with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     target = root / "progress"
     build(target, "progress.c")
+    # Abandon both handles after two successful release cycles.
+    source = (vm / "tests/live/rounds.mncs").read_text()
+    body, marker, _ = source.partition("    let second:")
+    assert marker and "i up_to 4" in body
+    early = root / "stop.mncs"
+    early.write_text(body.replace("i up_to 4", "i up_to 2") + "    return previous;\n}\n")
+    image = root / "stop.bin"
+    subprocess.run([compiler, "mncs:0.2:function:mncs.vm.live.rounds::collect", image,
+                    library / "std/process.mncs", early], check=True)
+    raw = image.read_bytes()
+    assert raw[8:40].hex() == "9708241b7f5ade833af820953f56905ef7b6d17e89ff45d435556a043a1727a9"
+    work = root / "abandoned"
+    work.mkdir(mode=0o700)
+    values, trace = run(vm, library, root, work, raw, target, True, "progress")
+    print("abandoned", values, trace, flush=True)
+    assert values == [7, 14]
+    assert sum("process_observe:status=Running" in e for e in trace) == 4
+    assert sum("process_cancel:" in e for e in trace) == 2
+    assert sum("process_reap:" in e and "cleanup=Some(true)" in e for e in trace) == 2
+    assert sorted(p.name for p in work.glob("reply-*")) == ["reply-a0", "reply-a1", "reply-b0", "reply-b1"]
+
+    image = root / "rounds.bin"
+    subprocess.run([compiler, "mncs:0.2:function:mncs.vm.live.rounds::collect", image,
+                    library / "std/process.mncs", vm / "tests/live/rounds.mncs"], check=True)
+    raw = image.read_bytes()
+    assert raw[8:40].hex() == "9e6d5bdb6d721c6a73ddc8593254085ee29ebe527ca95dc41ba98e53412d6190"
+    work = root / "rounds"
+    work.mkdir(mode=0o700)
+    values, trace = run(vm, library, root, work, raw, target, True, "progress")
+    print("rounds", values, trace, flush=True)
+    assert values == [0, 20, 1024]
+    assert sum("process_observe:status=Running" in e for e in trace) == 8
+    assert sum("process_reap:" in e and "cleanup=Some(true)" in e for e in trace) == 2
+    for side in "ab":
+        for i in range(4):
+            assert (work / f"reply-{side}{i}").stat().st_size == 1
+
     image = root / "progress.bin"
     subprocess.run([compiler, "mncs:0.2:function:mncs.vm.live.progress::collect", image,
                     library / "std/process.mncs", vm / "tests/live/progress.mncs"], check=True)

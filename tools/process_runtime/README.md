@@ -172,3 +172,12 @@ waiting for the guest to relay it. Successful release lets each write
 up without releasing either writer. The test also checks acceptance of
 a 4 MiB provider limit and refusal one byte above it. Flat observation
 and result views remain bounded at 1024 bytes per stream.
+
+The rounds guest in the VM checkout uses four successive 256-byte writes
+on stdout of one child and stderr of the other. Each writer blocks until
+the guest relays the random byte at the new end. The test expects eight
+running observations, two successful reaps and 20 effects in total.
+An early-return variant stops after 512 bytes on each stream. The owner
+must cancel and reap both children, charge 14 effects including cleanup
+and return provider failure. The original one-byte and denial tests still
+run against the same fixed executable.
