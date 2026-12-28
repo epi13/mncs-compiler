@@ -1,11 +1,34 @@
 """Fedora user-bus integration. Builds separate bindings with fixed targets."""
 import argparse
+from hashlib import sha256
+import struct
 import json
 from pathlib import Path
 import subprocess
 import tempfile
 
 HERE = Path(__file__).resolve().parent
+
+
+def process_rows(image):
+    assert image[:8] == b"MNCSVM01" and image[8:40] == sha256(image[40:]).digest()
+    functions, blocks, count = struct.unpack_from("<HHH", image, 40)
+    compact = bool(count & 0x8000)
+    stride, op, intent = (18, 8, 5) if compact else (32, 14, 12)
+    start = 52 + 14*functions + 24*blocks
+    return [i + intent for i in range(start, start + stride*(count & 32767), stride)
+            if image[i] == 31 and struct.unpack_from("<HH", image, i+op) == (8, 32)]
+
+
+def capture_pin(image, legacy):
+    # Compare every payload byte except the one newly defined ABI marker.
+    # The runtime always receives the actual sealed digest.
+    offsets = process_rows(image)
+    assert len(offsets) == 1
+    pos = offsets[0]
+    assert image[pos] in (0, 8)
+    assert sha256(image[40:pos] + bytes([0]) + image[pos+1:]).hexdigest() == legacy
+    return image[pos] == 8
 
 
 def seq(data):

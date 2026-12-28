@@ -132,9 +132,8 @@ mncs-gen10 on PATH, exercise the live ProcessCapture guest on Linux with
 
     python3 -B tools/process_runtime/check_pages.py "$FILES" "$VM_REPO" "$STDLIB_LIBRARY"
 
-The VM run_capture entry point binds the approved image to the nested
-ProcessCapture result for operation 32. Use the regular run entry point
-for ProcessResult. Both use the same MNCS_LIVE adapter. The guest can
+The regular VM run entry point reads the operation 32 result marker.
+Legacy untagged capture images use run_capture. Both use the same MNCS_LIVE adapter. The guest can
 index up to 4096 bytes per stream in the capture profile. Requests beyond
 that limit are refused before launch.
 
@@ -144,9 +143,20 @@ Run the compiled guests on Linux with a user manager and /usr/bin/cat.
 
     python3 -B tools/process_runtime/check_direct.py "$FILES" "$VM_REPO" "$STDLIB_LIBRARY"
 
-The VM process_host.run_capture entry accepts the target process grant
+The VM process_host.run entry accepts the target process grant
 alone. The echo guest supplies 4096 repeated bytes plus a binary input
 chunk. The producer guest checks three separately tagged stdout pages,
 a short stderr page and both truncation flags. The rejection cases
 require zero external effects for a denied grant and a request exceeding
 the remaining VM pool. This test uses no filesystem grant or spool adapter.
+
+### Mixed result schemas
+
+    python3 -B tools/process_runtime/check_schema.py "$FILES" "$VM_REPO" "$STDLIB_LIBRARY"
+
+Rebuild FILES from the updated serializer. Both instruction layouts carry
+the standard capture result marker (intent 8) in the sealed payload.
+Ordinary process results retain intent 0. The mixed fixture requests the
+same limits twice and checks both flat and nested representations. The
+negative cases deny operation 32 or supply an unknown intent. Neither
+may launch a target. Deploy the matching VM before trusting new images.

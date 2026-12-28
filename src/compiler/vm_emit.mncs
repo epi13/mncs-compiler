@@ -5651,6 +5651,21 @@ fn lower_vm_up_to_guard_emit<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
     };
 }
 
+// Both standard result records use process_run. Preserve the nested
+// capture ABI in the authenticated instruction, independent of limits.
+fn process_result_intent(slot: u64, schemas: VmSchemas, ty: VmType) -> (result: u64) {
+    if slot != 32 { return 0; }
+    let rec: RecordTypeLookup = find_vm_record_type_ref_in_schemas(schemas,ty.nominal_identity);
+    if !rec.found { return 255; }
+    if decl.process_record_prefix(rec.schema.identity,[109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,67,97,112,116,117,114,101]) {
+        return 8;
+    }
+    if decl.process_record_prefix(rec.schema.identity,[109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,82,101,115,117,108,116]) {
+        return 0;
+    }
+    return 255;
+}
+
 fn lower_spec_instructions<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, signature: decl.FnSig, func: ssa.Function, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, val_types: VmValueList, insts: ssa.InstructionList, next_val_id: u64, next_inst_id: u64) -> (result: SpecInstListWalk) {
     let initial: SpecInstListWalk = SpecInstListWalk { rest: insts, val_types: val_types, acc: VmInstructionList.VINil, count: 0, next_val_id: next_val_id, next_inst_id: next_inst_id, ok: true, error_code: 0, error_inst: 0 };
     iterate i up_to 1024 carrying st: SpecInstListWalk = initial {
@@ -5730,8 +5745,12 @@ fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
         if !(name.valid) || name.len == 0 {
             return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 3, error_inst: inst.id };
         }
+        let result_intent: u64 = process_result_intent(slot,schemas,res_ty);
+        if result_intent == 255 {
+            return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 3, error_inst: inst.id };
+        }
         let host: VmInstruction = VmInstruction {
-            id: inst.id, result: inst.result, opcode: 31, op_code: slot, intent: 0,
+            id: inst.id, result: inst.result, opcode: 31, op_code: slot, intent: result_intent,
             imm_u64: 0, imm_bool: false, ty: res_ty, from_ty: invalid_vm_type(),
             inputs: inst.inputs, callee_identity: VmIdentityRef.VINone,
             callee_nat_args: VmNatArgList.NANil,

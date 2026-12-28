@@ -134,7 +134,9 @@ untrusted file contents. An output digest alone never confers authority.
 ### Direct file entry and producer readiness (Fedora experiment)
 
 Build the preceding --sources --raw target with --export-c DIR/full.c.
-The export used for qualification has SHA-256
+The process result schema export has SHA-256
+728f4b0f547b731e87c47777057db9e9a7f29d45607a9b04fbaa59c2cd52a81c.
+The earlier untagged export has SHA-256
 0bb7a2d7e7c60c8e558c9231623f551ebc27f007c0ff2551d4c64efd51811acb.
 The following command links the generated entry to a replaceable file
 adapter tied to that generated ABI. Use a trusted, isolated include directory.

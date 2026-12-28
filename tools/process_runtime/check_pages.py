@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from check import build, seq
+from check import build, seq, capture_pin
 
 PINS = {
     "full": "727a08bae4a02f0009c9c1615e208bb44d9e7c89e12cb3ad191ced28b806437b",
@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([compiler, "mncs:0.2:function:mncs.vm.live.pages::collect", image,
                         library / "std/process.mncs", fixture], check=True)
         raw = image.read_bytes()
-        assert raw[8:40].hex() == PINS[case]
+        tagged = capture_pin(raw, PINS[case])
         work = root / case
         work.mkdir(mode=0o700)
         args = root / "args"
@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory() as tmp:
                                     seq(bytes(work)), {"boolean": {"value": allow}}]))
         cmd = ["mncs-gen10", "call", vm / "tests/live/bound.mncs", "--library",
                vm / "src", "--library", library, "--module", "mncs.vm.live.bound",
-               "--function", "pages", "--args", args, "--step-budget", "100000000",
+               "--function", "automatic_pages" if tagged else "pages", "--args", args, "--step-budget", "100000000",
                "--grant-process", f"process_capability={adapter}", "--grant-fs", f"fs_root={work}"]
         reply = subprocess.run(cmd, capture_output=True, timeout=180)
         if reply.returncode:
