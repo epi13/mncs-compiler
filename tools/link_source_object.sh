@@ -12,6 +12,7 @@ trap 'rm -rf -- "$work"' EXIT
 cp -- "$1" "$work/seed.o"
 digest=$(sha256sum <"$work/seed.o")
 [[ ${digest%% *} == "$pin" ||
+   ${digest%% *} == c6bafbbf62da8e0d7d7f87a90edc79f1540e96550cd74b5957a0dc0a24ca6480 ||
    ${digest%% *} == 03d8dc37f4d63e346f45ca6814e9908c6a6ad29d7bb853525516316c2c5ca679 ||
    ${digest%% *} == e152feb47fb11220504607bf945a7498ffc4c378548f932487aa6849608a552f ||
    ${digest%% *} == ea742e6a9208470b90fa77f5c8cc6b45f7afa631d6eeaf1e57e7722dbfe687f0 ]] || { echo 'unrecognized compiler seed' >&2; exit 1; }

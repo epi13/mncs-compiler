@@ -10,14 +10,14 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 
 
-def process_rows(image):
+def process_rows(image, operation=32):
     assert image[:8] == b"MNCSVM01" and image[8:40] == sha256(image[40:]).digest()
     functions, blocks, count = struct.unpack_from("<HHH", image, 40)
     compact = bool(count & 0x8000)
     stride, op, intent = (18, 8, 5) if compact else (32, 14, 12)
     start = 52 + 14*functions + 24*blocks
     return [i + intent for i in range(start, start + stride*(count & 32767), stride)
-            if image[i] == 31 and struct.unpack_from("<HH", image, i+op) == (8, 32)]
+            if image[i] == 31 and struct.unpack_from("<HH", image, i+op) == (8, operation)]
 
 
 def capture_pin(image, legacy):

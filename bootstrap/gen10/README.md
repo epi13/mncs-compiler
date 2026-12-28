@@ -112,6 +112,6 @@ confirms cleanup.
 The fixture grants one executable. Two writers on separate streams wait
 for random challenges to be returned at 2048, 4096, 6144 and 8192 bytes.
 It checks four flat and eight paged running observations and two paged
-reaps. This extension targets the pinned bootstrap CLI. The standalone
-MNCS VM still requires a distinct sealed lifecycle result schema and
-pool accounting before its guests can use the overlay.
+reaps. This extension targets the pinned bootstrap CLI. For compiled
+guests use VM 3b54504 or later with the optional paged_host profile.
+See the [live guest test](../../tools/process_runtime/README.md#paged-lifecycle-hostcalls).

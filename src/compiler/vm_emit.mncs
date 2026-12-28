@@ -5686,9 +5686,14 @@ fn lower_vm_up_to_guard_emit<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], 
 // Both standard result records use process_run. Preserve the nested
 // capture ABI in the authenticated instruction, independent of limits.
 fn process_result_intent(slot: u64, schemas: VmSchemas, ty: VmType) -> (result: u64) {
-    if slot != 32 { return 0; }
+    if slot != 32 && (slot < 34 || slot > 36) { return 0; }
     let rec: RecordTypeLookup = find_vm_record_type_ref_in_schemas(schemas,ty.nominal_identity);
     if !rec.found { return 255; }
+    if slot >= 34 {
+        if decl.process_record_prefix(rec.schema.identity,[109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,80,97,103,101,100,79,98,115,101,114,118,97,116,105,111,110]) { return 9; }
+        if decl.process_record_prefix(rec.schema.identity,[109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,79,98,115,101,114,118,97,116,105,111,110]) { return 0; }
+        return 255;
+    }
     if decl.process_record_prefix(rec.schema.identity,[109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,67,97,112,116,117,114,101]) {
         return 8;
     }

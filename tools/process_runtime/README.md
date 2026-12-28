@@ -181,3 +181,21 @@ An early-return variant stops after 512 bytes on each stream. The owner
 must cancel and reap both children, charge 14 effects including cleanup
 and return provider failure. The original one-byte and denial tests still
 run against the same fixed executable.
+
+### Paged lifecycle HostCalls
+
+Use the patched Gen-10 CLI and process overlay described in
+bootstrap/gen10/README.md. Use an optimized CLI for the timing-sensitive
+writers. Build FILES from the current --sources export and use a VM
+checkout containing profiles/paged. On Linux with a user manager run
+
+    python3 -B tools/process_runtime/check_paged_live.py "$FILES" "$VM_REPO" "$OVERLAY_LIBRARY" "$PATCHED_CLI"
+
+The compiler seals intent 9 for ProcessPagedObservation on observe,
+cancel and reap. The VM paged_host entry reserves the requested byte
+limits jointly with the rest of the guest pool. The guest relays
+unpredictable tails from stdout and stderr after 1152, 2304, 3456
+and 4608 bytes. Only the test process is granted. The test also denies
+observation, supplies an invalid start intent, requests more pool space
+than remains and explicitly cancels both writers. The default flat
+entry cannot execute the new lifecycle result type.
