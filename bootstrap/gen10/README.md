@@ -686,8 +686,7 @@ named `cost` in separate libraries and executes their caller at the
 predicted 14-step budget. With Environment 2bd4059 and Stdlib f04c01f,
 `valid` has a successful reference execution range of 43 to 18,999 steps.
 The six reports from Commons coverage run 52380913429 returned true in
-2,678 to 2,727 steps. The application entry `run` remains unbounded by
-this analysis. These results concern source validation and say nothing
+2,678 to 2,727 steps. The application entry `run` is covered below. These results concern source validation and say nothing
 about whether Commons accepted a pressure.
 
 For a DERIVED row, read N from the named preheader value `countValue`.
@@ -714,9 +713,9 @@ charges agree. It does not fix the sequence length or the outside path.
 
 The compiler follows direct calls by semantic identity, counts repeated
 calls separately and joins alternative paths. It summarizes verified
-single-block countdowns in callees. Branch extremes can be infeasible
+countdowns in callees, including strictly nested regions. Branch extremes can be infeasible
 together, so the upper bound can be loose. Unsupported cycles, unresolved
-calls, host operations, analysis limits or arithmetic overflow leave the
+calls, unmodeled host operations, analysis limits or arithmetic overflow leave the
 inclusive field null while a local formula may still be available.
 
 Web token_valid spends 16 local steps and 64 in is_token_char per byte.
@@ -739,6 +738,27 @@ backedge separately from paths that return from the function. An early
 return can follow at most N - 1 updates. It skips the final header and
 exhaustion suffix. A directly failing block cannot contribute a successful
 return. A null estimate means the analysis could not bound the call.
+
+For nested loops, each inner countdown must have a verified header and
+decrement and fit entirely inside its parent region. Only exhaustion
+continues at the inner exit. A return bypasses all enclosing exits.
+The nested search test covers all 57 matrices of up to two Boolean rows
+of length zero through two. Its predicted and measured extrema are 7 and
+81 steps. Changing any guard or decrement invalidates the whole-call bound.
+
+The reference interpreter charges `structured_read` and `structured_write`
+one operation each with no child frame. The bound excludes provider time,
+I/O volume and durability. At Environment 2bd4059 and Stdlib f04c01f the
+pressure-sync entry spans 44 to 88,086,297 reference steps. This capacity
+ceiling can overestimate correlated branch costs. Replaying all six sources
+from Commons run 52380913429 took 23,946 steps with an explicit snapshot
+grant and reproduced the published plan byte for byte. The regression
+checks current, stale, missing, duplicate and malformed inputs:
+
+```bash
+python3 bootstrap/gen10/check_pressure_steps.py mncs \
+  ../mncs-environment/src/environment/pressure_sync.mncs ../mncs-stdlib/library
+```
 
 These bounds make no promise of success, failure cost or tightness for
 correlated conditions. Keep the execution budget and runtime traps.

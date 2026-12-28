@@ -1,0 +1,14 @@
+mncs 0.19;
+module proofs.nested_steps;
+
+fn search(rows: [[bool; up_to 2]; up_to 2]) -> (result: u64) {
+    iterate i over rows carrying total: u64 = 0 {
+        let row: [bool; up_to 2] = rows[i];
+        iterate j over row carrying n: u64 = total {
+            if row[j] { return n +% 50; } else {}
+            next n = n +% 1;
+        }
+        next total = n;
+    }
+    return total;
+}

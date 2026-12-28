@@ -51,3 +51,36 @@ with tempfile.TemporaryDirectory() as directory:
                 steps.append(result["steps"])
         assert bounds == dict(minSteps=min(steps), maxSteps=max(steps), exact=False), (name, bounds, steps)
         print(name, len(steps), min(steps), max(steps))
+
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / "nested.json"
+    request = Path(directory) / "request.json"
+    raw = run("canonicalize", Path(__file__).with_name("nested_steps.mncs"))["json"]
+    path.write_text(raw)
+    bounds = run("iteration-steps", path)["returningCalls"][0]["bounds"]
+    rows = [bits for n in range(3) for bits in itertools.product([False, True], repeat=n)]
+    steps = []
+    for count in range(3):
+        for matrix in itertools.product(rows, repeat=count):
+            values = [{"sequence": {"values": [{"boolean": {"value": v}} for v in row]}}
+                      for row in matrix]
+            req = dict(schema_version="0.1", arguments=[{"sequence": {"values": values}}],
+                       step_budget=bounds["maxSteps"],
+                       target=dict(module="proofs.nested_steps", function="search"))
+            request.write_text(json.dumps(req))
+            result = run("execute", path, request)
+            flat = sum(matrix, ())
+            expected = 50 + flat.index(True) if any(flat) else len(flat)
+            assert result["returned"][0]["integer"]["value"] == expected
+            steps.append(result["steps"])
+    assert len(steps) == 57
+    assert bounds == dict(minSteps=min(steps), maxSteps=max(steps), exact=False), (bounds, steps)
+    print("nested", len(steps), min(steps), max(steps))
+    for index, field in itertools.product(range(2), ["header", "backedge"]):
+        program = json.loads(raw)
+        body = program["functions"][0]["body"]
+        target = body["bounded_iterations"][index][field]
+        block = next(b for b in body["blocks"] if b["id"] == target)
+        block["operations"][-2]["kind"]["constant"]["value"] += 1
+        path.write_text(json.dumps(program))
+        assert run("iteration-steps", path)["returningCalls"][0]["bounds"] is None

@@ -1,6 +1,6 @@
 --- a/crates/mncs-model/src/obligations.rs
 +++ b/crates/mncs-model/src/obligations.rs
-@@ -4840,3 +4840,285 @@
+@@ -4840,3 +4840,329 @@
      }
      reached.then(|| evidence.into_iter().collect())
  }
@@ -59,11 +59,40 @@
 +                    let body = f.body.as_ref()?;
 +                    total = add_steps(total, self.path(function, body, &body.entry, depth + 1)?)?;
 +                }
++                // The interpreter charges these once in the enclosing block.
++                // No child frame is entered. Provider time is outside this metric.
++                BodyOperationKind::HostCall { operation, .. }
++                    if matches!(operation.as_str(), "structured_read" | "structured_write") => {}
 +                BodyOperationKind::HostCall { .. } => return None,
 +                _ => {}
 +            }
 +        }
 +        Some(total)
++    }
++
++    // Summarize only the countdown, excluding its exit block. A normal
++    // exhaustion continues in the caller's region, an early return bypasses it.
++    fn countdown(
++        &mut self,
++        body: &crate::FunctionBody,
++        it: &crate::BodyBoundedIteration,
++        header: StepRange,
++        depth: usize,
++    ) -> Option<TripPaths> {
++        let sequences = collect_body_sequence_bounds(body);
++        let (_, _, _, variable) = counted_shape(body, it, &sequences)?;
++        let paths = self.trip_paths(body, it, &it.body_entry, depth + 1, &mut BTreeMap::new())?;
++        let trip = add_steps(header, paths.continued?)?;
++        let n = u64::from(it.bound);
++        let repeated = (if variable { 0 } else { trip.0.checked_mul(n)? }, trip.1.checked_mul(n)?);
++        let returned = if let Some(early) = paths.returned {
++            let last = add_steps(header, early)?;
++            let previous = trip.1.checked_mul(n.checked_sub(1)?)?;
++            Some((last.0, previous.checked_add(last.1)?))
++        } else {
++            None
++        };
++        Some(TripPaths { continued: Some(add_steps(header, repeated)?), returned })
 +    }
 +
 +    // Within one iteration distinguish reaching its backedge from leaving
@@ -87,6 +116,31 @@
 +        let block = body.blocks.iter().find(|b| b.id == id)?;
 +        let local = u64::try_from(block.operations.len()).ok()?.checked_add(1)?;
 +        let here = add_steps((local, local), self.children(block, depth)?)?;
++        let mut nested = body.bounded_iterations.iter().filter(|inner| inner.header == id);
++        if let Some(inner) = nested.next() {
++            // Strict containment prevents recursive summaries of overlapping
++            // or self-referential metadata. Recheck the actual CFG at each level.
++            if nested.next().is_some() || inner.body_blocks.len() >= it.body_blocks.len()
++                || !inner.body_blocks.iter().all(|b| it.body_blocks.contains(b))
++                || !it.body_blocks.contains(&inner.preheader)
++                || !it.body_blocks.contains(&inner.exit)
++            {
++                return None;
++            }
++            let prefix = self.countdown(body, inner, here, depth)?;
++            let suffix = self.trip_paths(body, it, &inner.exit, depth + 1, memo)?;
++            let exhausted = prefix.continued?;
++            let prepend = |cost| match cost {
++                Some(range) => add_steps(exhausted, range).map(Some),
++                None => Some(None),
++            };
++            let paths = TripPaths {
++                continued: prepend(suffix.continued)?,
++                returned: join_steps(prefix.returned, prepend(suffix.returned)?),
++            };
++            memo.insert(id.to_owned(), Some(paths));
++            return Some(paths);
++        }
 +        let paths = match &block.terminator {
 +            Return { .. } => TripPaths { continued: None, returned: Some(here) },
 +            Failure { .. } => return None,
@@ -148,19 +202,9 @@
 +            {
 +                return None;
 +            }
-+            let sequences = collect_body_sequence_bounds(body);
-+            let (_, _, _, variable) = counted_shape(body, it, &sequences)?;
-+            let paths = self.trip_paths(body, it, &it.body_entry, depth, &mut BTreeMap::new())?;
-+            let trip = add_steps(here, paths.continued?)?;
-+            let n = u64::from(it.bound);
-+            let repeated = (if variable { 0 } else { trip.0.checked_mul(n)? }, trip.1.checked_mul(n)?);
++            let paths = self.countdown(body, it, here, depth)?;
 +            let exit = self.path(function, body, &it.exit, depth + 1)?;
-+            let mut result = add_steps(add_steps(here, repeated)?, exit)?;
-+            if let Some(early) = paths.returned {
-+                let last = add_steps(here, early)?;
-+                let previous = trip.1.checked_mul(n.checked_sub(1)?)?;
-+                result = (result.0.min(last.0), result.1.max(previous.checked_add(last.1)?));
-+            }
++            let result = join_steps(Some(add_steps(paths.continued?, exit)?), paths.returned)?;
 +            self.memo.insert(key, Some(result));
 +            return Some(result);
 +        }

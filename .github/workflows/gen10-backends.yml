@@ -119,6 +119,17 @@ jobs:
             src
             examples/tcp
           persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-environment
+          ref: 2bd40598f3414686bc57e7c988723ec36152b4aa
+          path: environment
+          sparse-checkout: src/environment
+          persist-credentials: false
+      - name: Check nested pressure reconciliation and structured effects
+        run: |
+          python3 compiler/bootstrap/gen10/check_pressure_steps.py bootstrap/target/debug/mncs \
+            environment/src/environment/pressure_sync.mncs stdlib/library
       - name: Verify imported proof roots and same-name call costs
         run: python3 compiler/bootstrap/gen10/check_import_steps.py bootstrap/target/debug/mncs
       - name: Exhaust early-return and repeated-call step ranges
