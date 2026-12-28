@@ -1,0 +1,25 @@
+mncs 0.12;
+module proofs.joins;
+fn choose(flag: bool) -> (result: f64) { return select(flag, 2.0, 4.0) * 3.0; }
+fn risk(flag: bool) -> (result: f64) { return select(flag, 1.0e308, 4.0) * 3.0; }
+fn bounds(a: [u64; 9], flag: bool, x: u64) -> (result: u64) { return a[select(flag, x & 3, x & 7) + 1]; }
+fn looped(a: [bool; 3]) -> (result: f64) {
+    iterate i over a carrying s: f64 = 1.0 {
+        next s = select(a[i], s, 2.0);
+    }
+    return s + 1.0;
+}
+fn unstable(a: [bool; 3], x: f64) -> (result: f64) {
+    iterate i over a carrying s: f64 = 1.0 {
+        next s = select(a[i], s, x);
+    }
+    return s + 1.0;
+}
+fn growing(a: [bool; 32]) -> (result: f64) {
+    iterate i over a carrying s: f64 = 1.0 {
+        next s = s * 2.0;
+    }
+    return s + 1.0;
+}
+fn pole(flag: bool) -> (result: f64) { return 1.0 / select(flag, 0.0, 1.0); }
+fn outside(a: [u64; 8], flag: bool, x: u64) -> (result: u64) { return a[select(flag, x & 3, x & 7) + 1]; }
