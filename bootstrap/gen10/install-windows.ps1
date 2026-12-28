@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $env:GIT_TERMINAL_PROMPT='0'
 $root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$work=Join-Path $root 'build-c9df3eb'
+$work=Join-Path $root 'build-a1d40b7'
 New-Item -ItemType Directory -Force $work | Out-Null
 function Invoke-Checked([string]$Program,[string[]]$Arguments) {
     & $Program @Arguments
@@ -19,7 +19,7 @@ function Get-Snapshot($Name,$Revision,[string[]]$Paths) {
     Invoke-Checked git (@('-C',$dir,'-c','core.autocrlf=false','checkout',$Revision,'--')+$Paths)
 }
 Get-Snapshot mncs-language f06513c35583ab74258b360ca4a903d9b487f14f @('Cargo.toml','Cargo.lock','crates','library')
-Get-Snapshot mncs-compiler c9df3ebc46c0d60aec9d0c0bad7e6348df04aa39 @('bootstrap/gen10')
+Get-Snapshot mncs-compiler a1d40b729a5c6005be97e764a0e4418e0d6dc34b @('bootstrap/gen10')
 Get-Snapshot mncs-stdlib 90eaa0c5a94355ab7f3ecaf46c0f93c79d62e4b0 @('library')
 Get-Snapshot mncs-test 312bb983067d60b160424fe5397e9a53b917dad5 @('native','native-applications','schemas','mncs-test.toml')
 Push-Location "$work\mncs-language"
@@ -40,7 +40,7 @@ try {
 } finally { Pop-Location }
 $ErrorActionPreference='Stop'
 $root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$work=Join-Path $root 'build-c9df3eb'
+$work=Join-Path $root 'build-a1d40b7'
 $bin=Join-Path $root 'bin'
 $cli=Join-Path $bin 'mncs-gen10.exe'
 $build=Join-Path $work 'mncs-language\target\release\mncs.exe'
