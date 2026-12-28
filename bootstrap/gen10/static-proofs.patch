@@ -16,7 +16,7 @@
  #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
  pub struct ObligationRecord {
      pub schema_version: String,
-@@ -298,9 +289,38 @@
+@@ -298,9 +289,42 @@
                          });
                      }
                  }
@@ -46,16 +46,20 @@
 +                        let finite = update_float_facts(operation, &mut floats, &mut guards);
                          let subject = operation.identity(namespace, &function.name, &block.id);
 +                        let relational = match &operation.kind {
-+                            BodyOperationKind::SequenceProject {bound: bound @ crate::SequenceBound::UpTo(_), evidence: crate::BoundsEvidence::RuntimeChecked { .. }}
++                            BodyOperationKind::ViewNarrow {source_cap, new_cap} =>
++                                narrow_span(body, block, operation, *source_cap, *new_cap, body_ranges,
++                                            &body_sequence_bounds, namespace, &function.name),
++                            BodyOperationKind::ViewConstruct {source_bound: bound, ..}
++                            | BodyOperationKind::SequenceProject {bound: bound @ crate::SequenceBound::UpTo(_), evidence: crate::BoundsEvidence::RuntimeChecked { .. }}
 +                            | BodyOperationKind::SequenceReplace {bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, ..}
 +                                if operation.operands.first().and_then(|id| body_sequence_bounds.get(id)) == Some(bound) =>
-+                                guarded_sequence_access(body, block, operation, bound, namespace, &function.name),
++                                guarded_sequence_access(body, block, operation, bound, body_ranges, &body_sequence_bounds, namespace, &function.name),
 +                            _ => None,
 +                        };
                          match &operation.kind {
                              BodyOperationKind::RecordConstruct { .. }
                              | BodyOperationKind::RecordProject { .. }
-@@ -379,6 +399,27 @@
+@@ -379,6 +403,27 @@
                                      ),
                                  });
                              }
@@ -83,7 +87,7 @@
                              // A checked-bound claim on a functional update is
                              // never established by elaboration (only
                              // projections discharge through checked indices);
-@@ -456,12 +497,17 @@
+@@ -456,12 +501,17 @@
                                                  })
                                                  == Some(bound)
                                      });
@@ -103,7 +107,7 @@
                                      dependencies.sort();
                                      dependencies.dedup();
                                      obligations.push(ObligationRecord {
-@@ -476,7 +522,7 @@
+@@ -476,7 +526,7 @@
                                              &subject,
                                          ),
                                          status: ObligationStatus::Pass,
@@ -112,7 +116,37 @@
                                          assumptions: function
                                              .assumptions
                                              .iter()
-@@ -550,21 +596,14 @@
+@@ -523,11 +573,24 @@
+                                 ..
+                             }
+                             | BodyOperationKind::SequenceProject { .. } => {}
+-                            // View range validity is checked at realization;
+-                            // the obligation stays UNKNOWN until discharged.
+-                            // Narrowing keeps the same requirement: the
+-                            // runtime span check is the check, and it is
+-                            // retained on every backend.
++                            // A proof records the checked span's validity. It does not
++                            // remove the runtime check or imply arbitrary narrowing.
++                            BodyOperationKind::ViewConstruct { .. } | BodyOperationKind::ViewNarrow { .. } if relational.is_some() => {
++                                let mut dependencies = relational.unwrap_or_default();
++                                dependencies.extend([function_identity.clone(), subject.clone()]);
++                                dependencies.sort();
++                                dependencies.dedup();
++                                obligations.push(ObligationRecord {
++                                    schema_version: OBLIGATION_SCHEMA_VERSION.to_owned(),
++                                    identity: body_obligation_id("view-range-valid", &subject),
++                                    requirement: requirement_id("view-range-valid", &subject),
++                                    subject,
++                                    status: ObligationStatus::Pass,
++                                    method: "language-proven-view-span".to_owned(),
++                                    assumptions: function.assumptions.iter().map(|a| assumption_id(namespace, a)).collect(),
++                                    dependencies, freshness: EvidenceFreshness::Current, fallback: None,
++                                });
++                            }
+                             BodyOperationKind::ViewConstruct { .. }
+                             | BodyOperationKind::ViewNarrow { .. } => {
+                                 let requirement = requirement_id("view-range-valid", &subject);
+@@ -550,21 +613,14 @@
                              BodyOperationKind::Float { .. }
                              | BodyOperationKind::FloatCompare { .. }
                              | BodyOperationKind::FloatIntrinsic { .. } => {
@@ -136,7 +170,7 @@
                                      assumptions: function
                                          .assumptions
                                          .iter()
-@@ -573,8 +612,8 @@
+@@ -573,8 +629,8 @@
                                          })
                                          .collect(),
                                      dependencies: vec![function_identity.clone(), subject],
@@ -147,7 +181,7 @@
                                          "retain the non-finite trap or prove finiteness upstream"
                                              .to_owned(),
                                      ),
-@@ -604,15 +643,16 @@
+@@ -604,15 +660,16 @@
                                      operation,
                                      operand_type,
                                      &body_constants,
@@ -166,7 +200,7 @@
                                      });
                                  let total_by_semantics = matches!(
                                      intent,
-@@ -634,7 +674,7 @@
+@@ -634,7 +691,7 @@
                                          operand_type,
                                          operator,
                                          op_intent,
@@ -175,7 +209,7 @@
                                      ),
                                      _ => false,
                                  };
-@@ -1264,18 +1304,171 @@
+@@ -1264,18 +1321,171 @@
  ///   the precise interval when it fits the destination, else the full
  ///   destination — execution past a checked operation implies no trap fired,
  ///   so the destination bound always holds downstream;
@@ -356,7 +390,7 @@
      let mut ranges: BTreeMap<String, (i128, i128)> = BTreeMap::new();
      let mut pinned: BTreeSet<String> = BTreeSet::new();
      let mut def_counts: BTreeMap<String, usize> = BTreeMap::new();
-@@ -1290,7 +1483,10 @@
+@@ -1290,7 +1500,10 @@
          for parameter in &block.parameters {
              pinned.insert(parameter.id.clone());
              if let Some(bounds) = scalar_value_bounds(&parameter.ty) {
@@ -368,7 +402,7 @@
              }
          }
      }
-@@ -1315,9 +1511,41 @@
+@@ -1315,9 +1528,41 @@
              }
          }
      }
@@ -411,7 +445,7 @@
                  crate::body::BodyOperationKind::Constant { value, ty } => {
                      for result in &operation.results {
                          if pinned.contains(&result.id) {
-@@ -1352,13 +1580,55 @@
+@@ -1352,13 +1597,55 @@
                          }
                      }
                  }
@@ -469,7 +503,7 @@
                          operator,
                          operation
                              .operands
-@@ -1392,10 +1662,32 @@
+@@ -1392,10 +1679,32 @@
              }
          }
      }
@@ -504,7 +538,7 @@
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1699,16 @@
+@@ -1407,6 +1716,16 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
@@ -521,7 +555,7 @@
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -1443,7 +1745,7 @@
+@@ -1443,7 +1762,7 @@
          return false;
      }
      let dest = integer_bounds(*operand_type);
@@ -530,7 +564,7 @@
          operator,
          operation
              .operands
-@@ -1482,12 +1784,8 @@
+@@ -1482,12 +1801,8 @@
  /// Push the explicit checked-division obligations for one scalar `div`/`mod`
  /// operation (ENG-PRESSURE-0008):
  ///
@@ -545,7 +579,7 @@
  ///
  /// Both obligations carry canonical digest-bound identities through the
  /// existing constructors, record the same function assumptions as every
-@@ -1506,6 +1804,7 @@
+@@ -1506,6 +1821,7 @@
      operation: &crate::BodyOperation,
      operand_type: &crate::IntegerType,
      body_constants: &BTreeMap<String, (i128, crate::IntegerType)>,
@@ -553,7 +587,7 @@
  ) {
      let assumptions: Vec<SemanticId> = function
          .assumptions
-@@ -1522,7 +1821,15 @@
+@@ -1522,7 +1838,15 @@
          .first()
          .and_then(|operand| body_constants.get(operand))
          .copied();
@@ -570,7 +604,7 @@
      push_single_obligation(
          obligations,
          function_identity,
-@@ -1530,7 +1837,11 @@
+@@ -1530,7 +1854,11 @@
          subject,
          "divisor-nonzero",
          divisor_nonzero,
@@ -583,7 +617,7 @@
          "runtime-checked-division",
          Some("retain the zero-divisor runtime guard"),
      );
-@@ -1538,7 +1849,7 @@
+@@ -1538,7 +1866,7 @@
          // Signed minimum for this width; only `MIN / -1` (and, by the same
          // conservative rule, `MIN % -1`) can overflow.
          let minimum = -(1_i128 << (operand_type.bits.saturating_sub(1)));
@@ -592,7 +626,7 @@
              && divisor.is_some_and(|(value, _)| {
                  value != -1 || dividend.is_some_and(|(dividend, _)| dividend != minimum)
              });
-@@ -1548,8 +1859,12 @@
+@@ -1548,8 +1876,12 @@
              &assumptions,
              subject,
              "signed-division-overflow",
@@ -607,7 +641,7 @@
              "runtime-checked-signed-division",
              Some("retain the signed-division-overflow runtime guard"),
          );
-@@ -2148,6 +2463,21 @@
+@@ -2148,6 +2480,21 @@
      }
 
      #[test]
@@ -629,7 +663,7 @@
      fn exact_sequence_clamp_refuses_empty_wrong_fallback_wrong_sequence_and_wrong_predicate() {
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
-@@ -2171,8 +2501,8 @@
+@@ -2171,8 +2518,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -640,7 +674,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2578,1708 @@
+@@ -2248,3 +2595,1846 @@
          );
      }
  }
@@ -2119,6 +2153,8 @@
 +    use_block: &crate::BodyBlock,
 +    access: &crate::BodyOperation,
 +    bound: &crate::SequenceBound,
++    ranges: &IntegerRanges,
++    sequences: &BTreeMap<String, crate::SequenceBound>,
 +    namespace: &str,
 +    function: &str,
 +) -> Option<Vec<SemanticId>> {
@@ -2127,6 +2163,7 @@
 +    let [sequence, index, ..] = access.operands.as_slice() else {
 +        return None;
 +    };
++    let view = matches!(access.kind, ViewConstruct { .. });
 +    if body.blocks.len() > 128
 +        || body
 +            .blocks
@@ -2134,10 +2171,11 @@
 +            .map(|b| b.operations.len())
 +            .sum::<usize>()
 +            > 512
-+        || !body
-+            .blocks
-+            .iter()
-+            .any(|b| matches!(b.terminator, ConditionalBranch { .. }))
++        || !view
++            && !body
++                .blocks
++                .iter()
++                .any(|b| matches!(b.terminator, ConditionalBranch { .. }))
 +        || !unique_body_names(body)
 +    {
 +        return None;
@@ -2251,7 +2289,7 @@
 +        }
 +        false
 +    };
-+    if !invariant(sequence) || !reaches(None) {
++    if (!view && !invariant(sequence)) || !reaches(None) {
 +        return None;
 +    }
 +    let mut guards = Vec::new();
@@ -2264,13 +2302,21 @@
 +            if reaches(Some((&b.id, truth))) {
 +                continue;
 +            }
-+            let mut terms = std::slice::from_ref(condition);
-+            if let Some(op) = def(condition) {
-+                if matches!(&op.kind,BooleanOp{operator} if operator==if truth{"and"}else{"or"}) {
-+                    terms = &op.operands;
++            // Only true conjunctions and false disjunctions establish
++            // every leaf. Bound traversal even for shared Boolean DAGs.
++            let mut terms = vec![condition];
++            let mut seen = BTreeSet::new();
++            while let Some(term) = terms.pop() {
++                if !seen.insert(term) {
++                    continue;
 +                }
-+            }
-+            for term in terms {
++                if let Some(op) = def(term) {
++                    if matches!(&op.kind,BooleanOp{operator} if operator==if truth{"and"}else{"or"})
++                    {
++                        terms.extend(&op.operands);
++                        continue;
++                    }
++                }
 +                if let Some((p, a, b)) = compare(term) {
 +                    match (p, truth) {
 +                        ("lt", true) | ("ge", false) => guards.push((a, b, true)),
@@ -2288,40 +2334,117 @@
 +            .iter()
 +            .any(|&(a, b, strict)| strict && same(id, a) && capped(b))
 +    };
-+    let proved = match bound {
-+        crate::SequenceBound::Exact(n) => guards.iter().any(|&(a, b, strict)| {
-+            same(index, a)
-+                && constant(b).is_some_and(|v| v < u64::from(*n) || (strict && v == u64::from(*n)))
-+        }),
-+        crate::SequenceBound::UpTo(_) if below(index) => true,
-+        crate::SequenceBound::UpTo(cap) => {
-+            // start < length proves the zero fallback valid. The independent
-+            // count bound rules out wrap in start+count. On the selected arm
-+            // i<count, so start+i is also exact and strictly below length.
-+            let op = defining_op(use_block, index)?;
-+            let (Select { .. }, [live, slot, zero]) = (&op.kind, op.operands.as_slice()) else {
-+                return None;
-+            };
-+            // Require the comparison and addition on this same loop visit.
-+            defining_op(use_block, live)?;
-+            defining_op(use_block, slot)?;
-+            let ("lt", i, count) = compare(live)? else {
-+                return None;
-+            };
-+            let (start, offset) = add(slot)?;
-+            constant(zero) == Some(0)
-+                && i == offset
-+                && below(start)
-+                && invariant(count)
-+                && guards.iter().any(|&(a, b, _)| {
-+                    same(a, count)
-+                        && constant(b).is_some_and(|max| max.checked_add(u64::from(*cap)).is_some())
-+                })
-+                && guards.iter().any(|&(a, b, _)| {
-+                    capped(b) && matches!(add(a),Some((s,n)) if same(s,start) && same(n,count))
-+                })
++    let proved = if let ViewConstruct { view_bound, .. } = &access.kind {
++        use crate::SequenceBound::{Exact, UpTo, UpToParam};
++        let [_, start, end] = access.operands.as_slice() else {
++            return None;
++        };
++        let interval = |id: &String| {
++            if let Some(op) = def(id) {
++                if let (SequenceLength { bound: b }, [src]) = (&op.kind, op.operands.as_slice()) {
++                    if sequences.get(src) != Some(b) {
++                        return None;
++                    }
++                    match b {
++                        Exact(n) => return Some((i128::from(*n), i128::from(*n))),
++                        UpTo(n) => return Some((0, i128::from(*n))),
++                        _ => {}
++                    }
++                }
++            }
++            ranges.get(id).copied()
++        };
++        let (lo, hi) = interval(start)?;
++        let (min_end, max_end) = interval(end)?;
++        if lo < 0 || hi < lo || min_end < 0 || max_end < min_end {
++            return None;
 +        }
-+        _ => false,
++        let within = |x: &String| {
++            invariant(sequence) && guards.iter().any(|&(a, b, _)| same(x, a) && length(b))
++        };
++        let ordered = hi <= min_end
++            || start == end
++            || (length(end) && within(start))
++            || guards
++                .iter()
++                .any(|&(a, b, _)| same(start, a) && same(end, b));
++        // A view's static capacity never supplies a lower bound on its
++        // actual length. Only a matching length read or guard can do so.
++        // min(a.len, b.len) fits either source. Bind both of the selected
++        // lengths to the comparison and to the same block visit.
++        let local_length = |id: &String| {
++            let op = defining_op(use_block, id)?;
++            let (SequenceLength { bound: b }, [src]) = (&op.kind, op.operands.as_slice()) else {
++                return None;
++            };
++            (sequences.get(src) == Some(b)).then_some(src)
++        };
++        let minimum = || {
++            let op = defining_op(use_block, end)?;
++            let (Select { .. }, [c, x, y]) = (&op.kind, op.operands.as_slice()) else {
++                return None;
++            };
++            defining_op(use_block, c)?;
++            let ("lt" | "le", a, b) = compare(c)? else {
++                return None;
++            };
++            let left = local_length(a)?;
++            let right = local_length(b)?;
++            Some(
++                local_length(x)? == left
++                    && local_length(y)? == right
++                    && (left == sequence || right == sequence),
++            )
++        };
++        let in_source = matches!(bound,Exact(n) if max_end <= i128::from(*n))
++            || max_end == 0
++            || length(end)
++            || within(end)
++            || minimum() == Some(true);
++        let fits = match view_bound {
++            UpTo(n) => max_end - lo <= i128::from(*n) || matches!(bound,Exact(m)|UpTo(m) if m<=n),
++            UpToParam(name) => bound.generic_param_name() == Some(name.as_str()),
++            _ => false,
++        };
++        ordered && in_source && fits
++    } else {
++        match bound {
++            crate::SequenceBound::Exact(n) => guards.iter().any(|&(a, b, strict)| {
++                same(index, a)
++                    && constant(b)
++                        .is_some_and(|v| v < u64::from(*n) || (strict && v == u64::from(*n)))
++            }),
++            crate::SequenceBound::UpTo(_) if below(index) => true,
++            crate::SequenceBound::UpTo(cap) => {
++                // start < length proves the zero fallback valid. The independent
++                // count bound rules out wrap in start+count. On the selected arm
++                // i<count, so start+i is also exact and strictly below length.
++                let op = defining_op(use_block, index)?;
++                let (Select { .. }, [live, slot, zero]) = (&op.kind, op.operands.as_slice()) else {
++                    return None;
++                };
++                // Require the comparison and addition on this same loop visit.
++                defining_op(use_block, live)?;
++                defining_op(use_block, slot)?;
++                let ("lt", i, count) = compare(live)? else {
++                    return None;
++                };
++                let (start, offset) = add(slot)?;
++                constant(zero) == Some(0)
++                    && i == offset
++                    && below(start)
++                    && invariant(count)
++                    && guards.iter().any(|&(a, b, _)| {
++                        same(a, count)
++                            && constant(b)
++                                .is_some_and(|max| max.checked_add(u64::from(*cap)).is_some())
++                    })
++                    && guards.iter().any(|&(a, b, _)| {
++                        capped(b) && matches!(add(a),Some((s,n)) if same(s,start) && same(n,count))
++                    })
++            }
++            _ => false,
++        }
 +    };
 +    if !proved {
 +        return None;
@@ -2348,6 +2471,55 @@
 +        );
 +    }
 +    Some(evidence)
++}
++
++// The source construction has its own obligation. If it succeeds, its
++// actual length is end-start. Prove only the additional narrowing here.
++fn narrow_span(
++    body: &crate::FunctionBody,
++    block: &crate::BodyBlock,
++    op: &crate::BodyOperation,
++    source_cap: u32,
++    new_cap: u32,
++    ranges: &IntegerRanges,
++    sequences: &BTreeMap<String, crate::SequenceBound>,
++    namespace: &str,
++    function: &str,
++) -> Option<Vec<SemanticId>> {
++    use crate::SequenceBound::UpTo;
++    let [view] = op.operands.as_slice() else {
++        return None;
++    };
++    if new_cap > source_cap
++        || sequences.get(view) != Some(&UpTo(source_cap))
++        || !unique_body_names(body)
++    {
++        return None;
++    }
++    let source = defining_op(block, view)?;
++    let (
++        BodyOperationKind::ViewConstruct {
++            source_bound,
++            view_bound,
++        },
++        [base, start, end],
++    ) = (&source.kind, source.operands.as_slice())
++    else {
++        return None;
++    };
++    if sequences.get(base) != Some(source_bound) || view_bound != &UpTo(source_cap) {
++        return None;
++    }
++    let &(lo, hi) = ranges.get(start)?;
++    let &(min_end, max_end) = ranges.get(end)?;
++    if lo < 0 || hi < lo || min_end < hi || max_end < min_end || max_end - lo > i128::from(new_cap)
++    {
++        return None;
++    }
++    Some(vec![
++        source.identity(namespace, function, &block.id),
++        crate::identity::block_id(namespace, function, &block.id),
++    ])
 +}
 --- a/crates/mncs-compiler/src/frontend.rs
 +++ b/crates/mncs-compiler/src/frontend.rs

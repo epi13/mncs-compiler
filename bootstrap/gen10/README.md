@@ -418,3 +418,19 @@ function cannot inherit the caller's invariant.
 
 Run check_guarded_sequences.py with the built CLI. The fixture covers
 three proofs, fourteen controls, three exact returns and a failing read.
+
+### View construction and narrowing
+
+For a slice [start..end], the Stage-0 obligation pass checks endpoint
+order, end against actual source length, and span against result capacity.
+An exact array provides its length. A bounded view provides only a ceiling.
+A matching actual length, a mandatory comparison, or the minimum of two
+matching lengths can prove a view endpoint. A symbolic capacity must come
+from the same source Nat. A subsequent narrowing has its own obligation
+and can use the span of a successful same-block construction.
+
+Run check_view_spans.py with the built CLI. The suite checks both obligations
+when a three-element slice is widened in length to four without changing
+its destination capacity. Construction still passes, narrowing stays
+UNKNOWN, and execution traps. The unguarded array prefix also stays UNKNOWN
+when the endpoint comes from an unrestricted parameter.
