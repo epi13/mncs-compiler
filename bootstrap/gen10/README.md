@@ -115,3 +115,23 @@ It checks four flat and eight paged running observations and two paged
 reaps. This extension targets the pinned bootstrap CLI. For compiled
 guests use VM 3b54504 or later with the optional paged_host profile.
 See the [live guest test](../../tools/process_runtime/README.md#paged-lifecycle-hostcalls).
+
+## Bounded application input
+
+Apply `application-stdin.patch` to the bootstrap index after the other
+CLI patches and before exporting the staged files for compilation.
+
+```sh
+git apply --cached ../compiler/bootstrap/gen10/application-stdin.patch
+git show :crates/mncs-cli/src/main.rs > crates/mncs-cli/src/main.rs
+cargo test --locked -p mncs-cli --bin mncs application_stdin_tests
+cargo build --locked --release -p mncs-cli
+python3 ../compiler/bootstrap/gen10/check_application_stdin.py target/release/mncs ../mncs-stdlib/library
+```
+
+An application descriptor can select an integer `stdin_limit` from 0
+through 4096 bytes. Omission retains 1024. Match the entry record's
+stdin capacity to the chosen limit. This is a whole-input interface.
+The launcher reads at most one extra byte to detect overflow and rejects
+an oversized input before calling the entry. Interactive terminals still
+supply empty input. No process, environment or filesystem grant is added.

@@ -1,0 +1,107 @@
+--- a/crates/mncs-cli/src/main.rs
++++ b/crates/mncs-cli/src/main.rs
+@@ -579,7 +579,8 @@
+ const APPLICATION_CONTEXT_MAX_ENVIRONMENT: usize = PROCESS_LAUNCH_VECTOR_CAPACITY;
+ const APPLICATION_CONTEXT_MAX_ENVIRONMENT_VALUE_BYTES: usize = 4096;
+ const APPLICATION_CONTEXT_MAX_ENVIRONMENT_BYTES: usize = MAX_ENVIRONMENT_BYTES;
+-const APPLICATION_CONTEXT_MAX_STDIN: usize = 1024;
++const APPLICATION_CONTEXT_DEFAULT_STDIN: usize = 1024;
++const APPLICATION_CONTEXT_MAX_STDIN: usize = 4096;
+ const APPLICATION_CONTEXT_MAX_CWD: usize = 1024;
+ const APPLICATION_IDENTITY_HASH_STEP_BUDGET: u64 = 500_000;
+ const APPLICATION_IDENTITY_HASH_PROFILE: &str = "0.14";
+@@ -624,6 +625,9 @@
+     profile: String,
+     #[serde(default)]
+     interface_identity: Option<String>,
++    /// Byte limit for the entry's typed stdin view. Absent preserves v1.
++    #[serde(default)]
++    stdin_limit: Option<usize>,
+     #[serde(default)]
+     libraries: Vec<String>,
+     /// Environment is opt-in and allow-listed.  A host process often has
+@@ -1001,6 +1005,10 @@
+         );
+         return Err(ExitCode::from(2));
+     }
++    if descriptor.stdin_limit.is_some_and(|limit| limit > APPLICATION_CONTEXT_MAX_STDIN) {
++        eprintln!("error: native application stdin_limit exceeds {APPLICATION_CONTEXT_MAX_STDIN} bytes");
++        return Err(ExitCode::from(2));
++    }
+     if descriptor.application_identity.is_empty()
+         || descriptor.application_identity.len() > 1024
+         || descriptor.source.is_empty()
+@@ -1392,6 +1400,7 @@
+         &options.application_arguments,
+         &descriptor.environment_keys,
+         options.launcher.is_none(),
++        descriptor.stdin_limit.unwrap_or(APPLICATION_CONTEXT_DEFAULT_STDIN),
+         &identity_hash_session,
+     ) {
+         Ok(context) => context,
+@@ -1528,11 +1537,43 @@
+     }
+ }
+
++fn read_application_stdin(input: impl Read, limit: usize) -> Result<Vec<u8>, String> {
++    if limit > APPLICATION_CONTEXT_MAX_STDIN {
++        return Err(format!("stdin limit exceeds {APPLICATION_CONTEXT_MAX_STDIN} bytes"));
++    }
++    let mut bytes = Vec::new();
++    input.take((limit + 1) as u64).read_to_end(&mut bytes)
++        .map_err(|error| format!("stdin could not be read: {error}"))?;
++    if bytes.len() > limit {
++        return Err(format!("stdin exceeds the {limit}-byte bound"));
++    }
++    Ok(bytes)
++}
++
++#[cfg(test)]
++mod application_stdin_tests {
++    use super::*;
++
++    #[test]
++    fn bounded_input_is_exact_and_reads_only_one_extra_byte() {
++        let bytes: Vec<u8> = (0..8192).map(|i| i as u8).collect();
++        for limit in [0, 1024, 1025, 4096] {
++            assert_eq!(read_application_stdin(&bytes[..limit], limit).unwrap(), bytes[..limit]);
++            let mut input = &bytes[..];
++            assert!(read_application_stdin(&mut input, limit).is_err());
++            assert_eq!(input.len(), bytes.len() - limit - 1);
++        }
++        assert!(read_application_stdin(&bytes[..], usize::MAX).is_err());
++        assert_eq!(APPLICATION_CONTEXT_DEFAULT_STDIN, 1024);
++    }
++}
++
+ fn application_context_host_value(
+     application_identity: &str,
+     application_arguments: &[String],
+     environment_keys: &[String],
+     consume_stdin: bool,
++    stdin_limit: usize,
+     identity_hash_session: &EmbedSession,
+ ) -> Result<HostExecutionValue, String> {
+     if application_arguments.len() > APPLICATION_CONTEXT_MAX_ARGV {
+@@ -1583,16 +1624,11 @@
+     // An interactive terminal without piped/redirected input waits on manual
+     // EOF rather than feeding request bytes; keep stdin empty instead of
+     // hanging non-interactive `run-app` invocations from shells or agents.
+-    let mut stdin = Vec::new();
+-    if consume_stdin && !io::stdin().is_terminal() {
+-        io::stdin()
+-            .take((APPLICATION_CONTEXT_MAX_STDIN + 1) as u64)
+-            .read_to_end(&mut stdin)
+-            .map_err(|error| format!("stdin could not be read: {error}"))?;
+-        if stdin.len() > APPLICATION_CONTEXT_MAX_STDIN {
+-            return Err("stdin exceeds the 1024-byte bound".to_owned());
+-        }
+-    }
++    let stdin = if consume_stdin && !io::stdin().is_terminal() {
++        read_application_stdin(io::stdin().lock(), stdin_limit)?
++    } else {
++        Vec::new()
++    };
+     let identity = native_application_identity_digest(identity_hash_session, application_identity)?;
+     let mut fields = BTreeMap::new();
+     fields.insert("application_identity".to_owned(), host_byte_view(&identity));

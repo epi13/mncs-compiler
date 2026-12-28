@@ -63,6 +63,7 @@ jobs:
           git apply --cached ../compiler/bootstrap/gen10/windows-publication.patch
           git apply --cached ../compiler/bootstrap/gen10/owned-admission.patch
           git apply --cached ../compiler/bootstrap/gen10/paged-observation.patch
+          git apply --cached ../compiler/bootstrap/gen10/application-stdin.patch
           for file in crates/mncs-compiler/src/frontend.rs crates/mncs-model/src/execution.rs crates/mncs-model/src/structured.rs crates/mncs-cli/src/main.rs crates/mncs-embed/src/lib.rs crates/mncs-embed/tests/embedding.rs; do
             git show ":$file" > "$file"
           done
@@ -78,6 +79,12 @@ jobs:
       - name: Build the patched Gen-10 CLI
         working-directory: bootstrap
         run: cargo build --locked -p mncs-cli
+      - name: Check typed application input and paged output
+        working-directory: bootstrap
+        run: |
+          cargo test --locked -p mncs-cli --bin mncs application_stdin_tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python ../compiler/bootstrap/gen10/check_application_stdin.py target/debug/mncs.exe ../mncs-stdlib/library
       - name: Publish the specialist G2 record twice
         working-directory: lineage
         run: python ../compiler/bootstrap/gen10/verify.py ../bootstrap/target/debug/mncs.exe
