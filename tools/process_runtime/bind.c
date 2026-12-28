@@ -29,6 +29,12 @@ static int send_all(int fd, const uint8_t *p, size_t n) {
 #ifndef MNCS_LIVE
 #error paired transport requires live mode
 #endif
+#ifndef MNCS_LANE_COUNT
+#define MNCS_LANE_COUNT 2
+#endif
+#if MNCS_LANE_COUNT < 2 || MNCS_LANE_COUNT > 4
+#error invalid streaming lane count
+#endif
 static char lane;
 static int paired_file(char kind, int flags) {
     char name[] = {lane, kind, 0};
@@ -129,7 +135,7 @@ int main(int argc, char **argv) {
     if (!argc || MNCS_PROGRAM[0] != '/' || stat(".", &dir) ||
         dir.st_uid != geteuid() || (dir.st_mode & 077) || !released()) return 111;
 #ifdef MNCS_PAIR
-    if (argc < 2 || (argv[1][0] != '0' && argv[1][0] != '1') || argv[1][1]) return 111;
+    if (argc < 2 || (argv[1][0] < '0' || argv[1][0] >= '0' + MNCS_LANE_COUNT) || argv[1][1]) return 111;
 #if !defined(MNCS_PAIR_ARGS) || defined(MNCS_WORKER_APP)
     if (argc != 2) return 111;
 #endif

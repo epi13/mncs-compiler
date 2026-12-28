@@ -111,3 +111,16 @@ results. A separate live guard consumes one of the 16 provider slots,
 forcing the group to cancel and reap the first 15 children after the
 last start is refused. The test also covers full cancellation and
 effect-free refusal of undersized allowances.
+
+### Four live bytecode children
+
+Build the paired transport with MNCS_LANE_COUNT=4 for the VM run_width
+profile. The default remains two lanes. To test with the native files
+compiler and a Linux user manager, run
+
+    python3 -B tools/process_runtime/check_lanes.py "$FILES" "$VM_REPO" "$STDLIB_LIBRARY" 4
+
+Each producer waits for acknowledgements from all four lanes before
+writing its remaining output. The test checks the eight 4096-byte
+spools, the first child's guest-visible prefixes and exit status, and
+cleanup after a denied observe. Omit the final argument for the pair.

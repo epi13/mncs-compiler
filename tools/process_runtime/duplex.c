@@ -27,7 +27,16 @@ int main(void) {
     struct timespec delay = {0, 10000000};
     struct stat st;
     for (int i = 0; i < 400; ++i) {
+#ifdef REQUIRE_FOUR
+        int ready = 1;
+        for (char j = '0'; j <= '3'; ++j) {
+            char name[] = {j, 'a', 0};
+            if (stat(name, &st) || !st.st_size) ready = 0;
+        }
+        if (ready) {
+#else
         if (!stat(tag == 'A' ? "1a" : "0a", &st) && st.st_size > 0) {
+#endif
             memset(data, tag, sizeof data);
             if (write(1, data, 4095) != 4095) return 3;
             memset(data, tag+32, sizeof data);
