@@ -16,7 +16,7 @@
  #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
  pub struct ObligationRecord {
      pub schema_version: String,
-@@ -298,8 +289,27 @@
+@@ -298,8 +289,19 @@
                          });
                      }
                  }
@@ -28,15 +28,7 @@
 +                };
 +                let mut entries = float_entries(body);
                  for block in &body.blocks {
-+                    let local;
-+                    let body_ranges = if let Some(overrides) = counted.get(&block.id) {
-+                        let mut limits = body_ranges.clone();
-+                        limits.extend(overrides.clone());
-+                        local = evaluate_ranges(body, &limits);
-+                        &local
-+                    } else {
-+                        &body_ranges
-+                    };
++                    let body_ranges = counted.get(&block.id).map(|r| r.as_ref()).unwrap_or(&body_ranges);
 +                    let mut guards = FloatGuards::new();
 +                    let mut floats = entries.remove(&block.id).unwrap_or_default();
                      for (operation_index, operation) in block.operations.iter().enumerate() {
@@ -44,7 +36,7 @@
                          let subject = operation.identity(namespace, &function.name, &block.id);
                          match &operation.kind {
                              BodyOperationKind::RecordConstruct { .. }
-@@ -456,12 +466,16 @@
+@@ -456,12 +458,16 @@
                                                  })
                                                  == Some(bound)
                                      });
@@ -63,7 +55,7 @@
                                      dependencies.sort();
                                      dependencies.dedup();
                                      obligations.push(ObligationRecord {
-@@ -476,7 +490,7 @@
+@@ -476,7 +482,7 @@
                                              &subject,
                                          ),
                                          status: ObligationStatus::Pass,
@@ -72,7 +64,7 @@
                                          assumptions: function
                                              .assumptions
                                              .iter()
-@@ -550,21 +564,14 @@
+@@ -550,21 +556,14 @@
                              BodyOperationKind::Float { .. }
                              | BodyOperationKind::FloatCompare { .. }
                              | BodyOperationKind::FloatIntrinsic { .. } => {
@@ -96,7 +88,7 @@
                                      assumptions: function
                                          .assumptions
                                          .iter()
-@@ -573,8 +580,8 @@
+@@ -573,8 +572,8 @@
                                          })
                                          .collect(),
                                      dependencies: vec![function_identity.clone(), subject],
@@ -107,7 +99,7 @@
                                          "retain the non-finite trap or prove finiteness upstream"
                                              .to_owned(),
                                      ),
-@@ -604,15 +611,16 @@
+@@ -604,15 +603,16 @@
                                      operation,
                                      operand_type,
                                      &body_constants,
@@ -126,7 +118,7 @@
                                      });
                                  let total_by_semantics = matches!(
                                      intent,
-@@ -634,7 +642,7 @@
+@@ -634,7 +634,7 @@
                                          operand_type,
                                          operator,
                                          op_intent,
@@ -135,7 +127,7 @@
                                      ),
                                      _ => false,
                                  };
-@@ -1264,18 +1272,171 @@
+@@ -1264,18 +1264,171 @@
  ///   the precise interval when it fits the destination, else the full
  ///   destination — execution past a checked operation implies no trap fired,
  ///   so the destination bound always holds downstream;
@@ -316,7 +308,7 @@
      let mut ranges: BTreeMap<String, (i128, i128)> = BTreeMap::new();
      let mut pinned: BTreeSet<String> = BTreeSet::new();
      let mut def_counts: BTreeMap<String, usize> = BTreeMap::new();
-@@ -1290,7 +1451,10 @@
+@@ -1290,7 +1443,10 @@
          for parameter in &block.parameters {
              pinned.insert(parameter.id.clone());
              if let Some(bounds) = scalar_value_bounds(&parameter.ty) {
@@ -328,7 +320,7 @@
              }
          }
      }
-@@ -1315,9 +1479,31 @@
+@@ -1315,9 +1471,31 @@
              }
          }
      }
@@ -360,7 +352,7 @@
                  crate::body::BodyOperationKind::Constant { value, ty } => {
                      for result in &operation.results {
                          if pinned.contains(&result.id) {
-@@ -1352,11 +1538,53 @@
+@@ -1352,11 +1530,53 @@
                          }
                      }
                  }
@@ -415,7 +407,7 @@
                      let dest = integer_bounds(*operand_type);
                      let interval = range_interval(
                          operator,
-@@ -1395,7 +1623,7 @@
+@@ -1395,7 +1615,7 @@
      ranges
  }
 
@@ -424,7 +416,7 @@
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1635,14 @@
+@@ -1407,6 +1627,14 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
@@ -439,7 +431,7 @@
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -1482,12 +1718,8 @@
+@@ -1482,12 +1710,8 @@
  /// Push the explicit checked-division obligations for one scalar `div`/`mod`
  /// operation (ENG-PRESSURE-0008):
  ///
@@ -454,7 +446,7 @@
  ///
  /// Both obligations carry canonical digest-bound identities through the
  /// existing constructors, record the same function assumptions as every
-@@ -1506,6 +1738,7 @@
+@@ -1506,6 +1730,7 @@
      operation: &crate::BodyOperation,
      operand_type: &crate::IntegerType,
      body_constants: &BTreeMap<String, (i128, crate::IntegerType)>,
@@ -462,7 +454,7 @@
  ) {
      let assumptions: Vec<SemanticId> = function
          .assumptions
-@@ -1522,7 +1755,15 @@
+@@ -1522,7 +1747,15 @@
          .first()
          .and_then(|operand| body_constants.get(operand))
          .copied();
@@ -479,7 +471,7 @@
      push_single_obligation(
          obligations,
          function_identity,
-@@ -1530,7 +1771,11 @@
+@@ -1530,7 +1763,11 @@
          subject,
          "divisor-nonzero",
          divisor_nonzero,
@@ -492,7 +484,7 @@
          "runtime-checked-division",
          Some("retain the zero-divisor runtime guard"),
      );
-@@ -1538,7 +1783,7 @@
+@@ -1538,7 +1775,7 @@
          // Signed minimum for this width; only `MIN / -1` (and, by the same
          // conservative rule, `MIN % -1`) can overflow.
          let minimum = -(1_i128 << (operand_type.bits.saturating_sub(1)));
@@ -501,7 +493,7 @@
              && divisor.is_some_and(|(value, _)| {
                  value != -1 || dividend.is_some_and(|(dividend, _)| dividend != minimum)
              });
-@@ -1548,8 +1793,12 @@
+@@ -1548,8 +1785,12 @@
              &assumptions,
              subject,
              "signed-division-overflow",
@@ -516,7 +508,7 @@
              "runtime-checked-signed-division",
              Some("retain the signed-division-overflow runtime guard"),
          );
-@@ -2148,6 +2397,21 @@
+@@ -2148,6 +2389,21 @@
      }
 
      #[test]
@@ -538,7 +530,7 @@
      fn exact_sequence_clamp_refuses_empty_wrong_fallback_wrong_sequence_and_wrong_predicate() {
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
-@@ -2171,8 +2435,8 @@
+@@ -2171,8 +2427,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -549,7 +541,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2512,763 @@
+@@ -2248,3 +2504,824 @@
          );
      }
  }
@@ -952,7 +944,7 @@
 +fn counted_limits(
 +    body: &crate::FunctionBody,
 +    base: &IntegerRanges,
-+) -> BTreeMap<String, IntegerRanges> {
++) -> BTreeMap<String, std::rc::Rc<IntegerRanges>> {
 +    let mut limits = BTreeMap::new();
 +    if body.bounded_iterations.is_empty() || body.bounded_iterations.len() > 16 {
 +        return limits;
@@ -960,17 +952,22 @@
 +    let sequences = collect_body_sequence_bounds(body);
 +    for it in &body.bounded_iterations {
 +        if let Some((active, exhausted)) = counted_state(body, it, base, &sequences) {
-+            if limits.contains_key(&it.body_entry) || limits.contains_key(&it.exit) {
++            // One analysis per phase, shared across all branch arms.
++            let mut phase = base.clone();
++            phase.insert(it.header_state.clone(), active);
++            phase.insert(it.header_counter.clone(), (1, i128::from(it.bound)));
++            let inside = std::rc::Rc::new(evaluate_ranges(body, &phase));
++            for id in &it.body_blocks {
++                if limits.insert(id.clone(), inside.clone()).is_some() {
++                    return BTreeMap::new();
++                }
++            }
++            let mut phase = base.clone();
++            phase.insert(it.exit_state.clone(), exhausted);
++            let outside = std::rc::Rc::new(evaluate_ranges(body, &phase));
++            if limits.insert(it.exit.clone(), outside).is_some() {
 +                return BTreeMap::new();
 +            }
-+            limits.insert(
-+                it.body_entry.clone(),
-+                IntegerRanges::from([(it.header_state.clone(), active)]),
-+            );
-+            limits.insert(
-+                it.exit.clone(),
-+                IntegerRanges::from([(it.exit_state.clone(), exhausted)]),
-+            );
 +        }
 +    }
 +    limits
@@ -994,13 +991,14 @@
 +    let find = |id: &str| body.blocks.iter().find(|b| b.id == id);
 +    let pre = find(&it.preheader)?;
 +    let header = find(&it.header)?;
-+    let step = find(&it.body_entry)?;
++    let entry = find(&it.body_entry)?;
++    let step = find(&it.backedge)?;
 +    let exit = find(&it.exit)?;
 +    let ids = [&pre.id, &header.id, &step.id, &exit.id];
 +    if ids.into_iter().collect::<BTreeSet<_>>().len() != 4
-+        || it.body_entry != it.backedge
++        || !counted_region(body, it)
 +        || ids[1..].contains(&&body.entry)
-+        || !step.parameters.is_empty()
++        || !entry.parameters.is_empty()
 +    {
 +        return None;
 +    }
@@ -1031,7 +1029,7 @@
 +        }
 +    }
 +    let count = |id: &String| incoming.iter().filter(|t| **t == id).count();
-+    if count(&header.id) != 2 || count(&step.id) != 1 || count(&exit.id) != 1 {
++    if count(&header.id) != 2 || count(&entry.id) != 1 || count(&exit.id) != 1 {
 +        return None;
 +    }
 +    let Branch { target, arguments } = &pre.terminator else {
@@ -1066,7 +1064,7 @@
 +    else {
 +        return None;
 +    };
-+    if then_target != &step.id
++    if then_target != &entry.id
 +        || !then_arguments.is_empty()
 +        || else_target != &exit.id
 +        || else_arguments.as_slice() != std::slice::from_ref(&state.id)
@@ -1313,3 +1311,98 @@
 +        }
 +    }
 +}
++
++// Require an exact single-entry region. A return or failure does not reach
++// exhaustion. Every continuing path must go through the declared backedge.
++fn counted_region(body: &crate::FunctionBody, it: &crate::BodyBoundedIteration) -> bool {
++    use crate::BodyTerminator::*;
++    let members: BTreeSet<_> = it.body_blocks.iter().collect();
++    if members.len() != it.body_blocks.len()
++        || !members.contains(&it.body_entry)
++        || !members.contains(&it.backedge)
++        || [&body.entry, &it.preheader, &it.header, &it.exit]
++            .iter()
++            .any(|id| members.contains(*id))
++    {
++        return false;
++    }
++    let mut edges = BTreeMap::new();
++    for block in &body.blocks {
++        let targets = match &block.terminator {
++            Branch { target, .. } => vec![target],
++            ConditionalBranch {
++                then_target,
++                else_target,
++                ..
++            } => vec![then_target, else_target],
++            Return { .. } | Failure { .. } => vec![],
++        };
++        for &target in &targets {
++            match (members.contains(&block.id), members.contains(target)) {
++                (false, true) if block.id != it.header || target != &it.body_entry => return false,
++                (true, false) if block.id != it.backedge || target != &it.header => return false,
++                _ => {}
++            }
++        }
++        if members.contains(&block.id) {
++            edges.insert(&block.id, targets);
++        }
++    }
++    let mut pending = vec![&it.body_entry];
++    let mut reached = BTreeSet::new();
++    while let Some(id) = pending.pop() {
++        if !reached.insert(id) {
++            continue;
++        }
++        let Some(targets) = edges.get(id) else {
++            return false;
++        };
++        pending.extend(
++            targets
++                .iter()
++                .copied()
++                .filter(|target| members.contains(target)),
++        );
++    }
++    reached == members
++}
+--- a/crates/mncs-compiler/src/frontend.rs
++++ b/crates/mncs-compiler/src/frontend.rs
+@@ -6271,7 +6271,8 @@
+                 self.current = self.index_of(&then_id);
+                 env.push();
+                 self.elaborate_statements(then_body, env, diagnostics);
+-                if self.block_is_open() {
++                let then_open = self.block_is_open();
++                if then_open {
+                     self.blocks[self.current].terminator = BodyTerminator::Branch {
+                         target: join_id.clone(),
+                         arguments: Vec::new(),
+@@ -6281,14 +6282,25 @@
+                 self.current = self.index_of(&else_id);
+                 env.push();
+                 self.elaborate_statements(else_body, env, diagnostics);
+-                if self.block_is_open() {
++                let else_open = self.block_is_open();
++                if else_open {
+                     self.blocks[self.current].terminator = BodyTerminator::Branch {
+                         target: join_id.clone(),
+                         arguments: Vec::new(),
+                     };
+                 }
+                 env.pop();
+-                self.current = self.index_of(&join_id);
++                let join = self.index_of(&join_id);
++                if then_open || else_open {
++                    self.current = join;
++                } else {
++                    // Both arms terminate. Keep the current arm closed and
++                    // discard the reserved join before recording loop blocks.
++                    self.blocks.remove(join);
++                    if self.current > join {
++                        self.current -= 1;
++                    }
++                }
+             }
+             AstStmt::BoundedIteration { .. } => {
+                 self.elaborate_bounded_iteration(statement, env, diagnostics);

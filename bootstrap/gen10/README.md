@@ -160,7 +160,8 @@ mncs-gen10 test "$env:LOCALAPPDATA\MNCS-Gen10\build-652de54\gen10-path.mncs" --l
 
 Apply `static-proofs.patch` after the runtime patches in the pinned Language
 checkout. For an index-only application also materialize
-`crates/mncs-model/src/obligations.rs` from the index before building.
+`crates/mncs-model/src/obligations.rs` and `crates/mncs-compiler/src/frontend.rs`
+from the index before building.
 
 ```bash
 git apply ../compiler/bootstrap/gen10/static-proofs.patch
@@ -171,6 +172,7 @@ python3 ../compiler/bootstrap/gen10/check_proof_joins.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_interval_cases.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_loop_bounds.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_counted_ranges.py target/debug/mncs
+python3 ../compiler/bootstrap/gen10/check_region_ranges.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_guarded_ranges.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_finite_guards.py target/debug/mncs
 ```
@@ -289,7 +291,7 @@ remain active. Inspect uncertain transport failures before retrying with
 
 ### Counted integer loops
 
-For single-block additive or subtractive loops, the checker validates the
+For additive or subtractive loops, the checker validates the
 initial counter against a constant or an exact sequence length, the positive
 counter test, the decrement, all incoming edges and the exhaustion argument.
 It computes separate intervals for the state before each update and after
@@ -312,3 +314,11 @@ representable value, including around signed zero. A positive subnormal can
 still overflow a reciprocal. The comparison's own obligation stays open for
 opaque inputs, as do unsafe eagerly evaluated expressions. The checker clears
 local comparison facts on conflicting definitions or after 64 live guards.
+
+For multi-block loops, the declared body must match the reachable region.
+The header is the only entry and every continuing path goes through the
+declared backedge. Early returns can use the pre-update interval. Only the
+header's exhaustion branch receives the final state. Each phase shares one
+range analysis across its blocks. A missing block, extra member or alternate
+path to exhaustion disables this refinement. When both arms of an if
+terminate, the frontend discards the unused join before recording the region.

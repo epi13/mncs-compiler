@@ -1,0 +1,39 @@
+mncs 0.13;
+module proofs.regions;
+fn find(a: [bool; 32], b: [u64; 33]) -> (result: u64) {
+    iterate i over a carrying s: u64 = 0 {
+        if a[i] { return b[s]; } else {}
+        next s = s + 1;
+    }
+    return b[s];
+}
+fn last(a: [bool; 32], b: [u64; 32]) -> (result: u64) {
+    iterate i over a carrying s: u64 = 0 {
+        if a[i] { return b[s]; } else {}
+        next s = s + 1;
+    }
+    return b[s];
+}
+fn short(a: [bool; 32], b: [u64; 31]) -> (result: u64) {
+    iterate i over a carrying s: u64 = 0 {
+        if a[i] { return b[s]; } else {}
+        next s = s + 1;
+    }
+    return b[s];
+}
+fn nested(a: [bool; 32], b: [u64; 65], x: bool) -> (result: u64) {
+    iterate i over a carrying s: u64 = 64 {
+        if a[i] {
+            if x { return b[s]; } else { return b[s - 1]; }
+        } else {}
+        next s = s - 2;
+    }
+    return b[s];
+}
+fn overflow(a: [bool; 16]) -> (result: u8) {
+    iterate i over a carrying s: u8 = 240 {
+        if a[i] { return s; } else {}
+        next s = s + 1;
+    }
+    return s;
+}
