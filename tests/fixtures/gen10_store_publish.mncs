@@ -1,0 +1,48 @@
+mncs 0.19;
+module gen10.store_publish;
+use mncs.platform.fs_durable.v1 as fsd;
+
+// The caller serializes writers. Never treat a matching prefix as a retry.
+fn put(name: [byte; up_to 64], data: [byte; up_to 64]) -> (result: u64)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    let idx: u64 = fsd.fs_find_entry(name);
+    if idx < 1024 {
+        if fs_entry_kind_at(idx) != 0 { return 2; }
+        if fs_entry_size_at(idx) != data.len { return 3; }
+        let stored: [byte; up_to 64] = fs_read_bytes_at(idx, 0, data.len);
+        if !fsd.bytes_eq_64(stored, data) { return 3; }
+        return 1;
+    }
+    let receipt: fsd.DurableOpReceipt = fsd.fs_durable_create(name, data);
+    if receipt.status != 0 || receipt.sync_barriers != 1 || !receipt.verified_readback { return 5; }
+    return 0;
+}
+
+fn publish() -> (result: u64)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    let a: [byte; up_to 64] = [97];
+    let b: [byte; up_to 64] = [98];
+    let head: [byte; up_to 64] = [104,101,97,100];
+    let tmp: [byte; up_to 64] = [116,109,112];
+    let first: u64 = put(a, [65,0,66]);
+    if first > 1 { return 10 +% first; }
+    let second: u64 = put(b, [0,255]);
+    if second > 1 { return 20 +% second; }
+    if put(a, [65,0,66]) != 1 { return 31; }
+    if put(a, [65,0,67]) != 3 { return 32; }
+    if put(a, [65,0]) != 3 { return 33; }
+    let r: fsd.DurableOpReceipt = fsd.fs_durable_replace(head, tmp, [2,0,0,0,0,0,0,0], 8, true);
+    if r.status != 0 { return 40 +% r.status; }
+    if r.sync_barriers != 2 || !r.verified_readback { return 50; }
+    if fs_list_count() != 3 || fsd.fs_find_entry(tmp) != 1024 { return 51; }
+    if fsd.fs_find_entry(a) >= 1024 || fsd.fs_find_entry(b) >= 1024 || fsd.fs_find_entry(head) >= 1024 { return 52; }
+    return first +% second;
+}

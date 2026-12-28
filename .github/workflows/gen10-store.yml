@@ -1,0 +1,42 @@
+name: Gen-10 Store publication
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/gen10-store.yml'
+      - 'tests/fixtures/gen10_store_publish.mncs'
+      - 'tests/fixtures/gen10_fs_create.mncs'
+      - 'tools/check_store_publication.py'
+      - 'bootstrap/gen10/apply-unix.sh'
+      - 'bootstrap/gen10/*.patch'
+permissions:
+  contents: read
+jobs:
+  store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: compiler
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-language
+          ref: f06513c35583ab74258b360ca4a903d9b487f14f
+          path: bootstrap
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-platform
+          ref: 13425a6dbfd361b92ba5eeb639122d753870c476
+          path: platform
+          sparse-checkout: src
+          persist-credentials: false
+      - name: Build patched CLI
+        working-directory: bootstrap
+        run: |
+          bash ../compiler/bootstrap/gen10/apply-unix.sh
+          CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p mncs-cli --bin mncs
+      - name: Check exact bytes, retry, directory barriers and refusal paths
+        run: python3 compiler/tools/check_store_publication.py bootstrap/target/debug/mncs "$PWD/platform/src"

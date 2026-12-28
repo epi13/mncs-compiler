@@ -727,3 +727,17 @@ This evidence covers three sequences in the identified relocatable ELF.
 It does not describe a linked binary, optimized builds, other targets,
 constant-time execution or whole-function control flow. It grants no
 source-level promise and does not change the exact iteration cost verdicts.
+
+### Store P2-004 publication qualification
+
+On Linux, run `python3 tools/check_store_publication.py /path/to/mncs /path/to/mncs-platform/src`
+with the patched CLI and Platform 13425a6. The MNCS fixture receives a single
+private filesystem root. One writer creates two binary chunks, distinguishes
+retries from conflicting bytes and atomically replaces an eight-byte head.
+The driver checks bytes, effect order, directory sync receipts, cold retry
+and preservation of a foreign chunk even when its prefix matches.
+
+This test assumes serialized writers. A concurrent creator between lookup
+and exclusive open can still cause an invalid request. The raw collision
+control records that limitation. No general non-trapping status contract,
+in-place truncate, or crash recovery claim follows from this probe.
