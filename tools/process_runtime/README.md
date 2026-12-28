@@ -124,3 +124,16 @@ Each producer waits for acknowledgements from all four lanes before
 writing its remaining output. The test checks the eight 4096-byte
 spools, the first child's guest-visible prefixes and exit status, and
 cleanup after a denied observe. Omit the final argument for the pair.
+
+### Standard paged capture
+
+With the native files compiler, VM checkout, standard library and
+mncs-gen10 on PATH, exercise the live ProcessCapture guest on Linux with
+
+    python3 -B tools/process_runtime/check_pages.py "$FILES" "$VM_REPO" "$STDLIB_LIBRARY"
+
+The VM run_capture entry point binds the approved image to the nested
+ProcessCapture result for operation 32. Use the regular run entry point
+for ProcessResult. Both use the same MNCS_LIVE adapter. The guest can
+index up to 4096 bytes per stream in the capture profile. Requests beyond
+that limit are refused before launch.
