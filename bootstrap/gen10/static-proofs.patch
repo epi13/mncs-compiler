@@ -566,7 +566,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2524,1066 @@
+@@ -2248,3 +2524,1085 @@
          );
      }
  }
@@ -981,6 +981,20 @@
 +
 +// The header also executes once after the last update. Keep its tighter
 +// positive-counter state local to the body and bind exhaustion separately.
++// Region metadata need not be stored in execution order. Follow direct
++// exhaustion edges only. Cyclic dependencies receive no chained proof.
++// Both callers cap the number of regions at sixteen.
++fn ordered_counts(body: &crate::FunctionBody) -> Vec<&crate::BodyBoundedIteration> {
++    let mut pending: Vec<_> = body.bounded_iterations.iter().collect();
++    let mut ordered = Vec::new();
++    while let Some(index) = pending.iter().position(|it| {
++        !pending.iter().any(|prior| prior.exit == it.preheader)
++    }) {
++        ordered.push(pending.remove(index));
++    }
++    ordered
++}
++
 +fn counted_limits(
 +    body: &crate::FunctionBody,
 +    base: &IntegerRanges,
@@ -990,7 +1004,9 @@
 +        return limits;
 +    }
 +    let sequences = collect_body_sequence_bounds(body);
-+    for it in &body.bounded_iterations {
++    let mut exits = BTreeMap::<_, std::rc::Rc<IntegerRanges>>::new();
++    for it in ordered_counts(body) {
++        let base = exits.get(&it.preheader).map_or(base, |facts| facts.as_ref());
 +        if let Some((active, exhausted)) = counted_state(body, it, base, &sequences) {
 +            // One analysis per phase, shared across all branch arms.
 +            let mut phase = base.clone();
@@ -1005,6 +1021,7 @@
 +            let mut phase = base.clone();
 +            phase.insert(it.exit_state.clone(), exhausted);
 +            let outside = std::rc::Rc::new(evaluate_ranges(body, &phase));
++            exits.insert(it.exit.clone(), outside.clone());
 +            if limits.insert(it.exit.clone(), outside).is_some() {
 +                return BTreeMap::new();
 +            }
@@ -1162,14 +1179,14 @@
 +    }
 +    let sequences = collect_body_sequence_bounds(body);
 +    let mut budget = 65536usize;
-+    for it in &body.bounded_iterations {
++    for it in ordered_counts(body) {
 +        if !matches!(it.state_type, crate::BodyType::Float(_)) {
 +            continue;
 +        }
 +        let Some((pre, step, next)) = counted_shape(body, it, &sequences) else {
 +            continue;
 +        };
-+        let Some((active, exhausted)) = replay_float(it, pre, step, next, &mut budget) else {
++        let Some((active, exhausted)) = replay_float(it, pre, step, next, entries.get(&pre.id), &mut budget) else {
 +            continue;
 +        };
 +        for id in &it.body_blocks {
@@ -1190,12 +1207,14 @@
 +    pre: &crate::BodyBlock,
 +    step: &crate::BodyBlock,
 +    next: &str,
++    incoming: Option<&FloatFacts>,
 +    budget: &mut usize,
 +) -> Option<(FloatSet, FloatSet)> {
 +    // Only carry values established before this loop. Unknown parameters,
 +    // arbitrary calls and loads never become constants by iteration.
 +    *budget = budget.checked_sub(pre.operations.len())?;
-+    let mut initial = FloatFacts::new();
++    *budget = budget.checked_sub(incoming.map_or(0, FloatFacts::len))?;
++    let mut initial = incoming.cloned().unwrap_or_default();
 +    let mut guards = FloatGuards::new();
 +    for op in &pre.operations {
 +        update_float_facts(op, &mut initial, &mut guards);

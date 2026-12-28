@@ -177,6 +177,7 @@ python3 ../compiler/bootstrap/gen10/check_guarded_ranges.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_finite_guards.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_branch_ranges.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_finite_recurrences.py target/debug/mncs
+python3 ../compiler/bootstrap/gen10/check_chain.py target/debug/mncs
 ```
 
 Binary64 values propagate in at most three closed intervals per value.
@@ -348,3 +349,8 @@ active states. Only counter exhaustion receives the final range. Replay
 skips bodies with more than 16 bounded loops and shares 65,536 work units
 across a body. An opaque update, possible overflow or insufficient budget
 discards that replay. Ordinary dataflow and runtime checks still apply.
+
+When one countdown exits directly into the next preheader, the second
+analysis can use the exhausted integer or binary64 range, including
+arithmetic in that shared block. The compiler follows control edges
+independently of metadata order. Cycles receive no chained proof.

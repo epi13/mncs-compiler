@@ -113,6 +113,9 @@ jobs:
       - name: Verify counted floating-point recurrences
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_finite_recurrences.py target/debug/mncs.exe
+      - name: Verify chained loop ranges and bounds
+        working-directory: bootstrap
+        run: python ../compiler/bootstrap/gen10/check_chain.py target/debug/mncs.exe
       - name: Check typed application input and paged output
         working-directory: bootstrap
         run: |
