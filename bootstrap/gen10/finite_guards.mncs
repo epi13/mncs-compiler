@@ -1,0 +1,17 @@
+mncs 0.13;
+module proofs.finiteguards;
+fn lower(x: f64) -> (result: f64) { return 1.0 / select(x >= 1.0, x, 1.0); }
+fn subnormal(x: f64) -> (result: f64) { return 1.0 / select(x > 0.0, x, 1.0); }
+fn zero(x: f64) -> (result: f64) { return 1.0 / select(x >= 0.0, x, 1.0); }
+fn reversed(x: f64) -> (result: f64) { return 1.0 / select(1.0 > x, 1.0, x); }
+fn clamp(x: f64) -> (result: f64) {
+    let lo: f64 = select(x < 0.0, 0.0, x);
+    let hi: f64 = select(lo > 1.0, 1.0, lo);
+    return hi * 2.0;
+}
+fn foreign(x: f64, y: f64) -> (result: f64) { return 1.0 / select(x >= 1.0, y, 1.0); }
+fn eager(x: f64) -> (result: f64) { return select(x >= 1.0, 1.0 / x, 1.0); }
+fn local(flag: bool) -> (result: f64) {
+    let x: f64 = select(flag, 0.0, 2.0);
+    return 1.0 / select(x == 0.0, 1.0, x);
+}

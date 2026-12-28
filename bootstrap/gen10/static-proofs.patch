@@ -16,7 +16,7 @@
  #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
  pub struct ObligationRecord {
      pub schema_version: String,
-@@ -298,8 +289,26 @@
+@@ -298,8 +289,27 @@
                          });
                      }
                  }
@@ -37,13 +37,14 @@
 +                    } else {
 +                        &body_ranges
 +                    };
++                    let mut guards = FloatGuards::new();
 +                    let mut floats = entries.remove(&block.id).unwrap_or_default();
                      for (operation_index, operation) in block.operations.iter().enumerate() {
-+                        let finite = update_float_facts(operation, &mut floats);
++                        let finite = update_float_facts(operation, &mut floats, &mut guards);
                          let subject = operation.identity(namespace, &function.name, &block.id);
                          match &operation.kind {
                              BodyOperationKind::RecordConstruct { .. }
-@@ -456,12 +465,16 @@
+@@ -456,12 +466,16 @@
                                                  })
                                                  == Some(bound)
                                      });
@@ -62,7 +63,7 @@
                                      dependencies.sort();
                                      dependencies.dedup();
                                      obligations.push(ObligationRecord {
-@@ -476,7 +489,7 @@
+@@ -476,7 +490,7 @@
                                              &subject,
                                          ),
                                          status: ObligationStatus::Pass,
@@ -71,7 +72,7 @@
                                          assumptions: function
                                              .assumptions
                                              .iter()
-@@ -550,21 +563,14 @@
+@@ -550,21 +564,14 @@
                              BodyOperationKind::Float { .. }
                              | BodyOperationKind::FloatCompare { .. }
                              | BodyOperationKind::FloatIntrinsic { .. } => {
@@ -95,7 +96,7 @@
                                      assumptions: function
                                          .assumptions
                                          .iter()
-@@ -573,8 +579,8 @@
+@@ -573,8 +580,8 @@
                                          })
                                          .collect(),
                                      dependencies: vec![function_identity.clone(), subject],
@@ -106,7 +107,7 @@
                                          "retain the non-finite trap or prove finiteness upstream"
                                              .to_owned(),
                                      ),
-@@ -604,15 +610,16 @@
+@@ -604,15 +611,16 @@
                                      operation,
                                      operand_type,
                                      &body_constants,
@@ -125,7 +126,7 @@
                                      });
                                  let total_by_semantics = matches!(
                                      intent,
-@@ -634,7 +641,7 @@
+@@ -634,7 +642,7 @@
                                          operand_type,
                                          operator,
                                          op_intent,
@@ -134,7 +135,7 @@
                                      ),
                                      _ => false,
                                  };
-@@ -1264,18 +1271,171 @@
+@@ -1264,18 +1272,171 @@
  ///   the precise interval when it fits the destination, else the full
  ///   destination — execution past a checked operation implies no trap fired,
  ///   so the destination bound always holds downstream;
@@ -315,7 +316,7 @@
      let mut ranges: BTreeMap<String, (i128, i128)> = BTreeMap::new();
      let mut pinned: BTreeSet<String> = BTreeSet::new();
      let mut def_counts: BTreeMap<String, usize> = BTreeMap::new();
-@@ -1290,7 +1450,10 @@
+@@ -1290,7 +1451,10 @@
          for parameter in &block.parameters {
              pinned.insert(parameter.id.clone());
              if let Some(bounds) = scalar_value_bounds(&parameter.ty) {
@@ -327,7 +328,7 @@
              }
          }
      }
-@@ -1315,9 +1478,31 @@
+@@ -1315,9 +1479,31 @@
              }
          }
      }
@@ -359,7 +360,7 @@
                  crate::body::BodyOperationKind::Constant { value, ty } => {
                      for result in &operation.results {
                          if pinned.contains(&result.id) {
-@@ -1352,11 +1537,53 @@
+@@ -1352,11 +1538,53 @@
                          }
                      }
                  }
@@ -414,7 +415,7 @@
                      let dest = integer_bounds(*operand_type);
                      let interval = range_interval(
                          operator,
-@@ -1395,7 +1622,7 @@
+@@ -1395,7 +1623,7 @@
      ranges
  }
 
@@ -423,7 +424,7 @@
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1634,14 @@
+@@ -1407,6 +1635,14 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
@@ -438,7 +439,7 @@
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -1482,12 +1717,8 @@
+@@ -1482,12 +1718,8 @@
  /// Push the explicit checked-division obligations for one scalar `div`/`mod`
  /// operation (ENG-PRESSURE-0008):
  ///
@@ -453,7 +454,7 @@
  ///
  /// Both obligations carry canonical digest-bound identities through the
  /// existing constructors, record the same function assumptions as every
-@@ -1506,6 +1737,7 @@
+@@ -1506,6 +1738,7 @@
      operation: &crate::BodyOperation,
      operand_type: &crate::IntegerType,
      body_constants: &BTreeMap<String, (i128, crate::IntegerType)>,
@@ -461,7 +462,7 @@
  ) {
      let assumptions: Vec<SemanticId> = function
          .assumptions
-@@ -1522,7 +1754,15 @@
+@@ -1522,7 +1755,15 @@
          .first()
          .and_then(|operand| body_constants.get(operand))
          .copied();
@@ -478,7 +479,7 @@
      push_single_obligation(
          obligations,
          function_identity,
-@@ -1530,7 +1770,11 @@
+@@ -1530,7 +1771,11 @@
          subject,
          "divisor-nonzero",
          divisor_nonzero,
@@ -491,7 +492,7 @@
          "runtime-checked-division",
          Some("retain the zero-divisor runtime guard"),
      );
-@@ -1538,7 +1782,7 @@
+@@ -1538,7 +1783,7 @@
          // Signed minimum for this width; only `MIN / -1` (and, by the same
          // conservative rule, `MIN % -1`) can overflow.
          let minimum = -(1_i128 << (operand_type.bits.saturating_sub(1)));
@@ -500,7 +501,7 @@
              && divisor.is_some_and(|(value, _)| {
                  value != -1 || dividend.is_some_and(|(dividend, _)| dividend != minimum)
              });
-@@ -1548,8 +1792,12 @@
+@@ -1548,8 +1793,12 @@
              &assumptions,
              subject,
              "signed-division-overflow",
@@ -515,7 +516,7 @@
              "runtime-checked-signed-division",
              Some("retain the signed-division-overflow runtime guard"),
          );
-@@ -2148,6 +2396,21 @@
+@@ -2148,6 +2397,21 @@
      }
 
      #[test]
@@ -537,7 +538,7 @@
      fn exact_sequence_clamp_refuses_empty_wrong_fallback_wrong_sequence_and_wrong_predicate() {
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
-@@ -2171,8 +2434,8 @@
+@@ -2171,8 +2435,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -548,7 +549,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2511,612 @@
+@@ -2248,3 +2512,763 @@
          );
      }
  }
@@ -635,8 +636,9 @@
 +                continue;
 +            };
 +            let mut facts = input.clone();
++            let mut guards = FloatGuards::new();
 +            for op in &block.operations {
-+                update_float_facts(op, &mut facts);
++                update_float_facts(op, &mut facts, &mut guards);
 +            }
 +            let mut send = |target: &String, args: &[String]| {
 +                let Some(dest) = blocks.get(target.as_str()) else {
@@ -707,14 +709,114 @@
 +    Some(result)
 +}
 +
-+fn update_float_facts(op: &crate::BodyOperation, facts: &mut FloatFacts) -> bool {
++// The comparison itself still needs finite operands. Only a selection using
++// its successful boolean result may assume both operands passed that trap.
++type FloatGuards<'a> = BTreeMap<&'a str, (&'a str, &'a str, &'a str)>;
++
++fn float_arm(
++    value: FloatSet,
++    other: FloatSet,
++    predicate: &str,
++    reversed: bool,
++    truth: bool,
++) -> Option<FloatSet> {
++    use std::cmp::Ordering::*;
++    let accepts = |order: std::cmp::Ordering| {
++        let order = if reversed { order.reverse() } else { order };
++        let test = match predicate {
++            "lt" => order == Less,
++            "le" => order != Greater,
++            "gt" => order == Greater,
++            "ge" => order != Less,
++            "eq" => order == Equal,
++            "ne" => order != Equal,
++            _ => return true,
++        };
++        test == truth
++    };
++    let mut result = FloatSet::default();
++    for (a, b) in value.0.into_iter().flatten() {
++        for (c, d) in other.0.into_iter().flatten() {
++            let (mut lo, mut hi) = (a, b);
++            if !accepts(Less) {
++                lo = lo.max(if accepts(Equal) { c } else { c.next_up() });
++            }
++            if !accepts(Greater) {
++                hi = hi.min(if accepts(Equal) { d } else { d.next_down() });
++            }
++            if !accepts(Equal) && c == d {
++                if lo == c {
++                    lo = lo.next_up();
++                }
++                if hi == c {
++                    hi = hi.next_down();
++                }
++            }
++            if lo <= hi {
++                result.include((lo, hi));
++            }
++        }
++    }
++    result.0.iter().any(Option::is_some).then_some(result)
++}
++
++fn float_selection(
++    op: &crate::BodyOperation,
++    facts: &FloatFacts,
++    guards: &FloatGuards<'_>,
++) -> Option<FloatSet> {
++    let [condition, yes, no] = op.operands.as_slice() else {
++        return None;
++    };
++    let Some(&(left, right, predicate)) = guards.get(condition.as_str()) else {
++        return Some(facts.get(yes)?.join(*facts.get(no)?));
++    };
++    let finite = |id: &str| {
++        facts
++            .get(id)
++            .copied()
++            .unwrap_or_else(|| FloatSet::single((-f64::MAX, f64::MAX)))
++    };
++    let arm = |id: &str, truth: bool| -> Option<Option<FloatSet>> {
++        if id == left {
++            Some(float_arm(
++                finite(left),
++                finite(right),
++                predicate,
++                false,
++                truth,
++            ))
++        } else if id == right {
++            Some(float_arm(
++                finite(right),
++                finite(left),
++                predicate,
++                true,
++                truth,
++            ))
++        } else {
++            // An unrelated unknown operand is not an impossible branch.
++            facts.get(id).copied().map(Some)
++        }
++    };
++    match (arm(yes, true)?, arm(no, false)?) {
++        (Some(a), Some(b)) => Some(a.join(b)),
++        (a, b) => a.or(b),
++    }
++}
++
++fn update_float_facts<'a>(
++    op: &'a crate::BodyOperation,
++    facts: &mut FloatFacts,
++    guards: &mut FloatGuards<'a>,
++) -> bool {
 +    let get = |i: usize| facts.get(op.operands.get(i)?).copied();
 +    let fact = match &op.kind {
 +        BodyOperationKind::FloatConstant { bits, .. } => {
 +            let x = f64::from_bits(*bits);
 +            x.is_finite().then(|| FloatSet::single((x, x)))
 +        }
-+        BodyOperationKind::Select { .. } => get(1).zip(get(2)).map(|(a, b)| a.join(b)),
++        BodyOperationKind::Select { .. } => float_selection(op, facts, guards),
 +        BodyOperationKind::Float { operator } => get(0)
 +            .zip(get(1))
 +            .and_then(|(a, b)| a.arithmetic(operator, b)),
@@ -731,9 +833,21 @@
 +            && get(0).is_some()
 +            && get(1).is_some());
 +    for result in &op.results {
++        guards.retain(|key, (a, b, _)| *key != result.id && *a != result.id && *b != result.id);
 +        facts.remove(&result.id);
 +        if let Some(value) = fact {
 +            facts.insert(result.id.clone(), value);
++        }
++    }
++    if let (BodyOperationKind::FloatCompare { predicate }, [a, b], [result]) =
++        (&op.kind, op.operands.as_slice(), op.results.as_slice())
++    {
++        if result.id != *a && result.id != *b {
++            // Bound invalidation scans even for large straight-line bodies.
++            if guards.len() == 64 {
++                guards.clear();
++            }
++            guards.insert(&result.id, (a, b, predicate));
 +        }
 +    }
 +    proved
@@ -1159,5 +1273,43 @@
 +            Some(((-14, 21), (-16, 24)))
 +        );
 +        assert_eq!(recurrence_bounds((0, 0), (0, i128::MAX), 2, byte), None);
++    }
++}
++
++#[cfg(test)]
++mod finite_guard_tests {
++    use super::*;
++
++    #[test]
++    fn every_reachable_float_arm_survives() {
++        let tiny = f64::from_bits(1);
++        let values = [-f64::MAX, -1., -tiny, -0., 0., tiny, 1., f64::MAX];
++        for x in values {
++            for y in values {
++                for (op, truth) in [
++                    ("lt", x < y),
++                    ("le", x <= y),
++                    ("gt", x > y),
++                    ("ge", x >= y),
++                    ("eq", x == y),
++                    ("ne", x != y),
++                ] {
++                    for reversed in [false, true] {
++                        let (v, other) = if reversed { (y, x) } else { (x, y) };
++                        for (lo, hi) in [(v, v), (-f64::MAX, f64::MAX), (v.min(0.), v.max(0.))] {
++                            let surviving = float_arm(
++                                FloatSet::single((lo, hi)),
++                                FloatSet::single((other, other)),
++                                op,
++                                reversed,
++                                truth,
++                            )
++                            .expect("reachable arm");
++                            assert!(surviving.0.iter().flatten().any(|&(a, b)| a <= v && v <= b));
++                        }
++                    }
++                }
++            }
++        }
 +    }
 +}

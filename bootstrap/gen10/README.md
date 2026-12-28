@@ -172,6 +172,7 @@ python3 ../compiler/bootstrap/gen10/check_interval_cases.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_loop_bounds.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_counted_ranges.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_guarded_ranges.py target/debug/mncs
+python3 ../compiler/bootstrap/gen10/check_finite_guards.py target/debug/mncs
 ```
 
 Binary64 values propagate in at most three closed intervals per value.
@@ -301,3 +302,13 @@ test. The checker removes the successful edge and checks reachability from
 entry and the header. The generated operation name alone carries no proof.
 Runtime traps remain enabled. The counted regression suite checks both u8
 boundaries, altered control flow, sequence traversal and fixed attempt counts.
+
+### Floating-point comparison guards
+
+A successful binary64 comparison has checked both inputs for finiteness.
+Within the same block, a selection using that comparison can narrow either
+compared operand on its selected arm. Strict inequalities advance to the next
+representable value, including around signed zero. A positive subnormal can
+still overflow a reciprocal. The comparison's own obligation stays open for
+opaque inputs, as do unsafe eagerly evaluated expressions. The checker clears
+local comparison facts on conflicting definitions or after 64 live guards.
