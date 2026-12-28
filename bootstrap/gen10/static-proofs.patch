@@ -75,7 +75,15 @@
                                          "retain the non-finite trap or prove finiteness upstream"
                                              .to_owned(),
                                      ),
-@@ -1264,18 +1264,109 @@
+@@ -604,6 +604,7 @@
+                                     operation,
+                                     operand_type,
+                                     &body_constants,
++                                    &body_ranges,
+                                 );
+                             }
+                             BodyOperationKind::Integer { intent, .. }
+@@ -1264,18 +1265,152 @@
  ///   the precise interval when it fits the destination, else the full
  ///   destination — execution past a checked operation implies no trap fired,
  ///   so the destination bound always holds downstream;
@@ -187,6 +195,49 @@
 +    evaluate_ranges(body, &BTreeMap::new())
 +}
 +
++// Refine only the selected operand. Both candidate expressions are evaluated
++// eagerly, so their own obligations must retain the original ranges.
++fn guarded_arm(
++    value: (i128, i128),
++    other: (i128, i128),
++    predicate: &str,
++    reversed: bool,
++    truth: bool,
++) -> (i128, i128) {
++    use std::cmp::Ordering::*;
++    let accepts = |order: std::cmp::Ordering| {
++        let order = if reversed { order.reverse() } else { order };
++        let condition = match predicate {
++            "lt" => order == Less,
++            "le" => order != Greater,
++            "gt" => order == Greater,
++            "ge" => order != Less,
++            "eq" => order == Equal,
++            "ne" => order != Equal,
++            _ => return true,
++        };
++        condition == truth
++    };
++    let mut lo = value.0;
++    let mut hi = value.1;
++    if !accepts(Less) {
++        lo = lo.max(other.0.saturating_add(i128::from(!accepts(Equal))));
++    }
++    if !accepts(Greater) {
++        hi = hi.min(other.1.saturating_sub(i128::from(!accepts(Equal))));
++    }
++    if !accepts(Equal) && other.0 == other.1 {
++        if lo == other.0 {
++            lo = lo.saturating_add(1);
++        }
++        if hi == other.0 {
++            hi = hi.saturating_sub(1);
++        }
++    }
++    // Do not turn an impossible arm into an inverted interval.
++    if lo <= hi { (lo, hi) } else { value }
++}
++
 +fn evaluate_ranges(
 +    body: &crate::FunctionBody,
 +    limits: &BTreeMap<String, (i128, i128)>,
@@ -194,7 +245,7 @@
      let mut ranges: BTreeMap<String, (i128, i128)> = BTreeMap::new();
      let mut pinned: BTreeSet<String> = BTreeSet::new();
      let mut def_counts: BTreeMap<String, usize> = BTreeMap::new();
-@@ -1290,7 +1381,10 @@
+@@ -1290,7 +1425,10 @@
          for parameter in &block.parameters {
              pinned.insert(parameter.id.clone());
              if let Some(bounds) = scalar_value_bounds(&parameter.ty) {
@@ -206,13 +257,71 @@
              }
          }
      }
-@@ -1352,11 +1446,22 @@
+@@ -1315,9 +1453,31 @@
+             }
+         }
+     }
++    // Only use comparisons whose operands and condition have unique
++    // definitions. A reused name could refer to a different value at select.
++    for id in body.parameters.iter().map(|p| &p.id).chain(
++        body.blocks
++            .iter()
++            .flat_map(|b| b.parameters.iter().map(|p| &p.id)),
++    ) {
++        *def_counts.entry(id.clone()).or_default() += 1;
++    }
+     for block in &body.blocks {
++        let mut comparisons = BTreeMap::new();
+         for operation in &block.operations {
+             match &operation.kind {
++                BodyOperationKind::IntegerCompare { predicate, .. } => {
++                    if let ([lhs, rhs], [result]) =
++                        (operation.operands.as_slice(), operation.results.as_slice())
++                    {
++                        if [lhs, rhs, &result.id]
++                            .iter()
++                            .all(|id| def_counts.get(*id) == Some(&1))
++                        {
++                            comparisons.insert(&result.id, (lhs, rhs, predicate.as_str()));
++                        }
++                    }
++                }
+                 crate::body::BodyOperationKind::Constant { value, ty } => {
+                     for result in &operation.results {
+                         if pinned.contains(&result.id) {
+@@ -1352,11 +1512,48 @@
                          }
                      }
                  }
 +                BodyOperationKind::Select { .. } => {
-+                    let arm = |i: usize| ranges.get(operation.operands.get(i)?).copied();
-+                    let joined = arm(1).zip(arm(2)).map(|(a,b)| (a.0.min(b.0), a.1.max(b.1)));
++                    let guard = operation
++                        .operands
++                        .first()
++                        .and_then(|id| comparisons.get(id));
++                    let arm = |i: usize| {
++                        let id = operation.operands.get(i)?;
++                        let value = *ranges.get(id)?;
++                        let Some(&(lhs, rhs, predicate)) = guard else {
++                            return Some(value);
++                        };
++                        let other = if id == lhs {
++                            rhs
++                        } else if id == rhs {
++                            lhs
++                        } else {
++                            return Some(value);
++                        };
++                        Some(guarded_arm(
++                            value,
++                            *ranges.get(other)?,
++                            predicate,
++                            id == rhs,
++                            i == 1,
++                        ))
++                    };
++                    let joined = arm(1)
++                        .zip(arm(2))
++                        .map(|(a, b)| (a.0.min(b.0), a.1.max(b.1)));
 +                    for result in &operation.results {
 +                        if !pinned.contains(&result.id) {
 +                            if let Some(dest) = scalar_value_bounds(&result.ty) {
@@ -226,23 +335,27 @@
                      operand_type,
                      ..
 -                } if matches!(operator.as_str(), "add" | "sub" | "mul") => {
-+                } if matches!(operator.as_str(), "add" | "sub" | "mul" | "and") => {
++                } if matches!(operator.as_str(), "add" | "sub" | "mul" | "and" | "div" | "mod") => {
                      let dest = integer_bounds(*operand_type);
                      let interval = range_interval(
                          operator,
-@@ -1395,7 +1500,7 @@
+@@ -1395,7 +1592,7 @@
      ranges
  }
 
 -/// Closed interval of `add`/`sub`/`mul` over operand ranges, or `None` when
-+/// Enclosing interval of `add`/`sub`/`mul`/`and` over operand ranges, or `None` when
++/// Enclosing interval of supported integer operations over operand ranges, or `None` when
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1512,10 @@
+@@ -1407,6 +1604,14 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
++        // Positive divisors and nonnegative dividends avoid both singular
++        // cases. Remainders cannot exceed the dividend or reach the divisor.
++        "div" if alo >= 0 && blo > 0 => Some((alo / bhi, ahi / blo)),
++        "mod" if alo >= 0 && blo > 0 => Some((0, ahi.min(bhi - 1))),
 +        // A nonnegative mask clears the sign bit even for signed inputs.
 +        "and" if alo >= 0 && blo >= 0 => Some((0, ahi.min(bhi))),
 +        "and" if alo >= 0 => Some((0, ahi)),
@@ -250,7 +363,84 @@
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -2148,6 +2257,21 @@
+@@ -1482,12 +1687,8 @@
+ /// Push the explicit checked-division obligations for one scalar `div`/`mod`
+ /// operation (ENG-PRESSURE-0008):
+ ///
+-/// - `divisor-nonzero`: the divisor is never zero. Discharges statically
+-///   exactly when the divisor operand is a nonzero integer literal.
+-/// - `signed-division-overflow`: signed `MIN / -1` (and the `mod`
+-///   counterpart, conservatively) traps. Discharges statically exactly
+-///   when the divisor is a nonzero literal other than `-1`, or the
+-///   dividend is a literal other than the signed minimum.
++/// Nonzero requires a literal or range excluding zero. Signed division
++/// additionally needs a divisor excluding -1 or a dividend excluding MIN.
+ ///
+ /// Both obligations carry canonical digest-bound identities through the
+ /// existing constructors, record the same function assumptions as every
+@@ -1506,6 +1707,7 @@
+     operation: &crate::BodyOperation,
+     operand_type: &crate::IntegerType,
+     body_constants: &BTreeMap<String, (i128, crate::IntegerType)>,
++    ranges: &BTreeMap<String, (i128, i128)>,
+ ) {
+     let assumptions: Vec<SemanticId> = function
+         .assumptions
+@@ -1522,7 +1724,15 @@
+         .first()
+         .and_then(|operand| body_constants.get(operand))
+         .copied();
+-    let divisor_nonzero = divisor.is_some_and(|(value, _)| value != 0);
++    let excludes = |index: usize, value: i128| {
++        operation
++            .operands
++            .get(index)
++            .and_then(|id| ranges.get(id))
++            .is_some_and(|&(lo, hi)| lo <= hi && (value < lo || value > hi))
++    };
++    let literal_nonzero = divisor.is_some_and(|(value, _)| value != 0);
++    let divisor_nonzero = literal_nonzero || excludes(1, 0);
+     push_single_obligation(
+         obligations,
+         function_identity,
+@@ -1530,7 +1740,11 @@
+         subject,
+         "divisor-nonzero",
+         divisor_nonzero,
+-        "language-literal-divisor-nonzero",
++        if literal_nonzero {
++            "language-literal-divisor-nonzero"
++        } else {
++            "language-range-divisor-nonzero"
++        },
+         "runtime-checked-division",
+         Some("retain the zero-divisor runtime guard"),
+     );
+@@ -1538,7 +1752,7 @@
+         // Signed minimum for this width; only `MIN / -1` (and, by the same
+         // conservative rule, `MIN % -1`) can overflow.
+         let minimum = -(1_i128 << (operand_type.bits.saturating_sub(1)));
+-        let bounds_clear = divisor_nonzero
++        let literal_clear = literal_nonzero
+             && divisor.is_some_and(|(value, _)| {
+                 value != -1 || dividend.is_some_and(|(dividend, _)| dividend != minimum)
+             });
+@@ -1548,8 +1762,12 @@
+             &assumptions,
+             subject,
+             "signed-division-overflow",
+-            bounds_clear,
+-            "language-literal-division-bounds",
++            literal_clear || (divisor_nonzero && (excludes(1, -1) || excludes(0, minimum))),
++            if literal_clear {
++                "language-literal-division-bounds"
++            } else {
++                "language-range-division-bounds"
++            },
+             "runtime-checked-signed-division",
+             Some("retain the signed-division-overflow runtime guard"),
+         );
+@@ -2148,6 +2366,21 @@
      }
 
      #[test]
@@ -272,7 +462,7 @@
      fn exact_sequence_clamp_refuses_empty_wrong_fallback_wrong_sequence_and_wrong_predicate() {
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
-@@ -2171,8 +2295,8 @@
+@@ -2171,8 +2404,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -283,7 +473,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2372,251 @@
+@@ -2248,3 +2481,278 @@
          );
      }
  }
@@ -496,6 +686,33 @@
 +#[cfg(test)]
 +mod static_proofs {
 +    use super::*;
++    #[test]
++    fn guarded_intervals_enclose_every_selected_value() {
++        let intervals: Vec<_> = (-3i128..=3)
++            .flat_map(|lo| (lo..=3).map(move |hi| (lo, hi)))
++            .collect();
++        for &a in &intervals {
++            for &b in &intervals {
++                for x in a.0..=a.1 {
++                    for y in b.0..=b.1 {
++                        for (op, truth) in [
++                            ("lt", x < y), ("le", x <= y), ("gt", x > y),
++                            ("ge", x >= y), ("eq", x == y), ("ne", x != y),
++                        ] {
++                            let left = guarded_arm(a, b, op, false, truth);
++                            let right = guarded_arm(b, a, op, true, truth);
++                            assert!(left.0 <= x && x <= left.1);
++                            assert!(right.0 <= y && y <= right.1);
++                        }
++                    }
++                }
++            }
++        }
++        assert_eq!(range_interval("mod", Some((0, 255)), Some((1, 8))), Some((0, 7)));
++        assert_eq!(range_interval("div", Some((4, 255)), Some((2, 8))), Some((0, 127)));
++        assert_eq!(range_interval("mod", Some((0, 255)), Some((0, 8))), None);
++    }
++
 +    #[test]
 +    fn split_divisor() {
 +        let one = FloatSet::single((1., 1.));

@@ -170,6 +170,7 @@ python3 ../compiler/bootstrap/gen10/check_static_proofs.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_proof_joins.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_interval_cases.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_loop_bounds.py target/debug/mncs
+python3 ../compiler/bootstrap/gen10/check_guarded_ranges.py target/debug/mncs
 ```
 
 Binary64 values propagate in at most three closed intervals per value.
@@ -191,6 +192,12 @@ Comparisons
 require finite operands. Negation preserves finiteness, and sin/cos produce
 finite facts without assuming portable bit patterns. Unknown inputs, overflow
 and division by either signed zero retain the trap. Runtime checks stay in place.
+
+For a local integer comparison, each select arm can narrow the compared
+value using the predicate or its complement. This never narrows unrelated
+values or the eagerly evaluated candidate expressions. Nonzero divisors
+and signed overflow are separate obligations. Nonnegative dividends with
+positive divisors also propagate quotient and remainder bounds into indexing.
 
 A nonnegative integer AND mask bounds the result. Existing interval arithmetic
 can propagate that bound through addition, subtraction and multiplication when

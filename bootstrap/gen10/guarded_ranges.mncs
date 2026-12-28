@@ -1,0 +1,25 @@
+mncs 0.13;
+module proofs.guards;
+fn bounded(x: u64, a: [u64; 9]) -> (result: u64) { return a[select(x < 8, x, 0) + 1]; }
+fn short(x: u64, a: [u64; 8]) -> (result: u64) { return a[select(x < 8, x, 0) + 1]; }
+fn reverse(x: u64, a: [u64; 8]) -> (result: u64) { let limit: u64 = 8; return a[select(limit <= x, 0, x)]; }
+fn foreign(x: u64, y: u64, a: [u64; 8]) -> (result: u64) { return a[select(x < 8, y, 0)]; }
+fn safe_div(x: u64, y: u64) -> (result: u64) { return x / select(y == 0, 1, y); }
+fn unsafe_div(x: u64, y: u64) -> (result: u64) { return x / select(y == 0, y, 1); }
+fn signed_div(x: i64, y: i64) -> (result: i64) { return x / select(y > 0, y, 1); }
+fn negative(x: i64, y: i64) -> (result: i64) { return x / select(y < 0, y, 0 - 1); }
+fn safe_mod(x: u64, y: u64) -> (result: u64) { return x % select(y != 0, y, 1); }
+fn eager(x: u64) -> (result: u64) { return select(x < 8, x + 1, 0); }
+fn variable(x: u64, y: u64, a: [u64; 8]) -> (result: u64) { return a[select(x <= (y & 7), x, 0)]; }
+fn nested(x: i64) -> (result: i64) {
+    let low: i64 = select(x < 0, 0, x);
+    return select(low < 8, low, 0) + 1;
+}
+fn modulo(x: u64, a: [u64; 8]) -> (result: u64) { return a[x % 8]; }
+fn too_small(x: u64, a: [u64; 7]) -> (result: u64) { return a[x % 8]; }
+fn dynamic(x: u64, y: u64, a: [u64; 8]) -> (result: u64) {
+    let d: u64 = select(y < 8, y, 7) + 1;
+    return a[x % d];
+}
+fn maybe_zero(x: u64, y: u64, a: [u64; 8]) -> (result: u64) { return a[x % (y & 7)]; }
+fn quotient(x: u64, a: [u64; 8]) -> (result: u64) { return a[(x & 63) / 8]; }
