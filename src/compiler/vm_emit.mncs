@@ -670,11 +670,14 @@ fn reverse_vm_record_field_step(st: VmRecordFieldRev) -> (result: VmRecordFieldR
 // The working catalog can contain the full project nominal marker envelope.
 // Only schemas referenced by the emitted closure go into the artifact.
 fn reverse_vm_record_types(recs: VmRecordTypeList) -> (result: VmRecordTypeList) {
-    iterate i up_to 1024 carrying st: VmRecordTypeRev = VmRecordTypeRev { rest: recs, acc: VmRecordTypeList.VRTNil } {
-        if vm_record_type_list_empty(st.rest) { return st.acc; }
-        next st = reverse_vm_record_type_step(st);
+    iterate chunk up_to 64 carrying outer: VmRecordTypeRev = VmRecordTypeRev { rest: recs, acc: VmRecordTypeList.VRTNil } {
+        iterate i up_to 1024 carrying st: VmRecordTypeRev = outer {
+            if vm_record_type_list_empty(st.rest) { return st.acc; }
+            next st = reverse_vm_record_type_step(st);
+        }
+        next outer = st;
     }
-    return st.acc;
+    return outer.acc;
 }
 fn reverse_vm_record_type_step(st: VmRecordTypeRev) -> (result: VmRecordTypeRev) {
     return match st.rest {
@@ -1316,7 +1319,7 @@ fn rec_type_tail(recs: VmRecordTypeList) -> (result: VmRecordTypeList) {
     return match recs { VRTNil => VmRecordTypeList.VRTNil, VRTCons { head: rec, tail: t } => t };
 }
 fn has_vm_record_type(recs: VmRecordTypeList, wanted: decl.SemanticIdentity) -> (result: bool) {
-    iterate chunk up_to 16 carrying outer: VmRecordTypeList = recs {
+    iterate chunk up_to 64 carrying outer: VmRecordTypeList = recs {
         if vm_record_type_list_empty(outer) { return false; }
         iterate i up_to 1024 carrying rest: VmRecordTypeList = outer {
             if vm_record_type_list_empty(rest) { return false; }
@@ -1328,19 +1331,25 @@ fn has_vm_record_type(recs: VmRecordTypeList, wanted: decl.SemanticIdentity) -> 
     return false;
 }
 fn find_vm_record_type(recs: VmRecordTypeList, wanted: decl.SemanticIdentity) -> (result: RecordTypeLookup) {
-    iterate i up_to 1024 carrying rest: VmRecordTypeList = recs {
-        if vm_record_type_list_empty(rest) { return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() }; }
-        if rec_type_head_eq(rest, wanted) { return RecordTypeLookup { found: true, index: i + 1, schema: rec_type_head(rest) }; }
-        next rest = rec_type_tail(rest);
+    iterate chunk up_to 64 carrying outer: VmRecordTypeList = recs {
+        iterate i up_to 1024 carrying rest: VmRecordTypeList = outer {
+            if vm_record_type_list_empty(rest) { return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() }; }
+            if rec_type_head_eq(rest, wanted) { return RecordTypeLookup { found: true, index: chunk * 1024 + i + 1, schema: rec_type_head(rest) }; }
+            next rest = rec_type_tail(rest);
+        }
+        next outer = rest;
     }
     return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() };
 }
 fn find_vm_record_type_by_index(recs: VmRecordTypeList, target_index: u64) -> (result: RecordTypeLookup) {
     if target_index == 0 { return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() }; }
-    iterate i up_to 1024 carrying rest: VmRecordTypeList = recs {
-        if vm_record_type_list_empty(rest) { return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() }; }
-        if i + 1 == target_index { return RecordTypeLookup { found: true, index: target_index, schema: rec_type_head(rest) }; }
-        next rest = rec_type_tail(rest);
+    iterate chunk up_to 64 carrying outer: VmRecordTypeList = recs {
+        iterate i up_to 1024 carrying rest: VmRecordTypeList = outer {
+            if vm_record_type_list_empty(rest) { return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() }; }
+            if chunk * 1024 + i + 1 == target_index { return RecordTypeLookup { found: true, index: target_index, schema: rec_type_head(rest) }; }
+            next rest = rec_type_tail(rest);
+        }
+        next outer = rest;
     }
     return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() };
 }
@@ -1360,7 +1369,7 @@ fn vm_rec_idx_tail(xs: VmRecordIndexList) -> (result: VmRecordIndexList) {
 fn find_vm_record_type_in_schemas(schemas: VmSchemas, wanted: decl.SemanticIdentity) -> (result: RecordTypeLookup) {
     if !(wanted.valid) { return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() }; }
     let b: u64 = semantic_id_bucket64(wanted);
-    iterate chunk up_to 16 carrying outer: VmRecordIndexList = schemas.rec_id_buckets[b] {
+    iterate chunk up_to 64 carrying outer: VmRecordIndexList = schemas.rec_id_buckets[b] {
         if vm_rec_idx_list_empty(outer) { return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() }; }
         iterate i up_to 1024 carrying rest: VmRecordIndexList = outer {
             if vm_rec_idx_list_empty(rest) { return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() }; }
@@ -1380,7 +1389,7 @@ fn find_vm_record_type_in_schemas(schemas: VmSchemas, wanted: decl.SemanticIdent
 fn find_vm_record_type_by_index_in_schemas(schemas: VmSchemas, target_index: u64) -> (result: RecordTypeLookup) {
     if target_index == 0 { return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() }; }
     let b: u64 = (target_index - 1) % 64;
-    iterate chunk up_to 16 carrying outer: VmRecordIndexList = schemas.rec_idx_buckets[b] {
+    iterate chunk up_to 64 carrying outer: VmRecordIndexList = schemas.rec_idx_buckets[b] {
         if vm_rec_idx_list_empty(outer) { return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() }; }
         iterate i up_to 1024 carrying rest: VmRecordIndexList = outer {
             if vm_rec_idx_list_empty(rest) { return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() }; }
@@ -1737,11 +1746,14 @@ fn reverse_vm_finite_variants_step(st: VmFiniteVariantRev) -> (result: VmFiniteV
     };
 }
 fn reverse_vm_finite_types(fins: VmFiniteTypeList) -> (result: VmFiniteTypeList) {
-    iterate i up_to 256 carrying st: VmFiniteTypeRev = VmFiniteTypeRev { rest: fins, acc: VmFiniteTypeList.VFTNil } {
-        if vm_finite_type_list_empty(st.rest) { return st.acc; }
-        next st = reverse_vm_finite_types_step(st);
+    iterate chunk up_to 64 carrying outer: VmFiniteTypeRev = VmFiniteTypeRev { rest: fins, acc: VmFiniteTypeList.VFTNil } {
+        iterate i up_to 1024 carrying st: VmFiniteTypeRev = outer {
+            if vm_finite_type_list_empty(st.rest) { return st.acc; }
+            next st = reverse_vm_finite_types_step(st);
+        }
+        next outer = st;
     }
-    return st.acc;
+    return outer.acc;
 }
 fn reverse_vm_finite_types_step(st: VmFiniteTypeRev) -> (result: VmFiniteTypeRev) {
     return match st.rest {
@@ -1776,9 +1788,9 @@ fn vm_fin_tail(fins: VmFiniteTypeList) -> (result: VmFiniteTypeList) {
     return match fins { VFTNil => VmFiniteTypeList.VFTNil, VFTCons { head: s, tail: t } => t };
 }
 fn has_vm_finite_type(fins: VmFiniteTypeList, wanted: decl.SemanticIdentity) -> (result: bool) {
-    iterate chunk up_to 16 carrying outer: VmFiniteTypeList = fins {
+    iterate chunk up_to 64 carrying outer: VmFiniteTypeList = fins {
         if vm_finite_type_list_empty(outer) { return false; }
-        iterate i up_to 256 carrying rest: VmFiniteTypeList = outer {
+        iterate i up_to 1024 carrying rest: VmFiniteTypeList = outer {
             if vm_finite_type_list_empty(rest) { return false; }
             if vm_fin_head_id_eq(rest, wanted) { return true; }
             next rest = vm_fin_tail(rest);
@@ -1788,19 +1800,25 @@ fn has_vm_finite_type(fins: VmFiniteTypeList, wanted: decl.SemanticIdentity) -> 
     return false;
 }
 fn find_vm_finite_type(fins: VmFiniteTypeList, wanted: decl.SemanticIdentity) -> (result: FiniteTypeLookup) {
-    iterate i up_to 256 carrying rest: VmFiniteTypeList = fins {
-        if vm_finite_type_list_empty(rest) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
-        if vm_fin_head_id_eq(rest, wanted) { return FiniteTypeLookup { found: true, index: i + 1, schema: vm_fin_head(rest) }; }
-        next rest = vm_fin_tail(rest);
+    iterate chunk up_to 64 carrying outer: VmFiniteTypeList = fins {
+        iterate i up_to 1024 carrying rest: VmFiniteTypeList = outer {
+            if vm_finite_type_list_empty(rest) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
+            if vm_fin_head_id_eq(rest, wanted) { return FiniteTypeLookup { found: true, index: chunk * 1024 + i + 1, schema: vm_fin_head(rest) }; }
+            next rest = vm_fin_tail(rest);
+        }
+        next outer = rest;
     }
     return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() };
 }
 fn find_vm_finite_type_by_index(fins: VmFiniteTypeList, target_index: u64) -> (result: FiniteTypeLookup) {
     if target_index == 0 { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
-    iterate i up_to 256 carrying rest: VmFiniteTypeList = fins {
-        if vm_finite_type_list_empty(rest) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
-        if i + 1 == target_index { return FiniteTypeLookup { found: true, index: target_index, schema: vm_fin_head(rest) }; }
-        next rest = vm_fin_tail(rest);
+    iterate chunk up_to 64 carrying outer: VmFiniteTypeList = fins {
+        iterate i up_to 1024 carrying rest: VmFiniteTypeList = outer {
+            if vm_finite_type_list_empty(rest) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
+            if chunk * 1024 + i + 1 == target_index { return FiniteTypeLookup { found: true, index: target_index, schema: vm_fin_head(rest) }; }
+            next rest = vm_fin_tail(rest);
+        }
+        next outer = rest;
     }
     return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() };
 }
@@ -1820,32 +1838,38 @@ fn vm_fin_idx_tail(xs: VmFiniteIndexList) -> (result: VmFiniteIndexList) {
 fn find_vm_finite_type_in_schemas(schemas: VmSchemas, wanted: decl.SemanticIdentity) -> (result: FiniteTypeLookup) {
     if !(wanted.valid) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
     let b: u64 = semantic_id_bucket64(wanted);
-    iterate i up_to 256 carrying rest: VmFiniteIndexList = schemas.fin_id_buckets[b] {
-        if vm_fin_idx_list_empty(rest) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
-        let hit: bool = match rest { VFINil => false, VFICons { head: e, tail: t } => semantic_ids_equal(e.schema.identity, wanted) };
-        if hit {
-            return match rest {
-                VFINil => FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() },
-                VFICons { head: e, tail: t } => FiniteTypeLookup { found: true, index: e.index, schema: e.schema }
-            };
+    iterate chunk up_to 64 carrying outer: VmFiniteIndexList = schemas.fin_id_buckets[b] {
+        iterate i up_to 1024 carrying rest: VmFiniteIndexList = outer {
+            if vm_fin_idx_list_empty(rest) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
+            let hit: bool = match rest { VFINil => false, VFICons { head: e, tail: t } => semantic_ids_equal(e.schema.identity, wanted) };
+            if hit {
+                return match rest {
+                    VFINil => FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() },
+                    VFICons { head: e, tail: t } => FiniteTypeLookup { found: true, index: e.index, schema: e.schema }
+                };
+            }
+            next rest = vm_fin_idx_tail(rest);
         }
-        next rest = vm_fin_idx_tail(rest);
+        next outer = rest;
     }
     return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() };
 }
 fn find_vm_finite_type_by_index_in_schemas(schemas: VmSchemas, target_index: u64) -> (result: FiniteTypeLookup) {
     if target_index == 0 { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
     let b: u64 = (target_index - 1) % 64;
-    iterate i up_to 256 carrying rest: VmFiniteIndexList = schemas.fin_idx_buckets[b] {
-        if vm_fin_idx_list_empty(rest) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
-        let hit: bool = match rest { VFINil => false, VFICons { head: e, tail: t } => e.index == target_index };
-        if hit {
-            return match rest {
-                VFINil => FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() },
-                VFICons { head: e, tail: t } => FiniteTypeLookup { found: true, index: e.index, schema: e.schema }
-            };
+    iterate chunk up_to 64 carrying outer: VmFiniteIndexList = schemas.fin_idx_buckets[b] {
+        iterate i up_to 1024 carrying rest: VmFiniteIndexList = outer {
+            if vm_fin_idx_list_empty(rest) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
+            let hit: bool = match rest { VFINil => false, VFICons { head: e, tail: t } => e.index == target_index };
+            if hit {
+                return match rest {
+                    VFINil => FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() },
+                    VFICons { head: e, tail: t } => FiniteTypeLookup { found: true, index: e.index, schema: e.schema }
+                };
+            }
+            next rest = vm_fin_idx_tail(rest);
         }
-        next rest = vm_fin_idx_tail(rest);
+        next outer = rest;
     }
     return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() };
 }
@@ -2101,7 +2125,7 @@ fn collect_reachable_finite_one<M: Nat, N: Nat>(snapshot: project.ProjectSnapsho
 record RecBucketsBuild { rest: VmRecordTypeList, index: u64, id_buckets: [VmRecordIndexList; 64], idx_buckets: [VmRecordIndexList; 64] }
 fn build_vm_rec_buckets(recs: VmRecordTypeList) -> (result: RecBucketsBuild) {
     let initial: RecBucketsBuild = RecBucketsBuild { rest: recs, index: 1, id_buckets: [VmRecordIndexList.VRINil; 64], idx_buckets: [VmRecordIndexList.VRINil; 64] };
-    iterate chunk up_to 16 carrying outer: RecBucketsBuild = initial {
+    iterate chunk up_to 64 carrying outer: RecBucketsBuild = initial {
         if vm_record_type_list_empty(outer.rest) { return outer; }
         iterate i up_to 1024 carrying w: RecBucketsBuild = outer {
             if vm_record_type_list_empty(w.rest) { return w; }
@@ -2128,14 +2152,17 @@ fn add_vm_rec_bucket_entry(w: RecBucketsBuild, r: VmRecordType, rest: VmRecordTy
 record FinBucketsBuild { rest: VmFiniteTypeList, index: u64, id_buckets: [VmFiniteIndexList; 64], idx_buckets: [VmFiniteIndexList; 64] }
 fn build_vm_fin_buckets(fins: VmFiniteTypeList) -> (result: FinBucketsBuild) {
     let initial: FinBucketsBuild = FinBucketsBuild { rest: fins, index: 1, id_buckets: [VmFiniteIndexList.VFINil; 64], idx_buckets: [VmFiniteIndexList.VFINil; 64] };
-    iterate i up_to 256 carrying w: FinBucketsBuild = initial {
-        if vm_finite_type_list_empty(w.rest) { return w; }
-        next w = match w.rest {
-            VFTNil => w,
-            VFTCons { head: f, tail: rest } => add_vm_fin_bucket_entry(w, f, rest)
-        };
+    iterate chunk up_to 64 carrying outer: FinBucketsBuild = initial {
+        iterate i up_to 1024 carrying w: FinBucketsBuild = outer {
+            if vm_finite_type_list_empty(w.rest) { return w; }
+            next w = match w.rest {
+                VFTNil => w,
+                VFTCons { head: f, tail: rest } => add_vm_fin_bucket_entry(w, f, rest)
+            };
+        }
+        next outer = w;
     }
-    return w;
+    return outer;
 }
 fn add_vm_fin_bucket_entry(w: FinBucketsBuild, f: VmFiniteType, rest: VmFiniteTypeList) -> (result: FinBucketsBuild) {
     let entry: VmFiniteIndexEntry = VmFiniteIndexEntry { index: w.index, schema: f };
@@ -2190,11 +2217,14 @@ fn index_vm_record_field_step(raw_schemas: VmSchemas, w: FieldIndexWalk) -> (res
 }
 record RecIndexWalk { rest: VmRecordTypeList, acc: VmRecordTypeList }
 fn index_vm_record_list(raw_schemas: VmSchemas, all_recs: VmRecordTypeList) -> (result: VmRecordTypeList) {
-    iterate i up_to 1024 carrying w: RecIndexWalk = RecIndexWalk { rest: all_recs, acc: VmRecordTypeList.VRTNil } {
-        if vm_record_type_list_empty(w.rest) { return reverse_vm_record_types(w.acc); }
-        next w = index_vm_record_step(raw_schemas, w);
+    iterate chunk up_to 64 carrying outer: RecIndexWalk = RecIndexWalk { rest: all_recs, acc: VmRecordTypeList.VRTNil } {
+        iterate i up_to 1024 carrying w: RecIndexWalk = outer {
+            if vm_record_type_list_empty(w.rest) { return reverse_vm_record_types(w.acc); }
+            next w = index_vm_record_step(raw_schemas, w);
+        }
+        next outer = w;
     }
-    return reverse_vm_record_types(w.acc);
+    return reverse_vm_record_types(outer.acc);
 }
 fn index_vm_record_step(raw_schemas: VmSchemas, w: RecIndexWalk) -> (result: RecIndexWalk) {
     return match w.rest {
@@ -2218,11 +2248,14 @@ fn index_vm_finite_var_step(raw_schemas: VmSchemas, w: VarIndexWalk) -> (result:
 }
 record FinIndexWalk { rest: VmFiniteTypeList, acc: VmFiniteTypeList }
 fn index_vm_finite_list(raw_schemas: VmSchemas, all_fins: VmFiniteTypeList) -> (result: VmFiniteTypeList) {
-    iterate i up_to 256 carrying w: FinIndexWalk = FinIndexWalk { rest: all_fins, acc: VmFiniteTypeList.VFTNil } {
-        if vm_finite_type_list_empty(w.rest) { return reverse_vm_finite_types(w.acc); }
-        next w = index_vm_finite_step(raw_schemas, w);
+    iterate chunk up_to 64 carrying outer: FinIndexWalk = FinIndexWalk { rest: all_fins, acc: VmFiniteTypeList.VFTNil } {
+        iterate i up_to 1024 carrying w: FinIndexWalk = outer {
+            if vm_finite_type_list_empty(w.rest) { return reverse_vm_finite_types(w.acc); }
+            next w = index_vm_finite_step(raw_schemas, w);
+        }
+        next outer = w;
     }
-    return reverse_vm_finite_types(w.acc);
+    return reverse_vm_finite_types(outer.acc);
 }
 fn index_vm_finite_step(raw_schemas: VmSchemas, w: FinIndexWalk) -> (result: FinIndexWalk) {
     return match w.rest {
@@ -4610,7 +4643,6 @@ fn dummy_fn_decl() -> (result: decl.FnDecl) {
     let empty_body: decl.FnBody = decl.FnBody { body: decl.StmtList.SNil, ret: decl.Expr.Integer { start: 0, end: 0, value: 0, overflow: false }, has_ret: false };
     return decl.FnDecl { ok: false, err_start: 0, err_end: 0, sig: empty_sig, body: empty_body, fn_start: 0, fn_end: 0, cursor: 0 };
 }
-record FnDeclSearch { rest: decl.FnList, wanted: decl.SemanticIdentity, found: bool, ambiguous: bool, fn_decl: decl.FnDecl }
 fn decl_fn_head(list: decl.FnList) -> (result: decl.FnDecl) {
     return match list {
         decl.FnList.DNil => dummy_fn_decl(),
@@ -7239,7 +7271,6 @@ fn find_ssa_fn_in_summary_by_id(summary: ssa.ValueSsaSummary, wanted: decl.Seman
     return SsaSummaryIdSearch { index: summary.function_count, found: false, func: ssa.empty_ssa_function() };
 }
 
-record ReachableModuleFnSearch { rest: project.ProjectModuleList, reachable: [bool; 64], wanted: decl.SemanticIdentity, found: bool, source_index: u64, unit: decl.Unit, func: ssa.Function }
 fn project_module_tail(modules: project.ProjectModuleList) -> (result: project.ProjectModuleList) {
     return match modules {
         project.ProjectModuleList.PNil => project.ProjectModuleList.PNil,

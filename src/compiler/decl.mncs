@@ -5093,9 +5093,9 @@ fn generic_type_marker_index(start: u64, end: u64) -> (result: u64) {
     if start >= 18446744073709551615 { return 0; }
     let index: u64 = 18446744073709551615 - start;
     // Generic parameters occupy 1..1024. Project-owned nominal identities
-    // use 1025..2048 so a semantic type can cross module boundaries without
+    // use 1025..66560 so a semantic type can cross module boundaries without
     // pretending its source span belongs to the importing module.
-    if index > 2048 { return 0; }
+    if index > 66560 { return 0; }
     return index;
 }
 fn sem_eq_seq<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, b: SemType) -> (result: bool) {
@@ -5270,8 +5270,6 @@ enum BindList { BNil, BCons { head: Bind, tail: BindList } }
 record Scope { binds: BindList }
 enum ScopeStack { ZNil, ZCons { head: Scope, tail: ScopeStack } }
 record LookupRes { found: bool, ty: SemType }
-record ScopeLookup { rest: BindList, start: u64, end: u64, found: bool, ty: SemType }
-record EnvLookup { rest: ScopeStack, start: u64, end: u64, found: bool, ty: SemType }
 record BindRes { dup: bool, stack: ScopeStack }
 // Extended integer spellings (u8/u16/u32/i8/i16/i32/i64) arrive as named
 // type references; anything else falls through to record/enum resolution
@@ -7263,7 +7261,6 @@ fn op_class(op: u64) -> (result: u64) {
 }
 // Callee signatures resolve by exact name bytes over the collected table.
 record SigRes { found: bool, sig: Sig }
-record SigScan { rest: SigTab, start: u64, end: u64, found: bool, sig: Sig }
 fn empty_sig_placeholder() -> (result: Sig) {
     return Sig { start: 0, end: 0, params: BindList.BNil, nparams: 0, generic_bounds: GenericBoundList.KNil, result: SemType.TPoison, fx: EffectList.XNil, raw_capabilities: CapList.ANil, effects: EffectIdentityList.EINil, capabilities: CapabilityIdentityList.CINil, identity: invalid_semantic_identity() };
 }
@@ -8056,10 +8053,13 @@ fn empty_imported_enum_field() -> (result: ImportedEnumField) {
     return ImportedEnumField { name: invalid_semantic_identity(), index: 0, ty: SemType.TPoison, type_valid: false };
 }
 fn imported_record_lookup(records: ImportedRecordList, wanted: SemanticIdentity) -> (result: ImportedRecordLookup) {
-    iterate i up_to 1024 carrying rest: ImportedRecordList = records {
-        if imported_record_list_empty(rest) { return ImportedRecordLookup { rest: ImportedRecordList.IRNil, wanted: wanted, found: false, schema: empty_imported_record_schema() }; }
-        if imported_record_head_matches(rest, wanted) { return ImportedRecordLookup { rest: ImportedRecordList.IRNil, wanted: wanted, found: true, schema: imported_record_head(rest) }; }
-        next rest = imported_record_tail(rest);
+    iterate chunk up_to 64 carrying outer: ImportedRecordList = records {
+        iterate i up_to 1024 carrying rest: ImportedRecordList = outer {
+            if imported_record_list_empty(rest) { return ImportedRecordLookup { rest: ImportedRecordList.IRNil, wanted: wanted, found: false, schema: empty_imported_record_schema() }; }
+            if imported_record_head_matches(rest, wanted) { return ImportedRecordLookup { rest: ImportedRecordList.IRNil, wanted: wanted, found: true, schema: imported_record_head(rest) }; }
+            next rest = imported_record_tail(rest);
+        }
+        next outer = rest;
     }
     return ImportedRecordLookup { rest: ImportedRecordList.IRNil, wanted: wanted, found: false, schema: empty_imported_record_schema() };
 }
@@ -8161,10 +8161,13 @@ fn imported_enum_tail(list: ImportedEnumList) -> (result: ImportedEnumList) {
     return match list { IENil => ImportedEnumList.IENil, IECons { head: schema, tail: rest } => rest };
 }
 fn imported_enum_lookup(enums: ImportedEnumList, wanted: SemanticIdentity) -> (result: ImportedEnumLookup) {
-    iterate i up_to 1024 carrying rest: ImportedEnumList = enums {
-        if imported_enum_list_empty(rest) { return ImportedEnumLookup { rest: ImportedEnumList.IENil, wanted: wanted, found: false, schema: empty_imported_enum_schema() }; }
-        if imported_enum_head_matches(rest, wanted) { return ImportedEnumLookup { rest: ImportedEnumList.IENil, wanted: wanted, found: true, schema: imported_enum_head(rest) }; }
-        next rest = imported_enum_tail(rest);
+    iterate chunk up_to 64 carrying outer: ImportedEnumList = enums {
+        iterate i up_to 1024 carrying rest: ImportedEnumList = outer {
+            if imported_enum_list_empty(rest) { return ImportedEnumLookup { rest: ImportedEnumList.IENil, wanted: wanted, found: false, schema: empty_imported_enum_schema() }; }
+            if imported_enum_head_matches(rest, wanted) { return ImportedEnumLookup { rest: ImportedEnumList.IENil, wanted: wanted, found: true, schema: imported_enum_head(rest) }; }
+            next rest = imported_enum_tail(rest);
+        }
+        next outer = rest;
     }
     return ImportedEnumLookup { rest: ImportedEnumList.IENil, wanted: wanted, found: false, schema: empty_imported_enum_schema() };
 }
@@ -8382,7 +8385,6 @@ enum StmtFrames { BrNil, BrCons { head: StmtFrame, tail: StmtFrames } }
 record StmtWalk { rest: StmtList, frames: StmtFrames, env: ScopeStack, closed: bool, ok: bool, obls: OblList, tops: TopsList, sig: Sig, profile_011: bool, profile_013: bool, iteration_names: NameList, ctx: SemCtx }
 record IterateInfo { index_start: u64, index_end: u64, over_source: Expr, has_over_source: bool, bound_start: u64, bound_end: u64, state_start: u64, state_end: u64, type_start: u64, type_end: u64, type_kind: u64, initial: Expr, body: StmtList, next_name_start: u64, next_name_end: u64, next_value: Expr, start: u64, end: u64 }
 record ActiveLoops { rest: StmtFrames, depth: u64, product: u64, duplicate: bool, name_start: u64, name_end: u64 }
-record LoopDomain { bound: u64, obls: OblList, tops: TOpList, ok: bool, valid: bool }
 record FnProve { ok: bool, obls: OblList, tops: TopsList }
 record TopsLRev { rest: TopsList, acc: TopsList }
 record TopsLPrepend { rest: TopsList, acc: TopsList }

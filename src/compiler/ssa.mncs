@@ -51,7 +51,6 @@ record Instruction {
     end: u64
 }
 enum InstructionList { QNil, QCons { head: Instruction, tail: InstructionList } }
-record InstructionRev { rest: InstructionList, acc: InstructionList }
 
 enum Terminator {
     Branch { condition: u64, yes: u64, no: u64, yes_args: IdList, no_args: IdList },
@@ -119,7 +118,6 @@ record ValueStackReverse { rest: ValueStack, acc: ValueStack }
 record IdListReverse { rest: IdList, acc: IdList }
 record PayloadLowerBuild { rest: decl.PayloadBindingList, fields: decl.BindList, env: Environment, subject: u64, variant_start: u64, variant_end: u64, nominal: decl.SemanticIdentity, match_start: u64, match_end: u64, instructions: InstructionList, values: ValueList, next_value: u64, next_instruction: u64, sequence: u64, block: u64, nominals: decl.NominalTypeIdentityList, empty_id: decl.SemanticIdentity, ok: bool }
 record FiniteArmBuild { rest: decl.TypedFiniteMatchArmList, source: ExprBuild, cases: FiniteMatchCaseList, arm_blocks: SsaBlockList, arm_index: u64, arm_count: u64, join_id: u64, join_env: Environment, join_stack: ValueStack, join_params: ValueList, join_result: Value, source_arguments: IdList, nominal: decl.SemanticIdentity, subject: Value, subject_ty: decl.SemType, result_ty: decl.SemType, match_start: u64, match_end: u64, next_value: u64, next_instruction: u64, next_block: u64, ok: bool }
-record FiniteArmPrepared { arm: decl.TypedFiniteMatchArm, source: ExprBuild, arm_id: u64, arm_params: ValueList, arm_env: Environment, base_env: Environment, base_stack: ValueStack, subject: Value, nominal: decl.SemanticIdentity, join_id: u64, join_env: Environment, join_stack: ValueStack, join_params: ValueList, result_ty: decl.SemType, match_start: u64, match_end: u64, next_value: u64, next_instruction: u64, ok: bool }
 record ScalarArmBuild { rest: decl.TypedScalarMatchArmList, source: ExprBuild, cases: ScalarMatchCaseList, arm_blocks: SsaBlockList, arm_index: u64, arm_count: u64, join_id: u64, join_env: Environment, join_stack: ValueStack, join_params: ValueList, join_result: Value, source_arguments: IdList, default_target: u64, subject: Value, subject_ty: decl.SemType, result_ty: decl.SemType, match_start: u64, match_end: u64, next_value: u64, next_instruction: u64, next_block: u64, ok: bool }
 // Nested matches in arm position lower through an explicit suspension
 // stack (CP-0011): a match op suspends the current op sequence, lowers
@@ -155,7 +153,6 @@ record ExprBuild {
     failure_op: u64
 }
 record PopArgs { stack: ValueStack, remaining: u64, arguments: IdList, ok: bool }
-record SequenceIndexOperands { base: Value, index: Value, remaining: ValueStack, valid: bool }
 record ArmJumpArguments { arguments: IdList, ok: bool }
 // MNCS admits bounded sequences of bounded sequences at the current type
 // depth. Walk the element chain explicitly so this stays acyclic and fails
@@ -850,7 +847,6 @@ fn nominal_value_type_bound_ctx<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P
     return local.found && local.identity.valid;
 }
 record ValueNominalCollect { rest: ValueList, nominals: decl.NominalTypeIdentityList, nom_index: decl.NB64, has_nom_index: bool, acc: decl.NominalTypeIdentityList }
-record NominalSpanCheck { rest: decl.NominalTypeIdentityList, start: u64, end: u64, found: bool }
 record NominalIdentityCheck { rest: decl.NominalTypeIdentityList, wanted: decl.SemanticIdentity, found: bool }
 record FunctionRecordFilter { rest: decl.ImportedRecordList, used: decl.NominalTypeIdentityList, acc: decl.ImportedRecordList }
 record FunctionEnumFilter { rest: decl.ImportedEnumList, used: decl.NominalTypeIdentityList, acc: decl.ImportedEnumList }
@@ -994,11 +990,14 @@ fn collect_function_named_span<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P]
 }
 fn filter_function_imported_records(used: decl.NominalTypeIdentityList, records: decl.ImportedRecordList) -> (result: decl.ImportedRecordList) {
     if nominal_list_empty_local(used) { return decl.ImportedRecordList.IRNil; }
-    iterate i up_to 1024 carrying st: FunctionRecordFilter = FunctionRecordFilter { rest: records, used: used, acc: decl.ImportedRecordList.IRNil } {
-        if imported_record_list_empty_local(st.rest) { return st.acc; }
-        next st = filter_function_imported_record_step(st);
+    iterate chunk up_to 64 carrying outer: FunctionRecordFilter = FunctionRecordFilter { rest: records, used: used, acc: decl.ImportedRecordList.IRNil } {
+        iterate i up_to 1024 carrying st: FunctionRecordFilter = outer {
+            if imported_record_list_empty_local(st.rest) { return st.acc; }
+            next st = filter_function_imported_record_step(st);
+        }
+        next outer = st;
     }
-    return st.acc;
+    return outer.acc;
 }
 fn filter_function_imported_record_step(st: FunctionRecordFilter) -> (result: FunctionRecordFilter) {
     return match st.rest {
@@ -1014,11 +1013,14 @@ fn filter_function_imported_record_one(st: FunctionRecordFilter, schema: decl.Im
 }
 fn filter_function_imported_enums(used: decl.NominalTypeIdentityList, enums: decl.ImportedEnumList) -> (result: decl.ImportedEnumList) {
     if nominal_list_empty_local(used) { return decl.ImportedEnumList.IENil; }
-    iterate i up_to 1024 carrying st: FunctionEnumFilter = FunctionEnumFilter { rest: enums, used: used, acc: decl.ImportedEnumList.IENil } {
-        if imported_enum_list_empty_local(st.rest) { return st.acc; }
-        next st = filter_function_imported_enum_step(st);
+    iterate chunk up_to 64 carrying outer: FunctionEnumFilter = FunctionEnumFilter { rest: enums, used: used, acc: decl.ImportedEnumList.IENil } {
+        iterate i up_to 1024 carrying st: FunctionEnumFilter = outer {
+            if imported_enum_list_empty_local(st.rest) { return st.acc; }
+            next st = filter_function_imported_enum_step(st);
+        }
+        next outer = st;
     }
-    return st.acc;
+    return outer.acc;
 }
 fn filter_function_imported_enum_step(st: FunctionEnumFilter) -> (result: FunctionEnumFilter) {
     return match st.rest {
@@ -2308,7 +2310,6 @@ fn lower_name<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
     return ExprBuild { rest: rest, env: st.env, stack: ValueStack.WCons { head: Value { id: found.binding.value, ty: found.binding.ty, owner_block: 0, kind: 3, index: 0 }, tail: st.stack }, instructions: st.instructions, values: st.values, next_value: st.next_value, next_instruction: st.next_instruction, sequence: st.sequence, block: st.block, parameters: st.parameters, generated_blocks: st.generated_blocks, next_block_id: st.next_block_id, nominals: st.nominals, empty_id: st.empty_id, ok: st.ok, failure_op: st.failure_op };
 }
 record BindingLookup { found: bool, binding: Binding }
-record BindingScan { rest: Environment, start: u64, end: u64, found: bool, binding: Binding }
 fn lookup_binding<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, env: Environment, start: u64, end: u64) -> (result: BindingLookup) {
     iterate i up_to 1024 carrying rest: Environment = env {
         if binding_list_empty(rest) { return BindingLookup { found: false, binding: Binding { name_start: 0, name_end: 0, value: 0, ty: decl.SemType.TPoison } }; }

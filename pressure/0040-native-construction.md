@@ -131,3 +131,28 @@ block comments, a broken declaration hidden inside a line comment,
 a multi-byte character across a scan boundary, invalid UTF-8 and broken
 syntax outside a comment. All positive cases retain the reviewed combine
 ELF digest. See evidence/gen10-native/lexer-pages-20261228.json.
+
+## Combined provider resolution
+
+A synthetic eight-provider project reproduced the nominal marker cutoff
+at 1025 declarations. The old marker range held 1024 project identities
+after the reserved generic parameter positions. Project allocation, type
+comparison, imported schema lookup and SSA filtering now traverse the
+larger project range in bounded chunks. Removing 13 unreferenced records
+also brings the compiler and emitter together within the older parent's
+marker budget. The parent still has its original limits.
+
+The combined construct_project entry reaches native SSA emission across
+31 modules. The previous phase 12 refusal is resolved. Packaging still
+fails in the artifact postorder walker, before VM admission. Neither the
+decoder budget nor the executable pin checks have been relaxed.
+
+The final check emitted 3281 functions, 32878 blocks and 91443
+instructions. The packaging attempt stopped at 9000000 expanded nodes,
+depth 5. This is the compiler artifact_walk node ceiling, before the
+VM admission command. Preserve that gate. Future work should reduce
+expanded SSA size or support separately admitted compilation units.
+The released file compiler and linked constructor still use the
+individually admitted source export. The 1024, 1025, 1040 and 2048
+record regressions exercise forward and reverse provider order and
+reject cross-module substitutions even when names and layouts match.

@@ -718,7 +718,7 @@ def _postorder(value):
         result = run_tool("artifact_walk", request)
         state = result["state"]
         if not state["ok"]:
-            raise ValueError("invalid tree or DAG expansion exceeds decoder limits")
+            raise ValueError(f"invalid tree or DAG expansion exceeds decoder limits at node {state['count']}, depth {state['depth']}")
         for (event, item), row in zip(page, chain.from_iterable(result["blocks"])):
             if not row:
                 continue

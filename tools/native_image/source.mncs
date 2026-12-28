@@ -11,7 +11,14 @@ use mncs.compiler.project_wire.v1 as wire;
 fn construct(key: [byte; up_to 256], text: [byte; up_to 1024],
              target: [byte; up_to 512], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
     let file: wire.Input = wire.Input { key: key, size: text.len };
-    let image: [byte; up_to 4096] = source.compile_sources([file],[text],target);
+    return construct_project([file],[text],target,pin);
+}
+
+// Ordered providers followed by the root. Keep the sealed intermediate
+// inside MNCS, including digest verification and refusal handling.
+fn construct_project(files: [wire.Input; up_to 64], pages: [[byte; up_to 1024]; up_to 4096],
+                     target: [byte; up_to 512], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
+    let image: [byte; up_to 4096] = source.compile_sources(files,pages,target);
     return native.emit(image,pin);
 }
 

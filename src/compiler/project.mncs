@@ -1941,7 +1941,6 @@ record ProviderSignatureLookup { found: bool, signatures: decl.SigTab, nominals:
 record ResolvedImportFact { member_start: u64, member_end: u64, provider_source_index: u64, signature: decl.Sig }
 enum ResolvedImportFactList { RIFNil, RIFCons { head: ResolvedImportFact, tail: ResolvedImportFactList } }
 record ResolvedImportFactCache { facts: ResolvedImportFactList, count: u64 }
-record ResolvedImportLookupWalk { rest: ResolvedImportFactList, member_start: u64, member_end: u64, provider_source_index: u64, found: bool, signature: decl.Sig }
 record ResolvedImportLookup { found: bool, signature: decl.Sig }
 record TargetSignatureResult { acc: decl.SigTab, provider_facts: ProviderSignatureFactsList, resolved: ResolvedImportFactCache, local_sig_cache: ProviderLocalSigCache }
 record UseSignatureResult { acc: decl.SigTab, provider_facts: ProviderSignatureFactsList, resolved: ResolvedImportFactCache, local_sig_cache: ProviderLocalSigCache }
@@ -2012,7 +2011,6 @@ record CallPrefixMatch { matched: bool, member_start: u64 }
 record LocalFnSearchWalk { rest: decl.FnList, member_start: u64, member_end: u64, found: bool, selected: decl.FnList }
 record ProviderDeclaringMatch { found: bool, declaring_source_index: u64 }
 record ProviderSearchState { stack: [u64; 128], sp: u64, visited: [bool; 64], found: bool, declaring_source_index: u64 }
-record ProviderVisitWalk { rest: ModuleList, target_index: u64, state: ProviderSearchState, done: bool }
 record PushUsesWalk { rest: decl.UseList, stack: [u64; 128], sp: u64, visited: [bool; 64] }
 record BareUseSearchWalk { rest: decl.UseList, found: bool, conflict: bool, declaring_source_index: u64 }
 
@@ -3168,7 +3166,7 @@ fn project_nominal_identity_step(st: ProjectNominalIdentityWalk) -> (result: Pro
 }
 fn project_nominal_identity_cons(st: ProjectNominalIdentityWalk, identity: decl.NominalTypeIdentity, rest: decl.NominalTypeIdentityList) -> (result: ProjectNominalIdentityWalk) {
     let exists: ProjectNominalContains = project_nominal_contains(st.acc, identity.identity);
-    if !(identity.identity.valid) || exists.found || st.count >= 1024 {
+    if !(identity.identity.valid) || exists.found || st.count >= 65536 {
         return ProjectNominalIdentityWalk { rest: rest, acc: st.acc, count: st.count };
     }
     let marker: decl.NominalTypeIdentity = decl.NominalTypeIdentity { start: 18446744073709551615 - (1024 + st.count + 1), end: 18446744073709551615, identity: identity.identity, reference: true };
@@ -3654,11 +3652,14 @@ fn local_nominal_tail(rest: decl.NominalTypeIdentityList) -> (result: decl.Nomin
     };
 }
 fn imported_record_list_has(records: decl.ImportedRecordList, wanted: decl.SemanticIdentity) -> (result: bool) {
-    iterate i up_to 1024 carrying st: ImportedRecordHasWalk = ImportedRecordHasWalk { rest: records, wanted: wanted, found: false } {
-        if st.found || imported_record_list_empty(st.rest) { return st.found; }
-        next st = imported_record_list_has_step(st);
+    iterate chunk up_to 64 carrying outer: ImportedRecordHasWalk = ImportedRecordHasWalk { rest: records, wanted: wanted, found: false } {
+        iterate i up_to 1024 carrying st: ImportedRecordHasWalk = outer {
+            if st.found || imported_record_list_empty(st.rest) { return st.found; }
+            next st = imported_record_list_has_step(st);
+        }
+        next outer = st;
     }
-    return st.found;
+    return outer.found;
 }
 fn imported_record_list_has_step(st: ImportedRecordHasWalk) -> (result: ImportedRecordHasWalk) {
     return match st.rest {
@@ -3673,11 +3674,14 @@ fn imported_record_list_has_one(st: ImportedRecordHasWalk, item: decl.ImportedRe
     return ImportedRecordHasWalk { rest: rest, wanted: st.wanted, found: false };
 }
 fn imported_enum_list_has(enums: decl.ImportedEnumList, wanted: decl.SemanticIdentity) -> (result: bool) {
-    iterate i up_to 1024 carrying st: ImportedEnumHasWalk = ImportedEnumHasWalk { rest: enums, wanted: wanted, found: false } {
-        if st.found || imported_enum_list_empty(st.rest) { return st.found; }
-        next st = imported_enum_list_has_step(st);
+    iterate chunk up_to 64 carrying outer: ImportedEnumHasWalk = ImportedEnumHasWalk { rest: enums, wanted: wanted, found: false } {
+        iterate i up_to 1024 carrying st: ImportedEnumHasWalk = outer {
+            if st.found || imported_enum_list_empty(st.rest) { return st.found; }
+            next st = imported_enum_list_has_step(st);
+        }
+        next outer = st;
     }
-    return st.found;
+    return outer.found;
 }
 fn imported_enum_list_has_step(st: ImportedEnumHasWalk) -> (result: ImportedEnumHasWalk) {
     return match st.rest {

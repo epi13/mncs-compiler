@@ -232,3 +232,28 @@ symlinks and nonregular inputs are refused. These bounds do not guarantee
 compiler admission. The sealed image and ELF each still have a 4096-byte
 ceiling. Pins identify compiled images, so whitespace-only changes can
 retain the same pin.
+
+## Combined project emission
+
+The source module also exposes construct_project, which takes the same
+ordered file descriptors, pages and target as compile_sources plus the
+32-byte image pin. Run the combined compiler and emitter through the
+pinned parent's SSA emission stage with
+
+```sh
+python3 -B tools/build_full_image.py --compiler "$PARENT" \
+    --stdlib "$STDLIB_REPO/library/std" --native-project "$VM_REPO" \
+    --check-project --output project-ssa.json
+python3 -B tools/native_image/check_nominals.py "$FILES"
+```
+
+The first command records closure hashes, the parent output hash and
+emission counts. It does not admit or execute an artifact. Replacing
+--check-project with --raw --vm "$VM_CLI" attempts the subsequent
+packaging stage, which currently fails in the DAG traversal. Use the
+two separately admitted stages above for executable construction.
+
+The second command needs a rebuilt file compiler from the --sources
+export. It exercises project-wide nominal identity across eight providers
+with identical record names and layouts, including rejection of a value
+constructed by a different module.

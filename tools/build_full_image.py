@@ -29,6 +29,7 @@ def closure(std, sources=False):
     return files
 
 
+PROJECT_TARGET = "mncs:0.2:function:mncs.compiler.native_source.v1::construct_project"
 EMITTER_TARGET = "mncs:0.2:function:mncs.compiler.native_image.v1::emit"
 
 
@@ -43,26 +44,50 @@ def emitter_closure(std, vm_repo):
             for base, labels in modules for label in labels]
 
 
+def project_closure(std, vm_repo):
+    files = closure(std, True)
+    # Encoding and SHA-256 are shared by the compiler and VM.
+    extras = emitter_closure(std, vm_repo)[2:]
+    extras.insert(1, ("22_hex.mncs", (std / "hex.mncs").read_bytes()))
+    return files + extras + [("30_source.mncs", (ROOT / "tools/native_image/source.mncs").read_bytes())]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("compiler", "vm", "stdlib", "output"):
+    for name in ("compiler", "stdlib", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--vm", type=Path, help="artifact admission runner for native builds")
     parser.add_argument("--cc", default="gcc")
     parser.add_argument("--raw", action="store_true", help="write the sealed bytes directly")
     parser.add_argument("--export-c", type=Path, help="retain the admitted translation unit for offline rebuilding")
-    parser.add_argument("--sources", action="store_true", help="construct the snapshot from file descriptors and pages")
-    parser.add_argument("--native-emitter", type=Path, metavar="VM_REPO",
-                        help="build the scalar image-to-ELF stage")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--sources", action="store_true", help="construct the snapshot from file descriptors and pages")
+    mode.add_argument("--native-emitter", type=Path, metavar="VM_REPO",
+                      help="build the scalar image-to-ELF stage")
+    mode.add_argument("--native-project", type=Path, metavar="VM_REPO",
+                      help="build the combined MNCS project-to-ELF constructor")
+    parser.add_argument("--check-project", action="store_true",
+                        help="verify the full project through native SSA emission only")
     args = parser.parse_args()
-    if args.native_emitter and (args.sources or not args.raw):
-        parser.error("--native-emitter requires --raw and excludes --sources")
-    target = EMITTER_TARGET if args.native_emitter else SOURCE_TARGET if args.sources else TARGET
+    if args.check_project:
+        if not args.native_project or args.export_c or args.raw:
+            parser.error("--check-project requires --native-project and excludes --export-c and --raw")
+    elif not args.vm:
+        parser.error("--vm is required for artifact admission")
+    if (args.native_project or args.native_emitter) and not (args.raw or args.check_project):
+        parser.error("native stages require --raw")
+    if args.native_project:
+        target, files = PROJECT_TARGET, project_closure(args.stdlib, args.native_project)
+    elif args.native_emitter:
+        target, files = EMITTER_TARGET, emitter_closure(args.stdlib, args.native_emitter)
+    else:
+        target = SOURCE_TARGET if args.sources else TARGET
+        files = closure(args.stdlib, args.sources)
     parent = json.loads((ROOT / "evidence/gen10-native/session-20261227.json").read_bytes())
     expected = parent["self_rebuild"]["sha256"]["candidate.elf"]
     binary = args.compiler.read_bytes()
     if gen9.digest(binary) != expected:
         parser.error("compiler does not match the verified session parent")
-    files = emitter_closure(args.stdlib, args.native_emitter) if args.native_emitter else closure(args.stdlib, args.sources)
     request, hashes = gen9.project_snapshot(files, target)
     entry = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]["entry_id"]
     with tempfile.TemporaryDirectory() as tmp:
@@ -79,6 +104,17 @@ def main():
             detail = (value["error_code"], error["phase"], error["source_start"],
                       error["source_end"], bytes(name["bytes"][:name["len"]]))
             raise ValueError(f"compiler refused serializer: {detail}")
+        if args.check_project:
+            counts = {key: value[key] for key in ("function_count", "block_count", "instruction_count",
+                                                  "record_type_count", "finite_type_count")}
+            if not all(counts[key] > 0 for key in ("function_count", "block_count", "instruction_count")):
+                raise ValueError("empty project emission")
+            report = dict(target=target, parent=expected, closure=hashes, counts=counts,
+                          stage="native-ssa", wire_sha256=gen9.digest(wire.read_bytes()))
+            with args.output.open("x") as stream:
+                print(json.dumps(report, indent=2), file=stream)
+            print(json.dumps(counts))
+            return
         product = gen9.package_native_vm_artifact(
             value, files[-1][1], allow_multi_module=True, closure_source_digests=hashes,
             producer_identity="sha256:" + expected, producer_entry=entry,
