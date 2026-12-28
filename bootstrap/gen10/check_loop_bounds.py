@@ -25,7 +25,7 @@ if Counter((o["identity"], o["status"]) for o in records) != Counter(
 
 expected = Counter()
 for name in ("bounded", "short", "carried", "bad_seed", "escaped", "expanding"):
-    if name in ("bounded", "short", "carried"):
+    if name in ("bounded", "short", "carried", "expanding"):
         expected[name, "PASS", "language-range-arithmetic-sound"] = 1
     else:
         expected[name, "UNKNOWN", "symbolic-Checked"] = 1

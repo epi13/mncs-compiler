@@ -95,6 +95,9 @@ jobs:
       - name: Verify integer loop exit bounds
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_loop_bounds.py target/debug/mncs.exe
+      - name: Verify counted recurrences and altered loop controls
+        working-directory: bootstrap
+        run: python ../compiler/bootstrap/gen10/check_counted_ranges.py target/debug/mncs.exe
       - name: Verify comparison, quotient and remainder proofs
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_guarded_ranges.py target/debug/mncs.exe

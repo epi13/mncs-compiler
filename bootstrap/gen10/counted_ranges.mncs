@@ -1,0 +1,44 @@
+mncs 0.13;
+module proofs.counted;
+fn up(a: [u64; 65]) -> (result: u64) {
+    iterate tries up_to 32 carrying s: u64 = 0 {
+        next s = s + 2;
+    }
+    return a[s];
+}
+fn down(a: [u64; 2]) -> (result: u64) {
+    iterate tries up_to 32 carrying s: u64 = 65 {
+        next s = s - 2;
+    }
+    return a[s];
+}
+fn underflow(a: [u64; 2]) -> (result: u64) {
+    iterate tries up_to 32 carrying s: u64 = 63 {
+        next s = s - 2;
+    }
+    return a[s];
+}
+fn varied(a: [u64; 8], b: [u64; 25]) -> (result: u64) {
+    iterate i over a carrying s: u64 = 0 {
+        next s = s + (a[i] & 3);
+    }
+    return b[s];
+}
+fn too_short(a: [u64; 8], b: [u64; 24]) -> (result: u64) {
+    iterate i over a carrying s: u64 = 0 {
+        next s = s + (a[i] & 3);
+    }
+    return b[s];
+}
+fn edge() -> (result: u8) {
+    iterate tries up_to 15 carrying s: u8 = 240 {
+        next s = s + 1;
+    }
+    return s;
+}
+fn overflow() -> (result: u8) {
+    iterate tries up_to 16 carrying s: u8 = 240 {
+        next s = s + 1;
+    }
+    return s;
+}

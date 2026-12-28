@@ -170,6 +170,7 @@ python3 ../compiler/bootstrap/gen10/check_static_proofs.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_proof_joins.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_interval_cases.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_loop_bounds.py target/debug/mncs
+python3 ../compiler/bootstrap/gen10/check_counted_ranges.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_guarded_ranges.py target/debug/mncs
 ```
 
@@ -284,3 +285,19 @@ remain active. Inspect uncertain transport failures before retrying with
 `systemctl --user start gen10-rollout.service`. Evidence is under
 `~/.local/state/mncs-fabric/gen10-rollouts`. For an audit, invoke
 `rollout.py release.json` with the Fabric venv interpreter and omit hooks.
+
+### Counted integer loops
+
+For single-block additive or subtractive loops, the checker validates the
+initial counter against a constant or an exact sequence length, the positive
+counter test, the decrement, all incoming edges and the exhaustion argument.
+It computes separate intervals for the state before each update and after
+the last update. Both endpoints must fit the declared type. The step can be
+a range, including a masked input. A function with more than 16 loop regions
+or reused value names retains the general range analysis.
+
+A counter decrement needs a subtraction of one guarded by a positive counter
+test. The checker removes the successful edge and checks reachability from
+entry and the header. The generated operation name alone carries no proof.
+Runtime traps remain enabled. The counted regression suite checks both u8
+boundaries, altered control flow, sequence traversal and fixed attempt counts.
