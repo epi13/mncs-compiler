@@ -194,8 +194,10 @@ finite facts without assuming portable bit patterns. Unknown inputs, overflow
 and division by either signed zero retain the trap. Runtime checks stay in place.
 
 For a local integer comparison, each select arm can narrow the compared
-value using the predicate or its complement. This never narrows unrelated
-values or the eagerly evaluated candidate expressions. Nonzero divisors
+value using the predicate or its complement. If the operand ranges determine
+the predicate, only the chosen arm contributes to the result range.
+Neither rule narrows unrelated values or the eagerly evaluated candidate
+expressions. Nonzero divisors
 and signed overflow are separate obligations. Nonnegative dividends with
 positive divisors also propagate quotient and remainder bounds into indexing.
 

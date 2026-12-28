@@ -2,6 +2,8 @@
 
 from collections import Counter
 import json
+import itertools
+import operator
 from pathlib import Path
 import subprocess
 import sys
@@ -103,3 +105,47 @@ with tempfile.TemporaryDirectory() as directory:
         elif result.returncode or call["returned"][0]["integer"]["value"] != answer:
             raise SystemExit(f"Wrong {name} result {call}")
 print("Verified two returned results and three runtime traps")
+
+# The largest threshold is 15 and every capacity is <= 9. All larger x
+# have identical comparison and bounds outcomes for each expression.
+ops = {
+    "<": operator.lt,
+    "<=": operator.le,
+    ">": operator.gt,
+    ">=": operator.ge,
+    "==": operator.eq,
+    "!=": operator.ne,
+}
+lines = ["mncs 0.13;", "module proofs.guardsweep;"]
+cases = {}
+for op, reverse, arm, limit, length in itertools.product(
+    ops, [True, False], [True, False], [0, 1, 7, 8, 15], [7, 8, 9]
+):
+    name = f"g{len(cases)}"
+    cond = f"limit {op} x" if reverse else f"x {op} limit"
+    values = "x, 0" if arm else "0, x"
+    lines.append(
+        f"fn {name}(x: u64, a: [u64; {length}]) -> (result: u64) {{ "
+        f"let limit: u64 = {limit}; return a[select({cond}, {values})]; }}"
+    )
+    safe = True
+    for x in [*range(17), 2**64 - 1]:
+        flag = ops[op](limit, x) if reverse else ops[op](x, limit)
+        if flag == arm and x >= length:
+            safe = False
+    cases[name] = "PASS" if safe else "UNKNOWN"
+
+with tempfile.TemporaryDirectory() as directory:
+    fixture = Path(directory) / "comparisons.mncs"
+    fixture.write_text("\n".join(lines) + "\n", encoding="ascii")
+    sweep = json.loads(
+        subprocess.check_output([sys.argv[1], "obligations", str(fixture)], timeout=120)
+    )
+observed = Counter(
+    (o["subject"].split("::")[1], o["status"])
+    for o in sweep["obligations"]
+    if "sequence-index-bounds:" in o["identity"]
+)
+if observed != Counter(cases.items()):
+    raise SystemExit(f"Comparison mismatch {observed - Counter(cases.items())}")
+print(f"Verified {len(cases)} comparison and index combinations")
