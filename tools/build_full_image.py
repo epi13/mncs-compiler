@@ -29,6 +29,20 @@ def closure(std, sources=False):
     return files
 
 
+EMITTER_TARGET = "mncs:0.2:function:mncs.compiler.native_image.v1::emit"
+
+
+def emitter_closure(std, vm_repo):
+    modules = [
+        (std, ("10_encoding", "10_sha256", "21_application")),
+        (ROOT / "src/compiler", ("23_scalar_ops", "24_elf64_leaf")),
+        (vm_repo / "src/vm", ("25_types", "26_bytecode", "27_dag", "28_loader")),
+        (ROOT / "tools/native_image", ("29_emit",)),
+    ]
+    return [(label + ".mncs", (base / (label[3:] + ".mncs")).read_bytes())
+            for base, labels in modules for label in labels]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("compiler", "vm", "stdlib", "output"):
@@ -37,14 +51,18 @@ def main():
     parser.add_argument("--raw", action="store_true", help="write the sealed bytes directly")
     parser.add_argument("--export-c", type=Path, help="retain the admitted translation unit for offline rebuilding")
     parser.add_argument("--sources", action="store_true", help="construct the snapshot from file descriptors and pages")
+    parser.add_argument("--native-emitter", type=Path, metavar="VM_REPO",
+                        help="build the scalar image-to-ELF stage")
     args = parser.parse_args()
-    target = SOURCE_TARGET if args.sources else TARGET
+    if args.native_emitter and (args.sources or not args.raw):
+        parser.error("--native-emitter requires --raw and excludes --sources")
+    target = EMITTER_TARGET if args.native_emitter else SOURCE_TARGET if args.sources else TARGET
     parent = json.loads((ROOT / "evidence/gen10-native/session-20261227.json").read_bytes())
     expected = parent["self_rebuild"]["sha256"]["candidate.elf"]
     binary = args.compiler.read_bytes()
     if gen9.digest(binary) != expected:
         parser.error("compiler does not match the verified session parent")
-    files = closure(args.stdlib, args.sources)
+    files = emitter_closure(args.stdlib, args.native_emitter) if args.native_emitter else closure(args.stdlib, args.sources)
     request, hashes = gen9.project_snapshot(files, target)
     entry = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]["entry_id"]
     with tempfile.TemporaryDirectory() as tmp:
@@ -56,7 +74,11 @@ def main():
         subprocess.run([exe, source, wire], check=True)
         value = json.loads(wire.read_bytes(), object_hook=gen9.decode)["value"]
         if not value["ok"]:
-            raise ValueError(f"compiler refused serializer with code {value['error_code']}")
+            error = value["error_detail"]
+            name = error["callable"]
+            detail = (value["error_code"], error["phase"], error["source_start"],
+                      error["source_end"], bytes(name["bytes"][:name["len"]]))
+            raise ValueError(f"compiler refused serializer: {detail}")
         product = gen9.package_native_vm_artifact(
             value, files[-1][1], allow_multi_module=True, closure_source_digests=hashes,
             producer_identity="sha256:" + expected, producer_entry=entry,

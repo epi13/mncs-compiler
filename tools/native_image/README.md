@@ -183,3 +183,33 @@ the isolated resource settings described in pressure/0040 and run
 ```sh
 python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" classify --application
 ```
+
+## Standalone source-to-ELF constructor (Linux AMD64)
+
+Use the session parent pinned by build_full_image.py, the archival VM
+admission CLI, and the VM sources at d6c3534. From the compiler root,
+with a fresh export directory, run
+
+```sh
+mkdir exports
+build_stage() {
+    python3 -B tools/build_full_image.py --compiler "$PARENT" --vm "$VM_CLI" \
+        --stdlib "$STDLIB_REPO/library/std" --cc clang --raw "$@"
+}
+build_stage --sources --export-c exports/full.c --output exports/sources
+build_stage --native-emitter "$VM_REPO" --export-c exports/emitter.c --output exports/emit
+tools/native_image/link_standalone.sh exports ./constructor
+python3 -B tools/native_image/check_standalone.py ./constructor
+./constructor tests/fixtures/native_chain.mncs \
+    mncs:0.2:function:mncs.compiler.live.native_chain::mix \
+    196c837af001c555f64355b709306df817be345b8f1a6071b4b93e8547e70389 ./mix.elf
+```
+
+The two MNCS entry points are compile_sources and emit. Each has an
+independently admitted translation unit. The link script checks both
+hashes before using their private generated layouts. The C adapters
+transport one regular file (1–1024 bytes), its basename, a callable ID,
+the intermediate image in memory and a caller-supplied image digest.
+The digest is 64 lowercase hexadecimal digits. The output must be new.
+The constructor needs no installed compiler, VM, assembler or linker.
+Regenerating it still uses the bootstrap chain and Clang.

@@ -88,3 +88,19 @@ Each passed 1,168 operand pairs and refused 16 short records. These are
 single observations across different runner builds. They do not isolate
 the effect of the admission change. Direct source construction bypassed
 the staged files compiler but still required the Gen-10 bootstrap.
+
+## Linked source and emitter exports
+
+The standalone constructor now compiles the scalar fixture set to ELF
+with an empty PATH. It passes sealed bytes between two independently
+admitted MNCS exports in one process. See tools/native_image/README.md
+for the reproducible build. Reusing the reviewed source export requires
+matching its entire source closure and generated C digest.
+
+The single combined source.mncs entry still fails in the session parent
+during provider materialization of native_image.v1::emit (phase 12,
+code 1). Calling the emitter first also failed. The emitter and a
+provider wrapper both compile in a smaller closure. Keep the combined
+closure issue open. The linked constructor removes runtime bootstrap
+dependencies for this profile only. Building the two exports still
+requires the pinned parent, archival admission and C11 generation.
