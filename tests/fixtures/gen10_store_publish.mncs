@@ -9,17 +9,17 @@ fn put(name: [byte; up_to 64], data: [byte; up_to 64]) -> (result: u64)
     effect fs_read authorized_by fs_root
     effect fs_write authorized_by fs_root
 {
+    let status: u64 = fs_try_create_file(name, data);
+    if status > 1 { return 100 +% status; }
     let idx: u64 = fsd.fs_find_entry(name);
-    if idx < 1024 {
-        if fs_entry_kind_at(idx) != 0 { return 2; }
-        if fs_entry_size_at(idx) != data.len { return 3; }
-        let stored: [byte; up_to 64] = fs_read_bytes_at(idx, 0, data.len);
-        if !fsd.bytes_eq_64(stored, data) { return 3; }
-        return 1;
-    }
-    let receipt: fsd.DurableOpReceipt = fsd.fs_durable_create(name, data);
-    if receipt.status != 0 || receipt.sync_barriers != 1 || !receipt.verified_readback { return 5; }
-    return 0;
+    if idx >= 1024 { return 5; }
+    if fs_entry_kind_at(idx) != 0 { return 2; }
+    if fs_entry_size_at(idx) != data.len { return 3; }
+    let stored: [byte; up_to 64] = fs_read_bytes_at(idx, 0, data.len);
+    if !fsd.bytes_eq_64(stored, data) { return 3; }
+    // The previous creator may have stopped before its durability barrier.
+    if fs_sync_at(idx) != 1 { return 5; }
+    return status;
 }
 
 fn publish() -> (result: u64)

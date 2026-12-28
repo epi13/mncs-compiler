@@ -1,0 +1,274 @@
+--- a/crates/mncs-syntax/src/source.rs
++++ b/crates/mncs-syntax/src/source.rs
+@@ -898,6 +898,7 @@
+     /// `effect fs_write` plus its capability. Nothing fsyncs implicitly;
+     /// the commit barrier is the separate `fs_sync_at`.
+     FsCreateFile {
++        try_create: bool,
+         name: Box<AstExpr>,
+         content: Box<AstExpr>,
+         span: SourceSpan,
+@@ -2932,7 +2933,9 @@
+                 // a selection, never a branch.
+                 if self.current_kind() == Some(TokenKind::LeftParen)
+                     && profile_at_least(&self.profile, SOURCE_PROFILE_VERSION_0_8)
+-                    && is_profile08_intrinsic(&name.text)
++                    && (is_profile08_intrinsic(&name.text)
++                        || (name.text == "fs_try_create_file"
++                            && profile_at_least(&self.profile, SOURCE_PROFILE_VERSION_0_19)))
+                 {
+                     return self.intrinsic_selection(name);
+                 }
+@@ -4086,7 +4089,8 @@
+                 );
+                 None
+             }
+-            ("fs_create_file", 2) => {
++            (op @ ("fs_create_file" | "fs_try_create_file"), 2) => {
++                let try_create = op == "fs_try_create_file";
+                 if !profile_at_least(&self.profile, SOURCE_PROFILE_VERSION_0_16) {
+                     self.error(
+                         "MNP211",
+@@ -4100,15 +4104,16 @@
+                     return None;
+                 };
+                 Some(AstExpr::FsCreateFile {
++                    try_create,
+                     name: Box::new(name),
+                     content: Box::new(content),
+                     span,
+                 })
+             }
+-            ("fs_create_file", _) => {
++            ("fs_create_file" | "fs_try_create_file", _) => {
+                 self.error(
+                     "MNP205",
+-                    "fs_create_file takes exactly two byte-view arguments (name, content)",
++                    "exclusive file creation takes exactly two byte-view arguments (name, content)",
+                     vec![TokenKind::RightParen],
+                 );
+                 None
+--- a/crates/mncs-syntax/src/profile.rs
++++ b/crates/mncs-syntax/src/profile.rs
+@@ -454,7 +454,7 @@
+         max_iteration_nesting: 2,
+         max_iteration_work_product: 1048576,
+         max_vector_lanes: 64,
+-        features: &["raised_sequence_ceiling_4096"],
++        features: &["raised_sequence_ceiling_4096", "fs_try_create_file"],
+     },
+ ];
+
+--- a/crates/mncs-compiler/src/frontend.rs
++++ b/crates/mncs-compiler/src/frontend.rs
+@@ -7784,6 +7784,7 @@
+     /// scalars. Returns the new entry's index.
+     fn elaborate_fs_create_file(
+         &mut self,
++        operation: &str,
+         parts: (&AstExpr, &AstExpr),
+         span: SourceSpan,
+         expected: Option<&BodyType>,
+@@ -7791,11 +7792,11 @@
+         diagnostics: &mut Vec<SourceDiagnostic>,
+     ) -> Option<ResolvedBinding> {
+         let (name, content) = parts;
+-        let name_binding = self.elaborate_fs_name_view("fs_create_file", name, env, diagnostics)?;
++        let name_binding = self.elaborate_fs_name_view(operation, name, env, diagnostics)?;
+         let content_binding =
+-            self.elaborate_fs_name_view("fs_create_file", content, env, diagnostics)?;
++            self.elaborate_fs_name_view(operation, content, env, diagnostics)?;
+         self.emit_fs_mutation(
+-            "fs_create_file",
++            operation,
+             vec![name_binding.id.clone(), content_binding.id.clone()],
+             span,
+             expected,
+@@ -10982,10 +10983,14 @@
+                 diagnostics,
+             ),
+             AstExpr::FsCreateFile {
++                try_create,
+                 name,
+                 content,
+                 span,
+-            } => self.elaborate_fs_create_file((name, content), *span, expected, env, diagnostics),
++            } => self.elaborate_fs_create_file(
++                if *try_create { "fs_try_create_file" } else { "fs_create_file" },
++                (name, content), *span, expected, env, diagnostics,
++            ),
+             AstExpr::FsWriteBytesAt {
+                 entry,
+                 offset,
+--- a/crates/mncs-compiler/src/inventory.rs
++++ b/crates/mncs-compiler/src/inventory.rs
+@@ -479,6 +479,13 @@
+             "0.12",
+         ),
+         (
++            "fs_try_create_file",
++            2,
++            "fs_write",
++            "filesystem_root_grant",
++            "0.19",
++        ),
++        (
+             "fs_create_file",
+             2,
+             "fs_write",
+--- a/crates/mncs-model/src/body.rs
++++ b/crates/mncs-model/src/body.rs
+@@ -1134,7 +1134,7 @@
+         "fs_list_files" | "fs_list_count" | "fs_entry_name_at" | "fs_entry_kind_at"
+         | "fs_entry_size_at" | "fs_entry_mtime_at" | "fs_generation" => "fs_list",
+         "fs_read_bytes_at" => "fs_read",
+-        "fs_create_file" | "fs_write_bytes_at" | "fs_append_bytes_at" | "fs_mkdir"
++        "fs_create_file" | "fs_try_create_file" | "fs_write_bytes_at" | "fs_append_bytes_at" | "fs_mkdir"
+         | "fs_delete_at" | "fs_rename_at" | "fs_sync_at" => "fs_write",
+         _ => "host_read",
+     }
+@@ -1154,7 +1154,7 @@
+         | "process_start" | "process_observe" | "process_cancel" | "process_reap"
+         | "blob_append" | "fs_entry_name_at" | "fs_entry_kind_at" | "fs_entry_size_at"
+         | "fs_entry_mtime_at" | "fs_mkdir" | "fs_delete_at" | "fs_sync_at" => Some(1),
+-        "fs_list_files" | "fs_create_file" | "fs_append_bytes_at" | "fs_rename_at"
++        "fs_list_files" | "fs_create_file" | "fs_try_create_file" | "fs_append_bytes_at" | "fs_rename_at"
+         | "structured_read" | "structured_decode" => Some(2),
+         "structured_project" | "structured_decode_project" => Some(3),
+         "structured_encode" => Some(1),
+--- a/crates/mncs-model/src/execution.rs
++++ b/crates/mncs-model/src/execution.rs
+@@ -955,7 +955,7 @@
+         operation_id,
+         "blob_append"
+             | "process_run"
+-            | "fs_create_file"
++            | "fs_create_file" | "fs_try_create_file"
+             | "fs_write_bytes_at"
+             | "fs_append_bytes_at"
+             | "fs_mkdir"
+@@ -6619,7 +6619,7 @@
+             }
+             if matches!(
+                 operation_id.as_str(),
+-                "fs_create_file"
++                "fs_create_file" | "fs_try_create_file"
+                     | "fs_write_bytes_at"
+                     | "fs_append_bytes_at"
+                     | "fs_mkdir"
+--- a/crates/mncs-model/src/ssa_execution.rs
++++ b/crates/mncs-model/src/ssa_execution.rs
+@@ -3627,7 +3627,7 @@
+             }
+             if matches!(
+                 operation.as_str(),
+-                "fs_create_file"
++                "fs_create_file" | "fs_try_create_file"
+                     | "fs_write_bytes_at"
+                     | "fs_append_bytes_at"
+                     | "fs_mkdir"
+--- a/crates/mncs-model/src/fs_resource.rs
++++ b/crates/mncs-model/src/fs_resource.rs
+@@ -673,7 +673,7 @@
+ /// takes no views; only the operations named here reach [`fs_mutate`].
+ pub fn fs_view_positions(operation: &str) -> &'static [usize] {
+     match operation {
+-        "fs_create_file" => &[0, 1],
++        "fs_create_file" | "fs_try_create_file" => &[0, 1],
+         "fs_write_bytes_at" => &[2],
+         "fs_append_bytes_at" => &[1],
+         "fs_mkdir" => &[0],
+@@ -859,6 +859,66 @@
+         ))
+     };
+     match operation {
++        "fs_try_create_file" => {
++            let [name, content] = views else {
++                return Err(FsFail::InvalidRequest("expected name and content views".to_owned()));
++            };
++            check_entry_name(name, operation)?;
++            if !ints.is_empty() || content.len() > FS_WRITE_MAX_BYTES {
++                return Err(FsFail::InvalidRequest("invalid exclusive create arguments".to_owned()));
++            }
++            // A status is never an entry index. No speculative success in Record mode.
++            let report = |status, state: &str| {
++                finish(snapshot.clone(), u64_value(status), "file_create_status",
++                    format!("name_sha256:{} status:{state} sha256:{}", sha256_hex(name), sha256_hex(content)))
++            };
++            if !realize {
++                return report(6, "intent");
++            }
++            #[cfg(not(unix))]
++            return report(3, "unsupported");
++            #[cfg(unix)]
++            {
++                use std::io::{ErrorKind, Write};
++                use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
++                let target = canonical_root.join(rel_os_str(name));
++                if snapshot.entries.len() >= FS_LIST_MAX_ENTRIES {
++                    return if snapshot.entries.iter().any(|entry| entry.rel == *name) {
++                        report(1, "exists")
++                    } else {
++                        report(4, "inventory_full")
++                    };
++                }
++                // O_EXCL is the only collision decision. Never reopen by path to write.
++                let mut file = match std::fs::OpenOptions::new().write(true).create_new(true)
++                    .custom_flags(libc::O_NOFOLLOW).open(&target)
++                {
++                    Ok(file) => file,
++                    Err(e) => return match e.kind() {
++                        ErrorKind::AlreadyExists => report(1, "exists"),
++                        ErrorKind::PermissionDenied => report(2, "denied"),
++                        ErrorKind::Unsupported => report(3, "unsupported"),
++                        _ => report(4, "open_failed"),
++                    },
++                };
++                if file.write_all(content).is_err() {
++                    return report(5, "incomplete");
++                }
++                // A fresh snapshot supplies the generation for successful creates.
++                let Ok(post) = resnapshot(root, operation) else {
++                    return report(5, "incomplete");
++                };
++                let same_file = match (file.metadata(), std::fs::symlink_metadata(&target)) {
++                    (Ok(fd), Ok(path)) => fd.dev() == path.dev() && fd.ino() == path.ino(),
++                    _ => false,
++                };
++                if !same_file || snapshot_index_of(&post, name, operation).is_err() {
++                    return report(5, "incomplete");
++                }
++                finish(post, u64_value(0), "file_create_status",
++                    format!("name_sha256:{} status:created sha256:{}", sha256_hex(name), sha256_hex(content)))
++            }
++        }
+         "fs_create_file" => {
+             let name = views.first().cloned().unwrap_or_default();
+             let content = views.get(1).cloned().unwrap_or_default();
+@@ -1444,6 +1504,26 @@
+         }
+     }
+
++    #[cfg(unix)]
++    #[test]
++    fn try_create_preserves_intent_and_rejects_invalid_operands() {
++        let root = test_root("exclusive-status");
++        let grant = grant_for(&root);
++        let create = |name: &[u8], data: &[u8], realize| {
++            fs_mutate("fs_try_create_file", &grant, &[], &[name.to_vec(), data.to_vec()], realize)
++        };
++        assert_eq!(u64_of(&create(b"x", b"a", false).unwrap().0), 6);
++        for name in [b"".as_slice(), b".", b"..", b"../outside", b"x/y", b"x\0", &[97; 65]] {
++            assert!(matches!(create(name, b"a", true), Err(FsFail::InvalidRequest(_))));
++        }
++        assert!(matches!(create(b"x", &[0; 65], true), Err(FsFail::InvalidRequest(_))));
++        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
++        assert_eq!(u64_of(&create(&[0xff; 64], &[0xab; 64], true).unwrap().0), 0);
++        assert_eq!(u64_of(&create(&[0xff; 64], b"other", true).unwrap().0), 1);
++        assert_eq!(std::fs::read(root.join(rel_os_str(&[0xff; 64]))).unwrap(), [0xab; 64]);
++        std::fs::remove_dir_all(root).unwrap();
++    }
++
+     fn effect_kind_of(effect: &FsEffect) -> &str {
+         effect.kind.as_str()
+     }

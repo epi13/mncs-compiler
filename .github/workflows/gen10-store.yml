@@ -6,6 +6,7 @@ on:
       - '.github/workflows/gen10-store.yml'
       - 'tests/fixtures/gen10_store_publish.mncs'
       - 'tests/fixtures/gen10_fs_create.mncs'
+      - 'tests/fixtures/gen10_fs_try_create.mncs'
       - 'tools/check_store_publication.py'
       - 'bootstrap/gen10/apply-unix.sh'
       - 'bootstrap/gen10/*.patch'
@@ -37,6 +38,8 @@ jobs:
         working-directory: bootstrap
         run: |
           bash ../compiler/bootstrap/gen10/apply-unix.sh
-          CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p mncs-cli --bin mncs
+          export CARGO_PROFILE_DEV_DEBUG=0
+          cargo test --locked -p mncs-model --lib fs_resource
+          cargo build --locked -p mncs-cli --bin mncs
       - name: Check exact bytes, retry, directory barriers and refusal paths
         run: python3 compiler/tools/check_store_publication.py bootstrap/target/debug/mncs "$PWD/platform/src"

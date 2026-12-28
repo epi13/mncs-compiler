@@ -737,7 +737,27 @@ retries from conflicting bytes and atomically replaces an eight-byte head.
 The driver checks bytes, effect order, directory sync receipts, cold retry
 and preservation of a foreign chunk even when its prefix matches.
 
-This test assumes serialized writers. A concurrent creator between lookup
-and exclusive open can still cause an invalid request. The raw collision
-control records that limitation. No general non-trapping status contract,
-in-place truncate, or crash recovery claim follows from this probe.
+The Unix Gen-10 distribution adds the Profile 0.19 intrinsic
+`fs_try_create_file(name: [byte; up_to 64], content: [byte; up_to 64]) -> u64`.
+Declare `capability fs_root` and `effect fs_write authorized_by fs_root`.
+Grant a trusted, stable directory via `--grant-fs fs_root=/absolute/root`.
+The operation accepts one nonempty component and writes through the exclusive
+open handle. No existing entry is opened. Its result is a status, never an index.
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Created and written. Durability requires a separate sync. |
+| 1 | Name occupied. No assertion about type or content. |
+| 2 | OS permission denied at open. |
+| 3 | Unsupported operation. |
+| 4 | Open failed or the bounded inventory was full. |
+| 5 | Creation may have left incomplete or unverified state. Inspect before retry. |
+| 6 | Intent only. No creation attempted. |
+
+Invalid arguments, missing authority and inaccessible initial snapshots still
+fail closed. The original `fs_create_file` retains its index and trap contract.
+The collision test races eight creators. The publication path serializes
+writers across listing, type and exact byte comparison, sync and rename.
+Even a matching retry syncs the chunk before publishing the head because an
+interrupted writer may have missed that barrier. This probe does not establish
+general non-trapping mutation, truncate or recovery semantics.
