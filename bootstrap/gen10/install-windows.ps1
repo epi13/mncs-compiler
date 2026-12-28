@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $env:GIT_TERMINAL_PROMPT='0'
 $root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$work=Join-Path $root 'build-614e88c'
+$work=Join-Path $root 'build-69764f9'
 New-Item -ItemType Directory -Force $work | Out-Null
 function Invoke-Checked([string]$Program,[string[]]$Arguments) {
     & $Program @Arguments
@@ -19,19 +19,19 @@ function Get-Snapshot($Name,$Revision,[string[]]$Paths) {
     Invoke-Checked git (@('-C',$dir,'-c','core.autocrlf=false','checkout',$Revision,'--')+$Paths)
 }
 Get-Snapshot mncs-language f06513c35583ab74258b360ca4a903d9b487f14f @('Cargo.toml','Cargo.lock','crates','library')
-Get-Snapshot mncs-compiler 614e88c1439bd8d2626d595b1da368ca80849093 @('bootstrap/gen10')
+Get-Snapshot mncs-compiler 69764f95c3048647727aeb97c2b44172612541d3 @('bootstrap/gen10')
 Get-Snapshot mncs-stdlib 90eaa0c5a94355ab7f3ecaf46c0f93c79d62e4b0 @('library')
 Get-Snapshot mncs-test 312bb983067d60b160424fe5397e9a53b917dad5 @('native','native-applications','schemas','mncs-test.toml')
 Push-Location "$work\mncs-language"
 try {
-    foreach ($patch in 'windows-publication','owned-admission','paged-observation','application-stdin','static-proofs','native-call-files','native-cache-lock','inventory-closure') {
+    foreach ($patch in 'windows-publication','owned-admission','paged-observation','application-stdin','static-proofs','native-call-files','native-cache-lock','inventory-closure','test-receipt') {
         Invoke-Checked git @('-c','core.autocrlf=false','apply','--index',"$work\mncs-compiler\bootstrap\gen10\$patch.patch")
     }
     Invoke-Checked cargo @('build','--locked','-p','mncs-cli','--release','-j','4')
 } finally { Pop-Location }
 $ErrorActionPreference='Stop'
 $root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$work=Join-Path $root 'build-614e88c'
+$work=Join-Path $root 'build-69764f9'
 $bin=Join-Path $root 'bin'
 $cli=Join-Path $bin 'mncs-gen10.exe'
 $build=Join-Path $work 'mncs-language\target\release\mncs.exe'
@@ -65,6 +65,7 @@ if ($LASTEXITCODE -ne 0) {throw "Gen-10 test failed: $report"}
 $result=$report | ConvertFrom-Json
 if ($result.classification -ne 'passed' -or $result.execution.fallback -ne $false -or $result.tests.Count -ne 1) {throw 'Unexpected test evidence'}
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_inventory_closure.py", $build)
+Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_test_receipt.py", $build, "$env:MNCS_TEST_ROOT\native", "$env:MNCS_LIBRARY_PATH")
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_static_proofs.py", $build)
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_proof_joins.py", $build)
 New-Item -ItemType Directory -Force $bin | Out-Null
