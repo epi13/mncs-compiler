@@ -276,3 +276,14 @@ before publishing an image. A reduced provider with the same function
 body and concrete bounds produces an image, which also needs native
 admission work. The successful address-based fixture does not establish
 generic source-reader support.
+
+### Internal Nat specialization
+
+The source admission gap above is resolved for the pinned page reader.
+The verified closure already contains concrete functions. full_image
+now resolves internal calls using declaration identity and ordered Nat
+values before encoding each callee index. The direct byte_at_global
+image matches its independent concrete control. AMD64 admission of that
+compact image remains open. The second function uses SSA slots through
+82, beyond the 64-slot native frame. See native_generic_pages.mncs and
+native_specialized.mncs in tests/fixtures.

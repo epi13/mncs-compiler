@@ -58,27 +58,31 @@ fn append_args(s: Image, a: Args, reverse: bool) -> (result: Image) {
     return out;
 }
 
+// The wire format carries only a function index. Resolve the complete
+// specialization before erasing Nat arguments. A second match leaves
+// an invalid index so ambiguous input cannot select the last body.
 record Search { rest: vm.VmFunctionList, index: u64, found: u64 }
-fn search_one(s: Search, name: decl.SemanticIdentity) -> (result: Search) {
+fn search_one(s: Search, name: decl.SemanticIdentity, args: vm.VmNatArgList) -> (result: Search) {
     return match s.rest {
         VFNil => s,
         VFCons { head: f, tail: t } => Search { rest: t, index: s.index + 1,
-            found: select(decl.semantic_identity_equal(f.identity, name), s.index, s.found) }
+            found: select(decl.semantic_identity_equal(f.identity,name) && vm.nat_args_equal(f.nat_args,args),
+                select(s.found == 65536,s.index,65537),s.found) }
     };
 }
 
-fn resolve(fs: vm.VmFunctionList, name: decl.SemanticIdentity) -> (result: u64) {
+fn resolve(fs: vm.VmFunctionList, name: decl.SemanticIdentity, args: vm.VmNatArgList) -> (result: u64) {
     iterate i up_to 32 carrying s: Search = Search { rest: fs, index: 0, found: 65536 } {
         if vm.vm_fn_list_empty(s.rest) { return s.found; }
-        next s = search_one(s, name);
+        next s = search_one(s,name,args);
     }
     return s.found;
 }
 
-fn callee(fs: vm.VmFunctionList, ref: vm.VmIdentityRef) -> (result: u64) {
+fn callee(fs: vm.VmFunctionList, ref: vm.VmIdentityRef, args: vm.VmNatArgList) -> (result: u64) {
     return match ref {
         VINone => 65536,
-        VISome { value: name } => resolve(fs, name),
+        VISome { value: name } => resolve(fs,name,args),
         VIIndex { index: i } => 65536
     };
 }
@@ -92,7 +96,7 @@ fn root(names: vm.VmNameList) -> (result: bool) {
 
 fn auxiliary(s: Image, x: vm.VmInstruction) -> (result: u64) {
     if x.opcode == 31 { return select(x.op_code >= 32,8,7); }
-    if x.opcode == 13 { return callee(s.functions,x.callee_identity); }
+    if x.opcode == 13 { return callee(s.functions,x.callee_identity,x.callee_nat_args); }
     return fields.field(x);
 }
 
@@ -100,7 +104,7 @@ fn instruction(s: Image, x: vm.VmInstruction) -> (result: Image) {
     let op: u64 = x.opcode;
     let a: Args = collect(x.inputs);
     let indirect: bool = op == 13 || op == 16 || op == 19 || op == 31;
-    if x.result >= s.slots || s.ni >= 128 || !ssa.id_list_empty(a.rest) || !vm.vm_nat_list_empty(x.callee_nat_args)
+    if x.result >= s.slots || s.ni >= 128 || !ssa.id_list_empty(a.rest) || (op != 13 && !vm.vm_nat_list_empty(x.callee_nat_args))
         || !(indirect || (op >= 1 && op <= 5) || op == 8 || op == 10 || op == 11 || op == 12 || op == 14 || op == 15 || op == 18)
         || (!indirect && (a.n > 3 || a.ids[0] >= s.slots || a.ids[1] >= s.slots || a.ids[2] >= s.slots)) {
         return Image { ..s, ok: false };
@@ -221,7 +225,7 @@ fn region(s: Image, h: vm.VmBoundedIteration, rest: vm.VmBoundedIterationList) -
 
 fn function(s: Image, f: vm.VmFunction) -> (result: Image) {
     let p: Params = params(f.inputs, true);
-    if !p.ok || !vm.vm_nat_list_empty(f.nat_args) || s.nf >= 32 || f.block_count == 0 { return Image { ..s, ok: false }; }
+    if !p.ok || s.nf >= 32 || f.block_count == 0 { return Image { ..s, ok: false }; }
     let r: Image = match f.bounded_iterations {
         VBINil => s,
         VBICons { head: h, tail: t } => region(s, h, t)
@@ -274,7 +278,7 @@ fn layout(v: vm.VmEmitResult, target: decl.SemanticIdentity, compact: bool) -> (
     let end: u64 = call + 24 + raw.nt * 8;
     if !raw.ok || raw.nf != v.function_count || raw.nb != v.block_count || raw.ni != v.instruction_count || end > 4096 { return []; }
     let sizes: Image = row(raw,40,[raw.nf,raw.nb,raw.ni + select(raw.slots == 256,32768,0),raw.na,1,raw.nt]);
-    let entry: Image = row(sizes,call + 8,[42,0,0,0,resolve(v.functions,target)]);
+    let entry: Image = row(sizes,call + 8,[42,0,0,0,resolve(v.functions,target,vm.VmNatArgList.NANil)]);
     if !entry.ok { return []; }
     iterate i up_to 32 carrying out: Image = entry {
         if i >= raw.nt { return seal(out,end); }

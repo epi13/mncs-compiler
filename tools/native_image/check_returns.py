@@ -12,7 +12,21 @@ import tempfile
 from check import ROOT, seq
 from check_values import MASK, start
 
+# Specialization pins come from independent, concrete helper bodies
+# compiled with 99653a9 before generic calls were serializable.
+SPECIALIZED = ("distinct", "inverted", "shared", "swapped", "inferred")
+
 PINS = {
+    "distinct": ("a6dfbebf7b1e16cf969177cf7372d9f5e1fd0824777e4a49fdc255880db1203d",
+                "52cc5b0aa0d3a5e6ab0377c407fac2590e715c80b806de2f28727f6963a925b9"),
+    "inverted": ("3e311c2eb3cfcde9e7d00885cbe4caa0aa4e6774073bdcb64218348722148679",
+                "7a5559f76f76d01ded0c9cb88fe9afb8e6b506527e3097cd7b9fbab5aaa8a019"),
+    "shared": ("09e71f8a715c5d9f777a38955bde66fdc49eaab317d5be94d192f13ef416905b",
+                "c83da02b37d02074e893d3684cf1f9cbbbed7c66c20a9d85fc80913e7559d383"),
+    "swapped": ("259ac209b37285da79e0b7cf708a16d1d095c7298dc77bb8af6827c4378d44fb",
+                "87bb3aa4b98ff5bbd361b0c0929c56e964bc83c1c52f1ca33c0c362318ae6194"),
+    "inferred": ("a6dfbebf7b1e16cf969177cf7372d9f5e1fd0824777e4a49fdc255880db1203d",
+                "52cc5b0aa0d3a5e6ab0377c407fac2590e715c80b806de2f28727f6963a925b9"),
     "uneven_pages": ("2d4e11c975ac44c79c254f9a033b70439c4c47d2c582bbae4b9a999a658cfccb",
                      None),
     "source_byte": ("da71dfce6f71677e97c6d42c1f867dcfd4ba4ec53ce859f447d9bb5eb2a81082",
@@ -113,6 +127,14 @@ PINS = {
 
 
 def oracle(name, a, b):
+    if name == "swapped":
+        return ((a & 255)*17+(b & 255))*11+23*17+19
+    if name in SPECIALIZED:
+        x = [a & 255, 19][b & 1]+2
+        if name == "shared":
+            return x*31+[23, b & 255][a & 1]+2
+        y = [23, b & 255, 41][a % 3]+3
+        return y*31+x if name == "inverted" else x*31+y
     if name == "source_byte":
         return (a & 255) if b < 1024 else (17 if b < 2048 else 256)
     if name == "matrix":
@@ -287,6 +309,31 @@ def check_wide(runtime, name, raw, code, cache):
     print(name, "wide run-app matched", len(raw), len(code), flush=True)
 
 
+def check_generic_pages(files, root):
+    source = ROOT / "tests/fixtures/native_generic_pages.mncs"
+    provider = ROOT / "src/compiler/source.mncs"
+    target = "mncs:0.2:function:mncs.compiler.live.native_generic_pages::source_byte"
+    path = root / "reader.bin"
+    subprocess.run([files.resolve(), target, path, provider, source], check=True,
+                   stdout=subprocess.PIPE, timeout=180)
+    raw = path.read_bytes()
+    # The concrete specialization uses more than 64 SSA slots and
+    # therefore exercises compact serialization only.
+    if (raw[8:40].hex() != "d8678d699741a31061b21e850f9416ca7d3bc3a2cd7ba8d960b65d96f18776ae"
+            or sha256(raw[40:]).digest() != raw[8:40]
+            or struct.unpack_from("<3H", raw, 40) != (2, 16, 0x8000+24)):
+        raise ValueError("specialized byte_at_global differs from concrete control")
+    for invalid in ("<2>", "<2,1024,1>", "<1,1024>"):
+        bad = root / "invalid.mncs"
+        bad.write_text(source.read_text().replace("<2,1024>", invalid))
+        out = root / "invalid.bin"
+        reply = subprocess.run([files.resolve(), target, out, provider, bad],
+                               capture_output=True, timeout=180)
+        if reply.returncode != 1 or out.exists() or reply.stdout:
+            raise ValueError((invalid, reply))
+    print("compact byte_at_global matched, three invalid specializations refused", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("files", type=Path)
@@ -303,9 +350,12 @@ def main():
             request.write_bytes(struct.pack("<Q", len(image))+image+struct.pack("<Q", 32)+image[8:40])
             return subprocess.check_output([args.emitter.resolve(), request], timeout=10)
 
+        check_generic_pages(args.files, root)
         for name, (pin, elf) in PINS.items():
             providers = []
-            if name == "source_byte":
+            if name in SPECIALIZED:
+                module = "native_specialized"
+            elif name == "source_byte":
                 module = "native_source_pages"
                 providers = [ROOT / "src/compiler/source.mncs"]
             elif name in ("matrix", "paged", "bundled", "tiled", "ragged", "hollow", "empty_batch", "uneven_pages"):
@@ -340,6 +390,14 @@ def main():
             raw = path.read_bytes()
             if raw[8:40].hex() != pin or sha256(raw[40:]).hexdigest() != pin:
                 raise ValueError((name, "image digest"))
+            if name in SPECIALIZED:
+                functions, blocks, count = struct.unpack_from("<3H", raw, 40)
+                offset = 52+14*functions+24*blocks
+                calls = [struct.unpack_from("<H", raw, pos+14)[0]
+                         for pos in range(offset, offset+32*count, 32) if raw[pos] == 13]
+                expected = (2, [1, 1]) if name == "shared" else (3, [1, 2])
+                if (functions, calls) != expected:
+                    raise ValueError((name, functions, calls))
             code = emit(raw)
             if args.constructor:
                 result = subprocess.run([args.constructor.resolve(), source, target, pin, exe, *providers],

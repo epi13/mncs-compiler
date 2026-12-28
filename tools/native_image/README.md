@@ -454,3 +454,33 @@ with two 1024-byte pages. It checks offsets on each side of the page
 boundary and returns 256 outside the source. The wide application checks
 also cover matrix, bundled and tiled. The standalone constructor runs
 with an empty PATH. Building that constructor still requires the seed.
+
+## Specializing internal calls
+
+Use a files compiler and combined constructor rebuilt with the
+specialization-aware full_image serializer. The public target still has
+no Nat parameters. The serializer resolves every internal call against
+both the declaration identity and the ordered list of concrete Nat
+values. Only the resulting function index crosses the wire. Equal
+specializations share a body. Different argument lists can have
+identical machine instructions and still require separate function
+indices because their input snapshots differ.
+
+```sh
+python3 -B tools/native_image/check_returns.py "$FILES" "$EMITTER" \
+  --constructor "$CONSTRUCTOR"
+```
+
+The native_specialized fixture compares explicit and inferred bounds,
+reversed call order, repeated specialization and two-parameter swaps.
+Its pinned images were independently produced with 99653a9 by replacing
+each generic helper with one concrete declaration per distinct argument
+tuple, in first-use order, and updating calls to those declarations.
+
+The native_generic_pages fixture calls source.byte_at_global directly.
+Its control was generated with the same older compiler by retaining the
+production helper body, replacing P and N with 2 and 1024, and removing
+the generic lists from the declaration and call. This check qualifies
+the compact VM image only. Its 256-slot function headers exceed the
+current 64-slot AMD64 profile. The global_page_address fixture continues
+to exercise executable page reads.

@@ -1,0 +1,40 @@
+mncs 0.19;
+module mncs.compiler.live.native_specialized;
+
+fn pick<N: Nat>(row: [byte; up_to N], i: u64) -> (result: u64) {
+    return (row[i] as u64) +% row.len;
+}
+
+fn distinct(a: u64, b: u64) -> (result: u64) {
+    let left: [byte; up_to 2] = [a as byte,19];
+    let right: [byte; up_to 3] = [23,b as byte,41];
+    return pick<2>(left,b & 1) *% 31 +% pick<3>(right,a % 3);
+}
+
+fn inverted(a: u64, b: u64) -> (result: u64) {
+    let left: [byte; up_to 2] = [a as byte,19];
+    let right: [byte; up_to 3] = [23,b as byte,41];
+    return pick<3>(right,a % 3) *% 31 +% pick<2>(left,b & 1);
+}
+
+fn shared(a: u64, b: u64) -> (result: u64) {
+    let left: [byte; up_to 2] = [a as byte,19];
+    let right: [byte; up_to 2] = [23,b as byte];
+    return pick<2>(left,b & 1) *% 31 +% pick<2>(right,a & 1);
+}
+
+fn inferred(a: u64, b: u64) -> (result: u64) {
+    let left: [byte; up_to 2] = [a as byte,19];
+    let right: [byte; up_to 3] = [23,b as byte,41];
+    return pick(left,b & 1) *% 31 +% pick(right,a % 3);
+}
+
+fn combine<M: Nat, N: Nat>(x: [byte; up_to M], y: [byte; up_to N]) -> (result: u64) {
+    return (x[0] as u64) *% 17 +% (y[1] as u64);
+}
+
+fn swapped(a: u64, b: u64) -> (result: u64) {
+    let left: [byte; up_to 2] = [a as byte,19];
+    let right: [byte; up_to 3] = [23,b as byte,41];
+    return combine<2,3>(left,right) *% 11 +% combine<3,2>(right,left);
+}
