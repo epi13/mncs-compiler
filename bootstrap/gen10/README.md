@@ -178,6 +178,7 @@ python3 ../compiler/bootstrap/gen10/check_finite_guards.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_branch_ranges.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_finite_recurrences.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_chain.py target/debug/mncs
+python3 ../compiler/bootstrap/gen10/check_guarded_loops.py target/debug/mncs
 ```
 
 Binary64 values propagate in at most three closed intervals per value.
@@ -354,3 +355,9 @@ When one countdown exits directly into the next preheader, the second
 analysis can use the exhausted integer or binary64 range, including
 arithmetic in that shared block. The compiler follows control edges
 independently of metadata order. Cycles receive no chained proof.
+
+If a growing loop prevents branch analysis from converging, Gen-10
+retries once from scratch with unknown loop-carried inputs. Every edge
+still participates in joins. An entry guard can bound the initial state
+and an immutable integer argument can bound the stride. If the retry
+also exceeds its budget, the compiler discards its provisional facts.

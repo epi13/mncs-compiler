@@ -21,13 +21,13 @@
                      }
                  }
 +                let unique_loop_values = !body.bounded_iterations.is_empty() && unique_body_names(body);
++                let mut paths = integer_entries(body, &body_ranges, false);
 +                let counted = if unique_loop_values {
-+                    counted_limits(body, &body_ranges)
++                    counted_limits(body, &body_ranges, &paths)
 +                } else {
 +                    BTreeMap::new()
 +                };
-+                let mut paths = integer_entries(body, &body_ranges);
-+                let mut entries = float_entries(body);
++                let mut entries = float_entries(body, false);
 +                if unique_loop_values {
 +                    counted_float_entries(body, &mut entries);
 +                }
@@ -566,7 +566,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2524,1085 @@
+@@ -2248,3 +2524,1125 @@
          );
      }
  }
@@ -633,7 +633,10 @@
 +// Only publish a fixed point. Missing blocks are unreachable so far, whereas
 +// a reachable block with no facts contributes unknown on every incoming slot.
 +// Expanding recurrences and deep graphs fall back to block-local analysis.
-+fn float_entries(body: &crate::FunctionBody) -> BTreeMap<String, FloatFacts> {
++// If growing recurrences prevent convergence, restart from scratch with
++// unknown header inputs. Keep every edge, including backedges and bypasses.
++// No provisional range from the abandoned pass reaches a proof.
++fn float_entries(body: &crate::FunctionBody, widen: bool) -> BTreeMap<String, FloatFacts> {
 +    use crate::BodyTerminator::*;
 +    if body.blocks.len() < 2
 +        || !body
@@ -645,6 +648,7 @@
 +        return BTreeMap::new();
 +    }
 +    let blocks: BTreeMap<_, _> = body.blocks.iter().map(|b| (b.id.as_str(), b)).collect();
++    let headers: BTreeSet<_> = body.bounded_iterations.iter().map(|it| &it.header).collect();
 +    let mut entries = BTreeMap::from([(body.entry.clone(), FloatFacts::new())]);
 +    for _ in 0..16 {
 +        let mut next = entries.clone();
@@ -689,6 +693,9 @@
 +                        incoming.insert(p.id.clone(), *range);
 +                    }
 +                }
++                if widen && headers.contains(target) {
++                    incoming.clear();
++                }
 +                next.entry(target.clone())
 +                    .and_modify(|old| {
 +                        old.retain(|id, r| {
@@ -721,6 +728,9 @@
 +            return entries;
 +        }
 +        entries = next;
++    }
++    if !widen && !headers.is_empty() {
++        return float_entries(body, true);
 +    }
 +    BTreeMap::new()
 +}
@@ -998,6 +1008,7 @@
 +fn counted_limits(
 +    body: &crate::FunctionBody,
 +    base: &IntegerRanges,
++    paths: &BTreeMap<String, IntegerRanges>,
 +) -> BTreeMap<String, std::rc::Rc<IntegerRanges>> {
 +    let mut limits = BTreeMap::new();
 +    if body.bounded_iterations.is_empty() || body.bounded_iterations.len() > 16 {
@@ -1007,7 +1018,7 @@
 +    let mut exits = BTreeMap::<_, std::rc::Rc<IntegerRanges>>::new();
 +    for it in ordered_counts(body) {
 +        let base = exits.get(&it.preheader).map_or(base, |facts| facts.as_ref());
-+        if let Some((active, exhausted)) = counted_state(body, it, base, &sequences) {
++        if let Some((active, exhausted)) = counted_state(body, it, base, &sequences, paths.get(&it.preheader)) {
 +            // One analysis per phase, shared across all branch arms.
 +            let mut phase = base.clone();
 +            phase.insert(it.header_state.clone(), active);
@@ -1249,9 +1260,10 @@
 +    it: &crate::BodyBoundedIteration,
 +    base: &IntegerRanges,
 +    sequences: &BTreeMap<String, crate::SequenceBound>,
++    incoming: Option<&IntegerRanges>,
 +) -> Option<((i128, i128), (i128, i128))> {
 +    let dest = scalar_value_bounds(&it.state_type)?;
-+    let (_, step, next) = counted_shape(body, it, sequences)?;
++    let (pre, step, next) = counted_shape(body, it, sequences)?;
 +    let n = i128::from(it.bound);
 +    let update = defining_op(step, next)?;
 +    let BodyOperationKind::Integer { operator, .. } = &update.kind else {
@@ -1260,12 +1272,32 @@
 +    let [lhs, rhs] = update.operands.as_slice() else {
 +        return None;
 +    };
-+    let (lo, hi) = *base.get(&it.initial_value)?;
++    // A guard at loop entry constrains the seed once. Only immutable
++    // arguments can also supply a guarded delta on every iteration.
++    let mut local = incoming.cloned().unwrap_or_default();
++    if !local.is_empty() {
++        local_integer_ranges(pre, base, &mut local);
++    }
++    let refined = |key: &String| {
++        let &(lo, hi) = base.get(key)?;
++        match local.get(key) {
++            Some(&(a, b)) => Some((lo.max(a), hi.min(b))),
++            None => Some((lo, hi)),
++        }
++    };
++    let (lo, hi) = refined(&it.initial_value)?;
++    let delta = |key: &String| {
++        if body.parameters.iter().any(|p| p.id == *key) {
++            refined(key)
++        } else {
++            base.get(key).copied()
++        }
++    };
 +    let (dl, dh) = match operator.as_str() {
-+        "add" if lhs == &it.header_state => *base.get(rhs)?,
-+        "add" if rhs == &it.header_state => *base.get(lhs)?,
++        "add" if lhs == &it.header_state => delta(rhs)?,
++        "add" if rhs == &it.header_state => delta(lhs)?,
 +        "sub" if lhs == &it.header_state => {
-+            let (a, b) = *base.get(rhs)?;
++            let (a, b) = delta(rhs)?;
 +            (b.checked_neg()?, a.checked_neg()?)
 +        }
 +        _ => return None,
@@ -1520,6 +1552,7 @@
 +fn integer_entries<'a>(
 +    body: &'a crate::FunctionBody,
 +    base: &IntegerRanges,
++    widen: bool,
 +) -> BTreeMap<String, IntegerRanges> {
 +    use crate::BodyTerminator::*;
 +    if body.blocks.len() < 2
@@ -1534,11 +1567,15 @@
 +        return BTreeMap::new();
 +    }
 +    let blocks: BTreeMap<_, _> = body.blocks.iter().map(|b| (&b.id, b)).collect();
++    let headers: BTreeSet<_> = body.bounded_iterations.iter().map(|it| &it.header).collect();
 +    let mut entries = BTreeMap::from([(body.entry.clone(), IntegerRanges::new())]);
 +    let mut work = std::collections::VecDeque::from([&body.entry]);
 +    let mut budget = body.blocks.len().saturating_mul(16);
 +    while let Some(id) = work.pop_front() {
 +        if budget == 0 {
++            if !widen && !headers.is_empty() {
++                return integer_entries(body, base, true);
++            }
 +            return BTreeMap::new();
 +        }
 +        budget -= 1;
@@ -1582,6 +1619,9 @@
 +            incoming.retain(|k, v| base.get(k) != Some(v));
 +            if incoming.len() > 256 {
 +                incoming.clear();
++            } else if widen && headers.contains(target) {
++                // Function arguments cannot be reassigned by a backedge.
++                incoming.retain(|id, _| body.parameters.iter().any(|p| p.id == *id));
 +            }
 +            if let Some(old) = entries.get_mut(target) {
 +                let mut changed = false;

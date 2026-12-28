@@ -116,6 +116,9 @@ jobs:
       - name: Verify chained loop ranges and bounds
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_chain.py target/debug/mncs.exe
+      - name: Verify guarded loop arithmetic and bounds
+        working-directory: bootstrap
+        run: python ../compiler/bootstrap/gen10/check_guarded_loops.py target/debug/mncs.exe
       - name: Check typed application input and paged output
         working-directory: bootstrap
         run: |

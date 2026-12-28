@@ -1,0 +1,40 @@
+mncs 0.13;
+module proofs.gated;
+fn safe(x: u64, a: [u64; 73]) -> (result: u64) {
+    if x >= 8 { return 0; } else {}
+    iterate i up_to 32 carrying s: u64 = x + 1 { next s = s + 2; }
+    return a[s];
+}
+fn grow(x: f64) -> (result: f64) {
+    if x < 1.0 { return 0.0; } else {}
+    if x > 2.0 { return 0.0; } else {}
+    iterate i up_to 32 carrying s: f64 = x { next s = s * 2.0; }
+    return 1.0 / s;
+}
+fn short(x: u64, a: [u64; 72]) -> (result: u64) {
+    if x > 7 { return 0; } else {}
+    iterate i up_to 32 carrying s: u64 = x + 1 { next s = s + 2; }
+    return a[s];
+}
+fn merged(x: u64, a: [u64; 73]) -> (result: u64) {
+    if x >= 8 {} else {}
+    iterate i up_to 32 carrying s: u64 = x + 1 { next s = s + 2; }
+    return a[s];
+}
+fn stride(x: u64, a: [u64; 97]) -> (result: u64) {
+    if x > 3 { return 0; } else {}
+    iterate i up_to 32 carrying s: u64 = 0 { next s = s + x; }
+    return a[s];
+}
+fn zero(x: f64) -> (result: f64) {
+    if x < 0.0 { return 0.0; } else {}
+    if x > 2.0 { return 0.0; } else {}
+    iterate i up_to 32 carrying s: f64 = x { next s = s * 2.0; }
+    return 1.0 / s;
+}
+fn unbounded(x: f64) -> (result: f64) {
+    if x < 1.0 { return 0.0; } else {}
+    if x > 2.0 {} else {}
+    iterate i up_to 32 carrying s: f64 = x { next s = s * 2.0; }
+    return 1.0 / s;
+}

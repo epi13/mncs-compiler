@@ -78,7 +78,15 @@ with tempfile.TemporaryDirectory() as directory:
     # These edits leave the operation names and loop metadata intact.
     original = json.loads(read("canonicalize", fixture)["json"])
     path = Path(directory) / "altered.json"
-    for mutation in ("stride", "test", "increment", "count", "exit", "threshold"):
+    for mutation in (
+        "stride",
+        "test",
+        "increment",
+        "count",
+        "exit",
+        "threshold",
+        "outside",
+    ):
         program = copy.deepcopy(original)
         pre, header, step, _ = next(
             f for f in program["functions"] if f["name"] == "up"
@@ -91,7 +99,12 @@ with tempfile.TemporaryDirectory() as directory:
             step["operations"][-1]["kind"]["integer"]["operator"] = "add"
         elif mutation == "count":
             pre["operations"][1]["kind"]["constant"]["value"] = 33
-        elif mutation == "exit":
+        elif mutation in ("exit", "outside"):
+            if mutation == "outside":
+                pre["operations"][1]["kind"]["constant"]["value"] = 65
+                header["operations"][0]["kind"]["constant"]["value"] = 65
+            # For exit, the false edge of remaining > 0 passes the unsigned counter
+            # itself, so the index is zero even without a recurrence proof.
             header["terminator"]["conditional_branch"]["else_arguments"] = [
                 header["parameters"][1]["id"]
             ]
@@ -109,12 +122,16 @@ with tempfile.TemporaryDirectory() as directory:
             ]
             status = (
                 "PASS"
-                if token == "iteration_decrement" and mutation in ("count", "exit")
+                if (
+                    token == "iteration_decrement"
+                    and mutation in ("count", "exit", "threshold", "outside")
+                )
+                or (token == "sequence-index-bounds" and mutation == "exit")
                 else "UNKNOWN"
             )
             if len(selected) != 1 or selected[0]["status"] != status:
                 raise SystemExit(f"Unexpected {mutation} evidence {selected}")
-print("Verified the u8 boundary and six altered control-flow cases")
+print("Verified the u8 boundary and seven altered control-flow cases")
 
 # Cross both u8 boundaries for increasing and decreasing recurrences.
 lines = ["mncs 0.13;", "module proofs.steps;"]
