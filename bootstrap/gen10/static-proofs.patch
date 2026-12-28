@@ -751,7 +751,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2671,1993 @@
+@@ -2248,3 +2671,1994 @@
          );
      }
  }
@@ -1393,9 +1393,9 @@
 +            }
 +            let mut phase = base.clone();
 +            // A view can exhaust after any prefix, including zero trips.
-+            // Active covers states 0..N-1, exhausted covers N.
++            // Outer covers states 0..N-1, exhausted covers N.
 +            let exit_range = if capacity {
-+                (active.0.min(exhausted.0), active.1.max(exhausted.1))
++                (outer.0.min(exhausted.0), outer.1.max(exhausted.1))
 +            } else {
 +                exhausted
 +            };
@@ -1421,13 +1421,12 @@
 +
 +// Reconstruct the actual control edges, not just the iteration annotation.
 +// A variable length is usable only when every possible exit is joined.
-+// Nested composition still requires an exact trip count.
++// Track outer and inner capacities independently.
 +fn counted_shape<'a>(
 +    body: &'a crate::FunctionBody,
 +    it: &crate::BodyBoundedIteration,
 +    sequences: &BTreeMap<String, crate::SequenceBound>,
-+    capacity: bool,
-+) -> Option<(&'a crate::BodyBlock, &'a crate::BodyBlock, &'a str)> {
++) -> Option<(&'a crate::BodyBlock, &'a crate::BodyBlock, &'a str, bool)> {
 +    use crate::BodyTerminator::*;
 +    let find = |id: &str| body.blocks.iter().find(|b| b.id == id);
 +    let pre = find(&it.preheader)?;
@@ -1482,11 +1481,13 @@
 +        return None;
 +    }
 +    let init = defining_op(pre, length)?;
++    let capacity = matches!(&init.kind, BodyOperationKind::SequenceLength {
++        bound: crate::SequenceBound::UpTo(_),
++    });
 +    let n = match &init.kind {
 +        BodyOperationKind::SequenceLength { bound: bound @ crate::SequenceBound::UpTo(n) }
-+            if capacity && it.sequence_bound.as_ref() == Some(bound)
++            if it.sequence_bound.as_ref() == Some(bound)
 +                && sequences.get(init.operands.first()?) == Some(bound) => i128::from(*n),
-+        _ if capacity => return None,
 +        BodyOperationKind::Constant { value, .. } => *value,
 +        BodyOperationKind::SequenceLength {
 +            bound: crate::SequenceBound::Exact(n),
@@ -1550,7 +1551,7 @@
 +    {
 +        return None;
 +    }
-+    Some((pre, step, next))
++    Some((pre, step, next, capacity))
 +}
 +
 +// Follow local SSA dependencies, without treating an unrelated outer
@@ -1570,6 +1571,7 @@
 +    step: &'a crate::BodyBlock,
 +    next: &'a str,
 +    owner: &'a crate::BodyBoundedIteration,
++    variable_inner: bool,
 +    trips: u64,
 +    seed: Option<&'a crate::BodyBlock>,
 +    adjustment: Option<(&'a crate::BodyBlock, &'a str)>,
@@ -1587,31 +1589,7 @@
 +    it: &'a crate::BodyBoundedIteration,
 +    sequences: &BTreeMap<String, crate::SequenceBound>,
 +) -> Option<(CountedUpdate<'a>, bool)> {
-+    if let Some(update) = counted_update(body, it, sequences) {
-+        return Some((update, false));
-+    }
-+    if it.body_entry != it.backedge || it.body_blocks.len() != 1 {
-+        return None;
-+    }
-+    let (pre, step, next) = counted_shape(body, it, sequences, true)?;
-+    let update = CountedUpdate {
-+        pre,
-+        step,
-+        next,
-+        owner: it,
-+        trips: u64::from(it.bound),
-+        seed: None,
-+        adjustment: None,
-+    };
-+    Some((update, true))
-+}
-+
-+fn counted_update<'a>(
-+    body: &'a crate::FunctionBody,
-+    it: &'a crate::BodyBoundedIteration,
-+    sequences: &BTreeMap<String, crate::SequenceBound>,
-+) -> Option<CountedUpdate<'a>> {
-+    let (pre, step, next) = counted_shape(body, it, sequences, false)?;
++    let (pre, step, next, capacity) = counted_shape(body, it, sequences)?;
 +    let trips = u64::from(it.bound);
 +    for inner in &body.bounded_iterations {
 +        if inner.preheader != it.body_entry
@@ -1625,29 +1603,37 @@
 +            continue;
 +        }
 +        let adjustment = (inner.exit_state != next).then_some((step, next));
-+        let (entry, step, next) = counted_shape(body, inner, sequences, false)?;
++        let (entry, step, next, variable_inner) = counted_shape(body, inner, sequences)?;
++        if variable_inner && (inner.body_entry != inner.backedge || inner.body_blocks.len() != 1) {
++            return None;
++        }
 +        if !derived_from(entry, &inner.initial_value, &it.header_state) {
 +            continue;
 +        }
-+        return Some(CountedUpdate {
++        return Some((CountedUpdate {
 +            pre,
 +            step,
 +            next,
 +            owner: inner,
++            variable_inner,
 +            seed: (inner.initial_value != it.header_state).then_some(entry),
 +            adjustment,
 +            trips: trips.checked_mul(u64::from(inner.bound))?,
-+        });
++        }, capacity));
 +    }
-+    Some(CountedUpdate {
++    if capacity && (it.body_entry != it.backedge || it.body_blocks.len() != 1) {
++        return None;
++    }
++    Some((CountedUpdate {
 +        pre,
 +        step,
 +        next,
 +        owner: it,
++        variable_inner: false,
 +        seed: None,
 +        trips,
 +        adjustment: None,
-+    })
++    }, capacity))
 +}
 +
 +// Replay the checked binary64 transfer, including rounding at every step.
@@ -1702,7 +1688,7 @@
 +        }
 +        // Include every rounded prefix and the original seed. An
 +        // intermediate signed zero must still prevent division proofs.
-+        let exhausted = if capacity { active.join(exhausted) } else { exhausted };
++        let exhausted = if capacity { outer.join(exhausted) } else { exhausted };
 +        for id in reached {
 +            entries
 +                .entry(id)
@@ -1760,7 +1746,8 @@
 +    let mut active: Option<T> = None;
 +    let mut outer = state;
 +    let mut before_adjustment: Option<T> = None;
-+    let (groups, steps) = if update.adjustment.is_some() || update.seed.is_some() {
++    let grouped = update.variable_inner || update.adjustment.is_some() || update.seed.is_some();
++    let (groups, steps) = if grouped {
 +        (it.bound, u64::from(update.owner.bound))
 +    } else {
 +        (1, update.trips)
@@ -1771,13 +1758,22 @@
 +        if let Some(seed) = update.seed {
 +            state = apply(seed, &it.header_state, start, &update.owner.initial_value)?;
 +        }
++        // Each outer visit may supply a different length. Include the
++        // zero-trip seed, then every completed prefix of this visit only.
++        let mut prefixes = state;
 +        for _ in 0..steps {
 +            active = Some(active.map_or(state, |r| join(r, state)));
 +            let updated = apply(step, &update.owner.header_state, state, next)?;
++            if update.variable_inner {
++                prefixes = join(prefixes, updated);
++            }
 +            if updated == state {
 +                break;
 +            }
 +            state = updated;
++        }
++        if update.variable_inner {
++            state = prefixes;
 +        }
 +        if let Some((block, output)) = update.adjustment {
 +            before_adjustment = Some(before_adjustment.map_or(state, |r| join(r, state)));
@@ -1791,7 +1787,7 @@
 +    let active = active?;
 +    Some(LoopRanges {
 +        active,
-+        outer: if update.seed.is_some() { outer } else { active },
++        outer: if grouped { outer } else { active },
 +        exhausted: state,
 +        before_adjustment,
 +    })
@@ -1889,6 +1885,11 @@
 +    plan: &CountedUpdate<'_>,
 +    incoming: Option<&IntegerRanges>,
 +) -> Option<LoopRanges<(i128, i128)>> {
++    // A variable inner length changes the net displacement per outer
++    // step. Use budgeted replay instead of multiplying by its capacity.
++    if plan.variable_inner {
++        return None;
++    }
 +    let dest = scalar_value_bounds(&it.state_type)?;
 +    let (pre, step, next) = (plan.pre, plan.step, plan.next);
 +    let n = i128::from(plan.trips);

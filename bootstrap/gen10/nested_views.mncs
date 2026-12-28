@@ -1,0 +1,91 @@
+mncs 0.19;
+module proofs.nested_views;
+
+fn count(rows: [[byte; up_to 3]; up_to 2], table: [byte; 7]) -> (result: byte) {
+    iterate i over rows carrying total: u64 = 0 {
+        let row: [byte; up_to 3] = rows[i];
+        iterate j over row carrying n: u64 = total {
+            next n = n + 1;
+        }
+        next total = n;
+    }
+    return table[total];
+}
+fn adjusted(rows: [[byte; up_to 3]; up_to 2], table: [byte; 11]) -> (result: byte) {
+    iterate i over rows carrying total: u64 = 0 {
+        let row: [byte; up_to 3] = rows[i];
+        iterate j over row carrying n: u64 = total + 1 {
+            next n = n + 1;
+        }
+        next total = n + 1;
+    }
+    return table[total];
+}
+fn short(rows: [[byte; up_to 3]; up_to 2], table: [byte; 6]) -> (result: byte) {
+    iterate i over rows carrying total: u64 = 0 {
+        let row: [byte; up_to 3] = rows[i];
+        iterate j over row carrying n: u64 = total {
+            next n = n + 1;
+        }
+        next total = n;
+    }
+    return table[total];
+}
+fn empty_inner(rows: [[byte; up_to 3]; up_to 2]) -> (result: u64) {
+    iterate i over rows carrying total: u64 = 0 {
+        let row: [byte; up_to 3] = rows[i];
+        iterate j over row carrying n: u64 = total {
+            next n = n + 1;
+        }
+        next total = n - 1;
+    }
+    return total;
+}
+fn grow(rows: [[byte; up_to 3]; up_to 2]) -> (result: f64) {
+    iterate i over rows carrying total: f64 = 1.0 {
+        let row: [byte; up_to 3] = rows[i];
+        iterate j over row carrying n: f64 = total {
+            next n = n * 2.0;
+        }
+        next total = n + 1.0;
+    }
+    return 1.0 / total;
+}
+fn middle(rows: [[byte; up_to 3]; up_to 2]) -> (result: f64) {
+    iterate i over rows carrying total: f64 = -4.0 {
+        let row: [byte; up_to 3] = rows[i];
+        iterate j over row carrying n: f64 = total {
+            next n = n + 1.0;
+        }
+        next total = n;
+    }
+    return 1.0 / total;
+}
+fn fixed_outer(row: [byte; up_to 3], table: [byte; 7]) -> (result: byte) {
+    iterate i up_to 2 carrying total: u64 = 0 {
+        iterate j over row carrying n: u64 = total {
+            next n = n + 1;
+        }
+        next total = n;
+    }
+    return table[total];
+}
+fn fixed_inner(row: [byte; up_to 3], table: [byte; 7]) -> (result: byte) {
+    iterate i over row carrying total: u64 = 0 {
+        iterate j up_to 2 carrying n: u64 = total {
+            next n = n + 1;
+        }
+        next total = n;
+    }
+    return table[total];
+}
+fn empty_outer(rows: [[byte; up_to 3]; up_to 2]) -> (result: f64) {
+    iterate i over rows carrying total: f64 = 0.0 {
+        let row: [byte; up_to 3] = rows[i];
+        iterate j over row carrying n: f64 = total + 1.0 {
+            next n = n + 1.0;
+        }
+        next total = n;
+    }
+    return 1.0 / total;
+}

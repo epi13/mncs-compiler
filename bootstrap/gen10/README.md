@@ -672,7 +672,16 @@ producer, operand bound, countdown and backedge. Integer range transfer
 and bounded integer and binary64 replay cover active states before each
 update. At exit the analysis joins those states with the state after N
 updates. This includes the seed of an empty traversal and intermediate
-rounded zeros. Nested composition still requires exact counts.
+rounded zeros. For a nested traversal with a single-block inner update,
+each row starts a fresh set of prefixes. Its possible exits are joined
+before the outer adjustment. The outer exit includes its own seed only
+when the outer count can be zero. Variable inner counts use budgeted
+replay and cannot use a fixed displacement based on capacity.
+
+The nested view gate checks all 21 length combinations for up to two
+rows of up to three bytes, plus mixed fixed and variable traversals.
+It changes the actual outer and inner decrement separately and requires
+the dependent bounds and finiteness proofs to revert to UNKNOWN.
 
 The comparison budget model now counts equal lengths without a defensive
 post-loop guard. The sequence gate checks all five lengths of a capacity

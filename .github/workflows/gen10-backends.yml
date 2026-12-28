@@ -75,6 +75,8 @@ jobs:
         run: |
           python3 compiler/bootstrap/gen10/check_sequence_steps.py bootstrap/target/debug/mncs \
             commons/src/mncs_commons/mesh/mncs/commons/pressure/lifecycle.mncs
+      - name: Verify nested variable traversal arithmetic, bounds and finiteness
+        run: python3 compiler/bootstrap/gen10/check_nested_views.py bootstrap/target/debug/mncs
       - name: Check named finite inputs and resolved finite observations
         run: |
           python3 compiler/bootstrap/gen10/check_finite_wire.py bootstrap/target/debug/mncs \
