@@ -1,0 +1,28 @@
+name: Gen-10 native producer lineage
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/gen9.py'
+      - 'tools/rebuild_decimal.py'
+      - 'tools/test_self_rebuild.py'
+      - 'tools/test_gen9_transport.py'
+      - 'evidence/gen10-native/*rebuild.json'
+      - '.github/workflows/gen10-lineage.yml'
+permissions:
+  contents: read
+jobs:
+  receipts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check producer receipts and drift controls without installed seeds
+        working-directory: tools
+        run: |
+          python3 -m unittest -v test_self_rebuild \
+            test_gen9_transport.NativeTransport.test_divmod_lineage_and_wrong_named_binary \
+            test_gen9_transport.NativeTransport.test_integer_successor_is_distinct_from_decimal \
+            test_gen9_transport.NativeTransport.test_decimal_lineage_and_tampering

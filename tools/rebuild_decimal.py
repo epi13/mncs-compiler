@@ -1,4 +1,4 @@
-"""Reproduce the binary64 parser correction on the archived Gen-10 closure."""
+"""Reconstruct native Gen-10 successors from their pinned source closures."""
 
 import argparse
 import json
@@ -132,21 +132,50 @@ def emit(folder, entry):
     return dict(c_sha256=gen9.digest(c.read_bytes()), elf_sha256=gen9.digest(exe.read_bytes()))
 
 
-def rebuild(seed, vm, std, work, integer=False, divmod=False):
-    proof = json.loads(gen9.GEN10.read_bytes())
-    if (
-        gen9.digest(seed.read_bytes()) != proof["parent_sha256"]
-        or gen9.digest(vm.read_bytes()) != proof["vm_sha256"]
-    ):
-        raise ValueError("expected pinned Gen 9 and VM")
-    sources = sources_for(proof, std, integer, divmod)
-    entry = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]["entry_id"]
+def self_inputs(seed, vm, std):
+    """Bind the installed producer and every source before any compilation."""
+    producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
+    gen9.check_rebuild(producer, "divmod", gen9.DIVMOD,
+                       gen9.DIVMOD_RECEIPT_SHA256, gen9.DIVMOD_SHA256)
+    proof = json.loads(gen9.DIVMOD.read_bytes())
+    expected = proof["stages"][1]
+    if gen9.digest(seed.read_bytes()) != gen9.DIVMOD_SHA256:
+        raise ValueError("expected pinned Gen 10 divmod producer")
+    if gen9.digest(vm.read_bytes()) != proof["vm_sha256"]:
+        raise ValueError("expected pinned VM")
+    sources = sources_for(json.loads(gen9.GEN10.read_bytes()), std, divmod=True)
+    if [[name, gen9.digest(raw)] for name, raw in sources] != expected["closure"]:
+        raise ValueError("Gen 10 self-rebuild source drift")
+    return proof, sources, expected
+
+
+def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False):
+    if self_rebuild:
+        proof, sources, expected = self_inputs(seed, vm, std)
+        entry = expected["target"]
+        schema = "mncs.compiler.divmod-self-rebuild/1"
+    else:
+        proof = json.loads(gen9.GEN10.read_bytes())
+        if (
+            gen9.digest(seed.read_bytes()) != proof["parent_sha256"]
+            or gen9.digest(vm.read_bytes()) != proof["vm_sha256"]
+        ):
+            raise ValueError("expected pinned Gen 9 and VM")
+        sources = sources_for(proof, std, integer, divmod)
+        entry = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]["entry_id"]
+        variant = "divmod" if divmod else "integer" if integer else "decimal"
+        schema = f"mncs.compiler.{variant}-rebuild/1"
     work.mkdir(parents=True, exist_ok=False)
     stages = []
     for name in ["first", "second"]:
         folder = work / name
         folder.mkdir()
-        if name == "first":
+        if self_rebuild:
+            compiler = seed if name == "first" else work / "first/stage3.elf"
+            result = gen9.build(sources, entry, compiler, vm, folder / "compiler.json", gen10=True)
+            if json.loads(json.dumps(result)) != {k: expected[k] for k in result}:
+                raise ValueError("Gen 10 self-rebuild artifact drift")
+        elif name == "first":
             result = gen9.build(sources, entry, seed, vm, folder / "compiler.json")
         else:
             result = build_child(
@@ -154,6 +183,8 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False):
             )
         print(name, "admitted", result["artifact_id"], flush=True)
         result.update(emit(folder, entry))
+        if self_rebuild and json.loads(json.dumps(result)) != expected:
+            raise ValueError("Gen 10 self-rebuild output drift")
         (folder / "receipt.json").write_text(json.dumps(result, indent=2) + "\n")
         print(name, result["elf_sha256"], flush=True)
         stages.append(result)
@@ -161,10 +192,8 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False):
         if stages[0][key] != stages[1][key]:
             raise ValueError("fixed point mismatch: " + key)
     receipt = dict(
-        schema="mncs.compiler.divmod-rebuild/1" if divmod else (
-            "mncs.compiler.integer-rebuild/1" if integer else "mncs.compiler.decimal-rebuild/1"
-        ),
-        base=gen9.digest(gen9.GEN10.read_bytes()),
+        schema=schema,
+        base=gen9.digest((gen9.DIVMOD if self_rebuild else gen9.GEN10).read_bytes()),
         vm_sha256=proof["vm_sha256"],
         gcc=subprocess.check_output(["gcc", "--version"], text=True).splitlines()[0],
         stages=stages,
@@ -179,4 +208,5 @@ if __name__ == "__main__":
     variants = parser.add_mutually_exclusive_group()
     variants.add_argument("--integer", action="store_true")
     variants.add_argument("--divmod", action="store_true")
+    variants.add_argument("--self-rebuild", action="store_true")
     rebuild(**vars(parser.parse_args()))

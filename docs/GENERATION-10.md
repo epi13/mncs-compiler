@@ -580,3 +580,54 @@ For generation 10 discovery, divmod.elf takes priority over integer.elf,
 decimal.elf and the historical stage3.elf. A rejected installed producer
 does not trigger an older compiler retry. The discovery scanner retains
 its own Gen 9 identity.
+
+### Rebuild from the installed Gen-10 compiler
+
+On the qualified Linux x86-64 host, the divmod producer can reconstruct
+its own archived MNCS source set without a Gen-9 compiler executable or
+compressed Gen-9 compiler artifact. The historical receipt still binds
+the ancestry and the entry point. Keep the qualified Gen-10 binary, the
+pinned VM, Stdlib and compiler Git history available. The bootstrap
+transport still uses its archived MNCS helper artifacts, Python and GCC.
+
+Run one reconstruction at a time. The following limit applies to each
+process individually. It does not cap total memory across processes.
+
+```bash
+set -eu
+work=.build/divmod-self
+vm=../mncs-vm/target/release/mncs-vm
+(
+  ulimit -v 12058624
+  /usr/bin/time -v python3 tools/rebuild_decimal.py --self-rebuild \
+    --seed .build/gen10/divmod.elf --vm "$vm" \
+    --std ../mncs-stdlib/library/std --work "$work"
+)
+cmp "$work/proof.json" evidence/gen10-native/divmod-self-rebuild.json
+for file in compiler.json stage3.c stage3.elf; do
+  cmp "$work/first/$file" "$work/second/$file"
+done
+cmp .build/gen10/divmod.elf "$work/second/stage3.elf"
+python3 tools/check_divmod.py --compiler "$work/second/stage3.elf" --vm "$vm"
+python3 tools/test_self_rebuild.py
+```
+
+Use a new work directory for each attempt. An interrupted run may leave
+intermediate files. Only a completed proof binds both stages. Each stage
+requires independent VM admission and must match the recorded self-produced
+artifact and the pinned C and ELF digests. The second stage executes the
+first stage's binary. A different compiler, VM, ordered source closure,
+artifact, C translation unit or ELF fails the replay. The original
+`--divmod` route remains available to construct the initial Gen-10 binary.
+
+Local qualification used a clean worktree with the Gen-9 compiler artifact
+withheld and no Gen-9 compiler executable. At an 8 GiB address-space limit
+the compiler exited 42 before producing the first artifact (8,381,912 KiB
+peak RSS). At 11.5 GiB per process the run completed in 594.22 seconds
+with 8,654,528 KiB peak RSS reported by GNU time. The second attempt
+could reuse transport helpers materialized during the first attempt.
+Both stages matched the previously admitted self-produced artifact
+byte for byte. The second executable reproduced the 87 VM cases and
+eight compile-time refusals in the Alpine replay. The lineage workflow
+checks receipt consistency and rejection paths without running GCC or
+the full native reconstruction.
