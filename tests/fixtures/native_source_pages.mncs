@@ -1,0 +1,12 @@
+mncs 0.19;
+module mncs.compiler.live.native_source_pages;
+use mncs.compiler.source.v1 as source;
+
+fn source_byte(a: u64, b: u64) -> (result: u64) {
+    let left: [byte; up_to 1024] = [a as byte;1024];
+    let right: [byte; up_to 1024] = [17;1024];
+    let data: [[byte; up_to 1024]; up_to 2] = [left,right];
+    let pos: source.GlobalPageAddress = source.global_page_address(1024,2048,b);
+    if !pos.valid { return 256; }
+    return data[pos.page][pos.intra] as u64;
+}

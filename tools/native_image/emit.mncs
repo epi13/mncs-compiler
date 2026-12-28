@@ -45,7 +45,7 @@ fn construct(s: Code, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result: C
     let repeated: bool = seq && x.op_code == 1;
     let n: u64 = select(repeated,x.imm_u64,x.arg_count);
     if seq {
-        if x.result_ty.kind == 8 { return construct_rows(s,p,x,slots,n); }
+        if x.result_ty.kind == 8 || x.result_ty.kind == 6 { return construct_rows(s,p,x,slots,n); }
         if x.result_ty.kind != 4 || x.aux != 2 || x.op_code > 1 || n > x.aux2 || x.aux2 > 4096
             || (repeated && (n == 0 || x.arg_count != 1)) { return bad; }
     } else {
@@ -67,40 +67,43 @@ fn construct(s: Code, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result: C
     return buf;
 }
 
-// Record sequences have a two-word header followed by captured rows.
+// Record and byte-sequence rows have a two-word header followed by captured rows.
 // The layout count is physical, so existing transfers preserve every
 // nested field. The header carries logical length and repeat mode.
 fn construct_rows(s: Code, p: bc.VmProgram, x: bc.InstrDef, slots: u64, n: u64) -> (result: Code) {
     let bad: Code = Code { ..s, ok: false };
-    if x.aux != 5 || x.op_code > 1 || n > x.aux2 || x.aux2 > 4096 || (n != 0 && s.used+2+x.arg_count > 48)
+    let outer: byte = x.result_ty.kind as byte;
+    let inner: byte = select(outer == 6,7,5) as byte;
+    if x.aux != inner as u64 || x.op_code > 1 || n > x.aux2 || x.aux2 > 4096 || (n != 0 && s.used+2+x.arg_count > 48)
         || (x.op_code == 1 && (n == 0 || x.arg_count != 1)) { return bad; }
     // A zero-operand image can use the small entry frame. Its empty
     // sequence has no snapshot or header and cannot be indexed.
     if n == 0 {
         let empty: Layout = Layout { base: s.used, count: 0, repeated: false };
-        return Code { ..s, live: replace(s.live,x.dst,8), layouts: replace(s.layouts,x.dst,empty) };
+        return Code { ..s, live: replace(s.live,x.dst,outer), layouts: replace(s.layouts,x.dst,empty) };
     }
     let header: byte = select(x.op_code == 1,160+(n >> 8),145) as byte;
     let tags: [byte;48] = replace(replace(s.fields,s.used,header),s.used+1,(n & 255) as byte);
     let blank: Code = slot(slot(append(s,[49,192]),137,132,80+s.used),137,132,81+s.used);
     let layout: Layout = Layout { base: s.used, count: 2+x.arg_count, repeated: false };
-    let init: Code = Code { ..blank, used: s.used+2, fields: tags, live: replace(s.live,x.dst,8),
+    let init: Code = Code { ..blank, used: s.used+2, fields: tags, live: replace(s.live,x.dst,outer),
         layouts: replace(s.layouts,x.dst,layout) };
     iterate i up_to 16 carrying buf: Code = init {
         if !buf.ok || i >= x.arg_count { return buf; }
         let src: u64 = p.arg_slots[x.arg_start+i];
-        if src >= slots || s.live[src] != 5 { return bad; }
+        if src >= slots || s.live[src] != inner { return bad; }
         if i > 0 {
             let first: u64 = p.arg_slots[x.arg_start];
             if !same_row(s,s.layouts[first],s.layouts[src]) { return bad; }
         }
-        next buf = capture_field(buf,x.dst,src,5,s.layouts[src]);
+        next buf = capture_field(buf,x.dst,src,inner,s.layouts[src]);
     }
     return buf;
 }
 
 fn same_row(s: Code, a: Layout, b: Layout) -> (result: bool) {
-    if a.count != b.count { return false; }
+    if a.count != b.count || a.repeated != b.repeated { return false; }
+    if a.repeated { return true; }
     iterate k up_to 48 carrying ok: bool = true {
         if k >= a.count { return ok; }
         if s.fields[a.base+k] != s.fields[b.base+k] { return false; }
@@ -118,25 +121,29 @@ fn row_layout(s: Code, a: Layout) -> (result: Layout) {
 }
 
 // rax has passed the unsigned logical bounds check. A row header
-// precedes each payload. Only the payload becomes the projected record.
+// precedes each payload. Repeated byte strings store one word even
+// when their logical length is thousands of bytes.
 fn load_row(s: Code, x: bc.InstrDef, a: Layout) -> (result: Code) {
     let bad: Code = Code { ..s, ok: false };
-    if x.result_ty.kind != 5 || x.result_ty.signed || x.result_ty.bits != 0 || a.count == 0 { return bad; }
-    let width: u64 = (s.fields[a.base] as u64)-8;
-    let first: u64 = a.base+1;
+    let bytes: bool = s.live[x.src0] == 6;
+    let tag: byte = select(bytes,7,5) as byte;
+    if x.result_ty.kind != select(bytes,4,5) || x.result_ty.signed || x.result_ty.bits != 0 || a.count == 0 { return bad; }
+    let payload: Layout = nested_layout(s,a.base,s.fields[a.base] as u64);
+    let width: u64 = select(payload.repeated,1,payload.count);
+    let first: u64 = payload.base;
     if a.repeated || a.count == 1 || width == 0 {
-        let alias: Layout = Layout { base: first, count: width, repeated: false };
-        return Code { ..s, live: replace(s.live,x.dst,5), layouts: replace(s.layouts,x.dst,alias) };
+        return Code { ..s, live: replace(s.live,x.dst,tag), layouts: replace(s.layouts,x.dst,payload) };
     }
     if s.used+width > 48 { return bad; }
     let off: u64 = (80+first)*8;
+    let stride: u64 = width+(first-a.base);
     // imul rax,rax,stride ; lea rsi,[rsp+8*rax+off] ; rep movsq
-    let from: Code = append(s,[72,107,192,(width+1) as byte,72,141,180,196,
+    let from: Code = append(s,[72,107,192,stride as byte,72,141,180,196,
         (off & 255) as byte,(off >> 8) as byte,0,0]);
     let copied: Code = append(slot(from,141,188,80+s.used),[185,width as byte,0,0,0,243,72,165]);
-    let row: Layout = Layout { base: s.used, count: width, repeated: false };
+    let row: Layout = Layout { ..payload, base: s.used };
     return Code { ..copied, used: s.used+width, fields: copy_span(s.fields,s.used,s.fields,first,width),
-        live: replace(s.live,x.dst,5), layouts: replace(s.layouts,x.dst,row) };
+        live: replace(s.live,x.dst,tag), layouts: replace(s.layouts,x.dst,row) };
 }
 
 // Header tags 8..55 encode record payload widths, 64..80 literal
@@ -154,8 +161,10 @@ fn capture_field(s: Code, dst: u64, src: u64, tag: byte, a: Layout) -> (result: 
     let n: u64 = select(a.repeated,1,a.count);
     let headers: u64 = select(a.repeated,2,1);
     let base: u64 = pos+headers;
-    if (tag != 5 && tag != 7 && tag != 8) || a.base+n > pos || base+n > 48 { return bad; }
-    let prefix: u64 = select(tag == 5,8,select(tag == 8,192,64));
+    if (tag < 5 || tag > 8) || a.base+n > pos || base+n > 48 { return bad; }
+    // Matrix payloads use 81..127 for 1..47 words and 56 for empty.
+    let matrix: u64 = select(a.count == 0,56,80);
+    let prefix: u64 = select(tag == 6,matrix,select(tag == 5,8,select(tag == 8,192,64)));
     let marker: byte = select(a.repeated,128+(a.count >> 8),prefix+a.count) as byte;
     let blank: Code = slot(append(s,[49,192]),137,132,80+pos);
     let tagged: Code = second_header(Code { ..blank, fields: replace(s.fields,pos,marker) },a);
@@ -180,13 +189,19 @@ fn field_position(s: Code, a: Layout, index: u64) -> (result: u64) {
         if pos >= end || i == index { return pos; }
         let marker: u64 = s.fields[pos] as u64;
         let payload: u64 = marker & 63;
-        let width: u64 = select(marker >= 192,1+payload,select(marker >= 128,3,select(marker >= 64,1+payload,select(marker >= 8,marker-%7,1))));
+        let ordinary: u64 = select(marker >= 192,1+payload,select(marker >= 128,3,select(marker >= 64,1+payload,select(marker >= 8,marker-%7,1))));
+        let width: u64 = select(marker == 56,1,select(marker > 80 && marker < 128,marker-%79,ordinary));
         next pos = pos+width;
     }
     return end;
 }
 
 fn project_nested(s: Code, x: bc.InstrDef, pos: u64, marker: u64) -> (result: Code) {
+    if marker == 56 || (marker > 80 && marker < 128) {
+        if x.result_ty.signed || x.result_ty.bits != 0 || x.result_ty.kind != 6 { return Code { ..s, ok: false }; }
+        let matrix: Layout = Layout { base: pos+1, count: select(marker == 56,0,marker-%80), repeated: false };
+        return Code { ..s, live: replace(s.live,x.dst,6), layouts: replace(s.layouts,x.dst,matrix) };
+    }
     if marker >= 192 {
         if x.result_ty.signed || x.result_ty.bits != 0 || x.result_ty.kind != 8 { return Code { ..s, ok: false }; }
         let rows: Layout = Layout { base: pos+1, count: marker-192, repeated: false };
@@ -224,7 +239,7 @@ fn project(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
         if !scalar_type(x,field) { return bad; }
         return save_scalar(slot(s,139,132,80+pos),x.dst,field);
     }
-    if tag == 8 { return sequence_project(s,x,slots,row_layout(s,layout),true); }
+    if tag == 6 || tag == 8 { return sequence_project(s,x,slots,row_layout(s,layout),true); }
     if tag != 7 { return bad; }
     return sequence_project(s,x,slots,layout,false);
 }
@@ -518,7 +533,7 @@ fn stage_one(t: Staged, src: u64, tag: byte, i: u64) -> (result: Staged) {
     let a: Layout = t.code.layouts[src];
     let base: u64 = t.shape[96] as u64;
     let n: u64 = select(a.repeated,1,a.count);
-    if (tag != 5 && tag != 7 && tag != 8) || base+n > 48 || a.base+n > t.code.used {
+    if (tag < 5 || tag > 8) || base+n > 48 || a.base+n > t.code.used {
         return Staged { ..t, code: Code { ..t.code, ok: false } };
     }
     let hi: u64 = (a.count >> 8)+select(a.repeated,128,0);
@@ -667,7 +682,7 @@ fn instruction(f: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result:
     if x.opcode != 13 { return Flow { ..f, code: lower(f.code,x,slots) }; }
     if x.aux <= f.owner || x.aux >= p.function_count || x.arg_count > 64
         || x.arg_start+x.arg_count > p.arg_slot_count || f.count >= 128 || x.dst >= slots
-        || x.result_ty.signed || x.result_ty.kind == 0 || (x.result_ty.kind > 5 && x.result_ty.kind != 8) { return reject(f); }
+        || x.result_ty.signed || x.result_ty.kind == 0 || (x.result_ty.kind > 6 && x.result_ty.kind != 8) { return reject(f); }
     let tag: byte = select(x.result_ty.kind == 4,7,x.result_ty.kind as byte);
     if (tag <= 3 && !scalar_type(x,tag)) || (tag > 3 && x.result_ty.bits != 0) { return reject(f); }
     let target: u64 = p.functions[x.aux].entry_block;

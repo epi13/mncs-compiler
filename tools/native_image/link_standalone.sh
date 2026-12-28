@@ -22,6 +22,7 @@ case "${digest%% *}" in
     d3dbff95ed781fbace8394198d47541480cf363f1c8275b81f3a40bdfa2ddd37) ;;
     5aac94ff662896efbe5eae0cb48835eca6628e947b41a02dd544a6751543f23d) ;;
     d4d6bbc160a9f16343f99a079e168853c2465e784a7fbadfaf3ea906e51038ff) ;;
+    e8c3cce2649c420a297dfbae3da9e2fe31967a4aaa54c624a413d3bd85bb6fb9) ;;
     *) echo "unrecognized constructor export" >&2; exit 1 ;;
 esac
 clang -std=c11 -O1 -I. "$here/source_stage.c" "$here/standalone.c" -o constructor -lm

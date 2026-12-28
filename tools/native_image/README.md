@@ -423,3 +423,34 @@ empty redirection target. Add `--wide-runtime "$CLI" "$VM_REPO" "$LANGUAGE_LIBRA
 to check_returns.py for byte comparisons with the native emitter on
 actions, grid, no_rows and page. The test also checks short headers,
 foreign pins, payload corruption, padding to capacity and overflow.
+
+## Nested byte sequences
+
+The AMD64 emitter accepts VM kind 6 with sequence elements (aux 7)
+whose payloads are byte sequences. Each outer sequence carries its own
+logical bound and repeat mode. Rows must agree in logical length and
+storage mode. An ordinary indexed read checks the outer index, computes
+the stride including the row header and copies only the selected
+payload. An inner compact repeat uses two header words and one payload
+word. It retains its full logical length when passed to helpers. Both
+indexes are checked before access. Out-of-range reads exit 2 without
+writing a result. Empty inner rows support length queries.
+
+The 48-word snapshot limit still applies. A matrix stored in a record
+uses marker 56 for empty or 80 plus the physical word count for nonempty
+payloads. A literal byte field uses markers 64 through 80. The distinction
+lets field lookup skip the matrix and reach later scalar fields.
+
+Run from the compiler root with a freshly built raw emitter and the
+standalone constructor linked from the corresponding project export.
+
+```sh
+python3 -B tools/native_image/check_returns.py "$FILES" "$EMITTER" \
+  --constructor "$CONSTRUCTOR" --wide-runtime "$CLI" "$VM_REPO" "$LANGUAGE_LIBRARY"
+```
+
+The source_byte fixture calls the production global_page_address helper
+with two 1024-byte pages. It checks offsets on each side of the page
+boundary and returns 256 outside the source. The wide application checks
+also cover matrix, bundled and tiled. The standalone constructor runs
+with an empty PATH. Building that constructor still requires the seed.

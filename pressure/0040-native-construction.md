@@ -259,3 +259,20 @@ returns a single output page, each up to 4096 bytes. This covers the
 actions input and grid output that exceed filter.json's default limits.
 The patched launcher is still a bootstrap dependency. Neither incremental
 stdin nor source-to-executable bootstrap independence follows from this test.
+
+### Nested byte sequences
+
+VM kind 6 now lowers homogeneous byte rows through the native emitter.
+The source_byte fixture reads across two pages using the production
+global_page_address helper. Unequal live lengths still fail admission,
+including compact rows with equal physical widths. Higher nesting and
+general heterogeneous snapshots remain open.
+
+A separate source admission gap remains. In native_source_pages.mncs
+replace the address lookup, guard and return with
+`return source.byte_at_global<2,1024>(data,1024,2048,b);`.
+With source.mncs as provider, the files compiler from 99653a9 exits 1
+before publishing an image. A reduced provider with the same function
+body and concrete bounds produces an image, which also needs native
+admission work. The successful address-based fixture does not establish
+generic source-reader support.

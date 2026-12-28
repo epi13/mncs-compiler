@@ -13,6 +13,24 @@ from check import ROOT, seq
 from check_values import MASK, start
 
 PINS = {
+    "uneven_pages": ("2d4e11c975ac44c79c254f9a033b70439c4c47d2c582bbae4b9a999a658cfccb",
+                     None),
+    "source_byte": ("da71dfce6f71677e97c6d42c1f867dcfd4ba4ec53ce859f447d9bb5eb2a81082",
+                    "2f02eb1900585316185cd6bdf9f04a3ee196977ddb07c13e61800852cf9ddc28"),
+    "matrix": ("5eec15151e280b89a9770473e2aec117c18bda8e846184889641d6702c835838",
+                "b13192c6e375b7691be1f1e1d1f0e7b2169e6c1c3116e147e458e9758088b385"),
+    "paged": ("f8a0e4bcecb0f0688d1d3ca26eab8dc79eb21d1ceba4f25532fcec625b28a6c1",
+                "f60dfbedabdcb51c1a7816de2308c341f686c23701520ebf25955af40e31e574"),
+    "bundled": ("2c7c687947a6ca3f46b15568b9cc6e3de8e6d8fd7e7b6b8d241234d01e94b09c",
+                "b010f91573c72a1984f9a9f285b3ee150c46857d3857fc5dc3e5af7fa5753c68"),
+    "tiled": ("34caa15f72273e49e61bcbc2f3a67627312f942047f554da3dbfa9d7fdd1c231",
+                "bfddbbec9d3dbeafde9f28def55b4ea13b8c4a0c9519033e67eaeb90f3ea9404"),
+    "hollow": ("1d097794c3a1625a01a945d8377443db99b6220e9e52127d164dc1bce4b9238a",
+                "36c0a97c9220829b6339e2d5aec290083031aafe76494b04751b1895be7aa11b"),
+    "empty_batch": ("6b7688b338ab5113708d095e88124ddb851b2a5bc384e738108e5ceee34675c4",
+                "982695395cce7b1c18d4fcd928c26f7c8dc1daa653949995b6d1ed06596c7f5c"),
+    "ragged": ("256a64d4d401c5050d0fd9f62b518007b68e514c39641993462453c7a6325694",
+                None),
     "access": ("8e3eb4573eaeb0dbf54f72340145cfd193300d12b0a3670b2449352a9a5271ef",
                 "a82b237ed279e27b4bfd09f70689a6688988890e3d0197e66edcc9168bfd021b"),
     "actions": ("81b8aad1b64ee2419428cc1490d125c96956e9facf1211654e7a3b015a8e5be5",
@@ -95,6 +113,19 @@ PINS = {
 
 
 def oracle(name, a, b):
+    if name == "source_byte":
+        return (a & 255) if b < 1024 else (17 if b < 2048 else 256)
+    if name == "matrix":
+        return [[a & 255, 17], [b & 255, 29]][b][a]+4 if a < 2 and b < 2 else None
+    if name in ("paged", "bundled"):
+        value = ((b if b & 1 else a) & 255)+4098
+        return value+(a if name == "bundled" else 0) if b < 4096 else None
+    if name == "tiled":
+        return (a & 255)+4353 if a < 257 and b < 4096 else None
+    if name == "hollow":
+        return a if b < 2 else None
+    if name == "empty_batch":
+        return a+b
     if name == "ordered":
         x, y = (b, a) if b & 1 else (a, b)
         return x*17+y+2
@@ -172,6 +203,12 @@ def verify(name, exe):
     cases = [(a, b) for a in edges for b in edges]
     cases.extend((rng.getrandbits(64), rng.getrandbits(64)) for _ in range(256))
     cases.extend((rng.randrange(2048), rng.randrange(4096)) for _ in range(256))
+    if name == "source_byte":
+        cases.extend((a, b) for a in (0, 255, 256, MASK)
+                     for b in (0, 1023, 1024, 1025, 2047, 2048, MASK))
+    if name in ("paged", "bundled", "tiled"):
+        cases.extend((a, b) for a in (0, 255, 256, 257, MASK)
+                     for b in (0, 1, 2, 4094, 4095, 4096, MASK))
     if name == "empty":
         cases.extend((op, b) for op in (5, 9) for b in (0, MASK))
     if name in ("page", "many", "plan", "actions", "grid"):
@@ -268,7 +305,12 @@ def main():
 
         for name, (pin, elf) in PINS.items():
             providers = []
-            if name in ("ordered", "access", "row_fold", "grid", "no_rows", "many",
+            if name == "source_byte":
+                module = "native_source_pages"
+                providers = [ROOT / "src/compiler/source.mncs"]
+            elif name in ("matrix", "paged", "bundled", "tiled", "ragged", "hollow", "empty_batch", "uneven_pages"):
+                module = "native_matrix"
+            elif name in ("ordered", "access", "row_fold", "grid", "no_rows", "many",
                         "too_many", "different_rows", "row_repeat", "page"):
                 module = "native_rows"
             elif name in ("actions", "plan"):
@@ -314,7 +356,7 @@ def main():
                 continue
             if sha256(code).hexdigest() != elf or exe.read_bytes() != code:
                 raise ValueError((name, "ELF mismatch"))
-            if args.wide_runtime and name in ("actions", "grid", "page", "no_rows"):
+            if args.wide_runtime and name in ("source_byte", "matrix", "bundled", "tiled", "actions", "grid", "page", "no_rows"):
                 check_wide(args.wide_runtime, name, raw, code, root / "wide-cache")
             if args.runtime and name in ("actions", "grid", "page", "no_rows"):
                 check_runtime(args.runtime, name, raw, code, root / "app-cache")
@@ -322,9 +364,14 @@ def main():
 
         # Reseal call kind changes, conflicting record widths and field
         # tags, an invalid return slot and a call back into the caller.
+        refused = 0
         for name, mutations in {
             # An ordinal inside a flattened payload is not a source
             # field. Also reject scalar/aggregate and record/sequence swaps.
+            "matrix": [(6, 14, 5), (6, 22, 8), (7, 22, 5), (8, 22, 4)],
+            "tiled": [(2, 24, 0), (2, 24, 4097), (3, 22, 6)],
+            "bundled": [(0, 22, 8), (2, 22, 4), (13, 22, 5)],
+            "empty_batch": [(2, 22, 8)],
             "ordered": [(0, 22, 4), (6, 14, 2), (6, 16, 1), (6, 22, 4),
                         (7, 22, 130), (7, 6, 0), (15, 18, 1)],
             "row_repeat": [(1, 24, 0), (1, 24, 4097), (1, 20, 2), (2, 22, 4)],
@@ -344,12 +391,13 @@ def main():
                 raw[8:40] = sha256(raw[40:]).digest()
                 if emit(raw):
                     raise ValueError((name, index, field, value))
+                refused += 1
         raw = bytearray((root / "address.bin").read_bytes())
         raw[52+2*14+3*24+10] = 63
         raw[8:40] = sha256(raw[40:]).digest()
         if emit(raw):
             raise ValueError("dead return slot")
-        print("39 incompatible or malformed returns refused")
+        print(refused+1, "incompatible or malformed returns refused")
 
         # Keep both projections on the penultimate Pair. Expanding the
         # unused final scalar to a Pair must independently fail the frame

@@ -1,0 +1,65 @@
+mncs 0.19;
+module mncs.compiler.live.native_matrix;
+
+fn matrix(a: u64, b: u64) -> (result: u64) {
+    let x: [byte;2] = [a as byte,17];
+    let y: [byte;2] = [b as byte,29];
+    let data: [[byte;2];2] = [x,y];
+    let row: [byte;2] = data[b];
+    return (row[a] as u64) +% data.len +% row.len;
+}
+
+fn pages(a: u64, b: u64) -> (result: [[byte;4096];2]) {
+    let left: [byte;4096] = [a as byte;4096];
+    let right: [byte;4096] = [b as byte;4096];
+    return [left,right];
+}
+
+fn read_page(data: [[byte;4096];2], n: u64) -> (result: u64) {
+    let row: [byte;4096] = data[n & 1];
+    return (row[n] as u64) +% row.len +% data.len;
+}
+
+fn paged(a: u64, b: u64) -> (result: u64) {
+    return read_page(pages(a,b),b);
+}
+
+record Bundle { pages: [[byte;4096];2], tail: u64 }
+
+fn bundled(a: u64, b: u64) -> (result: u64) {
+    let item: Bundle = Bundle { pages: pages(a,b), tail: a };
+    return read_page(item.pages,b) +% item.tail;
+}
+
+fn tiled(a: u64, b: u64) -> (result: u64) {
+    let row: [byte;257] = [a as byte;257];
+    let data: [[byte;257];4096] = [row;4096];
+    return (data[b][a] as u64) +% data.len +% data[b].len;
+}
+
+fn ragged(a: u64, b: u64) -> (result: u64) {
+    let x: [byte; up_to 2] = [1];
+    let y: [byte; up_to 2] = [2,3];
+    let data: [[byte; up_to 2];2] = [x,y];
+    return data[b & 1].len +% a;
+}
+
+fn hollow(a: u64, b: u64) -> (result: u64) {
+    let row: [byte; up_to 3] = [];
+    let data: [[byte; up_to 3];2] = [row,row];
+    return data[b].len +% a;
+}
+
+record Batch { items: [[byte;2]; up_to 3], tail: u64 }
+
+fn empty_batch(a: u64, b: u64) -> (result: u64) {
+    let t: Batch = Batch { items: [], tail: a };
+    return t.items.len +% t.tail +% b;
+}
+
+fn uneven_pages(a: u64, b: u64) -> (result: u64) {
+    let x: [byte; up_to 4096] = [a as byte;257];
+    let y: [byte; up_to 4096] = [b as byte;513];
+    let data: [[byte; up_to 4096];2] = [x,y];
+    return data[b & 1].len;
+}
