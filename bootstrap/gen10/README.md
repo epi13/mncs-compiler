@@ -169,6 +169,7 @@ cargo build --locked -p mncs-cli
 python3 ../compiler/bootstrap/gen10/check_static_proofs.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_proof_joins.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_interval_cases.py target/debug/mncs
+python3 ../compiler/bootstrap/gen10/check_loop_bounds.py target/debug/mncs
 ```
 
 Binary64 values propagate in at most three closed intervals per value.
@@ -181,6 +182,11 @@ the graph does not stabilize within 16 rounds. Arithmetic checks all endpoint
 combinations across every pair of intervals and refuses division when any
 divisor interval includes zero, including zero produced by underflow.
 Integer selection joins both arm ranges before arithmetic and index checks.
+Integer block parameters use candidate ranges derived from incoming edges.
+Every edge, including backedges and opaque inputs, must fit before a candidate
+can discharge an obligation. Growing ranges widen to the full declared type
+after five rounds. Shadowed names or lack of convergence within twelve rounds
+fall back to the original analysis with full block parameter types.
 Comparisons
 require finite operands. Negation preserves finiteness, and sin/cos produce
 finite facts without assuming portable bit patterns. Unknown inputs, overflow

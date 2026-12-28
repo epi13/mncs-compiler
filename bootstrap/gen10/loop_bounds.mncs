@@ -1,0 +1,38 @@
+mncs 0.13;
+module proofs.carried;
+fn bounded(a: [u64; 4], b: [u64; 9]) -> (result: u64) {
+    iterate i over a carrying s: u64 = 0 {
+        next s = a[i] & 7;
+    }
+    return b[s + 1];
+}
+fn short(a: [u64; 4], b: [u64; 8]) -> (result: u64) {
+    iterate i over a carrying s: u64 = 0 {
+        next s = a[i] & 7;
+    }
+    return b[s + 1];
+}
+fn escaped(a: [u64; 4], b: [u64; 9]) -> (result: u64) {
+    iterate i over a carrying s: u64 = 0 {
+        next s = a[i];
+    }
+    return b[s + 1];
+}
+fn carried(a: [u64; 4], b: [u64; 9]) -> (result: u64) {
+    iterate i over a carrying s: u64 = 0 {
+        next s = select(a[i] == 0, s, a[i] & 7);
+    }
+    return b[s + 1];
+}
+fn bad_seed(a: [u64; 4], b: [u64; 9], seed: u64) -> (result: u64) {
+    iterate i over a carrying s: u64 = seed {
+        next s = select(a[i] == 0, s, a[i] & 7);
+    }
+    return b[s + 1];
+}
+fn expanding(a: [u64; 32], b: [u64; 9]) -> (result: u64) {
+    iterate i over a carrying s: u64 = 0 {
+        next s = s + 1;
+    }
+    return b[s + 1];
+}

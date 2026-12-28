@@ -75,7 +75,138 @@
                                          "retain the non-finite trap or prove finiteness upstream"
                                              .to_owned(),
                                      ),
-@@ -1352,11 +1352,22 @@
+@@ -1264,18 +1264,109 @@
+ ///   the precise interval when it fits the destination, else the full
+ ///   destination — execution past a checked operation implies no trap fired,
+ ///   so the destination bound always holds downstream;
+-/// - anything else with an integer/byte result (calls, selects, lengths,
++/// - anything else with an integer/byte result (calls, lengths,
+ ///   divisions) widens to the full destination.
+ ///
+-/// Merge values — block parameters and value identities defined more than
+-/// once (loop-carried state, shadowing) — are pinned to their full declared
+-/// bounds before the forward pass and never narrowed, so a narrow first
+-/// definition inside a loop can never discharge an operation that later
+-/// iterations would overflow. Unknown operands likewise widen rather than
+-/// discharge. The analysis never removes a runtime check: discharge records
+-/// a static range fact in the obligation ledger, exactly like the literal
+-/// divisor facts (ENG-PRESSURE-0008).
++/// Infer candidate block parameter intervals, then check inductiveness on
++/// every incoming edge. Never expose speculative ranges in the ledger.
+ fn collect_body_ranges(body: &crate::FunctionBody) -> BTreeMap<String, (i128, i128)> {
++    use crate::BodyTerminator::*;
++    let mut limits = BTreeMap::new();
++    let mut ranges = evaluate_ranges(body, &limits);
++    if body.blocks.len() < 2 {
++        return ranges;
++    }
++    let mut names = BTreeSet::new();
++    for id in body
++        .parameters
++        .iter()
++        .map(|p| &p.id)
++        .chain(body.blocks.iter().flat_map(|b| {
++            b.parameters
++                .iter()
++                .chain(b.operations.iter().flat_map(|op| &op.results))
++                .map(|p| &p.id)
++        }))
++    {
++        if !names.insert(id) {
++            // A shadowed name cannot identify a unique edge operand.
++            return ranges;
++        }
++    }
++    let mut edges = BTreeMap::<&str, Vec<&[String]>>::new();
++    for block in &body.blocks {
++        match &block.terminator {
++            Branch { target, arguments } => edges.entry(target).or_default().push(arguments),
++            ConditionalBranch {
++                then_target,
++                then_arguments,
++                else_target,
++                else_arguments,
++                ..
++            } => {
++                edges.entry(then_target).or_default().push(then_arguments);
++                edges.entry(else_target).or_default().push(else_arguments);
++            }
++            _ => {}
++        }
++    }
++    let mut widened = BTreeSet::new();
++    for round in 0..12 {
++        let mut changed = false;
++        for block in &body.blocks {
++            if block.id == body.entry {
++                continue;
++            }
++            let Some(inputs) = edges.get(block.id.as_str()) else {
++                continue;
++            };
++            for (i, param) in block.parameters.iter().enumerate() {
++                let Some(full) = scalar_value_bounds(&param.ty) else {
++                    continue;
++                };
++                if widened.contains(&param.id) {
++                    continue;
++                }
++                let mut joined = (i128::MAX, i128::MIN);
++                for args in inputs {
++                    let value = args
++                        .get(i)
++                        .and_then(|id| ranges.get(id))
++                        .copied()
++                        .unwrap_or(full);
++                    // The first round proposes a seed from informative
++                    // edges. All subsequent rounds include even full types.
++                    if round != 0 || value != full {
++                        joined = (joined.0.min(value.0), joined.1.max(value.1));
++                    }
++                }
++                if joined.0 > joined.1 {
++                    continue;
++                }
++                let old = limits.get(&param.id).copied().unwrap_or(full);
++                if round >= 5 && (joined.0 < old.0 || joined.1 > old.1) {
++                    // Widen growing recurrences, then recheck their users.
++                    widened.insert(&param.id);
++                    joined = full;
++                }
++                if joined != old {
++                    limits.insert(param.id.clone(), joined);
++                    changed = true;
++                }
++            }
++        }
++        if !changed && round != 0 {
++            return ranges;
++        }
++        ranges = evaluate_ranges(body, &limits);
++    }
++    evaluate_ranges(body, &BTreeMap::new())
++}
++
++fn evaluate_ranges(
++    body: &crate::FunctionBody,
++    limits: &BTreeMap<String, (i128, i128)>,
++) -> BTreeMap<String, (i128, i128)> {
+     let mut ranges: BTreeMap<String, (i128, i128)> = BTreeMap::new();
+     let mut pinned: BTreeSet<String> = BTreeSet::new();
+     let mut def_counts: BTreeMap<String, usize> = BTreeMap::new();
+@@ -1290,7 +1381,10 @@
+         for parameter in &block.parameters {
+             pinned.insert(parameter.id.clone());
+             if let Some(bounds) = scalar_value_bounds(&parameter.ty) {
+-                ranges.insert(parameter.id.clone(), bounds);
++                ranges.insert(
++                    parameter.id.clone(),
++                    limits.get(&parameter.id).copied().unwrap_or(bounds),
++                );
+             }
+         }
+     }
+@@ -1352,11 +1446,22 @@
                          }
                      }
                  }
@@ -99,7 +230,7 @@
                      let dest = integer_bounds(*operand_type);
                      let interval = range_interval(
                          operator,
-@@ -1395,7 +1406,7 @@
+@@ -1395,7 +1500,7 @@
      ranges
  }
 
@@ -108,7 +239,7 @@
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1418,10 @@
+@@ -1407,6 +1512,10 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
@@ -119,7 +250,7 @@
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -2148,6 +2163,21 @@
+@@ -2148,6 +2257,21 @@
      }
 
      #[test]
@@ -141,7 +272,7 @@
      fn exact_sequence_clamp_refuses_empty_wrong_fallback_wrong_sequence_and_wrong_predicate() {
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
-@@ -2171,8 +2201,8 @@
+@@ -2171,8 +2295,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -152,7 +283,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2278,251 @@
+@@ -2248,3 +2372,251 @@
          );
      }
  }
