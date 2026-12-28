@@ -4,7 +4,9 @@ Run python3 -B tools/native_image/check.py "$FILES" "$VM_REPO" "$LANGUAGE_LIBRAR
 on Linux x86-64. The existing source compiler produces pinned MNCSVM01.
 The native MNCS emitter imports the VM decoder and shared ELF leaf encoder.
 It accepts one nongeneric public entry and up to seven internal helpers.
-Each takes two u64 inputs and returns a u64. The image has at most
+Each returns one u64. The entry accepts 0–64 u64 slots in a verified
+image. Internal calls accept 0–16 u64 operands, the loader limit.
+The source frontend may impose a tighter bound. The image has at most
 110 instructions and 64 blocks, with 64 slots per function. Supported operations
 include unsigned u64 constants, arithmetic, bitwise operations, comparisons,
 Boolean literals and logic, and u64 selection. Branches transfer exactly the
@@ -16,7 +18,8 @@ values and unsupported arithmetic are refused. Empty unreachable failure
 blocks are permitted. The input signature is an operator obligation of the trusted
 pin because bytecode does not carry complete parameter types.
 
-The static ELF reads a single 16-byte little-endian stdin record, writes
+The static ELF reads one little-endian stdin record of eight bytes per
+entry argument (no read for zero arguments), writes
 eight bytes to stdout and exits nonzero on short I/O. The fixed host I/O
 belongs to this standalone filter profile. No guest effects, dynamic
 linking, compiler, assembler or external linker are needed to execute it.
@@ -29,8 +32,10 @@ on refusal. The qualification covers 24,528 input pairs per interface and refusa
 
 A call must target a later function in the image. Functions partition
 the block table, begin with their entry block and can branch only within
-their own range. Every helper must be reachable. Arguments travel in
-rdi and rsi, results in rax. Each helper reserves its own 1024-byte
+their own range. Every helper must be reachable. Two operands travel in
+rdi and rsi. Other nonempty calls snapshot the arguments in the caller's
+scratch slots and pass their base in rsi. The callee copies the words
+into its own frame with rep movsq. Results travel in rax. Each helper reserves its own 1024-byte
 frame and releases it before ret. The entry retains its iteration counter
 in r8d across calls. This is an internal convention for static filters.
 
@@ -141,7 +146,7 @@ tools/native_image/construct.sh "$VM_REPO" "$STDLIB_REPO/library" \
 The application takes source bytes on stdin (1–1024 bytes) and three
 arguments, the logical basename, callable identity and reviewed image
 digest. The digest binds the compiled bytecode payload. The operator
-must independently approve the two-u64 input and u64 output ABI. The
+must independently approve the input arity, u64 argument types and u64 result. The
 application refuses a malformed pin before compilation, and rejects a
 different payload or unsupported lowering before writing any ELF bytes.
 The binary application output is limited to 1024 bytes. The shell script
@@ -187,7 +192,7 @@ python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" 
 ## Standalone source-to-ELF constructor (Linux AMD64)
 
 Use the session parent pinned by build_full_image.py, the archival VM
-admission CLI, and the VM sources at 8c96f53. From the compiler root,
+admission CLI, and the VM sources at 3b54504. From the compiler root,
 with a fresh export directory, run
 
 ```sh
@@ -260,3 +265,24 @@ The second command needs a rebuilt file compiler from the --sources
 export. It exercises project-wide nominal identity across eight providers
 with identical record names and layouts, including rejection of a value
 constructed by a different module.
+
+## Compiler kernels and mixed arities
+
+After building the standalone constructor above, build the separate raw
+emitter for differential testing. FILES is the pinned file compiler.
+Use a fresh output path for the emitter.
+
+```sh
+build_stage --native-emitter "$VM_REPO" --output exports/emitter
+python3 -B tools/native_image/check_arity.py "$FILES" exports/emitter \
+    "$STDLIB_REPO/library/std" --constructor ./constructor
+```
+
+The check compiles the unmodified project signature bucket function with
+its providers and two page arithmetic functions from source.mncs.
+It checks static ELF bytes and execution with an empty PATH, including
+overflow, every short input size, argument reordering, repeated arguments,
+zero-argument helpers and calls inside a bounded loop. Source tests reach
+16 inputs. Separately resealed images exercise 64 entry slots and refusal
+above the entry and helper limits. These kernels cover a subset of the
+compiler. Building the full constructor still requires the pinned parent.

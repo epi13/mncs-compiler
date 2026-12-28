@@ -1,0 +1,29 @@
+mncs 0.19;
+module mncs.compiler.live.native_arity;
+
+fn seed() -> (result: u64) {
+    return 37;
+}
+
+fn scale(x: u64) -> (result: u64) {
+    return x *% seed();
+}
+
+fn combine3(x: u64, y: u64, z: u64) -> (result: u64) {
+    return scale(x) +% y -% z;
+}
+
+fn combine7(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64) -> (result: u64) {
+    return combine3(g,d,a) ^ combine3(b,e,c) ^ f;
+}
+
+fn permute(a: u64, b: u64, c: u64) -> (result: u64) {
+    return combine7(b,a,c,b,c,a,a) +% combine7(a,b,c,b,a,c,c);
+}
+
+fn loop_calls(a: u64, b: u64) -> (result: u64) {
+    iterate i up_to 5 carrying x: u64 = a {
+        next x = combine3(x,b,i);
+    }
+    return x;
+}

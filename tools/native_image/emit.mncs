@@ -5,7 +5,7 @@ use mncs.compiler.elf64_leaf.v1 as elf;
 use mncs.vm.loader.v1 as loader;
 use mncs.vm.bytecode.v1 as bc;
 
-// Standalone Linux AMD64 filter. The host grants two little-endian u64
+// Standalone Linux AMD64 filter. The host grants a fixed record of little-endian u64
 // operands on stdin and one u64 result on stdout. No guest effects.
 record Code { bytes: [byte;4096], n: u64, live: [byte;64], ok: bool }
 
@@ -123,6 +123,19 @@ fn enter(s: Code, p: bc.VmProgram, i: u64) -> (result: Code) {
     return append(s,[65,131,232,1,115,12,191,3,0,0,0,184,60,0,0,0,15,5]);
 }
 
+// One exact-length read. Retain the compact signed imm8 comparison
+// through 120 bytes and use imm32 for larger records.
+fn read_inputs(s: Code, high: byte, count: u64) -> (result: Code) {
+    let frame: Code = append(s,[72,129,236,0,high,0,0]);
+    if count == 0 { return frame; }
+    let n: u64 = count*8;
+    let lo: byte = (n & 255) as byte;
+    let hi: byte = (n >> 8) as byte;
+    let read: Code = append(frame,[49,192,49,255,72,137,230,186,lo,hi,0,0,15,5]);
+    let check: Code = select(n < 128,append(read,[72,131,248,lo]),append(read,[72,61,lo,hi,0,0]));
+    return append(check,[116,12,191,1,0,0,0,184,60,0,0,0,15,5]);
+}
+
 fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
     let d: loader.DecodeResult = loader.decode_bytecode(image);
     let p: bc.VmProgram = d.program;
@@ -130,19 +143,18 @@ fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096
         || p.callables[0].is_generic || p.callables[0].fn_index != 0 || p.callables[0].fn_id_hash != 42
         || p.required_cap_count != 0 || p.iter_count > 1 || p.arg_slot_count > 512 { return []; }
     let f: bc.FunctionDef = p.functions[0];
-    if f.iter_start != 0 || f.iter_count != p.iter_count || f.param_count != 2 || f.slot_count < 2 || f.slot_count > 64 || f.entry_block != 0
+    if f.iter_start != 0 || f.iter_count != p.iter_count || f.param_count > f.slot_count || f.slot_count == 0 || f.slot_count > 64 || f.entry_block != 0
         || f.block_start != 0 || f.block_count > p.block_count || p.block_count == 0 || p.block_count > 64 { return []; }
     if p.iter_count == 1 && p.iters[0].header_block >= f.block_count { return []; }
     let block: bc.BlockDef = p.blocks[0];
-    if block.param_count != 2 || block.param_slot_start != 0 || block.instr_start != 0
+    if block.param_count != f.param_count || block.param_slot_start != 0 || block.instr_start != 0
         || p.instr_count > 110 { return []; }
     let start: Code = Code { bytes: [0;4096], n: 176, ok: true, live: [0;64] };
     // Reserve a second set of 64 slots for simultaneous edge transfers.
     let high: byte = select(p.arg_slot_count == 0,2,4) as byte;
-    let prologue: [byte; up_to 64] = [72,129,236,0,high,0,0,49,192,49,255,72,137,230,186,16,0,0,0,15,5,
-        72,131,248,16,116,12,191,1,0,0,0,184,60,0,0,0,15,5];
+    let prologue: Code = read_inputs(start,high,f.param_count);
     let reachable: [bool;64] = [false;64];
-    let init: Flow = Flow { code: budget(append(start,prologue),p), labels: [0;64], reached: replace(reachable,0,true),
+    let init: Flow = Flow { code: budget(prologue,p), labels: [0;64], reached: replace(reachable,0,true),
         patches: [0;128], targets: [0;128], count: 0, next_inst: 0, owner: 0 };
     iterate i up_to 64 carrying flow: Flow = init {
         if !flow.code.ok { return []; }
@@ -176,27 +188,53 @@ fn dispatch_block(f: Flow, p: bc.VmProgram, i: u64) -> (result: Flow) {
     let g: bc.FunctionDef = p.functions[id];
     let b: bc.BlockDef = p.blocks[i];
     if g.block_start != i || g.entry_block != i || g.block_count == 0 || g.iter_count != 0
-        || g.param_count != 2 || g.slot_count < 2 || g.slot_count > 64
-        || b.param_count != 2 || b.param_slot_start != 0 { return reject(f); }
-    // Reserve 1008 bytes, then push rsi and rdi to populate slots 1 and 0.
-    // The resulting 1024-byte frame includes 64 transfer scratch slots.
-    let ready: Code = append(f.code,[72,129,236,240,3,0,0,86,87]);
+        || g.param_count > g.slot_count || g.slot_count == 0 || g.slot_count > 64
+        || b.param_count != g.param_count || b.param_slot_start != 0 { return reject(f); }
+    let ready: Code = helper_frame(f.code,g.param_count);
     let done: Flow = emit_block(Flow { ..f, owner: id, code: ready },p,i,g.slot_count);
     return Flow { ..done, labels: replace(done.labels,i,f.code.n) };
 }
 
+// Two-argument calls retain their register ABI. Other arities copy
+// the caller's staged arguments into a disjoint 1024-byte callee frame.
+// Linux enters with DF clear and no emitted instruction sets it.
+fn helper_frame(s: Code, count: u64) -> (result: Code) {
+    if count == 2 { return append(s,[72,129,236,240,3,0,0,86,87]); }
+    let frame: Code = append(s,[72,129,236,0,4,0,0]);
+    if count == 0 { return frame; }
+    // mov rdi,rsp ; mov ecx,count ; rep movsq
+    return append(frame,[72,137,231,185,count as byte,0,0,0,243,72,165]);
+}
+
+fn arguments(s: Code, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result: Code) {
+    iterate i up_to 64 carrying buf: Code = s {
+        if i >= x.arg_count { return argument_base(buf,x.arg_count); }
+        let src: u64 = p.arg_slots[x.arg_start+i];
+        if src >= slots { return Code { ..s, ok: false }; }
+        if s.live[src] != 3 { return Code { ..s, ok: false }; }
+        next buf = marshal(buf,src,i,x.arg_count);
+    }
+    return argument_base(buf,x.arg_count);
+}
+
+fn marshal(s: Code, src: u64, i: u64, count: u64) -> (result: Code) {
+    if count == 2 { return slot(s,139,select(i == 0,188,180) as byte,src); }
+    return slot(slot(s,139,132,src),137,132,64+i);
+}
+
+fn argument_base(s: Code, count: u64) -> (result: Code) {
+    if count == 0 || count == 2 { return s; }
+    return slot(s,141,180,64);
+}
+
 fn instruction(f: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result: Flow) {
     if x.opcode != 13 { return Flow { ..f, code: lower(f.code,x,slots) }; }
-    if x.aux <= f.owner || x.aux >= p.function_count || x.arg_count != 2
-        || x.arg_start+2 > p.arg_slot_count || f.count >= 128 || x.dst >= slots
+    if x.aux <= f.owner || x.aux >= p.function_count || x.arg_count > 64
+        || x.arg_start+x.arg_count > p.arg_slot_count || f.count >= 128 || x.dst >= slots
         || x.result_ty.kind != 3 || x.result_ty.bits != 64 || x.result_ty.signed { return reject(f); }
-    let a: u64 = p.arg_slots[x.arg_start];
-    let b: u64 = p.arg_slots[x.arg_start+1];
-    if a >= slots || b >= slots { return reject(f); }
-    if f.code.live[a] != 3 || f.code.live[b] != 3 { return reject(f); }
     let target: u64 = p.functions[x.aux].entry_block;
-    if target >= p.block_count { return reject(f); }
-    let args: Code = slot(slot(f.code,139,188,a),139,180,b);
+    if target >= p.block_count || p.functions[x.aux].param_count != x.arg_count { return reject(f); }
+    let args: Code = arguments(f.code,p,x,slots);
     let call: Code = append(args,[232,0,0,0,0]);
     if !call.ok { return reject(f); }
     let result_code: Code = slot(Code { ..call, live: replace(call.live,x.dst,3) },137,132,x.dst);

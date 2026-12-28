@@ -173,3 +173,20 @@ With PATH empty, 22 pinned ELF checks passed 25,696 comparisons and
 This covers the bounded Linux AMD64 scalar profile. Regeneration still
 requires the pinned parent, Python graph transport and C backend, and
 Clang. The constructor cannot yet regenerate itself.
+
+## Native compiler kernel construction
+
+The single-export constructor now compiles local_sig_bucket64 from
+project.mncs with its twelve provider files. It also compiles page_count_for
+and line_col_page_local_start directly from source.mncs. All three resulting
+static executables match the separately admitted emitter byte for byte.
+The constructor and kernels run with PATH empty. See
+evidence/gen10-native/native-arity.json and tools/native_image/check_arity.py.
+
+A helper can take 0–16 u64 arguments. The caller snapshots non-register
+arguments into its transfer area before entering the helper. The callee
+copies them into a separate frame. The sealed entry permits up to 64
+slots. The source runs cover arities through 16, with larger entry cases
+exercised at the bytecode boundary. The complete frontend still depends
+on records, sequences and other operations outside this scalar backend.
+This is partial native construction, with no full compiler fixed point.
