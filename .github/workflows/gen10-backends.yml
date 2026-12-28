@@ -33,6 +33,13 @@ jobs:
           set -eo pipefail
           cargo test --locked -p mncs-codegen --lib concurrent_call_files_are_private_and_scoped |
             grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;'
+      - name: Exercise concurrent cold builds
+        working-directory: bootstrap
+        run: |
+          set -eo pipefail
+          cargo test --locked -p mncs-codegen --lib native_cache_cold_contenders_build_once |
+            grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;'
+          bash ../compiler/bootstrap/gen10/check-cold-cache.sh
       - name: Run ABI, host generic and record identity suites
         working-directory: bootstrap
         run: |

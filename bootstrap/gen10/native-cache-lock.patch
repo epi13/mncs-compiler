@@ -1,0 +1,101 @@
+--- a/crates/mncs-codegen/src/native.rs
++++ b/crates/mncs-codegen/src/native.rs
+@@ -168,6 +168,27 @@
+
+ static TEMP_EXECUTABLE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
++// Atomic executable replacement alone does not protect compiler inputs.
++// A second writer can truncate driver.c while clang is reading it. Keep
++// the per-key lock through marker publication and recheck after waiting.
++fn claim_cold_build(dir: &Path, digest: &str) -> Result<Option<fs::File>, NativeError> {
++    let usable =
++        || cache_entry_is_usable(&dir.join("mncs-run"), &dir.join("mncs-run.ready"), digest);
++    if usable() {
++        return Ok(None);
++    }
++    let lock = fs::OpenOptions::new()
++        .create(true)
++        .truncate(false)
++        .read(true)
++        .write(true)
++        .open(dir.join("mncs-build.lock"))
++        .map_err(|e| NativeError::CompileFailed(format!("open native cache lock: {e}")))?;
++    lock.lock()
++        .map_err(|e| NativeError::CompileFailed(format!("lock native cache entry: {e}")))?;
++    Ok((!usable()).then_some(lock))
++}
++
+ impl NativeExecutable {
+     pub(crate) fn compile_or_reuse(
+         sources: &[(&str, &str)],
+@@ -198,7 +219,7 @@
+         })?;
+         let exe = dir.join("mncs-run");
+         let ready = dir.join("mncs-run.ready");
+-        let needs_compile = !cache_entry_is_usable(&exe, &ready, &digest);
++        let build = claim_cold_build(&dir, &digest)?;
+         let mut paths = Vec::new();
+         for (name, body) in sources {
+             if !is_safe_source_name(name) {
+@@ -207,7 +228,7 @@
+                 )));
+             }
+             let path = dir.join(name);
+-            if needs_compile {
++            if build.is_some() {
+                 fs::write(&path, body.as_bytes()).map_err(|error| {
+                     NativeError::CompileFailed(format!("unable to write {name}: {error}"))
+                 })?;
+@@ -215,7 +236,7 @@
+             paths.push(path);
+         }
+         let mut compiled = false;
+-        if needs_compile {
++        if build.is_some() {
+             let temporary_id = TEMP_EXECUTABLE_COUNTER.fetch_add(1, Ordering::Relaxed);
+             let temporary_exe = dir.join(format!(
+                 "mncs-run-{}-{temporary_id}.tmp",
+@@ -592,7 +613,7 @@
+     let exe = dir.join("mncs-run");
+     let ready = dir.join("mncs-run.ready");
+     let mut compiled_new = false;
+-    if !cache_entry_is_usable(&exe, &ready, &digest) {
++    if let Some(_build) = claim_cold_build(&dir, &digest)? {
+         fs::write(&object_path, object_bytes).map_err(|error| {
+             NativeError::CompileFailed(format!("unable to write object: {error}"))
+         })?;
+@@ -674,6 +695,34 @@
+     use super::*;
+
+     #[test]
++    fn native_cache_cold_contenders_build_once() {
++        let root = std::env::temp_dir().join(format!("mncs-cold-test-{}", std::process::id()));
++        fs::create_dir(&root).unwrap();
++        let race = std::sync::Barrier::new(8);
++        let builds = AtomicU64::new(0);
++        std::thread::scope(|scope| {
++            for _ in 0..8 {
++                scope.spawn(|| {
++                    race.wait();
++                    if let Some(_guard) = claim_cold_build(&root, "test").unwrap() {
++                        builds.fetch_add(1, Ordering::Relaxed);
++                        let exe = root.join("mncs-run");
++                        fs::write(&exe, b"complete").unwrap();
++                        #[cfg(unix)]
++                        {
++                            use std::os::unix::fs::PermissionsExt;
++                            fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).unwrap();
++                        }
++                        publish_cache_marker(&root.join("mncs-run.ready"), &exe, "test").unwrap();
++                    }
++                });
++            }
++        });
++        assert_eq!(builds.load(Ordering::Relaxed), 1);
++        fs::remove_dir_all(root).unwrap();
++    }
++
++    #[test]
+     fn native_cache_entry_requires_complete_marked_executable() {
+         let id = TEMP_EXECUTABLE_COUNTER.fetch_add(1, Ordering::Relaxed);
+         let dir = std::env::temp_dir().join(format!(

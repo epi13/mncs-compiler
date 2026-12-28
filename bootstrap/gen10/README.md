@@ -475,3 +475,16 @@ The three suites include the Forge reports for mask-only exports, repeated
 generic instantiations and nested record field identity. A successful replay
 establishes behavior on the tested toolchain. It does not identify the cause
 of an earlier intermittent failure.
+
+### Concurrent cold builds
+
+Run `bash ../compiler/bootstrap/gen10/check-cold-cache.sh` from the patched
+Language checkout on Linux with Cargo, jq and Clang. It starts eight copies
+of the repeated host generic test against one empty temporary cache.
+
+The executable marker protects readers only after publication. On a miss,
+the C11, LLVM IR and Cranelift object builders now lock the cache entry
+before writing any source or object, then check the marker again. The
+lock file stays in the cache so concurrent openers always lock the same
+object. The lock is released before executing the program. Use a fresh
+temporary root when testing alongside older compilers that ignore the lock.
