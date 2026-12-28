@@ -1,0 +1,185 @@
+--- a/crates/mncs-model/src/obligations.rs
++++ b/crates/mncs-model/src/obligations.rs
+@@ -299,7 +299,10 @@
+                     }
+                 }
+                 for block in &body.blocks {
++                    // No facts cross control-flow joins or loop backedges.
++                    let mut floats = BTreeMap::new();
+                     for (operation_index, operation) in block.operations.iter().enumerate() {
++                        let finite = update_float_facts(operation, &mut floats);
+                         let subject = operation.identity(namespace, &function.name, &block.id);
+                         match &operation.kind {
+                             BodyOperationKind::RecordConstruct { .. }
+@@ -456,12 +459,16 @@
+                                                 })
+                                                 == Some(bound)
+                                     });
+-                                if let Some(clamp) = clamp {
++                                let in_range = operation.operands.first()
++                                    .and_then(|id| body_sequence_bounds.get(id)) == Some(bound)
++                                    && index_fits(bound, operation.operands.get(1)
++                                        .and_then(|id| body_ranges.get(id).copied()));
++                                if clamp.is_some() || in_range {
+                                     let mut dependencies = vec![
+                                         function_identity.clone(),
+                                         subject.clone(),
+                                     ];
+-                                    dependencies.extend(clamp.evidence.iter().cloned());
++                                    if let Some(clamp) = clamp { dependencies.extend(clamp.evidence.iter().cloned()); }
+                                     dependencies.sort();
+                                     dependencies.dedup();
+                                     obligations.push(ObligationRecord {
+@@ -476,7 +483,7 @@
+                                             &subject,
+                                         ),
+                                         status: ObligationStatus::Pass,
+-                                        method: "language-exact-sequence-clamp".to_owned(),
++                                        method: if clamp.is_some() { "language-exact-sequence-clamp" } else { "language-exact-sequence-range" }.to_owned(),
+                                         assumptions: function
+                                             .assumptions
+                                             .iter()
+@@ -550,21 +557,14 @@
+                             BodyOperationKind::Float { .. }
+                             | BodyOperationKind::FloatCompare { .. }
+                             | BodyOperationKind::FloatIntrinsic { .. } => {
+-                                // Binary64 operators and comparisons trap on
+-                                // non-finite inputs (and operators on
+-                                // non-finite results); the trap is the
+-                                // conservative fallback, exactly like checked
+-                                // division's zero guard, so the obligation
+-                                // stays unknown until finiteness is proven
+-                                // upstream.
+                                 let requirement = requirement_id("float-finite", &subject);
+                                 obligations.push(ObligationRecord {
+                                     schema_version: OBLIGATION_SCHEMA_VERSION.to_owned(),
+                                     identity: body_obligation_id("float-finite", &subject),
+                                     subject: subject.clone(),
+                                     requirement,
+-                                    status: ObligationStatus::Unknown,
+-                                    method: "symbolic-float-finite".to_owned(),
++                                    status: if finite { ObligationStatus::Pass } else { ObligationStatus::Unknown },
++                                    method: if finite { "language-binary64-finite" } else { "symbolic-float-finite" }.to_owned(),
+                                     assumptions: function
+                                         .assumptions
+                                         .iter()
+@@ -573,8 +573,8 @@
+                                         })
+                                         .collect(),
+                                     dependencies: vec![function_identity.clone(), subject],
+-                                    freshness: EvidenceFreshness::Unknown,
+-                                    fallback: Some(
++                                    freshness: if finite { EvidenceFreshness::Current } else { EvidenceFreshness::Unknown },
++                                    fallback: (!finite).then(||
+                                         "retain the non-finite trap or prove finiteness upstream"
+                                             .to_owned(),
+                                     ),
+@@ -1356,7 +1356,7 @@
+                     operator,
+                     operand_type,
+                     ..
+-                } if matches!(operator.as_str(), "add" | "sub" | "mul") => {
++                } if matches!(operator.as_str(), "add" | "sub" | "mul" | "and") => {
+                     let dest = integer_bounds(*operand_type);
+                     let interval = range_interval(
+                         operator,
+@@ -1395,7 +1395,7 @@
+     ranges
+ }
+
+-/// Closed interval of `add`/`sub`/`mul` over operand ranges, or `None` when
++/// Enclosing interval of `add`/`sub`/`mul`/`and` over operand ranges, or `None` when
+ /// an operand range is unknown. Saturating `i128` arithmetic only widens,
+ /// so a `Some` interval that still fits the destination is exact enough to
+ /// discharge on.
+@@ -1407,6 +1407,10 @@
+     let (alo, ahi) = lhs?;
+     let (blo, bhi) = rhs?;
+     match operator {
++        // A nonnegative mask clears the sign bit even for signed inputs.
++        "and" if alo >= 0 && blo >= 0 => Some((0, ahi.min(bhi))),
++        "and" if alo >= 0 => Some((0, ahi)),
++        "and" if blo >= 0 => Some((0, bhi)),
+         "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
+         "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
+         "mul" => {
+@@ -2248,3 +2252,79 @@
+         );
+     }
+ }
++
++// Some(None) means finite but not a portable constant (libm).
++fn update_float_facts(
++    op: &crate::BodyOperation,
++    facts: &mut BTreeMap<String, Option<f64>>,
++) -> bool {
++    let get = |i: usize| facts.get(op.operands.get(i)?).copied();
++    let fact = match &op.kind {
++        BodyOperationKind::FloatConstant { bits, .. } => Some(Some(f64::from_bits(*bits))),
++        BodyOperationKind::Float { operator } => get(0)
++            .flatten()
++            .zip(get(1).flatten())
++            .and_then(|(a, b)| binary64(operator, a, b))
++            .map(Some),
++        BodyOperationKind::FloatIntrinsic { function } => match function.as_str() {
++            "neg" => get(0).map(|x| x.map(|v| -v)),
++            "sin" | "cos" => get(0).map(|_| None),
++            _ => None,
++        },
++        _ => None,
++    }
++    .filter(|v| v.is_none_or(f64::is_finite));
++    let proved = fact.is_some()
++        || (matches!(op.kind, BodyOperationKind::FloatCompare { .. })
++            && get(0).is_some()
++            && get(1).is_some());
++    for result in &op.results {
++        facts.remove(&result.id);
++        if let Some(value) = fact {
++            facts.insert(result.id.clone(), value);
++        }
++    }
++    proved
++}
++
++fn binary64(operator: &str, a: f64, b: f64) -> Option<f64> {
++    if !a.is_finite() || !b.is_finite() {
++        return None;
++    }
++    let result = match operator {
++        "add" => a + b,
++        "sub" => a - b,
++        "mul" => a * b,
++        "div" => a / b,
++        _ => return None,
++    };
++    result.is_finite().then_some(result)
++}
++
++fn index_fits(bound: &crate::SequenceBound, range: Option<(i128, i128)>) -> bool {
++    matches!((bound, range), (crate::SequenceBound::Exact(n), Some((lo,hi)))
++        if 0 <= lo && lo <= hi && hi < i128::from(*n))
++}
++
++#[cfg(test)]
++mod static_proofs {
++    use super::*;
++    #[test]
++    fn finite_arithmetic() {
++        assert_eq!(binary64("div", 1., 2.), Some(0.5));
++        assert_eq!(binary64("mul", f64::MAX, 2.), None);
++        assert_eq!(binary64("div", 1., -0.), None);
++        assert_eq!(binary64("div", 1., f64::INFINITY), None);
++        assert_eq!(binary64("add", f64::NAN, 1.), None);
++    }
++    #[test]
++    fn masked_index() {
++        let mask = range_interval("and", Some((-128, 127)), Some((7, 7)));
++        let inc = range_interval("add", mask, Some((1, 1)));
++        assert_eq!(inc, Some((1, 8)));
++        assert!(index_fits(&crate::SequenceBound::Exact(9), inc));
++        assert!(!index_fits(&crate::SequenceBound::Exact(8), inc));
++        assert!(!index_fits(&crate::SequenceBound::UpTo(9), inc));
++        assert!(!index_fits(&crate::SequenceBound::Exact(9), Some((-1, 0))));
++    }
++}

@@ -1,0 +1,11 @@
+mncs 0.12;
+module proofs.staticfacts;
+fn finite() -> (result: f64) { return (1.0 + 2.0) / 2.0; }
+fn opaque(x: f64) -> (result: f64) { return x + 1.0; }
+fn singular() -> (result: f64) { return 1.0 / 0.0; }
+fn inside(a: [u64; 9], x: u64) -> (result: u64) { return a[(x & 7) + 1]; }
+fn outside(a: [u64; 8], x: u64) -> (result: u64) { return a[(x & 7) + 1]; }
+fn compare() -> (result: bool) { return 2.0 < 3.0; }
+fn excessive() -> (result: f64) { return 1.0e308 * 2.0; }
+fn unbounded(x: u64) -> (result: u64) { return x + 1; }
+fn trig() -> (result: f64) { return sin(cos(0.5)); }

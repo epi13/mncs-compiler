@@ -155,3 +155,27 @@ Verify from a new PowerShell session with the following commands.
 Get-Command mncs-gen10
 mncs-gen10 test "$env:LOCALAPPDATA\MNCS-Gen10\build-652de54\gen10-path.mncs" --library "$env:MNCS_TEST_ROOT\native" --library "$env:MNCS_LIBRARY_PATH" --format json
 ```
+
+### Static proofs
+
+Apply `static-proofs.patch` after the runtime patches in the pinned Language
+checkout. For an index-only application also materialize
+`crates/mncs-model/src/obligations.rs` from the index before building.
+
+```bash
+git apply ../compiler/bootstrap/gen10/static-proofs.patch
+cargo test --locked -p mncs-model --lib static_proofs
+cargo build --locked -p mncs-cli
+python3 ../compiler/bootstrap/gen10/check_static_proofs.py target/debug/mncs
+```
+
+Binary64 constants and arithmetic propagate within one block. Comparisons
+require finite operands. Negation preserves finiteness, and sin/cos produce
+finite facts without assuming portable bit patterns. Unknown inputs, overflow
+and division by either signed zero retain the trap. Runtime checks stay in place.
+
+A nonnegative integer AND mask bounds the result. Existing interval arithmetic
+can propagate that bound through addition, subtraction and multiplication when
+the result fits. An index passes only when the entire interval fits the exact
+sequence length. Capacity alone cannot establish a lower bound on length.
+The fixture checks the same masked index plus one against lengths nine and eight.

@@ -64,7 +64,8 @@ jobs:
           git apply --cached ../compiler/bootstrap/gen10/owned-admission.patch
           git apply --cached ../compiler/bootstrap/gen10/paged-observation.patch
           git apply --cached ../compiler/bootstrap/gen10/application-stdin.patch
-          for file in crates/mncs-compiler/src/frontend.rs crates/mncs-model/src/execution.rs crates/mncs-model/src/structured.rs crates/mncs-cli/src/main.rs crates/mncs-embed/src/lib.rs crates/mncs-embed/tests/embedding.rs; do
+          git apply --cached ../compiler/bootstrap/gen10/static-proofs.patch
+          for file in crates/mncs-model/src/obligations.rs crates/mncs-compiler/src/frontend.rs crates/mncs-model/src/execution.rs crates/mncs-model/src/structured.rs crates/mncs-cli/src/main.rs crates/mncs-embed/src/lib.rs crates/mncs-embed/tests/embedding.rs; do
             git show ":$file" > "$file"
           done
       - name: Check process lifecycle typing
@@ -73,12 +74,18 @@ jobs:
       - name: Compare owned and frozen artifact admission
         working-directory: bootstrap
         run: cargo test --locked -p mncs-embed --test embedding owned_and_frozen_admission_agree -- --exact
+      - name: Check static proof boundaries
+        working-directory: bootstrap
+        run: cargo test --locked -p mncs-model --lib static_proofs
       - name: Exercise structured publication
         working-directory: bootstrap
         run: cargo test --locked -p mncs-model --lib structured::tests
       - name: Build the patched Gen-10 CLI
         working-directory: bootstrap
         run: cargo build --locked -p mncs-cli
+      - name: Check generated proof records
+        working-directory: bootstrap
+        run: python ../compiler/bootstrap/gen10/check_static_proofs.py target/debug/mncs.exe
       - name: Check typed application input and paged output
         working-directory: bootstrap
         run: |
