@@ -179,6 +179,7 @@ python3 ../compiler/bootstrap/gen10/check_branch_ranges.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_finite_recurrences.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_chain.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_guarded_loops.py target/debug/mncs
+python3 ../compiler/bootstrap/gen10/check_transforms.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_nested.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_chain.py target/debug/mncs crossing
 ```
@@ -369,7 +370,7 @@ incoming edge must have passed through the same exit. Propagation stops
 at a loop header or an unaccounted predecessor.
 
 For two nested countdowns, Gen-10 verifies both executable counters
-and checks that the outer state directly seeds the inner loop. The
+and follows the outer state through the inner seed expression. The
 outer update may forward the inner result or adjust it. For integer
 addition and subtraction the compiler bounds the net change per outer
 iteration, then checks all inner steps from the range of outer seeds.
@@ -378,3 +379,9 @@ rounds each operation and applies the adjustment after every inner loop,
 even when the inner state stops changing. Both phases share the replay
 budget. Independent outer updates retain their own analysis.
 The inner active range applies only on its positive-counter branch.
+
+For additive integer expressions the analysis tracks the smallest and
+largest intermediate offsets as well as the final offset from the input.
+It checks each phase against the destination type, using separate ranges
+for the outer state and transformed inner seed. Binary64 replay evaluates
+the seed afresh on each outer iteration, including every rounding step.

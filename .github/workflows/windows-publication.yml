@@ -119,6 +119,9 @@ jobs:
       - name: Verify guarded loop arithmetic and bounds
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_guarded_loops.py target/debug/mncs.exe
+      - name: Verify transformed seeds and intermediate arithmetic
+        working-directory: bootstrap
+        run: python ../compiler/bootstrap/gen10/check_transforms.py target/debug/mncs.exe
       - name: Verify nested countdowns and intervening branches
         working-directory: bootstrap
         run: |

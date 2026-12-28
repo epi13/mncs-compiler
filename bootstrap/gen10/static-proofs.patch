@@ -566,7 +566,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2524,1318 @@
+@@ -2248,3 +2524,1395 @@
          );
      }
  }
@@ -1058,13 +1058,14 @@
 +        };
 +        if let Some(LoopRanges {
 +            active,
++            outer,
 +            exhausted,
 +            before_adjustment,
 +        }) = counted_state(body, it, base, &update, paths.get(&it.preheader))
 +        {
 +            // One analysis per phase, shared across all branch arms.
 +            let mut phase = base.clone();
-+            phase.insert(it.header_state.clone(), active);
++            phase.insert(it.header_state.clone(), outer);
 +            phase.insert(it.header_counter.clone(), (1, i128::from(it.bound)));
 +            let inside = std::rc::Rc::new(evaluate_ranges(body, &phase));
 +            // The inner header also runs after the last update. Bind its
@@ -1241,20 +1242,31 @@
 +    Some((pre, step, next))
 +}
 +
-+// Compose two countdowns only when the executable edges carry the outer
-+// state unchanged into the inner loop. A separate transfer consumes its
-+// exhausted value before the next outer iteration.
++// Follow local SSA dependencies, without treating an unrelated outer
++// update as a use of the inner result.
++fn derived_from(block: &crate::BodyBlock, output: &str, input: &str) -> bool {
++    let mut known = BTreeSet::from([input]);
++    for op in &block.operations {
++        if op.operands.iter().any(|v| known.contains(v.as_str())) {
++            known.extend(op.results.iter().map(|v| v.id.as_str()));
++        }
++    }
++    known.contains(output)
++}
++
 +struct CountedUpdate<'a> {
 +    pre: &'a crate::BodyBlock,
 +    step: &'a crate::BodyBlock,
 +    next: &'a str,
 +    owner: &'a crate::BodyBoundedIteration,
 +    trips: u64,
++    seed: Option<&'a crate::BodyBlock>,
 +    adjustment: Option<(&'a crate::BodyBlock, &'a str)>,
 +}
 +
 +struct LoopRanges<T> {
 +    active: T,
++    outer: T,
 +    exhausted: T,
 +    before_adjustment: Option<T>,
 +}
@@ -1269,24 +1281,25 @@
 +    for inner in &body.bounded_iterations {
 +        if inner.preheader != it.body_entry
 +            || inner.exit != it.backedge
-+            || inner.initial_value != it.header_state
 +            || inner.state_type != it.state_type
 +        {
 +            continue;
 +        }
 +        // Leave independent outer recurrences on their own transfer.
-+        if inner.exit_state != next
-+            && !defining_op(step, next).is_some_and(|op| op.operands.contains(&inner.exit_state))
-+        {
++        if !derived_from(step, next, &inner.exit_state) {
 +            continue;
 +        }
 +        let adjustment = (inner.exit_state != next).then_some((step, next));
-+        let (_, step, next) = counted_shape(body, inner, sequences)?;
++        let (entry, step, next) = counted_shape(body, inner, sequences)?;
++        if !derived_from(entry, &inner.initial_value, &it.header_state) {
++            continue;
++        }
 +        return Some(CountedUpdate {
 +            pre,
 +            step,
 +            next,
 +            owner: inner,
++            seed: (inner.initial_value != it.header_state).then_some(entry),
 +            adjustment,
 +            trips: trips.checked_mul(u64::from(inner.bound))?,
 +        });
@@ -1296,6 +1309,7 @@
 +        step,
 +        next,
 +        owner: it,
++        seed: None,
 +        trips,
 +        adjustment: None,
 +    })
@@ -1324,6 +1338,7 @@
 +        };
 +        let Some(LoopRanges {
 +            active,
++            outer,
 +            exhausted,
 +            before_adjustment,
 +        }) = replay_float(it, &update, entries.get(&update.pre.id), &mut budget)
@@ -1348,7 +1363,7 @@
 +            entries
 +                .entry(id.clone())
 +                .or_default()
-+                .insert(it.header_state.clone(), active);
++                .insert(it.header_state.clone(), outer);
 +        }
 +        for id in reached {
 +            entries
@@ -1376,7 +1391,8 @@
 +        update_float_facts(op, &mut initial, &mut guards);
 +    }
 +    let mut state = *initial.get(&it.initial_value)?;
-+    let mut active = state;
++    let mut active: Option<FloatSet> = None;
++    let mut outer = state;
 +    let mut before_adjustment: Option<FloatSet> = None;
 +    let mut apply = |block: &crate::BodyBlock, input: &str, value, output: &str| {
 +        let cost = block
@@ -1393,15 +1409,19 @@
 +        }
 +        facts.get(output).copied()
 +    };
-+    let (groups, steps) = if update.adjustment.is_some() {
++    let (groups, steps) = if update.adjustment.is_some() || update.seed.is_some() {
 +        (it.bound, u64::from(update.owner.bound))
 +    } else {
 +        (1, update.trips)
 +    };
 +    for _ in 0..groups {
 +        let start = state;
++        outer = outer.join(start);
++        if let Some(seed) = update.seed {
++            state = apply(seed, &it.header_state, start, &update.owner.initial_value)?;
++        }
 +        for _ in 0..steps {
-+            active = active.join(state);
++            active = Some(active.map_or(state, |r| r.join(state)));
 +            let updated = apply(step, &update.owner.header_state, state, next)?;
 +            if updated == state {
 +                break;
@@ -1417,11 +1437,46 @@
 +            break;
 +        }
 +    }
++    let active = active?;
 +    Some(LoopRanges {
 +        active,
++        outer: if update.seed.is_some() { outer } else { active },
 +        exhausted: state,
 +        before_adjustment,
 +    })
++}
++
++// Track the net displacement and all intermediate displacements from
++// a single state. A safe net change alone does not prove the expression.
++#[derive(Clone, Copy, Default)]
++struct Displacement {
++    net: (i128, i128),
++    low: i128,
++    high: i128,
++}
++
++impl Displacement {
++    fn append(self, (lo, hi): (i128, i128)) -> Option<Self> {
++        if lo > hi {
++            return None;
++        }
++        let net = (self.net.0.checked_add(lo)?, self.net.1.checked_add(hi)?);
++        Some(Self {
++            net,
++            low: self.low.min(net.0),
++            high: self.high.max(net.1),
++        })
++    }
++
++    fn apply(self, input: (i128, i128), dest: (i128, i128)) -> Option<(i128, i128)> {
++        if input.0.checked_add(self.low)? < dest.0 || input.1.checked_add(self.high)? > dest.1 {
++            return None;
++        }
++        Some((
++            input.0.checked_add(self.net.0)?,
++            input.1.checked_add(self.net.1)?,
++        ))
++    }
 +}
 +
 +fn counted_state(
@@ -1455,44 +1510,66 @@
 +            base.get(key).copied()
 +        }
 +    };
-+    let change = |step: &crate::BodyBlock, next: &str, state: &str| {
-+        let update = defining_op(step, next)?;
-+        let BodyOperationKind::Integer { operator, .. } = &update.kind else {
-+            return None;
-+        };
-+        let [lhs, rhs] = update.operands.as_slice() else {
-+            return None;
-+        };
-+        match operator.as_str() {
-+            "add" if lhs == state => delta(rhs),
-+            "add" if rhs == state => delta(lhs),
-+            "sub" if lhs == state => {
-+                let (a, b) = delta(rhs)?;
-+                Some((b.checked_neg()?, a.checked_neg()?))
++    let change = |block: &crate::BodyBlock, output: &str, state: &str| {
++        let mut offsets = BTreeMap::from([(state.to_owned(), Displacement::default())]);
++        for op in &block.operations {
++            let (BodyOperationKind::Integer { operator, .. }, [lhs, rhs], [result]) =
++                (&op.kind, op.operands.as_slice(), op.results.as_slice())
++            else {
++                continue;
++            };
++            if result.ty != it.state_type {
++                continue;
 +            }
-+            _ => None,
++            let offset = match (operator.as_str(), offsets.get(lhs), offsets.get(rhs)) {
++                ("add", Some(a), None) => delta(rhs).and_then(|r| a.append(r)),
++                ("add", None, Some(b)) => delta(lhs).and_then(|r| b.append(r)),
++                ("sub", Some(a), None) => {
++                    delta(rhs).and_then(|(l, h)| a.append((h.checked_neg()?, l.checked_neg()?)))
++                }
++                _ => None,
++            };
++            if let Some(value) = offset {
++                offsets.insert(result.id.clone(), value);
++            }
 +        }
++        offsets.get(output).copied()
 +    };
 +    let stride = change(step, next, &plan.owner.header_state)?;
-+    if let Some((block, output)) = plan.adjustment {
-+        let (a, b) = change(block, output, &plan.owner.exit_state)?;
++    if plan.seed.is_some() || plan.adjustment.is_some() {
++        let seed = match plan.seed {
++            Some(block) => change(block, &plan.owner.initial_value, &it.header_state)?,
++            None => Displacement::default(),
++        };
++        let adjustment = match plan.adjustment {
++            Some((block, output)) => change(block, output, &plan.owner.exit_state)?,
++            None => Displacement::default(),
++        };
 +        let steps = i128::from(plan.owner.bound);
-+        let net = (
-+            steps.checked_mul(stride.0)?.checked_add(a)?,
-+            steps.checked_mul(stride.1)?.checked_add(b)?,
-+        );
++        let net = seed
++            .append((
++                steps.checked_mul(stride.net.0)?,
++                steps.checked_mul(stride.net.1)?,
++            ))?
++            .append(adjustment.net)?
++            .net;
 +        let (outer, exhausted) = recurrence_bounds((lo, hi), net, i128::from(it.bound), dest)?;
-+        // A compensating adjustment must never hide an intermediate trap.
-+        let (active, returned) = recurrence_bounds(outer, stride, steps, dest)?;
++        let initial = seed.apply(outer, dest)?;
++        let (active, returned) = recurrence_bounds(initial, stride.net, steps, dest)?;
++        stride.apply(active, dest)?;
++        adjustment.apply(returned, dest)?;
 +        return Some(LoopRanges {
 +            active,
++            outer,
 +            exhausted,
 +            before_adjustment: Some(returned),
 +        });
 +    }
-+    let (active, exhausted) = recurrence_bounds((lo, hi), stride, n, dest)?;
++    let (active, exhausted) = recurrence_bounds((lo, hi), stride.net, n, dest)?;
++    stride.apply(active, dest)?;
 +    Some(LoopRanges {
 +        active,
++        outer: active,
 +        exhausted,
 +        before_adjustment: None,
 +    })

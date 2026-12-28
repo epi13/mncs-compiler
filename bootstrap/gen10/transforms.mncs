@@ -1,0 +1,83 @@
+mncs 0.13;
+module proofs.transforms;
+fn lift(a: [u64; 257]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 0 {
+        iterate j up_to 4 carrying y: u64 = x + 3 - 1 {
+            next y = y + 4 - 2;
+        }
+        next x = y - 3 + 1;
+    }
+    return a[x];
+}
+fn short(a: [u64; 256]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 0 {
+        iterate j up_to 4 carrying y: u64 = x + 3 - 1 {
+            next y = y + 4 - 2;
+        }
+        next x = y - 3 + 1;
+    }
+    return a[x];
+}
+fn down(a: [u64; 1]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 320 {
+        iterate j up_to 4 carrying y: u64 = x - 1 {
+            next y = y - 3 + 1;
+        }
+        next x = y - 1;
+    }
+    return a[x];
+}
+fn seedtrap(a: [u64; 1]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 18446744073709551615 {
+        iterate j up_to 4 carrying y: u64 = x + 1 - 1 {
+            next y = y + 1 - 1;
+        }
+        next x = y;
+    }
+    return a[x];
+}
+fn steptrap(a: [u64; 1]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 18446744073709551614 {
+        iterate j up_to 4 carrying y: u64 = x + 1 {
+            next y = y + 1 - 1;
+        }
+        next x = y - 1;
+    }
+    return a[x];
+}
+fn endtrap(a: [u64; 1]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 18446744073709551614 {
+        iterate j up_to 4 carrying y: u64 = x + 1 {
+            next y = y - 1 + 1;
+        }
+        next x = y + 1 - 2;
+    }
+    return a[x];
+}
+fn scale() -> (result: f64) {
+    iterate i up_to 32 carrying x: f64 = 1.0 {
+        iterate j up_to 4 carrying y: f64 = x * 2.0 {
+            next y = y * 2.0;
+        }
+        next x = y / 4.0 / 2.0;
+    }
+    return 1.0 / x;
+}
+fn rounded() -> (result: f64) {
+    iterate i up_to 32 carrying x: f64 = 1.0 {
+        iterate j up_to 4 carrying y: f64 = x + 9007199254740992.0 - 9007199254740992.0 {
+            next y = y * 2.0;
+        }
+        next x = y;
+    }
+    return 1.0 / x;
+}
+fn floattrap() -> (result: f64) {
+    iterate i up_to 32 carrying x: f64 = 1.0e307 {
+        iterate j up_to 4 carrying y: f64 = x * 32.0 / 32.0 {
+            next y = y * 1.0;
+        }
+        next x = y;
+    }
+    return 1.0 / x;
+}
