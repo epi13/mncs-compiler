@@ -93,6 +93,9 @@ jobs:
       - name: Verify bounded native test receipts against saved results
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_test_receipt.py target/debug/mncs.exe ../mncs-test/native ../mncs-stdlib/library
+      - name: Verify signed quotient and remainder ranges
+        working-directory: bootstrap
+        run: python ../compiler/bootstrap/gen10/check_signed_ranges.py target/debug/mncs.exe
       - name: Check generated proof records
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_static_proofs.py target/debug/mncs.exe

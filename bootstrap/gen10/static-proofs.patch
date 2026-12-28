@@ -538,16 +538,31 @@
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1716,16 @@
+@@ -1407,6 +1716,31 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
-+        // Positive divisors and nonnegative dividends avoid both singular
-+        // cases. Remainders cannot exceed the dividend or reach the divisor.
-+        "div" if alo >= 0 && blo > 0 => Some((alo / bhi, ahi / blo)),
-+        "mod" if alo >= 0 && blo > 0 && blo == bhi && alo / blo == ahi / blo =>
-+            Some((alo % blo, ahi % blo)),
-+        "mod" if alo >= 0 && blo > 0 => Some((0, ahi.min(bhi - 1))),
++        // Division truncates toward zero. On either side of zero the
++        // extrema occur at corners, including for mixed-sign dividends.
++        "div" | "mod" if blo <= 0 && bhi >= 0 => None,
++        "div" => {
++            let corners = [
++                alo.checked_div(blo)?,
++                alo.checked_div(bhi)?,
++                ahi.checked_div(blo)?,
++                ahi.checked_div(bhi)?,
++            ];
++            Some((*corners.iter().min()?, *corners.iter().max()?))
++        }
++        "mod" => {
++            // A constant quotient makes the remainder affine. Otherwise
++            // bound its magnitude by |divisor|-1 and keep the dividend sign.
++            if blo == bhi && alo.checked_div(blo)? == ahi.checked_div(blo)? {
++                return Some((alo.checked_rem(blo)?, ahi.checked_rem(blo)?));
++            }
++            let limit = (blo.unsigned_abs().max(bhi.unsigned_abs()) - 1) as i128;
++            Some((alo.min(0).max(-limit), ahi.max(0).min(limit)))
++        }
 +        // A nonnegative mask clears the sign bit even for signed inputs.
 +        "and" if alo >= 0 && blo >= 0 => Some((0, ahi.min(bhi))),
 +        "and" if alo >= 0 => Some((0, ahi)),
@@ -555,7 +570,7 @@
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -1443,7 +1762,7 @@
+@@ -1443,7 +1777,7 @@
          return false;
      }
      let dest = integer_bounds(*operand_type);
@@ -564,7 +579,7 @@
          operator,
          operation
              .operands
-@@ -1482,12 +1801,8 @@
+@@ -1482,12 +1816,8 @@
  /// Push the explicit checked-division obligations for one scalar `div`/`mod`
  /// operation (ENG-PRESSURE-0008):
  ///
@@ -579,7 +594,7 @@
  ///
  /// Both obligations carry canonical digest-bound identities through the
  /// existing constructors, record the same function assumptions as every
-@@ -1506,6 +1821,7 @@
+@@ -1506,6 +1836,7 @@
      operation: &crate::BodyOperation,
      operand_type: &crate::IntegerType,
      body_constants: &BTreeMap<String, (i128, crate::IntegerType)>,
@@ -587,7 +602,7 @@
  ) {
      let assumptions: Vec<SemanticId> = function
          .assumptions
-@@ -1522,7 +1838,15 @@
+@@ -1522,7 +1853,15 @@
          .first()
          .and_then(|operand| body_constants.get(operand))
          .copied();
@@ -604,7 +619,7 @@
      push_single_obligation(
          obligations,
          function_identity,
-@@ -1530,7 +1854,11 @@
+@@ -1530,7 +1869,11 @@
          subject,
          "divisor-nonzero",
          divisor_nonzero,
@@ -617,7 +632,7 @@
          "runtime-checked-division",
          Some("retain the zero-divisor runtime guard"),
      );
-@@ -1538,7 +1866,7 @@
+@@ -1538,7 +1881,7 @@
          // Signed minimum for this width; only `MIN / -1` (and, by the same
          // conservative rule, `MIN % -1`) can overflow.
          let minimum = -(1_i128 << (operand_type.bits.saturating_sub(1)));
@@ -626,7 +641,7 @@
              && divisor.is_some_and(|(value, _)| {
                  value != -1 || dividend.is_some_and(|(dividend, _)| dividend != minimum)
              });
-@@ -1548,8 +1876,12 @@
+@@ -1548,8 +1891,12 @@
              &assumptions,
              subject,
              "signed-division-overflow",
@@ -641,7 +656,7 @@
              "runtime-checked-signed-division",
              Some("retain the signed-division-overflow runtime guard"),
          );
-@@ -2148,6 +2480,21 @@
+@@ -2148,6 +2495,21 @@
      }
 
      #[test]
@@ -663,7 +678,7 @@
      fn exact_sequence_clamp_refuses_empty_wrong_fallback_wrong_sequence_and_wrong_predicate() {
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
-@@ -2171,8 +2518,8 @@
+@@ -2171,8 +2533,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -674,7 +689,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2595,1846 @@
+@@ -2248,3 +2610,1889 @@
          );
      }
  }
@@ -967,6 +982,18 @@
 +            x.is_finite().then(|| FloatSet::single((x, x)))
 +        }
 +        BodyOperationKind::Select { .. } => float_selection(op, facts, guards),
++        // The same SSA value is not two independent interval choices.
++        // Still require a finite operand, and reject either signed zero
++        // (including values rounded to zero) for self-division.
++        BodyOperationKind::Float { operator }
++            if matches!(op.operands.as_slice(), [a, b] if a == b) =>
++        {
++            get(0).and_then(|values| match operator.as_str() {
++                "sub" => Some(FloatSet::single((0.0, 0.0))),
++                "div" if values.0[1].is_none() => Some(FloatSet::single((1.0, 1.0))),
++                _ => values.arithmetic(operator, values),
++            })
++        }
 +        BodyOperationKind::Float { operator } => get(0)
 +            .zip(get(1))
 +            .and_then(|(a, b)| a.arithmetic(operator, b)),
@@ -1053,6 +1080,37 @@
 +        assert_eq!(range_interval("mod", Some((0, 255)), Some((1, 8))), Some((0, 7)));
 +        assert_eq!(range_interval("div", Some((4, 255)), Some((2, 8))), Some((0, 127)));
 +        assert_eq!(range_interval("mod", Some((0, 255)), Some((0, 8))), None);
++    }
++
++    #[test]
++    fn signed_quotients_and_remainders_enclose_concrete_results() {
++        let spans: Vec<_> = (-8i128..=8)
++            .flat_map(|lo| (lo..=8).map(move |hi| (lo, hi)))
++            .collect();
++        for &a in &spans {
++            for &b in &spans {
++                for op in ["div", "mod"] {
++                    let range = range_interval(op, Some(a), Some(b));
++                    if b.0 <= 0 && b.1 >= 0 {
++                        assert_eq!(range, None);
++                        continue;
++                    }
++                    let (lo, hi) = range.unwrap();
++                    for x in a.0..=a.1 {
++                        for y in b.0..=b.1 {
++                            let value = if op == "div" { x / y } else { x % y };
++                            assert!((lo..=hi).contains(&value), "{a:?} {op} {b:?}: {value}");
++                        }
++                    }
++                }
++            }
++        }
++        let min = Some((i128::MIN, i128::MIN));
++        for op in ["div", "mod"] {
++            assert_eq!(range_interval(op, min, Some((-1, -1))), None);
++        }
++        assert_eq!(range_interval("mod", min, min), Some((0, 0)));
++        assert_eq!(range_interval("mod", Some((-15, -10)), Some((-8, -8))), Some((-7, -2)));
 +    }
 +
 +    #[test]

@@ -210,8 +210,22 @@ value using the predicate or its complement. If the operand ranges determine
 the predicate, only the chosen arm contributes to the result range.
 Neither rule narrows unrelated values or the eagerly evaluated candidate
 expressions. Nonzero divisors
-and signed overflow are separate obligations. Nonnegative dividends with
-positive divisors also propagate quotient and remainder bounds into indexing.
+and signed overflow are separate obligations. A signed or unsigned divisor interval
+excluding zero propagates quotient bounds from its four endpoint combinations.
+Remainder bounds follow the dividend sign and the maximum divisor magnitude.
+For a fixed divisor with one truncated quotient, the endpoint remainders
+give the exact interval. Results outside the destination type lose their
+range fact. Division by zero and signed minimum divided by minus one retain
+their own obligations.
+
+For two references to the same finite binary64 SSA value, subtraction yields
+zero. Self-division yields one only if the value set excludes both signed
+zeros. Two independent values with equal ranges do not qualify. These facts
+do not remove the obligation on a preceding comparison or arithmetic step.
+
+Run `check_signed_ranges.py` and `check_finite_guards.py` from this directory
+with the patched executable path as argument. Both compare compiler
+obligations with verifier output and exercise retained runtime traps.
 
 A nonnegative integer AND mask bounds the result. Existing interval arithmetic
 can propagate that bound through addition, subtraction and multiplication when

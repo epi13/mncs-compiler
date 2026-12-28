@@ -1,0 +1,23 @@
+mncs 0.13;
+module proofs.signed_ranges;
+fn quotient(x: i64) -> (result: i64) { return (x / 2) + 1; }
+fn negative(x: i64) -> (result: i64) { return (x / (0 - 2)) - 1; }
+fn remainder(x: i64) -> (result: i64) { return (x % (0 - 8)) + 7; }
+fn unsafe(x: i64) -> (result: i64) { return (x / 1) + 1; }
+fn singular(x: i64) -> (result: i64) { return (x / (0 - 1)) + 1; }
+fn bounded(x: i64, i: u64, a: [u64; 1]) -> (result: u64) {
+    return a[select((x % 8) < 8, 0, i)];
+}
+fn short(x: i64, i: u64, a: [u64; 1]) -> (result: u64) {
+    return a[select((x % 8) < 7, 0, i)];
+}
+fn dynamic_negative(x: i64, y: i64) -> (result: i64) {
+    return x / select(y < (0 - 1), y, 0 - 2) + 1;
+}
+fn crosses_zero(x: i64, y: i64) -> (result: i64) { return x / y + 1; }
+fn lower(x: i64, i: u64, a: [u64; 1]) -> (result: u64) {
+    return a[select((x % 8) > (0 - 8), 0, i)];
+}
+fn too_low(x: i64, i: u64, a: [u64; 1]) -> (result: u64) {
+    return a[select((x % 8) > (0 - 7), 0, i)];
+}

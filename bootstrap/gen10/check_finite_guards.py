@@ -36,6 +36,11 @@ expected = {
     "eager": ["UNKNOWN", "UNKNOWN"],
     "clamp": ["UNKNOWN", "PASS", "PASS"],
     "local": ["PASS", "PASS"],
+    "self_ratio": ["UNKNOWN", "PASS"],
+    "self_zero": ["UNKNOWN", "UNKNOWN"],
+    "cancel": ["UNKNOWN", "PASS", "PASS"],
+    "independent": ["UNKNOWN", "UNKNOWN", "UNKNOWN"],
+    "unconstrained": ["UNKNOWN"],
 }
 facts = {}
 for r in records:
@@ -60,6 +65,10 @@ if expected or facts:
 with tempfile.TemporaryDirectory() as directory:
     args = Path(directory) / "args.json"
     for name, value, answer in [
+        ("self_ratio", 1.0e-300, 1.0),
+        ("self_ratio", 1.0e308, 1.0),
+        ("self_zero", -0.0, None),
+        ("cancel", -1.0e308, 1.0),
         ("lower", 0.0, 1.0),
         ("reversed", 2.0, 0.5),
         ("clamp", 1.0e308, 2.0),
@@ -95,4 +104,4 @@ with tempfile.TemporaryDirectory() as directory:
             "bits"
         ] != int.from_bytes(struct.pack(">d", answer), "big"):
             raise SystemExit(f"Wrong {name} result {call}")
-print("Verified 17 ordered float obligations, three binary64 results and three traps")
+print("Verified 28 ordered float obligations, six binary64 results and four traps")
