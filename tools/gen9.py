@@ -5,9 +5,10 @@ import json
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 
-from native_vm_artifact import artifact_bytes, package_native_vm_artifact
+from native_vm_artifact import EmitterRejection, artifact_bytes, package_native_vm_artifact
 
 ROOT = Path(__file__).resolve().parents[1]
 RECEIPT = ROOT / "evidence/gen9-native-20261225/receipt.json"
@@ -140,7 +141,12 @@ def main():
     parser.add_argument("sources", type=Path, nargs="+", help="Dependency order, root last")
     args = parser.parse_args()
     sources = [(f"{i:02d}_{p.name}", p.read_bytes()) for i, p in enumerate(args.sources)]
-    print(json.dumps(build(sources, args.target, args.compiler, args.vm, args.output)))
+    try:
+        result = build(sources, args.target, args.compiler, args.vm, args.output)
+    except EmitterRejection as exc:
+        print(exc, file=sys.stderr)
+        raise SystemExit(1) from None
+    print(json.dumps(result))
 
 
 if __name__ == "__main__":

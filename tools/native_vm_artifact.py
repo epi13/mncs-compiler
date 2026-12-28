@@ -1002,6 +1002,23 @@ def _provenance(root, source, closure, multi, modules, generics, producer, ssa_p
             [b"".join(parts).decode() for parts in refs])
 
 
+class EmitterRejection(ValueError):
+    """The native emitter returned a negative verdict."""
+
+
+def _failure_location(detail):
+    # Project offsets can belong to a dependency. Never slice the root source
+    # or infer a file identity that was not supplied by the emitter.
+    if not isinstance(detail, dict):
+        return ""
+    phase = detail.get("phase")
+    start, end = detail.get("source_start"), detail.get("source_end")
+    suffix = f" phase={phase}" if type(phase) is int and 0 < phase < 2**64 else ""
+    if type(start) is int and type(end) is int and 0 <= start < end < 2**64:
+        suffix += f" source_bytes=[{start},{end})"
+    return suffix
+
+
 def package_native_vm_artifact(
     vm_emit_result,
     source_bytes,
@@ -1026,11 +1043,12 @@ def package_native_vm_artifact(
     Raises ValueError if `vm_emit_result["ok"]` is False.
     """
     if not vm_emit_result.get("ok"):
-        raise ValueError(
+        raise EmitterRejection(
             f"native vm_emit rejected input: error_code={vm_emit_result.get('error_code')} "
             f"fn={vm_emit_result.get('error_function')} "
             f"blk={vm_emit_result.get('error_block')} "
             f"inst={vm_emit_result.get('error_instruction')}"
+            + _failure_location(vm_emit_result.get("error_detail"))
         )
 
     mod_start = vm_emit_result["module_name_start"]

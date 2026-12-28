@@ -15,6 +15,21 @@ SOURCE = b"mncs 0.18; module example.native; fn value() -> (r: u64) { return 42;
 
 
 class NativeTransport(unittest.TestCase):
+    def test_emitter_location_is_preserved_without_source_disclosure(self):
+        wire = dict(ok=False, error_code=1, error_function=0, error_block=0, error_instruction=0)
+        prefix = "native vm_emit rejected input: error_code=1 fn=0 blk=0 inst=0"
+        for detail, suffix in [
+            (None, ""),
+            (dict(phase=0, source_start=0, source_end=0), ""),
+            (dict(phase=1, source_start=84, source_end=91), " phase=1 source_bytes=[84,91)"),
+            (dict(phase=8, source_start=0, source_end=4), " phase=8 source_bytes=[0,4)"),
+            (dict(phase=True, source_start=7, source_end=3), ""),
+            (dict(phase=1, source_start=False, source_end=4), " phase=1"),
+        ]:
+            with self.subTest(detail=detail), self.assertRaises(gen9.EmitterRejection) as caught:
+                gen9.package_native_vm_artifact(dict(wire, error_detail=detail), b"private")
+            self.assertEqual(str(caught.exception), prefix + suffix)
+
     def test_verified_seed_cache_tracks_content_receipt_and_limit(self):
         import gzip
         from bootstrap_gen9 import _tool_seed
@@ -241,6 +256,9 @@ class NativeTransport(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 gen9.build([("a", SOURCE)], TARGET, EXE, VM, output)
             other = output.with_name("bad.json")
-            with self.assertRaises(ValueError):
-                gen9.build([("a", SOURCE.replace(b"42", b"missing"))], TARGET, EXE, VM, other)
+            invalid = SOURCE.replace(b"42", b"missing")
+            with self.assertRaises(gen9.EmitterRejection) as caught:
+                gen9.build([("a", invalid)], TARGET, EXE, VM, other)
+            offset = invalid.index(b"missing")
+            self.assertIn(f"phase=1 source_bytes=[{offset},{offset + 7})", str(caught.exception))
             self.assertFalse(other.exists())
