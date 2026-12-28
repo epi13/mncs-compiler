@@ -212,3 +212,48 @@ For interactive tests, use `mncs-gen10 test SOURCE --library
 PREFIX/lib/mncs-gen10/mncs-test/native --library
 PREFIX/lib/mncs-gen10/mncs-stdlib/library --format json` with the actual
 source and prefix. The Fabric worker sets the library environment for jobs.
+
+## Rolling Gen-10 releases
+
+Both installers require Python 3 for the static-proof gate. Set MNCS_PYTHON
+on Unix to select a versioned interpreter. The expected 15 records include
+five UNKNOWN results where the compiler must decline to claim a proof.
+
+On the Fedora controller, run `sh install-rollout.sh` after installing the
+Fabric client in its user venv. This enables a systemd user path watcher.
+Re-run the installer to update the runner and fixtures. It never pulls a
+moving branch or executes commands from the release manifest.
+
+1. Authenticate the release for each platform and store its binary under
+   `~/.local/share/mncs-gen10/releases/<lowercase-sha256>`.
+2. Provision executable, operator-owned hooks at
+   `~/.config/mncs-gen10/hooks/<worker-id>`. Each receives
+   `activate DIGEST` or `rollback DIGEST`. Use authenticated transport with
+   pinned host keys and a dedicated SSH config if the service namespace
+   cannot read global SSH includes. Keep credentials outside the repository.
+   For Unix, stream the binary to `sh swap-unix.sh activate DIGEST CLI`
+   on the remote host. Use the real managed executable path, not a symlink.
+   For Windows, stage the digest-named file in the worker's
+   `mncs-fabric-worker/native` directory and invoke `swap-windows.ps1 activate DIGEST`.
+   Both helpers support rollback with the same arguments. Activation must
+   print only `activated` or `unchanged`. Where unattended promotion is
+   unavailable, have an administrator install first and verify the digest
+   before returning `unchanged`.
+3. Have the release pipeline publish an approved JSON array in canary-first
+   order. Each entry has exactly two fields, `worker` (Fabric ID) and
+   `sha256` (64 lowercase hex digits). Publish by atomic rename.
+
+```sh
+config="$HOME/.config/mncs-gen10"
+install -m600 release.json "$config/.next" && mv "$config/.next" "$config/approved.json"
+journalctl --user -fu gen10-rollout.service
+```
+
+The service checks availability, activates one worker at a time and runs
+the fixture through Fabric using the job PATH. It checks the receipt,
+binary digest and proof records against the canary. A failed verification
+rolls back a newly activated worker and stops the run. Earlier successes
+remain active. Inspect uncertain transport failures before retrying with
+`systemctl --user start gen10-rollout.service`. Evidence is under
+`~/.local/state/mncs-fabric/gen10-rollouts`. For an audit, invoke
+`rollout.py release.json` with the Fabric venv interpreter and omit hooks.

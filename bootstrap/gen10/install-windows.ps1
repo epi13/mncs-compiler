@@ -73,6 +73,7 @@ $report=& $build test $fixture --library "$env:MNCS_TEST_ROOT\native" --library 
 if ($LASTEXITCODE -ne 0) {throw "Gen-10 test failed: $report"}
 $result=$report | ConvertFrom-Json
 if ($result.classification -ne 'passed' -or $result.execution.fallback -ne $false -or $result.tests.Count -ne 1) {throw 'Unexpected test evidence'}
+Invoke-Checked python @('-I', "$PSScriptRoot\check_static_proofs.py", $build)
 New-Item -ItemType Directory -Force $bin | Out-Null
 Copy-Item $build "$cli.new" -Force
 if ((Get-FileHash $build).Hash -ne (Get-FileHash "$cli.new").Hash) {throw 'Binary copy failed'}
