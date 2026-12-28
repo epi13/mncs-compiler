@@ -751,7 +751,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2671,2018 @@
+@@ -2248,3 +2671,2035 @@
          );
      }
  }
@@ -1103,10 +1103,27 @@
 +        || (matches!(op.kind, BodyOperationKind::FloatCompare { .. })
 +            && get(0).is_some()
 +            && get(1).is_some());
++    // Only the normal successor sees these facts. The operation above
++    // still needs its own check, even when its result is used immediately.
++    let mut successor = fact;
++    if let (BodyOperationKind::Float { operator }, [a, b]) =
++        (&op.kind, op.operands.as_slice())
++    {
++        let finite = FloatSet::single((-f64::MAX, f64::MAX));
++        facts.entry(a.clone()).or_insert(finite);
++        let rhs = facts.entry(b.clone()).or_insert(finite);
++        if operator == "div" {
++            // Neither signed zero can survive a checked division.
++            if let Some(nonzero) = float_arm(*rhs, FloatSet::single((0.0, 0.0)), "ne", false, true) {
++                *rhs = nonzero;
++            }
++        }
++        successor.get_or_insert(finite);
++    }
 +    for result in &op.results {
 +        guards.retain(|key, (a, b, _)| *key != result.id && *a != result.id && *b != result.id);
 +        facts.remove(&result.id);
-+        if let Some(value) = fact {
++        if let Some(value) = successor {
 +            facts.insert(result.id.clone(), value);
 +        }
 +    }

@@ -169,6 +169,22 @@ fn large() -> (result: f64) {{
 """,
         encoding="utf-8",
     )
+    body = json.loads(read("canonicalize", path)["json"])["functions"][0]["body"]
+    loop = body["bounded_iterations"][0]
+    checks = Counter(
+        (r["subject"].split("::")[2], r["status"])
+        for r in floats(read("obligations", path)["obligations"])
+    )
+    # Replay exhausted. The first body and exit additions need checks.
+    # Once checked, adding 1 to any finite binary64 rounds to a finite value.
+    if checks != Counter({
+        (loop["backedge"], "UNKNOWN"): 1,
+        (loop["backedge"], "PASS"): 35,
+        (loop["exit"], "UNKNOWN"): 1,
+    }):
+        raise SystemExit(f"Unexpected continuation facts {checks}")
+    # A large increment can overflow even after a successful addition.
+    path.write_text(path.read_text().replace("+ 1.0", "+ 1.0e308"), encoding="utf-8")
     checks = [r["status"] for r in floats(read("obligations", path)["obligations"])]
     if checks != ["UNKNOWN"] * 37:
         raise SystemExit(f"Unexpected budget fallback {checks}")

@@ -28,6 +28,9 @@ if verification.returncode != 1 or Counter(
     raise SystemExit("Expected unresolved guards and matching evidence")
 
 expected = {
+    "survived": ["UNKNOWN", "PASS", "PASS", "PASS"],
+    "still_overflows": ["UNKNOWN", "UNKNOWN"],
+    "still_rounds": ["UNKNOWN", "UNKNOWN"],
     "reflexive": ["UNKNOWN", "PASS"],
     "irreflexive": ["UNKNOWN", "PASS"],
     "separated": ["UNKNOWN", "PASS", "PASS"],
@@ -79,6 +82,11 @@ if expected or facts:
 with tempfile.TemporaryDirectory() as directory:
     args = Path(directory) / "args.json"
     for name, value, answer in [
+        ("survived", -0.0, None),
+        ("survived", 5e-324, None),
+        ("survived", -1.0e308, 1.0),
+        ("still_overflows", 1.0e-200, None),
+        ("still_rounds", 5e-324, None),
         ("reflexive", -0.0, 0.5),
         ("irreflexive", 5e-324, 0.25),
         ("separated", -1.0e308, 0.5),
@@ -134,11 +142,11 @@ with tempfile.TemporaryDirectory() as directory:
             if (
                 result.returncode != 1
                 or call["status"] != "runtime_failure"
-                or ("float mul" if name == "square_overflow" else "float div") not in call["failure_reason"]
+                or ("float mul" if name in ("square_overflow", "still_overflows") else "float div") not in call["failure_reason"]
             ):
                 raise SystemExit(f"Missing {name} trap {call}")
         elif result.returncode or call["returned"][0]["float"][
             "bits"
         ] != int.from_bytes(struct.pack(">d", answer), "big"):
             raise SystemExit(f"Wrong {name} result {call}")
-print("Verified 65 ordered float obligations, 20 binary64 results and 13 traps")
+print("Verified 73 ordered float obligations, 21 binary64 results and 17 traps")

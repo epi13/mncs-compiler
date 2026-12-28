@@ -88,3 +88,15 @@ fn touching(x: f64) -> (result: f64) {
 fn discarded(x: f64) -> (result: f64) {
     return 1.0 / select(x != x, 1.0 / x, 2.0);
 }
+fn survived(x: f64) -> (result: f64) {
+    let q: f64 = 1.0 / x;
+    return (q - q) + (x / x);
+}
+fn still_overflows(x: f64) -> (result: f64) {
+    let q: f64 = 1.0 / x;
+    return q * q;
+}
+fn still_rounds(x: f64) -> (result: f64) {
+    let q: f64 = x / 2.0;
+    return q / q;
+}

@@ -227,6 +227,12 @@ Run `check_signed_ranges.py` and `check_finite_guards.py` from this directory
 with the patched executable path as argument. Both compare compiler
 obligations with verifier output and exercise retained runtime traps.
 
+A successful checked binary64 operation establishes finite operands and a
+finite result for subsequent instructions. Successful division also excludes
+both signed zeros from the divisor. The original check remains independent.
+Underflow can still produce a zero quotient, and later operations must prove
+their own result fits even when both operands are finite.
+
 A nonnegative integer AND mask bounds the result. Existing interval arithmetic
 can propagate that bound through addition, subtraction and multiplication when
 the result fits. An index passes only when the entire interval fits the exact
