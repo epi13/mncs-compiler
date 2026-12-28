@@ -538,7 +538,7 @@ mkdir -p .build/gen10
 install -m755 "$exe" .build/gen10/integer.elf
 ```
 
-Gen-10 discovery prefers integer.elf, then decimal.elf, then stage3.elf.
+Before the divmod successor, Gen-10 discovery preferred integer.elf, then decimal.elf, then stage3.elf.
 An installed successor must match its pinned digest and fixed-point receipt.
 The earlier executables remain available for explicit replay.
 
@@ -550,3 +550,33 @@ values must survive VM admission and execution with the exact width, sign
 and value. An unconstrained literal defaults to i64 before an explicit
 cast. Use a typed u64 binding for values above i64::MAX. These checks do
 not qualify a 128-bit interchange format.
+
+### Native literal division and remainder (CP-0036)
+
+The Linux divmod successor retains both the decimal and integer fixes.
+Only the lexer module changes from the integer closure. The rebuild takes
+the MNCS `is_threaded` definition from the current compiler source, including
+the dividend inference rule. It still uses the pinned Gen 9 parent, VM,
+transport, C11 emitter and GCC. The second stage reproduces the first
+stage's C and ELF bytes. This does not establish seed independence.
+
+From the compiler root with the pinned parent and VM available, run
+
+```bash
+set -eu
+vm=../mncs-vm/target/release/mncs-vm
+python3 tools/rebuild_decimal.py --divmod --seed .build/gen9/stage3.elf \
+  --vm "$vm" --std ../mncs-stdlib/library/std --work .build/divmod-replay
+cmp .build/divmod-replay/proof.json evidence/gen10-native/divmod-rebuild.json
+exe=.build/divmod-replay/second/stage3.elf
+python3 tools/check_divmod.py --compiler "$exe" --vm "$vm" > .build/divmod-report.json
+cmp .build/divmod-report.json evidence/gen10-native/divmod-check.json
+python3 tools/check_integer.py --compiler "$exe" --vm "$vm"
+python3 tools/check_decimal.py --compiler "$exe" --vm "$vm" --projects ..
+install -m755 "$exe" .build/gen10/divmod.elf
+```
+
+For generation 10 discovery, divmod.elf takes priority over integer.elf,
+decimal.elf and the historical stage3.elf. A rejected installed producer
+does not trigger an older compiler retry. The discovery scanner retains
+its own Gen 9 identity.

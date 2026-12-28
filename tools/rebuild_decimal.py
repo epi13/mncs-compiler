@@ -10,7 +10,8 @@ import gen9
 from mncs_c11_backend import C11Emitter, decode_dag_ssa_module
 
 
-def sources_for(proof, std, integer=False):
+def sources_for(proof, std, integer=False, divmod=False):
+    integer = integer or divmod
     sources = []
     for index, row in enumerate(proof["sources"]):
         label = row["source_id"]
@@ -34,6 +35,12 @@ def sources_for(proof, std, integer=False):
             if data.count(old) != 1 or fixed not in (gen9.ROOT / path).read_bytes():
                 raise ValueError("decimal correction drift")
             data = data.replace(old, fixed)
+            if divmod:
+                current = (gen9.ROOT / path).read_bytes()
+                start, end = b"fn is_threaded(", b"fn nonzero_val("
+                if any(blob.count(marker) != 1 for blob in (current, data) for marker in (start, end)):
+                    raise ValueError("literal dividend inference drift")
+                data = data[:data.index(start)] + current[current.index(start):current.index(end)] + data[data.index(end):]
         if integer and label == "05_decl.mncs":
             current = (gen9.ROOT / path).read_bytes().splitlines()
             for marker in (
@@ -125,14 +132,14 @@ def emit(folder, entry):
     return dict(c_sha256=gen9.digest(c.read_bytes()), elf_sha256=gen9.digest(exe.read_bytes()))
 
 
-def rebuild(seed, vm, std, work, integer=False):
+def rebuild(seed, vm, std, work, integer=False, divmod=False):
     proof = json.loads(gen9.GEN10.read_bytes())
     if (
         gen9.digest(seed.read_bytes()) != proof["parent_sha256"]
         or gen9.digest(vm.read_bytes()) != proof["vm_sha256"]
     ):
         raise ValueError("expected pinned Gen 9 and VM")
-    sources = sources_for(proof, std, integer)
+    sources = sources_for(proof, std, integer, divmod)
     entry = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]["entry_id"]
     work.mkdir(parents=True, exist_ok=False)
     stages = []
@@ -154,7 +161,9 @@ def rebuild(seed, vm, std, work, integer=False):
         if stages[0][key] != stages[1][key]:
             raise ValueError("fixed point mismatch: " + key)
     receipt = dict(
-        schema="mncs.compiler.integer-rebuild/1" if integer else "mncs.compiler.decimal-rebuild/1",
+        schema="mncs.compiler.divmod-rebuild/1" if divmod else (
+            "mncs.compiler.integer-rebuild/1" if integer else "mncs.compiler.decimal-rebuild/1"
+        ),
         base=gen9.digest(gen9.GEN10.read_bytes()),
         vm_sha256=proof["vm_sha256"],
         gcc=subprocess.check_output(["gcc", "--version"], text=True).splitlines()[0],
@@ -167,5 +176,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("seed", "vm", "std", "work"):
         parser.add_argument("--" + key, type=Path, required=True)
-    parser.add_argument("--integer", action="store_true")
+    variants = parser.add_mutually_exclusive_group()
+    variants.add_argument("--integer", action="store_true")
+    variants.add_argument("--divmod", action="store_true")
     rebuild(**vars(parser.parse_args()))

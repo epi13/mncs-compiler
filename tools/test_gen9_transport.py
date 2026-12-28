@@ -15,6 +15,25 @@ SOURCE = b"mncs 0.18; module example.native; fn value() -> (r: u64) { return 42;
 
 
 class NativeTransport(unittest.TestCase):
+    def test_divmod_lineage_and_wrong_named_binary(self):
+        import json
+        from unittest.mock import patch
+
+        producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
+        gen9.check_rebuild(producer, "divmod", gen9.DIVMOD,
+                           gen9.DIVMOD_RECEIPT_SHA256, gen9.DIVMOD_SHA256)
+        with self.assertRaisesRegex(ValueError, "receipt drift"):
+            gen9.check_rebuild(producer, "divmod", gen9.INTEGER,
+                               gen9.DIVMOD_RECEIPT_SHA256, gen9.DIVMOD_SHA256)
+        with patch.object(gen9, "DIVMOD_SEED", gen9.INTEGER):
+            with self.assertRaisesRegex(ValueError, "unrecognized Gen 10 divmod"):
+                gen9.build([], TARGET, gen9.INTEGER, VM, gen9.INTEGER)
+        current = json.loads(gen9.DIVMOD.read_bytes())["stages"][0]["closure"]
+        parent = json.loads(gen9.INTEGER.read_bytes())["stages"][0]["closure"]
+        self.assertEqual([name for name, _ in current], [name for name, _ in parent])
+        self.assertEqual([name for name, digest in current if dict(parent)[name] != digest],
+                         ["04_decl_lex.mncs"])
+
     def test_integer_successor_is_distinct_from_decimal(self):
         import json
         from unittest.mock import patch

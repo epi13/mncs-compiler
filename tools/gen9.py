@@ -18,6 +18,10 @@ DECIMAL = GEN10.with_name("decimal-rebuild.json")
 DECIMAL_SEED = GEN10_SEED.with_name("decimal.elf")
 DECIMAL_SHA256 = "d97e6ff65101e961f9d52ee7ab7b0c921ed56749cfbc13eaf8d24ec68318c6d0"
 DECIMAL_RECEIPT_SHA256 = "62b75c18a45df05a4b7c2a9fd907885cd2b91dd484f51e77d09ae5973478a361"
+DIVMOD = GEN10.with_name("divmod-rebuild.json")
+DIVMOD_SEED = GEN10_SEED.with_name("divmod.elf")
+DIVMOD_SHA256 = "74539e1f056e6c5c77a741cfaff7613dc144ed9708705e4dfdd56f1e7cb35565"
+DIVMOD_RECEIPT_SHA256 = "377985a0ca5b8d38854f2a7b9928fb4f2b33c809c39f321468486ef3aaf9ba46"
 INTEGER = GEN10.with_name("integer-rebuild.json")
 INTEGER_SEED = GEN10_SEED.with_name("integer.elf")
 INTEGER_SHA256 = "3078fab7f73ba6776d16957baf6964a902cc8a3a9b5d895454e26610842d2f92"
@@ -111,12 +115,16 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None,
     producer = receipt["builds"][2]["compiler"]
     binary = compiler.read_bytes()
     binary_digest = digest(binary)
+    if compiler.absolute() == DIVMOD_SEED and binary_digest != DIVMOD_SHA256:
+        raise ValueError("unrecognized Gen 10 divmod compiler")
     if compiler.absolute() == INTEGER_SEED and binary_digest != INTEGER_SHA256:
         raise ValueError("unrecognized Gen 10 integer compiler")
     if compiler.absolute() == DECIMAL_SEED and binary_digest != DECIMAL_SHA256:
         raise ValueError("unrecognized Gen 10 decimal compiler")
-    if binary_digest in (DECIMAL_SHA256, INTEGER_SHA256):
-        if binary_digest == INTEGER_SHA256:
+    if binary_digest in (DECIMAL_SHA256, INTEGER_SHA256, DIVMOD_SHA256):
+        if binary_digest == DIVMOD_SHA256:
+            check_rebuild(producer, "divmod", DIVMOD, DIVMOD_RECEIPT_SHA256, DIVMOD_SHA256)
+        elif binary_digest == INTEGER_SHA256:
             check_rebuild(producer, "integer", INTEGER, INTEGER_RECEIPT_SHA256, INTEGER_SHA256)
         else:
             check_decimal_lineage(producer)

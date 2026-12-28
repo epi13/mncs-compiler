@@ -68,3 +68,14 @@ For the Alpine musl lab, append `--keep /absolute/path/to/new-directory`
 to the replay command. After both stages and the fixture executions pass,
 the replay retains only the second stage's candidate.c and candidate.elf
 in that private directory. The default remains a temporary build.
+
+## Combined native replay
+
+The [divmod successor](../docs/GENERATION-10.md#native-literal-division-and-remainder-cp-0036)
+incorporates the CP-0041 range checks. The [recorded replay](../evidence/gen10-native/divmod-check.json)
+covers the 13 historical expressions and eight signed and unsigned 32-bit
+boundary cases. Of 87 VM executions, 75 returned the expected Boolean and
+12 retained the expected arithmetic failure. Eight ill-typed or out-of-range
+cases were rejected before artifact publication. In particular the cast
+divisor case now diagnoses the exact span of 4294967296 during phase 1.
+These results apply to the pinned native producer and VM on Linux.
