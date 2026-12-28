@@ -137,3 +137,16 @@ ProcessCapture result for operation 32. Use the regular run entry point
 for ProcessResult. Both use the same MNCS_LIVE adapter. The guest can
 index up to 4096 bytes per stream in the capture profile. Requests beyond
 that limit are refused before launch.
+
+### Direct multi-page ProcessCapture
+
+Run the compiled guests on Linux with a user manager and /usr/bin/cat.
+
+    python3 -B tools/process_runtime/check_direct.py "$FILES" "$VM_REPO" "$STDLIB_LIBRARY"
+
+The VM process_host.run_capture entry accepts the target process grant
+alone. The echo guest supplies 4096 repeated bytes plus a binary input
+chunk. The producer guest checks three separately tagged stdout pages,
+a short stderr page and both truncation flags. The rejection cases
+require zero external effects for a denied grant and a request exceeding
+the remaining VM pool. This test uses no filesystem grant or spool adapter.
