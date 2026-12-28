@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $env:GIT_TERMINAL_PROMPT='0'
 $root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$work=Join-Path $root 'build-74388c7'
+$work=Join-Path $root 'build-06b9f08'
 New-Item -ItemType Directory -Force $work | Out-Null
 function Invoke-Checked([string]$Program,[string[]]$Arguments) {
     & $Program @Arguments
@@ -19,7 +19,7 @@ function Get-Snapshot($Name,$Revision,[string[]]$Paths) {
     Invoke-Checked git (@('-C',$dir,'-c','core.autocrlf=false','checkout',$Revision,'--')+$Paths)
 }
 Get-Snapshot mncs-language f06513c35583ab74258b360ca4a903d9b487f14f @('Cargo.toml','Cargo.lock','crates','library')
-Get-Snapshot mncs-compiler 74388c74474bf7334bf918461adf7c76df289ec8 @('bootstrap/gen10')
+Get-Snapshot mncs-compiler 06b9f089626daf15fcb1ad44d757e8ee846d2cee @('bootstrap/gen10')
 Get-Snapshot mncs-stdlib 90eaa0c5a94355ab7f3ecaf46c0f93c79d62e4b0 @('library')
 Get-Snapshot mncs-test 312bb983067d60b160424fe5397e9a53b917dad5 @('native','native-applications','schemas','mncs-test.toml')
 Push-Location "$work\mncs-language"
@@ -40,7 +40,7 @@ try {
 } finally { Pop-Location }
 $ErrorActionPreference='Stop'
 $root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$work=Join-Path $root 'build-74388c7'
+$work=Join-Path $root 'build-06b9f08'
 $bin=Join-Path $root 'bin'
 $cli=Join-Path $bin 'mncs-gen10.exe'
 $build=Join-Path $work 'mncs-language\target\release\mncs.exe'
@@ -74,6 +74,7 @@ if ($LASTEXITCODE -ne 0) {throw "Gen-10 test failed: $report"}
 $result=$report | ConvertFrom-Json
 if ($result.classification -ne 'passed' -or $result.execution.fallback -ne $false -or $result.tests.Count -ne 1) {throw 'Unexpected test evidence'}
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_static_proofs.py", $build)
+Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_proof_joins.py", $build)
 New-Item -ItemType Directory -Force $bin | Out-Null
 Copy-Item $build "$cli.new" -Force
 if ((Get-FileHash $build).Hash -ne (Get-FileHash "$cli.new").Hash) {throw 'Binary copy failed'}
