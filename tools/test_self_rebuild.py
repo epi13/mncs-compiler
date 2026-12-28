@@ -72,6 +72,68 @@ class SelfRebuild(unittest.TestCase):
                                      [work / "first/stage3.elf", work / "second/stage3.elf"])
                     self.assertEqual((work / "proof.json").exists(), not drift)
 
+    def test_cold_cycle_uses_only_checked_c(self):
+        import gzip
+        import bootstrap_gen9 as bootstrap
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(bootstrap, "ROOT", Path(tmp)):
+            folder = Path(tmp) / "bootstrap"
+            folder.mkdir()
+            for name in bootstrap.C_SEEDS:
+                target = folder / (name + ".elf")
+                archive = folder / (name + ".c.gz")
+                proof = {"c_sha256": gen9.digest(b"source"), "elf_sha256": gen9.digest(b"exe")}
+                archive.write_bytes(gzip.compress(b"changed"))
+                with self.assertRaisesRegex(ValueError, "seed digest mismatch"):
+                    bootstrap.emit_seed(target, name, proof, "", name, 1)
+                archive.write_bytes(gzip.compress(b"source"))
+                with patch.object(bootstrap.subprocess, "run") as gcc:
+                    def compile_source(args, **kwargs):
+                        self.assertEqual(Path(args[args.index("-o") - 1]).read_bytes(), b"source")
+                        Path(args[args.index("-o") + 1]).write_bytes(b"wrong")
+                    gcc.side_effect = compile_source
+                    with self.assertRaisesRegex(ValueError, "qualified ELF"):
+                        bootstrap.emit_seed(target, name, proof, "", name, 1)
+                self.assertFalse(target.exists())
+
+    def test_renewal_uses_live_backend_and_scopes_children(self):
+        import bootstrap_gen9 as bootstrap
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "out"
+            seed, vm = Mock(), Mock()
+            seed.read_bytes.return_value = b"seed"
+            vm.read_bytes.return_value = b"vm"
+            proof = json.loads(gen9.PAGED.read_bytes())
+            proof["vm_sha256"] = gen9.digest(b"vm")
+            calls = []
+
+            def build(sources, target, seed, vm, artifact, **kwargs):
+                artifact.write_bytes(b"{}")
+                return {}
+
+            def render(path, name, proof, entry, stem, raw, *, projections):
+                self.assertFalse(projections)
+                self.assertEqual(list(bootstrap._renewed.get()), calls)
+                calls.append(name)
+                path.write_bytes(b"changed")
+                if len(calls) == 2:
+                    bootstrap.run_tool("specialization", b"")
+
+            with patch.object(gen9, "PAGED_SHA256", gen9.digest(b"seed")), patch.object(
+                gen9, "PAGED"
+            ) as receipt, patch.object(gen9, "check_paged_lineage"), patch.object(
+                bootstrap, "tool_sources", return_value=[]
+            ), patch.object(gen9, "build", side_effect=build), patch.object(
+                bootstrap, "render_seed", side_effect=render
+            ), patch.object(bootstrap, "emit_seed", side_effect=AssertionError("parent fallback")):
+                receipt.read_bytes.return_value = json.dumps(proof).encode()
+                with self.assertRaisesRegex(ValueError, "renewed specialization digest mismatch"):
+                    bootstrap.renew_transport(seed, vm, Path(tmp), work)
+            self.assertEqual(calls, ["specialization", "c11_cycles"])
+            self.assertIsNone(bootstrap._renewed.get())
+            self.assertFalse((work / "proof.json").exists())
+
     def test_transport_rejects_stale_sources_and_unqualified_parent(self):
         import bootstrap_gen9 as bootstrap
 

@@ -31,49 +31,31 @@ The output is separate from the installed tools. To exercise the renewed
 set, copy its ELF files into an empty `.build/gen9` in a fresh source export.
 
 The [renewal proof](../evidence/gen10-native/transport-renewal.json) covers
-40 helpers. An isolated export rebuilt them from the following 30 installed
-executables. Each name below has the suffix `.elf` under `.build/gen9`.
+40 helpers. With the checkout successor, the
+[renewal check](../tools/check_transport_renewal.sh) exercises two source
+exports. Both must reproduce the pinned checkout transport receipt and
+identical executable bytes for every tool.
 
-```text
-artifact_compact
-artifact_dag
-artifact_decode
-artifact_digest
-artifact_identity
-artifact_instruction
-artifact_json
-artifact_layout
-artifact_order
-artifact_provenance
-artifact_schema
-artifact_symbol
-artifact_type
-artifact_walk
-c11_body
-c11_codec_visit
-c11_constant
-c11_cycles
-c11_declaration
-c11_driver
-c11_frame
-c11_integer
-c11_register
-c11_render
-c11_rule
-c11_scalar
-c11_schedule
-c11_transfer
-project_input
-specialization
+```sh
+tools/check_transport_renewal.sh "$PWD/.build/gen10/checkout.elf" \
+  "$vm" "$std" "$work/transport-check"
 ```
 
-An installed transport executable with the expected digest needs no archive
-read. A missing or mismatched executable still requires the verified archive.
-The historical compiler installer retains its archive check. For an
-archive-free test, omit `artifacts/gen9`, all `.gz` files, the Git directory
-and the Gen-9 compiler executable. Keep the JSON receipts, bootstrap JSON
-tables, compiler sources, bootstrap caller, Python tools and installed
-transport executables. Supply the paged-index parent and VM explicitly.
+The first export has no installed helpers. It starts with 25 compressed
+VM artifacts and three compressed C files. The decoder, renderer and
+codec visitor are required to emit their own C, so the cold installer
+checks their C and ELF digests directly. Their archived VM artifacts
+remain independent regression inputs. The historical compiler installer
+still verifies its VM archive.
+
+The second export starts with 28 of the first run's executables, no
+compressed archives, and only five bootstrap tables (backend policy,
+binding, flow, runtime and scalar operations). It uses live native
+lowering even for a helper emitting itself. The 11 ordering and C11
+bootstrap tables used by the cold path are absent. Both runs construct
+specialization and cycle analysis before their first consumers. Renewed
+tools are scoped to this run and checked against their ELF pins before
+use. A changed child fails renewal without falling back to the parent.
 
 The checkout command freezes three standard modules, eleven current
 compiler modules and the bootstrap entry in the order of the pinned
