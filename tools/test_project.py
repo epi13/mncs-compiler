@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 import subprocess
 import tempfile
 import time
-from probe_paths import probe_cache_directory, probe_toolchain_identity_root
+from probe_paths import PROJECT_MODULES, bind_lexer_library, probe_cache_directory, probe_toolchain_identity_root
 
 try:
     import resource
@@ -47,7 +47,7 @@ BOOTSTRAP_TARGET = Path(
     )
 ).expanduser()
 os.chdir(ROOT)
-os.environ.setdefault("MNCS_PROBE_MODULES", "source,lexer,parser,segment,decl,flow,ssa,project")
+os.environ.setdefault("MNCS_PROBE_MODULES", PROJECT_MODULES)
 os.environ.setdefault("MNCS_PROBE_EXECUTION_MODULES", "mncs.compiler.project.v1,mncs.compiler.ssa.v1")
 os.environ.setdefault("MNCS_PROBE_BACKEND", backend_policy.resolve("project"))
 os.environ.setdefault("MNCS_PROBE_GENERIC_SEEDS", json.dumps([
@@ -255,6 +255,7 @@ class Probe:
 
     def __init__(self):
         base = os.environ.copy()
+        bind_lexer_library(base, ROOT)
         if base.get("MNCS_PROBE_BACKEND") == "reference_interpreter":
             base.pop("MNCS_PROBE_BACKEND", None)
         base.setdefault("MNCS_PROBE_CACHE_DIR", str(probe_cache_directory(ROOT)))

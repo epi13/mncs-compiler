@@ -1586,6 +1586,44 @@ fn decode_execution_request(mut input: Value) -> ExecutionRequest {
     request
 }
 
+// Explicit Cranelift selections require retained workers. A one-shot
+// fallback must not be counted as successful admission for these probes.
+fn check_cranelift_retention(
+    requested: &[String],
+    retained: &BTreeMap<String, bool>,
+) -> Result<(), Value> {
+    for module in requested {
+        let reason = match retained.get(module) {
+            Some(true) => continue,
+            Some(false) => "one_shot_fallback",
+            None => "module_not_loaded",
+        };
+        return Err(json!({
+            "schema_version": "mncs.compiler.probe-admission/1",
+            "status": "error",
+            "backend": "cranelift",
+            "module": module,
+            "reason": reason,
+        }));
+    }
+    Ok(())
+}
+
+#[test]
+fn cranelift_selection_requires_each_requested_worker() {
+    let names = ["project".to_owned(), "ssa".to_owned()];
+    let mut workers = BTreeMap::from([(names[0].clone(), true)]);
+    let missing = check_cranelift_retention(&names, &workers).unwrap_err();
+    assert_eq!(missing["module"], "ssa");
+    assert_eq!(missing["reason"], "module_not_loaded");
+    workers.insert(names[1].clone(), false);
+    let fallback = check_cranelift_retention(&names, &workers).unwrap_err();
+    assert_eq!(fallback["module"], "ssa");
+    assert_eq!(fallback["reason"], "one_shot_fallback");
+    workers.insert(names[1].clone(), true);
+    check_cranelift_retention(&names, &workers).unwrap();
+}
+
 fn main() {
     // CP-0030: Ensure Cranelift session worker threads receive a bounded 16 MiB
     // stack by default unless explicitly overridden by the caller.
@@ -2389,6 +2427,26 @@ fn main() {
             (name.clone(), session)
         })
         .collect();
+    let retained_by_module: BTreeMap<String, bool> = backend_sessions
+        .iter()
+        .map(|(name, session)| (name.clone(), session.reused()))
+        .collect();
+    if backend_name.as_deref() == Some("cranelift") {
+        if let Some(requested) = execution_modules.as_deref() {
+            if let Err(error) = check_cranelift_retention(requested, &retained_by_module) {
+                trace_event(error.clone());
+                eprintln!("{error}");
+                std::process::exit(2);
+            }
+        }
+    }
+    let execution_status = json!({
+        "backend": backend_name,
+        "modules": backend_sessions.len(),
+        "retained_sessions": retained_by_module.values().filter(|&&ready| ready).count(),
+        "retained_by_module": retained_by_module,
+        "compact_encoding_supported": true,
+    });
     trace_phase(
         "retained_session_admission_total",
         session_admission_started,
@@ -2455,12 +2513,7 @@ fn main() {
                 "step_budget": request_step_budget
             }));
             let output = if input.get("execution_status").is_some() {
-                ProbeReply::Json(json!({
-                    "backend": backend_name,
-                    "modules": backend_sessions.len(),
-                    "retained_sessions": backend_sessions.values().filter(|session| session.reused()).count(),
-                    "compact_encoding_supported": true,
-                }))
+                ProbeReply::Json(execution_status.clone())
             } else if let Some(module) = input.get("record_types").and_then(Value::as_str) {
                 if let Some(record_types) = record_types_cache.get(module) {
                     ProbeReply::Json(record_types.clone())
@@ -2559,12 +2612,7 @@ fn main() {
                 serde_json::to_value(mncs_syntax::parse(&envelope(text.to_owned()))).unwrap(),
             )
         } else if input.get("execution_status").is_some() {
-            ProbeReply::Json(json!({
-                "backend": backend_name,
-                "modules": backend_sessions.len(),
-                "retained_sessions": backend_sessions.values().filter(|session| session.reused()).count(),
-                "compact_encoding_supported": true,
-            }))
+            ProbeReply::Json(execution_status.clone())
         } else if let Some(module) = input.get("record_types").and_then(Value::as_str) {
             ProbeReply::Json(json!(programs[module].record_types))
         } else if let Some(request) = input.get("project_oracle") {

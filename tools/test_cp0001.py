@@ -32,6 +32,7 @@ evidence/cp0001-matrix.json (executable matrix input). No full token traces
 are retained; digests plus the deterministic suite reproduce them.
 """
 import backend_policy
+from probe_paths import PROJECT_MODULES, bind_lexer_library
 import hashlib
 import json
 import os
@@ -151,6 +152,7 @@ class Probe:
         if reference_interpreter:
             env.pop("MNCS_PROBE_BACKEND", None)
         env["MNCS_PROBE_MODULES"] = modules
+        bind_lexer_library(env, ROOT)
         env["MNCS_PROBE_EXECUTION_MODULES"] = execution_modules
         if not reference_interpreter:
             env.setdefault("MNCS_PROBE_BACKEND", backend_policy.resolve("cp0001"))
@@ -287,7 +289,7 @@ def full_probe():
         {"module": "mncs.compiler.project.v1", "function": "compile_project",
          "type_arguments": [nat_arg(1024), nat_arg(1024)]},
     ]
-    return Probe("source,lexer,parser,segment,decl,flow,ssa,project",
+    return Probe(PROJECT_MODULES,
                  "mncs.compiler.project.v1",
                  seeds, with_project=True)
 

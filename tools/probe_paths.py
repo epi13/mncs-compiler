@@ -44,3 +44,24 @@ def probe_toolchain_identity_root(repository_root: Path) -> Path:
     if common_root and (common_root / ".bootstrap" / "revision").is_file():
         return common_root
     return root
+
+
+PROJECT_MODULES = "source,lexer,parser,decl_lex,segment,decl,decl_prove,flow,ssa,project"
+
+
+def bind_lexer_library(env: dict[str, str], root: Path) -> None:
+    """Provide the lexer's text module without replacing explicit selections."""
+    if "lexer" not in env.get("MNCS_PROBE_MODULES", "").split(","):
+        return
+    env.setdefault("MNCS_PROBE_LIBRARY_MODULES", "mncs.std.text_utf8.v1")
+    if env.get("MNCS_LIBRARY_PATH"):
+        return
+    if env.get("MNCS_STDLIB_ROOT"):
+        env["MNCS_LIBRARY_PATH"] = str(Path(env["MNCS_STDLIB_ROOT"]) / "library")
+        return
+    for checkout in (root, _git_common_worktree_root(root)):
+        if checkout:
+            library = checkout.parent / "mncs-stdlib" / "library"
+            if (library / "std/text_utf8.mncs").is_file():
+                env["MNCS_LIBRARY_PATH"] = str(library)
+                return

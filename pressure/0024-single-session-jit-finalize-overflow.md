@@ -179,3 +179,46 @@ backend
   `segment` VM drivers execute the policy backend (Cranelift) as
   the third executor with digest agreement; no suite was silently
   routed away from native.
+
+## Gen-10 retained-session checks
+
+The historical command above predates the declaration lexer, declaration
+proof module and UTF-8 library dependency. To check the related Environment
+dual-session report (`prs_4606a5e9b5d87684`) with the current compiler
+sources, build the pinned probe and run from the compiler checkout.
+
+```sh
+python3 tools/check_dual_cranelift.py \
+  .bootstrap/target/release/mncs-compiler-stage0-probe \
+  ../mncs-stdlib/library
+```
+
+The check uses one process with both unsplit modules and no backend root
+filter. It alternates four scalar calls and checks the outputs, artifact
+identities and per-module retention before and after. It follows the
+Environment reproducer without generic seeds. The single-session
+`compile_project<1024,1024>` case remains a separate qualification.
+
+When an explicit Cranelift execution list cannot be retained, the probe
+reports `mncs.compiler.probe-admission/1` on stderr and exits 2 before
+dispatch. The error identifies the module and distinguishes
+`module_not_loaded` from `one_shot_fallback`. Successful
+`execution_status` replies include the `retained_by_module` map.
+
+To run the single-session seed from the compiler root with a sibling
+Stdlib checkout, use the current closure and send the status request
+on standard input.
+
+```sh
+export MNCS_PROBE_MODULES=source,lexer,parser,decl_lex,segment,decl,decl_prove,flow,ssa,project
+export MNCS_PROBE_LIBRARY_MODULES=mncs.std.text_utf8.v1
+export MNCS_LIBRARY_PATH="$PWD/../mncs-stdlib/library"
+export MNCS_PROBE_EXECUTION_MODULES=mncs.compiler.project.v1
+export MNCS_PROBE_BACKEND=cranelift
+export MNCS_PROBE_GENERIC_SEEDS='[{"module":"mncs.compiler.project.v1","function":"compile_project","type_arguments":[{"kind":"nat","value":1024},{"kind":"nat","value":1024}]}]'
+printf '%s\n' '{"execution_status":true}' | .bootstrap/target/release/mncs-compiler-stage0-probe
+```
+
+Require a successful exit, exactly one retained session and a true
+`retained_by_module["mncs.compiler.project.v1"]`. A status check verifies
+admission only. It does not execute the seeded function.
