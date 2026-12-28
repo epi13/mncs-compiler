@@ -179,6 +179,14 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None,
         raise ValueError("unrecognized Gen 9 compiler")
     else:
         revision = receipt["revision"]
+    return _compile_snapshot(sources, target, binary, vm, output, producer["entry_id"],
+                             producer_identity, revision, test_declaration)
+
+
+def _compile_snapshot(sources, target, binary, vm, output, entry, producer_identity,
+                      revision=None, test_declaration=None, *, compile_timeout=180,
+                      admission_timeout=60):
+    """Compile already authenticated bytes and publish only the admitted artifact."""
     if test_declaration is not None and test_declaration["callable"] != target:
         raise ValueError("test declaration and target differ")
     payload, closure = project_snapshot(sources, target)
@@ -189,12 +197,12 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None,
         exe.chmod(0o500)
         request, result = folder / "input", folder / "result"
         request.write_bytes(payload)
-        subprocess.run([exe, request, result], check=True, timeout=180)
+        subprocess.run([exe, request, result], check=True, timeout=compile_timeout)
         wire = json.loads(result.read_bytes(), object_hook=decode)["value"]
         artifact = package_native_vm_artifact(
             wire, sources[-1][1], allow_multi_module=True, closure_source_digests=closure,
             producer_identity=producer_identity, test_declaration=test_declaration,
-            compiler_revision=revision, producer_entry=producer["entry_id"],
+            compiler_revision=revision, producer_entry=entry,
             ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context")
         if not any(item["semantic"] == target for item in artifact["callables"]):
             raise ValueError("emitted artifact lacks the requested callable")
@@ -206,7 +214,7 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None,
         product = folder / "artifact.json"
         product.write_bytes(raw)
         admission = json.loads(subprocess.check_output(
-            [vm, "admit", "--artifact", product], timeout=60))
+            [vm, "admit", "--artifact", product], timeout=admission_timeout))
         if admission.get("status") != "admitted" or admission["artifact_id"] != artifact["artifact_id"]:
             raise ValueError("canonical VM did not admit the emitted identity")
         with output.open("xb") as stream:

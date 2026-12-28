@@ -4,7 +4,6 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
-import tempfile
 
 import gen9
 from mncs_c11_backend import C11Emitter, decode_dag_ssa_module
@@ -84,45 +83,14 @@ def indexed_sources(sources):
 
 
 def build_child(exe, sources, entry, vm, folder, expected):
-    # The first child is local to this rebuild. Never register an arbitrary
-    # executable as a seed in order to compile the second stage.
+    # A locally built child is not a globally trusted seed. Compile the
+    # same bytes whose digest was recorded at the end of the previous stage.
     data = exe.read_bytes()
     if gen9.digest(data) != expected:
-        raise ValueError("first child changed")
-    request, closure = gen9.project_snapshot(sources, entry)
-    with tempfile.TemporaryDirectory() as t:
-        binary = Path(t) / "child"
-        binary.write_bytes(data)
-        binary.chmod(0o500)
-        req = Path(t) / "request"
-        req.write_bytes(request)
-        wire = Path(t) / "wire"
-        subprocess.run([binary, req, wire], check=True, timeout=300)
-        result = json.loads(wire.read_bytes(), object_hook=gen9.decode)["value"]
-    product = gen9.package_native_vm_artifact(
-        result,
-        sources[-1][1],
-        allow_multi_module=True,
-        closure_source_digests=closure,
-        producer_identity="sha256:" + expected,
-        producer_entry=entry,
-        ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context",
-    )
-    path = folder / "compiler.json"
-    raw = gen9.artifact_bytes(product, sort_keys=True)
-    path.write_bytes(raw)
-    admission = json.loads(subprocess.check_output([vm, "admit", "--artifact", path], timeout=120))
-    if (
-        admission.get("status") != "admitted"
-        or admission.get("artifact_id") != product["artifact_id"]
-    ):
-        raise ValueError("child artifact admission failed")
-    return dict(
-        artifact_id=product["artifact_id"],
-        sha256=gen9.digest(raw),
-        compiler_sha256=expected,
-        closure=closure,
-        target=entry,
+        raise ValueError("rebuild child changed")
+    return gen9._compile_snapshot(
+        sources, entry, data, vm, folder / "compiler.json", entry,
+        "sha256:" + expected, compile_timeout=300, admission_timeout=120,
     )
 
 

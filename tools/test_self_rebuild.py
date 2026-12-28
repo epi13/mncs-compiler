@@ -120,6 +120,34 @@ class SelfRebuild(unittest.TestCase):
                 driver.rebuild(seed, vm, std, std / "out", self_rebuild=True)
             self.assertFalse((std / "out").exists())
 
+    def test_changed_child_cannot_compile_or_publish(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(gen9, "_compile_snapshot") as compile:
+            folder = Path(tmp)
+            child = folder / "stage3.elf"
+            child.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "rebuild child changed"):
+                driver.build_child(child, [], "entry", None, folder, gen9.digest(b"original"))
+            compile.assert_not_called()
+            self.assertFalse((folder / "compiler.json").exists())
+
+    def test_child_admission_precedes_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            child = folder / "stage3.elf"
+            child.write_bytes(b"compiled")
+            def run(argv, **kwargs):
+                argv[2].write_text('{"value":{}}')
+            product = {"artifact_id": "expected", "callables": [{"semantic": "entry"}]}
+            with patch.object(gen9, "project_snapshot", return_value=(b"snapshot", [])), patch.object(
+                gen9.subprocess, "run", side_effect=run
+            ), patch.object(gen9, "package_native_vm_artifact", return_value=product), patch.object(
+                gen9, "artifact_bytes", return_value=b"artifact"
+            ), patch.object(gen9.subprocess, "check_output", return_value=b'{"status":"admitted","artifact_id":"wrong"}'):
+                with self.assertRaisesRegex(ValueError, "did not admit"):
+                    driver.build_child(child, [("source", b"source")], "entry", None, folder,
+                                       gen9.digest(b"compiled"))
+                self.assertFalse((folder / "compiler.json").exists())
+
     def test_published_fixed_point(self):
         original = json.loads(gen9.DIVMOD.read_bytes())
         replay = json.loads(gen9.DIVMOD.with_name("divmod-self-rebuild.json").read_bytes())
