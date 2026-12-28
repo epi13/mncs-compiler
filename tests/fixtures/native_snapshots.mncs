@@ -1,0 +1,83 @@
+mncs 0.19;
+module mncs.compiler.live.native_snapshots;
+
+fn fill(x: u64) -> (result: [byte;16]) {
+    return [x as byte;16];
+}
+
+fn rounds(a: u64, b: u64) -> (result: u64) {
+    let x: [byte;16] = fill(a);
+    let first: u64 = x[3] as u64;
+    let y: [byte;16] = fill(b);
+    let second: u64 = y[7] as u64;
+    let z: [byte;16] = fill(a ^ b);
+    let third: u64 = z[12] as u64;
+    let w: [byte;16] = fill(a +% b);
+    return first *% 31 +% second *% 17 +% third *% 5 +% (w[4] as u64);
+}
+
+record Split { left: [byte;8], right: [byte;8] }
+
+fn split(a: u64, b: u64) -> (result: Split) {
+    return Split { left: [a as byte;8], right: [b as byte;8] };
+}
+
+fn alias(a: u64, b: u64) -> (result: u64) {
+    let pair: Split = split(a,b);
+    let keep: [byte;8] = pair.left;
+    let y: [byte;16] = fill(b);
+    let z: [byte;16] = fill(a ^ b);
+    return (keep[b & 7] as u64) *% 31 +% (y[1] as u64) +% (z[15] as u64);
+}
+
+fn held(a: u64, b: u64) -> (result: u64) {
+    let pair: Split = split(a,b);
+    let keep: [byte;8] = pair.right;
+    let y: [byte;16] = fill(b);
+    let z: [byte;16] = fill(a ^ b);
+    return (keep[b & 7] as u64) *% 31 +% (y[1] as u64) +% (z[15] as u64);
+}
+
+fn literals(a: u64, b: u64) -> (result: u64) {
+    let x: [byte;16] = [a as byte;16];
+    let first: u64 = x[0] as u64;
+    let y: [byte;16] = [b as byte;16];
+    let second: u64 = y[1] as u64;
+    let z: [byte;16] = [37;16];
+    let w: [byte;16] = [91;16];
+    return first *% 7 +% second +% (z[2] as u64) +% (w[3] as u64);
+}
+
+fn across(a: u64, b: u64) -> (result: u64) {
+    let data: Split = split(a,b);
+    let keep: [byte;8] = data.left;
+    let x: [byte;16] = fill(b);
+    let y: [byte;16] = fill(a ^ b);
+    if a < b { return (keep[0] as u64) +% (x[1] as u64); }
+    return (keep[7] as u64) +% (y[2] as u64);
+}
+
+record Packet { payload: [byte;4096], suffix: [byte;8] }
+
+fn packet(a: u64, b: u64) -> (result: Packet) {
+    return Packet { payload: [a as byte;4096], suffix: [b as byte;8] };
+}
+
+fn repeated_view(a: u64, b: u64) -> (result: u64) {
+    let item: Packet = packet(a,b);
+    let keep: [byte;4096] = item.payload;
+    let x: [byte;16] = fill(b);
+    let first: u64 = x[0] as u64;
+    let y: [byte;16] = fill(a ^ b);
+    let z: [byte;16] = fill(a +% b);
+    return (keep[b] as u64) +% first +% (y[3] as u64) +% (z[4] as u64) +% keep.len;
+}
+
+fn branch(a: u64, b: u64) -> (result: u64) {
+    let first: u64 = fill(a)[0] as u64;
+    let second: u64 = fill(b)[1] as u64;
+    let third: u64 = fill(a ^ b)[2] as u64;
+    let keep: [byte;16] = fill(a +% b);
+    if a < b { return first +% (keep[3] as u64); }
+    return second +% third +% (keep[4] as u64);
+}

@@ -308,3 +308,13 @@ result would need a 65th word and is refused. This conservative policy
 keeps the destination distinct even from operands read for the last time
 by that instruction. Aggregate snapshot words are still allocated
 monotonically. The 4096-byte image and executable limits still apply.
+
+### Reusing the unused end of aggregate storage
+
+Both image profiles can now reuse expired aggregate words above the last
+live view. The emitter retries only after ordinary lowering fails and
+discards the earlier attempt. Existing successful images keep their
+layout. See native_snapshots.mncs and the native-reuse evidence for the
+preceding scalar allocator. Interior gaps, live-view relocation, more
+than 48 simultaneous aggregate words and bootstrap independence remain
+open.

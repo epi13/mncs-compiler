@@ -855,10 +855,63 @@ fn emit_block(f: Flow, p: bc.VmProgram, i: u64, capacity: u64) -> (result: Flow)
     if map.used > slots { return reject(f); }
     let blank: Code = Code { ..enter(f.code,p,i), live: live, used: 0, compact: compact, mapping: map.ids };
     let start: Code = block_params(blank,f.shapes[i],i,b);
-    iterate j up_to 110 carrying state: Flow = Flow { ..head, code: start } {
+    let initial: Flow = Flow { ..head, code: start };
+    let plain: Lifetimes = Lifetimes { ends: [255;256], ok: false };
+    let first: Flow = block_body(initial,p,i,slots,plain);
+    // Preserve admitted output and the result-shape probing protocol.
+    // Restart from the original block state, never partially emitted code.
+    if first.code.ok || first.pending != 0 { return first; }
+    let t: Lifetimes = last_uses(wire,p);
+    if !t.ok { return first; }
+    return block_body(initial,p,i,slots,t);
+}
+
+// A projected field may outlive its enclosing snapshot. Retain the
+// physical extent of each live view, including the current operands.
+// Empty views keep their base and a compact repeat occupies one word.
+fn retain_end(s: Code, t: Lifetimes, id: u64, at: u64, high: u64) -> (result: u64) {
+    if (t.ends[id] as u64) < at { return high; }
+    let word: u64 = local_slot(s,id);
+    if word >= 64 { return s.used; }
+    if s.live[word] <= 3 { return high; }
+    let a: Layout = s.layouts[word];
+    let end: u64 = a.base+select(a.repeated,1,a.count);
+    return select(high >= end,high,end);
+}
+
+fn tail_start(s: Code, t: Lifetimes, b: bc.BlockDef, p: bc.VmProgram, j: u64) -> (result: u64) {
+    // Only parameters and already emitted definitions own storage.
+    // Future wire IDs can map to the same scalar slot as an expired ID.
+    iterate k up_to 64 carrying high: u64 = 0 {
+        next high = retain_param(s,t,b,k,j+1,high);
+    }
+    iterate k up_to 110 carrying end: u64 = high {
+        if k >= j || end >= s.used { return end; }
+        next end = retain_end(s,t,p.instrs[b.instr_start+k].dst,j+1,end);
+    }
+    return end;
+}
+
+fn retain_param(s: Code, t: Lifetimes, b: bc.BlockDef, k: u64, at: u64, high: u64) -> (result: u64) {
+    if k >= b.param_count { return high; }
+    return retain_end(s,t,b.param_slot_start+k,at,high);
+}
+
+fn trim_tail(s: Code, t: Lifetimes, b: bc.BlockDef, p: bc.VmProgram, j: u64, op: u64) -> (result: Code) {
+    if !t.ok || s.used == 0 || (op != 13 && op != 15 && op != 16 && op != 19) { return s; }
+    let end: u64 = tail_start(s,t,b,p,j);
+    if end > s.used { return Code { ..s, ok: false }; }
+    return Code { ..s, used: end };
+}
+
+fn block_body(initial: Flow, p: bc.VmProgram, i: u64, slots: u64, t: Lifetimes) -> (result: Flow) {
+    let b: bc.BlockDef = p.blocks[i];
+    iterate j up_to 110 carrying state: Flow = initial {
         if !state.code.ok { return state; }
         if j >= b.instr_count { return terminate(state,p,i,slots); }
-        next state = instruction(state,p,local_instruction(state.code,p.instrs[b.instr_start+j]),slots);
+        let x: bc.InstrDef = local_instruction(state.code,p.instrs[b.instr_start+j]);
+        let trimmed: Code = trim_tail(state.code,t,b,p,j,x.opcode);
+        next state = instruction(Flow { ..state, code: trimmed },p,x,slots);
     }
     return terminate(state,p,i,slots);
 }

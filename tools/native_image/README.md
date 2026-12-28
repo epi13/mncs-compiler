@@ -512,3 +512,30 @@ pages and with 257-byte views, variable stride, missing pages, and the
 out-of-range marker 256. It checks physical capacity at 64 and 65 slots,
 sparse renaming, malformed inputs, and 12 independently repacked compact
 controls covering loops, calls, nested records and byte sequences.
+
+## Reusing aggregate storage
+
+Each block first emits with the original append-only snapshot layout.
+A successful block keeps its exact code. A pending aggregate result probe
+continues through the existing helper analysis. On a failed block, the
+emitter can retry from the untouched block entry if it proves definition
+order and last uses for all operands. The retry works for both wide and
+compact input images.
+
+Before allocating a record, sequence, indexed row or call result, the
+retry finds the highest word still needed by any live aggregate. It
+checks parameters and earlier definitions using their original VM IDs.
+Operands of the current instruction remain live, as do values transferred
+on either outgoing edge. A projected field can keep storage alive after
+its parent expires. A compact repeat keeps one physical word regardless
+of its logical length. Only the unused suffix is reclaimed. No live
+value moves and no frame address is exposed.
+
+Run the returns suite above for native_snapshots.mncs. The rounds and
+literals cases each construct four 16-byte values in a 48-word frame.
+The alias case keeps the left field of an expired record while two new
+values use the suffix. The held case keeps the right field and still
+fails because the gap below it is unavailable. The across case fails
+because its outgoing arguments require 58 words. The branch case passes
+after projecting earlier values to scalars. The repeated_view case
+checks a 4096-byte repeated field and dynamic bounds.

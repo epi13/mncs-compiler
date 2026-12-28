@@ -16,7 +16,23 @@ from check_values import MASK, start
 # compiled with 99653a9 before generic calls were serializable.
 SPECIALIZED = ("distinct", "inverted", "shared", "swapped", "inferred")
 
+SNAPSHOTS = ("rounds", "alias", "held", "across", "branch", "literals", "repeated_view")
+
 PINS = {
+    "rounds": ("67156835b94e2737ca415d887830e7600cad501f3a8b150c77cc09e58276774f",
+                "8423f75f44bf8f6ceb913c0c92676aca008e2d9d33bff5b5a1ae0af7b0d62866"),
+    "alias": ("cd2c2740e80e274dc9dfe7440b42aa4c06b412ab79e410ee04c5320d79709bdb",
+                "64a46105ef74094266cc63adf828c00501c1d98063ca22e71de4cec508bd8146"),
+    "held": ("4c4ae74a2ac916df4e57a75e717f831715a7e3598e80667605c59cace9f5b6fd",
+                None),
+    "across": ("cc10e81c9b1ddf7dbfb7c404a68720118180a12fd6c0ff5a01d485d4433e821c",
+                None),
+    "branch": ("83620a335892663960e9b8f2fd3d00bd0d6d47519f226ca2b9c5b022ac7c2d40",
+                "dfeb2095540506c2d252384caa52ebbdff89c7ebb4e6f6c1256e49c1992f0d4e"),
+    "literals": ("61554bbfd193ed91b8c73c452dfafa920b98220957c33b508de99c29038bf57e",
+                "dc53df005721fce8f1d855d6740574873affecac14eb4eab2fa07ae1ba288f1b"),
+    "repeated_view": ("3dec013bdd649b50d7265c1cf076e32ee753e2a364b79ba386eac964b510ea1c",
+                "e3971e82b1df55f85f156ba46a0f5fa5fea22c6f2831bb14b3870a75d7c0b603"),
     "chain": ("7dad2be5ffe898fff599e87f1b664184fbb3e4c2800bdb9c60131f09d3ff2729",
               "6767a8c8b7c45cc1a4da78ae88977e24a1e30d85ab154e0d1bfcb7244b143319"),
     "sparse_byte": ("7909e52958fa45f85aa7a08e883ad4ffbe06021ee399682917a026e0a6f54a1d",
@@ -131,6 +147,19 @@ PINS = {
 
 
 def oracle(name, a, b):
+    if name in SNAPSHOTS:
+        x, y, z, w = a & 255, b & 255, (a ^ b) & 255, (a+b) & 255
+        if name == "rounds":
+            return x*31+y*17+z*5+w
+        if name == "alias":
+            return x*31+y+z
+        if name == "literals":
+            return x*7+y+37+91
+        if name == "branch":
+            return x+w if a < b else y+z+w
+        if name == "repeated_view":
+            return x+y+z+w+4096 if b < 4096 else None
+        raise ValueError(name)
     if name == "chain":
         first = value = a ^ b
         for _ in range(37):
@@ -502,7 +531,9 @@ def main():
         check_generic_pages(args.files, root, emit, args)
         for name, (pin, elf) in PINS.items():
             providers = []
-            if name == "chain":
+            if name in SNAPSHOTS:
+                module = "native_snapshots"
+            elif name == "chain":
                 module = "native_pressure"
             elif name in SPECIALIZED:
                 module = "native_specialized"
@@ -562,20 +593,22 @@ def main():
                 exe.write_bytes(code)
                 exe.chmod(0o500)
             if elf is None:
+                if name in SNAPSHOTS and emit(compact_image(raw)):
+                    raise ValueError((name, "compact snapshot overflow admitted"))
                 if code or exe.exists():
                     raise ValueError((name, "unexpected publication"))
                 print(name, "refused", flush=True)
                 continue
             if sha256(code).hexdigest() != elf or exe.read_bytes() != code:
                 raise ValueError((name, "ELF mismatch"))
-            if args.wide_runtime and name in ("chain", "sparse_byte", "source_byte", "matrix", "bundled", "tiled", "actions", "grid", "page", "no_rows"):
+            if args.wide_runtime and name in SNAPSHOTS + ("chain", "sparse_byte", "source_byte", "matrix", "bundled", "tiled", "actions", "grid", "page", "no_rows"):
                 check_wide(args.wide_runtime, name, raw, code, root / "wide-cache")
             if args.runtime and name in ("actions", "grid", "page", "no_rows"):
                 check_runtime(args.runtime, name, raw, code, root / "app-cache")
             verify(name, exe)
             if name == "chain":
                 check_pressure(raw, emit, root)
-            if name in ("distinct", "swapped", "ordered", "row_fold", "looped", "grid",
+            if name in SNAPSHOTS + ("distinct", "swapped", "ordered", "row_fold", "looped", "grid",
                         "matrix", "bundled", "source_byte", "nested_run", "flags", "pairs"):
                 packed = emit(compact_image(raw))
                 if not packed:
@@ -589,6 +622,11 @@ def main():
         # tags, an invalid return slot and a call back into the caller.
         refused = 0
         for name, mutations in {
+            # Future views, redefined slots, wrong aggregate tags and
+            # missing projections must still fail on the retry path.
+            "rounds": [(2, 4, 11), (4, 2, 2), (14, 22, 5)],
+            "alias": [(1, 14, 2), (1, 22, 5)],
+            "repeated_view": [(10, 4, 2), (10, 4, 63)],
             # An ordinal inside a flattened payload is not a source
             # field. Also reject scalar/aggregate and record/sequence swaps.
             "matrix": [(6, 14, 5), (6, 22, 8), (7, 22, 5), (8, 22, 4)],
