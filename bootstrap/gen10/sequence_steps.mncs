@@ -14,7 +14,6 @@ fn contains_repository(values: [[byte; up_to 256]; up_to 32], repository: [byte;
     iterate i over values carrying equal: u64 = 0 {
         next equal = equal + select(values[i].len == repository.len, 1, 0);
     }
-    if equal > values.len { return 0; }
     return 7 + 16 * values.len + equal * (6 + 11 * repository.len);
 }
 
@@ -29,4 +28,59 @@ fn fits(values: [byte; up_to 4], table: [byte; 5]) -> (result: byte) {
 }
 fn too_short(values: [byte; up_to 4], table: [byte; 4]) -> (result: byte) {
     return table[values.len];
+}
+
+fn count_index(values: [byte; up_to 4], table: [byte; 5]) -> (result: byte) {
+    iterate i over values carrying count: u64 = 0 {
+        next count = count + 1;
+    }
+    return table[count];
+}
+fn empty_trap(values: [byte; up_to 4]) -> (result: u64) {
+    iterate i over values carrying count: u64 = 0 {
+        next count = count + 1;
+    }
+    return count - 1;
+}
+fn short_trap(values: [byte; up_to 4], table: [byte; 1]) -> (result: byte) {
+    iterate i over values carrying remaining: u64 = 4 {
+        next remaining = remaining - 1;
+    }
+    return table[remaining];
+}
+fn full_trap(values: [byte; up_to 4]) -> (result: u64) {
+    iterate i over values carrying remaining: u64 = 3 {
+        next remaining = remaining - 1;
+    }
+    return remaining;
+}
+fn product_trap(values: [byte; up_to 4], table: [byte; 1]) -> (result: byte) {
+    iterate i over values carrying product: u64 = 1 {
+        next product = product * 0;
+    }
+    return table[product];
+}
+fn product_index(values: [byte; up_to 4], table: [byte; 17]) -> (result: byte) {
+    iterate i over values carrying product: u64 = 1 {
+        next product = product * 2;
+    }
+    return table[product];
+}
+fn reciprocal(values: [byte; up_to 4]) -> (result: f64) {
+    iterate i over values carrying product: f64 = 1.0 {
+        next product = product * 2.0;
+    }
+    return 1.0 / product;
+}
+fn zero_prefix(values: [byte; up_to 4]) -> (result: f64) {
+    iterate i over values carrying state: f64 = 0.0 {
+        next state = state + 1.0;
+    }
+    return 1.0 / state;
+}
+fn zero_middle(values: [byte; up_to 4]) -> (result: f64) {
+    iterate i over values carrying state: f64 = -2.0 {
+        next state = state + 1.0;
+    }
+    return 1.0 / state;
 }

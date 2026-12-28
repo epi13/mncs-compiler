@@ -665,3 +665,16 @@ depend on the pinned body layout. Recheck them with
 `python3 bootstrap/gen10/check_sequence_steps.py MNCS LIFECYCLE` whenever
 the kernel or interpreter changes. This gate tests reference steps only.
 It leaves general resource costs and unproved loop arithmetic open.
+
+For a single-block traversal of a sequence with capacity N, the actual
+length can be any integer from zero through N. Gen-10 checks the length
+producer, operand bound, countdown and backedge. Integer range transfer
+and bounded integer and binary64 replay cover active states before each
+update. At exit the analysis joins those states with the state after N
+updates. This includes the seed of an empty traversal and intermediate
+rounded zeros. Nested composition still requires exact counts.
+
+The comparison budget model now counts equal lengths without a defensive
+post-loop guard. The sequence gate checks all five lengths of a capacity
+four input for additive, multiplicative and binary64 updates. It also
+requires runtime traps on unsafe empty, intermediate and full inputs.

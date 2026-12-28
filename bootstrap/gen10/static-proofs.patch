@@ -751,7 +751,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2671,1953 @@
+@@ -2248,3 +2671,1993 @@
          );
      }
  }
@@ -1343,7 +1343,7 @@
 +        let base = exits
 +            .get(&it.preheader)
 +            .map_or(base, |facts| facts.as_ref());
-+        let Some(update) = counted_update(body, it, &sequences) else {
++        let Some((update, capacity)) = traversal_update(body, it, &sequences) else {
 +            continue;
 +        };
 +        if let Some(LoopRanges {
@@ -1392,7 +1392,14 @@
 +                }
 +            }
 +            let mut phase = base.clone();
-+            phase.insert(it.exit_state.clone(), exhausted);
++            // A view can exhaust after any prefix, including zero trips.
++            // Active covers states 0..N-1, exhausted covers N.
++            let exit_range = if capacity {
++                (active.0.min(exhausted.0), active.1.max(exhausted.1))
++            } else {
++                exhausted
++            };
++            phase.insert(it.exit_state.clone(), exit_range);
 +            let outside = std::rc::Rc::new(evaluate_ranges(body, &phase));
 +            for id in reached {
 +                exits.insert(id.clone(), outside.clone());
@@ -1413,11 +1420,13 @@
 +}
 +
 +// Reconstruct the actual control edges, not just the iteration annotation.
-+// Both integer and floating-point proofs require the same exact trip count.
++// A variable length is usable only when every possible exit is joined.
++// Nested composition still requires an exact trip count.
 +fn counted_shape<'a>(
 +    body: &'a crate::FunctionBody,
 +    it: &crate::BodyBoundedIteration,
 +    sequences: &BTreeMap<String, crate::SequenceBound>,
++    capacity: bool,
 +) -> Option<(&'a crate::BodyBlock, &'a crate::BodyBlock, &'a str)> {
 +    use crate::BodyTerminator::*;
 +    let find = |id: &str| body.blocks.iter().find(|b| b.id == id);
@@ -1474,6 +1483,10 @@
 +    }
 +    let init = defining_op(pre, length)?;
 +    let n = match &init.kind {
++        BodyOperationKind::SequenceLength { bound: bound @ crate::SequenceBound::UpTo(n) }
++            if capacity && it.sequence_bound.as_ref() == Some(bound)
++                && sequences.get(init.operands.first()?) == Some(bound) => i128::from(*n),
++        _ if capacity => return None,
 +        BodyOperationKind::Constant { value, .. } => *value,
 +        BodyOperationKind::SequenceLength {
 +            bound: crate::SequenceBound::Exact(n),
@@ -1569,12 +1582,36 @@
 +    before_adjustment: Option<T>,
 +}
 +
++fn traversal_update<'a>(
++    body: &'a crate::FunctionBody,
++    it: &'a crate::BodyBoundedIteration,
++    sequences: &BTreeMap<String, crate::SequenceBound>,
++) -> Option<(CountedUpdate<'a>, bool)> {
++    if let Some(update) = counted_update(body, it, sequences) {
++        return Some((update, false));
++    }
++    if it.body_entry != it.backedge || it.body_blocks.len() != 1 {
++        return None;
++    }
++    let (pre, step, next) = counted_shape(body, it, sequences, true)?;
++    let update = CountedUpdate {
++        pre,
++        step,
++        next,
++        owner: it,
++        trips: u64::from(it.bound),
++        seed: None,
++        adjustment: None,
++    };
++    Some((update, true))
++}
++
 +fn counted_update<'a>(
 +    body: &'a crate::FunctionBody,
 +    it: &'a crate::BodyBoundedIteration,
 +    sequences: &BTreeMap<String, crate::SequenceBound>,
 +) -> Option<CountedUpdate<'a>> {
-+    let (pre, step, next) = counted_shape(body, it, sequences)?;
++    let (pre, step, next) = counted_shape(body, it, sequences, false)?;
 +    let trips = u64::from(it.bound);
 +    for inner in &body.bounded_iterations {
 +        if inner.preheader != it.body_entry
@@ -1588,7 +1625,7 @@
 +            continue;
 +        }
 +        let adjustment = (inner.exit_state != next).then_some((step, next));
-+        let (entry, step, next) = counted_shape(body, inner, sequences)?;
++        let (entry, step, next) = counted_shape(body, inner, sequences, false)?;
 +        if !derived_from(entry, &inner.initial_value, &it.header_state) {
 +            continue;
 +        }
@@ -1631,7 +1668,7 @@
 +        if !matches!(it.state_type, crate::BodyType::Float(_)) {
 +            continue;
 +        }
-+        let Some(update) = counted_update(body, it, &sequences) else {
++        let Some((update, capacity)) = traversal_update(body, it, &sequences) else {
 +            continue;
 +        };
 +        let Some(LoopRanges {
@@ -1663,6 +1700,9 @@
 +                .or_default()
 +                .insert(it.header_state.clone(), outer);
 +        }
++        // Include every rounded prefix and the original seed. An
++        // intermediate signed zero must still prevent division proofs.
++        let exhausted = if capacity { active.join(exhausted) } else { exhausted };
 +        for id in reached {
 +            entries
 +                .entry(id)
