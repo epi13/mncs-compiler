@@ -641,6 +641,25 @@ this LLVM emitter and fixture. It does not establish absence of branches
 elsewhere, native instruction selection, or constant-time execution.
 Source obligations stay UNKNOWN. A changed emitter layout needs review.
 
+### Web and Commons conditional moves
+
+Run `python3 bootstrap/gen10/check_web_selections.py MNCS WEB LIFECYCLE`
+with the Web checkout and Commons lifecycle source pinned in the backend
+workflow. This also requires Clang and llvm-objdump. CI publishes the JSON
+report as `x86-selection-evidence`.
+
+The replay binds 37 Web and three Commons requests to scalar LLVM selections
+and compiles each module for x86_64-unknown-linux-gnu at -O0. For each
+site it inverts only the named LLVM predicate and recompiles. The entire
+ELF object must differ by one opcode byte (0F 44 versus 0F 45). Disassembly
+must show one distinct conditional move changing polarity in the expected
+symbol with unchanged operands, width and address.
+
+`conditionalMoveReplay` describes this specific object comparison.
+The general machine-code promise, source obligations and constant-time
+properties remain UNKNOWN. Other targets, optimizations and compiler
+versions need their own evidence.
+
 ### Exact reference steps on exhausted traversals
 
 Run `python3 bootstrap/gen10/check_iteration_steps.py MNCS LIFECYCLE`

@@ -61,7 +61,7 @@ def inspect(ssa, backend):
                 result, = inst["outputs"]
                 dest = slots[result["identity"]]
                 ty = result["ty"]
-                width = 32 if "finite" in ty else ty["integer"]["bits"]
+                width = 32 if ty == "bool" or "finite" in ty else ty["integer"]["bits"]
                 require(width in (32, 64), "unsupported scalar width")
                 # A contiguous instruction sequence rules out a control-flow
                 # split between loading the candidates and writing the result.
@@ -73,9 +73,10 @@ def inspect(ssa, backend):
                     rf"  (%sel\d+) = select i1 \4, i{width} \2, i{width} \3\n"
                     rf"  store i{width} \5, ptr %v{dest}_slot, align {width//8}$"
                 )
-                require(len(re.findall(pattern, part, re.M)) == 1, "selection mismatch " + subject)
+                matches = re.findall(pattern, part, re.M)
+                require(len(matches) == 1, "selection mismatch " + subject)
                 sites.append(dict(subject=subject, symbol=symbol, block=index,
-                                  slots=[condition, yes, no, dest], width=width))
+                                  slots=[condition, yes, no, dest], width=width, predicate=matches[0][3]))
     require(Counter(s["subject"] for s in sites) == Counter(o["subject"] for o in requests)
             == Counter(p["subject"] for p in promises), "incomplete selection coverage")
     return dict(llvmSelection="PASS", machineCode="UNKNOWN", constantTime="UNKNOWN",
