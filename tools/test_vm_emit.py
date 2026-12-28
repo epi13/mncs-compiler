@@ -40,7 +40,7 @@ def resolve_vm_repo():
         if resolved in seen:
             continue
         seen.add(resolved)
-        if not (resolved / "Cargo.toml").is_file():
+        if not ((resolved / "Cargo.toml").is_file() or (resolved / "src/vm/engine.mncs").is_file()):
             continue
         try:
             top_level = Path(subprocess.check_output(
@@ -154,7 +154,7 @@ def main():
         assert artifact["artifact_id"].startswith("sha256:"), artifact["artifact_id"]
         assert "program" not in artifact, "direct bytes must not embed the Program"
         assert set(artifact["code"].keys()) == {"mncs-selected-ssa"}, artifact["code"].keys()
-        assert artifact["code"]["mncs-selected-ssa"]["ssa_schema"] == "0.5"
+        assert artifact["code"]["mncs-selected-ssa"]["ssa_schema"] == "0.6"
         assert any(e["name"] == "page_count_for" for e in artifact["callables"]), "concrete callable"
         rows = [r for r in artifact.get("generic_entrypoints", [])
                 if r["generic_function"] == "byte_at"]

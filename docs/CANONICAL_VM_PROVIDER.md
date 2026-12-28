@@ -44,3 +44,26 @@ contract, while `mncs-language.lock.json` owns the bootstrap dependency.
 Validation: `tools/test_vm_provider.py`, `tools/test_vm_emit.py`, backend-policy
 checks, and bounded three-backend segment/decl probes. Family evidence/matrix:
 `mncs-environment/docs/compiler-vm-coherence/`.
+
+### Paged lexer differential
+
+Use a locked Stage-0 build with its target revision marker and the
+archived artifact runner that supports the JSON batch command. In a
+linked compiler worktree, point the following variables at the selected
+workspace and its shared bootstrap target.
+
+```sh
+export MNCS_VM_ROOT="$MNCS_PROJECTS_ROOT/mncs-vm"
+export MNCS_VM_BIN="$MNCS_VM_ROOT/target/release/mncs-vm"
+export MNCS_LIBRARY_PATH="$MNCS_PROJECTS_ROOT/mncs-stdlib/library"
+export MNCS_BOOTSTRAP_TARGET_DIR="$MNCS_PROJECTS_ROOT/mncs-compiler/.bootstrap/target"
+export MNCS_POLICY_BIN="$MNCS_BOOTSTRAP_TARGET_DIR/release/mncs"
+python3 -B tools/test_vm_emit.py
+python3 -B tools/test_vm_global_segment_frontier.py
+```
+
+The first test checks the locked SSA 0.6 emitter, byte lookup and page
+validation. The second checks global lexer token spans and diagnostics
+against the interpreter, Cranelift and VM batch runner. Its evidence
+records the binary hash independently of the VM checkout revision.
+The checkout can advance while the archival executable remains unchanged.

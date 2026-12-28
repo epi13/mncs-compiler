@@ -21,7 +21,6 @@ import test_vm_segment as bounded_vm
 
 segment = bounded_vm.test_segment
 test_vm_emit = bounded_vm.test_vm_emit
-native_app = __import__("test_vm_native_application")
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = "mncs.compiler.segment.v1"
 GLOBAL_FUNCTIONS = ("next_token_global", "significant_global")
@@ -31,10 +30,8 @@ STRIDES = (1, 7, 64, 256)
 SAMPLE_INDICES = (2, 5, 6, 7, 8, 9, 10, 13, 15)
 STEP_BUDGET = 8_000_000
 OUT = ROOT / ".build" / "vm-global-segment-frontier.json"
-EVIDENCE = ROOT / "evidence" / "self-host-global-segment-line-comment-canonical-vm-20261016.json"
+EVIDENCE = ROOT / "evidence" / "global-segment-trivia-20261228.json"
 
-test_vm_emit.VM_REPO = native_app.VM_ROOT
-test_vm_emit.VM_BIN = native_app.VM_BIN
 
 
 def integer(value: int) -> dict:
@@ -57,6 +54,7 @@ class Probe:
     def __init__(self, backend: str | None):
         env = dict(os.environ)
         env["MNCS_PROBE_MODULES"] = segment.PROBE_MODULES
+        env["MNCS_PROBE_LIBRARY_MODULES"] = "mncs.std.text_utf8.v1"
         env["MNCS_PROBE_EXECUTION_MODULES"] = MODULE
         env["MNCS_PROBE_GENERIC_SEEDS"] = json.dumps(generic_seeds())
         env.setdefault("MNCS_PROBE_CACHE_DIR", str(ROOT / ".build" / "probe-cache"))
@@ -154,6 +152,19 @@ def cgroup_snapshot() -> dict:
 
 
 def main() -> None:
+    lock = json.loads((ROOT / "mncs-language.lock.json").read_text())["revision"]
+    marker = bounded_vm.PROBE.resolve().parents[1] / ".mncs-language-revision"
+    if not marker.is_file() or marker.read_text().strip() != lock:
+        raise SystemExit("Stage-0 target marker does not match mncs-language.lock.json")
+    roots = os.environ.get("MNCS_LIBRARY_PATH", "").split(os.pathsep)
+    candidates = [Path(item) for item in roots if item] if any(roots) else [
+        parent / "mncs-stdlib/library" for parent in ROOT.parents]
+    library = next((d.resolve() for d in candidates if (d / "std/text_utf8.mncs").is_file()), None)
+    if library is None:
+        raise SystemExit("set MNCS_LIBRARY_PATH to the mncs-stdlib library")
+    os.environ["MNCS_LIBRARY_PATH"] = str(library)
+    shared = {name: hashlib.sha256((library / "std" / f"{name}.mncs").read_bytes()).hexdigest()
+              for name in ("text_utf8", "utf8_scalar", "utf8_primitives")}
     if not bounded_vm.PROBE.is_file():
         raise SystemExit(f"Stage-0 probe is missing: {bounded_vm.PROBE}")
     if not test_vm_emit.VM_BIN.is_file():
@@ -286,6 +297,21 @@ def main() -> None:
                 "expected": {"kind": 1, "start": 1, "end": 8194, "diagnostic": 6},
             },
         ]
+        # Do not re-tokenize the suffix as source when a scan chunk ends.
+        long_trivia_cases.extend([
+            {
+                "id": "line-comment-hidden-declaration",
+                "function": "significant",
+                "args": [byte_sequence(b"//" + b"x"*8192 + b"fn broken(\nx"), integer(0)],
+                "expected": {"kind": 4, "start": 8205, "end": 8206, "diagnostic": 0},
+            },
+            {
+                "id": "line-comment-invalid-scalar-after-chunk",
+                "function": "significant",
+                "args": [byte_sequence(b"//" + b"x"*8192 + b"\xff\nx"), integer(0)],
+                "expected": {"kind": 7, "start": 8194, "end": 8195, "diagnostic": 3},
+            },
+        ])
         expanded_cases.append((word_boundary_cases[0], 64))
         expanded_cases.append((word_boundary_cases[1], 64))
         expanded_cases.append((word_boundary_cases[2], 64))
@@ -401,10 +427,10 @@ def main() -> None:
     compiler_branch = subprocess.check_output(
         ["git", "branch", "--show-current"], cwd=ROOT, text=True
     ).strip()
-    stage0_revision = json.loads((ROOT / "mncs-language.lock.json").read_text())["revision"]
+    stage0_revision = lock
     stage0_sha = hashlib.sha256(bounded_vm.PROBE.read_bytes()).hexdigest()
     vm_sha = hashlib.sha256(test_vm_emit.VM_BIN.read_bytes()).hexdigest()
-    vm_repo = test_vm_emit.VM_BIN.parents[2]
+    vm_repo = test_vm_emit.VM_REPO
     vm_revision = subprocess.check_output(
         ["git", "-C", str(vm_repo), "rev-parse", "HEAD"], text=True
     ).strip()
@@ -445,6 +471,7 @@ def main() -> None:
         "stage0_probe_sha256": stage0_sha,
         "selected_modules": ["source", "lexer", "segment"],
         "module_source_sha256": source_hashes,
+        "shared_library_sha256": shared,
         "target_module": MODULE,
         "target_functions": sorted(f"{name}_global" for name in expected_modes),
         "test_harness_sha256": harness_sha,
@@ -493,8 +520,7 @@ def main() -> None:
             "diagnostics across page strides 1, 7, 64, and 256. Stage-0 expectations, "
             "reference interpreter, Cranelift, and one fresh canonical VM artifact agree. "
             "Additional identifier window-boundary, overlong, nonzero-cursor, and malformed "
-            "page-table cases have explicit expected tokens. This is a selected cursor frontier, "
-            "not full segment/lexer module verification."
+            "page-table cases have explicit expected tokens. Coverage is limited to these cursors."
         ),
         "stage1_claimed": False,
         "stage2_claimed": False,
@@ -524,7 +550,7 @@ def main() -> None:
             "stage0_revision": stage0_revision,
             "vm_binary": str(test_vm_emit.VM_BIN),
             "vm_binary_sha256": vm_sha,
-            "vm_revision": vm_revision,
+            "vm_checkout_revision": vm_revision,
         },
         "verification": {
             "executor_case_counts": report["executor_case_counts"],
