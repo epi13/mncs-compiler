@@ -55,3 +55,5 @@ jobs:
         run: |
           python3 compiler/bootstrap/gen10/check_finite_wire.py bootstrap/target/debug/mncs \
             doc/native/mncs/doc/region.mncs bootstrap/examples/source/profile06-payload-sums.mncs
+      - name: Check unsigned decoder arithmetic and bounds on all five backends
+        run: python3 compiler/bootstrap/gen10/check_decoder_backends.py bootstrap/target/debug/mncs

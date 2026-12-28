@@ -561,4 +561,10 @@ namespace decoder. The maximum sum fits exactly in u32. Adding one must
 retain a possible overflow. A doubled byte plus one indexes 512 slots safely
 and can exceed a 511-slot table. The gate compares both proof surfaces and
 executes both boundaries. This covers the bootstrap call backend only.
-Store's separate C11 trap report P1-B01 still requires backend qualification.
+
+Run `python3 check_decoder_backends.py /absolute/path/to/mncs` for the
+cross-backend P1-B01 regression. Each of research bytecode, C11, LLVM IR,
+Cranelift and portable WASM must return 263 exact typed results and reject
+the two invalid inputs. The sample covers every high byte with the low 24
+bits set, the original Store canary values, and adjacent successful and
+failing additions and table lookups. This does not exhaust all u32 inputs.
