@@ -119,6 +119,8 @@ jobs:
             src
             examples/tcp
           persist-credentials: false
+      - name: Replay all eight Web traversal budgets
+        run: python3 compiler/bootstrap/gen10/check_web_steps.py bootstrap/target/debug/mncs web
       - name: Verify all 15 Web index proofs
         run: python3 compiler/bootstrap/gen10/check_web_bounds.py bootstrap/target/debug/mncs web
       - name: Replay scalar selections in x86-64 ELF objects

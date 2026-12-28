@@ -1,0 +1,106 @@
+--- a/crates/mncs-model/src/obligations.rs
++++ b/crates/mncs-model/src/obligations.rs
+@@ -4840,3 +4840,66 @@
+     }
+     reached.then(|| evidence.into_iter().collect())
+ }
++
++impl Program {
++    /// Local reference steps from the first header through normal exhaustion.
++    /// Calls count once here. Descendant frames consume their own budgets.
++    pub fn iteration_steps(&self) -> serde_json::Value {
++        use serde_json::json;
++        let mut rows = Vec::new();
++        for function in &self.functions {
++            let Some(body) = &function.body else { continue };
++            if body.bounded_iterations.is_empty() {
++                continue;
++            }
++            let namespace = function.identity_namespace(&self.module);
++            let sequences = collect_body_sequence_bounds(body);
++            let unique = unique_body_names(body)
++                && body.blocks.iter().map(|b| &b.id).collect::<BTreeSet<_>>().len()
++                    == body.blocks.len();
++            for it in &body.bounded_iterations {
++                let formula = (|| {
++                    if !unique || it.body_entry != it.backedge
++                        || it.body_blocks.as_slice() != std::slice::from_ref(&it.backedge)
++                    {
++                        return None;
++                    }
++                    let (pre, step, _, variable) = counted_shape(body, it, &sequences)?;
++                    let header = body.blocks.iter().find(|b| b.id == it.header)?;
++                    if header.operations.len() != 2 {
++                        return None;
++                    }
++                    let crate::BodyTerminator::Branch { arguments, .. } = &pre.terminator else {
++                        return None;
++                    };
++                    let count = arguments.get(1)?;
++                    let mut calls = Vec::new();
++                    for op in &step.operations {
++                        match &op.kind {
++                            BodyOperationKind::Call { function_name, .. } => calls.push(function_name),
++                            BodyOperationKind::HostCall { .. } => return None,
++                            _ => {}
++                        }
++                    }
++                    let fixed = u64::try_from(header.operations.len()).ok()?.checked_add(1)?;
++                    let per_trip = u64::try_from(step.operations.len()).ok()?
++                        .checked_add(1)?.checked_add(fixed)?;
++                    let maximum = per_trip.checked_mul(u64::from(it.bound))?.checked_add(fixed)?;
++                    Some(json!({
++                        "header": it.header, "body": it.backedge, "exit": it.exit,
++                        "preheader": it.preheader, "countValue": count,
++                        "minTrips": if variable { 0 } else { it.bound }, "maxTrips": it.bound,
++                        "perTrip": per_trip, "finalHeader": fixed,
++                        "localCeiling": maximum, "callsPerTrip": calls,
++                    }))
++                })();
++                rows.push(json!({
++                    "subject": crate::identity::iteration_id(namespace, &function.name, &it.id),
++                    "function": function.name, "formula": formula,
++                    "status": if formula.is_some() { "DERIVED" } else { "UNKNOWN" },
++                }));
++            }
++        }
++        json!({"schema_version": "0.1", "scope": "exhausted_reference_frame", "iterations": rows})
++    }
++}
+--- a/crates/mncs-cli/src/main.rs
++++ b/crates/mncs-cli/src/main.rs
+@@ -150,6 +150,7 @@
+         "ir" => one_manifest_command(args, ir),
+         "ssa" => one_manifest_command(args, ssa),
+         "obligations" => one_manifest_command(args, obligations),
++        "iteration-steps" => one_manifest_command(args, iteration_steps),
+         "verify" => one_manifest_command(args, verify),
+         "diagnose" => one_manifest_command(args, diagnose),
+         "body" => one_manifest_command(args, body),
+@@ -4120,6 +4121,18 @@
+     }
+ }
+
++fn iteration_steps(path: &str) -> ExitCode {
++    let program = match read_valid_program(path) {
++        Ok(program) => program,
++        Err(code) => return code,
++    };
++    if print_json(&program.iteration_steps()) {
++        ExitCode::SUCCESS
++    } else {
++        ExitCode::from(2)
++    }
++}
++
+ fn obligations(path: &str) -> ExitCode {
+     let program = match read_valid_program(path) {
+         Ok(program) => program,
+@@ -8695,6 +8708,7 @@
+     eprintln!("  mncs ir <manifest.json>");
+     eprintln!("  mncs ssa <manifest.json>");
+     eprintln!("  mncs obligations <manifest.json>");
++    eprintln!("  mncs iteration-steps <manifest.json>");
+     eprintln!("  mncs verify <manifest.json>");
+     eprintln!("  mncs diagnose <manifest.json>");
+     eprintln!("  mncs body <manifest.json>");

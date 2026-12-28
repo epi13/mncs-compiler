@@ -24,6 +24,25 @@ loops = {
 }
 
 
+# A linear inner countdown has a fixed local charge. Its enclosing
+# traversal crosses multiple blocks and must not borrow the inner cost.
+steps = read("iteration-steps", source)["iterations"]
+if Counter((r["function"], r["subject"].split("::")[-1]) for r in steps) != Counter(
+    (name, level) for name in loops for level in ("i", "j")
+):
+    raise SystemExit("Missing nested step records")
+for row in steps:
+    level = row["subject"].split("::")[-1]
+    if level == "i":
+        if row["status"] != "UNKNOWN" or row["formula"] is not None:
+            raise SystemExit("Accepted nonlinear outer cost")
+    else:
+        cost = row["formula"]
+        n = loops[row["function"]]["j"]["bound"]
+        if row["status"] != "DERIVED" or not (cost["minTrips"] == cost["maxTrips"] == n):
+            raise SystemExit("Expected fixed inner countdown")
+
+
 def check(path, altered=False):
     expected = Counter()
     for name, pair in loops.items():

@@ -660,6 +660,30 @@ The general machine-code promise, source obligations and constant-time
 properties remain UNKNOWN. Other targets, optimizations and compiler
 versions need their own evidence.
 
+### Inspect traversal costs before execution
+
+Build the full Unix patch set with `apply-unix.sh` or follow the Windows
+workflow through `iteration-steps.patch`. From the compiler checkout run
+
+```bash
+mncs iteration-steps ../mncs-web/src/web/router.mncs
+python3 bootstrap/gen10/check_web_steps.py mncs ../mncs-web
+```
+
+For a DERIVED row, read N from the named preheader value `countValue`.
+A normal traversal from its first header up to, but excluding, the exit
+block costs `finalHeader + N * perTrip` local reference steps. A sequence
+capacity gives an upper bound. Only an exact sequence or fixed countdown
+guarantees the stated trip count. For example, Web route_match visits 16
+entries and spends 339 local steps. Add the actual descendant frame costs
+of fold_route and the work outside the traversal for a whole-call budget.
+
+The command reports UNKNOWN with a null formula for unsupported shapes,
+including nonlinear outer loops. An early exit or a trap invalidates the
+normal exhaustion premise. Predicted local steps do not settle the general
+resource obligation. The Web regression separately reconstructs child
+frames from complete traces and tests the whole-call budget boundary.
+
 ### Exact reference steps on exhausted traversals
 
 Run `python3 bootstrap/gen10/check_iteration_steps.py MNCS LIFECYCLE`

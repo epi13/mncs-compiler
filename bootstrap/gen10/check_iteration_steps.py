@@ -180,12 +180,28 @@ def main(cli, source):
     loops = {f["name"]: formula(f["body"]) for f in program["functions"]
              if f["body"].get("bounded_iterations")}
     require(len(loops) == 8 and loops.keys() == fixtures(program, 1).keys(), "loop coverage")
+    derived = run("iteration-steps", source)["iterations"]
+    require(len(derived) == len(loops) and {r["function"] for r in derived} == loops.keys(),
+            "compiler traversal inventory")
+    for row in derived:
+        cost = row["formula"]
+        require(row["status"] == "DERIVED" and cost["minTrips"] == 0
+                and all(cost[k] == v for k, v in loops[row["function"]].items()),
+                "compiler and independent cost formulas disagree")
     template = next(f["body"] for f in program["functions"] if f["name"] == "bytes_equal")
     for field in ("header", "backedge"):
         changed = deepcopy(template)
         target = changed["bounded_iterations"][0][field]
         block = next(b for b in changed["blocks"] if b["id"] == target)
         block["operations"][-2]["kind"]["constant"]["value"] += 1
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "changed.json"
+            altered = deepcopy(program)
+            next(f for f in altered["functions"] if f["name"] == "bytes_equal")["body"] = changed
+            path.write_text(json.dumps(altered))
+            row, = [r for r in run("iteration-steps", path)["iterations"]
+                    if r["function"] == "bytes_equal"]
+            require(row["status"] == "UNKNOWN" and row["formula"] is None, "altered counter accepted")
         try:
             formula(changed)
         except ValueError as error:
