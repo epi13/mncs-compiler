@@ -7,6 +7,8 @@ on:
       - 'tests/fixtures/gen10_store_publish.mncs'
       - 'tests/fixtures/gen10_fs_create.mncs'
       - 'tests/fixtures/gen10_fs_try_create.mncs'
+      - 'tests/fixtures/gen10_fs_mutate.mncs'
+      - 'tools/check_file_mutation.py'
       - 'tools/check_store_publication.py'
       - 'bootstrap/gen10/apply-unix.sh'
       - 'bootstrap/gen10/*.patch'
@@ -43,3 +45,5 @@ jobs:
           cargo build --locked -p mncs-cli --bin mncs
       - name: Check exact bytes, retry, directory barriers and refusal paths
         run: python3 compiler/tools/check_store_publication.py bootstrap/target/debug/mncs "$PWD/platform/src"
+      - name: Check bounded regular-file operations and refusal paths
+        run: python3 compiler/tools/check_file_mutation.py bootstrap/target/debug/mncs

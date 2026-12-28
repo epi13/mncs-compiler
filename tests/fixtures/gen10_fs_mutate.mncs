@@ -1,0 +1,23 @@
+mncs 0.19;
+module gen10.file_mutation.v1;
+
+fn write(name: [byte; up_to 64], expected: u64, offset: u64, data: [byte; up_to 64]) -> (result: u64)
+    capability fs_root
+    effect fs_write authorized_by fs_root
+{
+    return fs_try_write_at(name, expected, offset, data);
+}
+
+fn shrink(name: [byte; up_to 64], expected: u64, size: u64) -> (result: u64)
+    capability fs_root
+    effect fs_write authorized_by fs_root
+{
+    return fs_try_truncate(name, expected, size);
+}
+
+fn retire(name: [byte; up_to 64], expected: u64) -> (result: u64)
+    capability fs_root
+    effect fs_write authorized_by fs_root
+{
+    return fs_try_delete(name, expected);
+}

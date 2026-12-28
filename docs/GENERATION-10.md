@@ -761,3 +761,48 @@ writers across listing, type and exact byte comparison, sync and rename.
 Even a matching retry syncs the chunk before publishing the head because an
 interrupted writer may have missed that barrier. This probe does not establish
 general non-trapping mutation, truncate or recovery semantics.
+
+### Named durable file mutations on Unix
+
+The patched Profile 0.19 CLI accepts the following intrinsics with
+`capability fs_root` and `effect fs_write authorized_by fs_root`.
+Supply a stable, trusted directory with `--grant-fs fs_root=/absolute/root`.
+
+```text
+fs_try_write_at(name: [byte; up_to 64], expected: u64, offset: u64, data: [byte; up_to 64]) -> u64
+fs_try_truncate(name: [byte; up_to 64], expected: u64, size: u64) -> u64
+fs_try_delete(name: [byte; up_to 64], expected: u64) -> u64
+```
+
+Each name is one byte-exact component. The caller must serialize all
+namespace and file writers from verification through the operation and any
+recovery. Check content or identity under that lock before relying on a
+binding. The expected byte length cannot detect a same-size replacement.
+Deletion uses a pathname under this writer model. No protection against
+an uncooperative writer swapping a binding is claimed.
+
+Positioned writes may extend from an offset at or before EOF. Truncate
+only shrinks or preserves length. A successful write or truncate syncs
+the open file and then the grant directory. Delete syncs the directory.
+No operation makes a multi-call update atomic. Continue to use staged
+replacement for publication.
+
+| Result | Meaning |
+| --- | --- |
+| 0 | Mutation and required barriers completed |
+| 1 | Absent |
+| 2 | Permission denied before mutation |
+| 3 | Unsupported |
+| 4 | Other failure before mutation |
+| 5 | State uncertain after a mutation attempt, barrier failure or failed post-state observation |
+| 6 | Intent recorded without performing I/O on the target |
+| 7 | Length mismatch or changed binding detected on open |
+| 8 | Nonregular file or shared hard link |
+| 9 | Disallowed growth or offset |
+
+After 5, inspect the actual state under the writer lock before deciding
+whether to retry. Missing grants, malformed inputs and unavailable initial
+directory snapshots still fail the call. Existing indexed operations keep
+their contracts. Run `python3 tools/check_file_mutation.py /path/to/mncs`
+for the real-directory tests and the patched model's `fs_resource` tests
+for intent and injected barrier failures.

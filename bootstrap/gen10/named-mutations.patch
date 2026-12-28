@@ -1,0 +1,343 @@
+--- a/crates/mncs-syntax/src/source.rs
++++ b/crates/mncs-syntax/src/source.rs
+@@ -903,6 +903,11 @@
+         content: Box<AstExpr>,
+         span: SourceSpan,
+     },
++    FsTryMutation {
++        operation: String,
++        arguments: Vec<AstExpr>,
++        span: SourceSpan,
++    },
+     /// Granted-filesystem positioned write
+     /// `fs_write_bytes_at(entry, offset, bytes)` (Profile 0.16). Writes
+     /// the view's bytes (at most 64) into the file entry at `entry`
+@@ -1032,6 +1037,7 @@
+             | Self::FsGeneration { span, .. }
+             | Self::FsReadBytesAt { span, .. }
+             | Self::FsCreateFile { span, .. }
++            | Self::FsTryMutation { span, .. }
+             | Self::FsWriteBytesAt { span, .. }
+             | Self::FsListFiles { span, .. }
+             | Self::FsAppendBytesAt { span, .. }
+@@ -2934,7 +2940,7 @@
+                 if self.current_kind() == Some(TokenKind::LeftParen)
+                     && profile_at_least(&self.profile, SOURCE_PROFILE_VERSION_0_8)
+                     && (is_profile08_intrinsic(&name.text)
+-                        || (name.text == "fs_try_create_file"
++                        || (matches!(name.text.as_str(), "fs_try_create_file" | "fs_try_write_at" | "fs_try_truncate" | "fs_try_delete")
+                             && profile_at_least(&self.profile, SOURCE_PROFILE_VERSION_0_19)))
+                 {
+                     return self.intrinsic_selection(name);
+@@ -4089,6 +4095,14 @@
+                 );
+                 None
+             }
++            ("fs_try_write_at", 4) | ("fs_try_truncate", 3) | ("fs_try_delete", 2) => {
++                Some(AstExpr::FsTryMutation { operation: name.text, arguments, span })
++            }
++            ("fs_try_write_at" | "fs_try_truncate" | "fs_try_delete", _) => {
++                self.error("MNP205", "expected name, expected size and operation-specific operands",
++                    vec![TokenKind::RightParen]);
++                None
++            }
+             (op @ ("fs_create_file" | "fs_try_create_file"), 2) => {
+                 let try_create = op == "fs_try_create_file";
+                 if !profile_at_least(&self.profile, SOURCE_PROFILE_VERSION_0_16) {
+--- a/crates/mncs-syntax/src/profile.rs
++++ b/crates/mncs-syntax/src/profile.rs
+@@ -454,7 +454,7 @@
+         max_iteration_nesting: 2,
+         max_iteration_work_product: 1048576,
+         max_vector_lanes: 64,
+-        features: &["raised_sequence_ceiling_4096", "fs_try_create_file"],
++        features: &["raised_sequence_ceiling_4096", "fs_try_create_file", "fs_try_write_at", "fs_try_truncate", "fs_try_delete"],
+     },
+ ];
+
+--- a/crates/mncs-compiler/src/frontend.rs
++++ b/crates/mncs-compiler/src/frontend.rs
+@@ -5342,6 +5342,11 @@
+             calls_in_expr(offset, calls);
+             calls_in_expr(length, calls);
+         }
++        AstExpr::FsTryMutation { arguments, .. } => {
++            for argument in arguments {
++                calls_in_expr(argument, calls);
++            }
++        }
+         AstExpr::FsCreateFile { name, content, .. } => {
+             calls_in_expr(name, calls);
+             calls_in_expr(content, calls);
+@@ -10982,6 +10987,18 @@
+                 env,
+                 diagnostics,
+             ),
++            AstExpr::FsTryMutation { operation, arguments, span } => {
++                let mut operands = Vec::with_capacity(arguments.len());
++                for (position, arg) in arguments.iter().enumerate() {
++                    let binding = if position == 0 || (operation == "fs_try_write_at" && position == 3) {
++                        self.elaborate_fs_name_view(operation, arg, env, diagnostics)?
++                    } else {
++                        self.elaborate_fs_index(operation, arg, env, diagnostics)?
++                    };
++                    operands.push(binding.id.clone());
++                }
++                self.emit_fs_mutation(operation, operands, *span, expected, diagnostics)
++            }
+             AstExpr::FsCreateFile {
+                 try_create,
+                 name,
+--- a/crates/mncs-compiler/src/inventory.rs
++++ b/crates/mncs-compiler/src/inventory.rs
+@@ -478,6 +478,9 @@
+             "filesystem_root_grant",
+             "0.12",
+         ),
++        ("fs_try_write_at", 4, "fs_write", "filesystem_root_grant", "0.19"),
++        ("fs_try_truncate", 3, "fs_write", "filesystem_root_grant", "0.19"),
++        ("fs_try_delete", 2, "fs_write", "filesystem_root_grant", "0.19"),
+         (
+             "fs_try_create_file",
+             2,
+--- a/crates/mncs-model/src/body.rs
++++ b/crates/mncs-model/src/body.rs
+@@ -1134,7 +1134,8 @@
+         "fs_list_files" | "fs_list_count" | "fs_entry_name_at" | "fs_entry_kind_at"
+         | "fs_entry_size_at" | "fs_entry_mtime_at" | "fs_generation" => "fs_list",
+         "fs_read_bytes_at" => "fs_read",
+-        "fs_create_file" | "fs_try_create_file" | "fs_write_bytes_at" | "fs_append_bytes_at" | "fs_mkdir"
++        "fs_try_write_at" | "fs_try_truncate" | "fs_try_delete"
++        | "fs_create_file" | "fs_try_create_file" | "fs_write_bytes_at" | "fs_append_bytes_at" | "fs_mkdir"
+         | "fs_delete_at" | "fs_rename_at" | "fs_sync_at" => "fs_write",
+         _ => "host_read",
+     }
+@@ -1161,7 +1162,9 @@
+         "structured_read_identity" => Some(3),
+         "provider_call" => Some(2),
+         "structured_write" => Some(3),
+-        "structured_publish" => Some(4),
++        "fs_try_delete" => Some(2),
++        "fs_try_truncate" => Some(3),
++        "fs_try_write_at" | "structured_publish" => Some(4),
+         "ed25519_verify" | "fs_read_bytes_at" | "fs_write_bytes_at" => Some(3),
+         _ => None,
+     }
+--- a/crates/mncs-model/src/execution.rs
++++ b/crates/mncs-model/src/execution.rs
+@@ -955,7 +955,7 @@
+         operation_id,
+         "blob_append"
+             | "process_run"
+-            | "fs_create_file" | "fs_try_create_file"
++            | "fs_create_file" | "fs_try_create_file" | "fs_try_write_at" | "fs_try_truncate" | "fs_try_delete"
+             | "fs_write_bytes_at"
+             | "fs_append_bytes_at"
+             | "fs_mkdir"
+@@ -6619,7 +6619,7 @@
+             }
+             if matches!(
+                 operation_id.as_str(),
+-                "fs_create_file" | "fs_try_create_file"
++                "fs_create_file" | "fs_try_create_file" | "fs_try_write_at" | "fs_try_truncate" | "fs_try_delete"
+                     | "fs_write_bytes_at"
+                     | "fs_append_bytes_at"
+                     | "fs_mkdir"
+--- a/crates/mncs-model/src/ssa_execution.rs
++++ b/crates/mncs-model/src/ssa_execution.rs
+@@ -3627,7 +3627,7 @@
+             }
+             if matches!(
+                 operation.as_str(),
+-                "fs_create_file" | "fs_try_create_file"
++                "fs_create_file" | "fs_try_create_file" | "fs_try_write_at" | "fs_try_truncate" | "fs_try_delete"
+                     | "fs_write_bytes_at"
+                     | "fs_append_bytes_at"
+                     | "fs_mkdir"
+--- a/crates/mncs-model/src/fs_resource.rs
++++ b/crates/mncs-model/src/fs_resource.rs
+@@ -674,6 +674,8 @@
+ pub fn fs_view_positions(operation: &str) -> &'static [usize] {
+     match operation {
+         "fs_create_file" | "fs_try_create_file" => &[0, 1],
++        "fs_try_write_at" => &[0, 3],
++        "fs_try_truncate" | "fs_try_delete" => &[0],
+         "fs_write_bytes_at" => &[2],
+         "fs_append_bytes_at" => &[1],
+         "fs_mkdir" => &[0],
+@@ -795,6 +797,85 @@
+     Ok(resolved)
+ }
+
++// Requires a stable root and an exclusive writer across verification and mutation.
++// Length is a precondition, not an identity. Never follow the final component.
++#[cfg(unix)]
++fn mutate_regular(
++    root: &Path, name: &[u8], expected: u64, update: RegularUpdate<'_>,
++    sync: impl Fn(&std::fs::File) -> std::io::Result<()>,
++) -> (u64, &'static str) {
++    use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
++    let failure = |e: std::io::Error| match e.kind() {
++        std::io::ErrorKind::NotFound => (1, "absent"),
++        std::io::ErrorKind::PermissionDenied => (2, "denied"),
++        std::io::ErrorKind::Unsupported => (3, "unsupported"),
++        _ => (4, "failed"),
++    };
++    let path = root.join(rel_os_str(name));
++    let before = match std::fs::symlink_metadata(&path) {
++        Ok(value) => value,
++        Err(e) => return failure(e),
++    };
++    if !before.is_file() || before.nlink() != 1 {
++        return (8, "wrong_kind_or_shared");
++    }
++    if before.len() != expected {
++        return (7, "mismatch");
++    }
++    let directory = match std::fs::File::open(root) {
++        Ok(dir) => dir,
++        Err(e) => return failure(e),
++    };
++    if matches!(update, RegularUpdate::Delete) {
++        if let Err(e) = std::fs::remove_file(&path) {
++            return failure(e);
++        }
++    } else {
++        let file = match std::fs::OpenOptions::new().write(true)
++            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(&path)
++        {
++            Ok(file) => file,
++            Err(e) => return failure(e),
++        };
++        let opened = match file.metadata() {
++            Ok(value) => value,
++            Err(e) => return failure(e),
++        };
++        if opened.dev() != before.dev() || opened.ino() != before.ino()
++            || opened.len() != expected || opened.nlink() != 1 {
++            return (7, "mismatch");
++        }
++        let changed = match update {
++            RegularUpdate::Write(offset, bytes) => {
++                if offset > expected || offset.checked_add(bytes.len() as u64).is_none() {
++                    return (9, "range");
++                }
++                file.write_all_at(bytes, offset)
++            }
++            RegularUpdate::Truncate(size) => {
++                if size > expected {
++                    return (9, "range");
++                }
++                file.set_len(size)
++            }
++            RegularUpdate::Delete => unreachable!(),
++        };
++        if changed.is_err() || sync(&file).is_err() {
++            return (5, "uncertain");
++        }
++    }
++    if sync(&directory).is_err() {
++        return (5, "uncertain");
++    }
++    (0, "durable")
++}
++
++enum RegularUpdate<'a> {
++    Write(u64, &'a [u8]),
++    Truncate(u64),
++    Delete,
++}
++
+ /// Realize one filesystem mutation against an already-matched grant
+ /// (Tranche A: P1-001/P1-002/P1-003, effect `fs_write`). `ints` and
+ /// `views` are the call's operands in position order, already split by
+@@ -859,6 +940,40 @@
+         ))
+     };
+     match operation {
++        "fs_try_write_at" | "fs_try_truncate" | "fs_try_delete" => {
++            let (name, expected, update) = match (operation, ints, views) {
++                ("fs_try_write_at", &[n, off], [name, data]) if data.len() <= FS_WRITE_MAX_BYTES =>
++                    (name, n, RegularUpdate::Write(off, data)),
++                ("fs_try_truncate", &[n, size], [name]) => (name, n, RegularUpdate::Truncate(size)),
++                ("fs_try_delete", &[n], [name]) => (name, n, RegularUpdate::Delete),
++                _ => return Err(FsFail::InvalidRequest("invalid file mutation operands".to_owned())),
++            };
++            check_entry_name(name, operation)?;
++            let detail = match &update {
++                RegularUpdate::Write(off, data) => format!("offset:{off} sha256:{}", sha256_hex(data)),
++                RegularUpdate::Truncate(size) => format!("size:{size}"),
++                RegularUpdate::Delete => "delete".to_owned(),
++            };
++            let (mut code, mut state) = if !realize {
++                (6, "intent")
++            } else {
++                #[cfg(unix)]
++                { mutate_regular(&canonical_root, name, expected, update, std::fs::File::sync_all) }
++                #[cfg(not(unix))]
++                { (3, "unsupported") }
++            };
++            let post = if code == 0 {
++                resnapshot(root, operation).unwrap_or_else(|_| {
++                    code = 5;
++                    state = "uncertain";
++                    snapshot
++                })
++            } else {
++                snapshot
++            };
++            finish(post, u64_value(code), "file_mutation_status",
++                format!("name_sha256:{} expected:{expected} {detail} status:{state}", sha256_hex(name)))
++        }
+         "fs_try_create_file" => {
+             let [name, content] = views else {
+                 return Err(FsFail::InvalidRequest("expected name and content views".to_owned()));
+@@ -1524,6 +1639,48 @@
+         std::fs::remove_dir_all(root).unwrap();
+     }
+
++    #[cfg(unix)]
++    #[test]
++    fn regular_update_barrier_failures_are_uncertain() {
++        let root = test_root("regular-sync");
++        let path = root.join("file");
++        std::fs::write(&path, b"abc").unwrap();
++        let fail = |_: &std::fs::File| Err(std::io::Error::other("injected sync failure"));
++        assert_eq!(mutate_regular(&root, b"file", 3, RegularUpdate::Write(1, b"X"), fail).0, 5);
++        assert_eq!(std::fs::read(&path).unwrap(), b"aXc");
++        let fail_directory = |f: &std::fs::File| {
++            if f.metadata()?.is_dir() {
++                return Err(std::io::Error::other("injected directory sync failure"));
++            }
++            f.sync_all()
++        };
++        assert_eq!(mutate_regular(&root, b"file", 3, RegularUpdate::Truncate(2), fail_directory).0, 5);
++        assert_eq!(std::fs::read(&path).unwrap(), b"aX");
++        assert_eq!(mutate_regular(&root, b"file", 2, RegularUpdate::Delete, fail_directory).0, 5);
++        assert!(!path.exists());
++        std::fs::remove_dir_all(root).unwrap();
++    }
++
++    #[test]
++    fn named_mutations_validate_record_mode_without_changing_bytes() {
++        let root = test_root("regular-intent");
++        let grant = grant_for(&root);
++        let path = root.join("file");
++        std::fs::write(&path, b"abc").unwrap();
++        for (op, ints, views) in [
++            ("fs_try_write_at", vec![3, 1], vec![b"file".to_vec(), b"x".to_vec()]),
++            ("fs_try_truncate", vec![3, 0], vec![b"file".to_vec()]),
++            ("fs_try_delete", vec![3], vec![b"file".to_vec()]),
++        ] {
++            let (value, event) = fs_mutate(op, &grant, &ints, &views, false).unwrap();
++            assert_eq!(u64_of(&value), 6);
++            assert!(event.provenance.contains("status:intent"));
++            assert_eq!(std::fs::read(&path).unwrap(), b"abc");
++            assert!(fs_mutate(op, &grant, &[], &views, true).is_err());
++        }
++        std::fs::remove_dir_all(root).unwrap();
++    }
++
+     fn effect_kind_of(effect: &FsEffect) -> &str {
+         effect.kind.as_str()
+     }
