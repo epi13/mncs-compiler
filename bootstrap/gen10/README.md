@@ -179,6 +179,8 @@ python3 ../compiler/bootstrap/gen10/check_branch_ranges.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_finite_recurrences.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_chain.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_guarded_loops.py target/debug/mncs
+python3 ../compiler/bootstrap/gen10/check_nested.py target/debug/mncs
+python3 ../compiler/bootstrap/gen10/check_chain.py target/debug/mncs crossing
 ```
 
 Binary64 values propagate in at most three closed intervals per value.
@@ -361,3 +363,14 @@ retries once from scratch with unknown loop-carried inputs. Every edge
 still participates in joins. An entry guard can bound the initial state
 and an immutable integer argument can bound the stride. If the retry
 also exceeds its budget, the compiler discards its provisional facts.
+
+Exhausted values can also cross intervening branches. At a join every
+incoming edge must have passed through the same exit. Propagation stops
+at a loop header or an unaccounted predecessor.
+
+For two nested countdowns, Gen-10 checks that the outer state directly
+seeds the inner loop and the inner result directly feeds the outer
+backedge. It verifies both executable counters before multiplying the
+trip counts. Integer bounds cover every intermediate step. Binary64
+updates still round at each step and share the existing replay budget.
+The inner active range applies only on its positive-counter branch.

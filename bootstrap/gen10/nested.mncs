@@ -1,0 +1,65 @@
+mncs 0.13;
+module proofs.nested;
+fn safe(a: [u64; 129]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 0 {
+        iterate j up_to 4 carrying y: u64 = x {
+            next y = y + 1;
+        }
+        next x = y;
+    }
+    return a[x];
+}
+fn short(a: [u64; 128]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 0 {
+        iterate j up_to 4 carrying y: u64 = x {
+            next y = y + 1;
+        }
+        next x = y;
+    }
+    return a[x];
+}
+fn wrap(a: [u64; 129]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 18446744073709551488 {
+        iterate j up_to 4 carrying y: u64 = x {
+            next y = y + 1;
+        }
+        next x = y;
+    }
+    return a[x];
+}
+fn adjusted(a: [u64; 129]) -> (result: u64) {
+    iterate i up_to 32 carrying x: u64 = 0 {
+        iterate j up_to 4 carrying y: u64 = x {
+            next y = y + 1;
+        }
+        next x = y + 1;
+    }
+    return a[x];
+}
+fn grow() -> (result: f64) {
+    iterate i up_to 31 carrying x: f64 = 1.0 {
+        iterate j up_to 33 carrying y: f64 = x {
+            next y = y * 2.0;
+        }
+        next x = y;
+    }
+    return 1.0 / x;
+}
+fn overflow() -> (result: f64) {
+    iterate i up_to 32 carrying x: f64 = 1.0 {
+        iterate j up_to 32 carrying y: f64 = x {
+            next y = y * 2.0;
+        }
+        next x = y;
+    }
+    return 1.0 / x;
+}
+fn tiny() -> (result: f64) {
+    iterate i up_to 18 carrying x: f64 = 1.0 {
+        iterate j up_to 30 carrying y: f64 = x {
+            next y = y / 4.0;
+        }
+        next x = y;
+    }
+    return 1.0 / x;
+}

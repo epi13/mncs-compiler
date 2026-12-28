@@ -1,0 +1,37 @@
+mncs 0.13;
+module proofs.crossing;
+fn doubles() -> (result: f64) {
+ iterate i up_to 32 carrying x: f64 = 1.0 { next x = x * 2.0; }
+ if x < 0.0 { return 0.0; } else {}
+ if x > 1.0 {} else {}
+ iterate j up_to 32 carrying y: f64 = x + 1.0 { next y = y * 2.0; }
+ return y + 1.0;
+}
+fn offsets(a: [u64; 98]) -> (result: u64) {
+ iterate i up_to 32 carrying x: u64 = 0 { next x = x + 1; }
+ if x == 0 { return 0; } else {}
+ if x > 1 {} else {}
+ iterate j up_to 32 carrying y: u64 = x + 1 { next y = y + 2; }
+ return a[y];
+}
+fn overflow() -> (result: f64) {
+ iterate i up_to 32 carrying x: f64 = 1.0 { next x = x * 2.0; }
+ if x < 0.0 { return 0.0; } else {}
+ if x > 1.0 {} else {}
+ iterate j up_to 992 carrying y: f64 = x + 1.0 { next y = y * 2.0; }
+ return y + 1.0;
+}
+fn outside(a: [u64; 97]) -> (result: u64) {
+ iterate i up_to 32 carrying x: u64 = 0 { next x = x + 1; }
+ if x == 0 { return 0; } else {}
+ if x > 1 {} else {}
+ iterate j up_to 32 carrying y: u64 = x + 1 { next y = y + 2; }
+ return a[y];
+}
+fn wrap(a: [u64; 98]) -> (result: u64) {
+ iterate i up_to 32 carrying x: u64 = 18446744073709551550 { next x = x + 1; }
+ if x == 0 { return 0; } else {}
+ if x > 1 {} else {}
+ iterate j up_to 32 carrying y: u64 = x + 1 { next y = y + 2; }
+ return a[y];
+}

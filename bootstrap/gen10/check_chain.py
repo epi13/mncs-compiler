@@ -9,7 +9,8 @@ import sys
 import tempfile
 
 cli = sys.argv[1]
-source = Path(__file__).with_name("chain.mncs")
+fixture = sys.argv[2] if len(sys.argv) > 2 else "chain"
+source = Path(__file__).with_name(f"{fixture}.mncs")
 
 
 def read(command, path):
@@ -89,7 +90,7 @@ with tempfile.TemporaryDirectory() as d:
                 "call",
                 str(source),
                 "--module",
-                "proofs.chain",
+                f"proofs.{fixture}",
                 "--function",
                 name,
                 "--args",
