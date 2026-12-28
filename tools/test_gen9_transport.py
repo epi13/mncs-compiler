@@ -15,6 +15,22 @@ SOURCE = b"mncs 0.18; module example.native; fn value() -> (r: u64) { return 42;
 
 
 class NativeTransport(unittest.TestCase):
+    def test_decimal_lineage_and_tampering(self):
+        import json
+        from unittest.mock import patch
+
+        producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
+        gen9.check_decimal_lineage(producer)
+        with self.assertRaisesRegex(ValueError, "lineage"):
+            gen9.check_decimal_lineage(dict(producer, elf_sha256="wrong"))
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "changed"
+            bad.write_bytes(gen9.DECIMAL.read_bytes() + b" ")
+            with patch.object(gen9, "DECIMAL", bad), self.assertRaisesRegex(ValueError, "receipt drift"):
+                gen9.check_decimal_lineage(producer)
+            with patch.object(gen9, "DECIMAL_SEED", bad), self.assertRaisesRegex(ValueError, "unrecognized"):
+                gen9.build([], TARGET, bad, VM, Path(tmp) / "out")
+
     def test_emitter_location_is_preserved_without_source_disclosure(self):
         wire = dict(ok=False, error_code=1, error_function=0, error_block=0, error_instruction=0)
         prefix = "native vm_emit rejected input: error_code=1 fn=0 blk=0 inst=0"

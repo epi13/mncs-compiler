@@ -15,7 +15,10 @@ PROOF = ROOT / "evidence/gen9-native-20261225/discovery.json"
 TARGET = "mncs:0.2:function:mncs.compiler.discovery.v1::discover"
 # Discovery stays pinned to its own qualification across compiler generations.
 SCANNER_SEED = ROOT / ".build/gen9/stage3.elf"
-SEED = {"9": SCANNER_SEED, "10": gen9.GEN10_SEED}[os.environ.get("MNCS_COMPILER_GENERATION", "9")]
+# Preserve historical installs, but never retry a rejected decimal build
+# with the older compiler. gen9.build checks the selected digest.
+GEN10_COMPILER = gen9.DECIMAL_SEED if (gen9.DECIMAL_SEED.exists() or gen9.DECIMAL_SEED.is_symlink()) else gen9.GEN10_SEED
+SEED = {"9": SCANNER_SEED, "10": GEN10_COMPILER}[os.environ.get("MNCS_COMPILER_GENERATION", "9")]
 
 
 def materialize(vm, std):
@@ -30,6 +33,11 @@ def materialize_scanner(vm, std, receipt, executable, target):
     sources = []
     for i, (label, expected) in enumerate(proof["closure"]):
         raw = ((std if i < 3 else ROOT / "src/compiler") / label[3:]).read_bytes()
+        if i >= 3 and receipt == PROOF and gen9.digest(raw) != expected:
+            # Discovery was qualified independently of later lexer revisions.
+            raw = subprocess.check_output([
+                "git", "show", "1ef66ad463a376e28b3636dfc6a6b4b71da1cbca:src/compiler/" + label[3:]
+            ], cwd=ROOT)
         if gen9.digest(raw) != expected:
             raise ValueError("stale scanner source " + label)
         sources.append((label, raw))

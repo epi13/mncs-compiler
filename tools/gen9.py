@@ -14,6 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 RECEIPT = ROOT / "evidence/gen9-native-20261225/receipt.json"
 GEN10 = ROOT / "evidence/gen10-native/receipt.json"
 GEN10_SEED = ROOT / ".build/gen10/stage3.elf"
+DECIMAL = GEN10.with_name("decimal-rebuild.json")
+DECIMAL_SEED = GEN10_SEED.with_name("decimal.elf")
+DECIMAL_SHA256 = "d97e6ff65101e961f9d52ee7ab7b0c921ed56749cfbc13eaf8d24ec68318c6d0"
+DECIMAL_RECEIPT_SHA256 = "62b75c18a45df05a4b7c2a9fd907885cd2b91dd484f51e77d09ae5973478a361"
 TRANSPORT_TOOLS = ("project_wire", "specialization", "artifact_type", "artifact_layout", "artifact_digest", "c11_cycles", "artifact_identity", "artifact_dag", "artifact_compact", "source_inventory", "source_map", "artifact_walk", "artifact_decode", "artifact_json", "artifact_order", "artifact_schema", "artifact_symbol", "artifact_provenance", "artifact_instruction", "c11_schedule", "c11_arguments", "c11_argument_walk", "c11_integer", "c11_scalar", "c11_rule", "c11_constant", "c11_transfer", "c11_frame", "c11_declaration", "c11_register", "c11_codec_walk", "c11_driver", "c11_wire", "c11_schema", "c11_values", "c11_input", "project_input", "c11_body", "c11_render", "c11_codec_visit")
 
 
@@ -75,6 +79,22 @@ def decode(node):
     return node
 
 
+def check_decimal_lineage(producer):
+    raw = DECIMAL.read_bytes()
+    if digest(raw) != DECIMAL_RECEIPT_SHA256:
+        raise ValueError("decimal rebuild receipt drift")
+    proof = json.loads(raw)
+    first, second = proof["stages"]
+    if (proof["schema"] != "mncs.compiler.decimal-rebuild/1"
+            or proof["base"] != digest(GEN10.read_bytes())
+            or first["compiler_sha256"] != producer["elf_sha256"]
+            or first["target"] != producer["entry_id"]
+            or second["compiler_sha256"] != DECIMAL_SHA256
+            or second["elf_sha256"] != DECIMAL_SHA256
+            or any(first[k] != second[k] for k in ("target", "closure", "c_sha256", "elf_sha256"))):
+        raise ValueError("inconsistent Gen 10 decimal lineage")
+
+
 def build(sources, target, compiler, vm, output, *, producer_identity=None,
           test_declaration=None, gen10=False):
     receipt = json.loads(RECEIPT.read_bytes())
@@ -82,7 +102,15 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None,
         raise ValueError("Gen 9 has no native fixed point")
     producer = receipt["builds"][2]["compiler"]
     binary = compiler.read_bytes()
-    if gen10 or compiler.resolve() == GEN10_SEED:
+    if compiler.absolute() == DECIMAL_SEED and digest(binary) != DECIMAL_SHA256:
+        raise ValueError("unrecognized Gen 10 decimal compiler")
+    if digest(binary) == DECIMAL_SHA256:
+        check_decimal_lineage(producer)
+        # This closure is an archived snapshot plus a source correction.
+        # Use the exact executable identity, never the unmodified revision.
+        revision = None
+        producer_identity = "sha256:" + DECIMAL_SHA256
+    elif gen10 or compiler.resolve() == GEN10_SEED:
         proof = json.loads(GEN10.read_bytes())
         first, second = proof["stages"]
         if (proof["schema"] != "mncs.compiler.gen10-rebuild/1"

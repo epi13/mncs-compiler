@@ -491,3 +491,29 @@ and 192 short-input checks. These suites use the pinned files compiler.
 The separate direct fold test runs through the installed Gen-10 application
 runner and bypasses the files compiler. These measurements do not establish
 compiler self-construction or authorize promotion.
+
+### Native decimal literals (MNCS-COMPILER-89053DBC555F)
+
+The historical Gen-10 stage3 eagerly casts both signed exponent branches to
+u64. The corrected compiler selects the signed magnitude before conversion.
+Rebuild the archived closure with just this correction using the pinned
+Gen-9 seed, VM, standard library, Git history and GCC from the receipts.
+Run from the compiler root with sibling VM, Test and stdlib checkouts.
+
+```sh
+set -e
+vm=../mncs-vm/target/release/mncs-vm
+python3 tools/rebuild_decimal.py --seed .build/gen9/stage3.elf --vm "$vm" \
+  --std ../mncs-stdlib/library/std --work .build/decimal-replay
+cmp .build/decimal-replay/proof.json evidence/gen10-native/decimal-rebuild.json
+python3 tools/check_decimal.py --compiler .build/decimal-replay/second/stage3.elf \
+  --vm "$vm" --projects ..
+mkdir -p .build/gen10
+install -m755 .build/decimal-replay/second/stage3.elf .build/gen10/decimal.elf
+```
+
+Use a fresh work directory for each replay. With MNCS_COMPILER_GENERATION=10
+discovery prefers decimal.elf when installed. Explicit stage3.elf callers
+still get the historical binary. The check restores literals in a temporary
+VM scalar test and checks exact bits for nine examples. This qualifies that
+workload only. The rebuild still uses the Python C emitter and GCC.
