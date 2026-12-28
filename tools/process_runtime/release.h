@@ -1,3 +1,4 @@
+#include <errno.h>
 // Cooperative launch in a fresh, private working directory. The supervisor
 // creates go only after acquiring the contained child. Never execute a command.
 static int wait_for_release(const char *name) {
@@ -17,4 +18,4 @@ static int wait_for_release(const char *name) {
     return 0;
 }
 
-static int released(void) { return wait_for_release("go"); }
+static inline int released(void) { return wait_for_release("go"); }

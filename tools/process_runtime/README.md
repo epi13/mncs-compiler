@@ -100,3 +100,14 @@ the launcher separator. The executable still rejects any caller-supplied
 arguments. Without the macro, the application receives no arguments.
 The Index page worker uses this to distinguish continuation frames from
 legacy unframed bytes without interpreting document contents as commands.
+
+### Ordered groups
+
+Run python3 -B tools/process_runtime/check_group.py "$VM_REPO" "$STDLIB_LIBRARY"
+with the patched Linux bootstrap runner on PATH as mncs-gen10. Workers
+must all arrive before they can publish in reverse order. The 16-child
+case checks 32 KiB across both streams, a nonzero exit and ordered
+results. A separate live guard consumes one of the 16 provider slots,
+forcing the group to cancel and reap the first 15 children after the
+last start is refused. The test also covers full cancellation and
+effect-free refusal of undersized allowances.
