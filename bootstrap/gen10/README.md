@@ -176,6 +176,7 @@ python3 ../compiler/bootstrap/gen10/check_region_ranges.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_guarded_ranges.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_finite_guards.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_branch_ranges.py target/debug/mncs
+python3 ../compiler/bootstrap/gen10/check_finite_recurrences.py target/debug/mncs
 ```
 
 Binary64 values propagate in at most three closed intervals per value.
@@ -338,3 +339,12 @@ drops edge refinements above 256 values and falls back to the baseline
 ranges if the worklist exceeds 16 visits per block on average. Floating-point
 edges use the existing bounded fixed-point iteration. No partial traversal
 can supply evidence.
+
+### Counted floating-point loops
+
+For a verified countdown with a known initial range, Gen-10 replays the
+binary64 update with rounding at each step. Early returns use the union of
+active states. Only counter exhaustion receives the final range. Replay
+skips bodies with more than 16 bounded loops and shares 65,536 work units
+across a body. An opaque update, possible overflow or insufficient budget
+discards that replay. Ordinary dataflow and runtime checks still apply.

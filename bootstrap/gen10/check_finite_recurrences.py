@@ -1,0 +1,175 @@
+"""Check finite updates separately from active and exhausted return paths."""
+
+from collections import Counter
+import copy
+import json
+import math
+import operator
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+cli = sys.argv[1]
+source = Path(__file__).with_name("finite_recurrences.mncs")
+
+
+def read(command, path):
+    return json.loads(subprocess.check_output([cli, command, str(path)], timeout=120))
+
+
+def floats(records):
+    return [r for r in records if "float-finite:" in r["identity"]]
+
+
+program = json.loads(read("canonicalize", source)["json"])
+regions = {f["name"]: f["body"]["bounded_iterations"][0] for f in program["functions"]}
+records = read("obligations", source)["obligations"]
+verification = subprocess.run(
+    [cli, "verify", str(source)], capture_output=True, timeout=120
+)
+if verification.returncode != 1 or Counter(
+    (r["obligation"], r["status"]) for r in json.loads(verification.stdout)
+) != Counter((r["identity"], r["status"]) for r in records):
+    raise SystemExit(
+        "Unresolved float guards must retain matching verification records"
+    )
+
+expected = Counter()
+for name in ("grow", "limit", "varied", "early", "rounded", "overflow", "opaque"):
+    expected[
+        name, "update", "UNKNOWN" if name in ("overflow", "opaque") else "PASS"
+    ] += 1
+    if name not in ("overflow", "opaque"):
+        expected[name, "exit", "UNKNOWN" if name == "rounded" else "PASS"] += 1
+expected["early", "active", "UNKNOWN"] += 1
+actual = Counter()
+for r in floats(records):
+    _, name, block, _ = r["subject"].split("::")
+    loop = regions[name]
+    phase = (
+        "exit"
+        if block == loop["exit"]
+        else "update"
+        if block == loop["backedge"]
+        else "active"
+    )
+    actual[name, phase, r["status"]] += 1
+    if bool(r.get("fallback")) != (r["status"] == "UNKNOWN"):
+        raise SystemExit(f"Unexpected fallback {r}")
+if actual != expected:
+    raise SystemExit(f"Missing {expected - actual}, unexpected {actual - expected}")
+
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / "args.json"
+    for name, values, answer in [
+        ("grow", [], 2.0**32 + 1),
+        ("limit", [], 2.0**1022),
+        ("overflow", [], None),
+        ("rounded", [], None),
+        ("varied", [True, False] * 16, 1.0 / 48),
+        ("early", [False] * 32, 1.0 / 32),
+        ("early", [True] * 32, None),
+    ]:
+        args = (
+            [{"sequence": {"values": [{"boolean": {"value": x}} for x in values]}}]
+            if values
+            else []
+        )
+        path.write_text(json.dumps(args), encoding="ascii")
+        result = subprocess.run(
+            [
+                cli,
+                "call",
+                str(source),
+                "--module",
+                "proofs.recurrences",
+                "--function",
+                name,
+                "--args",
+                str(path),
+                "--step-budget",
+                "50000",
+            ],
+            capture_output=True,
+            timeout=120,
+        )
+        call = json.loads(result.stdout)["call"]
+        if answer is None:
+            op = "mul" if name == "overflow" else "div"
+            if (
+                result.returncode != 1
+                or call["status"] != "runtime_failure"
+                or f"float {op}" not in call["failure_reason"]
+            ):
+                raise SystemExit(f"Missing {name} trap {call}")
+        elif result.returncode or call["returned"][0]["float"][
+            "bits"
+        ] != int.from_bytes(struct.pack(">d", answer), "big"):
+            raise SystemExit(f"Wrong binary64 result {name} {call}")
+
+    # Preserve the annotation while changing the executable counter.
+    altered = copy.deepcopy(program)
+    body = next(f["body"] for f in altered["functions"] if f["name"] == "limit")
+    pre = next(b for b in body["blocks"] if b["id"] == regions["limit"]["preheader"])
+    length = pre["terminator"]["branch"]["arguments"][1]
+    init = next(op for op in pre["operations"] if op["results"][0]["id"] == length)
+    init["kind"]["constant"]["value"] = 1024
+    path.write_text(json.dumps(altered), encoding="utf-8")
+    checks = [
+        r["status"]
+        for r in floats(read("obligations", path)["obligations"])
+        if "::limit::" in r["subject"]
+    ]
+    if checks != ["UNKNOWN", "UNKNOWN"]:
+        raise SystemExit(f"Counter mismatch trusted {checks}")
+print(
+    "Verified 13 recurrence obligations, four exact results, three traps and altered trip count"
+)
+lines = ["mncs 0.13;", "module proofs.floatsweep;"]
+expected = {}
+for op, fn in [
+    ("+", operator.add),
+    ("-", operator.sub),
+    ("*", operator.mul),
+    ("/", operator.truediv),
+]:
+    for delta in [0.5, 2.0, 1.0e307]:
+        for n in [17, 32, 128, 1023, 1024]:
+            name = "f" + str(len(expected))
+            lines.append(
+                f"fn {name}() -> (result: f64) {{ iterate k up_to {n} carrying s: f64 = 1.0 {{ next s = s {op} {delta}; }} return s; }}"
+            )
+            x = 1.0
+            for _ in range(n):
+                x = fn(x, delta)
+                if not math.isfinite(x):
+                    break
+            expected[name] = "PASS" if math.isfinite(x) else "UNKNOWN"
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / "sweep.mncs"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    observed = Counter(
+        (r["subject"].split("::")[1], r["status"])
+        for r in floats(read("obligations", path)["obligations"])
+    )
+    if observed != Counter(expected.items()):
+        raise SystemExit(
+            f"Unexpected arithmetic results {observed - Counter(expected.items())}, missing {Counter(expected.items()) - observed}"
+        )
+    update = "s" + " + 1.0" * 36
+    path.write_text(
+        f"""mncs 0.13;
+module proofs.floatsweep;
+fn large() -> (result: f64) {{
+    iterate k up_to 1024 carrying s: f64 = 1.0 {{ next s = {update}; }}
+    return s + 1.0;
+}}
+""",
+        encoding="utf-8",
+    )
+    checks = [r["status"] for r in floats(read("obligations", path)["obligations"])]
+    if checks != ["UNKNOWN"] * 37:
+        raise SystemExit(f"Unexpected budget fallback {checks}")
+print("Verified 60 binary64 cases and bounded replay fallback")

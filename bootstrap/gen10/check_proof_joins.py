@@ -25,8 +25,9 @@ for name in ("split", "split_loop"):
 for name in ("zero_arm", "bad_pair", "cancellation"):
     expected[name, "PASS", "language-binary64-finite"] = 2 if name == "cancellation" else 1
     expected[name, "UNKNOWN", "symbolic-float-finite"] = 1
-for name in ("pole", "unstable", "risk", "growing"):
-    expected[name, "UNKNOWN", "symbolic-float-finite"] = 2 if name == "growing" else 1
+for name in ("pole", "unstable", "risk"):
+    expected[name, "UNKNOWN", "symbolic-float-finite"] = 1
+expected["growing", "PASS", "language-binary64-finite"] = 2
 for name in ("bounds", "outside"):
     expected[name, "PASS", "language-range-arithmetic-sound"] = 1
 expected["bounds", "PASS", "language-exact-sequence-range"] = 1
