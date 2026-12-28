@@ -24,3 +24,18 @@ successfully. No production correctness failure was observed. A diagnostic
 that identifies the unsupported comparison and its source location would
 make similar test failures easier to isolate. This finding makes no claim
 that the language requires general sequence equality.
+
+## Single-source diagnostic evidence
+
+Add `--source-context` to the command above to print a second stderr line
+of JSON. The pinned Gen 10 stage3 reports line 5, byte column 12 (both
+one-based), span `a == b`. The preceding text shows both parameters
+declared as `[u64; up_to 512]`. The rejected build exits 1 without publishing.
+
+The opt-in excerpt can contain private source. It includes up to two prior
+lines plus the current line prefix (512 bytes total) and up to 256 bytes
+of the span. The CLI omits it for multiple sources, invalid offsets or
+a span slice that cannot decode as UTF-8. The default message is unchanged.
+This is partial diagnostic coverage. The emitter still lacks typed operand
+details and a source identity for multi-file errors. The excerpt makes no
+inference about types, rejection cause or supported operators.

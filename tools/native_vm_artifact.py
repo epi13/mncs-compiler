@@ -1005,6 +1005,10 @@ def _provenance(root, source, closure, multi, modules, generics, producer, ssa_p
 class EmitterRejection(ValueError):
     """The native emitter returned a negative verdict."""
 
+    def __init__(self, message, detail=None):
+        super().__init__(message)
+        self.detail = detail
+
 
 def _failure_location(detail):
     # Project offsets can belong to a dependency. Never slice the root source
@@ -1048,7 +1052,8 @@ def package_native_vm_artifact(
             f"fn={vm_emit_result.get('error_function')} "
             f"blk={vm_emit_result.get('error_block')} "
             f"inst={vm_emit_result.get('error_instruction')}"
-            + _failure_location(vm_emit_result.get("error_detail"))
+            + _failure_location(vm_emit_result.get("error_detail")),
+            vm_emit_result.get("error_detail"),
         )
 
     mod_start = vm_emit_result["module_name_start"]

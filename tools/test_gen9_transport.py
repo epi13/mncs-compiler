@@ -15,6 +15,50 @@ SOURCE = b"mncs 0.18; module example.native; fn value() -> (r: u64) { return 42;
 
 
 class NativeTransport(unittest.TestCase):
+    @unittest.skipUnless(gen9.GEN10_SEED.is_file(), "Gen 10 ELF required")
+    def test_slot_rejection_context_requires_opt_in(self):
+        import json
+        import subprocess
+        root = gen9.ROOT
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "unused.json"
+            cmd = [sys.executable, gen9.__file__, "--compiler", gen9.GEN10_SEED,
+                   "--vm", VM, "--output", output, "--target",
+                   "mncs:0.2:function:mncs.compiler.pressure.slot_equality::same",
+                   root / "pressure/repro/ssa-slot-equality.mncs"]
+            for enabled in (False, True):
+                run = subprocess.run(cmd + (["--source-context"] if enabled else []),
+                                     capture_output=True, text=True, timeout=200)
+                self.assertEqual(run.returncode, 1, run.stderr)
+                self.assertFalse(output.exists())
+                lines = run.stderr.splitlines()
+                self.assertEqual(len(lines), 1 + enabled, run.stderr)
+                self.assertTrue(lines[0].endswith("source_bytes=[138,144)"))
+                self.assertNotIn("a == b", lines[0])
+                if enabled:
+                    context = json.loads(lines[1])
+                    self.assertEqual((context["line"], context["byte_column"], context["span"]),
+                                     (5, 12, "a == b"))
+                    self.assertEqual(context["preceding"].count("[u64; up_to 512]"), 2)
+
+    def test_rejection_context_is_bounded_and_single_source(self):
+        source = "hidden\nfirst\nsecond\nπ == x".encode()
+        start = source.index(b"==")
+        detail = dict(source_start=start, source_end=len(source))
+        sources = [("root", source)]
+        self.assertEqual(gen9.rejection_context(sources, detail),
+                         dict(line=4, byte_column=4, preceding="first\nsecond\nπ ",
+                              span="== x", truncated=False))
+        self.assertIsNone(gen9.rejection_context(sources * 2, detail))
+        for pair in [(False, 1), (0, True), (-1, 2), (3, 3), (4, 2),
+                     (start - 2, start), (0, len(source) + 1)]:
+            self.assertIsNone(gen9.rejection_context(
+                sources, dict(source_start=pair[0], source_end=pair[1])))
+        long = gen9.rejection_context([("x", b"x" * 1024)],
+                                      dict(source_start=600, source_end=1024))
+        self.assertEqual((len(long["preceding"]), len(long["span"]), long["truncated"]),
+                         (512, 256, True))
+
     def test_divmod_lineage_and_wrong_named_binary(self):
         import json
         from unittest.mock import patch

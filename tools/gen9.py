@@ -197,6 +197,27 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None,
                     **({"test_binding": binding} if binding else {}))
 
 
+def rejection_context(sources, detail):
+    """Display bounded source evidence only when the span has one possible owner."""
+    if len(sources) != 1 or not isinstance(detail, dict):
+        return None
+    source = sources[0][1]
+    start, end = detail.get("source_start"), detail.get("source_end")
+    if type(start) is not int or type(end) is not int or not 0 <= start < end <= len(source):
+        return None
+    line_start = source.rfind(b"\n", 0, start) + 1
+    # Include at most two preceding lines (often a parameter declaration).
+    before = source[max(0, start - 512):start].rsplit(b"\n", 3)[-3:]
+    try:
+        return dict(line=source.count(b"\n", 0, start) + 1,
+                    byte_column=start - line_start + 1,
+                    preceding=b"\n".join(before).decode(errors="replace"),
+                    span=source[start:min(end, start + 256)].decode(),
+                    truncated=end - start > 256)
+    except UnicodeDecodeError:
+        return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compiler", type=Path, default=ROOT / ".build/gen9/stage3.elf")
@@ -204,12 +225,18 @@ def main():
     parser.add_argument("--target", required=True, help="Fully qualified mncs:0.2:function identity")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("sources", type=Path, nargs="+", help="Dependency order, root last")
+    parser.add_argument("--source-context", action="store_true",
+                        help="Show local source excerpts on single-file emitter rejection")
     args = parser.parse_args()
     sources = [(f"{i:02d}_{p.name}", p.read_bytes()) for i, p in enumerate(args.sources)]
     try:
         result = build(sources, args.target, args.compiler, args.vm, args.output)
     except EmitterRejection as exc:
         print(exc, file=sys.stderr)
+        if args.source_context:
+            context = rejection_context(sources, exc.detail)
+            if context:
+                print(json.dumps(context, ensure_ascii=True), file=sys.stderr)
         raise SystemExit(1) from None
     print(json.dumps(result))
 
