@@ -190,8 +190,10 @@ python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" 
 
 ## Standalone source-to-ELF constructor (Linux AMD64)
 
-Use the session parent pinned by build_full_image.py, the archival VM
-admission CLI, and the VM sources at 3b54504. From the compiler root,
+Use the pinned paged-index parent, the archival VM admission CLI, and
+the VM sources at 3b54504. The [constructor receipt](../../evidence/gen10-native/constructor-128.json)
+records the 31-module closure, admitted artifact, translation unit and
+linked executable. The session parent remains supported. From the compiler root,
 with a fresh export directory, run
 
 ```sh

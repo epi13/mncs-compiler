@@ -430,7 +430,7 @@ def check_compact(raw, emit, code, root):
     print("compact sparse IDs, 10 invalid operands and long blocks passed", flush=True)
 
 
-def check_long_chain(files, emit, root):
+def check_long_chain(files, emit, root, constructor):
     source = root / "chain.mncs"
     target = "mncs:0.2:function:mncs.compiler.live.native_pressure::chain"
     template = (ROOT / "tests/fixtures/native_pressure.mncs").read_text()
@@ -452,7 +452,13 @@ def check_long_chain(files, emit, root):
         if not code or len(code) > 4096:
             raise ValueError(("long chain emission", n))
         exe = root / f"chain{n}"
-        exe.write_bytes(code)
+        if constructor:
+            subprocess.run([constructor.resolve(), source, target, pin, exe],
+                           env={"PATH": ""}, check=True, timeout=90)
+            if exe.read_bytes() != code:
+                raise ValueError(("standalone chain differs", n))
+        else:
+            exe.write_bytes(code)
         exe.chmod(0o700)
         for a in (0, 1, 123, 1 << 63, MASK):
             for b in (0, 456, MASK):
@@ -584,7 +590,7 @@ def main():
             request.write_bytes(struct.pack("<Q", len(image))+image+struct.pack("<Q", 32)+image[8:40])
             return subprocess.check_output([args.emitter.resolve(), request], timeout=10)
 
-        check_long_chain(args.files, emit, root)
+        check_long_chain(args.files, emit, root, args.constructor)
         check_generic_pages(args.files, root, emit, args)
         for name, (pin, elf) in PINS.items():
             providers = []
