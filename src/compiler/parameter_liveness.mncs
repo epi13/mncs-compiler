@@ -1,0 +1,53 @@
+mncs 0.19;
+module mncs.compiler.parameter_liveness.v1;
+
+// Instruction operands, control decisions and returns are always live.
+// A live block parameter also needs its argument on every incoming edge.
+record Live { bits: [u64;128], changed: bool, ok: bool }
+
+fn has(s: Live, id: u64) -> (result: bool) {
+    let one: u64 = 1;
+    return (s.bits[id/64] & (one << (id%64))) != 0;
+}
+
+fn mark(s: Live, id: u64) -> (result: Live) {
+    if has(s,id) { return s; }
+    let one: u64 = 1;
+    let word: u64 = s.bits[id/64] | (one << (id%64));
+    return Live { ..s, bits: replace(s.bits,id/64,word), changed: true };
+}
+
+fn propagate(items: [u64; up_to 4096], first: bool, initial: Live) -> (result: Live) {
+    iterate chunk up_to 4 carrying page: Live = initial {
+        iterate i up_to 1024 carrying step: Live = page {
+            let j: u64 = chunk*1024+i;
+            if j >= items.len { return step; }
+            let dst: u64 = items[j]/8192;
+            if dst >= 8192 || (first && dst != 0) { return Live { ..step, ok: false }; }
+            let src: u64 = items[j]%8192;
+            next step = match first || has(step,dst) {
+                true => mark(step,src),
+                false => step
+            };
+        }
+        next page = step;
+    }
+    return page;
+}
+
+fn mask(roots: [u64; up_to 4096], edges: [u64; up_to 4096]) -> (result: [byte; up_to 1024]) {
+    iterate round up_to 1024 carrying state: Live = Live { bits: [0;128], changed: false, ok: true } {
+        let first: bool = round == 0;
+        let items: [u64; up_to 4096] = select(first,roots,edges);
+        let page: Live = propagate(items,first,Live { ..state, changed: false });
+        if !page.ok { return []; }
+        if !first && !page.changed {
+            iterate k up_to 1024 carrying out: [byte;1024] = [0;1024] {
+                next out = replace(out,k,((page.bits[k/8] >> ((k%8)*8)) & 255) as byte);
+            }
+            return out;
+        }
+        next state = page;
+    }
+    return [];
+}

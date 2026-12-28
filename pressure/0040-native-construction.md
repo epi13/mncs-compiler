@@ -156,3 +156,20 @@ The released file compiler and linked constructor still use the
 individually admitted source export. The 1024, 1025, 1040 and 2048
 record regressions exercise forward and reverse provider order and
 reject cross-module substitutions even when names and layouts match.
+
+## Combined constructor admission
+
+The MNCS parameter liveness pass removes 57,470 unused block parameters
+and their corresponding incoming arguments from the combined project.
+The expanded module shrank from 9,060,782 to 7,974,319 nodes. The
+unmodified VM admitted the result. Each instruction and its inputs stay
+in the graph, including checked operations. An exhausted analysis budget
+leaves the function unchanged.
+
+The standalone adapter now calls construct_project once. Source compilation,
+image sealing, decoding and ELF emission share the same admitted module.
+With PATH empty, 22 pinned ELF checks passed 25,696 comparisons and
+352 short-input refusals. See evidence/gen10-native/combined-constructor.json.
+This covers the bounded Linux AMD64 scalar profile. Regeneration still
+requires the pinned parent, Python graph transport and C backend, and
+Clang. The constructor cannot yet regenerate itself.

@@ -1,8 +1,8 @@
-// Paged transport for the admitted --sources --raw export.
+// Paged transport for the admitted --native-project --raw export.
 // Keep generated types private to this translation unit.
 #define _POSIX_C_SOURCE 200809L
 #define main mncs_source_transport
-#include "full.c"
+#include "project.c"
 #undef main
 #include "source_stage.h"
 
@@ -28,7 +28,7 @@ static size_t read_source(const char *path, uint8_t *buf, size_t cap) {
     return fclose(fp) || bad ? 0 : n;
 }
 
-int compile_project(char **paths, int count, char *target, uint8_t image[4096], size_t *len) {
+int compile_project(char **paths, int count, char *target, uint8_t pin[32], uint8_t code[4096], size_t *len) {
     if (count < 1 || count > 64) return 2;
     static mncs_rec_1 files[64];
     static char keys[64][257];
@@ -50,9 +50,9 @@ int compile_project(char **paths, int count, char *target, uint8_t image[4096], 
             pages[used++] = (mncs_seq_0){n-off < 1024 ? n-off : 1024, buf+off};
     }
     mncs_seq_0 result = mncs_fn_0((mncs_seq_2){count, files}, (mncs_seq_3){used, pages},
-        (mncs_seq_0){strlen(target), (uint8_t *)target});
+        (mncs_seq_0){strlen(target), (uint8_t *)target}, (mncs_seq_0){32, pin});
     if (!result.len || result.len > 4096) return 4;
-    memcpy(image, result.data, result.len);
+    memcpy(code, result.data, result.len);
     *len = result.len;
     return 0;
 }

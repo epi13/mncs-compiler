@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
 
 import gen9
 import mncs_c11_backend as c11
@@ -88,6 +89,25 @@ def main():
     binary = args.compiler.read_bytes()
     if gen9.digest(binary) != expected:
         parser.error("compiler does not match the verified session parent")
+    with tempfile.TemporaryDirectory() as tmp:
+        optimizer = None
+        if args.native_project and not args.check_project:
+            helper = Path(tmp) / "mask"
+            stage = argparse.Namespace(**vars(args))
+            stage.output, stage.export_c, stage.native_project = helper, None, None
+            source = (ROOT / "src/compiler/parameter_liveness.mncs").read_bytes()
+            receipt = build(stage, [("00_parameter_liveness.mncs", source)],
+                            "mncs:0.2:function:mncs.compiler.parameter_liveness.v1::mask",
+                            binary, expected)
+            subprocess.run([sys.executable, "-B", ROOT / "tools/check_parameter_transport.py",
+                            helper], check=True)
+            optimizer = helper, receipt
+        report = build(args, files, target, binary, expected, optimizer)
+        if report:
+            print(json.dumps(report))
+
+
+def build(args, files, target, binary, expected, optimizer=None):
     request, hashes = gen9.project_snapshot(files, target)
     entry = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]["entry_id"]
     with tempfile.TemporaryDirectory() as tmp:
@@ -115,6 +135,12 @@ def main():
                 print(json.dumps(report, indent=2), file=stream)
             print(json.dumps(counts))
             return
+        extra = {}
+        if optimizer:
+            from parameter_transport import project_parameters
+            helper, receipt = optimizer
+            removed = project_parameters(value, helper, work / "edges")
+            extra.update(parameter_liveness=receipt, removed_parameters=removed)
         product = gen9.package_native_vm_artifact(
             value, files[-1][1], allow_multi_module=True, closure_source_digests=hashes,
             producer_identity="sha256:" + expected, producer_entry=entry,
@@ -136,9 +162,9 @@ def main():
         with args.output.open("xb") as stream:
             stream.write(native.read_bytes())
         args.output.chmod(0o700)
-        print(json.dumps(dict(artifact=product["artifact_id"], sha256=gen9.digest(native.read_bytes()),
+        return dict(**extra, artifact=product["artifact_id"], sha256=gen9.digest(native.read_bytes()),
                               parent=expected, closure=hashes, cc=args.cc, raw=args.raw, target=target,
-                              translation_unit=gen9.digest(code.read_bytes()))))
+                              translation_unit=gen9.digest(code.read_bytes()))
 
 
 if __name__ == "__main__":
