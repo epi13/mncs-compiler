@@ -68,3 +68,23 @@ preserved the existing file. The later e1b9246 typed, binary application
 and staged runs produced the same fold executable and additionally
 qualified internal calls. The direct source run covered fold only.
 Construction memory remains high.
+
+## Direct power loop with internal calls
+
+The same source application at 079d957 ran through two release runners
+under a 12 GiB limit, one CPU and no swap. Both used jemalloc with two
+arenas and 100 ms dirty and muzzy decay. Reproduce with
+`python3 -B tools/native_image/check_source.py VM STDLIB power --application`
+using the VM checkout and standard library directory as the two paths.
+
+| Gen-10 runner | Wall time | Peak RSS (KiB) |
+| --- | ---: | ---: |
+| Installed | 10:02.12 | 11,260,844 |
+| Rebuilt with the ca20dfe bootstrap patches | 9:33.10 | 5,368,772 |
+
+Both emitted the same 1,014-byte executable with SHA-256
+22a8fc8c36130171982593c9b83b791b6ec43a32270d432c0a69b292af2f050e.
+Each passed 1,168 operand pairs and refused 16 short records. These are
+single observations across different runner builds. They do not isolate
+the effect of the admission change. Direct source construction bypassed
+the staged files compiler but still required the Gen-10 bootstrap.
