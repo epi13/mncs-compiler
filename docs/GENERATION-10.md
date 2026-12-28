@@ -514,8 +514,9 @@ install -m755 .build/decimal-replay/second/stage3.elf .build/gen10/decimal.elf
 
 Use a fresh work directory for each replay. With MNCS_COMPILER_GENERATION=10
 discovery uses decimal.elf when installed without integer.elf. Explicit stage3.elf callers
-still get the historical binary. The check restores literals in a temporary
-VM scalar test and checks exact bits for nine examples. This qualifies that
+still get the historical binary. The check requires the VM scalar suite with direct floating-point literals
+and a signed minimum written as -9223372036854775808. It compiles all three
+checked-in scalar tests unchanged and checks exact bits for nine examples. This qualifies that
 workload only. The rebuild still uses the Python C emitter and GCC.
 
 ### Native integer boundaries (CP-0041)

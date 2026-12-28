@@ -54,22 +54,12 @@ def verify(compiler, vm, projects):
             bits = int.from_bytes(struct.pack(">d", float(literal)), "big")
             if result != [{"FloatBits": bits}]:
                 raise ValueError(f"wrong bits for {literal}: {result}")
-        # Restore literals in a scratch copy. Keep the VM checkout untouched.
         vmroot = projects / "mncs-vm"
         suite = projects / "mncs-test/native/mncs/test"
-        raw = (vmroot / "tests/native/scalar_tests.mncs").read_text()
-        for old, new in [
-            ("(n3 as f64) / (n2 as f64)", "1.5"),
-            ("(n5 as f64) / (n2 as f64)", "2.5"),
-            ("(n4 as f64)", "4.0"),
-            ("(n1 as f64)", "1.0"),
-        ]:
-            if old not in raw:
-                raise ValueError("VM fixture changed: " + old)
-            raw = raw.replace(old, new)
-        path = scratch / "scalar_tests.mncs"
-        path.write_text(raw)
-        fn = "mncs.vm.tests.scalar::float_and_byte_seq_compare"
+        path = vmroot / "tests/native/scalar_tests.mncs"
+        raw = path.read_bytes()
+        if not all(f"types.float_value({v})".encode() in raw for v in ("1.5", "2.5")):
+            raise ValueError("missing VM scalar literals")
         paths = [
             suite / "assertions.mncs",
             suite / "suite.mncs",
@@ -77,29 +67,38 @@ def verify(compiler, vm, projects):
             vmroot / "src/vm/scalar.mncs",
             path,
         ]
-        _, sources, selected, test = selected_snapshot(
-            paths, materialize(vm, projects / "mncs-stdlib/library/std"), "mncs:0.2:function:" + fn
-        )
-        if not selected or not test:
-            raise ValueError("VM scalar test not selected")
-        answer = execute("scalar", sources, fn, test)
-        if len(answer) != 1:
-            raise ValueError("expected one TestResult")
-        fields = dict(answer[0]["Record"]["fields"])
-        if fields["verdict"]["Finite"][
-            "variant_id"
-        ] != "mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS" or any(
-            fields[k]["Integer"]["value"] != v
-            for k, v in {
-                "assertions": 1,
-                "failures": 0,
-                "verdict_code": 0,
-                "failure_code": 0,
-                "assertion_code": 20103,
-            }.items()
+        scanner = materialize(vm, projects / "mncs-stdlib/library/std")
+        for key, name, code in (
+            ("unsigned", "unsigned_arithmetic_intents", 20101),
+            ("signed", "signed_arithmetic_and_comparisons", 20102),
+            ("scalar", "float_and_byte_seq_compare", 20103),
         ):
-            raise ValueError("VM scalar test did not pass")
-        results["scalar"]["snapshot"] = [(label, gen9.digest(raw)) for label, raw in sources]
+            fn = "mncs.vm.tests.scalar::" + name
+            inventory, sources, selected, test = selected_snapshot(
+                paths, scanner, "mncs:0.2:function:" + fn
+            )
+            if not selected or not test:
+                raise ValueError("VM scalar test not selected")
+            if inventory[-1]["source_sha256"] != gen9.digest(raw):
+                raise ValueError("VM scalar fixture changed during discovery")
+            answer = execute(key, sources, fn, test)
+            if len(answer) != 1:
+                raise ValueError("expected one TestResult")
+            fields = dict(answer[0]["Record"]["fields"])
+            if fields["verdict"]["Finite"][
+                "variant_id"
+            ] != "mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS" or any(
+                fields[k]["Integer"]["value"] != v
+                for k, v in {
+                    "assertions": 1,
+                    "failures": 0,
+                    "verdict_code": 0,
+                    "failure_code": 0,
+                    "assertion_code": code,
+                }.items()
+            ):
+                raise ValueError("VM scalar test did not pass")
+            results[key]["snapshot"] = [(label, gen9.digest(raw)) for label, raw in sources]
     return results
 
 
