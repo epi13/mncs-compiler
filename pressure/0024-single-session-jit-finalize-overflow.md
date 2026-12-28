@@ -2,7 +2,7 @@
 
 ID: CP-0024
 
-Status: open
+Status: verified on Language 6a3f6907e4ac (Linux x86_64)
 
 Category: backend
 
@@ -222,3 +222,25 @@ printf '%s\n' '{"execution_status":true}' | .bootstrap/target/release/mncs-compi
 Require a successful exit, exactly one retained session and a true
 `retained_by_module["mncs.compiler.project.v1"]`. A status check verifies
 admission only. It does not execute the seeded function.
+
+## Seeded execution regression
+
+With the pinned Stage-0 probe built and a sibling Stdlib checkout, run
+`python3 tools/check_seeded_project.py` from the compiler root. Set
+`MNCS_PROBE_BIN` to select a different build of the probe. Use an empty
+`MNCS_PROBE_CACHE_DIR` for cold qualification.
+
+The check retains one Project session with the full
+`compile_project<1024,1024>` seed and no backend root filter. It compiles
+a standalone module and an imported function call, then requires a
+diagnostic for the caller with the dependency removed. It checks session
+status before and after execution, repeats the cases on the reference
+interpreter and compares all returned wire values as canonical JSON bytes.
+The printed SHA-256 digests exclude backend identity and step counters.
+This is a regression for the pinned workload. It does not establish a
+general relocation margin for larger programs.
+
+On Linux x86_64 with the a2e138f probe and Language 6a3f6907e4ac,
+cold admission took 542.0 seconds and cached admission took 79.6 seconds.
+All three results agreed with the reference interpreter on both runs.
+The historical overflow did not reproduce on this pin.
