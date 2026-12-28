@@ -35,6 +35,12 @@ def replay(root):
     program = json.loads(run("canonicalize", source)["json"])
     Path("program.json").write_text(json.dumps(program))
     ledger = run("obligations", "program.json")["obligations"]
+    argv_reads = [r for r in ledger if "::run::" in r["subject"] and "sequence-index-bounds" in r["identity"]]
+    assert len(argv_reads) == 7 and all(r["status"] == "PASS" and
+        r["method"] == "language-guarded-sequence-range" for r in argv_reads)
+    assert all(r["status"] == "PASS" for r in ledger if "integer-overflow" in r["identity"])
+    assert any("::run::" in r["subject"] and r["method"] == "language-range-arithmetic-sound"
+               for r in ledger)
     for name in ("encode_digest_64", "encode_fingerprint_32", "format_sha256_id"):
         accesses = [r for r in ledger if f":mncs.std.hex.v1::{name}::" in r["subject"]
                     and any(k in r["identity"] for k in ("sequence-index-bounds", "sequence-replace-bounds"))]
@@ -43,7 +49,7 @@ def replay(root):
     report = run("iteration-steps", "program.json")
     bounds = next(row["bounds"] for row in report["returningCalls"]
                   if row["subject"] == "mncs:0.2:function:mncs.environment.pressure_sync.v1::run")
-    assert bounds == dict(minSteps=44, maxSteps=88086297, exact=False)
+    assert bounds == dict(minSteps=16, maxSteps=88086292, exact=False)
     context = next(r for r in program["record_types"] if r["name"] == "ApplicationContext")
     fields = dict(application_identity=data("a" * 32), argv_count=integer(3),
                   argv=seq([data(s) for s in ["inventory.json", "commons.json", "plan.json"]]),
@@ -54,6 +60,14 @@ def replay(root):
                    target=dict(module="mncs.environment.pressure_sync.v1", function="run"),
                    policy=dict(effects="realize"),
                    host_grants=[dict(capability="snapshot", locator=str(root), bytes=[])])
+    # Invalid lengths must return before any snapshot access, even with no grant.
+    for n in (0, 1, 2, 4):
+        values = dict(fields, argv_count=integer(n), argv=seq([data(str(i)) for i in range(n)]))
+        short = dict(record=dict(arg["record"], fields=[[f["name"], values[f["name"]]] for f in context["fields"]]))
+        Path("request.json").write_text(json.dumps(dict(request, arguments=[short], host_grants=[])))
+        result = run("execute", "program.json", "request.json")
+        assert result["steps"] == bounds["minSteps"]
+        assert dict(result["returned"][0]["record"]["fields"])["exit_code"]["integer"]["value"] == 2
     Path("request.json").write_text(json.dumps(request))
     row = dict(repository="demo", path="reports", identity="a", revision="a"*40, sha256="b"*64)
     authority = dict(schema_version="mncs.commons/1", revision="c"*40, visible=["p"],

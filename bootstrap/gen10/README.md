@@ -442,8 +442,14 @@ or an identical addition on the same block visit. A true conjunction
 can supply the comparison. A disjunction cannot. The zero fallback
 requires a nonempty source or a positive exact length.
 
+A dominating equality to a constant establishes a lower bound on the
+actual length of an immutable sequence. This includes the continuing
+edge after an early return for a mismatched length. The full index
+interval must be nonnegative and strictly below that length. Comparing
+a different field or bypassing the guard leaves the runtime check in place.
+
 Run check_guarded_sequences.py with the built CLI. The fixture covers
-five proofs, 24 controls, four exact returns and a failing read.
+eight proofs, 34 controls, six exact returns and two failing reads.
 
 ### Unsigned subtraction after comparisons
 
@@ -676,6 +682,21 @@ and unsigned subtraction at zero. The last two retain runtime failures.
 The Environment pressure regression checks all nine indexed reads and
 updates across three imported Stdlib formatting functions.
 
+### Checked additions to record fields
+
+For a carried record, the compiler can bound an unsigned 64-bit field
+updated by direct checked addition on the verified backedge. The seed
+and update must construct the same record layout, and the projected field
+must be the one being updated. With at most N trips, the value before
+the addition includes at most N - 1 prior increments. The proof checks
+that the largest seed plus N maximum increments still fits. It does
+not substitute that active range at the exit.
+
+The aggregate regression tests both addition orders and four overflowing
+variants. On Environment fa304fc the compiler proves all seven guarded
+argument reads and the increment of the pressure plan's current count.
+The remaining twelve unknowns are exact iteration costs and machine intent.
+
 ### Inspect traversal costs before execution
 
 Build the full Unix patch set with `apply-unix.sh` or follow the Windows
@@ -699,7 +720,7 @@ python3 bootstrap/gen10/check_import_steps.py mncs
 The validator and cost analysis use the declaring semantic identity plus
 the unqualified function name. The test resolves two aliased functions
 named `cost` in separate libraries and executes their caller at the
-predicted 14-step budget. With Environment 2bd4059 and Stdlib f04c01f,
+predicted 14-step budget. With Environment fa304fc and Stdlib f04c01f,
 `valid` has a successful reference execution range of 43 to 18,999 steps.
 The six reports from Commons coverage run 52380913429 returned true in
 2,678 to 2,727 steps. The application entry `run` is covered below. These results concern source validation and say nothing
@@ -764,10 +785,10 @@ of length zero through two. Its predicted and measured extrema are 7 and
 
 The reference interpreter charges `structured_read` and `structured_write`
 one operation each with no child frame. The bound excludes provider time,
-I/O volume and durability. At Environment 2bd4059 and Stdlib f04c01f the
-pressure-sync entry spans 44 to 88,086,297 reference steps. This capacity
+I/O volume and durability. At Environment fa304fc and Stdlib f04c01f the
+pressure-sync entry spans 16 to 88,086,292 reference steps. This capacity
 ceiling can overestimate correlated branch costs. Replaying all six sources
-from Commons run 52380913429 took 23,946 steps with an explicit snapshot
+from Commons run 52380913429 took 23,941 steps with an explicit snapshot
 grant and reproduced the published plan byte for byte. The regression
 checks current, stale, missing, duplicate and malformed inputs:
 

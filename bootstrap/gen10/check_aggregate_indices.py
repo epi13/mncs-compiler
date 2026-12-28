@@ -63,3 +63,33 @@ with tempfile.TemporaryDirectory() as directory:
                    if "sequence-replace-bounds" in r["identity"] and "::interleave::" in r["subject"]]
         assert len(updates) == 2 and all(r["status"] == "UNKNOWN" for r in updates), updates
 print("Verified exact updates, wrapping and short-buffer failures, and altered countdowns")
+
+# Exactly three increments reach u64::MAX. An extra increment, a higher
+# initial value, or reading another field must retain the checked trap.
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / "counts.mncs"
+    request = Path(directory) / "request.json"
+    request.write_text(json.dumps(dict(schema_version="0.1", arguments=[], step_budget=5000,
+                                       target=dict(module="proofs.aggregate_indices", function="count"))))
+    source = Path(__file__).with_name("aggregate_indices.mncs").read_text()
+    for old, new in [
+        ("state.current + 1", "state.current + 1"),
+        ("state.current + 1", "1 + state.current"),
+        ("18446744073709551612", "18446744073709551613"),
+        ("state.current + 1", "state.other + 1"),
+        ("state.current + 1", "state.current + 2"),
+        ("up_to 3 carrying state", "up_to 4 carrying state"),
+    ]:
+        assert old in source
+        path.write_text(source.replace(old, new))
+        safe = new in ("state.current + 1", "1 + state.current")
+        selected = [r for r in run("obligations", path)["obligations"]
+                    if "::count::" in r["subject"] and "integer-overflow" in r["identity"]
+                    and r["method"] in ("language-range-arithmetic-sound", "symbolic-Checked")]
+        assert len(selected) == 1 and selected[0]["status"] == ("PASS" if safe else "UNKNOWN"), selected
+        result = run("execute", path, request, code=int(not safe))
+        if safe:
+            assert result["returned"][0]["integer"]["value"] == 2**64 - 1
+        else:
+            assert result["status"] == "runtime_failure" and "overflow" in result["failure"]["reason"]
+print("Verified both addition orders and four record overflow traps")

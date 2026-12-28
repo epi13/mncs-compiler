@@ -22,3 +22,13 @@ fn wrap(data: [byte; 3]) -> (result: [byte; 3]) {
     }
     return out;
 }
+
+record Counts { current: u64, other: u64 }
+
+fn count() -> (result: u64) {
+    let seed: Counts = Counts { current: 18446744073709551612, other: 18446744073709551615 };
+    iterate i up_to 3 carrying state: Counts = seed {
+        next state = Counts { ..state, current: state.current + 1 };
+    }
+    return state.current;
+}

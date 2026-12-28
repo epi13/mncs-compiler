@@ -7,6 +7,16 @@ import tempfile
 
 source = Path(__file__).with_name("guarded_sequences.mncs").read_text()
 mutations = [
+    ("exact", "a.len != 3", "a.len == 3"),
+    ("exact", "a.len != 3", "b.len != 3"),
+    ("exact", "a.len != 3", "a.len != 2"),
+    ("exact", "a.len != 3 || flag", "a.len != 3 && flag"),
+    ("exact", "a[2]", "a[3]"),
+    ("exact", "a[2]", "b[2]"),
+    ("exact", "if a.len != 3 || flag { return 0; }", "if a.len != 3 || flag {} else {}"),
+    ("reversed", "four == a.len", "four != a.len"),
+    ("reversed", "i & 3", "i & 7"),
+    ("minimum", "a.len <= 2", "a.len < 2"),
     ("fixed", "cursor < 8", "cursor < 9"),
     ("fixed", "cursor < 8", "cursor <= 8"),
     ("fixed", "enabled &&", "enabled ||"),
@@ -50,7 +60,7 @@ def check(path, unknown=None):
             assert row["status"] == "PASS" and row["freshness"] == "current", row
             assert row["method"] == "language-guarded-sequence-range"
             assert any(":block:" in d for d in row["dependencies"])
-    assert seen == {"read", "update", "window", "scan", "fixed"}
+    assert seen == {"read", "update", "window", "scan", "fixed", "exact", "reversed", "minimum"}
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -62,15 +72,17 @@ with tempfile.TemporaryDirectory() as tmp:
         assert old in source[start:]
         path.write_text(source[:start] + source[start:].replace(old, new, 1))
         check(path, name)
-print("5 guarded accesses and 24 missing-premise controls passed")
+print("8 guarded accesses and 34 missing-premise controls passed")
 
 # The third window iteration selects slot zero, so the sum is 20+30+10.
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / "guards.mncs"
     args = Path(tmp) / "args.json"
     args.write_text("[]")
-    for name, expected in (("wrapped", 40), ("good", 60), ("empty", 0), ("edge", 0), ("edge", None)):
-        path.write_text(source if expected is not None else source.replace("i < size", "i <= size"))
+    for name, expected in (("wrapped", 40), ("good", 60), ("empty", 0), ("edge", 0), ("edge", None),
+                           ("third", 30), ("fewer", 0), ("fewer", None)):
+        altered = source.replace("a.len != 3", "a.len != 2") if name == "fewer" else source.replace("i < size", "i <= size")
+        path.write_text(source if expected is not None else altered)
         run = subprocess.run(
             [sys.argv[1], "call", str(path), "--module", "proof.guarded_sequences",
              "--function", name, "--args", str(args)],
@@ -83,4 +95,4 @@ with tempfile.TemporaryDirectory() as tmp:
         else:
             assert run.returncode == 0 and call["status"] == "returned"
             assert call["returned"][0]["integer"]["value"] == expected
-print("Four exact returns and one out-of-bounds trap verified")
+print("Six exact returns and two out-of-bounds traps verified")

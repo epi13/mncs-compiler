@@ -46,3 +46,22 @@ fn fixed(b: Builder, enabled: bool) -> (result: u64) {
     let slot: u64 = select(enabled && cursor < 8, cursor, 0);
     return b.values[slot];
 }
+
+fn exact(a: [u64; up_to 8], b: [u64; up_to 8], flag: bool) -> (result: u64) {
+    if a.len != 3 || flag { return 0; }
+    return a[2];
+}
+
+fn reversed(a: [u64; up_to 8], i: u64) -> (result: u64) {
+    let four: u64 = 4;
+    if four == a.len { return a[i & 3]; }
+    return 0;
+}
+
+fn minimum(a: [u64; up_to 8]) -> (result: u64) {
+    if a.len <= 2 { return 0; }
+    return a[2];
+}
+
+fn third() -> (result: u64) { return exact([10,20,30], [], false); }
+fn fewer() -> (result: u64) { return exact([10,20], [], false); }

@@ -784,7 +784,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2681,2180 @@
+@@ -2248,3 +2681,2258 @@
          );
      }
  }
@@ -1475,7 +1475,67 @@
 +            limits.entry(id.clone()).or_insert_with(|| facts.clone());
 +        }
 +    }
++    // A carried record can have independent scalar recurrences. Only
++    // refine projections at the verified update, never the exhausted state.
++    for it in &body.bounded_iterations {
++        let Some((pre, step, next, _)) = counted_shape(body, it, &sequences) else {
++            continue;
++        };
++        if let Some(facts) = limits.get_mut(&step.id) {
++            record_additions(pre, step, next, it, base, facts);
++        }
++    }
 +    limits
++}
++
++// Match a direct field update s.x' = s.x + d. Seed and delta ranges must
++// hold unconditionally, including every visit of the backedge. The kth
++// addition sees at most k-1 previous updates. Reject possible wraparound.
++fn record_additions(
++    pre: &crate::BodyBlock,
++    step: &crate::BodyBlock,
++    next: &str,
++    it: &crate::BodyBoundedIteration,
++    base: &IntegerRanges,
++    facts: &mut std::rc::Rc<IntegerRanges>,
++) {
++    use BodyOperationKind::*;
++    let (Some(seed), Some(update)) = (defining_op(pre, &it.initial_value), defining_op(step, next)) else {
++        return;
++    };
++    let RecordConstruct { type_identity, field_names } = &seed.kind else { return };
++    if seed.kind != update.kind || seed.operands.len() != field_names.len()
++        || update.operands.len() != field_names.len()
++    {
++        return;
++    }
++    for ((field, initial), value) in field_names.iter().zip(&seed.operands).zip(&update.operands) {
++        let Some(add) = defining_op(step, value) else { continue };
++        let (Integer { operator, operand_type, intent: crate::ArithmeticIntent::Checked }, [lhs, rhs])
++            = (&add.kind, add.operands.as_slice()) else { continue };
++        if operator != "add" || operand_type.signed || operand_type.bits != 64 {
++            continue;
++        }
++        for (old, delta) in [(lhs, rhs), (rhs, lhs)] {
++            let Some(project) = defining_op(step, old) else { continue };
++            if !matches!(&project.kind, RecordProject { type_identity: ty, field: name }
++                if ty == type_identity && name == field)
++                || project.operands.as_slice() != std::slice::from_ref(&it.header_state)
++            {
++                continue;
++            }
++            let (Some(&(lo, hi)), Some(&(min, max))) = (base.get(initial), base.get(delta)) else {
++                continue;
++            };
++            let trips = i128::from(it.bound);
++            if lo < 0 || lo > hi || min < 0 || min > max
++                || hi.saturating_add(max.saturating_mul(trips)) > i128::from(u64::MAX)
++            {
++                continue;
++            }
++            std::rc::Rc::make_mut(facts).insert(old.clone(), (lo, hi + max * (trips - 1)));
++        }
++    }
 +}
 +
 +fn defining_op<'a>(block: &'a crate::BodyBlock, id: &str) -> Option<&'a crate::BodyOperation> {
@@ -2583,7 +2643,7 @@
 +    if (!view && !invariant(sequence)) || !reaches(None) {
 +        return None;
 +    }
-+    let mut nonempty = false;
++    let mut minimum_length = 0i128;
 +    let mut guards = Vec::new();
 +    let mut evidence = Vec::new();
 +    for b in &body.blocks {
@@ -2610,9 +2670,20 @@
 +                    }
 +                }
 +                if let Some((p, a, b)) = compare(term) {
-+                    if matches!((p, truth), ("eq", false) | ("ne", true)) {
-+                        nonempty |= (length(a) && constant(b) == Some(0))
-+                            || (length(b) && constant(a) == Some(0));
++                    // Only a dominating edge fixes the length. A failed
++                    // equality excludes one value, which gives a lower
++                    // bound only when the excluded length is zero.
++                    if let Some(n) = if length(a) { constant(b) } else if length(b) {
++                        constant(a)
++                    } else {
++                        None
++                    } {
++                        let lower = match (p, truth) {
++                            ("eq", true) | ("ne", false) => i128::from(n),
++                            ("eq", false) | ("ne", true) if n == 0 => 1,
++                            _ => 0,
++                        };
++                        minimum_length = minimum_length.max(lower);
 +                    }
 +                    match (p, truth) {
 +                        ("lt", true) | ("ge", false) => guards.push((a, b, true)),
@@ -2626,8 +2697,15 @@
 +        }
 +    }
 +    // Use a lower bound only for this immutable sequence, never its capacity.
-+    nonempty |= guards.iter().any(|&(a, b, strict)| {
-+        length(b) && (strict || constant(a).is_some_and(|n| n > 0))
++    for &(a, b, strict) in &guards {
++        if length(b) {
++            let lower = i128::from(constant(a).unwrap_or(0)) + i128::from(strict);
++            minimum_length = minimum_length.max(lower);
++        }
++    }
++    let nonempty = minimum_length > 0;
++    let within_minimum = ranges.get(index).is_some_and(|&(lo, hi)| {
++        0 <= lo && lo <= hi && hi < minimum_length
 +    });
 +    let last = |id: &String| {
 +        invariant(sequence) && nonempty && def(id).is_some_and(|op| {
@@ -2773,7 +2851,7 @@
 +                        .is_some_and(|v| v < u64::from(*n) || (strict && v == u64::from(*n)))
 +            }),
 +            crate::SequenceBound::UpTo(_)
-+                if guarded_slot() == Some(true) || below(index) || last(index) || (nonempty && constant(index) == Some(0)) => true,
++                if guarded_slot() == Some(true) || below(index) || last(index) || within_minimum => true,
 +            crate::SequenceBound::UpTo(cap) => {
 +                // start < length proves the zero fallback valid. The independent
 +                // count bound rules out wrap in start+count. On the selected arm
