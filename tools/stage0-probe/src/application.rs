@@ -189,6 +189,80 @@ impl ModuleResolver for ApplicationSources {
     }
 }
 
+// Account for successful reads independently of the frontend's elaborated
+// module list. A missing resolution row must never narrow the reuse key.
+struct InventoryResolver {
+    sources: ApplicationSources,
+    loaded: std::cell::RefCell<BTreeSet<String>>,
+}
+
+impl ModuleResolver for InventoryResolver {
+    fn resolve(&self, name: &str) -> Option<SourceEnvelope> {
+        let source = self.sources.resolve(name)?;
+        self.loaded.borrow_mut().insert(name.to_owned());
+        Some(source)
+    }
+}
+
+fn inventory_closure(
+    program: &mncs_model::Program,
+    resolutions: &[ModuleResolution],
+    resolver: &InventoryResolver,
+    request: &Value,
+    configuration: String,
+) -> Option<Value> {
+    let loaded = resolver.loaded.borrow();
+    if loaded.len() != resolutions.len() {
+        return None;
+    }
+    let mut entries = BTreeMap::new();
+    let mut covered = BTreeSet::new();
+    let mut requested = BTreeSet::new();
+    let entry = |name: &str, key: &str, source: &str| {
+        json!({
+            "module": name,
+            "source_path": key,
+            "artifact_identity": format!("sha256:{}", mncs_model::sha256_hex(source.as_bytes())),
+        })
+    };
+    entries.insert(
+        &program.module,
+        entry(&program.module, "root", request["root_source"].as_str()?),
+    );
+    for row in resolutions {
+        let key = &row.requested_module;
+        let name = &row.declared_module;
+        if !loaded.contains(key)
+            || !requested.insert(key)
+            || resolver.sources.0.get(key)?.identity != row.source_identity
+            || mncs_model::module_id(name).0 != row.module_identity.0
+        {
+            return None;
+        }
+        covered.insert(row.module_identity.0.clone());
+        covered.insert(mncs_model::module_id(key).0);
+        let source = request["modules"].get(key)?.as_str()?;
+        if entries.insert(name, entry(name, key, source)).is_some() {
+            return None;
+        }
+    }
+    if program
+        .dependencies
+        .iter()
+        .any(|id| !covered.contains(&id.0))
+    {
+        return None;
+    }
+    let modules: Vec<_> = entries.into_values().collect();
+    Some(json!({
+        "schema_version": "mncs.compiler.resolution-closure/1",
+        "complete": true,
+        "closure_digest": sha256_serialized(&modules).ok()?,
+        "compile_configuration": configuration,
+        "modules": modules,
+    }))
+}
+
 fn envelope(source: &str) -> SourceEnvelope {
     SourceEnvelope::inline(
         SourceArtifactKind::Program,
@@ -3766,6 +3840,35 @@ mod tests {
     }
 
     #[test]
+    fn inventory_rejects_missing_stale_and_duplicate_resolution_rows() {
+        let root = "mncs 0.18; module suite.root; use suite.dep as dep;                     fn entry() -> (r: u64) { return dep.value(); }";
+        let dep = "mncs 0.18; module suite.dep.v1; fn value() -> (r: u64) { return 1; }";
+        let resolver = super::InventoryResolver {
+            sources: ApplicationSources(BTreeMap::from([("suite.dep".into(), envelope(dep))])),
+            loaded: Default::default(),
+        };
+        let frontend = ReferenceCompiler::default().front_end_with_resolver_and_seeds(
+            envelope(root),
+            &resolver,
+            &[],
+        );
+        let program = frontend.program.as_ref().unwrap();
+        let request = json!({"root_source":root, "modules":{"suite.dep":dep}});
+        let closure = |rows: &[super::ModuleResolution]| {
+            super::inventory_closure(program, rows, &resolver, &request, "config".into())
+        };
+        let rows = frontend.module_resolutions;
+        assert!(closure(&rows).is_some());
+        assert!(closure(&[]).is_none());
+        let mut stale = rows.clone();
+        stale[0].source_identity.clear();
+        assert!(closure(&stale).is_none());
+        assert!(closure(&[rows[0].clone(), rows[0].clone()]).is_none());
+        resolver.loaded.borrow_mut().insert("unreported".into());
+        assert!(closure(&rows).is_none());
+    }
+
+    #[test]
     fn application_semantic_identity_ignores_source_identity_but_binds_module_semantics() {
         let root = r#"
             mncs 0.18;
@@ -4759,6 +4862,10 @@ pub(crate) fn compile_application(request: &Value, toolchain: Option<&ToolchainI
             .map(|(module, source)| (module.clone(), envelope(source)))
             .collect(),
     );
+    let resolver = InventoryResolver {
+        sources: resolver,
+        loaded: Default::default(),
+    };
     let compiler = ReferenceCompiler::default();
     let prior_facts = semantic_cache_candidate
         .as_ref()
@@ -4859,8 +4966,45 @@ pub(crate) fn compile_application(request: &Value, toolchain: Option<&ToolchainI
     let module_elaboration_cache_reuse = frontend.module_elaboration_cache_reuse.clone();
     let dependency_summary_cache_reuse =
         frontend.verification_dependency_summary_cache_reuse.clone();
-    let source_test_inventory = include_source_test_inventory
-        .then(|| serde_json::to_value(frontend.test_inventory.as_ref()).unwrap_or(Value::Null));
+    let source_test_inventory = include_source_test_inventory.then(|| {
+        let mut inventory =
+            serde_json::to_value(frontend.test_inventory.as_ref()).unwrap_or(Value::Null);
+        if let Some(object) = inventory.as_object_mut() {
+            let closure = frontend
+                .program
+                .as_ref()
+                .filter(|_| frontend.is_valid())
+                .and_then(|program| {
+                    if probe_identity == "unknown" {
+                        return None;
+                    }
+                    // Share the artifact cache's admitted codegen and selection
+                    // inputs, replacing the checkout label with a fixed domain.
+                    let configuration = application_cache_index_key(
+                        request,
+                        contract,
+                        "mncs.compiler.test-configuration/1",
+                        &generic_seeds,
+                        &callable_roots,
+                        source_test_selection_value.as_ref(),
+                        Some(toolchain?),
+                        &probe_identity,
+                    );
+                    inventory_closure(
+                        program,
+                        &frontend.module_resolutions,
+                        &resolver,
+                        request,
+                        configuration,
+                    )
+                });
+            object.insert(
+                "resolution_closure".into(),
+                closure.unwrap_or_else(|| json!({"complete": false})),
+            );
+        }
+        inventory
+    });
     let resolved_module_count = frontend.module_resolutions.len().saturating_add(1);
     let program_function_count = frontend
         .program

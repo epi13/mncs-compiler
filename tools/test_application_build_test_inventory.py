@@ -25,6 +25,7 @@ from pathlib import Path
 import application_build_provider as provider
 import test_application_build_provider as provider_tests
 import test_vm_native_application as app
+from test_vm_test_digest_app import STDLIB_ROOT
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBE = Path(os.environ.get(
@@ -2199,6 +2200,10 @@ def run_real_mncs_test_suite() -> dict:
         cwd=language_repo,
         text=True,
     )
+    application_source = (
+        STDLIB_ROOT / "library/std/application.mncs"
+    ).read_text(encoding="utf-8")
+    module_sources["mncs.std.application.v1"] = application_source
     module_sources["mncs.std.task.v1"] = task_source
     module_sources = dict(sorted(module_sources.items()))
     module_provenance = {
@@ -2208,6 +2213,11 @@ def run_real_mncs_test_suite() -> dict:
             "sha256": sha(module_sources[name].encode("utf-8")),
         }
         for name, path in module_paths.items()
+    }
+    module_provenance["mncs.std.application.v1"] = {
+        "repository": "mncs-stdlib",
+        "path": "library/std/application.mncs",
+        "sha256": sha(application_source.encode("utf-8")),
     }
     module_provenance["mncs.std.task.v1"] = {
         "repository": "mncs-language",
@@ -2606,6 +2616,16 @@ def run_real_mncs_test_suite() -> dict:
         }
         expected_selected_roots = {(module, name) for name in selected_names}
         selected_artifact = selected_build.get("artifact", {}).get("value")
+        # Selection changes the compile configuration, never the source inventory.
+        def inventory_without_configuration(inventory):
+            closure = dict(inventory["resolution_closure"])
+            if closure["complete"] is not True:
+                raise AssertionError("incomplete real self-suite resolution")
+            configuration = closure.pop("compile_configuration")
+            return dict(inventory, resolution_closure=closure), configuration
+
+        selected_source, selected_config = inventory_without_configuration(selected_inventory)
+        original_source, original_config = inventory_without_configuration(original_inventory)
         if (selected_build.get("status") != "verified"
                 or frontend_invocations(selected_build) != 1
                 or selection.get("status") != "verified"
@@ -2614,7 +2634,7 @@ def run_real_mncs_test_suite() -> dict:
                 or {row.get("name") for row in selected_cases} != selected_names
                 or selected_root_pairs != expected_selected_roots
                 or any(row.get("status") != "verified" for row in selected_roots)
-                or selected_inventory != original_inventory
+                or selected_source != original_source or selected_config == original_config
                 or not isinstance(selected_artifact, dict)):
             raise AssertionError(
                 "identity-selected self-suite build did not retain the full inventory and exact selected roots"
