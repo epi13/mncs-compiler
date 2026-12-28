@@ -15,7 +15,7 @@ trap 'rm -f "$work/full.c" "$work/emitter.c" "$work/constructor"; rmdir "$work"'
 cp -- "$exports/full.c" "$exports/emitter.c" "$work/"
 cd "$work"
 sha256sum --check <<'PINS'
-728f4b0f547b731e87c47777057db9e9a7f29d45607a9b04fbaa59c2cd52a81c  full.c
+28b68f753f166a0224517d6d55a7d029d0d664396058953c81fb642bad410670  full.c
 7a5465be5c2cd842de5ec20830daa44a80f878aaa5d525bf425e9d558907b08b  emitter.c
 PINS
 clang -std=c11 -O1 -I. "$here/source_stage.c" "$here/standalone.c" -o constructor -lm

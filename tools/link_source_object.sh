@@ -12,7 +12,8 @@ trap 'rm -rf -- "$work"' EXIT
 cp -- "$1" "$work/seed.o"
 digest=$(sha256sum <"$work/seed.o")
 [[ ${digest%% *} == "$pin" ||
-   ${digest%% *} == 03d8dc37f4d63e346f45ca6814e9908c6a6ad29d7bb853525516316c2c5ca679 ]] || { echo 'unrecognized compiler seed' >&2; exit 1; }
+   ${digest%% *} == 03d8dc37f4d63e346f45ca6814e9908c6a6ad29d7bb853525516316c2c5ca679 ||
+   ${digest%% *} == e152feb47fb11220504607bf945a7498ffc4c378548f932487aa6849608a552f ]] || { echo 'unrecognized compiler seed' >&2; exit 1; }
 ld --hash-style=gnu --build-id --eh-frame-hdr -m elf_x86_64 \
     -dynamic-linker /lib64/ld-linux-x86-64.so.2 -o "$work/compiler" \
     /usr/lib64/crt1.o /usr/lib64/crti.o "$work/seed.o" \

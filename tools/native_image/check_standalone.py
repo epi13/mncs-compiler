@@ -67,6 +67,26 @@ with tempfile.TemporaryDirectory() as tmp:
         invoke(project, entry, digest, elf, 0, padded, relay)
         if hashlib.sha256(elf.read_bytes()).hexdigest() != EXPECTED["combine"]:
             raise ValueError(("paged provider", size))
+    # Exercise the global lexer beyond both historic trivia limits.
+    large = root / "large.mncs"
+    line = b"//" + b"x"*61 + b"\n"
+    lines, tail = divmod(1048576 - len(unit), len(line))
+    cases = [
+        line * lines + b" " * tail,
+        b"/**/" * 2050,
+        b"//" + b"x"*8192 + b"fn broken(\n",
+        b"//" + b"x"*8191 + "☀".encode() + b"x"*8193 + b"\n",
+    ]
+    for index, trivia in enumerate(cases):
+        large.write_bytes(unit.replace(b"fn derive", trivia + b"fn derive"))
+        elf = root / f"trivia-{index}"
+        invoke(project, entry, digest, elf, 0, large, relay)
+        if hashlib.sha256(elf.read_bytes()).hexdigest() != EXPECTED["combine"]:
+            raise ValueError(("comment changed executable", index))
+    for invalid in (b"//" + b"x"*8192 + b"\xff\n", line*2049 + b"fn broken(\n"):
+        large.write_bytes(unit.replace(b"fn derive", invalid + b"fn derive"))
+        invoke(project, entry, digest, failed, 4, large, relay)
+    print("1 MiB module, dense trivia, long comments and lexical refusals PASS")
     # Only the middle module imports the leaf in this closure.
     indirect = root / "indirect.mncs"
     body = project.read_bytes()

@@ -182,7 +182,7 @@ def main() -> None:
         for trivia_count in (2049, 2050):
             raw = b"/**/" * trivia_count + b"x"
             oracle = reference.send({"oracle": raw.decode("ascii")})["lexical"]
-            expected_token = oracle["tokens"][min(trivia_count, 2049)]
+            expected_token = oracle["tokens"][trivia_count]
             span = expected_token["span"]
             diagnostics = {
                 (item["span"]["start"], item["span"]["end"]): item["code"]
@@ -259,7 +259,7 @@ def main() -> None:
                 "id": "line-comment-eight-byte-window-overlong",
                 "function": "next_token",
                 "args": [byte_sequence(b"//" + b"x" * 8193), integer(0)],
-                "expected": {"kind": 2, "start": 0, "end": 8194, "diagnostic": 6},
+                "expected": {"kind": 2, "start": 0, "end": 8195, "diagnostic": 0},
             },
             {
                 "id": "line-comment-eight-byte-window-newline",

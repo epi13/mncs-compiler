@@ -115,3 +115,19 @@ of the pinned source export refused a 1 MiB provider padded with comments.
 That size is a transport ceiling. The refusal has not been isolated to
 a particular compiler phase. The combined compiler and emitter provider
 materialization issue above remains open.
+
+## Full-page comment regression resolved
+
+The 1 MiB provider refusal above was reproduced on the previous linked
+compiler. The global significant-token scan stopped inside a dense run
+of trivia. Separately, a line comment with 8193 ASCII bytes after the
+slashes could expose its last byte to the parser. The global lexer now
+carries line-comment state across scan chunks and walks successive
+trivia tokens for the full module bound. This leaves significant-token
+budgets unchanged.
+
+The standalone suite checks a 1048576-byte provider, 2050 adjacent
+block comments, a broken declaration hidden inside a line comment,
+a multi-byte character across a scan boundary, invalid UTF-8 and broken
+syntax outside a comment. All positive cases retain the reviewed combine
+ELF digest. See evidence/gen10-native/lexer-pages-20261228.json.

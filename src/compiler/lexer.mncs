@@ -635,8 +635,19 @@ fn scan_chunk_global<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: 
 // Line comments are scanned separately so the common identifier and
 // whitespace loop does not pay for a second-window path. Once four comment
 // bytes contain no newline, consume one more local or globally-fallback
-// window. The 1024 iterations preserve the original 8192-byte post-seed bound.
+// window. Continue in comment mode across chunks so the tail of a long
+// comment can never become executable source. Even one byte of progress
+// per inner step covers a full 1024-page module.
 fn scan_line_comment_global<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: Scan) -> (result: Scan) {
+    iterate chunk up_to 1024 carrying cursor: Scan = st {
+        let part: Scan = scan_line_comment_chunk<P, N>(pages, stride, total, cursor);
+        if part.done || part.end >= total { return part; }
+        next cursor = part;
+    }
+    return Scan { ..cursor, done: true, scan_error: 4, error_start: cursor.end };
+}
+
+fn scan_line_comment_chunk<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: Scan) -> (result: Scan) {
     iterate i up_to 1024 carrying inner: Scan = st {
         if inner.done || inner.end >= total { return inner; }
         let page_index: u64 = inner.page_index;
@@ -1313,18 +1324,16 @@ fn significant_global_slow<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], st
     if !(first.kind >= 1 && first.kind <= 3 && (first.diagnostic == 0 || first.diagnostic == 6)) { return first; }
     let second: Token = next_token_global<P, N>(pages, stride, total, first.end);
     if !(second.kind >= 1 && second.kind <= 3 && (second.diagnostic == 0 || second.diagnostic == 6)) { return second; }
-    // Keep the prior 2049-token inspection bound using legal 1024-step
-    // chunks, without checking the second token again at the first loop head.
-    let third: Token = next_token_global<P, N>(pages, stride, total, second.end);
-    iterate i up_to 1024 carrying token: Token = third {
-        if !(token.kind >= 1 && token.kind <= 3 && (token.diagnostic == 0 || token.diagnostic == 6)) { return token; }
-        next token = next_token_global<P, N>(pages, stride, total, token.end);
+    // Each trivia token consumes at least one byte. Cover every byte of
+    // a full module, including dense alternating comments and whitespace.
+    iterate chunk up_to 1024 carrying current: Token = second {
+        iterate i up_to 1024 carrying token: Token = current {
+            if !(token.kind >= 1 && token.kind <= 3 && (token.diagnostic == 0 || token.diagnostic == 6)) { return token; }
+            next token = next_token_global<P, N>(pages, stride, total, token.end);
+        }
+        next current = token;
     }
-    iterate i up_to 1023 carrying token2: Token = token {
-        if !(token2.kind >= 1 && token2.kind <= 3 && (token2.diagnostic == 0 || token2.diagnostic == 6)) { return token2; }
-        next token2 = next_token_global<P, N>(pages, stride, total, token2.end);
-    }
-    return token2;
+    return current;
 }
 fn advance_local_ascii_trivia_one<N: Nat>(page: [byte; up_to N], off: u64, local_limit: u64, is_ws: bool) -> (result: u64) {
     if is_ws {
