@@ -724,13 +724,103 @@ fn block_map(compact: bool, b: bc.BlockDef, p: bc.VmProgram) -> (result: Allocat
         next ids = bind_id(ids,b,k);
     }
     iterate j up_to 110 carrying a: Allocation = Allocation { ids: ids, used: b.param_count } {
-        if j >= b.instr_count || a.used > 64 { return a; }
+        if a.used > 64 { return reuse_map(b,p); }
+        if j >= b.instr_count { return a; }
         let dst: u64 = p.instrs[b.instr_start+j].dst;
         let fresh: bool = a.ids[dst] == 255;
         next a = Allocation { ids: replace(a.ids,dst,select(fresh,a.used as byte,a.ids[dst])),
             used: a.used+select(fresh,1,0) };
     }
+    if a.used > 64 { return reuse_map(b,p); }
     return a;
+}
+
+// The fast map above preserves existing binaries. If it overflows,
+// prove each use follows its definition before sharing physical words.
+// 255 means undefined, 0 means defined but unused, 1..110 number the
+// instructions and 111 keeps a value through both outgoing transfers.
+record Lifetimes { ends: [byte;256], ok: bool }
+record Placement { ids: [byte;256], busy: [byte;64] }
+
+fn touch(t: Lifetimes, id: u64, at: byte) -> (result: Lifetimes) {
+    if t.ends[id] == 255 { return Lifetimes { ..t, ok: false }; }
+    return Lifetimes { ..t, ends: replace(t.ends,id,at) };
+}
+
+fn touch_args(t: Lifetimes, p: bc.VmProgram, start: u64, n: u64, at: byte) -> (result: Lifetimes) {
+    if n > 16 || start+n > p.arg_slot_count { return Lifetimes { ..t, ok: false }; }
+    iterate i up_to 16 carrying state: Lifetimes = t {
+        if i >= n { return state; }
+        next state = touch(state,p.arg_slots[start+i],at);
+    }
+    return state;
+}
+
+fn reads(t: Lifetimes, p: bc.VmProgram, x: bc.InstrDef, at: byte) -> (result: Lifetimes) {
+    let op: u64 = x.opcode;
+    if op == 1 || op == 2 { return t; }
+    if op == 13 || op == 16 || op == 19 { return touch_args(t,p,x.arg_start,x.arg_count,at); }
+    let a: Lifetimes = touch(t,x.src0,at);
+    if op == 10 || op == 11 || op == 14 || op == 18 { return a; }
+    let pair: Lifetimes = touch(a,x.src1,at);
+    if op == 12 { return touch(pair,x.src2,at); }
+    if op == 3 || op == 4 || op == 5 || op == 8 || op == 15 { return pair; }
+    return Lifetimes { ..t, ok: false };
+}
+
+fn last_uses(b: bc.BlockDef, p: bc.VmProgram) -> (result: Lifetimes) {
+    iterate k up_to 256 carrying initial: [byte;256] = [255;256] {
+        let param: bool = k >= b.param_slot_start && k < b.param_slot_start+b.param_count;
+        next initial = replace(initial,k,select(param,0,255) as byte);
+    }
+    iterate j up_to 110 carrying t: Lifetimes = Lifetimes { ends: initial, ok: true } {
+        if !t.ok || j >= b.instr_count { return terminal_uses(t,b,p); }
+        let x: bc.InstrDef = p.instrs[b.instr_start+j];
+        if t.ends[x.dst] != 255 { return Lifetimes { ..t, ok: false }; }
+        let seen: Lifetimes = reads(t,p,x,(j+1) as byte);
+        next t = Lifetimes { ..seen, ends: replace(seen.ends,x.dst,0) };
+    }
+    return terminal_uses(t,b,p);
+}
+
+fn terminal_uses(t: Lifetimes, b: bc.BlockDef, p: bc.VmProgram) -> (result: Lifetimes) {
+    if b.term_kind == 0 { return touch(t,b.term_cond,111); }
+    let yes: Lifetimes = touch_args(t,p,b.term_arg_start,b.term_arg_count,111);
+    if b.term_kind == 1 { return yes; }
+    if b.term_kind != 2 { return Lifetimes { ..t, ok: false }; }
+    return touch_args(touch(yes,b.term_cond,111),p,b.term_else_arg_start,b.term_else_arg_count,111);
+}
+
+fn free_word(busy: [byte;64], at: u64) -> (result: u64) {
+    iterate k up_to 64 carrying pos: u64 = 0 {
+        if (busy[k] as u64) < at { return k; }
+        next pos = k+1;
+    }
+    return pos;
+}
+
+fn initial_end(t: Lifetimes, b: bc.BlockDef, k: u64) -> (result: byte) {
+    if k >= b.param_count { return 0; }
+    return t.ends[b.param_slot_start+k];
+}
+
+fn reuse_map(b: bc.BlockDef, p: bc.VmProgram) -> (result: Allocation) {
+    let bad: Allocation = Allocation { ids: [255;256], used: 65 };
+    let t: Lifetimes = last_uses(b,p);
+    if !t.ok { return bad; }
+    iterate k up_to 64 carrying init: Placement = Placement { ids: [255;256], busy: [0;64] } {
+        next init = Placement { ..init, ids: bind_id(init.ids,b,k), busy: replace(init.busy,k,initial_end(t,b,k)) };
+    }
+    iterate j up_to 110 carrying state: Placement = init {
+        if j >= b.instr_count { return Allocation { ids: state.ids, used: 64 }; }
+        let dst: u64 = p.instrs[b.instr_start+j].dst;
+        // Reserve every current operand until the instruction completes.
+        let word: u64 = free_word(state.busy,j+1);
+        if word >= 64 { return bad; }
+        next state = Placement { ..state, ids: replace(state.ids,dst,word as byte),
+            busy: replace(state.busy,word,t.ends[dst]) };
+    }
+    return Allocation { ids: state.ids, used: 64 };
 }
 
 fn local_slot(s: Code, id: u64) -> (result: u64) {

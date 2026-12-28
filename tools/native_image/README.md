@@ -488,8 +488,14 @@ global_page_address fixture run as static AMD64 executables.
 The canonical compact profile declares 256 logical slots per function.
 Each block receives only its explicit parameters. The emitter maps those
 parameters in argument order, then assigns one physical slot per distinct
-additional destination in instruction order. The maximum is 64 per block.
-A forward reference has a mapping but fails the live-value check. A value
+additional destination in instruction order. If that would exceed 64
+words, a second pass validates definition order and records the last use
+of each ID. It counts scalar operands, select alternatives, aggregate and
+call argument lists, the return or condition, and both outgoing argument
+lists. The lowest word whose last read precedes the current instruction
+can hold the new result. Inputs stay reserved through that instruction.
+This keeps the previous code for blocks that fit without sharing.
+The fallback requires unique definitions and rejects forward reads. A value
 from a different block without an explicit transfer has no mapping.
 Wire ID 255 is usable. Only the map's output uses 255 to mean unassigned.
 

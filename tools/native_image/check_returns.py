@@ -17,6 +17,8 @@ from check_values import MASK, start
 SPECIALIZED = ("distinct", "inverted", "shared", "swapped", "inferred")
 
 PINS = {
+    "chain": ("7dad2be5ffe898fff599e87f1b664184fbb3e4c2800bdb9c60131f09d3ff2729",
+              "6767a8c8b7c45cc1a4da78ae88977e24a1e30d85ab154e0d1bfcb7244b143319"),
     "sparse_byte": ("7909e52958fa45f85aa7a08e883ad4ffbe06021ee399682917a026e0a6f54a1d",
                     "16e3cee7d260c276dc4b0be57e3fa927c63b2c15250c4b6507ad581bc09ca677"),
     "distinct": ("a6dfbebf7b1e16cf969177cf7372d9f5e1fd0824777e4a49fdc255880db1203d",
@@ -129,6 +131,11 @@ PINS = {
 
 
 def oracle(name, a, b):
+    if name == "chain":
+        first = value = a ^ b
+        for _ in range(37):
+            value = ((value+b) & MASK) ^ a
+        return value+first
     if name == "swapped":
         return ((a & 255)*17+(b & 255))*11+23*17+19
     if name in SPECIALIZED:
@@ -366,25 +373,74 @@ def check_compact(raw, emit, code, root):
         if reseal(bad):
             raise ValueError(("invalid compact operand", pos, value))
 
-    # Fill the last block with distinct constant definitions. Seven
-    # parameters and two existing results leave 55 free physical slots.
-    for extra in (55, 56):
+    # Insert dead results before the entry's call and after each
+    # selected body. Preserve aggregate call arguments, condition,
+    # outgoing parameters and the projected return value.
+    for block, extra, before in ((0, 55, 1), (0, 55, 0), (8, 57, 0),
+                                 (14, 55, 0), (14, 56, 0)):
         data = bytearray(raw)
         data[44] += extra
-        data[blocks+14*24+6] += extra
-        data[blocks+15*24+4] += extra
+        header = blocks+block*24
+        end = data[header+4]+data[header+6]
+        data[header+6] += extra
+        for later in range(block+1, 16):
+            data[blocks+later*24+4] += extra
         literal = raw[ins+2*18:ins+3*18]
-        data[args:args] = b"".join(bytes([1, 100+i])+literal[2:] for i in range(extra))
+        pos = ins+18*(end-before)
+        data[pos:pos] = b"".join(bytes([1, 100+i])+literal[2:] for i in range(extra))
         result = reseal(data)
-        if bool(result) != (extra == 55):
-            raise ValueError(("compact block capacity", extra))
-        if result:
-            exe = root / "full-block"
-            exe.write_bytes(result)
-            exe.chmod(0o500)
-            if subprocess.check_output([exe], input=struct.pack("<QQ", 45, 0), timeout=3) != struct.pack("<Q", 45):
-                raise ValueError("full block result")
-    print("compact sparse IDs, 10 invalid operands and 64/65-slot boundary passed", flush=True)
+        if not result:
+            raise ValueError(("dead definitions exhausted frame", block, extra))
+        exe = root / f"long-block-{block}-{extra}-{before}"
+        exe.write_bytes(result)
+        exe.chmod(0o500)
+        for offset, want in ((0, 45), (1024, 17), (2048, 256)):
+            record = struct.pack("<QQ", 45, offset)
+            if subprocess.check_output([exe], input=record, timeout=3) != struct.pack("<Q", want):
+                raise ValueError(("lost terminal operand", block, extra, offset))
+    print("compact sparse IDs, 10 invalid operands and long blocks passed", flush=True)
+
+
+def check_pressure(raw, emit, root):
+    # The pinned chain has a single entry block and a failure block.
+    # Rewrite the arithmetic into a reduction over 63 or 64 parameters.
+    # All parameters are live at the first operation, whose destination
+    # must be disjoint from every input in this allocation convention.
+    base = start(raw)
+
+    def reseal(data):
+        data[8:40] = sha256(data[40:]).digest()
+        return emit(data)
+
+    for n in (63, 64):
+        data = bytearray(raw)
+        for offset in (54, 68):
+            struct.pack_into("<H", data, offset, n)
+        for i in range(76):
+            pos = base + i*18
+            src = 0 if i == 0 else n+i-1
+            rhs = i+1 if i+1 < n else src
+            data[pos+1:pos+4] = bytes((n+i, src, rhs))
+            data[pos+6] = 1
+        data[76] = n+75
+        code = reseal(data)
+        if n == 64:
+            if code:
+                raise ValueError("65 simultaneous words admitted")
+            continue
+        exe = root / "reduction"
+        exe.write_bytes(code)
+        exe.chmod(0o500)
+        record = struct.pack("<63Q", *range(63))
+        result = subprocess.check_output([exe], input=record, timeout=3)
+        if result != struct.pack("<Q", sum(range(63)) << (76-62)):
+            raise ValueError("lost reduction argument")
+    for i, field, value in [(65, 2, 68), (70, 3, 255), (72, 1, 2), (0, 2, 2)]:
+        data = bytearray(raw)
+        data[base+i*18+field] = value
+        if reseal(data):
+            raise ValueError(("invalid lifetime", i, field, value))
+    print("64/65 simultaneous words checked, four invalid lifetimes refused", flush=True)
 
 
 def check_generic_pages(files, root, emit, args):
@@ -446,7 +502,9 @@ def main():
         check_generic_pages(args.files, root, emit, args)
         for name, (pin, elf) in PINS.items():
             providers = []
-            if name in SPECIALIZED:
+            if name == "chain":
+                module = "native_pressure"
+            elif name in SPECIALIZED:
                 module = "native_specialized"
             elif name == "sparse_byte":
                 module = "native_generic_pages"
@@ -510,11 +568,13 @@ def main():
                 continue
             if sha256(code).hexdigest() != elf or exe.read_bytes() != code:
                 raise ValueError((name, "ELF mismatch"))
-            if args.wide_runtime and name in ("sparse_byte", "source_byte", "matrix", "bundled", "tiled", "actions", "grid", "page", "no_rows"):
+            if args.wide_runtime and name in ("chain", "sparse_byte", "source_byte", "matrix", "bundled", "tiled", "actions", "grid", "page", "no_rows"):
                 check_wide(args.wide_runtime, name, raw, code, root / "wide-cache")
             if args.runtime and name in ("actions", "grid", "page", "no_rows"):
                 check_runtime(args.runtime, name, raw, code, root / "app-cache")
             verify(name, exe)
+            if name == "chain":
+                check_pressure(raw, emit, root)
             if name in ("distinct", "swapped", "ordered", "row_fold", "looped", "grid",
                         "matrix", "bundled", "source_byte", "nested_run", "flags", "pairs"):
                 packed = emit(compact_image(raw))

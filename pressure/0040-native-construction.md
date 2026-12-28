@@ -297,3 +297,14 @@ parameter and destination IDs and 48 aggregate words. This allocation
 does not reclaim slots inside a block, so a long block can still fail
 even when few results are live at once. Construction of the compiler
 itself still requires the pinned parent and host toolchain.
+
+### Reusing compact slots within a block
+
+The native emitter now reuses expired slots when a compact block would
+otherwise exceed 64 words. The 76-instruction native_pressure chain
+retains the first intermediate through its final addition. A reduction
+with 63 live inputs and a separate result fits. With 64 live inputs the
+result would need a 65th word and is refused. This conservative policy
+keeps the destination distinct even from operands read for the last time
+by that instruction. Aggregate snapshot words are still allocated
+monotonically. The 4096-byte image and executable limits still apply.
