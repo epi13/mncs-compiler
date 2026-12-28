@@ -173,10 +173,24 @@ static char *event(int kind,const char *peer,int64_t link,const char *body,int *
     sqlite3_reset(readout);
     if(sqlite3_exec(db,"DELETE FROM input; DELETE FROM output; COMMIT",NULL,NULL,NULL)!=SQLITE_OK)goto bad;
     pthread_mutex_unlock(&lock);return reply;
-bad:
-    fprintf(stderr,"event %d refused: %.160s\n",kind,sqlite3_errmsg(db));
+bad:;
+    int code=sqlite3_extended_errcode(db);
+    int primary=code & 0xff;
+    fprintf(stderr,"event %d refused: %.160s (sqlite=%d errno=%d)\n",
+            kind,sqlite3_errmsg(db),code,sqlite3_system_errno(db));
+    // A failed disconnect can leave a committed link or command without
+    // its transport. Only boot recovery may reconcile uncertain dispatches.
+    // Ordinary admission refusals must never let a peer restart the actor.
+    int recover=kind==5 || kind==8 || primary==SQLITE_IOERR ||
+        primary==SQLITE_FULL || primary==SQLITE_READONLY ||
+        primary==SQLITE_CORRUPT || primary==SQLITE_NOTADB;
     sqlite3_reset(insert);sqlite3_reset(readout);
-    sqlite3_exec(db,"ROLLBACK",NULL,NULL,NULL);
+    if(!sqlite3_get_autocommit(db) &&
+       sqlite3_exec(db,"ROLLBACK",NULL,NULL,NULL)!=SQLITE_OK)recover=1;
+    if(recover){
+        fprintf(stderr,"storage or disconnect failure; restarting for durable recovery\n");
+        _Exit(EXIT_FAILURE);
+    }
     pthread_mutex_unlock(&lock);sqlite3_free(reply);return NULL;
 }
 static int receive_doc(mn_stream *s,char *buf,int ms){
