@@ -587,3 +587,11 @@ range by sign. This permits self-division while keeping ordinary reciprocal
 overflow and underflow to zero visible. A product of the same finite SSA
 operand uses the extrema of its square, including zero for intervals that
 cross it. The proof still requires finite endpoint products.
+
+A successful comparison of a finite SSA value with itself fixes the
+predicate outcome. For different operands, a selection can discard an
+arm only if no pair of values in their ranges satisfies that outcome.
+For example, a lower bound of 1 rules out a value below 1 but still
+allows equality. The comparison and both eager arm expressions keep
+their own obligations. The discarded-arm regression checks that division
+by negative zero still traps before selection.

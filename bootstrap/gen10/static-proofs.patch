@@ -710,7 +710,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2631,1938 @@
+@@ -2248,3 +2631,1950 @@
          );
      }
  }
@@ -972,6 +972,13 @@
 +            .unwrap_or_else(|| FloatSet::single((-f64::MAX, f64::MAX)))
 +    };
 +    let arm = |id: &str, truth: bool| -> Option<Option<FloatSet>> {
++        // Once the finite comparison succeeds, comparing an SSA value
++        // with itself has a fixed outcome, including either signed zero.
++        // Discard only the selected value. Eager operations retain their
++        // own obligations, even when their result cannot be chosen.
++        if left == right && crate::compare_floats(predicate, 0.0, 0.0)? != truth {
++            return Some(None);
++        }
 +        if id == left {
 +            Some(float_arm(
 +                finite(left),
@@ -989,6 +996,11 @@
 +                truth,
 +            ))
 +        } else {
++            // A disjoint comparison can also rule out an unrelated
++            // result. Keep touching endpoints when equality is allowed.
++            if float_arm(finite(left), finite(right), predicate, false, truth).is_none() {
++                return Some(None);
++            }
 +            // An unrelated unknown operand is not an impossible branch.
 +            facts.get(id).copied().map(Some)
 +        }

@@ -71,3 +71,20 @@ fn excludes_one(x: f64) -> (result: f64) {
     let v: f64 = select(x != 1.0, x, 2.0);
     return v / v;
 }
+fn reflexive(x: f64) -> (result: f64) {
+    return 1.0 / select(x == x, 2.0, 0.0);
+}
+fn irreflexive(x: f64) -> (result: f64) {
+    return 1.0 / select(x < x, x, 4.0);
+}
+fn separated(x: f64) -> (result: f64) {
+    let v: f64 = select(x < 1.0, 1.0, x);
+    return 1.0 / select(v < 1.0, 0.0, 2.0);
+}
+fn touching(x: f64) -> (result: f64) {
+    let v: f64 = select(x < 1.0, 1.0, x);
+    return 1.0 / select(v <= 1.0, 0.0, 2.0);
+}
+fn discarded(x: f64) -> (result: f64) {
+    return 1.0 / select(x != x, 1.0 / x, 2.0);
+}

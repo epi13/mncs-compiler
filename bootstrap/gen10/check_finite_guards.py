@@ -28,6 +28,11 @@ if verification.returncode != 1 or Counter(
     raise SystemExit("Expected unresolved guards and matching evidence")
 
 expected = {
+    "reflexive": ["UNKNOWN", "PASS"],
+    "irreflexive": ["UNKNOWN", "PASS"],
+    "separated": ["UNKNOWN", "PASS", "PASS"],
+    "touching": ["UNKNOWN", "PASS", "UNKNOWN"],
+    "discarded": ["UNKNOWN", "UNKNOWN", "PASS"],
     "branch_ratio": ["UNKNOWN", "PASS"],
     "excludes_one": ["UNKNOWN", "UNKNOWN"],
     "nonzero_ratio": ["UNKNOWN", "PASS"],
@@ -74,6 +79,13 @@ if expected or facts:
 with tempfile.TemporaryDirectory() as directory:
     args = Path(directory) / "args.json"
     for name, value, answer in [
+        ("reflexive", -0.0, 0.5),
+        ("irreflexive", 5e-324, 0.25),
+        ("separated", -1.0e308, 0.5),
+        ("touching", 1.0, None),
+        ("touching", 1.0000000000000002, 0.5),
+        ("discarded", -0.0, None),
+        ("discarded", 1.0, 0.5),
         ("branch_ratio", -0.0, 0.0),
         ("branch_ratio", -5e-324, 1.0),
         ("excludes_one", -0.0, None),
@@ -129,4 +141,4 @@ with tempfile.TemporaryDirectory() as directory:
             "bits"
         ] != int.from_bytes(struct.pack(">d", answer), "big"):
             raise SystemExit(f"Wrong {name} result {call}")
-print("Verified 52 ordered float obligations, 15 binary64 results and 11 traps")
+print("Verified 65 ordered float obligations, 20 binary64 results and 13 traps")
