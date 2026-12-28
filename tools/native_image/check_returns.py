@@ -17,6 +17,8 @@ from check_values import MASK, start
 SPECIALIZED = ("distinct", "inverted", "shared", "swapped", "inferred")
 
 PINS = {
+    "sparse_byte": ("7909e52958fa45f85aa7a08e883ad4ffbe06021ee399682917a026e0a6f54a1d",
+                    "16e3cee7d260c276dc4b0be57e3fa927c63b2c15250c4b6507ad581bc09ca677"),
     "distinct": ("a6dfbebf7b1e16cf969177cf7372d9f5e1fd0824777e4a49fdc255880db1203d",
                 "52cc5b0aa0d3a5e6ab0377c407fac2590e715c80b806de2f28727f6963a925b9"),
     "inverted": ("3e311c2eb3cfcde9e7d00885cbe4caa0aa4e6774073bdcb64218348722148679",
@@ -135,6 +137,11 @@ def oracle(name, a, b):
             return x*31+[23, b & 255][a & 1]+2
         y = [23, b & 255, 41][a % 3]+3
         return y*31+x if name == "inverted" else x*31+y
+    if name == "sparse_byte":
+        if not a or b >= 4096:
+            return 256
+        page, intra = divmod(b, a)
+        return [61, 203][page] if page < 2 and intra < 257 else 256
     if name == "source_byte":
         return (a & 255) if b < 1024 else (17 if b < 2048 else 256)
     if name == "matrix":
@@ -219,12 +226,15 @@ def oracle(name, a, b):
     raise ValueError(name)
 
 
-def verify(name, exe):
+def verify(name, exe, label=None):
     rng = random.Random(42)
     edges = [0, 1, 2, 3, 7, 15, 16, 127, 128, 255, 256, 4095, 4096, 2**63, MASK]
     cases = [(a, b) for a in edges for b in edges]
     cases.extend((rng.getrandbits(64), rng.getrandbits(64)) for _ in range(256))
     cases.extend((rng.randrange(2048), rng.randrange(4096)) for _ in range(256))
+    if name == "sparse_byte":
+        cases.extend((a, b) for a in (0, 1, 256, 257, 512, 1024, MASK)
+                     for b in (0, 1, 256, 257, 511, 512, 513, 1024, 4095, 4096, MASK))
     if name == "source_byte":
         cases.extend((a, b) for a in (0, 255, 256, MASK)
                      for b in (0, 1023, 1024, 1025, 2047, 2048, MASK))
@@ -249,7 +259,7 @@ def verify(name, exe):
         reply = subprocess.run([exe], input=bytes(size), capture_output=True, timeout=3)
         if reply.returncode != 1 or reply.stdout:
             raise ValueError((name, size, reply))
-    print(name, len(cases), "comparisons, 16 short inputs refused", flush=True)
+    print(label or name, len(cases), "comparisons, 16 short inputs refused", flush=True)
 
 
 def check_runtime(runtime, name, raw, code, cache):
@@ -309,7 +319,75 @@ def check_wide(runtime, name, raw, code, cache):
     print(name, "wide run-app matched", len(raw), len(code), flush=True)
 
 
-def check_generic_pages(files, root):
+def compact_image(raw):
+    """Independently repack a wide control without changing operands."""
+    functions, blocks, count = struct.unpack_from("<3H", raw, 40)
+    if count & 0x8000:
+        raise ValueError("expected wide control")
+    pos = 52+14*functions+24*blocks
+    out = bytearray(raw[:pos])
+    struct.pack_into("<H", out, 44, count | 0x8000)
+    for i in range(functions):
+        struct.pack_into("<H", out, 56+14*i, 256)
+    for _ in range(count):
+        op, dst, a, b, c, subop, intent, aux, bound, at, n, ty, imm = struct.unpack_from("<12HQ", raw, pos)
+        out.extend(struct.pack("<8B5H", op, dst, a, b, c, intent, subop, n, aux, bound, at, ty, imm))
+        pos += 32
+    out.extend(raw[pos:])
+    out[8:40] = sha256(out[40:]).digest()
+    return out
+
+
+def check_compact(raw, emit, code, root):
+    # Offsets below refer to the pinned reader's two functions,
+    # 16 blocks, 24 compact instructions and 71 argument slots.
+    blocks, ins, args = 80, 464, 896
+
+    def reseal(data):
+        data[8:40] = sha256(data[40:]).digest()
+        return emit(data)
+
+    # Rename the top two IDs without changing data flow. Slot 255
+    # must work as a wire ID even though it is not a physical slot.
+    sparse = bytearray(raw)
+    sparse[ins+22*18+1] = sparse[ins+23*18+2] = 254
+    sparse[ins+23*18+1] = sparse[blocks+14*24+10] = 255
+    if reseal(sparse) != code:
+        raise ValueError("sparse compact renaming changed executable")
+    for pos, value in [(ins+22*18+2, 67), (ins+23*18+2, 82),
+                       (blocks+14*24+10, 255), (blocks+11*24+10, 36),
+                       (args+4*2, 9), (args+64*2, 56), (args+70*2, 255),
+                       (blocks+14*24, 250), (56, 65), (70, 65)]:
+        bad = bytearray(raw)
+        if pos in (56, 70):
+            struct.pack_into("<H", bad, pos, value)
+        else:
+            bad[pos] = value
+        if reseal(bad):
+            raise ValueError(("invalid compact operand", pos, value))
+
+    # Fill the last block with distinct constant definitions. Seven
+    # parameters and two existing results leave 55 free physical slots.
+    for extra in (55, 56):
+        data = bytearray(raw)
+        data[44] += extra
+        data[blocks+14*24+6] += extra
+        data[blocks+15*24+4] += extra
+        literal = raw[ins+2*18:ins+3*18]
+        data[args:args] = b"".join(bytes([1, 100+i])+literal[2:] for i in range(extra))
+        result = reseal(data)
+        if bool(result) != (extra == 55):
+            raise ValueError(("compact block capacity", extra))
+        if result:
+            exe = root / "full-block"
+            exe.write_bytes(result)
+            exe.chmod(0o500)
+            if subprocess.check_output([exe], input=struct.pack("<QQ", 45, 0), timeout=3) != struct.pack("<Q", 45):
+                raise ValueError("full block result")
+    print("compact sparse IDs, 10 invalid operands and 64/65-slot boundary passed", flush=True)
+
+
+def check_generic_pages(files, root, emit, args):
     source = ROOT / "tests/fixtures/native_generic_pages.mncs"
     provider = ROOT / "src/compiler/source.mncs"
     target = "mncs:0.2:function:mncs.compiler.live.native_generic_pages::source_byte"
@@ -317,12 +395,27 @@ def check_generic_pages(files, root):
     subprocess.run([files.resolve(), target, path, provider, source], check=True,
                    stdout=subprocess.PIPE, timeout=180)
     raw = path.read_bytes()
-    # The concrete specialization uses more than 64 SSA slots and
-    # therefore exercises compact serialization only.
+    # The compact reader uses wire IDs through 82 across 16 blocks.
     if (raw[8:40].hex() != "d8678d699741a31061b21e850f9416ca7d3bc3a2cd7ba8d960b65d96f18776ae"
             or sha256(raw[40:]).digest() != raw[8:40]
             or struct.unpack_from("<3H", raw, 40) != (2, 16, 0x8000+24)):
         raise ValueError("specialized byte_at_global differs from concrete control")
+    code = emit(raw)
+    if sha256(code).hexdigest() != "2e5e6e05cf2ad27970bc4e1128762baeea543484902e59fd016ca271a8981d3c":
+        raise ValueError("compact reader ELF mismatch")
+    exe = root / "generic-reader"
+    if args.constructor:
+        subprocess.run([args.constructor.resolve(), source, target, raw[8:40].hex(), exe, provider],
+                       check=True, env={"PATH": ""}, timeout=180)
+        if exe.read_bytes() != code:
+            raise ValueError("standalone compact reader mismatch")
+    else:
+        exe.write_bytes(code)
+        exe.chmod(0o500)
+    if args.wide_runtime:
+        check_wide(args.wide_runtime, "generic-reader", raw, code, root / "wide-cache")
+    verify("source_byte", exe, "generic-reader")
+    check_compact(raw, emit, code, root)
     for invalid in ("<2>", "<2,1024,1>", "<1,1024>"):
         bad = root / "invalid.mncs"
         bad.write_text(source.read_text().replace("<2,1024>", invalid))
@@ -350,11 +443,14 @@ def main():
             request.write_bytes(struct.pack("<Q", len(image))+image+struct.pack("<Q", 32)+image[8:40])
             return subprocess.check_output([args.emitter.resolve(), request], timeout=10)
 
-        check_generic_pages(args.files, root)
+        check_generic_pages(args.files, root, emit, args)
         for name, (pin, elf) in PINS.items():
             providers = []
             if name in SPECIALIZED:
                 module = "native_specialized"
+            elif name == "sparse_byte":
+                module = "native_generic_pages"
+                providers = [ROOT / "src/compiler/source.mncs"]
             elif name == "source_byte":
                 module = "native_source_pages"
                 providers = [ROOT / "src/compiler/source.mncs"]
@@ -414,11 +510,20 @@ def main():
                 continue
             if sha256(code).hexdigest() != elf or exe.read_bytes() != code:
                 raise ValueError((name, "ELF mismatch"))
-            if args.wide_runtime and name in ("source_byte", "matrix", "bundled", "tiled", "actions", "grid", "page", "no_rows"):
+            if args.wide_runtime and name in ("sparse_byte", "source_byte", "matrix", "bundled", "tiled", "actions", "grid", "page", "no_rows"):
                 check_wide(args.wide_runtime, name, raw, code, root / "wide-cache")
             if args.runtime and name in ("actions", "grid", "page", "no_rows"):
                 check_runtime(args.runtime, name, raw, code, root / "app-cache")
             verify(name, exe)
+            if name in ("distinct", "swapped", "ordered", "row_fold", "looped", "grid",
+                        "matrix", "bundled", "source_byte", "nested_run", "flags", "pairs"):
+                packed = emit(compact_image(raw))
+                if not packed:
+                    raise ValueError((name, "compact control refused"))
+                control = root / ("compact-"+name)
+                control.write_bytes(packed)
+                control.chmod(0o500)
+                verify(name, control, "compact-"+name)
 
         # Reseal call kind changes, conflicting record widths and field
         # tags, an invalid return slot and a call back into the caller.

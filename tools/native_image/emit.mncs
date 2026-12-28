@@ -7,7 +7,7 @@ use mncs.vm.bytecode.v1 as bc;
 
 // Standalone Linux AMD64 filter. The host grants a fixed record of little-endian u64
 // operands on stdin and one u64 result on stdout. No guest effects.
-record Code { bytes: [byte;4096], n: u64, live: [byte;64], ok: bool,
+record Code { compact: bool, mapping: [byte;256], bytes: [byte;4096], n: u64, live: [byte;64], ok: bool,
     used: u64, fields: [byte;48], layouts: [Layout;64] }
 
 fn append(s: Code, data: [byte; up_to 64]) -> (result: Code) {
@@ -58,7 +58,7 @@ fn construct(s: Code, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result: C
         live: replace(s.live,x.dst,select(seq,7,5) as byte) };
     iterate i up_to 16 carrying buf: Code = init {
         if !buf.ok || i >= x.arg_count { return buf; }
-        let src: u64 = p.arg_slots[x.arg_start+i];
+        let src: u64 = local_slot(s,p.arg_slots[x.arg_start+i]);
         if src >= slots { return bad; }
         let tag: byte = s.live[src];
         if tag == 0 || (seq && tag != 2) { return bad; }
@@ -90,10 +90,11 @@ fn construct_rows(s: Code, p: bc.VmProgram, x: bc.InstrDef, slots: u64, n: u64) 
         layouts: replace(s.layouts,x.dst,layout) };
     iterate i up_to 16 carrying buf: Code = init {
         if !buf.ok || i >= x.arg_count { return buf; }
-        let src: u64 = p.arg_slots[x.arg_start+i];
-        if src >= slots || s.live[src] != inner { return bad; }
+        let src: u64 = local_slot(s,p.arg_slots[x.arg_start+i]);
+        if src >= slots { return bad; }
+        if s.live[src] != inner { return bad; }
         if i > 0 {
-            let first: u64 = p.arg_slots[x.arg_start];
+            let first: u64 = local_slot(s,p.arg_slots[x.arg_start]);
             if !same_row(s,s.layouts[first],s.layouts[src]) { return bad; }
         }
         next buf = capture_field(buf,x.dst,src,inner,s.layouts[src]);
@@ -327,12 +328,14 @@ fn boolean(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
         let value: byte = select(x.imm_bool,1,0) as byte;
         return slot(append(out,[184,value,0,0,0]),137,132,x.dst);
     }
-    if x.src0 >= slots || s.live[x.src0] != 1 { return bad; }
+    if x.src0 >= slots { return bad; }
+    if s.live[x.src0] != 1 { return bad; }
     let lhs: Code = slot(out,139,132,x.src0);
     if x.opcode == 10 {
         return slot(append(lhs,[72,131,240,1]),137,132,x.dst);
     }
-    if x.src1 >= slots || s.live[x.src1] != 1 || x.op_code < 11 || x.op_code > 13 { return bad; }
+    if x.src1 >= slots { return bad; }
+    if s.live[x.src1] != 1 || x.op_code < 11 || x.op_code > 13 { return bad; }
     let ops: [byte;3] = [33,9,49];
     let args: Code = slot(lhs,139,180,x.src1);
     return slot(append(args,[72,ops[x.op_code-11],240]),137,132,x.dst);
@@ -403,13 +406,13 @@ fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096
         || p.callables[0].is_generic || p.callables[0].fn_index != 0 || p.callables[0].fn_id_hash != 42
         || p.required_cap_count != 0 || p.iter_count > 1 || p.arg_slot_count > 512 { return []; }
     let f: bc.FunctionDef = p.functions[0];
-    if f.iter_start != 0 || f.iter_count != p.iter_count || f.param_count > f.slot_count || f.slot_count == 0 || f.slot_count > 64 || f.entry_block != 0
+    if f.iter_start != 0 || f.iter_count != p.iter_count || f.param_count > f.slot_count || f.slot_count == 0 || f.param_count > 64 || (f.slot_count > 64 && f.slot_count != 256) || f.entry_block != 0
         || f.block_start != 0 || f.block_count > p.block_count || p.block_count == 0 || p.block_count > 64 { return []; }
     if p.iter_count == 1 && p.iters[0].header_block >= f.block_count { return []; }
     let block: bc.BlockDef = p.blocks[0];
     if block.param_count != f.param_count || block.param_slot_start != 0 || block.instr_start != 0
         || p.instr_count > 110 { return []; }
-    let start: Code = Code { bytes: [0;4096], n: 176, ok: true, live: [0;64], used: 0, fields: [0;48],
+    let start: Code = Code { compact: false, mapping: [255;256], bytes: [0;4096], n: 176, ok: true, live: [0;64], used: 0, fields: [0;48],
         layouts: [Layout { base: 0, count: 0, repeated: false };64] };
     // Reserve a second set of 64 slots for simultaneous edge transfers.
     let high: byte = select(p.arg_slot_count == 0,2,4) as byte;
@@ -456,7 +459,7 @@ fn probe(init: Flow, done: Flow, p: bc.VmProgram) -> (result: Flow) {
     let id: u64 = done.pending;
     let g: bc.FunctionDef = p.functions[id];
     let i: u64 = g.entry_block;
-    if i == 0 || i >= p.block_count || i != g.block_start || g.slot_count > 64
+    if i == 0 || i >= p.block_count || i != g.block_start || (g.slot_count > 64 && g.slot_count != 256)
         || g.param_count > g.slot_count || p.blocks[i].param_count != g.param_count
         || p.blocks[i].param_slot_start != 0 { return reject(init); }
     return Flow { ..init, owner: id, results: done.results, next_inst: p.blocks[i].instr_start,
@@ -489,7 +492,7 @@ fn dispatch_block(f: Flow, p: bc.VmProgram, i: u64) -> (result: Flow) {
     let g: bc.FunctionDef = p.functions[id];
     let b: bc.BlockDef = p.blocks[i];
     if g.block_start != i || g.entry_block != i || g.block_count == 0 || g.iter_count != 0
-        || g.param_count > g.slot_count || g.slot_count == 0 || g.slot_count > 64
+        || g.param_count > g.slot_count || g.slot_count == 0 || (g.slot_count > 64 && g.slot_count != 256)
         || b.param_count != g.param_count || b.param_slot_start != 0 { return reject(f); }
     let ready: Code = helper_frame(f.code,g.param_count);
     let done: Flow = emit_block(Flow { ..f, owner: id, code: receive(ready,f.shapes[i][96] as u64,true) },p,i,g.slot_count);
@@ -518,7 +521,7 @@ fn stage(s: Code, p: bc.VmProgram, at: u64, count: u64, slots: u64) -> (result: 
     if count > 16 || at+count > p.arg_slot_count { return bad; }
     iterate i up_to 16 carrying state: Staged = Staged { code: s, shape: [0;97] } {
         if i >= count { return state; }
-        let src: u64 = p.arg_slots[at+i];
+        let src: u64 = local_slot(s,p.arg_slots[at+i]);
         if src >= slots { return bad; }
         let tag: byte = s.live[src];
         if tag == 0 { return bad; }
@@ -595,7 +598,7 @@ fn bind_params(s: Code, shape: [byte;97], start: u64, count: u64) -> (result: Co
 fn arguments(s: Code, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result: Code) {
     iterate i up_to 64 carrying buf: Code = s {
         if i >= x.arg_count { return argument_base(buf,x.arg_count); }
-        let src: u64 = p.arg_slots[x.arg_start+i];
+        let src: u64 = local_slot(s,p.arg_slots[x.arg_start+i]);
         if src >= slots { return Code { ..s, ok: false }; }
         if s.live[src] == 0 { return Code { ..s, ok: false }; }
         next buf = marshal(buf,src,i,x.arg_count);
@@ -705,10 +708,49 @@ fn instruction(f: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result:
         patches: replace(f.patches,f.count,call.n-4), targets: replace(f.targets,f.count,target), count: f.count+1 };
 }
 
+// Compact wire IDs are function-wide. At a block boundary only the
+// parameters survive, in transfer order. Assign one physical word to
+// each distinct destination after those parameters. A mapped source
+// still has to pass the instruction's live/type check before use.
+record Allocation { ids: [byte;256], used: u64 }
+fn bind_id(ids: [byte;256], b: bc.BlockDef, k: u64) -> (result: [byte;256]) {
+    if k >= b.param_count { return ids; }
+    return replace(ids,b.param_slot_start+k,k as byte);
+}
+
+fn block_map(compact: bool, b: bc.BlockDef, p: bc.VmProgram) -> (result: Allocation) {
+    if !compact { return Allocation { ids: [255;256], used: 0 }; }
+    iterate k up_to 64 carrying ids: [byte;256] = [255;256] {
+        next ids = bind_id(ids,b,k);
+    }
+    iterate j up_to 110 carrying a: Allocation = Allocation { ids: ids, used: b.param_count } {
+        if j >= b.instr_count || a.used > 64 { return a; }
+        let dst: u64 = p.instrs[b.instr_start+j].dst;
+        let fresh: bool = a.ids[dst] == 255;
+        next a = Allocation { ids: replace(a.ids,dst,select(fresh,a.used as byte,a.ids[dst])),
+            used: a.used+select(fresh,1,0) };
+    }
+    return a;
+}
+
+fn local_slot(s: Code, id: u64) -> (result: u64) {
+    if !s.compact { return id; }
+    return s.mapping[id] as u64;
+}
+
+fn local_instruction(s: Code, x: bc.InstrDef) -> (result: bc.InstrDef) {
+    if !s.compact { return x; }
+    return bc.InstrDef { ..x, dst: local_slot(s,x.dst), src0: local_slot(s,x.src0),
+        src1: local_slot(s,x.src1), src2: local_slot(s,x.src2) };
+}
+
 // Each block starts with only its explicitly transferred parameters.
 // No branch can read a value produced exclusively on another path.
-fn emit_block(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
-    let b: bc.BlockDef = p.blocks[i];
+fn emit_block(f: Flow, p: bc.VmProgram, i: u64, capacity: u64) -> (result: Flow) {
+    let wire: bc.BlockDef = p.blocks[i];
+    let compact: bool = capacity == 256;
+    let slots: u64 = select(compact,64,capacity);
+    let b: bc.BlockDef = bc.BlockDef { ..wire, param_slot_start: select(compact,0,wire.param_slot_start) };
     if b.instr_start != f.next_inst || b.instr_start+b.instr_count > p.instr_count
         || b.param_slot_start+b.param_count > slots { return reject(f); }
     if !f.reached[i] {
@@ -719,12 +761,14 @@ fn emit_block(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
         next live = replace(live,k,select(k >= b.param_slot_start && k < b.param_slot_start+b.param_count,3,0) as byte);
     }
     let head: Flow = Flow { ..f, labels: replace(f.labels,i,f.code.n), next_inst: b.instr_start+b.instr_count };
-    let blank: Code = Code { ..enter(f.code,p,i), live: live, used: 0 };
+    let map: Allocation = block_map(compact,wire,p);
+    if map.used > slots { return reject(f); }
+    let blank: Code = Code { ..enter(f.code,p,i), live: live, used: 0, compact: compact, mapping: map.ids };
     let start: Code = block_params(blank,f.shapes[i],i,b);
     iterate j up_to 110 carrying state: Flow = Flow { ..head, code: start } {
         if !state.code.ok { return state; }
         if j >= b.instr_count { return terminate(state,p,i,slots); }
-        next state = instruction(state,p,p.instrs[b.instr_start+j],slots);
+        next state = instruction(state,p,local_instruction(state.code,p.instrs[b.instr_start+j]),slots);
     }
     return terminate(state,p,i,slots);
 }
@@ -735,7 +779,8 @@ fn block_params(s: Code, shape: [byte;97], i: u64, b: bc.BlockDef) -> (result: C
 }
 
 fn terminate(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
-    let b: bc.BlockDef = p.blocks[i];
+    let wire: bc.BlockDef = p.blocks[i];
+    let b: bc.BlockDef = bc.BlockDef { ..wire, term_cond: local_slot(f.code,wire.term_cond) };
     if !f.code.ok { return reject(f); }
     if b.term_kind == 1 {
         return edge(f,p,i,b.term_target0,b.term_arg_start,b.term_arg_count,slots);
@@ -762,8 +807,9 @@ fn edge(f: Flow, p: bc.VmProgram, i: u64, target: u64, at: u64, count: u64, slot
     if target <= i && (p.iter_count != 1 || p.iters[0].header_block != target || !f.reached[target]) { return reject(f); }
     if at+count > p.arg_slot_count || f.count >= 128 { return reject(f); }
     let b: bc.BlockDef = p.blocks[target];
-    if count != b.param_count || b.param_slot_start+count > slots { return reject(f); }
-    let moved: Code = transfer(f.code,p,at,count,b.param_slot_start,slots);
+    let dst: u64 = select(f.code.compact,0,b.param_slot_start);
+    if count != b.param_count || dst+count > slots { return reject(f); }
+    let moved: Code = transfer(f.code,p,at,count,dst,slots);
     let staged: Staged = stage(moved,p,at,count,slots);
     if f.reached[target] && f.shapes[target] != staged.shape { return reject(f); }
     let restored: Code = receive(staged.code,staged.shape[96] as u64,false);
@@ -773,10 +819,42 @@ fn edge(f: Flow, p: bc.VmProgram, i: u64, target: u64, at: u64, count: u64, slot
         patches: replace(f.patches,f.count,jump.n-4), targets: replace(f.targets,f.count,target), count: f.count+1 };
 }
 
+// Compact successors bind arguments to slots 0..count. Snapshot
+// scalar sources before restoring any destination, including cycles.
+// Aggregate payloads travel separately through stage and receive.
+fn compact_transfer(s: Code, p: bc.VmProgram, at: u64, count: u64, slots: u64) -> (result: Code) {
+    if count == 0 { return s; }
+    let base: Code = append(s,[72,137,226]);
+    iterate i up_to 16 carrying saved: Code = base {
+        if i >= count { return compact_restore(saved,count); }
+        let src: u64 = local_slot(s,p.arg_slots[at+i]);
+        if src >= slots { return Code { ..s, ok: false }; }
+        if s.live[src] == 0 { return Code { ..s, ok: false }; }
+        next saved = push_argument(saved,src);
+    }
+    return compact_restore(saved,count);
+}
+
+fn push_argument(s: Code, src: u64) -> (result: Code) {
+    if s.live[src] > 3 { return append(s,[106,0]); }
+    let off: u64 = 8*src;
+    return append(s,[255,178,(off & 255) as byte,(off >> 8) as byte,0,0]);
+}
+
+fn compact_restore(s: Code, count: u64) -> (result: Code) {
+    iterate i up_to 16 carrying buf: Code = s {
+        if i >= count { return buf; }
+        let off: u64 = 8*(count-1-i);
+        next buf = append(buf,[143,66,off as byte]);
+    }
+    return buf;
+}
+
 fn transfer(s: Code, p: bc.VmProgram, at: u64, count: u64, dst: u64, slots: u64) -> (result: Code) {
+    if s.compact { return compact_transfer(s,p,at,count,slots); }
     iterate k up_to 64 carrying snapshot: Code = s {
         if k >= count { return restore(snapshot,dst,count); }
-        let src: u64 = p.arg_slots[at+k];
+        let src: u64 = local_slot(s,p.arg_slots[at+k]);
         if src >= slots { return Code { ..s, ok: false }; }
         if s.live[src] == 0 { return Code { ..s, ok: false }; }
         next snapshot = marshal(snapshot,src,k,0);

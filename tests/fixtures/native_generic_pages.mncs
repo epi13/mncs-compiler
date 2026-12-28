@@ -8,3 +8,12 @@ fn source_byte(a: u64, b: u64) -> (result: u64) {
     let data: [[byte; up_to 1024]; up_to 2] = [left,right];
     return source.byte_at_global<2,1024>(data,1024,2048,b);
 }
+
+// A short view in each logical page makes both the page and in-page
+// guards reachable. A zero stride must return before division.
+fn sparse_byte(stride: u64, offset: u64) -> (result: u64) {
+    let left: [byte; up_to 1024] = [61;257];
+    let right: [byte; up_to 1024] = [203;257];
+    let data: [[byte; up_to 1024]; up_to 2] = [left,right];
+    return source.byte_at_global<2,1024>(data,stride,4096,offset);
+}

@@ -287,3 +287,13 @@ image matches its independent concrete control. AMD64 admission of that
 compact image remains open. The second function uses SSA slots through
 82, beyond the 64-slot native frame. See native_generic_pages.mncs and
 native_specialized.mncs in tests/fixtures.
+
+### Compact native slot allocation
+
+The production byte_at_global helper now executes in the AMD64 profile.
+Its 256-slot wire declaration maps to at most ten physical slots per
+block in the full-page fixture. Each block is limited to 64 distinct
+parameter and destination IDs and 48 aggregate words. This allocation
+does not reclaim slots inside a block, so a long block can still fail
+even when few results are live at once. Construction of the compiler
+itself still requires the pinned parent and host toolchain.

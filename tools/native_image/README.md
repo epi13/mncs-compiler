@@ -7,7 +7,7 @@ It accepts one nongeneric public entry and up to seven internal helpers.
 The entry returns one u64 and accepts 0–64 u64 slots in a verified
 image. Internal calls accept 0–16 typed operands, the loader limit.
 The source frontend may impose a tighter bound. The image has at most
-110 instructions and 64 blocks, with 64 slots per function. Supported operations
+110 instructions and 64 blocks, with 64 physical slots per block. Supported operations
 include unsigned u64 constants, arithmetic, bitwise operations, comparisons,
 Boolean literals and logic, and u64 selection. Branches transfer exactly the
 destination block's typed parameters. The emitter snapshots the arguments in
@@ -480,7 +480,29 @@ tuple, in first-use order, and updating calls to those declarations.
 The native_generic_pages fixture calls source.byte_at_global directly.
 Its control was generated with the same older compiler by retaining the
 production helper body, replacing P and N with 2 and 1024, and removing
-the generic lists from the declaration and call. This check qualifies
-the compact VM image only. Its 256-slot function headers exceed the
-current 64-slot AMD64 profile. The global_page_address fixture continues
-to exercise executable page reads.
+the generic lists from the declaration and call. Both the direct reader and the
+global_page_address fixture run as static AMD64 executables.
+
+## Compact slot allocation
+
+The canonical compact profile declares 256 logical slots per function.
+Each block receives only its explicit parameters. The emitter maps those
+parameters in argument order, then assigns one physical slot per distinct
+additional destination in instruction order. The maximum is 64 per block.
+A forward reference has a mapping but fails the live-value check. A value
+from a different block without an explicit transfer has no mapping.
+Wire ID 255 is usable. Only the map's output uses 255 to mean unassigned.
+
+Branches snapshot up to 16 scalar arguments using the original stack
+pointer in rdx, then pop into the successor's parameter slots in reverse
+order. This preserves cycles and repeated arguments. Aggregate payloads
+still use the checked 48-word snapshot area. The temporary pushes are
+balanced before each branch. The frame size, public input limit and
+4096-byte executable ceiling are unchanged. Wide controls retain their
+original slot numbering and transfer instructions.
+
+The returns suite checks the production byte_at_global helper with full
+pages and with 257-byte views, variable stride, missing pages, and the
+out-of-range marker 256. It checks physical capacity at 64 and 65 slots,
+sparse renaming, malformed inputs, and 12 independently repacked compact
+controls covering loops, calls, nested records and byte sequences.
