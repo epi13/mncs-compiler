@@ -1,0 +1,177 @@
+--- a/crates/mncs-cli/src/main.rs
++++ b/crates/mncs-cli/src/main.rs
+@@ -245,7 +245,7 @@
+     schema_version: &'static str,
+     valid: bool,
+     source: String,
+-    inventory: Option<mncs_compiler::TestInventory>,
++    inventory: Option<ResolvedTestInventory>,
+     diagnostics: Vec<mncs_syntax::SourceDiagnostic>,
+ }
+
+@@ -375,6 +375,123 @@
+     }
+ }
+
++#[derive(Debug, Serialize)]
++struct ResolvedTestInventory {
++    #[serde(flatten)]
++    inventory: mncs_compiler::TestInventory,
++    resolution_closure: serde_json::Value,
++}
++
++// Capture bytes at the resolver boundary. Reopening a locator after
++// elaboration could attribute a different file to the verified program.
++struct InventoryResolver {
++    inner: FileModuleResolver,
++    reads: std::cell::RefCell<std::collections::BTreeMap<String, (String, String)>>,
++    inconsistent: std::cell::Cell<bool>,
++}
++
++fn inventory_digest(bytes: &[u8]) -> String {
++    format!("sha256:{}", mncs_model::sha256_hex(bytes))
++}
++
++impl ModuleResolver for InventoryResolver {
++    fn resolve(&self, module: &str) -> Option<SourceEnvelope> {
++        match self.resolve_detailed(module) {
++            ModuleResolutionOutcome::Resolved(source) => Some(*source),
++            _ => None,
++        }
++    }
++
++    fn resolve_detailed(&self, module: &str) -> ModuleResolutionOutcome {
++        let outcome = self.inner.resolve_detailed(module);
++        if let ModuleResolutionOutcome::Resolved(source) = &outcome {
++            let read = (
++                source.identity.clone(),
++                inventory_digest(source.text.as_bytes()),
++            );
++            let mut reads = self.reads.borrow_mut();
++            if reads.get(module).is_some_and(|prior| prior != &read) {
++                self.inconsistent.set(true);
++            }
++            reads.insert(module.to_owned(), read);
++        }
++        outcome
++    }
++}
++
++impl InventoryResolver {
++    fn closure(
++        &self,
++        frontend: &SourceFrontEndResult,
++        compiler: &ReferenceCompiler,
++    ) -> Option<serde_json::Value> {
++        use std::collections::{BTreeMap, BTreeSet};
++        let program = frontend.program.as_ref()?;
++        let reads = self.reads.borrow();
++        if !frontend.is_valid()
++            || self.inconsistent.get()
++            || reads.len() != frontend.module_resolutions.len()
++        {
++            return None;
++        }
++        let entry = |module: &str, path: &str, digest: &str| {
++            serde_json::json!({
++                "artifact_identity": digest, "module": module, "source_path": path,
++            })
++        };
++        let mut modules = BTreeMap::new();
++        modules.insert(
++            &program.module,
++            entry(
++                &program.module,
++                "root",
++                &inventory_digest(frontend.envelope.text.as_bytes()),
++            ),
++        );
++        let mut covered = BTreeSet::new();
++        let mut requested = BTreeSet::new();
++        for row in &frontend.module_resolutions {
++            let key = &row.requested_module;
++            let name = &row.declared_module;
++            let (identity, digest) = reads.get(key)?;
++            if !requested.insert(key)
++                || identity != &row.source_identity
++                || mncs_model::module_id(name).0 != row.module_identity.0
++                || modules.insert(name, entry(name, key, digest)).is_some()
++            {
++                return None;
++            }
++            covered.insert(row.module_identity.0.clone());
++            covered.insert(mncs_model::module_id(key).0);
++        }
++        if program
++            .dependencies
++            .iter()
++            .any(|id| !covered.contains(&id.0))
++        {
++            return None;
++        }
++        let modules: Vec<_> = modules.into_values().collect();
++        // This command admits no selection, experiment or capability flags.
++        let configuration = (
++            "mncs.cli.test-inventory/1",
++            &compiler.identity.identity.0,
++            mncs_compiler::REFERENCE_LANGUAGE_PROFILE,
++            inventory_digest(include_bytes!(concat!(
++                env!("OUT_DIR"),
++                "/mncs-language-build-receipt.json"
++            ))),
++        );
++        Some(serde_json::json!({
++            "schema_version": "mncs.compiler.resolution-closure/1",
++            "complete": true,
++            "modules": modules,
++            "closure_digest": inventory_digest(&serde_json::to_vec(&modules).ok()?),
++            "compile_configuration": inventory_digest(&serde_json::to_vec(&configuration).ok()?),
++        }))
++    }
++}
++
+ /// Emit the compiler-owned structural inventory of first-class source tests.
+ /// The command deliberately exposes the front end's diagnostics alongside an
+ /// absent inventory, so a runner cannot silently treat an invalid source as a
+@@ -402,14 +519,25 @@
+     // repository-owned check has to remain reusable when its checkout moves
+     // to another bounded worktree or CI directory.
+     let envelope = SourceEnvelope::inline(SourceArtifactKind::Program, "test-inventory", source);
+-    let resolver = FileModuleResolver::with_libraries(&source_path);
+-    let front_end = ReferenceCompiler::default().front_end_with_resolver(envelope, &resolver);
++    let resolver = InventoryResolver {
++        inner: FileModuleResolver::with_libraries(&source_path),
++        reads: Default::default(),
++        inconsistent: Default::default(),
++    };
++    let compiler = ReferenceCompiler::default();
++    let front_end = compiler.front_end_with_resolver(envelope, &resolver);
+     let valid = front_end.is_valid();
++    let resolution_closure = resolver
++        .closure(&front_end, &compiler)
++        .unwrap_or_else(|| serde_json::json!({"complete": false}));
+     let report = TestInventoryCommandReport {
+         schema_version: mncs_compiler::TEST_INVENTORY_SCHEMA_VERSION,
+         valid,
+         source: source_path,
+-        inventory: front_end.test_inventory,
++        inventory: front_end.test_inventory.map(|inventory| ResolvedTestInventory {
++            inventory,
++            resolution_closure,
++        }),
+         diagnostics: front_end.diagnostics,
+     };
+     if !print_json(&report) {
+@@ -8255,10 +8383,7 @@
+ /// directory tree. Deterministic order; missing entries are skipped so a stale
+ /// path degrades into an honest resolution miss instead of an error.
+ fn library_roots() -> Vec<PathBuf> {
+-    std::env::var("MNCS_LIBRARY_PATH")
+-        .unwrap_or_default()
+-        .split(':')
+-        .filter(|entry| !entry.is_empty())
+-        .map(PathBuf::from)
++    std::env::split_paths(&std::env::var_os("MNCS_LIBRARY_PATH").unwrap_or_default())
++        .filter(|entry| !entry.as_os_str().is_empty())
+         .collect()
+ }

@@ -67,6 +67,7 @@ jobs:
           git apply --cached ../compiler/bootstrap/gen10/static-proofs.patch
           git apply --cached ../compiler/bootstrap/gen10/native-call-files.patch
           git apply --cached ../compiler/bootstrap/gen10/native-cache-lock.patch
+          git apply --cached ../compiler/bootstrap/gen10/inventory-closure.patch
           for file in crates/mncs-codegen/src/{native,c11,llvm,cranelift_backend}.rs crates/mncs-model/src/obligations.rs crates/mncs-compiler/src/frontend.rs crates/mncs-model/src/execution.rs crates/mncs-model/src/structured.rs crates/mncs-cli/src/main.rs crates/mncs-embed/src/lib.rs crates/mncs-embed/tests/embedding.rs; do
             git show ":$file" > "$file"
           done
@@ -85,6 +86,9 @@ jobs:
       - name: Build the patched Gen-10 CLI
         working-directory: bootstrap
         run: cargo build --locked -p mncs-cli
+      - name: Verify standalone inventory resolution and library path handling
+        working-directory: bootstrap
+        run: python ../compiler/bootstrap/gen10/check_inventory_closure.py target/debug/mncs.exe
       - name: Check generated proof records
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_static_proofs.py target/debug/mncs.exe

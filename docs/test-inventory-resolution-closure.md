@@ -2,8 +2,13 @@
 
 The Stage-0 application-build provider emits
 `source_test_inventory.resolution_closure` for inventory-bearing requests
-(starting at request /3, response /6). This extension applies to the
-compiler provider. The standalone Language CLI has its own inventory path.
+(starting at request /3, response /6). The Gen-10 bootstrap CLI emits the same
+source contract under `inventory.resolution_closure` for a successful
+`mncs test-inventory SUITE.mncs` with `valid: true`. Its file resolver hashes
+the UTF-8 bytes it hands to the frontend, including bundled dependencies.
+Conflicting authorities and missing imports remain compilation errors.
+Use the platform path separator for `MNCS_LIBRARY_PATH` (colon on Unix,
+semicolon on Windows).
 
 Use the block only on a verified build for the current suite and only
 with schema_version `mncs.compiler.resolution-closure/1` and boolean
@@ -24,7 +29,7 @@ other non-source inputs bound separately.
   frontend rows against successful resolver reads, source identities,
   declared identities and program dependencies. Missing or duplicate
   records cannot yield a complete result.
-* `compile_configuration` uses the application cache index v6 hash with
+* For application-build, `compile_configuration` uses the application cache index v6 hash with
   the fixed root label `mncs.compiler.test-configuration/1`. It binds
   contract, generic seeds, callable roots, test selection, pinned compiler
   semantics, probe executable, backend, target, capabilities, effects,
@@ -37,3 +42,14 @@ This verifies exact source hashes, ordering, transitive edits, unrelated
 sources, root relocation, capability changes and a missing dependency.
 The host fallback remains necessary until the Test consumer verifies
 equivalent reuse decisions across both measurement paths.
+
+The standalone configuration digest hashes a compact JSON array of
+`mncs.cli.test-inventory/1`, compiler semantic identity, reference language
+profile and the prefixed SHA-256 of the embedded build receipt. This command
+admits no selection or execution flags. Keep executor settings separately
+bound. Compare source digests across producers, but never substitute one
+producer's configuration digest for another's.
+
+Run `python3 bootstrap/gen10/check_inventory_closure.py /path/to/mncs`
+against a patched bootstrap. It checks exact bytes, path independence,
+unused files, transitive edits, conflicting authorities and missing imports.
