@@ -67,9 +67,13 @@ def main():
                       help="build the scalar image-to-ELF stage")
     mode.add_argument("--native-project", type=Path, metavar="VM_REPO",
                       help="build the combined MNCS project-to-ELF constructor")
+    parser.add_argument("--predicate", action="store_true",
+                        help="require a Boolean entry result for the native emitter")
     parser.add_argument("--check-project", action="store_true",
                         help="verify the full project through native SSA emission only")
     args = parser.parse_args()
+    if args.predicate and not args.native_emitter:
+        parser.error("--predicate requires --native-emitter")
     if args.check_project:
         if not args.native_project or args.export_c or args.raw:
             parser.error("--check-project requires --native-project and excludes --export-c and --raw")
@@ -81,6 +85,8 @@ def main():
         target, files = PROJECT_TARGET, project_closure(args.stdlib, args.native_project)
     elif args.native_emitter:
         target, files = EMITTER_TARGET, emitter_closure(args.stdlib, args.native_emitter)
+        if args.predicate:
+            target = EMITTER_TARGET + "_predicate"
     else:
         target = SOURCE_TARGET if args.sources else TARGET
         files = closure(args.stdlib, args.sources)

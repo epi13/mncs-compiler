@@ -410,6 +410,17 @@ fn read_inputs(s: Code, high: byte, count: u64) -> (result: Code) {
 }
 
 fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
+    return emit_scalar(image,pin,3);
+}
+
+// Separate admission contract. The Linux wire transports a Boolean
+// as one canonical zero or one word, never an arbitrary u64.
+fn emit_predicate(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
+    return emit_scalar(image,pin,1);
+}
+
+fn emit_scalar(image: [byte; up_to 4096], pin: [byte;32], kind: byte) -> (result: [byte; up_to 4096]) {
+    if kind != 1 && kind != 3 { return []; }
     let d: loader.DecodeResult = loader.decode_bytecode(image);
     let p: bc.VmProgram = d.program;
     if !d.ok || p.artifact_digest != pin || p.function_count == 0 || p.function_count > 8 || p.callable_count != 1
@@ -428,7 +439,9 @@ fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096
     let high: byte = select(p.arg_slot_count == 0,2,4) as byte;
     let prologue: Code = read_inputs(start,high,f.param_count);
     let reachable: [bool;64] = [false;64];
-    let init: Flow = Flow { results: [[0;97];8], pending: 0, shapes: [[0;97];64], code: budget(prologue,p), labels: [0;64], reached: replace(reachable,0,true),
+    let blank: [byte;97] = [0;97];
+    let root: [byte;97] = replace(blank,0,kind);
+    let init: Flow = Flow { results: replace([blank;8],0,root), pending: 0, shapes: [[0;97];64], code: budget(prologue,p), labels: [0;64], reached: replace(reachable,0,true),
         patches: [0;128], targets: [0;128], count: 0, next_inst: 0, owner: 0 };
     // A call carries a result kind but no field layout. On first use of
     // an aggregate result, run its body with the actual argument shape,
@@ -941,7 +954,7 @@ fn terminate(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
     if b.term_cond >= slots { return reject(f); }
     if b.term_kind == 0 && b.term_has_value {
         if f.owner != 0 { return helper_result(f,b.term_cond); }
-        if f.code.live[b.term_cond] != 3 { return reject(f); }
+        if f.code.live[b.term_cond] != f.results[0][0] { return reject(f); }
         return Flow { ..f, code: finish(f.code,b.term_cond) };
     }
     if b.term_kind != 2 || f.code.live[b.term_cond] != 1 { return reject(f); }

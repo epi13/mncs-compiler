@@ -564,3 +564,20 @@ For images above 110 instructions, arithmetic loads and stores use signed
 MNCS source through the files compiler, check independent image pins and
 run both low and mixed slot placements. The 128-operation wrapping chain
 produces a 2945-byte Linux ELF.
+
+## Boolean results from production compiler source
+
+The default emitter requires a u64 result. Build a separate filter for
+Boolean results with the same input wire and independently approved pin.
+
+```sh
+python3 -B tools/build_full_image.py --compiler "$PAGED" --stdlib "$STD" \
+  --native-emitter "$VM_REPO" --vm "$VM" --raw --predicate --output "$PREDICATE"
+python3 -B tools/native_image/check_predicates.py "$FILES" "$EMITTER" "$PREDICATE"
+```
+
+The predicate filter targets `mncs.compiler.native_image.v1::emit_predicate`.
+Entry operands are still u64. Every reachable root return must have Boolean
+type. The result is a little-endian 64-bit zero or one. The test compiles
+three unmodified UTF-8 functions from the compiler source module, checks
+the pinned images against both contracts and executes 2322 cases.
