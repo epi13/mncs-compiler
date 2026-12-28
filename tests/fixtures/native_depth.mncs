@@ -1,0 +1,8 @@
+mncs 0.19;
+module mncs.compiler.live.native_depth;
+use mncs.compiler.c11_render.v1 as render;
+
+fn depth(a: u64, b: u64) -> (result: u64) {
+    let data: [byte; up_to 2048] = [(a & 255) as byte,(b & 255) as byte,0];
+    return render.prior_depth(data);
+}

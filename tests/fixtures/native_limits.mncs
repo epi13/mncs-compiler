@@ -1,0 +1,27 @@
+mncs 0.19;
+module mncs.compiler.live.native_limits;
+fn compare(a: u64, b: u64) -> (result: u64) {
+    let x: byte = (a & 255) as byte;
+    let y: byte = (b & 255) as byte;
+    return select(x == y,1,0) +% select(x != y,2,0) +% select(x < y,4,0)
+        +% select(x <= y,8,0) +% select(x > y,16,0) +% select(x >= y,32,0);
+}
+
+fn four(w: [byte;16], x: [byte;16], y: [byte;16], z: [byte;16]) -> (result: u64) {
+    return w[0] as u64 +% x[1] as u64 +% y[2] as u64 +% z[3] as u64;
+}
+
+fn excess(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;16] = [42;16];
+    return four(data,data,data,data) +% a +% b;
+}
+
+fn length(data: [byte; up_to 8]) -> (result: u64) {
+    return data.len;
+}
+
+fn different(a: u64, b: u64) -> (result: u64) {
+    let x: [byte; up_to 8] = [1,2];
+    let y: [byte; up_to 8] = [1,2,3];
+    return length(x) +% length(y) +% a +% b;
+}

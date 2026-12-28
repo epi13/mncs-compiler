@@ -11,6 +11,27 @@ from check import ROOT
 
 MASK = 2**64 - 1
 PINS = {
+    "different": ("bfe2bbf11119f9c6b58a92fe60e445df66d8e4f7fa83f3869f151d5e23de7ba8", None),
+    "compare": ("14f35058308710602b8fc49c24fe64018ac409b480e650c0b2a35443c77b213e",
+                "1ac9b95341329db06bf74dff66303b390a6d433ce133f4f006850bcbbf301ad5"),
+    "cycle": ("0f29125891dfe5281dff7c230e72adf0c4a386456cb95b43336340c5b6bf8fd9",
+                "2cd8916d68ce35cd3bb2c04d179bf63bf609c9e97485f8d5f57588da11f9ffa0"),
+    "depth": ("127ccefca238733e53899084a6895511e66e73053d445e3f9932c081b5aa4b0d",
+                "6483093cc236c349f24ea9006655b90b1424d1ec1fe0696358467b7ff9595d41"),
+    "excess": ("63bf04ff29ab75dcd5154ba86d733bcf6f64514b358c05c8edc00f853748bd56",
+                None),
+    "mixed": ("44d5b028bca2bb8180ca3bf3f2627f7ae5cc86901c815e11a9947e2fe0fd7f82",
+                "fae482a306c56c058da0481caee8b736ecbc002b11a9ca405d7db0f75420006c"),
+    "nested": ("9a3912fc4c9a992900f7bf40e82b8993adf6c7cfe605ca500a65ec11c69bc9d0",
+                "9abea55dcf331154c77f83940d2e3a7e87c4166a01ce1d106f9fe6807c63eb12"),
+    "packed": ("5f358677242d36073cef21e813ef5d8d0741d5632b728aca55e5a568151fda16",
+                "91bd79c1996a1eb241578b2376aef63f2a9db72eddadfd1697f8926f551108f2"),
+    "run": ("ee80162d2ad1fb18f442cd6ca31c1360b101cba8fac376bf259c65221cf2cdc4",
+                "569acb96b64a0deb5dbc55e6093b4e63dcc4485668ff02e7b009ef9fba1b9162"),
+    "scalar": ("05cb725675157c4f9e1872110ed8b9a10ef5f2e1f9def2ac279f84da86ffb45d",
+                "23c4474746a94c70076d5d41ec81e3a4f22ade16a387e60472a8facb7d85f4cb"),
+    "twice": ("21661026429a27281976d9a510732309526966b4c785b78b797a2d254a0a82f3",
+                "31adb2c3c3f8c5959eed395bee6225ef5807948b515368f2274329b5157931ec"),
     "across": ("9cf93d44f3d3e963ee9ab8ee364374e16124283c12113b4f7ae98d8352c34201",
                 "1e9e09e5550d1e3d0a819917582c33d89648830e8e1850dbed383d7f55369b23"),
     "bounded": ("b08d772cfe38f8b1dd486a2d0cc860cdfa1716e0da6817766248f80f48f1c7d4",
@@ -45,6 +66,27 @@ PINS = {
 
 
 def expected(name, a, b):
+    x, y = a & 255, b & 255
+    if name == "compare":
+        return 41 if x == y else 14 if x < y else 50
+    if name == "depth":
+        return 4096 if x > 127 or y > 31 else 1+x+128*y
+    if name == "twice":
+        return (a*17+b) ^ (b*31+a)
+    if name == "mixed":
+        return (y if a < b else a) + [5, 19, 137, 255][b & 3]
+    if name == "cycle":
+        for i in range(7):
+            a, b = b, a+i
+        return a ^ b
+    if name == "run":
+        return x+4096 if b < 4096 else None
+    if name == "nested":
+        return (a*(b*13+a)+b) ^ a
+    if name == "packed":
+        return x+7+y
+    if name == "scalar":
+        return x if a < b else b
     if name == "record_mix":
         return (a ^ b)*31 + a + b
     if name == "update":
@@ -78,6 +120,8 @@ def verify(exe, name):
     grid = [(a, b) for a in edges for b in (0, 1, MASK)]
     grid.extend((rng.getrandbits(64), rng.getrandbits(64)) for _ in range(256))
     grid.extend((3 if name == "lead" else i % 4, i) for i in range(256))
+    if name in ("compare", "depth", "run"):
+        grid.extend((a, b) for a in (0, 127, 128, 255) for b in (0, 31, 32, 127, 128, 255, 4095, 4096))
     for a, b in grid:
         value = expected(name, a, b)
         result = subprocess.run([exe], input=struct.pack("<QQ", a, b), capture_output=True, timeout=3)
@@ -88,6 +132,7 @@ def verify(exe, name):
         result = subprocess.run([exe], input=bytes(n), capture_output=True, timeout=3)
         if not result.returncode or result.stdout:
             raise ValueError((name, "short read", n))
+    return len(grid)
 
 
 def main():
@@ -107,7 +152,16 @@ def main():
             source = ROOT / "tests/fixtures/native_values.mncs"
             entry = "native_values::"+name
             providers = []
-            if name == "lead":
+            if name in ("twice", "mixed", "cycle", "run", "nested", "scalar", "packed", "depth", "compare", "excess", "different"):
+                module = "native_params"
+                if name == "depth":
+                    module = "native_depth"
+                    providers = [ROOT / "src/compiler/c11_render.mncs"]
+                elif name in ("compare", "excess", "different"):
+                    module = "native_limits"
+                source = ROOT / "tests/fixtures" / (module+".mncs")
+                entry = module+"::"+name
+            elif name == "lead":
                 source = ROOT / "tests/fixtures/native_lead.mncs"
                 entry = "native_lead::advance"
                 providers = [ROOT / "src/compiler/source.mncs"]
@@ -130,12 +184,18 @@ def main():
                 if (fields[0], fields[5], fields[10], fields[12]) != (19, int(n > 16), 1 if n > 16 else n, n):
                     raise ValueError((name, fields))
             code = emit(raw)
-            subprocess.run([args.constructor.resolve(), source, target, digest, exe, *providers],
-                           env={"PATH": ""}, check=True, timeout=180)
+            result = subprocess.run([args.constructor.resolve(), source, target, digest, exe, *providers],
+                                    env={"PATH": ""}, timeout=180)
+            if elf is None:
+                if code or result.returncode != 4 or exe.exists():
+                    raise ValueError((name, "expected construction refusal", result.returncode))
+                print(name, "refused by both paths")
+                continue
+            result.check_returncode()
             if sha256(code).hexdigest() != elf or exe.read_bytes() != code:
                 raise ValueError((name, "ELF"))
-            verify(exe, name)
-            print(name, "560 comparisons and 16 short reads passed", flush=True)
+            total = verify(exe, name)
+            print(name, total, "comparisons and 16 short reads passed", flush=True)
 
         # Reuse the original left operand slot for the multiplier after
         # constructing the pair. The projected left field must stay intact.
@@ -169,6 +229,12 @@ def main():
 
         # Re-seal malformed images so rejection exercises the operand checks.
         for name, changes in {
+            # Change the second call's first operand or field count,
+            # a loop backedge operand, and the type of a byte comparison.
+            "twice": [(11, 12, 0), (1, 20, 1), (11, 12, 63)],
+            "cycle": [(14, 0, 11)],
+            "depth": [(16, 0, 4), (16, 6, 8)],
+            "mixed": [(13, 22, 130), (21, 14, 11)],
             "lookup": [(0,24,256), (4,14,3), (4,16,3), (4,10,2), (5,4,0), (5,6,2), (6,4,6)],
             "record_mix": [(3,14,2), (3,4,0), (3,22,130), (8,0,15), (2,22,4)],
             "repeated": [(1,24,0), (1,24,4097), (1,20,0)],
@@ -179,7 +245,26 @@ def main():
                 raw[8:40] = sha256(raw[40:]).digest()
                 if emit(raw):
                     raise ValueError((name, "accepted", index, field, value))
-        print("15 malformed images refused")
+        print("23 malformed images refused")
+
+        # Force out-of-frame destinations and invalid result types at
+        # every comparison, call, construction and projection in these images.
+        refused = 0
+        for name in ("depth", "mixed", "packed", "cycle", "twice", "compare", "run", "nested", "scalar"):
+            image = (root / (name+".bin")).read_bytes()
+            count = struct.unpack_from("<H", image, 44)[0] & 0x7fff
+            for i in range(count):
+                pos = start(image)+32*i
+                if struct.unpack_from("<H", image, pos)[0] not in (4, 5, 13, 14, 15, 16, 18, 19):
+                    continue
+                for field, value in ((2, 64), (22, 0)):
+                    raw = bytearray(image)
+                    struct.pack_into("<H", raw, pos+field, value)
+                    raw[8:40] = sha256(raw[40:]).digest()
+                    if emit(raw):
+                        raise ValueError((name, "accepted", i, field))
+                    refused += 1
+        print(refused, "invalid destinations and result types refused")
 
 
 if __name__ == "__main__":

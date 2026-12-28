@@ -204,3 +204,18 @@ See tools/native_image/check_values.py and evidence/gen10-native/native-values.j
 Both source-to-image and combined source-to-ELF paths still require a
 pinned parent for their own construction. Aggregate arguments, returns,
 control-flow transfers and nested values remain open.
+
+### Typed block and helper parameters
+
+The Linux AMD64 emitter carries records, byte sequences, Booleans and
+bytes through internal calls and branch transfers. It stages field words
+before overwriting the old frame, including on a loop backedge. The first
+incoming layout is authoritative for the destination. Other incoming
+layouts must agree, since specialization by call site is unavailable.
+The compiler's c11_render.prior_depth now runs with a bounded byte sequence
+and unsigned byte comparisons. See tools/native_image/check_values.py
+and evidence/gen10-native/native-params.json for executable checks.
+
+Public inputs and results remain u64. The next construction gaps include
+returning aggregates, changing sequence lengths and nested aggregates.
+The full constructor still needs the pinned parent and host toolchain.

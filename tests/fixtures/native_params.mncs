@@ -1,0 +1,69 @@
+mncs 0.19;
+module mncs.compiler.live.native_params;
+
+record Pair { left: u64, right: u64 }
+record Token { flag: bool, value: byte, payload: u64 }
+
+fn combine(p: Pair, k: u64) -> (result: u64) {
+    return p.left *% k +% p.right;
+}
+
+fn twice(a: u64, b: u64) -> (result: u64) {
+    let p: Pair = Pair { left: a, right: b };
+    let q: Pair = Pair { left: b, right: a };
+    return combine(p,17) ^ combine(q,31);
+}
+
+fn step(t: Token, data: [byte;4], i: u64) -> (result: u64) {
+    return select(t.flag,t.value as u64,t.payload) +% (data[i] as u64);
+}
+
+fn mixed(a: u64, b: u64) -> (result: u64) {
+    let t: Token = Token { flag: a < b, value: (b & 255) as byte, payload: a };
+    let data: [byte;4] = [5,19,137,255];
+    return step(t,data,b & 3);
+}
+
+fn cycle(a: u64, b: u64) -> (result: u64) {
+    iterate i up_to 7 carrying p: Pair = Pair { left: a, right: b } {
+        next p = Pair { left: p.right, right: p.left +% i };
+    }
+    return p.left ^ p.right;
+}
+
+fn read_run(data: [byte;4096], i: u64) -> (result: u64) {
+    return data[i] as u64 +% data.len;
+}
+
+fn run(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;4096] = [(a & 255) as byte;4096];
+    return read_run(data,b);
+}
+
+fn relay(p: Pair, q: Pair, k: u64) -> (result: u64) {
+    let mid: u64 = combine(q,k);
+    return combine(p,mid) ^ q.right;
+}
+
+fn nested(a: u64, b: u64) -> (result: u64) {
+    let p: Pair = Pair { left: a, right: b };
+    let q: Pair = Pair { left: b, right: a };
+    return relay(p,q,13);
+}
+
+fn choose(flag: bool, x: byte, y: u64) -> (result: u64) {
+    return select(flag,x as u64,y);
+}
+
+fn scalar(a: u64, b: u64) -> (result: u64) {
+    return choose(a < b,(a & 255) as byte,b);
+}
+
+fn last(x: [byte;16], y: [byte;16], z: [byte;16]) -> (result: u64) {
+    return x[0] as u64 +% y[7] as u64 +% z[15] as u64;
+}
+
+fn packed(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;16] = [(a & 255) as byte,1,2,3,4,5,6,7,8,9,10,11,12,13,14,(b & 255) as byte];
+    return last(data,data,data);
+}

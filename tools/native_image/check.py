@@ -256,12 +256,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("compiler", "vm", "library"):
         parser.add_argument(name, type=Path)
-    parser.add_argument("--application", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--application", action="store_true")
+    mode.add_argument("--emitter", type=Path, help="exercise the admitted native raw emitter")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
 
         def emit(image, pin):
+            if args.emitter:
+                request = work / "request"
+                request.write_bytes(struct.pack("<Q", len(image))+image+struct.pack("<Q", len(pin))+pin)
+                return subprocess.check_output([args.emitter.resolve(), request], timeout=10)
             if args.application:
                 cmd = ["mncs-gen10", "run-app", HERE / "filter.json", "--library", ROOT / "src",
                        "--library", args.vm / "src", "--library", args.library,

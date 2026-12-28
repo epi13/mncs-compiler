@@ -5,12 +5,12 @@ on Linux x86-64. The existing source compiler produces pinned MNCSVM01.
 The native MNCS emitter imports the VM decoder and shared ELF leaf encoder.
 It accepts one nongeneric public entry and up to seven internal helpers.
 Each returns one u64. The entry accepts 0–64 u64 slots in a verified
-image. Internal calls accept 0–16 u64 operands, the loader limit.
+image. Internal calls accept 0–16 typed operands, the loader limit.
 The source frontend may impose a tighter bound. The image has at most
 110 instructions and 64 blocks, with 64 slots per function. Supported operations
 include unsigned u64 constants, arithmetic, bitwise operations, comparisons,
 Boolean literals and logic, and u64 selection. Branches transfer exactly the
-destination block's u64 parameters. The emitter snapshots the arguments in
+destination block's typed parameters. The emitter snapshots the arguments in
 separate stack slots before writing any parameters. Every block starts with
 only its parameters live. A condition requires a Boolean defined inside that
 block. Reachable failure blocks, recursive calls, effects, implicit cross-block
@@ -287,7 +287,7 @@ zero-argument helpers and calls inside a bounded loop. Source tests reach
 above the entry and helper limits. These kernels cover a subset of the
 compiler. Building the full constructor still requires the pinned parent.
 
-## Block-local records and byte sequences
+## Records, byte sequences and typed transfers
 
 Run `python3 -B tools/native_image/check_values.py "$FILES" exports/emitter ./constructor`
 with the matching file compiler and constructor exports. The test compares
@@ -304,5 +304,29 @@ Each block has 48 scalar snapshot slots. A compact repeat uses one slot
 for up to 4096 bytes. The source compiler switches to this encoding above
 16 operands, the image loader's argument limit. A bounded sequence can be
 shorter than its declared capacity. Only its initialized length is readable.
-Aggregate layouts are local to a block. Parameters, returns and branch
-transfers still require u64. Nested aggregates remain unsupported.
+Internal helpers and branches accept u64, Boolean, byte, scalar record
+and byte sequence arguments. All six unsigned byte comparisons operate
+on zero-extended values. Public inputs and all returns remain u64.
+
+The image omits full parameter types. The first incoming transfer fixes
+each block's physical layout. Other calls, forward edges and loop backedges
+must agree on scalar tags, record field order and types, sequence length
+and compact representation. This conservatively refuses some valid source
+programs, including calls with different actual lengths at the same helper.
+Nested aggregates remain unsupported.
+
+A scalar argument position holds zero for an aggregate. Before transferring
+control, generated code pushes up to 48 field words using the original stack
+base in rdx. Branches pop into the destination snapshot area after staging
+every field. Helpers copy from below that original base into their own
+frame. The caller discards the pushes on return. No guest slot contains
+a host pointer. The extra stack use is at most 384 bytes per transfer.
+The tests include the compiler's unmodified c11_render.prior_depth,
+nested calls, a record loop, all 48 snapshot words and mismatched layouts.
+
+To run the existing scalar, loop and malformed-edge checks through the
+native emitter, use the same file compiler and VM roots as above.
+
+```sh
+python3 -B tools/native_image/check.py "$FILES" "$VM_REPO" "$LANGUAGE_LIBRARY" --emitter exports/emitter
+```
