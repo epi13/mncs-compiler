@@ -175,6 +175,7 @@ python3 ../compiler/bootstrap/gen10/check_counted_ranges.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_region_ranges.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_guarded_ranges.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_finite_guards.py target/debug/mncs
+python3 ../compiler/bootstrap/gen10/check_branch_ranges.py target/debug/mncs
 ```
 
 Binary64 values propagate in at most three closed intervals per value.
@@ -322,3 +323,18 @@ header's exhaustion branch receives the final state. Each phase shares one
 range analysis across its blocks. A missing block, extra member or alternate
 path to exhaustion disables this refinement. When both arms of an if
 terminate, the frontend discards the unused join before recording the region.
+
+### Conditional branch proofs
+
+A comparison in the branching block refines both operands independently on
+the true and false edges. Integer arithmetic uses the resulting intervals
+only in successor blocks. A successful floating-point comparison establishes
+finite inputs on both edges while retaining the comparison's own trap.
+Block arguments transfer simultaneously, and a join takes the union of all
+incoming possibilities. An unguarded predecessor cancels a path-only fact.
+
+Integer refinements are sparse and require unique value names. The analysis
+drops edge refinements above 256 values and falls back to the baseline
+ranges if the worklist exceeds 16 visits per block on average. Floating-point
+edges use the existing bounded fixed-point iteration. No partial traversal
+can supply evidence.

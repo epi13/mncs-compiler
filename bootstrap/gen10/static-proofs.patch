@@ -16,7 +16,7 @@
  #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
  pub struct ObligationRecord {
      pub schema_version: String,
-@@ -298,8 +289,19 @@
+@@ -298,8 +289,27 @@
                          });
                      }
                  }
@@ -26,9 +26,17 @@
 +                } else {
 +                    BTreeMap::new()
 +                };
++                let mut paths = integer_entries(body, &body_ranges);
 +                let mut entries = float_entries(body);
                  for block in &body.blocks {
 +                    let body_ranges = counted.get(&block.id).map(|r| r.as_ref()).unwrap_or(&body_ranges);
++                    let mut local = paths.remove(&block.id).unwrap_or_default();
++                    let body_ranges = if local.is_empty() {
++                        body_ranges
++                    } else {
++                        local_integer_ranges(block, body_ranges, &mut local);
++                        &local
++                    };
 +                    let mut guards = FloatGuards::new();
 +                    let mut floats = entries.remove(&block.id).unwrap_or_default();
                      for (operation_index, operation) in block.operations.iter().enumerate() {
@@ -36,7 +44,7 @@
                          let subject = operation.identity(namespace, &function.name, &block.id);
                          match &operation.kind {
                              BodyOperationKind::RecordConstruct { .. }
-@@ -456,12 +458,16 @@
+@@ -456,12 +466,16 @@
                                                  })
                                                  == Some(bound)
                                      });
@@ -55,7 +63,7 @@
                                      dependencies.sort();
                                      dependencies.dedup();
                                      obligations.push(ObligationRecord {
-@@ -476,7 +482,7 @@
+@@ -476,7 +490,7 @@
                                              &subject,
                                          ),
                                          status: ObligationStatus::Pass,
@@ -64,7 +72,7 @@
                                          assumptions: function
                                              .assumptions
                                              .iter()
-@@ -550,21 +556,14 @@
+@@ -550,21 +564,14 @@
                              BodyOperationKind::Float { .. }
                              | BodyOperationKind::FloatCompare { .. }
                              | BodyOperationKind::FloatIntrinsic { .. } => {
@@ -88,7 +96,7 @@
                                      assumptions: function
                                          .assumptions
                                          .iter()
-@@ -573,8 +572,8 @@
+@@ -573,8 +580,8 @@
                                          })
                                          .collect(),
                                      dependencies: vec![function_identity.clone(), subject],
@@ -99,7 +107,7 @@
                                          "retain the non-finite trap or prove finiteness upstream"
                                              .to_owned(),
                                      ),
-@@ -604,15 +603,16 @@
+@@ -604,15 +611,16 @@
                                      operation,
                                      operand_type,
                                      &body_constants,
@@ -118,7 +126,7 @@
                                      });
                                  let total_by_semantics = matches!(
                                      intent,
-@@ -634,7 +634,7 @@
+@@ -634,7 +642,7 @@
                                          operand_type,
                                          operator,
                                          op_intent,
@@ -127,7 +135,7 @@
                                      ),
                                      _ => false,
                                  };
-@@ -1264,18 +1264,171 @@
+@@ -1264,18 +1272,171 @@
  ///   the precise interval when it fits the destination, else the full
  ///   destination — execution past a checked operation implies no trap fired,
  ///   so the destination bound always holds downstream;
@@ -308,7 +316,7 @@
      let mut ranges: BTreeMap<String, (i128, i128)> = BTreeMap::new();
      let mut pinned: BTreeSet<String> = BTreeSet::new();
      let mut def_counts: BTreeMap<String, usize> = BTreeMap::new();
-@@ -1290,7 +1443,10 @@
+@@ -1290,7 +1451,10 @@
          for parameter in &block.parameters {
              pinned.insert(parameter.id.clone());
              if let Some(bounds) = scalar_value_bounds(&parameter.ty) {
@@ -320,10 +328,11 @@
              }
          }
      }
-@@ -1315,9 +1471,31 @@
+@@ -1315,9 +1479,41 @@
              }
          }
      }
+-    for block in &body.blocks {
 +    // Only use comparisons whose operands and condition have unique
 +    // definitions. A reused name could refer to a different value at select.
 +    for id in body.parameters.iter().map(|p| &p.id).chain(
@@ -333,7 +342,17 @@
 +    ) {
 +        *def_counts.entry(id.clone()).or_default() += 1;
 +    }
-     for block in &body.blocks {
++    transfer_integer_blocks(&body.blocks, &mut ranges, &pinned, &def_counts);
++    ranges
++}
++
++fn transfer_integer_blocks(
++    blocks: &[crate::BodyBlock],
++    ranges: &mut IntegerRanges,
++    pinned: &BTreeSet<String>,
++    def_counts: &BTreeMap<String, usize>,
++) {
++    for block in blocks {
 +        let mut comparisons = BTreeMap::new();
          for operation in &block.operations {
              match &operation.kind {
@@ -352,7 +371,7 @@
                  crate::body::BodyOperationKind::Constant { value, ty } => {
                      for result in &operation.results {
                          if pinned.contains(&result.id) {
-@@ -1352,11 +1530,53 @@
+@@ -1352,11 +1548,53 @@
                          }
                      }
                  }
@@ -407,8 +426,11 @@
                      let dest = integer_bounds(*operand_type);
                      let interval = range_interval(
                          operator,
-@@ -1395,7 +1615,7 @@
-     ranges
+@@ -1392,10 +1630,9 @@
+             }
+         }
+     }
+-    ranges
  }
 
 -/// Closed interval of `add`/`sub`/`mul` over operand ranges, or `None` when
@@ -416,7 +438,7 @@
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1627,14 @@
+@@ -1407,6 +1644,14 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
@@ -431,7 +453,7 @@
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -1482,12 +1710,8 @@
+@@ -1482,12 +1727,8 @@
  /// Push the explicit checked-division obligations for one scalar `div`/`mod`
  /// operation (ENG-PRESSURE-0008):
  ///
@@ -446,7 +468,7 @@
  ///
  /// Both obligations carry canonical digest-bound identities through the
  /// existing constructors, record the same function assumptions as every
-@@ -1506,6 +1730,7 @@
+@@ -1506,6 +1747,7 @@
      operation: &crate::BodyOperation,
      operand_type: &crate::IntegerType,
      body_constants: &BTreeMap<String, (i128, crate::IntegerType)>,
@@ -454,7 +476,7 @@
  ) {
      let assumptions: Vec<SemanticId> = function
          .assumptions
-@@ -1522,7 +1747,15 @@
+@@ -1522,7 +1764,15 @@
          .first()
          .and_then(|operand| body_constants.get(operand))
          .copied();
@@ -471,7 +493,7 @@
      push_single_obligation(
          obligations,
          function_identity,
-@@ -1530,7 +1763,11 @@
+@@ -1530,7 +1780,11 @@
          subject,
          "divisor-nonzero",
          divisor_nonzero,
@@ -484,7 +506,7 @@
          "runtime-checked-division",
          Some("retain the zero-divisor runtime guard"),
      );
-@@ -1538,7 +1775,7 @@
+@@ -1538,7 +1792,7 @@
          // Signed minimum for this width; only `MIN / -1` (and, by the same
          // conservative rule, `MIN % -1`) can overflow.
          let minimum = -(1_i128 << (operand_type.bits.saturating_sub(1)));
@@ -493,7 +515,7 @@
              && divisor.is_some_and(|(value, _)| {
                  value != -1 || dividend.is_some_and(|(dividend, _)| dividend != minimum)
              });
-@@ -1548,8 +1785,12 @@
+@@ -1548,8 +1802,12 @@
              &assumptions,
              subject,
              "signed-division-overflow",
@@ -508,7 +530,7 @@
              "runtime-checked-signed-division",
              Some("retain the signed-division-overflow runtime guard"),
          );
-@@ -2148,6 +2389,21 @@
+@@ -2148,6 +2406,21 @@
      }
 
      #[test]
@@ -530,7 +552,7 @@
      fn exact_sequence_clamp_refuses_empty_wrong_fallback_wrong_sequence_and_wrong_predicate() {
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
-@@ -2171,8 +2427,8 @@
+@@ -2171,8 +2444,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -541,7 +563,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2504,824 @@
+@@ -2248,3 +2521,978 @@
          );
      }
  }
@@ -615,7 +637,7 @@
 +            .blocks
 +            .iter()
 +            .flat_map(|b| &b.operations)
-+            .any(|op| matches!(op.kind, BodyOperationKind::FloatConstant { .. }))
++            .any(|op| matches!(op.kind, BodyOperationKind::FloatConstant { .. } | BodyOperationKind::FloatCompare { .. }))
 +    {
 +        return BTreeMap::new();
 +    }
@@ -632,10 +654,24 @@
 +            for op in &block.operations {
 +                update_float_facts(op, &mut facts, &mut guards);
 +            }
-+            let mut send = |target: &String, args: &[String]| {
++            let mut send = |target: &String, args: &[String], guard: Option<(&String, bool)>| {
 +                let Some(dest) = blocks.get(target.as_str()) else {
 +                    return;
 +                };
++                let mut edge = FloatFacts::new();
++                if let Some((condition, truth)) = guard {
++                    if let Some(&(lhs, rhs, predicate)) = guards.get(condition.as_str()) {
++                        let finite = |key: &str| facts.get(key).copied()
++                            .unwrap_or_else(|| FloatSet::single((-f64::MAX, f64::MAX)));
++                        let (a, b) = (finite(lhs), finite(rhs));
++                        if let Some(v) = float_arm(a, b, predicate, false, truth) {
++                            edge.insert(lhs.to_owned(), v);
++                        }
++                        if let Some(v) = float_arm(b, a, predicate, true, truth) {
++                            edge.insert(rhs.to_owned(), v);
++                        }
++                    }
++                }
 +                // Dominating values remain visible in successors. Bind all
 +                // block parameters simultaneously, including unknown arguments.
 +                let mut incoming = if facts.len() <= 256 {
@@ -643,9 +679,10 @@
 +                } else {
 +                    FloatFacts::new()
 +                };
++                incoming.extend(edge.iter().map(|(k, v)| (k.clone(), *v)));
 +                for (index, p) in dest.parameters.iter().enumerate() {
 +                    incoming.remove(&p.id);
-+                    if let Some(range) = args.get(index).and_then(|id| facts.get(id)) {
++                    if let Some(range) = args.get(index).and_then(|id| edge.get(id).or_else(|| facts.get(id))) {
 +                        incoming.insert(p.id.clone(), *range);
 +                    }
 +                }
@@ -663,16 +700,16 @@
 +                    .or_insert(incoming);
 +            };
 +            match &block.terminator {
-+                Branch { target, arguments } => send(target, arguments),
++                Branch { target, arguments } => send(target, arguments, None),
 +                ConditionalBranch {
 +                    then_target,
 +                    then_arguments,
 +                    else_target,
 +                    else_arguments,
-+                    ..
++                    condition,
 +                } => {
-+                    send(then_target, then_arguments);
-+                    send(else_target, else_arguments);
++                    send(then_target, then_arguments, Some((condition, true)));
++                    send(else_target, else_arguments, Some((condition, false)));
 +                }
 +                _ => {}
 +            }
@@ -1365,6 +1402,145 @@
 +        );
 +    }
 +    reached == members
++}
++
++// Sparse, per-path refinements. Missing keys mean the full baseline fact.
++// A missing block has no reachable predecessors yet. Never publish a
++// partially visited graph: a late backedge can invalidate a narrow range.
++fn integer_entries<'a>(
++    body: &'a crate::FunctionBody,
++    base: &IntegerRanges,
++) -> BTreeMap<String, IntegerRanges> {
++    use crate::BodyTerminator::*;
++    if body.blocks.len() < 2
++        || !body.blocks.iter().any(|b| {
++            matches!(b.terminator, ConditionalBranch { .. })
++                && b.operations
++                    .iter()
++                    .any(|op| matches!(op.kind, BodyOperationKind::IntegerCompare { .. }))
++        })
++        || !unique_body_names(body)
++    {
++        return BTreeMap::new();
++    }
++    let blocks: BTreeMap<_, _> = body.blocks.iter().map(|b| (&b.id, b)).collect();
++    let mut entries = BTreeMap::from([(body.entry.clone(), IntegerRanges::new())]);
++    let mut work = std::collections::VecDeque::from([&body.entry]);
++    let mut budget = body.blocks.len().saturating_mul(16);
++    while let Some(id) = work.pop_front() {
++        if budget == 0 {
++            return BTreeMap::new();
++        }
++        budget -= 1;
++        let Some(block) = blocks.get(id) else {
++            continue;
++        };
++        let mut facts = entries[id].clone();
++        if !facts.is_empty() {
++            local_integer_ranges(block, base, &mut facts);
++            facts.retain(|key, r| base.get(key) != Some(r));
++        }
++        let lookup = |key: &String| facts.get(key).or_else(|| base.get(key)).copied();
++        let mut send = |target: &'a String, args: &[String], guard: Option<(&String, bool)>| {
++            let Some(dest) = blocks.get(target) else {
++                return;
++            };
++            let mut edge = facts.clone();
++            if let Some((condition, truth)) = guard {
++                if let Some(op) = defining_op(block, condition) {
++                    if let (BodyOperationKind::IntegerCompare { predicate, .. }, [lhs, rhs]) =
++                        (&op.kind, op.operands.as_slice())
++                    {
++                        if let (Some(a), Some(b)) = (lookup(lhs), lookup(rhs)) {
++                            edge.insert(lhs.clone(), guarded_arm(a, b, predicate, false, truth));
++                            edge.insert(rhs.clone(), guarded_arm(b, a, predicate, true, truth));
++                        }
++                    }
++                }
++            }
++            // Bind edge arguments simultaneously, even for loop-carried swaps.
++            let bindings: Vec<_> = args.iter()
++                .map(|arg| edge.get(arg).or_else(|| base.get(arg)).copied())
++                .collect();
++            let mut incoming = edge;
++            for (index, p) in dest.parameters.iter().enumerate() {
++                incoming.remove(&p.id);
++                if let Some(Some(value)) = bindings.get(index) {
++                    incoming.insert(p.id.clone(), *value);
++                }
++            }
++            incoming.retain(|k, v| base.get(k) != Some(v));
++            if incoming.len() > 256 {
++                incoming.clear();
++            }
++            if let Some(old) = entries.get_mut(target) {
++                let mut changed = false;
++                old.retain(|k, v| {
++                    let Some(new) = incoming.get(k) else {
++                        changed = true;
++                        return false;
++                    };
++                    let hull = (v.0.min(new.0), v.1.max(new.1));
++                    changed |= hull != *v;
++                    *v = hull;
++                    true
++                });
++                if !changed {
++                    return;
++                }
++            } else {
++                entries.insert(target.clone(), incoming);
++            }
++            work.push_back(target);
++        };
++        match &block.terminator {
++            Branch { target, arguments } => send(target, arguments, None),
++            ConditionalBranch {
++                condition,
++                then_target,
++                then_arguments,
++                else_target,
++                else_arguments,
++            } => {
++                send(then_target, then_arguments, Some((condition, true)));
++                send(else_target, else_arguments, Some((condition, false)));
++            }
++            _ => {}
++        }
++    }
++    entries
++}
++
++fn local_integer_ranges(block: &crate::BodyBlock, base: &IntegerRanges, facts: &mut IntegerRanges) {
++    // Re-evaluate only this block. Do not substitute conditional facts at
++    // definitions that executed before the guard or in a sibling branch.
++    // Loop visits redefine this block's results, including opaque loads.
++    for result in block.operations.iter().flat_map(|op| &op.results) {
++        facts.remove(&result.id);
++    }
++    for key in block.operations.iter().flat_map(|op| &op.operands) {
++        if let Some(&r) = base.get(key) {
++            facts
++                .entry(key.clone())
++                .and_modify(|v| {
++                    let both = (r.0.max(v.0), r.1.min(v.1));
++                    *v = if both.0 <= both.1 { both } else { r };
++                })
++                .or_insert(r);
++        }
++    }
++    let counts = block
++        .operations
++        .iter()
++        .flat_map(|op| op.operands.iter().chain(op.results.iter().map(|r| &r.id)))
++        .map(|id| (id.clone(), 1usize))
++        .collect();
++    transfer_integer_blocks(
++        std::slice::from_ref(block),
++        facts,
++        &BTreeSet::new(),
++        &counts,
++    );
 +}
 --- a/crates/mncs-compiler/src/frontend.rs
 +++ b/crates/mncs-compiler/src/frontend.rs

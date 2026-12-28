@@ -1,0 +1,85 @@
+mncs 0.13;
+module proofs.branches;
+fn load(x: u64, a: [u64; 9]) -> (result: u64) {
+    if x < 8 { return a[x + 1]; } else {}
+    return 0;
+}
+fn short(x: u64, a: [u64; 8]) -> (result: u64) {
+    if x < 8 { return a[x + 1]; } else {}
+    return 0;
+}
+fn after(x: u64, a: [u64; 8]) -> (result: u64) {
+    if x >= 8 { return 0; } else {}
+    return a[x];
+}
+fn merged(x: u64, a: [u64; 8]) -> (result: u64) {
+    if x >= 8 {} else {}
+    return a[x];
+}
+fn divide(x: u64, y: u64) -> (result: u64) {
+    if y == 0 { return 0; } else {}
+    return x / y;
+}
+fn reciprocal(x: f64) -> (result: f64) {
+    if x >= 1.0 { return 1.0 / x; } else {}
+    return 0.0;
+}
+fn tiny(x: f64) -> (result: f64) {
+    if x > 0.0 { return 1.0 / x; } else {}
+    return 0.0;
+}
+fn floatafter(x: f64) -> (result: f64) {
+    if x < 1.0 { return 0.0; } else {}
+    return 1.0 / x;
+}
+fn floatmerge(x: f64) -> (result: f64) {
+    if x >= 1.0 {} else {}
+    return 1.0 / x;
+}
+fn nested(x: u64, a: [u64; 8]) -> (result: u64) {
+    if x < 10 {
+        if x >= 2 { return a[x - 2]; } else {}
+    } else {}
+    return 0;
+}
+fn foreign(x: u64, y: u64, a: [u64; 8]) -> (result: u64) {
+    if x < 8 { return a[y]; } else {}
+    return 0;
+}
+fn inclusive(x: u64, a: [u64; 8]) -> (result: u64) {
+    if x <= 8 { return a[x]; } else {}
+    return 0;
+}
+fn boundedfloat(x: f64) -> (result: f64) {
+    if x >= 0.0 {
+        if x <= 1.0 { return x * 2.0; } else {}
+    } else {}
+    return 0.0;
+}
+fn unrelated(x: f64, y: f64) -> (result: f64) {
+    if x >= 1.0 { return 1.0 / y; } else {}
+    return 0.0;
+}
+fn looped(x: u64, a: [u64; 8]) -> (result: u64) {
+    iterate k up_to 16 carrying s: u64 = x {
+        if s < 8 { return a[s]; } else {}
+        next s = s - 1;
+    }
+    return a[s];
+}
+fn joined(x: u64, a: [u64; 8]) -> (result: u64) {
+    let index: u64 = match x < 8 { true => x, false => 0, };
+    return a[index];
+}
+fn unsafejoin(x: u64, a: [u64; 8]) -> (result: u64) {
+    let index: u64 = match x < 8 { true => x, false => 8, };
+    return a[index];
+}
+fn joinfloat(x: f64) -> (result: f64) {
+    let d: f64 = match x >= 1.0 { true => x, false => 1.0, };
+    return 1.0 / d;
+}
+fn joinzero(x: f64) -> (result: f64) {
+    let d: f64 = match x >= 1.0 { true => x, false => 0.0, };
+    return 1.0 / d;
+}
