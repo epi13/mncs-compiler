@@ -443,6 +443,11 @@ matching lengths can prove a view endpoint. A symbolic capacity must come
 from the same source Nat. A subsequent narrowing has its own obligation
 and can use the span of a successful same-block construction.
 
+For an endpoint computed by wrapping addition of invariant inputs, both
+guards must constrain the same computed result. A nonempty guard on the
+matching view also proves index zero and length minus one, including a
+prefix ending before the final byte. Neither rule removes runtime checks.
+
 Run check_view_spans.py with the built CLI. The suite checks both obligations
 when a three-element slice is widened in length to four without changing
 its destination capacity. Construction still passes, narrowing stays

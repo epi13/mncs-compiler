@@ -751,7 +751,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2671,1994 @@
+@@ -2248,3 +2671,2018 @@
          );
      }
  }
@@ -2517,6 +2517,7 @@
 +    if (!view && !invariant(sequence)) || !reaches(None) {
 +        return None;
 +    }
++    let mut nonempty = false;
 +    let mut guards = Vec::new();
 +    let mut evidence = Vec::new();
 +    for b in &body.blocks {
@@ -2543,6 +2544,10 @@
 +                    }
 +                }
 +                if let Some((p, a, b)) = compare(term) {
++                    if matches!((p, truth), ("eq", false) | ("ne", true)) {
++                        nonempty |= (length(a) && constant(b) == Some(0))
++                            || (length(b) && constant(a) == Some(0));
++                    }
 +                    match (p, truth) {
 +                        ("lt", true) | ("ge", false) => guards.push((a, b, true)),
 +                        ("le", true) | ("gt", false) => guards.push((a, b, false)),
@@ -2554,6 +2559,23 @@
 +            }
 +        }
 +    }
++    // Use a lower bound only for this immutable sequence, never its capacity.
++    nonempty |= guards.iter().any(|&(a, b, strict)| {
++        length(b) && (strict || constant(a).is_some_and(|n| n > 0))
++    });
++    let last = |id: &String| {
++        invariant(sequence) && nonempty && def(id).is_some_and(|op| {
++            matches!((&op.kind, op.operands.as_slice()),
++                (Integer { operator, operand_type, .. }, [n, one])
++                if operator == "sub" && operand_type.bits == 64 && !operand_type.signed
++                    && length(n) && constant(one) == Some(1))
++        })
++    };
++    // A wrapped sum can be a safe endpoint only when the guards constrain
++    // that very result. Never infer ordering from addition itself.
++    let endpoint = |x: &String, y: &String| {
++        same(x, y) || (x == y && matches!(add(x), Some((l, r)) if invariant(l) && invariant(r)))
++    };
 +    let below = |id: &String| {
 +        guards
 +            .iter()
@@ -2585,14 +2607,14 @@
 +            return None;
 +        }
 +        let within = |x: &String| {
-+            invariant(sequence) && guards.iter().any(|&(a, b, _)| same(x, a) && length(b))
++            invariant(sequence) && guards.iter().any(|&(a, b, _)| endpoint(x, a) && length(b))
 +        };
 +        let ordered = hi <= min_end
 +            || start == end
 +            || (length(end) && within(start))
 +            || guards
 +                .iter()
-+                .any(|&(a, b, _)| same(start, a) && same(end, b));
++                .any(|&(a, b, _)| endpoint(start, a) && endpoint(end, b));
 +        // A view's static capacity never supplies a lower bound on its
 +        // actual length. Only a matching length read or guard can do so.
 +        // min(a.len, b.len) fits either source. Bind both of the selected
@@ -2624,6 +2646,7 @@
 +        let in_source = matches!(bound,Exact(n) if max_end <= i128::from(*n))
 +            || max_end == 0
 +            || length(end)
++            || last(end)
 +            || within(end)
 +            || minimum() == Some(true);
 +        let fits = match view_bound {
@@ -2639,7 +2662,8 @@
 +                    && constant(b)
 +                        .is_some_and(|v| v < u64::from(*n) || (strict && v == u64::from(*n)))
 +            }),
-+            crate::SequenceBound::UpTo(_) if below(index) => true,
++            crate::SequenceBound::UpTo(_)
++                if below(index) || last(index) || (nonempty && constant(index) == Some(0)) => true,
 +            crate::SequenceBound::UpTo(cap) => {
 +                // start < length proves the zero fallback valid. The independent
 +                // count bound rules out wrap in start+count. On the selected arm

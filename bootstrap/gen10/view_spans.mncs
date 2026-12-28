@@ -61,3 +61,24 @@ fn projected_short() -> (result: u64) {
     let b: Buffer = Buffer { values: [1,2], other: [1,2,3], count: 3, alternate: 0 };
     return projected(b, b);
 }
+
+fn word(text: [byte; up_to 64], peer: [byte; up_to 64], start: u64, size: u64) -> (result: u64) {
+    let end: u64 = start +% size;
+    if start > end || end > text.len { return 0; }
+    let part: [byte; up_to 64] = text[start..end];
+    return part.len;
+}
+
+fn stem(text: [byte; up_to 64], peer: [byte; up_to 64]) -> (result: u64) {
+    if text.len == 0 { return 0; }
+    let end: u64 = text.len -% 1;
+    let prefix: [byte; up_to 64] = text[0..end];
+    return prefix.len +% (text[end] as u64) +% (text[0] as u64);
+}
+
+fn wrapped_word() -> (result: u64) {
+    return word([1,2,3], [1], 18446744073709551615, 3);
+}
+fn stem_run() -> (result: u64) {
+    return stem([10,20,30], [1]);
+}
