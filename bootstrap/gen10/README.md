@@ -684,6 +684,27 @@ normal exhaustion premise. Predicted local steps do not settle the general
 resource obligation. The Web regression separately reconstructs child
 frames from complete traces and tests the whole-call budget boundary.
 
+### Including descendant frames
+
+When `formula.inclusive` is present, add `finalHeader` to N times
+`minPerTrip` or `maxPerTrip` for the lower or upper traversal charge.
+These values already include local work, call operations and descendant
+frames. `ceiling` uses the maximum trip count. `exactPerTrip` means both
+charges agree. It does not fix the sequence length or the outside path.
+
+The compiler follows direct calls by semantic identity, counts repeated
+calls separately and joins alternative paths. It summarizes verified
+single-block countdowns in callees. Branch extremes can be infeasible
+together, so the upper bound can be loose. Unsupported cycles, unresolved
+calls, host operations, analysis limits or arithmetic overflow leave the
+inclusive field null while a local formula may still be available.
+
+Web token_valid spends 16 local steps and 64 in is_token_char per byte.
+For a valid one-byte window over a 1,024-byte buffer, eager evaluation
+still calls the helper 1,024 times. The traversal costs 81,923 steps.
+The pinned entry and return path adds 27. The regression predicts 81,950
+before execution and checks exhaustion at 81,949.
+
 ### Exact reference steps on exhausted traversals
 
 Run `python3 bootstrap/gen10/check_iteration_steps.py MNCS LIFECYCLE`

@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 
-from check_iteration_steps import replay, require
+from check_iteration_steps import check_inclusive, replay, require
 
 
 def run(*args, code=0):
@@ -45,6 +45,42 @@ def fixtures(program):
             "split_target": (3, [data(b"/ab"), zero, three, three])}
 
 
+def predict_token_budget(program, cost, path, req):
+    # The pinned valid one-byte window takes the false edge of every
+    # rejecting guard. Count its non-loop blocks without observing a call.
+    body, = [f["body"] for f in program["functions"] if f["name"] == "token_valid"]
+    blocks = {b["id"]: b for b in body["blocks"]}
+    current = body["entry"]
+    outside = []
+    while current != cost["header"]:
+        require(len(outside) < len(blocks), "cyclic preheader")
+        block = blocks[current]
+        outside.append(block)
+        term = block["terminator"]
+        current = (term["branch"]["target"] if "branch" in term
+                   else term["conditional_branch"]["else_target"])
+    outside.append(blocks[cost["exit"]])
+    require("return" in outside[-1]["terminator"] and
+            not any("call" in op["kind"] for b in outside for op in b["operations"]), "extra call")
+    bounds = cost["inclusive"]
+    require(bounds["exactPerTrip"] and bounds["minPerTrip"] == bounds["maxPerTrip"] == 80,
+            "expected exact token helper cost")
+    predicted = sum(1 + len(b["operations"]) for b in outside) + bounds["ceiling"]
+    n = cost["maxTrips"]
+    args = [{"sequence": {"values": [{"byte": {"value": 65}}] * n}}]
+    args += [{"integer": {"type": {"bits": 64, "signed": False}, "value": x}} for x in (0, 1, n)]
+    for delta in (0, 1):
+        budget = predicted - delta
+        req.write_text(json.dumps(dict(schema_version="0.1", arguments=args, step_budget=budget,
+            target=dict(module=program["module"], function="token_valid"))))
+        result = run("execute", path, req, code=delta)
+        require(result["steps"] == budget and result["status"] ==
+                ("budget_exhausted" if delta else "returned"), "wrong predicted token budget")
+        if not delta:
+            require(result["returned"] == [{"boolean": {"value": True}}], "wrong token result")
+    return predicted
+
+
 def main(web, directory):
     cases = {}
     path, req = directory / "program.json", directory / "request.json"
@@ -58,6 +94,8 @@ def main(web, directory):
         for row in report["iterations"]:
             name, cost = row["function"], row["formula"]
             require(row["status"] == "DERIVED" and name not in cases, name)
+            if name == "token_valid":
+                predicted = predict_token_budget(program, cost, path, req)
             n, args = inputs[name]
             lo, hi = (16, 16) if name == "route_match" else (0, 1024)
             require((cost["minTrips"], cost["maxTrips"]) == (lo, hi), "capacity as length")
@@ -68,6 +106,7 @@ def main(web, directory):
             obs = run("observe", path, req, "--capture", "bounded", "--max-events", "4096",
                       "--max-values", "2048", "--max-value-bytes", "65536")
             case = replay(program, obs, name, n, cost)
+            check_inclusive(cost, case)
             for delta in (0, 1):
                 budget = case["total"] - delta
                 req.write_text(json.dumps(dict(request, step_budget=budget)))
@@ -77,6 +116,7 @@ def main(web, directory):
                 if not delta:
                     require(result["returned"] == obs["execution"]["returned"], name)
             cases[name] = dict(formula=cost, observed=case)
+    cases["token_valid"]["fullBufferBudget"] = predicted
     require(len(cases) == 8, "missing Web traversal")
     print(json.dumps(cases, indent=2))
 

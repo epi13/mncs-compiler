@@ -1,16 +1,133 @@
 --- a/crates/mncs-model/src/obligations.rs
 +++ b/crates/mncs-model/src/obligations.rs
-@@ -4840,3 +4840,66 @@
+@@ -4840,3 +4840,185 @@
      }
      reached.then(|| evidence.into_iter().collect())
  }
 +
++// Inclusive reference steps for returning paths through acyclic child frames.
++// A pending cache entry breaks cycles, including mutually recursive calls.
++type StepRange = (u64, u64);
++
++fn add_steps(a: StepRange, b: StepRange) -> Option<StepRange> {
++    Some((a.0.checked_add(b.0)?, a.1.checked_add(b.1)?))
++}
++
++struct FrameCosts<'a> {
++    functions: BTreeMap<SemanticId, Option<&'a crate::Function>>,
++    memo: BTreeMap<(SemanticId, String), Option<StepRange>>,
++}
++
++impl<'a> FrameCosts<'a> {
++    fn new(program: &'a Program) -> Self {
++        let mut functions = BTreeMap::new();
++        for f in &program.functions {
++            let id = function_id(f.identity_namespace(&program.module), &f.name);
++            functions.entry(id).and_modify(|slot| *slot = None).or_insert(Some(f));
++        }
++        Self { functions, memo: BTreeMap::new() }
++    }
++
++    fn children(&mut self, block: &crate::BodyBlock, depth: usize) -> Option<StepRange> {
++        let mut total = (0, 0);
++        for op in &block.operations {
++            match &op.kind {
++                BodyOperationKind::Call { function, function_name, generic_args, instantiation,
++                                          specialization, .. } => {
++                    let f = (*self.functions.get(function)?)?;
++                    if &f.name != function_name || !generic_args.is_empty()
++                        || instantiation.is_some() || specialization.is_some()
++                    {
++                        return None;
++                    }
++                    let body = f.body.as_ref()?;
++                    total = add_steps(total, self.path(function, body, &body.entry, depth + 1)?)?;
++                }
++                BodyOperationKind::HostCall { .. } => return None,
++                _ => {}
++            }
++        }
++        Some(total)
++    }
++
++    fn path(&mut self, function: &SemanticId, body: &crate::FunctionBody,
++            id: &str, depth: usize) -> Option<StepRange> {
++        use crate::BodyTerminator::*;
++        let key = (function.clone(), id.to_owned());
++        if let Some(cached) = self.memo.get(&key) {
++            return *cached;
++        }
++        if depth > 96 || self.memo.len() >= 4096 || body.blocks.len() > 512 {
++            return None;
++        }
++        self.memo.insert(key.clone(), None);
++        let mut matches = body.blocks.iter().filter(|block| block.id == id);
++        let block = matches.next()?;
++        if matches.next().is_some() {
++            return None;
++        }
++        let local = u64::try_from(block.operations.len()).ok()?.checked_add(1)?;
++        let here = add_steps((local, local), self.children(block, depth)?)?;
++        // Summarize a verified linear countdown before following its exit.
++        // The final header is charged once even for an empty sequence.
++        let mut loops = body.bounded_iterations.iter().filter(|it| it.header == id);
++        if let Some(it) = loops.next() {
++            if loops.next().is_some() || !unique_body_names(body)
++                || body.blocks.iter().map(|b| &b.id).collect::<BTreeSet<_>>().len() != body.blocks.len()
++            {
++                return None;
++            }
++            let sequences = collect_body_sequence_bounds(body);
++            let (_, step, _, variable) = linear_traversal(body, it, &sequences)?;
++            let step_local = u64::try_from(step.operations.len()).ok()?.checked_add(1)?;
++            let update = add_steps((step_local, step_local), self.children(step, depth)?)?;
++            let trip = add_steps(here, update)?;
++            let n = u64::from(it.bound);
++            let repeated = (if variable { 0 } else { trip.0.checked_mul(n)? }, trip.1.checked_mul(n)?);
++            let exit = self.path(function, body, &it.exit, depth + 1)?;
++            let result = add_steps(add_steps(here, repeated)?, exit)?;
++            self.memo.insert(key, Some(result));
++            return Some(result);
++        }
++        let suffix = match &block.terminator {
++            Return { .. } => (0, 0),
++            Failure { .. } => return None,
++            Branch { target, .. } => self.path(function, body, target, depth + 1)?,
++            ConditionalBranch { then_target, else_target, .. } => {
++                let a = self.path(function, body, then_target, depth + 1)?;
++                let b = self.path(function, body, else_target, depth + 1)?;
++                (a.0.min(b.0), a.1.max(b.1))
++            }
++        };
++        let result = add_steps(here, suffix)?;
++        self.memo.insert(key, Some(result));
++        Some(result)
++    }
++}
++
++fn linear_traversal<'a>(
++    body: &'a crate::FunctionBody,
++    it: &crate::BodyBoundedIteration,
++    sequences: &BTreeMap<String, crate::SequenceBound>,
++) -> Option<(&'a crate::BodyBlock, &'a crate::BodyBlock, &'a crate::BodyBlock, bool)> {
++    if it.body_entry != it.backedge || it.body_blocks.as_slice() != std::slice::from_ref(&it.backedge) {
++        return None;
++    }
++    let (pre, step, _, variable) = counted_shape(body, it, sequences)?;
++    let header = body.blocks.iter().find(|b| b.id == it.header)?;
++    if header.operations.len() != 2 {
++        return None;
++    }
++    Some((pre, step, header, variable))
++}
++
 +impl Program {
 +    /// Local reference steps from the first header through normal exhaustion.
-+    /// Calls count once here. Descendant frames consume their own budgets.
++    /// Report inclusive bounds separately when all child costs are known.
 +    pub fn iteration_steps(&self) -> serde_json::Value {
 +        use serde_json::json;
 +        let mut rows = Vec::new();
++        let mut frames = FrameCosts::new(self);
 +        for function in &self.functions {
 +            let Some(body) = &function.body else { continue };
 +            if body.bounded_iterations.is_empty() {
@@ -23,16 +140,10 @@
 +                    == body.blocks.len();
 +            for it in &body.bounded_iterations {
 +                let formula = (|| {
-+                    if !unique || it.body_entry != it.backedge
-+                        || it.body_blocks.as_slice() != std::slice::from_ref(&it.backedge)
-+                    {
++                    if !unique {
 +                        return None;
 +                    }
-+                    let (pre, step, _, variable) = counted_shape(body, it, &sequences)?;
-+                    let header = body.blocks.iter().find(|b| b.id == it.header)?;
-+                    if header.operations.len() != 2 {
-+                        return None;
-+                    }
++                    let (pre, step, header, variable) = linear_traversal(body, it, &sequences)?;
 +                    let crate::BodyTerminator::Branch { arguments, .. } = &pre.terminator else {
 +                        return None;
 +                    };
@@ -49,12 +160,20 @@
 +                    let per_trip = u64::try_from(step.operations.len()).ok()?
 +                        .checked_add(1)?.checked_add(fixed)?;
 +                    let maximum = per_trip.checked_mul(u64::from(it.bound))?.checked_add(fixed)?;
++                    let inclusive = frames.children(step, 0).and_then(|children| {
++                        let (min, max) = add_steps((per_trip, per_trip), children)?;
++                        let ceiling = max.checked_mul(u64::from(it.bound))?.checked_add(fixed)?;
++                        Some(json!({
++                            "minPerTrip": min, "maxPerTrip": max,
++                            "ceiling": ceiling, "exactPerTrip": min == max,
++                        }))
++                    });
 +                    Some(json!({
 +                        "header": it.header, "body": it.backedge, "exit": it.exit,
 +                        "preheader": it.preheader, "countValue": count,
 +                        "minTrips": if variable { 0 } else { it.bound }, "maxTrips": it.bound,
 +                        "perTrip": per_trip, "finalHeader": fixed,
-+                        "localCeiling": maximum, "callsPerTrip": calls,
++                        "inclusive": inclusive, "localCeiling": maximum, "callsPerTrip": calls,
 +                    }))
 +                })();
 +                rows.push(json!({

@@ -170,11 +170,49 @@ def equal_length_case(body, cost, n):
     return dict(trips=n, local=local, nested=0, outside=extra, total=local + extra)
 
 
+def check_inclusive(cost, case):
+    bounds = cost["inclusive"]
+    require(bounds is not None, "missing child frame bounds")
+    lo, hi = bounds["minPerTrip"], bounds["maxPerTrip"]
+    require(cost["perTrip"] <= lo <= hi and bounds["exactPerTrip"] == (lo == hi),
+            "invalid inclusive range")
+    fixed, trips = cost["finalHeader"], case["trips"]
+    actual = case["local"] + case["nested"]
+    require(fixed + trips * lo <= actual <= fixed + trips * hi, "child cost outside prediction")
+    require(bounds["ceiling"] == fixed + cost["maxTrips"] * hi, "incorrect inclusive ceiling")
+
+
 def main(cli, source):
     def run(*args, code=0):
         p = subprocess.run([cli, *args], capture_output=True, timeout=120)
         require(p.returncode == code, (args, p.stderr[:300]))
         return json.loads(p.stdout)
+
+    # An exponentially large dynamic call tree has only 65 static functions.
+    # Each fN pays two calls, one addition and one return plus two f(N-1)s.
+    with tempfile.TemporaryDirectory() as tmp:
+        source_path = Path(tmp) / "depth.mncs"
+        lines = ["mncs 0.13;", "module proofs.depth;",
+                 "fn f0(x: u64) -> (result: u64) { return x; }"]
+        for i in range(1, 65):
+            lines.append(f"fn f{i}(x: u64) -> (result: u64) {{ return f{i-1}(x) +% f{i-1}(x); }}")
+        depths = [2, 60, 61, 63, 64]
+        for n in depths:
+            lines.append(f"fn test{n}(x: u64) -> (result: u64) {{ iterate i up_to 2 carrying "
+                         f"y: u64 = x {{ next y = f{n}(y); }} return y; }}")
+        source_path.write_text("\n".join(lines))
+        rows = run("iteration-steps", source_path)["iterations"]
+        require(len(rows) == len(depths), "missing call tree costs")
+        for row in rows:
+            cost = row["formula"]
+            n = int(row["function"][4:])
+            per_trip = cost["perTrip"] + 5 * 2**n - 4
+            ceiling = cost["finalHeader"] + 2 * per_trip
+            if ceiling >= 2**64:
+                require(cost["inclusive"] is None, "overflowing child estimate")
+            else:
+                require(cost["inclusive"] == dict(minPerTrip=per_trip, maxPerTrip=per_trip,
+                        exactPerTrip=True, ceiling=ceiling), "lost duplicate child call")
 
     program = json.loads(run("canonicalize", source)["json"])
     loops = {f["name"]: formula(f["body"]) for f in program["functions"]
@@ -183,6 +221,7 @@ def main(cli, source):
     derived = run("iteration-steps", source)["iterations"]
     require(len(derived) == len(loops) and {r["function"] for r in derived} == loops.keys(),
             "compiler traversal inventory")
+    predictions = {r["function"]: r["formula"] for r in derived}
     for row in derived:
         cost = row["formula"]
         require(row["status"] == "DERIVED" and cost["minTrips"] == 0
@@ -199,9 +238,12 @@ def main(cli, source):
             altered = deepcopy(program)
             next(f for f in altered["functions"] if f["name"] == "bytes_equal")["body"] = changed
             path.write_text(json.dumps(altered))
-            row, = [r for r in run("iteration-steps", path)["iterations"]
-                    if r["function"] == "bytes_equal"]
+            rows = {r["function"]: r for r in run("iteration-steps", path)["iterations"]}
+            row = rows["bytes_equal"]
             require(row["status"] == "UNKNOWN" and row["formula"] is None, "altered counter accepted")
+            caller = rows["contains_repository"]
+            require(caller["status"] == "DERIVED" and caller["formula"]["inclusive"] is None,
+                    "invalid child countdown leaked into caller cost")
         try:
             formula(changed)
         except ValueError as error:
@@ -229,6 +271,7 @@ def main(cli, source):
                     expected = obs["execution"]["returned"]
                     if name == "bytes_equal":
                         require(case == equal_length_case(template, loops[name], n), "leaf mismatch")
+                check_inclusive(predictions[name], case)
                 for delta in (0, 1):
                     budget = case["total"] - delta
                     req.write_text(json.dumps(dict(request, step_budget=budget)))
