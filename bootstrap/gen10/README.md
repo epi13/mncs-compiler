@@ -436,8 +436,14 @@ in an exact sequence, the guarded index must be strictly below its size.
 The runtime checks remain in place. An unguarded slice in a separate
 function cannot inherit the caller's invariant.
 
+A direct strict comparison of the selected slot with a clamped length
+also works when its addition wraps. The proof checks the actual result
+or an identical addition on the same block visit. A true conjunction
+can supply the comparison. A disjunction cannot. The zero fallback
+requires a nonempty source or a positive exact length.
+
 Run check_guarded_sequences.py with the built CLI. The fixture covers
-three proofs, fourteen controls, three exact returns and a failing read.
+five proofs, 24 controls, four exact returns and a failing read.
 
 ### View construction and narrowing
 

@@ -7,6 +7,16 @@ import tempfile
 
 source = Path(__file__).with_name("guarded_sequences.mncs").read_text()
 mutations = [
+    ("fixed", "cursor < 8", "cursor < 9"),
+    ("fixed", "cursor < 8", "cursor <= 8"),
+    ("fixed", "enabled &&", "enabled ||"),
+    ("scan", "a.len == 0", "b.len == 0"),
+    ("scan", "i < n &&", "i < n ||"),
+    ("scan", "i < limit", "i <= limit"),
+    ("scan", "i < limit", "i < n"),
+    ("scan", "start +% i, 0", "start +% n, 0"),
+    ("scan", "start +% i, 0", "start +% i, 1"),
+    ("scan", "a[slot]", "b[slot]"),
     ("read", "i < size", "i <= size"),
     ("read", "n <= a.len", "n <= b.len"),
     ("read", "n, a.len", "n, b.len"),
@@ -40,7 +50,7 @@ def check(path, unknown=None):
             assert row["status"] == "PASS" and row["freshness"] == "current", row
             assert row["method"] == "language-guarded-sequence-range"
             assert any(":block:" in d for d in row["dependencies"])
-    assert seen == {"read", "update", "window"}
+    assert seen == {"read", "update", "window", "scan", "fixed"}
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -52,14 +62,14 @@ with tempfile.TemporaryDirectory() as tmp:
         assert old in source[start:]
         path.write_text(source[:start] + source[start:].replace(old, new, 1))
         check(path, name)
-print("3 guarded accesses and 14 missing-premise controls passed")
+print("5 guarded accesses and 24 missing-premise controls passed")
 
 # The third window iteration selects slot zero, so the sum is 20+30+10.
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / "guards.mncs"
     args = Path(tmp) / "args.json"
     args.write_text("[]")
-    for name, expected in (("good", 60), ("empty", 0), ("edge", 0), ("edge", None)):
+    for name, expected in (("wrapped", 40), ("good", 60), ("empty", 0), ("edge", 0), ("edge", None)):
         path.write_text(source if expected is not None else source.replace("i < size", "i <= size"))
         run = subprocess.run(
             [sys.argv[1], "call", str(path), "--module", "proof.guarded_sequences",
@@ -73,4 +83,4 @@ with tempfile.TemporaryDirectory() as tmp:
         else:
             assert run.returncode == 0 and call["status"] == "returned"
             assert call["returned"][0]["integer"]["value"] == expected
-print("Three exact returns and one out-of-bounds trap verified")
+print("Four exact returns and one out-of-bounds trap verified")

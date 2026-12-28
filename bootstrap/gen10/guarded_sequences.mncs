@@ -28,3 +28,21 @@ fn window(a: [u64; up_to 8], start: u64, count: u64, n: u64) -> (result: u64) {
 fn good() -> (result: u64) { return window([10,20,30], 1, 2, 3); }
 fn empty() -> (result: u64) { return read([], [1], 1, 0); }
 fn edge() -> (result: u64) { return read([10], [1,2], 2, 1); }
+
+fn scan(a: [u64; up_to 8], b: [u64; up_to 8], start: u64, n: u64) -> (result: u64) {
+    if a.len == 0 { return 0; }
+    let limit: u64 = select(n <= a.len, n, a.len);
+    iterate i over a carrying total: u64 = 0 {
+        let live: bool = i < n && start +% i < limit;
+        let slot: u64 = select(live, start +% i, 0);
+        next total = total +% a[slot];
+    }
+    return total;
+}
+fn wrapped() -> (result: u64) { return scan([10,20,30], [], 18446744073709551615, 3); }
+fn fixed(b: Builder, enabled: bool) -> (result: u64) {
+    if !enabled { return 0; }
+    let cursor: u64 = b.length;
+    let slot: u64 = select(enabled && cursor < 8, cursor, 0);
+    return b.values[slot];
+}

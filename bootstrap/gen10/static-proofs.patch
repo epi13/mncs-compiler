@@ -50,7 +50,7 @@
 +                                narrow_span(body, block, operation, *source_cap, *new_cap, body_ranges,
 +                                            &body_sequence_bounds, namespace, &function.name),
 +                            BodyOperationKind::ViewConstruct {source_bound: bound, ..}
-+                            | BodyOperationKind::SequenceProject {bound: bound @ crate::SequenceBound::UpTo(_), evidence: crate::BoundsEvidence::RuntimeChecked { .. }}
++                            | BodyOperationKind::SequenceProject {bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }}
 +                            | BodyOperationKind::SequenceReplace {bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, ..}
 +                                if operation.operands.first().and_then(|id| body_sequence_bounds.get(id)) == Some(bound) =>
 +                                guarded_sequence_access(body, block, operation, bound, body_ranges, &body_sequence_bounds, namespace, &function.name),
@@ -751,7 +751,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2671,2035 @@
+@@ -2248,3 +2671,2079 @@
          );
      }
  }
@@ -2598,6 +2598,50 @@
 +            .iter()
 +            .any(|&(a, b, strict)| strict && same(id, a) && capped(b))
 +    };
++    // A true conjunction can test the actual projected value, including
++    // an already wrapped sum. Require a single visit for the boolean DAG,
++    // comparison and selection. Do not infer anything about the addends.
++    let guarded_slot = || {
++        let select = defining_op(use_block, index)?;
++        let (Select { .. }, [live, slot, zero]) = (&select.kind, select.operands.as_slice()) else {
++            return None;
++        };
++        let exact = match bound {
++            crate::SequenceBound::Exact(n) => Some(u64::from(*n)),
++            _ => None,
++        };
++        if !(nonempty || exact.is_some_and(|n| n > 0)) || constant(zero) != Some(0) {
++            return None;
++        }
++        let mut pending = vec![live];
++        let mut seen = BTreeSet::new();
++        while let Some(term) = pending.pop() {
++            if !seen.insert(term) {
++                continue;
++            }
++            let Some(op) = defining_op(use_block, term) else { continue };
++            if matches!(&op.kind, BooleanOp { operator } if operator == "and") {
++                pending.extend(&op.operands);
++                continue;
++            }
++            let (value, limit) = match compare(term) {
++                Some(("lt", a, b)) | Some(("gt", b, a)) => (a, b),
++                _ => continue,
++            };
++            let repeated_sum = || {
++                let a = defining_op(use_block, value)?;
++                let b = defining_op(use_block, slot)?;
++                add(value)?;
++                Some(a.kind == b.kind && a.operands == b.operands)
++            };
++            let fits = capped(limit)
++                || exact.zip(constant(limit)).is_some_and(|(n, k)| k <= n);
++            if fits && (value == slot || repeated_sum() == Some(true)) {
++                return Some(true);
++            }
++        }
++        None
++    };
 +    let proved = if let ViewConstruct { view_bound, .. } = &access.kind {
 +        use crate::SequenceBound::{Exact, UpTo, UpToParam};
 +        let [_, start, end] = access.operands.as_slice() else {
@@ -2674,13 +2718,13 @@
 +        ordered && in_source && fits
 +    } else {
 +        match bound {
-+            crate::SequenceBound::Exact(n) => guards.iter().any(|&(a, b, strict)| {
++            crate::SequenceBound::Exact(n) => guarded_slot() == Some(true) || guards.iter().any(|&(a, b, strict)| {
 +                same(index, a)
 +                    && constant(b)
 +                        .is_some_and(|v| v < u64::from(*n) || (strict && v == u64::from(*n)))
 +            }),
 +            crate::SequenceBound::UpTo(_)
-+                if below(index) || last(index) || (nonempty && constant(index) == Some(0)) => true,
++                if guarded_slot() == Some(true) || below(index) || last(index) || (nonempty && constant(index) == Some(0)) => true,
 +            crate::SequenceBound::UpTo(cap) => {
 +                // start < length proves the zero fallback valid. The independent
 +                // count bound rules out wrap in start+count. On the selected arm

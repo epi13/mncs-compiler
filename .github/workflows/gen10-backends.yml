@@ -113,12 +113,14 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: epi13/mncs-web
-          ref: a29b2fc7291799a40558062b7501abd06dc5c84b
+          ref: 922b4bb4aa173c64e451314431895b5b4f240094
           path: web
           sparse-checkout: |
             src
             examples/tcp
           persist-credentials: false
+      - name: Verify all 15 Web index proofs
+        run: python3 compiler/bootstrap/gen10/check_web_bounds.py bootstrap/target/debug/mncs web
       - name: Verify granted TCP exchange with the Web HTTP parser and router
         run: |
           python3 compiler/bootstrap/gen10/check_tcp_exchange.py \
