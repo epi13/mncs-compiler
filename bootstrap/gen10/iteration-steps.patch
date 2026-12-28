@@ -1,6 +1,6 @@
 --- a/crates/mncs-model/src/obligations.rs
 +++ b/crates/mncs-model/src/obligations.rs
-@@ -4840,3 +4840,282 @@
+@@ -4840,3 +4840,285 @@
      }
      reached.then(|| evidence.into_iter().collect())
  }
@@ -48,7 +48,10 @@
 +                BodyOperationKind::Call { function, function_name, generic_args, instantiation,
 +                                          specialization, .. } => {
 +                    let f = (*self.functions.get(function)?)?;
-+                    if &f.name != function_name || !generic_args.is_empty()
++                    // Mirror body validation. Aliases qualify the spelling,
++                    // while the full semantic ID above selects the declaration.
++                    let simple_name = function_name.rsplit('.').next()?;
++                    if f.name != simple_name || !generic_args.is_empty()
 +                        || instantiation.is_some() || specialization.is_some()
 +                    {
 +                        return None;
@@ -285,23 +288,64 @@
 +}
 --- a/crates/mncs-cli/src/main.rs
 +++ b/crates/mncs-cli/src/main.rs
-@@ -150,6 +150,7 @@
+@@ -149,7 +149,8 @@
+         "evidence-manifest" => one_manifest_command(args, evidence_manifest),
          "ir" => one_manifest_command(args, ir),
          "ssa" => one_manifest_command(args, ssa),
-         "obligations" => one_manifest_command(args, obligations),
-+        "iteration-steps" => one_manifest_command(args, iteration_steps),
+-        "obligations" => one_manifest_command(args, obligations),
++        "obligations" => proof_command(args, obligations),
++        "iteration-steps" => proof_command(args, iteration_steps),
          "verify" => one_manifest_command(args, verify),
          "diagnose" => one_manifest_command(args, diagnose),
          "body" => one_manifest_command(args, body),
-@@ -4120,6 +4121,18 @@
+@@ -4027,7 +4028,10 @@
+ }
+
+ fn read_valid_program(path: &str) -> Result<Program, ExitCode> {
+-    let program = load_program(path)?;
++    validate_loaded_program(load_program(path)?)
++}
++
++fn validate_loaded_program(program: Program) -> Result<Program, ExitCode> {
+     let report = program.validate();
+     if !report.valid {
+         if !print_json(&report) {
+@@ -4120,11 +4124,42 @@
      }
  }
 
-+fn iteration_steps(path: &str) -> ExitCode {
-+    let program = match read_valid_program(path) {
-+        Ok(program) => program,
-+        Err(code) => return code,
-+    };
+-fn obligations(path: &str) -> ExitCode {
+-    let program = match read_valid_program(path) {
+-        Ok(program) => program,
+-        Err(code) => return code,
++fn proof_command<I>(args: I, command: fn(Program) -> ExitCode) -> ExitCode
++where
++    I: IntoIterator<Item = String>,
++{
++    let mut args = args.into_iter();
++    let Some(path) = args.next().filter(|p| !p.is_empty() && !p.starts_with("--")) else {
++        eprintln!("error: expected program path");
++        return ExitCode::from(2);
+     };
++    let mut libraries = Vec::new();
++    while let Some(flag) = args.next() {
++        if flag != "--library" {
++            eprintln!("error: expected --library ROOT");
++            return ExitCode::from(2);
++        }
++        let Some(root) = args.next().filter(|p| !p.is_empty() && !p.starts_with("--")) else {
++            eprintln!("error: --library requires a path");
++            return ExitCode::from(2);
++        };
++        libraries.push(PathBuf::from(root));
++    }
++    match load_program_with_roots(&path, &[], &libraries).and_then(validate_loaded_program) {
++        Ok(program) => command(program),
++        Err(code) => code,
++    }
++}
++
++fn iteration_steps(program: Program) -> ExitCode {
 +    if print_json(&program.iteration_steps()) {
 +        ExitCode::SUCCESS
 +    } else {
@@ -309,14 +353,41 @@
 +    }
 +}
 +
- fn obligations(path: &str) -> ExitCode {
-     let program = match read_valid_program(path) {
-         Ok(program) => program,
-@@ -8695,6 +8708,7 @@
++fn obligations(program: Program) -> ExitCode {
+     if print_json(&program.generate_obligations()) {
+         ExitCode::SUCCESS
+     } else {
+@@ -7135,6 +7170,14 @@
+     path: &str,
+     seeds: &[mncs_model::HostGenericSeedRequest],
+ ) -> Result<Program, ExitCode> {
++    load_program_with_roots(path, seeds, &[])
++}
++
++fn load_program_with_roots(
++    path: &str,
++    seeds: &[mncs_model::HostGenericSeedRequest],
++    libraries: &[PathBuf],
++) -> Result<Program, ExitCode> {
+     if Path::new(path)
+         .extension()
+         .is_some_and(|extension| extension.eq_ignore_ascii_case("mncs"))
+@@ -7145,7 +7188,7 @@
+             path,
+             source,
+         );
+-        let resolver = FileModuleResolver::with_libraries(path);
++        let resolver = FileModuleResolver::with_explicit_libraries(path, libraries);
+         let front_end = ReferenceCompiler::default()
+             .front_end_with_resolver_and_seeds(envelope, &resolver, seeds);
+         let diagnostics = front_end.diagnostics.clone();
+@@ -8694,7 +8737,8 @@
+     eprintln!("  mncs evidence-manifest <manifest.json>");
      eprintln!("  mncs ir <manifest.json>");
      eprintln!("  mncs ssa <manifest.json>");
-     eprintln!("  mncs obligations <manifest.json>");
-+    eprintln!("  mncs iteration-steps <manifest.json>");
+-    eprintln!("  mncs obligations <manifest.json>");
++    eprintln!("  mncs obligations <program.mncs|manifest.json> [--library ROOT ...]");
++    eprintln!("  mncs iteration-steps <program.mncs|manifest.json> [--library ROOT ...]");
      eprintln!("  mncs verify <manifest.json>");
      eprintln!("  mncs diagnose <manifest.json>");
      eprintln!("  mncs body <manifest.json>");

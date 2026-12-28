@@ -670,6 +670,26 @@ mncs iteration-steps ../mncs-web/src/web/router.mncs
 python3 bootstrap/gen10/check_web_steps.py mncs ../mncs-web
 ```
 
+For source with imports, both `iteration-steps` and `obligations` accept
+repeated `--library ROOT` after the source path. Explicit roots replace
+`MNCS_LIBRARY_PATH` for this invocation. Source-local resolution and
+duplicate-module rejection still apply. For example:
+
+```bash
+mncs iteration-steps ../mncs-environment/src/environment/pressure_sync.mncs --library ../mncs-stdlib/library
+python3 bootstrap/gen10/check_import_steps.py mncs
+```
+
+The validator and cost analysis use the declaring semantic identity plus
+the unqualified function name. The test resolves two aliased functions
+named `cost` in separate libraries and executes their caller at the
+predicted 14-step budget. With Environment 2bd4059 and Stdlib f04c01f,
+`valid` has a successful reference execution range of 43 to 18,999 steps.
+The six reports from Commons coverage run 52380913429 returned true in
+2,678 to 2,727 steps. The application entry `run` remains unbounded by
+this analysis. These results concern source validation and say nothing
+about whether Commons accepted a pressure.
+
 For a DERIVED row, read N from the named preheader value `countValue`.
 A normal traversal from its first header up to, but excluding, the exit
 block costs `finalHeader + N * perTrip` local reference steps. A sequence

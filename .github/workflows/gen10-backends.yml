@@ -119,6 +119,8 @@ jobs:
             src
             examples/tcp
           persist-credentials: false
+      - name: Verify imported proof roots and same-name call costs
+        run: python3 compiler/bootstrap/gen10/check_import_steps.py bootstrap/target/debug/mncs
       - name: Exhaust early-return and repeated-call step ranges
         run: python3 compiler/bootstrap/gen10/check_return_steps.py bootstrap/target/debug/mncs
       - name: Replay all eight Web traversal budgets
