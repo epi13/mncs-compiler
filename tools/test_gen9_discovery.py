@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen9_discovery as frontend
@@ -13,6 +14,30 @@ from gen9_provider import Gen9Provider, ProviderError
 ROOT = frontend.ROOT
 VM = Path(os.environ.get("MNCS_VM", ROOT.parent / "mncs-vm/target/release/mncs-vm"))
 STD = Path(os.environ.get("MNCS_STDLIB_ROOT", ROOT.parent / "mncs-stdlib")) / "library/std"
+
+
+class PagedScanners(unittest.TestCase):
+    def test_untrusted_paged_parent_never_falls_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            seed = Path(tmp) / "paged-index.elf"
+            seed.write_bytes(b"not a compiler")
+            with patch.object(frontend.gen9, "PAGED_SEED", seed), patch.object(
+                frontend.gen9, "build", side_effect=AssertionError
+            ), self.assertRaisesRegex(ValueError, "paged scanner producer"):
+                frontend.materialize(VM, STD, seed=seed)
+
+    @unittest.skipUnless(frontend.gen9.PAGED_SEED.is_file() and VM.is_file() and STD.is_dir(),
+                         "paged-index compiler, VM and standard library required")
+    def test_current_scanners_use_separate_gen10_executables(self):
+        with patch.object(frontend, "SCANNER_SEED", None), patch.object(
+            frontend, "SEED", frontend.gen9.PAGED_SEED
+        ):
+            for name, binary in (("discovery", "discover"), ("function_span", "function_span")):
+                proof = json.loads(frontend.gen9.PAGED.with_name(name + ".json").read_bytes())
+                exe = frontend.materialize_scanner(VM, STD, frontend.PROOF.with_name(name + ".json"),
+                                                   binary, proof["target"])
+                self.assertEqual(exe.parent, frontend.gen9.PAGED_SEED.parent)
+                self.assertEqual(frontend.gen9.digest(exe.read_bytes()), proof["elf_sha256"])
 
 
 @unittest.skipUnless(frontend.SEED.is_file() and VM.is_file(), "Gen 9 and VM required")

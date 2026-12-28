@@ -23,15 +23,26 @@ GEN10_COMPILER = next(
 SEED = {"9": SCANNER_SEED, "10": GEN10_COMPILER}[os.environ.get("MNCS_COMPILER_GENERATION", "9")]
 
 
-def materialize(vm, std):
-    return materialize_scanner(vm, std, PROOF, "discover", TARGET)
+def materialize(vm, std, *, seed=None):
+    return materialize_scanner(vm, std, PROOF, "discover", TARGET, seed=seed)
 
 
-def materialize_scanner(vm, std, receipt, executable, target):
+def materialize_scanner(vm, std, receipt, executable, target, *, seed=None):
+    # Only the paged generation owns current-source scanner receipts.
+    # The Gen 9 provider explicitly retains its original qualification.
+    selected = SEED if seed is None else seed
+    current = selected == gen9.PAGED_SEED
+    producer = selected if current else SCANNER_SEED
+    if current:
+        receipt = gen9.PAGED.with_name(receipt.name)
+        if gen9.digest(producer.read_bytes()) != gen9.PAGED_SHA256:
+            raise ValueError("unrecognized paged scanner producer")
     proof = json.loads(receipt.read_bytes())
     if proof["target"] != target:
         raise ValueError("scanner target drift")
-    exe = SCANNER_SEED.with_name(executable)
+    if current and proof["compiler_sha256"] != gen9.PAGED_SHA256:
+        raise ValueError("scanner producer drift")
+    exe = producer.with_name(executable)
     sources = []
     for i, (label, expected) in enumerate(proof["closure"]):
         raw = ((std if i < 3 else ROOT / "src/compiler") / label[3:]).read_bytes()
@@ -46,7 +57,7 @@ def materialize_scanner(vm, std, receipt, executable, target):
     if not exe.exists() or gen9.digest(exe.read_bytes()) != proof["elf_sha256"]:
         with tempfile.TemporaryDirectory(dir=exe.parent) as tmp:
             product = Path(tmp) / "discovery.json"
-            result = gen9.build(sources, target, SCANNER_SEED, vm, product)
+            result = gen9.build(sources, target, producer, vm, product, gen10=current)
             if result["sha256"] != proof["sha256"]:
                 raise ValueError("scanner artifact drift")
             c = Path(tmp) / (executable + ".c")

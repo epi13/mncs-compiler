@@ -81,7 +81,7 @@ class Gen9Provider(CompilerProvider):
         self.vm, self.std = Path(vm).resolve(), Path(std).resolve()
 
     def inspect(self):
-        scanner = discovery.materialize(self.vm, self.std)
+        scanner = discovery.materialize(self.vm, self.std, seed=discovery.SCANNER_SEED)
         binary = file_digest(self.executable)
         qualified = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
         if binary != qualified["elf_sha256"]:
