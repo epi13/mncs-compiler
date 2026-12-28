@@ -705,6 +705,27 @@ still calls the helper 1,024 times. The traversal costs 81,923 steps.
 The pinned entry and return path adds 27. The regression predicts 81,950
 before execution and checks exhaustion at 81,949.
 
+### Entry-to-return bounds
+
+The separate `returningCalls` array covers successful reference calls from
+function entry through return, including descendant frames. Each record
+names its semantic subject. Non-null `bounds` give inclusive `minSteps`
+and `maxSteps`. Equal bounds set `exact`. The top-level exhaustion scope
+describes the existing `iterations` formulas only.
+
+The compiler follows both branches of guards, including returns before
+a traversal. Inside a verified countdown it tracks paths that reach the
+backedge separately from paths that return from the function. An early
+return can follow at most N - 1 updates. It skips the final header and
+exhaustion suffix. A directly failing block cannot contribute a successful
+return. A null estimate means the analysis could not bound the call.
+
+These bounds make no promise of success, failure cost or tightness for
+correlated conditions. Keep the execution budget and runtime traps.
+`check_return_steps.py` enumerates 78 search and repeated-call inputs and
+checks a separate isolated failure. The Web regression now uses the
+compiler's whole-call maximum directly for the 81,950-step boundary.
+
 ### Exact reference steps on exhausted traversals
 
 Run `python3 bootstrap/gen10/check_iteration_steps.py MNCS LIFECYCLE`

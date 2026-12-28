@@ -218,7 +218,11 @@ def main(cli, source):
     loops = {f["name"]: formula(f["body"]) for f in program["functions"]
              if f["body"].get("bounded_iterations")}
     require(len(loops) == 8 and loops.keys() == fixtures(program, 1).keys(), "loop coverage")
-    derived = run("iteration-steps", source)["iterations"]
+    report = run("iteration-steps", source)
+    derived = report["iterations"]
+    calls = {r["function"]: r["bounds"] for r in report["returningCalls"]}
+    require(calls["bytes_equal"]["maxSteps"] == 2828 and
+            calls["contains_repository"]["maxSteps"] == 90823, "wrong whole-call maxima")
     require(len(derived) == len(loops) and {r["function"] for r in derived} == loops.keys(),
             "compiler traversal inventory")
     predictions = {r["function"]: r["formula"] for r in derived}
@@ -238,7 +242,11 @@ def main(cli, source):
             altered = deepcopy(program)
             next(f for f in altered["functions"] if f["name"] == "bytes_equal")["body"] = changed
             path.write_text(json.dumps(altered))
-            rows = {r["function"]: r for r in run("iteration-steps", path)["iterations"]}
+            altered_costs = run("iteration-steps", path)
+            rows = {r["function"]: r for r in altered_costs["iterations"]}
+            for call in altered_costs["returningCalls"]:
+                if call["function"] in ("bytes_equal", "contains_repository"):
+                    require(call["bounds"] is None, "broken countdown supplied whole-call estimate")
             row = rows["bytes_equal"]
             require(row["status"] == "UNKNOWN" and row["formula"] is None, "altered counter accepted")
             caller = rows["contains_repository"]
@@ -272,6 +280,8 @@ def main(cli, source):
                     if name == "bytes_equal":
                         require(case == equal_length_case(template, loops[name], n), "leaf mismatch")
                 check_inclusive(predictions[name], case)
+                require(calls[name]["minSteps"] <= case["total"] <= calls[name]["maxSteps"],
+                        "whole-call bounds missed " + name)
                 for delta in (0, 1):
                     budget = case["total"] - delta
                     req.write_text(json.dumps(dict(request, step_budget=budget)))

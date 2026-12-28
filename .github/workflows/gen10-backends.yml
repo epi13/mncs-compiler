@@ -119,6 +119,8 @@ jobs:
             src
             examples/tcp
           persist-credentials: false
+      - name: Exhaust early-return and repeated-call step ranges
+        run: python3 compiler/bootstrap/gen10/check_return_steps.py bootstrap/target/debug/mncs
       - name: Replay all eight Web traversal budgets
         run: python3 compiler/bootstrap/gen10/check_web_steps.py bootstrap/target/debug/mncs web
       - name: Verify all 15 Web index proofs

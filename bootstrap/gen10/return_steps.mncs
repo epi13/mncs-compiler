@@ -1,0 +1,27 @@
+mncs 0.18;
+module proofs.return_steps;
+
+fn search(items: [bool; up_to 4]) -> (result: u64) {
+    iterate i over items carrying n: u64 = 0 {
+        if items[i] { return n +% 10 +% 20 +% 30 +% 40 +% 50; } else {}
+        next n = n +% 1;
+    }
+    return n;
+}
+
+fn twice(items: [bool; up_to 4]) -> (result: u64) {
+    return search(items) +% search(items);
+}
+
+fn fixed(items: [bool; 4]) -> (result: u64) {
+    iterate i over items carrying n: u64 = 0 {
+        if items[i] { return n; } else {}
+        next n = n +% 1;
+    }
+    return n;
+}
+
+fn checked(flag: bool) -> (result: u64) {
+    if flag { fail isolated; }
+    return 7;
+}

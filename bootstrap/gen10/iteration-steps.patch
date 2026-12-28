@@ -1,6 +1,6 @@
 --- a/crates/mncs-model/src/obligations.rs
 +++ b/crates/mncs-model/src/obligations.rs
-@@ -4840,3 +4840,185 @@
+@@ -4840,3 +4840,282 @@
      }
      reached.then(|| evidence.into_iter().collect())
  }
@@ -11,6 +11,19 @@
 +
 +fn add_steps(a: StepRange, b: StepRange) -> Option<StepRange> {
 +    Some((a.0.checked_add(b.0)?, a.1.checked_add(b.1)?))
++}
++
++#[derive(Clone, Copy, Default)]
++struct TripPaths {
++    continued: Option<StepRange>,
++    returned: Option<StepRange>,
++}
++
++fn join_steps(a: Option<StepRange>, b: Option<StepRange>) -> Option<StepRange> {
++    match (a, b) {
++        (Some(x), Some(y)) => Some((x.0.min(y.0), x.1.max(y.1))),
++        _ => a.or(b),
++    }
 +}
 +
 +struct FrameCosts<'a> {
@@ -50,6 +63,61 @@
 +        Some(total)
 +    }
 +
++    // Within one iteration distinguish reaching its backedge from leaving
++    // the enclosing function. Never charge the exhaustion suffix on return.
++    fn trip_paths(
++        &mut self,
++        body: &crate::FunctionBody,
++        it: &crate::BodyBoundedIteration,
++        id: &str,
++        depth: usize,
++        memo: &mut BTreeMap<String, Option<TripPaths>>,
++    ) -> Option<TripPaths> {
++        use crate::BodyTerminator::*;
++        if let Some(cached) = memo.get(id) {
++            return *cached;
++        }
++        if depth > 96 || !it.body_blocks.iter().any(|member| member == id) {
++            return None;
++        }
++        memo.insert(id.to_owned(), None);
++        let block = body.blocks.iter().find(|b| b.id == id)?;
++        let local = u64::try_from(block.operations.len()).ok()?.checked_add(1)?;
++        let here = add_steps((local, local), self.children(block, depth)?)?;
++        let paths = match &block.terminator {
++            Return { .. } => TripPaths { continued: None, returned: Some(here) },
++            Failure { .. } => return None,
++            Branch { target, .. } if id == it.backedge && target == &it.header => {
++                TripPaths { continued: Some(here), returned: None }
++            }
++            term => {
++                let mut follow = |target: &str| self.trip_paths(body, it, target, depth + 1, memo);
++                let suffix = match term {
++                    Branch { target, .. } => follow(target)?,
++                    ConditionalBranch { then_target, else_target, .. } => {
++                        let a = follow(then_target)?;
++                        let b = follow(else_target)?;
++                        TripPaths {
++                            continued: join_steps(a.continued, b.continued),
++                            returned: join_steps(a.returned, b.returned),
++                        }
++                    }
++                    _ => return None,
++                };
++                let prepend = |path| match path {
++                    Some(cost) => add_steps(here, cost).map(Some),
++                    None => Some(None),
++                };
++                TripPaths {
++                    continued: prepend(suffix.continued)?,
++                    returned: prepend(suffix.returned)?,
++                }
++            }
++        };
++        memo.insert(id.to_owned(), Some(paths));
++        Some(paths)
++    }
++
 +    fn path(&mut self, function: &SemanticId, body: &crate::FunctionBody,
 +            id: &str, depth: usize) -> Option<StepRange> {
 +        use crate::BodyTerminator::*;
@@ -68,7 +136,7 @@
 +        }
 +        let local = u64::try_from(block.operations.len()).ok()?.checked_add(1)?;
 +        let here = add_steps((local, local), self.children(block, depth)?)?;
-+        // Summarize a verified linear countdown before following its exit.
++        // Summarize a verified countdown before following its exit.
 +        // The final header is charged once even for an empty sequence.
 +        let mut loops = body.bounded_iterations.iter().filter(|it| it.header == id);
 +        if let Some(it) = loops.next() {
@@ -78,14 +146,18 @@
 +                return None;
 +            }
 +            let sequences = collect_body_sequence_bounds(body);
-+            let (_, step, _, variable) = linear_traversal(body, it, &sequences)?;
-+            let step_local = u64::try_from(step.operations.len()).ok()?.checked_add(1)?;
-+            let update = add_steps((step_local, step_local), self.children(step, depth)?)?;
-+            let trip = add_steps(here, update)?;
++            let (_, _, _, variable) = counted_shape(body, it, &sequences)?;
++            let paths = self.trip_paths(body, it, &it.body_entry, depth, &mut BTreeMap::new())?;
++            let trip = add_steps(here, paths.continued?)?;
 +            let n = u64::from(it.bound);
 +            let repeated = (if variable { 0 } else { trip.0.checked_mul(n)? }, trip.1.checked_mul(n)?);
 +            let exit = self.path(function, body, &it.exit, depth + 1)?;
-+            let result = add_steps(add_steps(here, repeated)?, exit)?;
++            let mut result = add_steps(add_steps(here, repeated)?, exit)?;
++            if let Some(early) = paths.returned {
++                let last = add_steps(here, early)?;
++                let previous = trip.1.checked_mul(n.checked_sub(1)?)?;
++                result = (result.0.min(last.0), result.1.max(previous.checked_add(last.1)?));
++            }
 +            self.memo.insert(key, Some(result));
 +            return Some(result);
 +        }
@@ -94,9 +166,21 @@
 +            Failure { .. } => return None,
 +            Branch { target, .. } => self.path(function, body, target, depth + 1)?,
 +            ConditionalBranch { then_target, else_target, .. } => {
-+                let a = self.path(function, body, then_target, depth + 1)?;
-+                let b = self.path(function, body, else_target, depth + 1)?;
-+                (a.0.min(b.0), a.1.max(b.1))
++                // A direct failure block cannot reach a successful return.
++                // Unknown or cyclic paths must still invalidate the estimate.
++                let mut returns = None;
++                for target in [then_target, else_target] {
++                    let mut targets = body.blocks.iter().filter(|b| &b.id == target);
++                    let next = targets.next()?;
++                    if targets.next().is_some() {
++                        return None;
++                    }
++                    if !matches!(next.terminator, Failure { .. }) {
++                        let cost = self.path(function, body, target, depth + 1)?;
++                        returns = join_steps(returns, Some(cost));
++                    }
++                }
++                returns?
 +            }
 +        };
 +        let result = add_steps(here, suffix)?;
@@ -183,7 +267,20 @@
 +                }));
 +            }
 +        }
-+        json!({"schema_version": "0.1", "scope": "exhausted_reference_frame", "iterations": rows})
++        // Keep the traversal-only evidence separate from entry-to-return
++        // bounds. A path may reject its input before entering any loop.
++        let mut calls = Vec::new();
++        for f in &self.functions {
++            let id = function_id(f.identity_namespace(&self.module), &f.name);
++            let bounds = (|| {
++                let body = frames.functions.get(&id)?.as_ref()?.body.as_ref()?;
++                let (min, max) = frames.path(&id, body, &body.entry, 0)?;
++                Some(json!({"minSteps": min, "maxSteps": max, "exact": min == max}))
++            })();
++            calls.push(json!({"subject": id, "function": f.name, "bounds": bounds}));
++        }
++        json!({"schema_version": "0.1", "scope": "exhausted_reference_frame",
++               "iterations": rows, "returningCalls": calls})
 +    }
 +}
 --- a/crates/mncs-cli/src/main.rs

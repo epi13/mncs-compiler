@@ -45,27 +45,10 @@ def fixtures(program):
             "split_target": (3, [data(b"/ab"), zero, three, three])}
 
 
-def predict_token_budget(program, cost, path, req):
-    # The pinned valid one-byte window takes the false edge of every
-    # rejecting guard. Count its non-loop blocks without observing a call.
-    body, = [f["body"] for f in program["functions"] if f["name"] == "token_valid"]
-    blocks = {b["id"]: b for b in body["blocks"]}
-    current = body["entry"]
-    outside = []
-    while current != cost["header"]:
-        require(len(outside) < len(blocks), "cyclic preheader")
-        block = blocks[current]
-        outside.append(block)
-        term = block["terminator"]
-        current = (term["branch"]["target"] if "branch" in term
-                   else term["conditional_branch"]["else_target"])
-    outside.append(blocks[cost["exit"]])
-    require("return" in outside[-1]["terminator"] and
-            not any("call" in op["kind"] for b in outside for op in b["operations"]), "extra call")
-    bounds = cost["inclusive"]
-    require(bounds["exactPerTrip"] and bounds["minPerTrip"] == bounds["maxPerTrip"] == 80,
-            "expected exact token helper cost")
-    predicted = sum(1 + len(b["operations"]) for b in outside) + bounds["ceiling"]
+def predict_token_budget(program, cost, bounds, path, req):
+    predicted = bounds["maxSteps"]
+    require(predicted == 81950 and cost["inclusive"]["exactPerTrip"]
+            and cost["inclusive"]["minPerTrip"] == 80, "wrong token budget")
     n = cost["maxTrips"]
     args = [{"sequence": {"values": [{"byte": {"value": 65}}] * n}}]
     args += [{"integer": {"type": {"bits": 64, "signed": False}, "value": x}} for x in (0, 1, n)]
@@ -91,11 +74,12 @@ def main(web, directory):
         report = run("iteration-steps", path)
         require(report["scope"] == "exhausted_reference_frame", "wrong budget scope")
         inputs = fixtures(program)
+        calls = {r["function"]: r["bounds"] for r in report["returningCalls"]}
         for row in report["iterations"]:
             name, cost = row["function"], row["formula"]
             require(row["status"] == "DERIVED" and name not in cases, name)
             if name == "token_valid":
-                predicted = predict_token_budget(program, cost, path, req)
+                predicted = predict_token_budget(program, cost, calls[name], path, req)
             n, args = inputs[name]
             lo, hi = (16, 16) if name == "route_match" else (0, 1024)
             require((cost["minTrips"], cost["maxTrips"]) == (lo, hi), "capacity as length")
@@ -107,6 +91,8 @@ def main(web, directory):
                       "--max-values", "2048", "--max-value-bytes", "65536")
             case = replay(program, obs, name, n, cost)
             check_inclusive(cost, case)
+            require(calls[name]["minSteps"] <= case["total"] <= calls[name]["maxSteps"],
+                    "whole-call bounds missed " + name)
             for delta in (0, 1):
                 budget = case["total"] - delta
                 req.write_text(json.dumps(dict(request, step_budget=budget)))
@@ -115,7 +101,7 @@ def main(web, directory):
                         ("budget_exhausted" if delta else "returned"), name)
                 if not delta:
                     require(result["returned"] == obs["execution"]["returned"], name)
-            cases[name] = dict(formula=cost, observed=case)
+            cases[name] = dict(formula=cost, observed=case, bounds=calls[name])
     cases["token_valid"]["fullBufferBudget"] = predicted
     require(len(cases) == 8, "missing Web traversal")
     print(json.dumps(cases, indent=2))
