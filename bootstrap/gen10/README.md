@@ -580,3 +580,10 @@ also permit exact cancellation under XOR. Distinct operands with identical
 ranges cannot use this identity. The model test
 `bitwise_intervals_enclose_all_four_bit_pairs` enumerates every pair of
 four-bit intervals and every pair of values in them.
+
+The finite guard gate checks both signed zeros and the nearest nonzero
+binary64 values. A successful comparison excluding zero splits the value
+range by sign. This permits self-division while keeping ordinary reciprocal
+overflow and underflow to zero visible. A product of the same finite SSA
+operand uses the extrema of its square, including zero for intervals that
+cross it. The proof still requires finite endpoint products.

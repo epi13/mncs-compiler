@@ -33,3 +33,41 @@ fn independent(x: f64, y: f64) -> (result: f64) {
     return left / right;
 }
 fn unconstrained(x: f64) -> (result: f64) { return x - x; }
+fn nonzero_ratio(x: f64) -> (result: f64) {
+    let v: f64 = select(x != 0.0, x, 1.0);
+    return v / v;
+}
+fn reversed_zero(x: f64) -> (result: f64) {
+    let v: f64 = select(0.0 == x, 1.0, x);
+    return v / v;
+}
+fn reciprocal(x: f64) -> (result: f64) {
+    let v: f64 = select(x != 0.0, x, 1.0);
+    return 1.0 / v;
+}
+fn rounded_zero(x: f64) -> (result: f64) {
+    let v: f64 = select(x != 0.0, x, 1.0) * 0.5;
+    return v / v;
+}
+fn square(x: f64) -> (result: f64) {
+    let lo: f64 = select(x < -2.0, -2.0, x);
+    let v: f64 = select(lo > 2.0, 2.0, lo);
+    return 1.0 / (v * v + 1.0);
+}
+fn square_zero(x: f64) -> (result: f64) {
+    let lo: f64 = select(x < -2.0, -2.0, x);
+    let v: f64 = select(lo > 2.0, 2.0, lo);
+    return 1.0 / (v * v);
+}
+fn square_overflow(x: f64) -> (result: f64) {
+    let v: f64 = select(x != 0.0, x, 1.0);
+    return v * v;
+}
+fn branch_ratio(x: f64) -> (result: f64) {
+    if x == 0.0 { return 0.0; } else {}
+    return x / x;
+}
+fn excludes_one(x: f64) -> (result: f64) {
+    let v: f64 = select(x != 1.0, x, 2.0);
+    return v / v;
+}

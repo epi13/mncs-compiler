@@ -710,7 +710,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2631,1918 @@
+@@ -2248,3 +2631,1938 @@
          );
      }
  }
@@ -930,6 +930,14 @@
 +            if !accepts(Greater) {
 +                hi = hi.min(if accepts(Equal) { d } else { d.next_down() });
 +            }
++            // An interior zero excluded by != (or the false arm of ==)
++            // must not reappear when the two signs join. This excludes
++            // both signed zeros but retains the smallest subnormals.
++            if !accepts(Equal) && c == 0.0 && d == 0.0 && lo < 0.0 && hi > 0.0 {
++                result.include((lo, 0.0f64.next_down()));
++                result.include((0.0f64.next_up(), hi));
++                continue;
++            }
 +            if !accepts(Equal) && c == d {
 +                if lo == c {
 +                    lo = lo.next_up();
@@ -1010,6 +1018,18 @@
 +            if matches!(op.operands.as_slice(), [a, b] if a == b) =>
 +        {
 +            get(0).and_then(|values| match operator.as_str() {
++                "mul" => {
++                    let mut squares = FloatSet::default();
++                    for (lo, hi) in values.0.into_iter().flatten() {
++                        // Squaring is monotone in magnitude. Rounded zero
++                        // remains possible even for nonzero subnormals.
++                        let a = binary64("mul", lo, lo)?;
++                        let b = binary64("mul", hi, hi)?;
++                        let min = if lo <= 0.0 && hi >= 0.0 { 0.0 } else { a.min(b) };
++                        squares.include((min, a.max(b)));
++                    }
++                    Some(squares)
++                }
 +                "sub" => Some(FloatSet::single((0.0, 0.0))),
 +                "div" if values.0[1].is_none() => Some(FloatSet::single((1.0, 1.0))),
 +                _ => values.arithmetic(operator, values),

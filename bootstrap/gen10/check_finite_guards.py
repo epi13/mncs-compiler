@@ -28,6 +28,15 @@ if verification.returncode != 1 or Counter(
     raise SystemExit("Expected unresolved guards and matching evidence")
 
 expected = {
+    "branch_ratio": ["UNKNOWN", "PASS"],
+    "excludes_one": ["UNKNOWN", "UNKNOWN"],
+    "nonzero_ratio": ["UNKNOWN", "PASS"],
+    "reversed_zero": ["UNKNOWN", "PASS"],
+    "reciprocal": ["UNKNOWN", "UNKNOWN"],
+    "rounded_zero": ["UNKNOWN", "PASS", "UNKNOWN"],
+    "square": ["UNKNOWN", "PASS", "PASS", "PASS", "PASS"],
+    "square_zero": ["UNKNOWN", "PASS", "PASS", "UNKNOWN"],
+    "square_overflow": ["UNKNOWN", "UNKNOWN"],
     "lower": ["UNKNOWN", "PASS"],
     "reversed": ["UNKNOWN", "PASS"],
     "zero": ["UNKNOWN", "UNKNOWN"],
@@ -65,6 +74,22 @@ if expected or facts:
 with tempfile.TemporaryDirectory() as directory:
     args = Path(directory) / "args.json"
     for name, value, answer in [
+        ("branch_ratio", -0.0, 0.0),
+        ("branch_ratio", -5e-324, 1.0),
+        ("excludes_one", -0.0, None),
+        ("nonzero_ratio", -0.0, 1.0),
+        ("nonzero_ratio", -5e-324, 1.0),
+        ("reversed_zero", 5e-324, 1.0),
+        ("reversed_zero", 0.0, 1.0),
+        ("reciprocal", -5e-324, None),
+        ("rounded_zero", 5e-324, None),
+        ("rounded_zero", -5e-324, None),
+        ("square", -1.0e308, 0.2),
+        ("square", -0.0, 1.0),
+        ("square", 1.0, 0.5),
+        ("square_zero", -0.0, None),
+        ("square_zero", 5e-324, None),
+        ("square_overflow", 1.0e308, None),
         ("self_ratio", 1.0e-300, 1.0),
         ("self_ratio", 1.0e308, 1.0),
         ("self_zero", -0.0, None),
@@ -97,11 +122,11 @@ with tempfile.TemporaryDirectory() as directory:
             if (
                 result.returncode != 1
                 or call["status"] != "runtime_failure"
-                or "float div" not in call["failure_reason"]
+                or ("float mul" if name == "square_overflow" else "float div") not in call["failure_reason"]
             ):
                 raise SystemExit(f"Missing {name} trap {call}")
         elif result.returncode or call["returned"][0]["float"][
             "bits"
         ] != int.from_bytes(struct.pack(">d", answer), "big"):
             raise SystemExit(f"Wrong {name} result {call}")
-print("Verified 28 ordered float obligations, six binary64 results and four traps")
+print("Verified 52 ordered float obligations, 15 binary64 results and 11 traps")
