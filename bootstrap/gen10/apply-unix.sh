@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Run at the root of a fresh, pinned Language export.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+for patch in windows-publication linux-literal-process owned-admission paged-observation application-stdin static-proofs native-call-files; do
+    git apply "$here/$patch.patch"
+done

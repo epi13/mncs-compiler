@@ -451,3 +451,27 @@ All three tests must pass without fallback. They call the provider through
 its public module and exercise the nested aliases for health, provenance
 and repair. This covers the compiler side of MNCS-COMPILER-3ED14D656459.
 Forge artifact publication and the retained C ABI require separate checks.
+
+## Native backend input isolation
+
+From a fresh Language checkout at `f06513c35583ab74258b360ca4a903d9b487f14f`
+with the compiler alongside it, run the same patch sequence as the Unix build.
+
+```bash
+bash ../compiler/bootstrap/gen10/apply-unix.sh
+cargo test --locked -p mncs-codegen --lib concurrent_call_files_are_private_and_scoped
+cargo test --locked --no-fail-fast -p mncs-cli --test abi_boundary \
+  --test host_generic_entrypoints --test pressure_record_field_identity -- --test-threads=4
+```
+
+The native C11, LLVM IR and Cranelift object runners pass composite arguments
+through a per-invocation file. Creation is exclusive, with owner-only permissions
+on Unix. A write error prevents child launch. The runner removes the file on
+normal return and error unwinding. An abrupt process kill can leave a file
+behind. A later invocation skips occupied names and fails after 128 collisions.
+Scalar invocations clear inherited `MNCS_CALL_FILE` before launching the driver.
+
+The three suites include the Forge reports for mask-only exports, repeated
+generic instantiations and nested record field identity. A successful replay
+establishes behavior on the tested toolchain. It does not identify the cause
+of an earlier intermittent failure.

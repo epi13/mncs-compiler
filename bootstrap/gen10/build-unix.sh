@@ -18,9 +18,7 @@ export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$tmp/target}
 [[ $CARGO_TARGET_DIR = /* ]] || { echo 'Use an absolute CARGO_TARGET_DIR' >&2; exit 2; }
 (
     cd "$tmp/src"
-    for patch in windows-publication linux-literal-process owned-admission paged-observation application-stdin static-proofs; do
-        git apply "$here/$patch.patch"
-    done
+    bash "$here/apply-unix.sh"
     export CARGO_PROFILE_DEV_OPT_LEVEL=${CARGO_PROFILE_DEV_OPT_LEVEL:-1}
     export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_INCREMENTAL=false CARGO_PROFILE_DEV_STRIP=debuginfo
     case "$target" in

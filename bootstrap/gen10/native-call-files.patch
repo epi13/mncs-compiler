@@ -1,0 +1,255 @@
+--- a/crates/mncs-codegen/src/c11.rs
++++ b/crates/mncs-codegen/src/c11.rs
+@@ -152,12 +152,6 @@
+                 return execution_failure(result, ExecutionStatus::InvalidRequest, reason);
+             }
+         };
+-        let call_path = call_blob.as_ref().map(|bytes| {
+-            let digest = crate::support::sha256_hex(bytes);
+-            let path = std::env::temp_dir().join(format!("mncs-call-{digest}.bin"));
+-            let _ = std::fs::write(&path, bytes);
+-            path
+-        });
+         let argv = match &call_blob {
+             Some(_) => Vec::new(),
+             None => match argv_from_request(request) {
+@@ -198,7 +192,7 @@
+             .executables
+             .get(&cache_key)
+             .expect("C11 executable inserted above");
+-        match executable.run(&argv, call_path.as_deref()) {
++        match executable.run(&argv, call_blob.as_deref()) {
+             Ok(run) => {
+                 // WEB-P-012: attribute non-returned observations; never a
+                 // silent null reason.
+@@ -2009,12 +2003,6 @@
+             return execution_failure(result, ExecutionStatus::InvalidRequest, reason);
+         }
+     };
+-    let call_path = call_blob.as_ref().map(|bytes| {
+-        let digest = crate::support::sha256_hex(bytes);
+-        let path = std::env::temp_dir().join(format!("mncs-call-{digest}.bin"));
+-        let _ = std::fs::write(&path, bytes);
+-        path
+-    });
+     // In call-file mode every value crosses canonically; argv stays empty.
+     let argv = match &call_blob {
+         Some(_) => Vec::new(),
+@@ -2028,7 +2016,7 @@
+         &compiler,
+         &["-std=c11", "-O0", "-Wall"],
+         &argv,
+-        call_path.as_deref(),
++        call_blob.as_deref(),
+     ) {
+         Ok((run, _)) => {
+             // A non-returned native observation carries the driver's
+--- a/crates/mncs-codegen/src/llvm.rs
++++ b/crates/mncs-codegen/src/llvm.rs
+@@ -161,12 +161,6 @@
+                 return execution_failure(result, ExecutionStatus::InvalidRequest, reason);
+             }
+         };
+-        let call_path = call_blob.as_ref().map(|bytes| {
+-            let digest = crate::support::sha256_hex(bytes);
+-            let path = std::env::temp_dir().join(format!("mncs-call-{digest}.bin"));
+-            let _ = std::fs::write(&path, bytes);
+-            path
+-        });
+         let args = match &call_blob {
+             Some(_) => Vec::new(),
+             None => match argv_from_request(request) {
+@@ -206,7 +200,7 @@
+             .executables
+             .get(&cache_key)
+             .expect("LLVM executable inserted above");
+-        match executable.run(&args, call_path.as_deref()) {
++        match executable.run(&args, call_blob.as_deref()) {
+             Ok(run) => {
+                 // WEB-P-012: attribute non-returned observations; never a
+                 // silent null reason.
+@@ -2659,12 +2653,6 @@
+             return execution_failure(result, ExecutionStatus::InvalidRequest, reason);
+         }
+     };
+-    let call_path = call_blob.as_ref().map(|bytes| {
+-        let digest = crate::support::sha256_hex(bytes);
+-        let path = std::env::temp_dir().join(format!("mncs-call-{digest}.bin"));
+-        let _ = std::fs::write(&path, bytes);
+-        path
+-    });
+     // In call-file mode every value crosses canonically; argv stays empty.
+     let args = match &call_blob {
+         Some(_) => Vec::new(),
+@@ -2678,7 +2666,7 @@
+         &clang,
+         &["-Wno-override-module", "-O0", "-no-pie"],
+         &args,
+-        call_path.as_deref(),
++        call_blob.as_deref(),
+     ) {
+         Ok((run, _toolchain)) => {
+             // WEB-P-012: attribute non-returned observations; never a
+--- a/crates/mncs-codegen/src/cranelift_backend.rs
++++ b/crates/mncs-codegen/src/cranelift_backend.rs
+@@ -1998,7 +1998,7 @@
+     } else {
+         crate::native::argv_from_request(request)?
+     };
+-    let call_path = arena_image.as_ref().map(|image| {
++    let call_blob = arena_image.as_ref().map(|image| {
+         let mut blob = Vec::new();
+         blob.extend_from_slice(&0x4d4e435331_u64.to_le_bytes());
+         blob.extend_from_slice(&(raw_args.len() as u64).to_le_bytes());
+@@ -2017,10 +2017,7 @@
+         }
+         blob.extend_from_slice(&(image.len() as u64).to_le_bytes());
+         blob.extend_from_slice(image);
+-        let digest = crate::support::sha256_hex(&blob);
+-        let path = std::env::temp_dir().join(format!("mncs-call-{digest}.bin"));
+-        let _ = std::fs::write(&path, &blob);
+-        path
++        blob
+     });
+     compile_object_and_run_full(
+         "mncs.o",
+@@ -2029,7 +2026,7 @@
+         &driver,
+         &linker,
+         &argv,
+-        call_path.as_deref(),
++        call_blob.as_deref(),
+     )
+     .map_err(|error| format!("{:?}: {}", error.status(), error.reason()))
+ }
+--- a/crates/mncs-codegen/src/native.rs
++++ b/crates/mncs-codegen/src/native.rs
+@@ -140,7 +140,7 @@
+     compiler: &ToolchainIdentity,
+     flags: &[&str],
+     args: &[String],
+-    call_file: Option<&Path>,
++    call_file: Option<&[u8]>,
+ ) -> Result<(crate::support::NativeRunView, String), NativeError> {
+     let executable = NativeExecutable::compile_or_reuse(sources, compiler, flags)?;
+     if executable.was_compiled() {
+@@ -291,7 +291,7 @@
+     pub(crate) fn run(
+         &self,
+         args: &[String],
+-        call_file: Option<&Path>,
++        call_file: Option<&[u8]>,
+     ) -> Result<NativeRun, NativeError> {
+         run_executable_full(&self.exe, args, call_file)
+     }
+@@ -361,14 +361,98 @@
+     pub reason: Option<String>,
+ }
+
++// The executable cache is shared, but an input file belongs to one child.
++// Identical calls can overlap. Never truncate another invocation's input.
++struct CallFile(PathBuf);
++
++impl CallFile {
++    fn create(bytes: &[u8]) -> std::io::Result<Self> {
++        use std::io::{Error, ErrorKind, Write};
++        static NEXT: AtomicU64 = AtomicU64::new(0);
++        let mut options = fs::OpenOptions::new();
++        options.write(true).create_new(true);
++        #[cfg(unix)]
++        {
++            use std::os::unix::fs::OpenOptionsExt;
++            options.mode(0o600);
++        }
++        for _ in 0..128 {
++            let id = NEXT.fetch_add(1, Ordering::Relaxed);
++            let path =
++                std::env::temp_dir().join(format!("mncs-call-{}-{id}.bin", std::process::id()));
++            let mut file = match options.open(&path) {
++                Ok(file) => file,
++                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
++                Err(e) => return Err(e),
++            };
++            let owned = Self(path);
++            let written = file.write_all(bytes);
++            drop(file);
++            written?;
++            return Ok(owned);
++        }
++        Err(Error::new(
++            ErrorKind::AlreadyExists,
++            "native call file collision limit",
++        ))
++    }
++}
++
++impl Drop for CallFile {
++    fn drop(&mut self) {
++        let _ = fs::remove_file(&self.0);
++    }
++}
++
++#[test]
++fn concurrent_call_files_are_private_and_scoped() {
++    let barrier = std::sync::Barrier::new(8);
++    let inputs = std::thread::scope(|scope| {
++        let tasks: Vec<_> = (0..8)
++            .map(|_| {
++                scope.spawn(|| {
++                    barrier.wait();
++                    CallFile::create(b"same payload").unwrap()
++                })
++            })
++            .collect();
++        tasks
++            .into_iter()
++            .map(|task| task.join().unwrap())
++            .collect::<Vec<_>>()
++    });
++    let mut paths = std::collections::BTreeSet::new();
++    for input in inputs {
++        assert_eq!(fs::read(&input.0).unwrap(), b"same payload");
++        #[cfg(unix)]
++        {
++            use std::os::unix::fs::PermissionsExt;
++            assert_eq!(
++                fs::metadata(&input.0).unwrap().permissions().mode() & 0o077,
++                0
++            );
++        }
++        paths.insert(input.0.clone());
++    }
++    assert_eq!(paths.len(), 8);
++    assert!(paths.iter().all(|path| !path.exists()));
++}
++
+ fn run_executable_full(
+     exe: &Path,
+     args: &[String],
+-    call_file: Option<&Path>,
++    call_file: Option<&[u8]>,
+ ) -> Result<NativeRun, NativeError> {
+     let mut run_command = Command::new(exe);
+-    if let Some(path) = call_file {
+-        run_command.env("MNCS_CALL_FILE", path);
++    let input = call_file
++        .map(CallFile::create)
++        .transpose()
++        .map_err(|error| {
++            NativeError::ExecutionFailed(format!("unable to stage native call input: {error}"))
++        })?;
++    run_command.env_remove("MNCS_CALL_FILE");
++    if let Some(file) = &input {
++        run_command.env("MNCS_CALL_FILE", &file.0);
+     }
+     let output = run_command
+         .args(args)
+@@ -475,7 +559,7 @@
+     driver_source: &str,
+     linker: &ToolchainIdentity,
+     args: &[String],
+-    call_file: Option<&Path>,
++    call_file: Option<&[u8]>,
+ ) -> Result<crate::support::NativeRunView, NativeError> {
+     if !is_safe_source_name(object_name) || !is_safe_source_name(driver_name) {
+         return Err(NativeError::CompileFailed(

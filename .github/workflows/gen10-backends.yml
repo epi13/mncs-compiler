@@ -1,0 +1,40 @@
+name: Gen-10 native backend regressions
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'bootstrap/gen10/**'
+      - '.github/workflows/gen10-backends.yml'
+permissions:
+  contents: read
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: compiler
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-language
+          ref: f06513c35583ab74258b360ca4a903d9b487f14f
+          path: bootstrap
+          persist-credentials: false
+      - name: Apply the Unix distribution patches
+        working-directory: bootstrap
+        run: bash ../compiler/bootstrap/gen10/apply-unix.sh
+      - name: Verify native call file isolation
+        working-directory: bootstrap
+        run: |
+          set -eo pipefail
+          cargo test --locked -p mncs-codegen --lib concurrent_call_files_are_private_and_scoped |
+            grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;'
+      - name: Run ABI, host generic and record identity suites
+        working-directory: bootstrap
+        run: |
+          cargo test --locked --no-fail-fast -p mncs-cli --test abi_boundary \
+            --test host_generic_entrypoints --test pressure_record_field_identity -- --test-threads=4
