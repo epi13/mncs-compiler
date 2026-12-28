@@ -430,6 +430,62 @@ def check_compact(raw, emit, code, root):
     print("compact sparse IDs, 10 invalid operands and long blocks passed", flush=True)
 
 
+def check_long_chain(files, emit, root):
+    source = root / "chain.mncs"
+    target = "mncs:0.2:function:mncs.compiler.live.native_pressure::chain"
+    template = (ROOT / "tests/fixtures/native_pressure.mncs").read_text()
+    body, marker, _ = template.partition("    return v74 +% v0;")
+    if not marker:
+        raise ValueError("chain fixture changed")
+    for n, pin in [(111, "ca371016f028208ac2535793a0a89444ab7fc62917b02e24bce03d8184af959e"),
+                   (128, "2a92c2b47ad21244897ca55443756e40c41cb0042802c74477bd6bcd2bde418f")]:
+        ops = "".join(f"    let v{i}: u64 = v{i-1} " + ("+% b" if i % 2 else "^ a")
+                      + ";\n" for i in range(75, n - 1))
+        source.write_text(body + ops + f"    return v{n-2} +% v0;\n}}\n")
+        path = root / f"chain{n}.bin"
+        subprocess.run([files.resolve(), target, path, source], check=True,
+                       stdout=subprocess.PIPE, timeout=180)
+        data = path.read_bytes()
+        if data[8:40].hex() != pin or sha256(data[40:]).hexdigest() != pin or data[44] != n:
+            raise ValueError(("long chain image changed", n))
+        code = emit(data)
+        if not code or len(code) > 4096:
+            raise ValueError(("long chain emission", n))
+        exe = root / f"chain{n}"
+        exe.write_bytes(code)
+        exe.chmod(0o700)
+        for a in (0, 1, 123, 1 << 63, MASK):
+            for b in (0, 456, MASK):
+                first = value = a ^ b
+                for i in range(1, n - 1):
+                    value = (value + b) & MASK if i % 2 else value ^ a
+                result = subprocess.check_output([exe], input=struct.pack("<QQ", a, b), timeout=3)
+                if result != struct.pack("<Q", (value + first) & MASK):
+                    raise ValueError(("wrong chain result", n, a, b))
+        # Move both inputs to slots 15 and 16 (+120 and +128). The
+        # latter must never be encoded as a negative disp8. Keep all 17
+        # parameters live through the first instruction.
+        wide = bytearray(data)
+        for off in (54, 68):
+            struct.pack_into("<H", wide, off, 17)
+        base = start(data)
+        for i in range(n):
+            pos = base + 18*i
+            for field in (1, 2, 3):
+                wide[pos + field] += 15
+        wide[76] += 15
+        wide[8:40] = sha256(wide[40:]).digest()
+        expanded = emit(wide)
+        if not expanded:
+            raise ValueError(("mixed displacement chain refused", n))
+        exe.write_bytes(expanded)
+        record = bytes(15*8) + struct.pack("<QQ", 123, 456)
+        if subprocess.check_output([exe], input=record, timeout=3) != struct.pack(
+                "<Q", 22062 if n == 111 else 25011):
+            raise ValueError(("mixed displacement chain", n))
+        print(n, "arithmetic instructions,", len(code), "ELF bytes, 16 cases", flush=True)
+
+
 def check_pressure(raw, emit, root):
     # The pinned chain has a single entry block and a failure block.
     # Rewrite the arithmetic into a reduction over 63 or 64 parameters.
@@ -528,6 +584,7 @@ def main():
             request.write_bytes(struct.pack("<Q", len(image))+image+struct.pack("<Q", 32)+image[8:40])
             return subprocess.check_output([args.emitter.resolve(), request], timeout=10)
 
+        check_long_chain(args.files, emit, root)
         check_generic_pages(args.files, root, emit, args)
         for name, (pin, elf) in PINS.items():
             providers = []

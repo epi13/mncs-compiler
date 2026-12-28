@@ -7,7 +7,7 @@ use mncs.vm.bytecode.v1 as bc;
 
 // Standalone Linux AMD64 filter. The host grants a fixed record of little-endian u64
 // operands on stdin and one u64 result on stdout. No guest effects.
-record Code { compact: bool, mapping: [byte;256], bytes: [byte;4096], n: u64, live: [byte;64], ok: bool,
+record Code { short_arithmetic: bool, compact: bool, mapping: [byte;256], bytes: [byte;4096], n: u64, live: [byte;64], ok: bool,
     used: u64, fields: [byte;48], layouts: [Layout;64] }
 
 fn append(s: Code, data: [byte; up_to 64]) -> (result: Code) {
@@ -20,6 +20,16 @@ fn slot(s: Code, action: byte, reg: byte, id: u64) -> (result: Code) {
     if id >= 128 { return Code { ..s, ok: false }; }
     let off: u64 = 8 * id;
     return append(s,[72,action,reg,36,(off & 255) as byte,(off >> 8) as byte,0,0]);
+}
+
+// For long arithmetic chains select ModRM mod=01 (signed disp8) in
+// place of mod=10. Slot 16 starts at +128 and still requires disp32.
+// Keep the original encoding for previously qualified short images.
+fn arithmetic_slot(s: Code, action: byte, reg: byte, id: u64) -> (result: Code) {
+    if s.short_arithmetic && id < 16 {
+        return append(s,[72,action,((reg as u64)-64) as byte,36,(8*id) as byte]);
+    }
+    return slot(s,action,reg,id);
 }
 
 // Slots 64..79 hold simultaneous transfers (the loader admits at most
@@ -315,9 +325,9 @@ fn lower(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
     }
     if x.opcode != 3 || x.src0 >= slots || x.src1 >= slots { return bad; }
     if s.live[x.src0] != 3 || s.live[x.src1] != 3 { return bad; }
-    let args: Code = slot(slot(s,139,188,x.src0),139,180,x.src1);
+    let args: Code = arithmetic_slot(arithmetic_slot(s,139,188,x.src0),139,180,x.src1);
     let body: Code = arithmetic(args,x.op_code,x.intent);
-    return slot(Code { ..body, live: replace(s.live,x.dst,3) },137,132,x.dst);
+    return arithmetic_slot(Code { ..body, live: replace(s.live,x.dst,3) },137,132,x.dst);
 }
 
 fn boolean(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
@@ -412,7 +422,7 @@ fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096
     let block: bc.BlockDef = p.blocks[0];
     if block.param_count != f.param_count || block.param_slot_start != 0 || block.instr_start != 0
         || p.instr_count > 128 { return []; }
-    let start: Code = Code { compact: false, mapping: [255;256], bytes: [0;4096], n: 176, ok: true, live: [0;64], used: 0, fields: [0;48],
+    let start: Code = Code { short_arithmetic: p.instr_count > 110, compact: false, mapping: [255;256], bytes: [0;4096], n: 176, ok: true, live: [0;64], used: 0, fields: [0;48],
         layouts: [Layout { base: 0, count: 0, repeated: false };64] };
     // Reserve a second set of 64 slots for simultaneous edge transfers.
     let high: byte = select(p.arg_slot_count == 0,2,4) as byte;

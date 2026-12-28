@@ -557,3 +557,10 @@ python3 -B tools/native_image/check_instruction_limit.py "$EMITTER"
 The check executes the actual generated code at 110, 111 and 128
 instructions. It reseals two negative controls so a bad digest cannot
 mask acceptance of a 129th instruction or a duplicate last definition.
+
+For images above 110 instructions, arithmetic loads and stores use signed
+8-bit stack displacements for slots 0 through 15. Slots 16 and above keep
+32-bit displacements. The long-chain cases in check_returns.py compile
+MNCS source through the files compiler, check independent image pins and
+run both low and mixed slot placements. The 128-operation wrapping chain
+produces a 2945-byte Linux ELF.
