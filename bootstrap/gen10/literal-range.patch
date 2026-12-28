@@ -1,0 +1,71 @@
+--- a/crates/mncs-compiler/src/frontend.rs
++++ b/crates/mncs-compiler/src/frontend.rs
+@@ -9117,7 +9117,7 @@
+                 let ty = match expected {
+                     Some(BodyType::Integer(integer)) => BodyType::Integer(*integer),
+                     // Byte-typed literals adapt to the unsigned 8-bit domain.
+-                    Some(BodyType::Byte) if (0..=255).contains(value) => BodyType::Byte,
++                    Some(BodyType::Byte) => BodyType::Byte,
+                     Some(_) => {
+                         diagnostics.push(elaboration_diagnostic(
+                             "MNE118",
+@@ -9134,6 +9134,14 @@
+                         signed: true,
+                     }),
+                 };
++                if ty.integer_literal_out_of_range(*value) {
++                    diagnostics.push(elaboration_diagnostic(
++                        "MNE118",
++                        format!("integer literal {value} is outside the range of {}", ty.semantic_name()),
++                        text.span,
++                    ));
++                    return None;
++                }
+                 let id = self.new_value("c");
+                 self.push_operation(BodyOperation {
+                     id: id.clone(),
+--- a/crates/mncs-model/src/body.rs
++++ b/crates/mncs-model/src/body.rs
+@@ -357,6 +357,26 @@
+ }
+
+ impl BodyType {
++    /// Check a scalar integer payload before any arithmetic intent applies.
++    /// Other constant kinds retain their own validation rules.
++    pub fn integer_literal_out_of_range(&self, value: i128) -> bool {
++        match self {
++            Self::Byte => u8::try_from(value).is_err(),
++            Self::Integer(ty) => {
++                if ty.bits == 0 {
++                    return true;
++                }
++                let shift = i128::BITS.saturating_sub(u32::from(ty.bits));
++                if ty.signed {
++                    value < (i128::MIN >> shift) || value > (i128::MAX >> shift)
++                } else {
++                    value < 0 || (value as u128) > (u128::MAX >> shift)
++                }
++            }
++            _ => false,
++        }
++    }
++
+     pub fn from_semantic_name(name: &str) -> Self {
+         if let Some(vector) = Self::parse_vector_name(name) {
+             return vector;
+@@ -1714,7 +1734,14 @@
+     errors: &mut Vec<Diagnostic>,
+ ) {
+     match &operation.kind {
+-        BodyOperationKind::Constant { ty, .. } => {
++        BodyOperationKind::Constant { ty, value } => {
++            if ty.integer_literal_out_of_range(*value) {
++                errors.push(body_diagnostic(
++                    "MNB013",
++                    format!("{path}.kind.constant.value"),
++                    format!("constant {value} is outside the range of {}", ty.semantic_name()),
++                ));
++            }
+             if operation.operands.is_empty() && operation.results.len() == 1 {
+                 if operation.results[0].ty != *ty {
+                     errors.push(body_diagnostic(

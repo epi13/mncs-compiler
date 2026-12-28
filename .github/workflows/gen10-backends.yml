@@ -120,6 +120,7 @@ jobs:
           sparse-checkout: |
             src
             examples/tcp
+            repro
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
@@ -132,6 +133,8 @@ jobs:
         run: |
           python3 compiler/bootstrap/gen10/check_pressure_steps.py bootstrap/target/debug/mncs \
             environment/src/environment/pressure_sync.mncs stdlib/library
+      - name: Verify literal ranges and replay Store and Web operand orders
+        run: python3 compiler/bootstrap/gen10/check_literal_ranges.py bootstrap/target/debug/mncs web/repro/literal-left-coercion.mncs
       - name: Verify imported proof roots and same-name call costs
         run: python3 compiler/bootstrap/gen10/check_import_steps.py bootstrap/target/debug/mncs
       - name: Exhaust early-return and repeated-call step ranges

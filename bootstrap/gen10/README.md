@@ -666,6 +666,23 @@ The general machine-code promise, source obligations and constant-time
 properties remain UNKNOWN. Other targets, optimizations and compiler
 versions need their own evidence.
 
+### Integer literals at arithmetic boundaries
+
+The pinned frontend already accepts left and right integer literals in
+wrapping arithmetic. Gen-10 now checks the literal against its inferred
+integer or byte type before applying the operator. For example, adding
+one to the largest `u64` with `+%` wraps to zero. Writing 2^64 as a
+single `u64` literal is an elaboration error (MNE118) at that literal.
+Executable-body validation also rejects out-of-range scalar constant
+payloads in semantic JSON (MNB013). Comparisons keep their existing
+operand typing rules.
+
+Run the Store P1-011 arithmetic cases and the original WEB-P-005 source:
+
+```bash
+python3 bootstrap/gen10/check_literal_ranges.py mncs ../mncs-web/repro/literal-left-coercion.mncs
+```
+
 ### Index proofs for aggregate loop state
 
 A verified countdown bounds its remaining count inside the loop body
@@ -700,7 +717,7 @@ The remaining twelve unknowns are exact iteration costs and machine intent.
 ### Inspect traversal costs before execution
 
 Build the full Unix patch set with `apply-unix.sh` or follow the Windows
-workflow through `iteration-steps.patch`. From the compiler checkout run
+workflow through `literal-range.patch`. From the compiler checkout run
 
 ```bash
 mncs iteration-steps ../mncs-web/src/web/router.mncs

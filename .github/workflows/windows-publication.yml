@@ -70,7 +70,8 @@ jobs:
           git apply --cached ../compiler/bootstrap/gen10/inventory-closure.patch
           git apply --cached ../compiler/bootstrap/gen10/test-receipt.patch
           git apply --cached ../compiler/bootstrap/gen10/iteration-steps.patch
-          for file in crates/mncs-codegen/src/{native,c11,llvm,cranelift_backend}.rs crates/mncs-model/src/obligations.rs crates/mncs-compiler/src/frontend.rs crates/mncs-model/src/execution.rs crates/mncs-model/src/structured.rs crates/mncs-cli/src/main.rs crates/mncs-embed/src/lib.rs crates/mncs-embed/tests/embedding.rs; do
+          git apply --cached ../compiler/bootstrap/gen10/literal-range.patch
+          for file in crates/mncs-codegen/src/{native,c11,llvm,cranelift_backend}.rs crates/mncs-model/src/obligations.rs crates/mncs-model/src/body.rs crates/mncs-compiler/src/frontend.rs crates/mncs-model/src/execution.rs crates/mncs-model/src/structured.rs crates/mncs-cli/src/main.rs crates/mncs-embed/src/lib.rs crates/mncs-embed/tests/embedding.rs; do
             git show ":$file" > "$file"
           done
       - name: Check process lifecycle typing
@@ -115,6 +116,9 @@ jobs:
       - name: Check aggregate countdown indices and out-of-bounds traps
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_aggregate_indices.py target/debug/mncs.exe
+      - name: Verify literal ranges before wrapping arithmetic
+        working-directory: bootstrap
+        run: python ../compiler/bootstrap/gen10/check_literal_ranges.py target/debug/mncs.exe
       - name: Verify integer loop exit bounds
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_loop_bounds.py target/debug/mncs.exe

@@ -1,0 +1,17 @@
+mncs 0.10;
+module probe.wrap;
+fn literal_left(x: u64) -> (result: u64) {
+    return 4 +% x;
+}
+fn literal_right(x: u64) -> (result: u64) {
+    return x +% 4;
+}
+fn plain_add(x: u64) -> (result: u64) {
+    return 4 + x;
+}
+
+fn left_sub(x: u64) -> (result: u64) { return 4 -% x; }
+fn right_sub(x: u64) -> (result: u64) { return x -% 4; }
+fn left_mul(x: u64) -> (result: u64) { return 4 *% x; }
+fn right_mul(x: u64) -> (result: u64) { return x *% 4; }
+fn framed(x: u64) -> (result: u64) { return 28 +% x *% 32; }
