@@ -647,3 +647,21 @@ At N = 256 the observer would truncate its event stream. This case uses
 the static path and checks the expected Boolean return at 2,828 steps
 and budget exhaustion at 2,827. The cases at lengths 0, 1 and 2 compare
 the same static calculation against complete observations.
+
+### Length ranges and nested comparison costs
+
+Gen-10 seeds an exact sequence length as [N, N] and a capacity as [0, N].
+The operand type must agree with the operation bound and both definitions
+must be unique. Generic bounds remain unresolved. An index equal to a
+capacity of four needs at least five elements in the target array.
+
+The MNCS model in `sequence_steps.mncs` predicts the reference budget
+before executing the pinned Commons functions. Unequal lengths return
+after six steps. For N repositories and a search key of length L, let K
+be the number of candidates of length L. Eager comparison visits every
+candidate, so the cost is 7 + 16N + K(6 + 11L). The maximum is 90,823
+steps for 32 candidates of 256 bytes and a 256-byte key. These constants
+depend on the pinned body layout. Recheck them with
+`python3 bootstrap/gen10/check_sequence_steps.py MNCS LIFECYCLE` whenever
+the kernel or interpreter changes. This gate tests reference steps only.
+It leaves general resource costs and unproved loop arithmetic open.

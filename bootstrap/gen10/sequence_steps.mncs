@@ -1,0 +1,32 @@
+mncs 0.19;
+module proofs.sequence_steps;
+
+// Reference execution charges for the checked Commons control-flow shapes.
+// The equality path is eager even when an early byte differs.
+fn bytes_equal(left: [byte; up_to 256], right: [byte; up_to 256]) -> (steps: u64) {
+    if left.len != right.len { return 6; }
+    return 12 + 11 * left.len;
+}
+
+// Each comparison costs six steps on a length mismatch. Equal lengths
+// add six steps plus eleven per byte, regardless of the first match.
+fn contains_repository(values: [[byte; up_to 256]; up_to 32], repository: [byte; up_to 256]) -> (steps: u64) {
+    iterate i over values carrying equal: u64 = 0 {
+        next equal = equal + select(values[i].len == repository.len, 1, 0);
+    }
+    if equal > values.len { return 0; }
+    return 7 + 16 * values.len + equal * (6 + 11 * repository.len);
+}
+
+fn last(values: [byte; 4]) -> (index: u64) {
+    return values.len - 1;
+}
+fn maybe_last(values: [byte; up_to 4]) -> (index: u64) {
+    return values.len - 1;
+}
+fn fits(values: [byte; up_to 4], table: [byte; 5]) -> (result: byte) {
+    return table[values.len];
+}
+fn too_short(values: [byte; up_to 4], table: [byte; 4]) -> (result: byte) {
+    return table[values.len];
+}

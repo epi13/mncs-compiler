@@ -71,6 +71,10 @@ jobs:
           python3 compiler/bootstrap/gen10/check_iteration_steps.py bootstrap/target/debug/mncs \
             commons/src/mncs_commons/mesh/mncs/commons/pressure/lifecycle.mncs > costs.json
           diff -u compiler/evidence/gen10-native/commons-iteration-steps.json costs.json
+      - name: Verify sequence length proofs and predict nested Commons budgets
+        run: |
+          python3 compiler/bootstrap/gen10/check_sequence_steps.py bootstrap/target/debug/mncs \
+            commons/src/mncs_commons/mesh/mncs/commons/pressure/lifecycle.mncs
       - name: Check named finite inputs and resolved finite observations
         run: |
           python3 compiler/bootstrap/gen10/check_finite_wire.py bootstrap/target/debug/mncs \
