@@ -167,9 +167,17 @@ git apply ../compiler/bootstrap/gen10/static-proofs.patch
 cargo test --locked -p mncs-model --lib static_proofs
 cargo build --locked -p mncs-cli
 python3 ../compiler/bootstrap/gen10/check_static_proofs.py target/debug/mncs
+python3 ../compiler/bootstrap/gen10/check_proof_joins.py target/debug/mncs
 ```
 
-Binary64 constants and arithmetic propagate within one block. Comparisons
+Binary64 values propagate as closed finite intervals. A selection joins
+both arms. Branches carry visible values and bind block arguments in parallel.
+Only facts shared by every reachable predecessor survive. The checker drops
+implicit incoming facts above 256 tracked values and uses local reasoning if
+the graph does not stabilize within 16 rounds. Arithmetic checks all endpoint
+combinations and refuses division when the divisor interval includes zero.
+Integer selection joins both arm ranges before arithmetic and index checks.
+Comparisons
 require finite operands. Negation preserves finiteness, and sin/cos produce
 finite facts without assuming portable bit patterns. Unknown inputs, overflow
 and division by either signed zero retain the trap. Runtime checks stay in place.
