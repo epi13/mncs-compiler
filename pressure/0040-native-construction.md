@@ -219,3 +219,15 @@ and evidence/gen10-native/native-params.json for executable checks.
 Public inputs and results remain u64. The next construction gaps include
 returning aggregates, changing sequence lengths and nested aggregates.
 The full constructor still needs the pinned parent and host toolchain.
+
+### Caller-owned aggregate results
+
+The native emitter now derives helper result layouts from reachable exits,
+including a helper that forwards another call's result. The production
+source.global_page_address helper returns a record containing a Boolean
+and three integers on both paths. Its wrapper runs as a standalone ELF.
+See tools/native_image/check_returns.py and evidence/gen10-native/native-returns.json.
+
+The public filter ABI remains scalar. Nested aggregates, variable result
+layouts, broader frontend coverage and construction without the pinned
+parent or host toolchain remain open.

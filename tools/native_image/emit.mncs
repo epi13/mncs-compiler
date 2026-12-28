@@ -247,17 +247,56 @@ fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096
     let high: byte = select(p.arg_slot_count == 0,2,4) as byte;
     let prologue: Code = read_inputs(start,high,f.param_count);
     let reachable: [bool;64] = [false;64];
-    let init: Flow = Flow { shapes: [[0;97];64], code: budget(prologue,p), labels: [0;64], reached: replace(reachable,0,true),
+    let init: Flow = Flow { results: [[0;97];8], pending: 0, shapes: [[0;97];64], code: budget(prologue,p), labels: [0;64], reached: replace(reachable,0,true),
         patches: [0;128], targets: [0;128], count: 0, next_inst: 0, owner: 0 };
-    iterate i up_to 64 carrying flow: Flow = init {
-        if !flow.code.ok { return []; }
-        if i >= p.block_count { return complete(flow,p); }
+    // A call carries a result kind but no field layout. On first use of
+    // an aggregate result, run its body with the actual argument shape,
+    // discard that code and restart with the verified result shape.
+    // Calls strictly increase the function index. Each completed probe
+    // resolves a new helper, so eight functions need at most 8*8 passes.
+    iterate pass up_to 64 carrying task: Flow = init {
+        let id: u64 = task.owner;
+        let done: Flow = render(task,p);
+        if done.pending == 0 {
+            if !done.code.ok { return []; }
+            if id == 0 { return complete(done,p); }
+            if done.results[id][0] == 0 { return []; }
+        }
+        next task = resume(init,done,p);
+    }
+    return [];
+}
+
+fn resume(init: Flow, done: Flow, p: bc.VmProgram) -> (result: Flow) {
+    if done.pending != 0 { return probe(init,done,p); }
+    return Flow { ..init, results: done.results };
+}
+
+fn render(task: Flow, p: bc.VmProgram) -> (result: Flow) {
+    let g: bc.FunctionDef = p.functions[task.owner];
+    let end: u64 = select(task.owner == 0,p.block_count,g.block_start+g.block_count);
+    if end > p.block_count || g.block_start >= end { return reject(task); }
+    iterate j up_to 64 carrying flow: Flow = task {
+        let i: u64 = g.block_start+j;
+        if !flow.code.ok || i >= end { return flow; }
         next flow = dispatch_block(flow,p,i);
     }
-    return complete(flow,p);
+    return flow;
+}
+
+fn probe(init: Flow, done: Flow, p: bc.VmProgram) -> (result: Flow) {
+    let id: u64 = done.pending;
+    let g: bc.FunctionDef = p.functions[id];
+    let i: u64 = g.entry_block;
+    if i == 0 || i >= p.block_count || i != g.block_start || g.slot_count > 64
+        || g.param_count > g.slot_count || p.blocks[i].param_count != g.param_count
+        || p.blocks[i].param_slot_start != 0 { return reject(init); }
+    return Flow { ..init, owner: id, results: done.results, next_inst: p.blocks[i].instr_start,
+        shapes: replace(init.shapes,i,done.shapes[i]), reached: replace(init.reached,i,true) };
 }
 
 record Flow {
+    results: [[byte;97];8], pending: u64,
     shapes: [[byte;97];64],
     code: Code, labels: [u64;64], reached: [bool;64],
     patches: [u64;128], targets: [u64;128], count: u64, next_inst: u64, owner: u64
@@ -413,23 +452,88 @@ fn argument_base(s: Code, count: u64) -> (result: Code) {
     return slot(s,141,180,64);
 }
 
+// Caller-owned result words are reserved below the staged arguments.
+// rep movsq never exposes either frame address as an MNCS value.
+fn reserve_result(s: Code, n: u64) -> (result: Code) {
+    if n == 0 { return s; }
+    if n+s.used > 48 { return Code { ..s, ok: false }; }
+    return append(s,[72,129,236,((8*n) & 255) as byte,((8*n) >> 8) as byte,0,0]);
+}
+
+fn accept_result(s: Code, dst: u64, shape: [byte;97], args: u64) -> (result: Code) {
+    let tag: byte = shape[0];
+    if tag <= 3 { return save_scalar(release(s,args),dst,tag); }
+    let n: u64 = shape[96] as u64;
+    if s.used+n > 48 { return Code { ..s, ok: false }; }
+    let hi: u64 = shape[17] as u64;
+    let a: Layout = Layout { base: s.used, count: (shape[16] as u64)+256*(hi & 127), repeated: hi >= 128 };
+    let ready: Code = Code { ..s, used: s.used+n, live: replace(s.live,dst,tag),
+        layouts: replace(s.layouts,dst,a), fields: copy_span(s.fields,s.used,shape,48,n) };
+    if n == 0 { return release(ready,args); }
+    // Copy while the result buffer remains allocated. The caller's
+    // snapshot area starts above both the arguments and the buffer.
+    let off: u64 = 8*(80+s.used+args+n);
+    let out: Code = append(ready,[72,137,230,72,141,188,36,(off & 255) as byte,(off >> 8) as byte,0,0,
+        185,n as byte,0,0,0,243,72,165]);
+    return release(out,args+n);
+}
+
+fn result_shape(s: Code, src: u64) -> (result: [byte;97]) {
+    let tag: byte = s.live[src];
+    let empty: [byte;97] = [0;97];
+    let blank: [byte;97] = replace(empty,0,tag);
+    if tag <= 3 { return blank; }
+    let a: Layout = s.layouts[src];
+    let n: u64 = select(a.repeated,1,a.count);
+    let hi: u64 = (a.count >> 8)+select(a.repeated,128,0);
+    let lo: [byte;97] = replace(blank,16,(a.count & 255) as byte);
+    let size: [byte;97] = replace(lo,17,hi as byte);
+    return replace(copy_span(size,48,s.fields,a.base,n),96,n as byte);
+}
+
+fn helper_result(f: Flow, src: u64) -> (result: Flow) {
+    let shape: [byte;97] = result_shape(f.code,src);
+    let prior: [byte;97] = f.results[f.owner];
+    if shape[0] == 0 || (prior[0] != 0 && shape != prior) { return reject(f); }
+    let value: Code = send_result(f.code,src,shape);
+    return Flow { ..f, results: replace(f.results,f.owner,shape),
+        code: append(value,[72,129,196,0,4,0,0,195]) };
+}
+
+fn send_result(s: Code, src: u64, shape: [byte;97]) -> (result: Code) {
+    if shape[0] <= 3 { return slot(s,139,132,src); }
+    if shape[96] == 0 { return s; }
+    let value: Code = slot(s,141,180,80+s.layouts[src].base);
+    // rsp+1032 skips the 1024-byte helper frame and return address.
+    return append(value,[72,141,188,36,8,4,0,0,185,shape[96],0,0,0,243,72,165]);
+}
+
 fn instruction(f: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result: Flow) {
     if x.opcode == 16 || x.opcode == 19 { return Flow { ..f, code: construct(f.code,p,x,slots) }; }
     if x.opcode == 14 || x.opcode == 15 || x.opcode == 18 { return Flow { ..f, code: project(f.code,x,slots) }; }
     if x.opcode != 13 { return Flow { ..f, code: lower(f.code,x,slots) }; }
     if x.aux <= f.owner || x.aux >= p.function_count || x.arg_count > 64
         || x.arg_start+x.arg_count > p.arg_slot_count || f.count >= 128 || x.dst >= slots
-        || x.result_ty.kind != 3 || x.result_ty.bits != 64 || x.result_ty.signed { return reject(f); }
+        || x.result_ty.signed || x.result_ty.kind == 0 || x.result_ty.kind > 5 { return reject(f); }
+    let tag: byte = select(x.result_ty.kind == 4,7,x.result_ty.kind as byte);
+    if (tag <= 3 && !scalar_type(x,tag)) || (tag > 3 && x.result_ty.bits != 0) { return reject(f); }
     let target: u64 = p.functions[x.aux].entry_block;
     if target >= p.block_count || p.functions[x.aux].param_count != x.arg_count { return reject(f); }
     let args: Code = arguments(f.code,p,x,slots);
     let staged: Staged = stage(args,p,x.arg_start,x.arg_count,slots);
     if f.reached[target] && f.shapes[target] != staged.shape { return reject(f); }
-    let call: Code = append(staged.code,[232,0,0,0,0]);
+    if !staged.code.ok { return reject(f); }
+    let known: [byte;97] = f.results[x.aux];
+    if known[0] != 0 && known[0] != tag { return reject(f); }
+    if tag > 3 && known[0] == 0 {
+        return reject(Flow { ..f, pending: x.aux, shapes: replace(f.shapes,target,staged.shape) });
+    }
+    let shape: [byte;97] = replace(known,0,tag);
+    let reserved: Code = reserve_result(staged.code,shape[96] as u64);
+    let call: Code = append(reserved,[232,0,0,0,0]);
     if !call.ok { return reject(f); }
-    let after: Code = release(call,staged.shape[96] as u64);
-    let result_code: Code = slot(Code { ..after, live: replace(call.live,x.dst,3) },137,132,x.dst);
-    return Flow { ..f, shapes: replace(f.shapes,target,staged.shape), code: result_code, reached: replace(f.reached,target,true),
+    let result_code: Code = accept_result(call,x.dst,shape,staged.shape[96] as u64);
+    return Flow { ..f, results: replace(f.results,x.aux,shape), shapes: replace(f.shapes,target,staged.shape), code: result_code, reached: replace(f.reached,target,true),
         patches: replace(f.patches,f.count,call.n-4), targets: replace(f.targets,f.count,target), count: f.count+1 };
 }
 
@@ -450,7 +554,7 @@ fn emit_block(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
     let blank: Code = Code { ..enter(f.code,p,i), live: live, used: 0 };
     let start: Code = block_params(blank,f.shapes[i],i,b);
     iterate j up_to 110 carrying state: Flow = Flow { ..head, code: start } {
-        if !state.code.ok { return reject(f); }
+        if !state.code.ok { return state; }
         if j >= b.instr_count { return terminate(state,p,i,slots); }
         next state = instruction(state,p,p.instrs[b.instr_start+j],slots);
     }
@@ -469,11 +573,9 @@ fn terminate(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
         return edge(f,p,i,b.term_target0,b.term_arg_start,b.term_arg_count,slots);
     }
     if b.term_cond >= slots { return reject(f); }
-    if b.term_kind == 0 && b.term_has_value && f.code.live[b.term_cond] == 3 {
-        if f.owner != 0 {
-            let value: Code = slot(f.code,139,132,b.term_cond);
-            return Flow { ..f, code: append(value,[72,129,196,0,4,0,0,195]) };
-        }
+    if b.term_kind == 0 && b.term_has_value {
+        if f.owner != 0 { return helper_result(f,b.term_cond); }
+        if f.code.live[b.term_cond] != 3 { return reject(f); }
         return Flow { ..f, code: finish(f.code,b.term_cond) };
     }
     if b.term_kind != 2 || f.code.live[b.term_cond] != 1 { return reject(f); }

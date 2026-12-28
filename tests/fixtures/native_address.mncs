@@ -1,0 +1,13 @@
+mncs 0.19;
+module mncs.compiler.live.native_address;
+use mncs.compiler.source.v1 as source;
+
+fn address(stride: u64, offset: u64) -> (result: u64) {
+    let p: source.GlobalPageAddress = source.global_page_address(stride,4096,offset);
+    return select(p.valid,p.page *% 8192 +% p.intra,p.offset);
+}
+
+fn accounting(stride: u64, total: u64) -> (result: u64) {
+    let cost: source.LogicalCost = source.accounting(stride,total);
+    return cost.capacity ^ cost.pages ^ cost.bytes ^ cost.byte_at_steps;
+}

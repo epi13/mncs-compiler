@@ -4,7 +4,7 @@ Run python3 -B tools/native_image/check.py "$FILES" "$VM_REPO" "$LANGUAGE_LIBRAR
 on Linux x86-64. The existing source compiler produces pinned MNCSVM01.
 The native MNCS emitter imports the VM decoder and shared ELF leaf encoder.
 It accepts one nongeneric public entry and up to seven internal helpers.
-Each returns one u64. The entry accepts 0–64 u64 slots in a verified
+The entry returns one u64 and accepts 0–64 u64 slots in a verified
 image. Internal calls accept 0–16 typed operands, the loader limit.
 The source frontend may impose a tighter bound. The image has at most
 110 instructions and 64 blocks, with 64 slots per function. Supported operations
@@ -12,8 +12,7 @@ include unsigned u64 constants, arithmetic, bitwise operations, comparisons,
 Boolean literals and logic, and u64 selection. Branches transfer exactly the
 destination block's typed parameters. The emitter snapshots the arguments in
 separate stack slots before writing any parameters. Every block starts with
-only its parameters live. A condition requires a Boolean defined inside that
-block. Reachable failure blocks, recursive calls, effects, implicit cross-block
+only its parameters live. A condition requires a live Boolean in that block. Reachable failure blocks, recursive calls, effects, implicit cross-block
 values and unsupported arithmetic are refused. Empty unreachable failure
 blocks are permitted. The input signature is an operator obligation of the trusted
 pin because bytecode does not carry complete parameter types.
@@ -35,7 +34,7 @@ the block table, begin with their entry block and can branch only within
 their own range. Every helper must be reachable. Two operands travel in
 rdi and rsi. Other nonempty calls snapshot the arguments in the caller's
 scratch slots and pass their base in rsi. The callee copies the words
-into its own frame with rep movsq. Results travel in rax. Each helper reserves its own 1024-byte
+into its own frame with rep movsq. Scalar results travel in rax. Each helper reserves its own 1024-byte
 frame and releases it before ret. The entry retains its iteration counter
 in r8d across calls. This is an internal convention for static filters.
 
@@ -306,7 +305,7 @@ for up to 4096 bytes. The source compiler switches to this encoding above
 shorter than its declared capacity. Only its initialized length is readable.
 Internal helpers and branches accept u64, Boolean, byte, scalar record
 and byte sequence arguments. All six unsigned byte comparisons operate
-on zero-extended values. Public inputs and all returns remain u64.
+on zero-extended values. Public inputs and the public result remain u64.
 
 The image omits full parameter types. The first incoming transfer fixes
 each block's physical layout. Other calls, forward edges and loop backedges
@@ -320,7 +319,7 @@ control, generated code pushes up to 48 field words using the original stack
 base in rdx. Branches pop into the destination snapshot area after staging
 every field. Helpers copy from below that original base into their own
 frame. The caller discards the pushes on return. No guest slot contains
-a host pointer. The extra stack use is at most 384 bytes per transfer.
+a host pointer. Argument staging uses at most 384 extra stack bytes per transfer.
 The tests include the compiler's unmodified c11_render.prior_depth,
 nested calls, a record loop, all 48 snapshot words and mismatched layouts.
 
@@ -329,4 +328,30 @@ native emitter, use the same file compiler and VM roots as above.
 
 ```sh
 python3 -B tools/native_image/check.py "$FILES" "$VM_REPO" "$LANGUAGE_LIBRARY" --emitter exports/emitter
+```
+
+## Internal helper results
+
+Helpers can return one u64, Boolean, byte, flat record or byte sequence.
+The VM call instruction supplies a result kind but no record layout or
+actual sequence length. On first use of an aggregate result the emitter
+checks the helper body with the caller's argument layout. It discards
+the provisional code, retains the result layout and restarts emission.
+Unresolved dependencies always have a larger function index. With eight
+functions the emitter permits at most 64 passes. All exits must agree
+on field types, sequence length and compact representation. The final
+emission checks the same layout again.
+
+The caller reserves up to 48 result words below the staged arguments.
+The callee copies initialized fields above its return address. The caller
+copies those words into fresh snapshot slots before releasing both areas.
+No pointer to a callee frame escapes. Compact repeats still use one word.
+Scalar calls keep their original register convention.
+
+Run the following on Linux AMD64 with matching exports. The suite compares
+raw and combined output, executes the compiler's global_page_address
+through a source wrapper and checks incompatible results and frame limits.
+
+```sh
+python3 -B tools/native_image/check_returns.py "$FILES" exports/emitter --constructor ./constructor
 ```
