@@ -702,7 +702,7 @@ fn send_result(s: Code, src: u64, shape: [byte;97]) -> (result: Code) {
     return append(value,[72,141,188,36,8,4,0,0,185,shape[96],0,0,0,243,72,165]);
 }
 
-fn instruction(f: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result: Flow) {
+fn instruction(f: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64, result_base: u64) -> (result: Flow) {
     if x.opcode == 16 || x.opcode == 19 { return Flow { ..f, code: construct(f.code,p,x,slots) }; }
     if x.opcode == 14 || x.opcode == 15 || x.opcode == 18 { return Flow { ..f, code: project(f.code,x,slots) }; }
     if x.opcode != 13 { return Flow { ..f, code: lower(f.code,x,slots) }; }
@@ -723,10 +723,13 @@ fn instruction(f: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result:
         return reject(Flow { ..f, pending: x.aux, shapes: replace(f.shapes,target,staged.shape) });
     }
     let shape: [byte;97] = replace(known,0,tag);
-    let reserved: Code = reserve_result(staged.code,shape[96] as u64);
+    // Stage arguments against the full live extent before selecting the
+    // destination. Only the returned words may occupy the interior gap.
+    let reserved: Code = reserve_result(Code { ..staged.code, used: result_base },shape[96] as u64);
     let call: Code = append(reserved,[232,0,0,0,0]);
     if !call.ok { return reject(f); }
-    let result_code: Code = accept_result(call,x.dst,shape,staged.shape[96] as u64);
+    let copied: Code = accept_result(call,x.dst,shape,staged.shape[96] as u64);
+    let result_code: Code = Code { ..copied, used: select(copied.used < f.code.used,f.code.used,copied.used) };
     return Flow { ..f, results: replace(f.results,x.aux,shape), shapes: replace(f.shapes,target,staged.shape), code: result_code, reached: replace(f.reached,target,true),
         patches: replace(f.patches,f.count,call.n-4), targets: replace(f.targets,f.count,target), count: f.count+1 };
 }
@@ -927,6 +930,51 @@ fn trim_tail(s: Code, t: Lifetimes, b: bc.BlockDef, p: bc.VmProgram, j: u64, op:
     return Code { ..s, used: end };
 }
 
+// Reserve the entire view of every live operand, even when the parent
+// record is dead. Unknown mappings conservatively occupy the whole frame.
+fn occupied(s: Code, t: Lifetimes, id: u64, at: u64) -> (result: u64) {
+    if (t.ends[id] as u64) < at { return 0; }
+    let word: u64 = local_slot(s,id);
+    if word >= 64 { return 281474976710655; }
+    if s.live[word] <= 3 { return 0; }
+    let a: Layout = s.layouts[word];
+    let n: u64 = select(a.repeated,1,a.count);
+    if n == 0 { return 0; }
+    if n > 48 || a.base+n > s.used { return 281474976710655; }
+    let one: u64 = 1;
+    return ((one << n)-1) << a.base;
+}
+
+fn call_destination(f: Flow, t: Lifetimes, b: bc.BlockDef, p: bc.VmProgram, j: u64, x: bc.InstrDef) -> (result: u64) {
+    let s: Code = f.code;
+    if !t.ok || x.opcode != 13 || x.aux >= 8 || !s.ok { return s.used; }
+    let n: u64 = f.results[x.aux][96] as u64;
+    if n == 0 || n > 48 || s.used+n <= 48 { return s.used; }
+    iterate k up_to 64 carrying params: u64 = 0 {
+        next params = params | occupied_param(s,t,b,k,j+1);
+    }
+    iterate k up_to 128 carrying mask: u64 = params {
+        if k >= j { return first_gap(mask,n,s.used); }
+        next mask = mask | occupied(s,t,p.instrs[b.instr_start+k].dst,j+1);
+    }
+    return s.used;
+}
+
+fn occupied_param(s: Code, t: Lifetimes, b: bc.BlockDef, k: u64, at: u64) -> (result: u64) {
+    if k >= b.param_count { return 0; }
+    return occupied(s,t,b.param_slot_start+k,at);
+}
+
+fn first_gap(mask: u64, n: u64, fallback: u64) -> (result: u64) {
+    let one: u64 = 1;
+    iterate k up_to 48 carrying span: u64 = (one << n)-1 {
+        if k+n > 48 { return fallback; }
+        if (span & mask) == 0 { return k; }
+        next span = span << 1;
+    }
+    return fallback;
+}
+
 fn block_body(initial: Flow, p: bc.VmProgram, i: u64, slots: u64, t: Lifetimes) -> (result: Flow) {
     let b: bc.BlockDef = p.blocks[i];
     iterate j up_to 128 carrying state: Flow = initial {
@@ -934,7 +982,8 @@ fn block_body(initial: Flow, p: bc.VmProgram, i: u64, slots: u64, t: Lifetimes) 
         if j >= b.instr_count { return terminate(state,p,i,slots); }
         let x: bc.InstrDef = local_instruction(state.code,p.instrs[b.instr_start+j]);
         let trimmed: Code = trim_tail(state.code,t,b,p,j,x.opcode);
-        next state = instruction(Flow { ..state, code: trimmed },p,x,slots);
+        let ready: Flow = Flow { ..state, code: trimmed };
+        next state = instruction(ready,p,x,slots,call_destination(ready,t,b,p,j,x));
     }
     return terminate(state,p,i,slots);
 }

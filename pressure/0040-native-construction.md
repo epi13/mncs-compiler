@@ -318,3 +318,12 @@ layout. See native_snapshots.mncs and the native-reuse evidence for the
 preceding scalar allocator. Interior gaps, live-view relocation, more
 than 48 simultaneous aggregate words and bootstrap independence remain
 open.
+
+### Reusing interior storage for call results
+
+The checkout constructor now reuses a contiguous gap for an aggregate
+call result on the retry path. Both image formats passed the middle-gap
+and live projected-field cases. Four simultaneously live 16-word
+results still fail. The [receipt](../evidence/gen10-native/constructor-gaps.json)
+records the constructor and file adapter. Interior placement for other
+operations, relocation, larger frames and bootstrap independence remain open.

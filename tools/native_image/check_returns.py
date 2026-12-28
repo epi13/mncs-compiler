@@ -16,9 +16,15 @@ from check_values import MASK, start
 # compiled with 99653a9 before generic calls were serializable.
 SPECIALIZED = ("distinct", "inverted", "shared", "swapped", "inferred")
 
-SNAPSHOTS = ("rounds", "alias", "held", "across", "branch", "literals", "repeated_view")
+SNAPSHOTS = ("gap", "projected", "crowded", "rounds", "alias", "held", "across", "branch", "literals", "repeated_view")
 
 PINS = {
+    "gap": ("14018977890011e49aaff045afc30898b4785fbb5519b5ee751a5ca10131bd65",
+            "b42994bff359c25c05780538b49ff4d8e4aba3170a6b29f0b6b2d656eafba115"),
+    "projected": ("362ae255baabf51b7cdbfe698fc0415008514ffc0b9c31b59d66ef3b7c62ff65",
+                  "862f76b4a2fd0bfc311c1980a03a165532c970999a115f7fd3dd6c6ad8e64f26"),
+    "crowded": ("d29a6598caf1efc7345f71a1d26a17d1e6e4d473610d0f25b1436e626fb4b2a5",
+                None),
     "rounds": ("67156835b94e2737ca415d887830e7600cad501f3a8b150c77cc09e58276774f",
                 "8423f75f44bf8f6ceb913c0c92676aca008e2d9d33bff5b5a1ae0af7b0d62866"),
     "alias": ("cd2c2740e80e274dc9dfe7440b42aa4c06b412ab79e410ee04c5320d79709bdb",
@@ -149,6 +155,10 @@ PINS = {
 def oracle(name, a, b):
     if name in SNAPSHOTS:
         x, y, z, w = a & 255, b & 255, (a ^ b) & 255, (a+b) & 255
+        if name == "projected":
+            return x*31+y*17+z
+        if name == "gap":
+            return y*31+x*17+z*5+w
         if name == "rounds":
             return x*31+y*17+z*5+w
         if name == "alias":
@@ -594,7 +604,9 @@ def main():
         check_generic_pages(args.files, root, emit, args)
         for name, (pin, elf) in PINS.items():
             providers = []
-            if name in SNAPSHOTS:
+            if name in ("gap", "projected", "crowded"):
+                module = "native_gap"
+            elif name in SNAPSHOTS:
                 module = "native_snapshots"
             elif name == "chain":
                 module = "native_pressure"

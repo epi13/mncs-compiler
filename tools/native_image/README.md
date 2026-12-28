@@ -530,17 +530,35 @@ checks parameters and earlier definitions using their original VM IDs.
 Operands of the current instruction remain live, as do values transferred
 on either outgoing edge. A projected field can keep storage alive after
 its parent expires. A compact repeat keeps one physical word regardless
-of its logical length. Only the unused suffix is reclaimed. No live
-value moves and no frame address is exposed.
+of its logical length. If the suffix is too small for a call result,
+the retry marks live words in a 48-bit mask and chooses the first
+contiguous free span that fits. Arguments are staged against the full
+live extent before the result is copied. The next instruction still sees
+the highest live word. No live value moves or exposes a frame address.
 
 Run the returns suite above for native_snapshots.mncs. The rounds and
 literals cases each construct four 16-byte values in a 48-word frame.
 The alias case keeps the left field of an expired record while two new
 values use the suffix. The held case keeps the right field and still
-fails because the gap below it is unavailable. The across case fails
+fails because neither free span holds a complete 16-word result. The across case fails
 because its outgoing arguments require 58 words. The branch case passes
 after projecting earlier values to scalars. The repeated_view case
 checks a 4096-byte repeated field and dynamic bounds.
+
+The [checkout constructor](../../evidence/gen10-native/constructor-gaps.json)
+also runs native_gap.mncs. The gap case reuses the middle of three
+16-word snapshots. The projected case preserves a record field above
+the reused storage. The crowded control keeps all three snapshots live
+and must refuse the fourth result. Run the same checks using the
+checkout executable as PARENT. To rebuild the matching file adapter:
+
+```sh
+build_stage --sources --export-c exports/full.c --output exports/raw
+gzip -nc exports/full.c > exports/full.c.gz
+bash tools/rebuild_source_export.sh exports/full.c.gz exports/files
+python3 -B tools/native_image/check_returns.py exports/files exports/emitter \
+    --constructor ./constructor
+```
 
 ## Compact instruction boundary
 

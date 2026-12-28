@@ -1,0 +1,38 @@
+mncs 0.19;
+module mncs.compiler.live.native_gap;
+
+fn fill(x: u64) -> (result: [byte;16]) {
+    return [x as byte;16];
+}
+
+fn gap(a: u64, b: u64) -> (result: u64) {
+    let x: [byte;16] = fill(a);
+    let y: [byte;16] = fill(b);
+    let z: [byte;16] = fill(a ^ b);
+    let first: u64 = y[7] as u64;
+    let w: [byte;16] = fill(a +% b);
+    return first *% 31 +% (x[3] as u64) *% 17 +% (z[12] as u64) *% 5 +% (w[4] as u64);
+}
+
+fn crowded(a: u64, b: u64) -> (result: u64) {
+    let x: [byte;16] = fill(a);
+    let y: [byte;16] = fill(b);
+    let z: [byte;16] = fill(a ^ b);
+    let w: [byte;16] = fill(a +% b);
+    return (y[7] as u64) *% 31 +% (x[3] as u64) *% 17 +% (z[12] as u64) *% 5 +% (w[4] as u64);
+}
+
+record Split { left: [byte;8], right: [byte;8] }
+
+fn split(a: u64, b: u64) -> (result: Split) {
+    return Split { left: [a as byte;8], right: [b as byte;8] };
+}
+
+fn projected(a: u64, b: u64) -> (result: u64) {
+    let x: [byte;16] = fill(a);
+    let pair: Split = split(a,b);
+    let keep: [byte;8] = pair.right;
+    let first: u64 = x[3] as u64;
+    let z: [byte;16] = fill(a ^ b);
+    return first *% 31 +% (keep[b & 7] as u64) *% 17 +% (z[12] as u64);
+}

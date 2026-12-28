@@ -215,6 +215,25 @@ class SelfRebuild(unittest.TestCase):
                                        gen9.digest(b"compiled"))
                 self.assertFalse((folder / "compiler.json").exists())
 
+    def test_checkout_constructor_adapter_pins(self):
+        current = json.loads(gen9.CHECKOUT.with_name("constructor-gaps.json").read_bytes())
+        prior = json.loads(gen9.CHECKOUT.with_name("constructor-128.json").read_bytes())
+        self.assertEqual(current["vm_source"], prior["vm_source"])
+        changed = [a[0] for a, b in zip(current["closure"], prior["closure"], strict=True)
+                   if a != b]
+        self.assertEqual(changed, ["29_emit.mncs"])
+        self.assertEqual(current["closure"][29][1], current["emitter"]["closure"][-1][1])
+        for result in (current, current["files"], current["emitter"]):
+            self.assertEqual(result["parent"], gen9.CHECKOUT_SHA256)
+        tools = gen9.ROOT / "tools"
+        for path, pin in (
+            ("native_image/link_standalone.sh", current["translation_unit"]),
+            ("rebuild_source_export.sh", current["files"]["translation_unit"]),
+            ("link_source_object.sh", current["files"]["object_sha256"]),
+        ):
+            self.assertRegex(pin, r"^[0-9a-f]{64}$")
+            self.assertIn(pin, (tools / path).read_text())
+
     def test_renewal_matches_all_pinned_transport_outputs(self):
         renewal = json.loads(gen9.CHECKOUT.with_name("transport-renewal.json").read_bytes())
         self.assertEqual(set(renewal), set(gen9.TRANSPORT_TOOLS))
