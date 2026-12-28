@@ -231,3 +231,36 @@ test nominal_identity_lookup_and_merge_reach_past_1024_entries() -> (result: Tes
         && !(missing.found) && count_refs(refs) == 1025;
     return from_assertion(equals_bool(true, ok, 7302));
 }
+
+fn bucket_head(list: decl.NominalTypeIdentityList, expected: u64) -> (result: bool) {
+    return match list {
+        NINil => false,
+        NICons { head: item, tail: rest } => item.start == expected
+    };
+}
+
+test nominal_index_preserves_all_buckets_and_prior_versions() -> (result: TestResult) {
+    let empty: decl.NB64 = decl.empty_nb64();
+    let identity: decl.SemanticIdentity = make_tag_identity(80 as byte);
+    iterate i up_to 64 carrying table: decl.NB64 = empty {
+        let item: decl.NominalTypeIdentity = decl.NominalTypeIdentity {
+            start: i, end: i + 1, identity: identity, reference: true
+        };
+        next table = decl.nb64_prepend(table, i, item);
+    }
+    iterate j up_to 64 carrying valid: bool = true {
+        let item: decl.NominalTypeIdentity = decl.NominalTypeIdentity {
+            start: j + 64, end: j + 65, identity: identity, reference: true
+        };
+        let updated: decl.NB64 = decl.nb64_prepend(table, j, item);
+        let collision: bool = match decl.nb64_get(updated, j) {
+            NINil => false,
+            NICons { head: h, tail: t } => h.start == j + 64 && bucket_head(t, j)
+        };
+        let neighbor: u64 = (j + 1) % 64;
+        next valid = valid && collision && bucket_head(decl.nb64_get(table, j), j)
+            && bucket_head(decl.nb64_get(updated, neighbor), neighbor)
+            && decl.nominal_type_identity_list_empty(decl.nb64_get(empty, j));
+    }
+    return from_assertion(equals_bool(true, valid, 7303));
+}

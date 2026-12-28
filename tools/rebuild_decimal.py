@@ -63,6 +63,26 @@ def sources_for(proof, std, integer=False, divmod=False):
     return sources
 
 
+def indexed_sources(sources):
+    """Overlay only the nominal table and its two SSA readers on divmod."""
+    updated = []
+    for label, data in sources:
+        if label == "05_decl.mncs":
+            current = (gen9.ROOT / "src/compiler/decl.mncs").read_bytes()
+            start, end = b"record NB64 {", b"record NB64Rev {"
+            data = data[:data.index(start)] + current[current.index(start):current.index(end)] + data[data.index(end):]
+        if label == "07_ssa.mncs":
+            current = (gen9.ROOT / "src/compiler/ssa.mncs").read_bytes()
+            for var in (b"st", b"vctx"):
+                old = var + b".nom_index.buckets[start % 64]"
+                new = b"decl.nb64_get(" + var + b".nom_index, start % 64)"
+                if data.count(old) != 1 or current.count(new) != 1:
+                    raise ValueError("nominal reader drift")
+                data = data.replace(old, new)
+        updated.append((label, data))
+    return updated
+
+
 def build_child(exe, sources, entry, vm, folder, expected):
     # The first child is local to this rebuild. Never register an arbitrary
     # executable as a seed in order to compile the second stage.
@@ -135,25 +155,42 @@ def emit(folder, entry):
 def self_inputs(seed, vm, std):
     """Bind the installed producer and every source before any compilation."""
     producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
-    gen9.check_rebuild(producer, "divmod", gen9.DIVMOD,
-                       gen9.DIVMOD_RECEIPT_SHA256, gen9.DIVMOD_SHA256)
-    proof = json.loads(gen9.DIVMOD.read_bytes())
+    identity = gen9.digest(seed.read_bytes())
+    if identity == gen9.PAGED_SHA256:
+        gen9.check_paged_lineage(producer)
+        proof = json.loads(gen9.PAGED.read_bytes())
+    elif identity == gen9.DIVMOD_SHA256:
+        gen9.check_rebuild(producer, "divmod", gen9.DIVMOD,
+                           gen9.DIVMOD_RECEIPT_SHA256, gen9.DIVMOD_SHA256)
+        proof = json.loads(gen9.DIVMOD.read_bytes())
+    else:
+        raise ValueError("expected pinned Gen 10 producer")
     expected = proof["stages"][1]
-    if gen9.digest(seed.read_bytes()) != gen9.DIVMOD_SHA256:
-        raise ValueError("expected pinned Gen 10 divmod producer")
     if gen9.digest(vm.read_bytes()) != proof["vm_sha256"]:
         raise ValueError("expected pinned VM")
     sources = sources_for(json.loads(gen9.GEN10.read_bytes()), std, divmod=True)
+    if identity == gen9.PAGED_SHA256:
+        sources = indexed_sources(sources)
     if [[name, gen9.digest(raw)] for name, raw in sources] != expected["closure"]:
         raise ValueError("Gen 10 self-rebuild source drift")
     return proof, sources, expected
 
 
-def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False):
-    if self_rebuild:
+def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False, paged_index=False):
+    base = gen9.GEN10
+    if self_rebuild or paged_index:
         proof, sources, expected = self_inputs(seed, vm, std)
         entry = expected["target"]
+        base = gen9.DIVMOD
         schema = "mncs.compiler.divmod-self-rebuild/1"
+        if expected["elf_sha256"] == gen9.PAGED_SHA256:
+            if paged_index:
+                raise ValueError("paged-index construction requires the divmod parent")
+            base = gen9.PAGED
+            schema = "mncs.compiler.paged-index-self-rebuild/1"
+        elif paged_index:
+            sources = indexed_sources(sources)
+            schema = "mncs.compiler.paged-index-rebuild/1"
     else:
         proof = json.loads(gen9.GEN10.read_bytes())
         if (
@@ -170,7 +207,9 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False
     for name in ["first", "second"]:
         folder = work / name
         folder.mkdir()
-        if self_rebuild:
+        if paged_index and name == "first":
+            result = gen9.build(sources, entry, seed, vm, folder / "compiler.json", gen10=True)
+        elif self_rebuild:
             compiler = seed if name == "first" else work / "first/stage3.elf"
             result = gen9.build(sources, entry, compiler, vm, folder / "compiler.json", gen10=True)
             if json.loads(json.dumps(result)) != {k: expected[k] for k in result}:
@@ -193,7 +232,7 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False
             raise ValueError("fixed point mismatch: " + key)
     receipt = dict(
         schema=schema,
-        base=gen9.digest((gen9.DIVMOD if self_rebuild else gen9.GEN10).read_bytes()),
+        base=gen9.digest(base.read_bytes()),
         vm_sha256=proof["vm_sha256"],
         gcc=subprocess.check_output(["gcc", "--version"], text=True).splitlines()[0],
         stages=stages,
@@ -209,4 +248,5 @@ if __name__ == "__main__":
     variants.add_argument("--integer", action="store_true")
     variants.add_argument("--divmod", action="store_true")
     variants.add_argument("--self-rebuild", action="store_true")
+    variants.add_argument("--paged-index", action="store_true")
     rebuild(**vars(parser.parse_args()))

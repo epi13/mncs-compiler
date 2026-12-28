@@ -7293,15 +7293,23 @@ fn sig_lookup<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, to
 fn sig_table_empty(sigs: SigTab) -> (result: bool) {
     return match sigs { HNil => true, HCons { head: head, tail: tail } => false };
 }
-record NB64 { buckets: [NominalTypeIdentityList; 64] }
+// Persistent 8 by 8 table. Preserve the original bucket number and
+// collision list order while copying just one row and the row directory.
+record NB64 { buckets: [[NominalTypeIdentityList; 8]; 8] }
 fn empty_nb64() -> (result: NB64) {
-    return NB64 { buckets: [NominalTypeIdentityList.NINil; 64] };
+    let row: [NominalTypeIdentityList; 8] = [NominalTypeIdentityList.NINil; 8];
+    return NB64 { buckets: [row; 8] };
 }
 fn nb64_get(t: NB64, idx: u64) -> (result: NominalTypeIdentityList) {
-    return t.buckets[idx];
+    let row: [NominalTypeIdentityList; 8] = t.buckets[idx / 8];
+    return row[idx % 8];
 }
 fn nb64_prepend(t: NB64, idx: u64, item: NominalTypeIdentity) -> (result: NB64) {
-    return NB64 { buckets: replace(t.buckets, idx, NominalTypeIdentityList.NICons { head: item, tail: t.buckets[idx] }) };
+    let page: u64 = idx / 8;
+    let slot: u64 = idx % 8;
+    let row: [NominalTypeIdentityList; 8] = t.buckets[page];
+    let head: NominalTypeIdentityList = NominalTypeIdentityList.NICons { head: item, tail: row[slot] };
+    return NB64 { buckets: replace(t.buckets, page, replace(row, slot, head)) };
 }
 record NB64Rev { rest: NominalTypeIdentityList, acc: NominalTypeIdentityList }
 fn reverse_nominal_refs(types: NominalTypeIdentityList) -> (result: NominalTypeIdentityList) {

@@ -805,7 +805,7 @@ fn find_value_ctx<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64
 }
 fn find_nominal_at_ctx<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, vctx: VerifyCtx, nominals: decl.NominalTypeIdentityList, start: u64, end: u64) -> (result: decl.NominalLookup) {
     if vctx.has_nom_index {
-        return decl.nominal_identity_at<P, N>(pages, stride, total, vctx.nom_index.buckets[start % 64], start, end);
+        return decl.nominal_identity_at<P, N>(pages, stride, total, decl.nb64_get(vctx.nom_index, start % 64), start, end);
     }
     return decl.nominal_identity_at<P, N>(pages, stride, total, nominals, start, end);
 }
@@ -977,7 +977,7 @@ fn collect_function_value_nominal_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; u
 fn collect_function_named_span<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ValueNominalCollect, start: u64, end: u64, rest: ValueList) -> (result: ValueNominalCollect) {
     if nominal_list_has_span_local(st.acc, start, end) { return ValueNominalCollect { ..st, rest: rest }; }
     let ref_lk: decl.NominalLookup = match select(st.has_nom_index, 1, 0) {
-        1 => decl.nominal_identity_at<P, N>(pages, stride, total, st.nom_index.buckets[start % 64], start, end),
+        1 => decl.nominal_identity_at<P, N>(pages, stride, total, decl.nb64_get(st.nom_index, start % 64), start, end),
         _ => decl.nominal_identity_at<P, N>(pages, stride, total, st.nominals, start, end)
     };
     let id: decl.SemanticIdentity = match select(ref_lk.found && ref_lk.identity.valid, 1, 0) {

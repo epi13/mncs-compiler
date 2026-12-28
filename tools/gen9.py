@@ -18,6 +18,10 @@ DECIMAL = GEN10.with_name("decimal-rebuild.json")
 DECIMAL_SEED = GEN10_SEED.with_name("decimal.elf")
 DECIMAL_SHA256 = "d97e6ff65101e961f9d52ee7ab7b0c921ed56749cfbc13eaf8d24ec68318c6d0"
 DECIMAL_RECEIPT_SHA256 = "62b75c18a45df05a4b7c2a9fd907885cd2b91dd484f51e77d09ae5973478a361"
+PAGED = GEN10.with_name("paged-index-rebuild.json")
+PAGED_SEED = GEN10_SEED.with_name("paged-index.elf")
+PAGED_SHA256 = "deadbf9a4fcff244866feed5c5508586675cc7e900cf5eddfe713dd5f8aa204e"
+PAGED_RECEIPT_SHA256 = "5af3386e0b0388c2ec79a97368b8e99cad6debc7d932d56c02bab4413f971770"
 DIVMOD = GEN10.with_name("divmod-rebuild.json")
 DIVMOD_SEED = GEN10_SEED.with_name("divmod.elf")
 DIVMOD_SHA256 = "74539e1f056e6c5c77a741cfaff7613dc144ed9708705e4dfdd56f1e7cb35565"
@@ -91,14 +95,21 @@ def check_decimal_lineage(producer):
     check_rebuild(producer, "decimal", DECIMAL, DECIMAL_RECEIPT_SHA256, DECIMAL_SHA256)
 
 
-def check_rebuild(producer, name, path, receipt_digest, binary_digest):
+def check_paged_lineage(producer):
+    check_rebuild(producer, "divmod", DIVMOD, DIVMOD_RECEIPT_SHA256, DIVMOD_SHA256)
+    parent = dict(elf_sha256=DIVMOD_SHA256, entry_id=producer["entry_id"])
+    check_rebuild(parent, "paged-index", PAGED, PAGED_RECEIPT_SHA256, PAGED_SHA256,
+                  base=DIVMOD)
+
+
+def check_rebuild(producer, name, path, receipt_digest, binary_digest, *, base=GEN10):
     raw = path.read_bytes()
     if digest(raw) != receipt_digest:
         raise ValueError(f"{name} rebuild receipt drift")
     proof = json.loads(raw)
     first, second = proof["stages"]
     if (proof["schema"] != f"mncs.compiler.{name}-rebuild/1"
-            or proof["base"] != digest(GEN10.read_bytes())
+            or proof["base"] != digest(base.read_bytes())
             or first["compiler_sha256"] != producer["elf_sha256"]
             or first["target"] != producer["entry_id"]
             or second["compiler_sha256"] != binary_digest
@@ -115,14 +126,18 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None,
     producer = receipt["builds"][2]["compiler"]
     binary = compiler.read_bytes()
     binary_digest = digest(binary)
+    if compiler.absolute() == PAGED_SEED and binary_digest != PAGED_SHA256:
+        raise ValueError("unrecognized Gen 10 paged-index compiler")
     if compiler.absolute() == DIVMOD_SEED and binary_digest != DIVMOD_SHA256:
         raise ValueError("unrecognized Gen 10 divmod compiler")
     if compiler.absolute() == INTEGER_SEED and binary_digest != INTEGER_SHA256:
         raise ValueError("unrecognized Gen 10 integer compiler")
     if compiler.absolute() == DECIMAL_SEED and binary_digest != DECIMAL_SHA256:
         raise ValueError("unrecognized Gen 10 decimal compiler")
-    if binary_digest in (DECIMAL_SHA256, INTEGER_SHA256, DIVMOD_SHA256):
-        if binary_digest == DIVMOD_SHA256:
+    if binary_digest in (DECIMAL_SHA256, INTEGER_SHA256, DIVMOD_SHA256, PAGED_SHA256):
+        if binary_digest == PAGED_SHA256:
+            check_paged_lineage(producer)
+        elif binary_digest == DIVMOD_SHA256:
             check_rebuild(producer, "divmod", DIVMOD, DIVMOD_RECEIPT_SHA256, DIVMOD_SHA256)
         elif binary_digest == INTEGER_SHA256:
             check_rebuild(producer, "integer", INTEGER, INTEGER_RECEIPT_SHA256, INTEGER_SHA256)

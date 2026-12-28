@@ -17,7 +17,7 @@ TARGET = "mncs:0.2:function:mncs.compiler.discovery.v1::discover"
 SCANNER_SEED = ROOT / ".build/gen9/stage3.elf"
 # Never retry a rejected successor with an older compiler.
 GEN10_COMPILER = next(
-    (p for p in (gen9.DIVMOD_SEED, gen9.INTEGER_SEED, gen9.DECIMAL_SEED) if p.exists() or p.is_symlink()),
+    (p for p in (gen9.PAGED_SEED, gen9.DIVMOD_SEED, gen9.INTEGER_SEED, gen9.DECIMAL_SEED) if p.exists() or p.is_symlink()),
     gen9.GEN10_SEED,
 )
 SEED = {"9": SCANNER_SEED, "10": GEN10_COMPILER}[os.environ.get("MNCS_COMPILER_GENERATION", "9")]

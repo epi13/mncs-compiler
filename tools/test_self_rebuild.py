@@ -22,6 +22,34 @@ class SelfRebuild(unittest.TestCase):
             self.assertEqual(stage["compiler_sha256"], gen9.DIVMOD_SHA256)
             self.assertEqual(stage["elf_sha256"], gen9.DIVMOD_SHA256)
 
+    def test_paged_index_lineage_and_fixed_point(self):
+        producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
+        gen9.check_paged_lineage(producer)
+        parent = json.loads(gen9.DIVMOD.read_bytes())["stages"][1]
+        proof = json.loads(gen9.PAGED.read_bytes())
+        first, second = proof["stages"]
+        self.assertEqual(first["compiler_sha256"], gen9.DIVMOD_SHA256)
+        self.assertEqual(proof["base"], gen9.DIVMOD_RECEIPT_SHA256)
+        self.assertEqual([name for name, _ in first["closure"]],
+                         [name for name, _ in parent["closure"]])
+        self.assertEqual([name for name, digest in first["closure"]
+                          if dict(parent["closure"])[name] != digest],
+                         ["05_decl.mncs", "07_ssa.mncs"])
+        replay = json.loads(gen9.PAGED.with_name("paged-index-self-rebuild.json").read_bytes())
+        self.assertEqual(replay["schema"], "mncs.compiler.paged-index-self-rebuild/1")
+        self.assertEqual(replay["base"], gen9.PAGED_RECEIPT_SHA256)
+        self.assertEqual(replay["vm_sha256"], proof["vm_sha256"])
+        self.assertEqual(replay["stages"], [second, second])
+
+    def test_paged_index_cannot_substitute_parent(self):
+        with patch.object(gen9, "PAGED", gen9.DIVMOD):
+            with self.assertRaisesRegex(ValueError, "paged-index rebuild receipt drift"):
+                producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
+                gen9.check_paged_lineage(producer)
+        with patch.object(gen9, "PAGED_SEED", gen9.DIVMOD):
+            with self.assertRaisesRegex(ValueError, "unrecognized Gen 10 paged-index"):
+                gen9.build([], "", gen9.DIVMOD, None, None)
+
     def test_untrusted_producer(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

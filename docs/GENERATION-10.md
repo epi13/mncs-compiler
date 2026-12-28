@@ -631,3 +631,74 @@ byte for byte. The second executable reproduced the 87 VM cases and
 eight compile-time refusals in the Alpine replay. The lineage workflow
 checks receipt consistency and rejection paths without running GCC or
 the full native reconstruction.
+
+### Paged nominal index
+
+The Linux x86-64 paged-index successor changes only the declaration module
+and its SSA readers in the qualified divmod source set. The bucket remains
+`start % 64`. The immutable table stores eight rows of eight buckets. Each
+insertion replaces one row and its directory entry and prepends the item
+to the previous collision list. Neither the input table nor any other
+bucket changes. A full rebuild invalidates the previous producer identity.
+
+To construct the successor from the older installed binary, use the
+original parent's memory allowance. Keep the same VM, Stdlib, compiler
+history, transport helpers and GCC as the divmod build.
+
+```bash
+set -eu
+vm=../mncs-vm/target/release/mncs-vm
+std=../mncs-stdlib/library/std
+work=.build/paged-index-replay
+(
+  ulimit -v 12058624
+  python3 tools/rebuild_decimal.py --paged-index --seed .build/gen10/divmod.elf \
+    --vm "$vm" --std "$std" --work "$work"
+)
+cmp "$work/proof.json" evidence/gen10-native/paged-index-rebuild.json
+exe="$work/second/stage3.elf"
+(
+  ulimit -v 8388608
+  /usr/bin/time -v python3 tools/rebuild_decimal.py --self-rebuild \
+    --seed "$exe" --vm "$vm" --std "$std" --work "$work/self"
+)
+cmp "$work/self/proof.json" evidence/gen10-native/paged-index-self-rebuild.json
+for file in compiler.json stage3.c stage3.elf; do
+  cmp "$work/self/first/$file" "$work/self/second/$file"
+done
+python3 tools/check_divmod.py --compiler "$exe" --vm "$vm"
+python3 tools/check_integer.py --compiler "$exe" --vm "$vm"
+python3 tools/check_decimal.py --compiler "$exe" --vm "$vm" --projects ..
+install -m755 "$exe" .build/gen10/paged-index.elf
+```
+
+Generation 10 discovery prefers the installed paged-index.elf, then
+divmod.elf and the previous producers in the order documented above.
+An invalid installed successor fails closed. The memory limit applies
+per process. First construction still invokes the older producer.
+
+The [memory measurements](../evidence/gen10-native/paged-index-memory.json)
+use the same input bytes for both compilers. At 8 GiB the parent exited 42
+with an arena allocation failure. At 11.5 GiB it produced the same wire
+bytes as the paged compiler did under 8 GiB. The complete paged self-rebuild
+peaked at 6,561,864 KiB RSS. Both stages used the archived transport helpers
+and host build dependencies. Neither required a Gen-9 compiler executable
+or its compressed compiler artifact.
+
+For a direct comparison, create the request from the pinned closure in the
+compiler root after setting the variables above. Each invocation must use
+a separate output. A failure may leave a trap diagnostic at that path.
+
+```bash
+PYTHONPATH=tools python3 - "$exe" "$vm" "$std" "$work/input" <<'PY'
+import sys
+from pathlib import Path
+import gen9, rebuild_decimal
+exe, vm, std, request = map(Path, sys.argv[1:])
+_, sources, stage = rebuild_decimal.self_inputs(exe, vm, std)
+request.write_bytes(gen9.project_bytes(sources, stage["target"]))
+PY
+(ulimit -v 12058624; /usr/bin/time -v .build/gen10/divmod.elf "$work/input" "$work/parent.wire")
+(ulimit -v 8388608; /usr/bin/time -v "$exe" "$work/input" "$work/paged.wire")
+cmp "$work/parent.wire" "$work/paged.wire"
+```
