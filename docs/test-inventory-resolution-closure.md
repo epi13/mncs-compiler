@@ -53,3 +53,37 @@ producer's configuration digest for another's.
 Run `python3 bootstrap/gen10/check_inventory_closure.py /path/to/mncs`
 against a patched bootstrap. It checks exact bytes, path independence,
 unused files, transitive edits, conflicting authorities and missing imports.
+
+## Execution receipts
+
+Use the patched Gen-10 CLI to capture the inputs of an actual test run.
+A separate invocation of test-inventory can observe different files.
+
+```sh
+mncs-gen10 test tests/self_suite.mncs --library native \
+  --library ../mncs-stdlib/library --format receipt --result result.json
+```
+
+The full result carries `execution.resolution_closure` from the frontend
+that supplied the executed program. Its configuration additionally binds
+the native test domain, filters, requested and selected test identities,
+verification plan, step budget, unsupported-case policy and backend.
+Transport paths and elaboration cache settings are excluded. Compare native
+execution configurations only against the same producer contract.
+
+With `--format receipt`, stdout is one JSON line bounded to 1024 bytes
+including the line ending. The `mncs.native-test-receipt/1` object contains
+the verdict, classification, selected count, inventory identity and
+`resolution_closure` without its module array. The `evidence_id` is
+`sha256:` plus the lowercase SHA-256 of the exact full result bytes
+written by `--result`. It identifies the result even when the caller
+does not request a file. The caller owns storage and authentication.
+
+Require normal completion, the expected verdict and classification,
+nonempty selection and a complete closure before considering reuse.
+A failing test can have a complete closure. An invocation or compilation
+error has no reusable closure. The receipt cannot establish provider trust
+or coverage of manifests and other non-source inputs.
+
+Replay with `python3 bootstrap/gen10/check_test_receipt.py /path/to/mncs
+/path/to/mncs-test/native /path/to/mncs-stdlib/library`.

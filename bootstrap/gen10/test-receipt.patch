@@ -1,0 +1,114 @@
+--- a/crates/mncs-cli/src/main.rs
++++ b/crates/mncs-cli/src/main.rs
+@@ -2718,7 +2718,8 @@
+             "--format" => match args.next().as_deref() {
+                 Some("json") => options.format = "json".to_owned(),
+                 Some("text") => options.format = "text".to_owned(),
+-                _ => return native_test_usage("--format must be json or text"),
++                Some("receipt") => options.format = "receipt".to_owned(),
++                _ => return native_test_usage("--format must be json, text or receipt"),
+             },
+             "--result" => match args.next() {
+                 Some(value) => options.result_path = Some(PathBuf::from(value)),
+@@ -2765,7 +2766,7 @@
+ fn native_test_usage(message: &str) -> ExitCode {
+     eprintln!("error: {message}");
+     eprintln!(
+-        "usage: mncs test SOURCE [--library ROOT ...] [--filter SELECTOR ...] [--test-identity ID ... | --verification-plan FILE] [--elaboration-cache-dir DIR | --no-elaboration-cache] [--step-budget N] [--result FILE] [--check-result FILE] [--artifacts DIR] [--format json|text]"
++        "usage: mncs test SOURCE [--library ROOT ...] [--filter SELECTOR ...] [--test-identity ID ... | --verification-plan FILE] [--elaboration-cache-dir DIR | --no-elaboration-cache] [--step-budget N] [--result FILE] [--check-result FILE] [--artifacts DIR] [--format json|text|receipt]"
+     );
+     ExitCode::from(2)
+ }
+@@ -2886,7 +2887,11 @@
+     // the semantic source envelope so inventory identity stays stable when a
+     // repository moves between worktrees or CI directories.
+     let envelope = SourceEnvelope::inline(SourceArtifactKind::Program, "native-test", source);
+-    let resolver = FileModuleResolver::with_explicit_libraries(source_path, &options.libraries);
++    let resolver = InventoryResolver {
++        inner: FileModuleResolver::with_explicit_libraries(source_path, &options.libraries),
++        reads: Default::default(),
++        inconsistent: Default::default(),
++    };
+     let compiler = ReferenceCompiler::default();
+     let front_end = match native_test_elaboration_cache(options) {
+         Some(mut cache) => {
+@@ -3353,6 +3358,28 @@
+     } else {
+         "changed_item"
+     };
++    // Only the frontend that produced the admitted program can attest its
++    // inputs. Do not resolve the filesystem again after running the tests.
++    let resolution_closure = resolver
++        .closure(&front_end, &compiler)
++        .and_then(|mut closure| {
++            let configuration = serde_json::to_vec(&(
++                "mncs.cli.native-test/1",
++                closure["compile_configuration"].as_str()?,
++                &options.filters,
++                &requested_test_identities,
++                &selected_test_identities,
++                &verification_plan,
++                options.step_budget,
++                options.allow_unsupported,
++                session.backend_name(),
++            ))
++            .ok()?;
++            closure["compile_configuration"] =
++                serde_json::Value::String(inventory_digest(&configuration));
++            Some(closure)
++        })
++        .unwrap_or_else(|| serde_json::json!({"complete": false}));
+     let mut result = serde_json::json!({
+         "schema_version": "mncs.test-result/1",
+         "protocol_version": 1,
+@@ -3402,6 +3429,7 @@
+             "runner_version": env!("CARGO_PKG_VERSION"),
+             "run_identity": run_identity,
+             "test_case_identities": selected_test_identities,
++            "resolution_closure": resolution_closure,
+             "inventory_identity": inventory_identity,
+             "artifact_identity": session.artifact_identity(),
+             "artifact_sha256": session.digest(),
+@@ -3856,7 +3884,32 @@
+             return ExitCode::from(3);
+         }
+     }
+-    if options.format == "text" {
++    if options.format == "receipt" {
++        // Keep stdout bounded independently of test names, paths, diagnostic
++        // text, selected case count and the number of resolved imports.
++        let execution = &result["execution"];
++        let closure = &execution["resolution_closure"];
++        let receipt = serde_json::json!({
++            "schema_version": "mncs.native-test-receipt/1",
++            "verdict": verdict,
++            "classification": result["classification"],
++            "selected_test_count": result["selection"]["selected_test_count"],
++            "evidence_id": format!("sha256:{digest}"),
++            "inventory_identity": execution["inventory_identity"],
++            "resolution_closure": {
++                "schema_version": closure["schema_version"],
++                "complete": closure["complete"].as_bool().unwrap_or(false),
++                "closure_digest": closure["closure_digest"],
++                "compile_configuration": closure["compile_configuration"],
++            },
++        });
++        let line = receipt.to_string();
++        if line.len() > 1022 {
++            eprintln!("error: native test receipt exceeds transport bound");
++            return ExitCode::from(3);
++        }
++        println!("{line}");
++    } else if options.format == "text" {
+         println!("native mncs-test: {verdict}");
+         if let Some(selection) = result.get("selection") {
+             println!("selection: {selection}");
+@@ -8563,7 +8616,7 @@
+     eprintln!("  mncs declaration-inventory <program.mncs> [--syntax-only]");
+     eprintln!("  mncs test-inventory <program.mncs>");
+     eprintln!("  mncs impact <program.mncs> --include-test-inventory --root <semantic-id>");
+-    eprintln!("  mncs test <program.mncs> [--library ROOT ...] [--filter SELECTOR ...] [--test-identity ID ... | --verification-plan FILE] [--step-budget N] [--result FILE] [--check-result FILE] [--artifacts DIR] [--format json|text]");
++    eprintln!("  mncs test <program.mncs> [--library ROOT ...] [--filter SELECTOR ...] [--test-identity ID ... | --verification-plan FILE] [--step-budget N] [--result FILE] [--check-result FILE] [--artifacts DIR] [--format json|text|receipt]");
+     eprintln!("  mncs call <program.mncs> --module MODULE --function FUNCTION --args FILE [--library ROOT ...] [--step-budget N] [--result FILE] [--grant-process capability=executable] [--grant-structured capability] [--grant-fs capability=root-path]");
+     eprintln!("  mncs run-structured ENTRY ARTIFACT ...");
+     eprintln!("  mncs run-launcher TRUSTED-EXECUTABLE [ARG ...]");
