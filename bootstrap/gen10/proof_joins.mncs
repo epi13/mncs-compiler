@@ -23,3 +23,22 @@ fn growing(a: [bool; 32]) -> (result: f64) {
 }
 fn pole(flag: bool) -> (result: f64) { return 1.0 / select(flag, 0.0, 1.0); }
 fn outside(a: [u64; 8], flag: bool, x: u64) -> (result: u64) { return a[select(flag, x & 3, x & 7) + 1]; }
+
+fn split(flag: bool) -> (result: f64) {
+    return 1.0 / select(flag, 0.0 - 3.0, 2.0);
+}
+fn split_loop(a: [bool; 3]) -> (result: f64) {
+    iterate i over a carrying s: f64 = 2.0 {
+        next s = select(a[i], s, 0.0 - 3.0);
+    }
+    return 1.0 / s;
+}
+fn zero_arm(flag: bool, other: bool) -> (result: f64) {
+    return 1.0 / select(other, select(flag, 0.0 - 3.0, 2.0), 0.0);
+}
+fn bad_pair(flag: bool) -> (result: f64) {
+    return 1.0e308 / select(flag, 0.0 - 0.25, 2.0);
+}
+fn cancellation(flag: bool) -> (result: f64) {
+    return 1.0 / (select(flag, 0.0 - 3.0, 2.0) + 3.0);
+}

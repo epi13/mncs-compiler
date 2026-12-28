@@ -20,6 +20,11 @@ if Counter((o["identity"], o["status"]) for o in records) != Counter(
 expected = Counter()
 for name in ("choose", "looped"):
     expected[name, "PASS", "language-binary64-finite"] = 1
+for name in ("split", "split_loop"):
+    expected[name, "PASS", "language-binary64-finite"] = 2
+for name in ("zero_arm", "bad_pair", "cancellation"):
+    expected[name, "PASS", "language-binary64-finite"] = 2 if name == "cancellation" else 1
+    expected[name, "UNKNOWN", "symbolic-float-finite"] = 1
 for name in ("pole", "unstable", "risk", "growing"):
     expected[name, "UNKNOWN", "symbolic-float-finite"] = 2 if name == "growing" else 1
 for name in ("bounds", "outside"):

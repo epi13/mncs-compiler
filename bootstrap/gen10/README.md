@@ -168,14 +168,18 @@ cargo test --locked -p mncs-model --lib static_proofs
 cargo build --locked -p mncs-cli
 python3 ../compiler/bootstrap/gen10/check_static_proofs.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_proof_joins.py target/debug/mncs
+python3 ../compiler/bootstrap/gen10/check_interval_cases.py target/debug/mncs
 ```
 
-Binary64 values propagate as closed finite intervals. A selection joins
+Binary64 values propagate in at most three closed intervals per value.
+Negative, positive and zero-containing intervals merge separately so
+selecting between -3 and 2 preserves nonzero evidence. A selection joins
 both arms. Branches carry visible values and bind block arguments in parallel.
 Only facts shared by every reachable predecessor survive. The checker drops
 implicit incoming facts above 256 tracked values and uses local reasoning if
 the graph does not stabilize within 16 rounds. Arithmetic checks all endpoint
-combinations and refuses division when the divisor interval includes zero.
+combinations across every pair of intervals and refuses division when any
+divisor interval includes zero, including zero produced by underflow.
 Integer selection joins both arm ranges before arithmetic and index checks.
 Comparisons
 require finite operands. Negation preserves finiteness, and sin/cos produce

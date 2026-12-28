@@ -89,6 +89,9 @@ jobs:
       - name: Verify selection and loop proof boundaries
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_proof_joins.py target/debug/mncs.exe
+      - name: Compare intervals with concrete branch choices
+        working-directory: bootstrap
+        run: python ../compiler/bootstrap/gen10/check_interval_cases.py target/debug/mncs.exe
       - name: Check typed application input and paged output
         working-directory: bootstrap
         run: |

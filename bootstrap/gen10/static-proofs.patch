@@ -152,14 +152,66 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2278,182 @@
+@@ -2248,3 +2278,251 @@
          );
      }
  }
 +
 +// Closed finite intervals. Absence means unknown, including non-finite values.
 +type FloatRange = (f64, f64);
-+type FloatFacts = BTreeMap<String, FloatRange>;
++type FloatFacts = BTreeMap<String, FloatSet>;
++
++// Bound the cost of a join regardless of the number of paths. Keep intervals
++// that contain zero separate, including signed zero and rounded underflow.
++// Slots can overlap: the union overapproximates every incoming value.
++#[derive(Clone, Copy, Debug, Default, PartialEq)]
++struct FloatSet([Option<FloatRange>; 3]);
++
++impl FloatSet {
++    fn single(range: FloatRange) -> Self {
++        let mut set = Self::default();
++        set.include(range);
++        set
++    }
++
++    fn include(&mut self, range: FloatRange) {
++        let slot = if range.1 < 0.0 {
++            0
++        } else if range.0 > 0.0 {
++            2
++        } else {
++            1
++        };
++        self.0[slot] = Some(self.0[slot].map_or(range, |old| hull(old, range)));
++    }
++
++    fn join(mut self, other: Self) -> Self {
++        for range in other.0.into_iter().flatten() {
++            self.include(range);
++        }
++        self
++    }
++
++    fn negate(self) -> Self {
++        let mut result = Self::default();
++        for (lo, hi) in self.0.into_iter().flatten() {
++            result.include((-hi, -lo));
++        }
++        result
++    }
++
++    fn arithmetic(self, operator: &str, rhs: Self) -> Option<Self> {
++        let mut result = Self::default();
++        for a in self.0.into_iter().flatten() {
++            for b in rhs.0.into_iter().flatten() {
++                // One unsafe pairing invalidates the entire proof.
++                result.include(float_interval(operator, a, b)?);
++            }
++        }
++        Some(result)
++    }
++}
++
 +fn hull(a: FloatRange, b: FloatRange) -> FloatRange {
 +    (a.0.min(b.0), a.1.max(b.1))
 +}
@@ -211,7 +263,7 @@
 +                    .and_modify(|old| {
 +                        old.retain(|id, r| {
 +                            if let Some(other) = incoming.get(id) {
-+                                *r = hull(*r, *other);
++                                *r = r.join(*other);
 +                                true
 +                            } else {
 +                                false
@@ -264,16 +316,16 @@
 +    let fact = match &op.kind {
 +        BodyOperationKind::FloatConstant { bits, .. } => {
 +            let x = f64::from_bits(*bits);
-+            x.is_finite().then_some((x, x))
++            x.is_finite().then(|| FloatSet::single((x, x)))
 +        }
-+        BodyOperationKind::Select { .. } => get(1).zip(get(2)).map(|(a, b)| hull(a, b)),
++        BodyOperationKind::Select { .. } => get(1).zip(get(2)).map(|(a, b)| a.join(b)),
 +        BodyOperationKind::Float { operator } => get(0)
 +            .zip(get(1))
-+            .and_then(|(a, b)| float_interval(operator, a, b)),
++            .and_then(|(a, b)| a.arithmetic(operator, b)),
 +        BodyOperationKind::FloatIntrinsic { function } => match function.as_str() {
-+            "neg" => get(0).map(|(lo, hi)| (-hi, -lo)),
++            "neg" => get(0).map(FloatSet::negate),
 +            // Keep only finiteness. Do not depend on libm rounding.
-+            "sin" | "cos" => get(0).map(|_| (-f64::MAX, f64::MAX)),
++            "sin" | "cos" => get(0).map(|_| FloatSet::single((-f64::MAX, f64::MAX))),
 +            _ => None,
 +        },
 +        _ => None,
@@ -313,6 +365,23 @@
 +#[cfg(test)]
 +mod static_proofs {
 +    use super::*;
++    #[test]
++    fn split_divisor() {
++        let one = FloatSet::single((1., 1.));
++        let choices = FloatSet::single((-4., -3.)).join(FloatSet::single((2., 5.)));
++        let quotient = one.arithmetic("div", choices).unwrap();
++        assert_eq!(quotient.0, [Some((-1. / 3., -0.25)), None, Some((0.2, 0.5))]);
++        assert_eq!(choices.negate().negate(), choices);
++        for zero in [-0., 0.] {
++            let unsafe_set = choices.join(FloatSet::single((zero, zero)));
++            assert_eq!(one.arithmetic("div", unsafe_set), None);
++        }
++        let tiny = FloatSet::single((f64::from_bits(1), f64::from_bits(1)));
++        let rounded = tiny.arithmetic("mul", FloatSet::single((0.5, 0.5))).unwrap();
++        assert_eq!(one.arithmetic("div", choices.join(rounded)), None);
++        assert_eq!(one.arithmetic("div", choices.join(tiny)), None);
++    }
++
 +    #[test]
 +    fn finite_arithmetic() {
 +        assert_eq!(float_interval("div", (1., 2.), (-1., 1.)), None);
