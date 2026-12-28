@@ -488,3 +488,53 @@ before writing any source or object, then check the marker again. The
 lock file stays in the cache so concurrent openers always lock the same
 object. The lock is released before executing the program. Use a fresh
 temporary root when testing alongside older compilers that ignore the lock.
+
+## Finite values in the Gen-10 call schema
+
+For `mncs call`, the argument file is a JSON array of `HostExecutionValue`
+requests. The `mncs.application-call/1` success envelope contains an array
+of resolved `ExecutionValue` observations under `call.returned`. These
+representations are directional, including inside records and sequences.
+
+For example, `mncs.doc.region::empty` accepts this argument file.
+
+```json
+[{"finite":{"type":"RegionStatus","variant":"Valid"}}]
+```
+
+The returned `RegionDecision` record has a `record.fields` array of
+`[name, value]` pairs. The value of its `status` field is
+
+```json
+{"finite":{
+  "discriminant":2,
+  "type_identity":"mncs:0.2:finite-type:mncs.doc.region::RegionStatus",
+  "variant_identity":"mncs:0.2:finite-variant:mncs.doc.region::RegionStatus::Valid"
+}}
+```
+
+| Request field under `finite` | Source when forwarding a trusted result |
+| --- | --- |
+| `type` | Copy `type_identity` in full. A declared type name also works. Omission uses the expected type. |
+| `variant` | Copy `variant_identity` in full. A declared variant name also works. |
+| `payload` | Convert the returned list of field pairs to a name-keyed object of host requests. Reject duplicate names before building the object. Omit it for a variant with no fields. |
+
+Keep the identities intact across modules. The receiving callable validates
+them and resolves the discriminant itself. Forwarding the returned object
+unchanged fails with `invalid_request` and `bad_typed_arguments` because it
+lacks `variant`. Check the response status before reading `call.returned`.
+
+For a payload-bearing `Verdict.Accept`, the output field pair
+`["score",{"integer":{"type":{"bits":32,"signed":true},"value":7}}]`
+becomes `"payload":{"score":{"integer":{"value":7}}}` on input. Apply the
+same directional conversion recursively. The declared parameter supplies
+the integer width and signedness.
+
+Run the contract check from the compiler checkout against sibling Doc and
+pinned Language sources.
+
+```bash
+python3 bootstrap/gen10/check_finite_wire.py mncs-gen10 \
+  ../mncs-doc/native/mncs/doc/region.mncs \
+  ../mncs-language-stage0/examples/source/profile06-payload-sums.mncs
+```

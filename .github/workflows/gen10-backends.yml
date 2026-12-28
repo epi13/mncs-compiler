@@ -45,3 +45,13 @@ jobs:
         run: |
           cargo test --locked --no-fail-fast -p mncs-cli --test abi_boundary \
             --test host_generic_entrypoints --test pressure_record_field_identity -- --test-threads=4
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-doc
+          ref: 92659d4606ebde1845ae97d01eb9cf9a228b5fc9
+          path: doc
+          persist-credentials: false
+      - name: Check named finite inputs and resolved finite observations
+        run: |
+          python3 compiler/bootstrap/gen10/check_finite_wire.py bootstrap/target/debug/mncs \
+            doc/native/mncs/doc/region.mncs bootstrap/examples/source/profile06-payload-sums.mncs
