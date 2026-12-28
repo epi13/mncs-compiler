@@ -1,0 +1,238 @@
+{
+  "loops": {
+    "advance_pressure_lifecycle": {
+      "body": "b5",
+      "callsPerTrip": [
+        "include_pressure_transition"
+      ],
+      "cases": [
+        {
+          "local": 14,
+          "nested": 20,
+          "outside": 111,
+          "total": 145,
+          "trips": 1
+        },
+        {
+          "local": 25,
+          "nested": 40,
+          "outside": 36,
+          "total": 101,
+          "trips": 2
+        }
+      ],
+      "exit": "b6",
+      "finalHeader": 3,
+      "header": "b4",
+      "maxTrips": 256,
+      "perTrip": 11
+    },
+    "bytes_equal": {
+      "body": "b5",
+      "callsPerTrip": [],
+      "cases": [
+        {
+          "local": 14,
+          "nested": 0,
+          "outside": 9,
+          "total": 23,
+          "trips": 1
+        },
+        {
+          "local": 25,
+          "nested": 0,
+          "outside": 9,
+          "total": 34,
+          "trips": 2
+        },
+        {
+          "local": 3,
+          "nested": 0,
+          "outside": 9,
+          "total": 12,
+          "trips": 0
+        },
+        {
+          "local": 2819,
+          "nested": 0,
+          "outside": 9,
+          "total": 2828,
+          "trips": 256
+        }
+      ],
+      "exit": "b6",
+      "finalHeader": 3,
+      "header": "b4",
+      "maxTrips": 256,
+      "perTrip": 11
+    },
+    "contains_repository": {
+      "body": "b2",
+      "callsPerTrip": [
+        "bytes_equal"
+      ],
+      "cases": [
+        {
+          "local": 13,
+          "nested": 23,
+          "outside": 4,
+          "total": 40,
+          "trips": 1
+        },
+        {
+          "local": 23,
+          "nested": 68,
+          "outside": 4,
+          "total": 95,
+          "trips": 2
+        }
+      ],
+      "exit": "b3",
+      "finalHeader": 3,
+      "header": "b1",
+      "maxTrips": 32,
+      "perTrip": 10
+    },
+    "pressure_lifecycle_projection": {
+      "body": "b2",
+      "callsPerTrip": [
+        "advance_pressure_lifecycle"
+      ],
+      "cases": [
+        {
+          "local": 11,
+          "nested": 145,
+          "outside": 12,
+          "total": 168,
+          "trips": 1
+        },
+        {
+          "local": 19,
+          "nested": 109,
+          "outside": 12,
+          "total": 140,
+          "trips": 2
+        }
+      ],
+      "exit": "b3",
+      "finalHeader": 3,
+      "header": "b1",
+      "maxTrips": 256,
+      "perTrip": 8
+    },
+    "profile_matches": {
+      "body": "b5",
+      "callsPerTrip": [
+        "bytes_equal"
+      ],
+      "cases": [
+        {
+          "local": 14,
+          "nested": 23,
+          "outside": 20,
+          "total": 57,
+          "trips": 1
+        },
+        {
+          "local": 25,
+          "nested": 68,
+          "outside": 20,
+          "total": 113,
+          "trips": 2
+        }
+      ],
+      "exit": "b6",
+      "finalHeader": 3,
+      "header": "b4",
+      "maxTrips": 32,
+      "perTrip": 11
+    },
+    "query_pressure_rows": {
+      "body": "b2",
+      "callsPerTrip": [
+        "query_item",
+        "pressure_matches_item",
+        "push_query_item"
+      ],
+      "cases": [
+        {
+          "local": 16,
+          "nested": 499,
+          "outside": 48,
+          "total": 563,
+          "trips": 1
+        },
+        {
+          "local": 29,
+          "nested": 942,
+          "outside": 48,
+          "total": 1019,
+          "trips": 2
+        }
+      ],
+      "exit": "b3",
+      "finalHeader": 3,
+      "header": "b1",
+      "maxTrips": 256,
+      "perTrip": 13
+    },
+    "query_pressure_view": {
+      "body": "b2",
+      "callsPerTrip": [
+        "query_item",
+        "pressure_view_matches_item",
+        "push_query_item"
+      ],
+      "cases": [
+        {
+          "local": 16,
+          "nested": 303,
+          "outside": 48,
+          "total": 367,
+          "trips": 1
+        },
+        {
+          "local": 29,
+          "nested": 550,
+          "outside": 48,
+          "total": 627,
+          "trips": 2
+        }
+      ],
+      "exit": "b3",
+      "finalHeader": 3,
+      "header": "b1",
+      "maxTrips": 256,
+      "perTrip": 13
+    },
+    "severity_matches": {
+      "body": "b5",
+      "callsPerTrip": [
+        "pressure_severity_code",
+        "pressure_severity_code"
+      ],
+      "cases": [
+        {
+          "local": 15,
+          "nested": 10,
+          "outside": 9,
+          "total": 34,
+          "trips": 1
+        },
+        {
+          "local": 27,
+          "nested": 20,
+          "outside": 9,
+          "total": 56,
+          "trips": 2
+        }
+      ],
+      "exit": "b6",
+      "finalHeader": 3,
+      "header": "b4",
+      "maxTrips": 6,
+      "perTrip": 12
+    }
+  },
+  "scope": "reference steps on normal exhaustion"
+}

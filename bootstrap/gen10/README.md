@@ -614,3 +614,36 @@ The result concerns only the contiguous scalar selection sequences in
 this LLVM emitter and fixture. It does not establish absence of branches
 elsewhere, native instruction selection, or constant-time execution.
 Source obligations stay UNKNOWN. A changed emitter layout needs review.
+
+### Exact reference steps on exhausted traversals
+
+Run `python3 bootstrap/gen10/check_iteration_steps.py MNCS LIFECYCLE`
+with the same CLI and Commons source as the LLVM selection gate.
+The report in `evidence/gen10-native/commons-iteration-steps.json`
+counts interpreter operations and terminators. It excludes wall time,
+memory, backend instructions and paths that exit a traversal early.
+
+For these single-block sequence traversals, let N be the length supplied
+to the preheader. The checker follows the unsigned positive guard and
+checked decrement by one. A normally exhausted traversal visits the
+header N + 1 times and the body N times. The exact local charge is
+`finalHeader + N * perTrip`. This includes the call operation itself.
+Add the steps of its child frames and descendants once to obtain the
+inclusive traversal cost. The report separates preheader and other
+outside steps from the traversal, including calls made outside the loop.
+
+The checker reconstructs descendant charges from canonical block sizes
+and complete frame paths. It requires agreement with observed steps,
+then replays at that budget and one step below. Nested calls and paths
+outside the loop depend on input values. For example, the two-transition
+fixture reaches a conflict sooner and can finish in fewer steps than
+the one-transition fixture. These results leave the general source
+resource obligations UNKNOWN.
+
+For equal-length byte arrays, the call-free path costs 12 + 11N steps
+including entry and return. The checker follows the unequal-length test's
+false edge and straight-line preheader, then counts the exit separately.
+At N = 256 the observer would truncate its event stream. This case uses
+the static path and checks the expected Boolean return at 2,828 steps
+and budget exhaustion at 2,827. The cases at lengths 0, 1 and 2 compare
+the same static calculation against complete observations.
