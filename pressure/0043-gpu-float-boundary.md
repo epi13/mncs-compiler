@@ -51,3 +51,22 @@ The [width differential](../evidence/gen10-native/binary32-ranges.json)
 found disagreements on all ten selected f32 operations, including signed
 zero equality and negative ordering. The same ten f64 controls passed.
 The generic VM and driver portions of CP-0043 remain open.
+
+## Signed binary32 interval proofs
+
+The opt-in Linux AMD64 constructor now preserves negative bounds through
+negation and branches. It can prove bounded multiplication from either
+order of the comparisons enclosing a factor in [-1, 1]. Addition of
+opposite signs and subtraction of like signs cannot overflow. The emitted
+arithmetic still runs and may produce either signed zero.
+
+The [signed replay](../evidence/gen10-native/binary32-signed.json) compared
+43 programs on 460 input pairs each with the prior constructor. All 19,780
+results matched, including 7,362 expected traps. Static finiteness checks
+fell from 165 to 140 across these programs. The earlier arithmetic matrix
+retained its result digest and 220 traps while dropping seven checks.
+
+The pinned VM differential still disagrees on all ten binary32 cases.
+The ten binary64 controls agree. These results cover the executable
+identified by the [width differential](../evidence/gen10-native/binary32-ranges.json),
+not the new native VM launcher. CP-0043 remains open.

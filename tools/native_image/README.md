@@ -982,6 +982,29 @@ exit codes and output bytes per program. The baseline measures the older
 constructor while still checking every result against the numeric oracle.
 The current replay additionally enforces the expected guard count.
 
+### Signed binary32 intervals
+
+A lower bound of -1 and an upper bound of 1 establish a safe factor
+in either comparison order. Negation flips the bounds. A divisor at
+most -1 is safe for every finite numerator. Opposite signs bound a sum
+by the larger operand magnitude, as do like signs for subtraction.
+Neither proof implies a nonzero result. A following division still
+checks possible cancellation and underflow.
+
+For the [signed replay](../../evidence/gen10-native/binary32-signed.json),
+use the constructor built from compiler revision `05d9cf3` as BASELINE.
+Use the signed constructor built with the same subnormal parent as CURRENT.
+
+```sh
+python3 -B tools/native_image/check_binary32_signed.py --baseline "$BASELINE"
+python3 -B tools/native_image/check_binary32_signed.py "$CURRENT"
+```
+
+Both commands compare exit codes and exact bytes with an independent
+numeric calculation. The second also checks guard counts. The suite
+includes adjacent binary32 values on either side of -1, both zeros,
+small subnormals, finite extremes, infinities and NaNs.
+
 ## Rebuilding with a smaller installed transport
 
 On Linux AMD64, use the verified subnormal stage3 ELF and its pinned VM.

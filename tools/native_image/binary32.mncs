@@ -56,14 +56,36 @@ fn start(values: vm.VmValueList) -> (result: Code) {
 // 5..131 magnitude at most 2^(tag-4). A power-of-two ceiling is
 // representable through 2^127, so nearest rounding cannot exceed it.
 fn number(tag: byte) -> (result: bool) {
-    return tag == 1 || (tag >= 3 && tag <= 138);
+    return tag == 1 || (tag >= 3 && tag <= 147);
 }
 // 132 nonzero, 133 |x| >= 1, 134 nonnegative, 135 |x| <= 1,
 // 136 positive, 137 x >= 1, 138 0 < x <= 1. Both zeros compare equal.
-fn large(t: byte) -> (result: bool) { return t == 4 || t == 133 || t == 137; }
-fn nonzero(t: byte) -> (result: bool) { return large(t) || t == 132 || t == 136 || t == 138; }
-fn small(t: byte) -> (result: bool) { return t == 3 || t == 4 || t == 135 || t == 138; }
+// 139 exactly -1, 140 nonpositive, 141 negative, 142 x <= -1,
+// 143 -1 <= x < 0, 144 -1 <= x <= 0, 145 0 <= x <= 1.
+// 146 x >= -1, 147 x <= 1. A second comparison can close the interval.
+fn large(t: byte) -> (result: bool) { return t == 4 || t == 133 || t == 137 || t == 139 || t == 142; }
 fn positive(t: byte) -> (result: bool) { return t == 4 || t == 136 || t == 137 || t == 138; }
+fn negative(t: byte) -> (result: bool) { return t == 139 || t == 141 || t == 142 || t == 143; }
+fn nonzero(t: byte) -> (result: bool) { return positive(t) || negative(t) || t == 132 || t == 133; }
+fn small(t: byte) -> (result: bool) {
+    return t == 3 || t == 4 || t == 135 || t == 138 || t == 139 || t == 143 || t == 144 || t == 145;
+}
+fn nonnegative(t: byte) -> (result: bool) { return positive(t) || t == 134 || t == 145 || t == 3; }
+fn nonpositive(t: byte) -> (result: bool) { return negative(t) || t == 140 || t == 144 || t == 3; }
+// Negation preserves all unsigned magnitude facts, including either zero.
+fn opposite(t: byte) -> (result: byte) {
+    if t == 4 { return 139; }
+    if t == 139 { return 4; }
+    if t == 134 { return 140; }
+    if t == 140 { return 134; }
+    if t == 146 { return 147; }
+    if t == 147 { return 146; }
+    if t == 145 { return 144; }
+    if t == 144 { return 145; }
+    if t >= 136 && t <= 138 { return (t as u64 + 5) as byte; }
+    if t >= 141 && t <= 143 { return (t as u64 - 5) as byte; }
+    return t;
+}
 fn ceiling(t: byte) -> (result: u64) {
     if small(t) { return 0; }
     if t >= 5 && t <= 131 { return (t as u64) - 4; }
@@ -72,7 +94,7 @@ fn ceiling(t: byte) -> (result: u64) {
 // Normalize comparisons to the operand being narrowed. Equality can
 // copy a magnitude fact but cannot distinguish the two signed zeros.
 fn narrow(t: byte, other: byte, op: u64, left: bool, truth: bool) -> (result: byte) {
-    if t == 3 || t == 4 { return t; }
+    if t == 3 || t == 4 || t == 139 { return t; }
     let equal: bool = (op == 1 && truth) || (op == 2 && !truth);
     if equal {
         if other == 1 { return t; }
@@ -83,26 +105,38 @@ fn narrow(t: byte, other: byte, op: u64, left: bool, truth: bool) -> (result: by
     let strict: bool = (op == 3 || op == 5) == truth;
     if op <= 2 {
         if other == 3 && !nonzero(t) {
+            if t == 145 { return 138; }
+            if t == 144 { return 143; }
             if t == 134 { return 136; }
+            if t == 140 { return 141; }
             return 132;
         }
         return t;
     }
     if other == 3 {
-        if !below {
-            if large(t) { return 137; }
-            if strict || nonzero(t) {
-                if small(t) { return 138; }
-                return 136;
-            }
-            return 134;
+        if (below && nonnegative(t)) || (!below && nonpositive(t)) { return 3; }
+        if large(t) { return select(below,142,137) as byte; }
+        let bounded: bool = small(t) || (below && t == 146) || (!below && t == 147);
+        if strict || nonzero(t) {
+            if bounded { return select(below,143,138) as byte; }
+            return select(below,141,136) as byte;
         }
-        if strict && !nonzero(t) { return 132; }
+        if bounded { return select(below,144,145) as byte; }
+        return select(below,140,134) as byte;
     }
     if other == 4 {
         if !below { return 137; }
         if positive(t) { return 138; }
-        if t == 134 { return 135; }
+        if nonnegative(t) { return 145; }
+        if t == 146 { return 135; }
+        if t == 1 { return 147; }
+    }
+    if other == 139 {
+        if below { return 142; }
+        if negative(t) { return 143; }
+        if nonpositive(t) { return 144; }
+        if t == 147 { return 135; }
+        if t == 1 { return 146; }
     }
     return t;
 }
@@ -119,6 +153,7 @@ fn arithmetic(op: u64, same: bool, a: byte, b: byte) -> (result: Fact) {
         // establishes the unit fact for subsequent instructions.
         if same { return Fact { tag: 4, check: !nonzero(a) }; }
         if b == 4 { return Fact { tag: a, check: false }; }
+        if b == 139 { return Fact { tag: opposite(a), check: false }; }
         if a == 3 && nonzero(b) { return zero; }
         if large(b) {
             if small(a) { return Fact { tag: 135, check: false }; }
@@ -130,7 +165,9 @@ fn arithmetic(op: u64, same: bool, a: byte, b: byte) -> (result: Fact) {
     if op == 3 {
         if a == 3 || b == 3 { return zero; }
         if a == 4 { return Fact { tag: b, check: false }; }
+        if a == 139 { return Fact { tag: opposite(b), check: false }; }
         if b == 4 { return Fact { tag: a, check: false }; }
+        if b == 139 { return Fact { tag: opposite(a), check: false }; }
         if small(a) && small(b) { return Fact { tag: 135, check: false }; }
         if small(a) || small(b) {
             if ceiling(a) + ceiling(b) <= 127 { return bound(ceiling(a) + ceiling(b)); }
@@ -139,16 +176,15 @@ fn arithmetic(op: u64, same: bool, a: byte, b: byte) -> (result: Fact) {
         if ceiling(a) <= 127 && ceiling(b) <= 127 { return bound(ceiling(a) + ceiling(b)); }
         return unknown;
     }
-    if op == 2 && (same || (a == 4 && b == 4)) { return zero; }
+    if op == 2 && (same || (a == b && (a == 4 || a == 139))) { return zero; }
     if b == 3 { return Fact { tag: a, check: false }; }
-    if a == 3 {
-        // 0 - 1 is not +1. Retain only a magnitude ceiling.
-        if op == 2 && b == 4 { return bound(1); }
-        if op == 2 && b == 134 { return Fact { tag: 1, check: false }; }
-        if op == 2 && b == 136 { return Fact { tag: 132, check: false }; }
-        if op == 2 && b == 137 { return Fact { tag: 133, check: false }; }
-        if op == 2 && b == 138 { return Fact { tag: 135, check: false }; }
-        return Fact { tag: b, check: false };
+    let rhs: byte = select(op == 2,opposite(b),b);
+    if a == 3 { return Fact { tag: rhs, check: false }; }
+    // Opposing signs cannot exceed the larger input magnitude. Do not
+    // claim nonzero: exact cancellation and rounded zeros are possible.
+    if (nonnegative(a) && nonpositive(rhs)) || (nonpositive(a) && nonnegative(rhs)) {
+        if small(a) && small(rhs) { return Fact { tag: 135, check: false }; }
+        return Fact { tag: 1, check: false };
     }
     let x: u64 = ceiling(a);
     let y: u64 = ceiling(b);
