@@ -955,12 +955,24 @@ accept the listener closes. The connector prints the received response on
 local stdout. Application diagnostics stay local. A failed entry sends no
 application output. Ordinary applications retain their stdin/stdout behavior.
 
-Each sender half-closes after its message. Each receiver reads to EOF and
+Each sender half-closes after its message. By default each receiver reads to EOF and
 rejects oversize input before delivery. The server uses its descriptor's
 stdin limit (default 1024). Network output and connector response limits are
 4096 bytes. Accept, connect, read and write phases each have a 30-second
 budget. These limits do not bound compilation or guest execution. A peer
 can observe a partial write on transport failure. No automatic retry occurs.
+
+For protocols where the peer keeps writing open while waiting for a reply,
+set `"tcp_frame_end": [13, 10, 13, 10]` in the receiving descriptor to end
+at the first CRLF CRLF sequence. Any nonempty marker of up to 32 bytes that
+fits the receive limit is allowed. The listener applies it to the request,
+the connector to the response. The received frame includes the marker.
+The sender still supplies all bytes itself. No delimiter is appended.
+EOF before the marker and reaching the byte cap without a complete marker
+both fail with exit 3. A complete marker ending exactly at the cap succeeds.
+Only one frame is delivered. Bytes following it are discarded and the
+connection is never reused. This example suits bodyless Web requests only.
+Protocols with bodies, escaping or pipelining need their own framing.
 
 Use a trusted local machine. Loopback does not authenticate clients. Other
 host grants, environment imports, launchers, DNS names and non-loopback

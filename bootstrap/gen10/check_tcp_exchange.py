@@ -1,5 +1,6 @@
 """Drive two real MNCS applications over an ephemeral IPv4 loopback endpoint."""
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import selectors
@@ -22,8 +23,8 @@ def command(name, *args):
 
 
 @contextmanager
-def server():
-    process = subprocess.Popen(command("server", listen, "127.0.0.1:0"),
+def server(name="server"):
+    process = subprocess.Popen(command(name, listen, "127.0.0.1:0"),
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, bufsize=0)
     try:
@@ -77,3 +78,63 @@ with tempfile.TemporaryDirectory() as cache:
             else:
                 assert response == answer and proc.returncode == 0, err[:500]
     print("Verified split writes, oversize refusal and six grant controls")
+
+    # Reuse the unmodified Web applications. Only the receive contract changes.
+    def framed(name, end, **changes):
+        base = web / "examples/tcp"
+        spec = json.loads((base / (name + ".json")).read_bytes())
+        source = base / spec["source"]
+        (Path(cache) / source.name).write_bytes(source.read_bytes())
+        spec.update(tcp_frame_end=list(end), **changes)
+        stem = Path(cache) / ("framed-" + name)
+        stem.with_suffix(".json").write_text(json.dumps(spec))
+        return str(stem)
+
+    end = b"\r\n\r\n"
+    request = b"GET /health HTTP/1.1\r\nHost: h" + end
+    for marker, changes in [(b"", {}), (bytes(33), {}), (end, {"stdin_limit": 3}),
+                             (end, {"tcp_exchange": None})]:
+        bad = framed("server", marker, **changes)
+        r = subprocess.run(command(bad, listen, "127.0.0.1:0"), input=b"",
+                           capture_output=True, timeout=15)
+        assert r.returncode == 2 and b"tcp_listen ready" not in r.stderr, r.stderr
+
+    name = framed("server", end, stdin_limit=len(request))
+    for payload, error in [(request, None), (request[:-1], b"incomplete TCP frame"),
+                           (b"x" * len(request), b"exceeds byte limit")]:
+        with server(name) as (proc, port):
+            with socket.create_connection(("127.0.0.1", port), timeout=60) as peer:
+                peer.sendall(payload[:-2])
+                peer.sendall(payload[-2:])
+                if error == b"incomplete TCP frame":
+                    peer.shutdown(socket.SHUT_WR)
+                # Success must not depend on EOF, even at the exact byte cap.
+                with peer.makefile("rb") as stream:
+                    response = stream.read(4097)
+            out, err = proc.communicate(timeout=60)
+            assert not out
+            if error:
+                assert not response and proc.returncode == 3 and error in err, err
+            else:
+                assert proc.returncode == 0 and response == expected, (err, response)
+
+    # The connector also finishes before peer EOF. Include a binary marker
+    # with overlapping prefixes and verify only the first frame is delivered.
+    client = framed("client", b"\x00a\x00a")
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        listener.settimeout(120)
+        endpoint = "127.0.0.1:" + str(listener.getsockname()[1])
+        with subprocess.Popen(command(client, connect, endpoint), stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+            try:
+                with listener.accept()[0] as peer:
+                    peer.settimeout(60)
+                    with peer.makefile("rb") as stream:
+                        assert stream.read(4097) == request
+                    peer.sendall(b"reply\x00a\x00a\x00a")
+                    out, err = proc.communicate(timeout=15)
+                    assert proc.returncode == 0 and out == b"reply\x00a\x00a", (out, err)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+    print("Verified both framing directions, exact cap, truncation, overflow and descriptor refusals")

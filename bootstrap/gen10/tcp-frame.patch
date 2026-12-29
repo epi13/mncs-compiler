@@ -1,0 +1,105 @@
+--- a/crates/mncs-cli/src/main.rs
++++ b/crates/mncs-cli/src/main.rs
+@@ -761,6 +761,8 @@
+     #[serde(default)]
+     tcp_exchange: Option<String>,
+     #[serde(default)]
++    tcp_frame_end: Option<Vec<u8>>,
++    #[serde(default)]
+     libraries: Vec<String>,
+     /// Environment is opt-in and allow-listed.  A host process often has
+     /// more variables than the bounded application record admits; silently
+@@ -1429,6 +1431,16 @@
+         )
+         .collect::<BTreeSet<_>>();
+     let mut granted_capabilities = granted_capabilities;
++    if let Some(end) = descriptor.tcp_frame_end.as_deref() {
++        let limit = match descriptor.tcp_exchange.as_deref() {
++            Some("tcp_listen") => descriptor.stdin_limit.unwrap_or(APPLICATION_CONTEXT_DEFAULT_STDIN),
++            Some("tcp_connect") => APPLICATION_CONTEXT_MAX_STDIN,
++            _ => return native_application_usage("tcp_frame_end requires TCP exchange"),
++        };
++        if end.is_empty() || end.len() > 32 || end.len() > limit {
++            return native_application_usage("tcp_frame_end must fit the input and contain 1-32 bytes");
++        }
++    }
+     if descriptor.tcp_exchange.is_some() || options.tcp.is_some() {
+         let Some(grant) = options.tcp else {
+             return native_application_usage("TCP descriptor requires an explicit endpoint grant");
+@@ -1563,7 +1575,7 @@
+     let request = if let Some(grant) = options.tcp.filter(|g| g.role == "tcp_listen") {
+         let limit = descriptor.stdin_limit.unwrap_or(APPLICATION_CONTEXT_DEFAULT_STDIN);
+         match grant.accept().and_then(|s| {
+-            let bytes = tcp_exchange::receive(&s, limit)?;
++            let bytes = tcp_exchange::receive(&s, limit, descriptor.tcp_frame_end.as_deref())?;
+             accepted = Some(s);
+             Ok(bytes)
+         }) {
+@@ -1698,7 +1710,7 @@
+         }
+     }
+     let stdout = match options.tcp {
+-        Some(grant) if exit_code == 0 => match tcp_exchange::publish(grant, accepted, &stdout) {
++        Some(grant) if exit_code == 0 => match tcp_exchange::publish(grant, accepted, &stdout, descriptor.tcp_frame_end.as_deref()) {
+             Ok(bytes) => bytes,
+             Err(e) => {
+                 eprintln!("error: TCP exchange failed: {e}");
+--- a/crates/mncs-cli/src/tcp_exchange.rs
++++ b/crates/mncs-cli/src/tcp_exchange.rs
+@@ -55,7 +55,11 @@
+         .ok_or_else(|| io::ErrorKind::TimedOut.into())
+ }
+
+-pub(super) fn receive(mut stream: &TcpStream, limit: usize) -> io::Result<Vec<u8>> {
++pub(super) fn receive(
++    mut stream: &TcpStream,
++    limit: usize,
++    frame_end: Option<&[u8]>,
++) -> io::Result<Vec<u8>> {
+     let deadline = Instant::now() + WAIT;
+     let mut bytes = vec![0; limit + 1];
+     let mut used = 0;
+@@ -63,11 +67,25 @@
+         stream.set_read_timeout(Some(remaining(deadline)?))?;
+         let n = stream.read(&mut bytes[used..])?;
+         if n == 0 {
++            if frame_end.is_some() {
++                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "incomplete TCP frame"));
++            }
+             bytes.truncate(used);
+             return Ok(bytes);
+         }
++        if let Some(end) = frame_end {
++            // Only a suffix of the previous read can start a new match.
++            let start = used.saturating_sub(end.len() - 1);
++            if let Some(offset) = bytes[start..used + n].windows(end.len()).position(|w| w == end) {
++                let size = start + offset + end.len();
++                if size <= limit {
++                    bytes.truncate(size);
++                    return Ok(bytes);
++                }
++            }
++        }
+         used += n;
+-        if used > limit {
++        if used > limit || (frame_end.is_some() && used == limit) {
+             return Err(io::Error::new(
+                 io::ErrorKind::InvalidData,
+                 "TCP input exceeds byte limit",
+@@ -80,6 +98,7 @@
+     grant: Grant,
+     accepted: Option<TcpStream>,
+     mut bytes: &[u8],
++    frame_end: Option<&[u8]>,
+ ) -> io::Result<Vec<u8>> {
+     if bytes.len() > super::APPLICATION_CONTEXT_MAX_STDIN {
+         return Err(io::Error::new(
+@@ -103,7 +122,7 @@
+     }
+     stream.shutdown(Shutdown::Write)?;
+     if grant.role == "tcp_connect" {
+-        receive(&stream, super::APPLICATION_CONTEXT_MAX_STDIN)
++        receive(&stream, super::APPLICATION_CONTEXT_MAX_STDIN, frame_end)
+     } else {
+         Ok(Vec::new())
+     }
