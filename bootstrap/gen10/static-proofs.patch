@@ -3087,7 +3087,7 @@
 +                    && constant(b)
 +                        .is_some_and(|v| v < u64::from(*n) || (strict && v == u64::from(*n)))
 +            }),
-+            crate::SequenceBound::UpTo(_)
++            crate::SequenceBound::UpTo(_) | crate::SequenceBound::UpToParam(_)
 +                if guarded_slot() == Some(true) || below(index) || last(index) || within_minimum => true,
 +            crate::SequenceBound::UpTo(cap) => {
 +                // start < length proves the zero fallback valid. The independent

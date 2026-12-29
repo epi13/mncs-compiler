@@ -7,6 +7,10 @@ import tempfile
 
 source = Path(__file__).with_name("guarded_sequences.mncs").read_text()
 mutations = [
+    ("generic", "i >= v.len", "i > v.len"),
+    ("generic", "v.len", "other.len"),
+    ("generic", "||", "&&"),
+    ("generic", "v[i]", "other[i]"),
     ("exact", "a.len != 3", "a.len == 3"),
     ("exact", "a.len != 3", "b.len != 3"),
     ("exact", "a.len != 3", "a.len != 2"),
@@ -60,7 +64,7 @@ def check(path, unknown=None):
             assert row["status"] == "PASS" and row["freshness"] == "current", row
             assert row["method"] == "language-guarded-sequence-range"
             assert any(":block:" in d for d in row["dependencies"])
-    assert seen == {"read", "update", "window", "scan", "fixed", "exact", "reversed", "minimum"}
+    assert seen == {"read", "update", "window", "scan", "fixed", "exact", "reversed", "minimum", "generic"}
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -68,11 +72,11 @@ with tempfile.TemporaryDirectory() as tmp:
     path.write_text(source)
     check(path)
     for name, old, new in mutations:
-        start = source.index("fn " + name + "(")
+        start = source.index("fn " + name + ("<" if name == "generic" else "("))
         assert old in source[start:]
         path.write_text(source[:start] + source[start:].replace(old, new, 1))
         check(path, name)
-print("8 guarded accesses and 34 missing-premise controls passed")
+print("9 guarded accesses and 38 missing-premise controls passed")
 
 # The third window iteration selects slot zero, so the sum is 20+30+10.
 with tempfile.TemporaryDirectory() as tmp:

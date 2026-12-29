@@ -65,3 +65,8 @@ fn minimum(a: [u64; up_to 8]) -> (result: u64) {
 
 fn third() -> (result: u64) { return exact([10,20,30], [], false); }
 fn fewer() -> (result: u64) { return exact([10,20], [], false); }
+
+fn generic<N: Nat>(v: [byte; up_to N], other: [byte; up_to N], i: u64, limit: u64) -> (result: byte) {
+    if i >= v.len || i >= limit { return 0; }
+    return v[i];
+}
