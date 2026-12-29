@@ -9,13 +9,13 @@ fi
 tools=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-gzip -dc -- "$1" | head -c 32816005 >"$work/full.c"
+gzip -dc -- "$1" | head -c 32819726 >"$work/full.c"
 digest=$(sha256sum <"$work/full.c")
 flags=()
 case ${digest%% *} in
-    99aa02c761d3f446c515d85e27197aa147eb0997774244210b754036e330f2f0)
+    d9fad1d271d87ee0813f78dfb1bdff2998634571932ad977d2ef82ee4904d1da|99aa02c761d3f446c515d85e27197aa147eb0997774244210b754036e330f2f0)
         flags=(-DMNCS_PROFILE_DISPATCH -DMNCS_BINARY64) ;;
-    aeb2d730e50381ae7bcd0429ad8fb580a13a60ff474be28f27ab6421a2f1ea49)
+    d0b5433d143cb75afff9fd5d6cd5915fdf838e33f609026ea86d84fabdd9f5f9|aeb2d730e50381ae7bcd0429ad8fb580a13a60ff474be28f27ab6421a2f1ea49)
         flags=(-DMNCS_PROFILE_DISPATCH) ;;
     *)
 [[ ${digest%% *} == 37d3364e631a056d5bf1c04651056badfd6d5b14a0da6fdfd054850fc41e590c ||

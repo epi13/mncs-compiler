@@ -683,16 +683,20 @@ refusal. Use an independently trusted pin for admission. The regression
 derives pins from freshly built test images to exercise both stages.
 
 `MNCSFP01` identifies the binary64 profile. It uses wide instruction rows
-and callable tag 43. The loader checks the payload digest after the emitter
+and callable tag 43 for f64 or 44 for Boolean results. The loader checks the payload digest after the emitter
 checks the profile. Literal bits travel in the immediate word. These images
 cannot be executed by the ordinary VM loader. Supported functions have
-zero to sixteen f64 arguments and one f64 result, a straight-line body
-and an empty failure block. The emitter accepts only finite constants and
-scalar addition, subtraction, multiplication and division. It requires
+zero to sixteen f64 arguments, one f64 or Boolean result, a straight-line
+body and an empty failure block. The emitter accepts finite constants,
+addition, subtraction, multiplication, division, negation, six ordered
+comparisons and eager selection between f64 values. It requires
 unique destinations, defined operands and at most 64 physical slots.
 The 4096-byte executable budget still applies.
 
 The executable reads little-endian binary64 words and returns one word.
+Boolean output is a canonical little-endian u64 zero or one. Comparisons
+consume only checked finite operands. Negation toggles the sign bit and
+selection copies the chosen bits, preserving signed zeros.
 Short reads exit 1. A nonfinite input or result, including division by either
 zero, exits 2 without output. Linux process entry supplies the default SSE2
 rounding mode and masked exceptions. Every input is checked, including unused
@@ -701,6 +705,15 @@ emitter omits result checks for self-subtraction, sums and differences of
 two magnitudes at most one, multiplication by a magnitude at most one, and
 division by a magnitude at least one. Zero and subnormal inputs remain
 possible in the small-magnitude class. No reassociation or fusion is used.
+
+A comparison against a constant of magnitude at least one can establish
+that bound for the selected divisor. For example,
+`1.0 / select(a >= 1.0, a, 1.0)` needs only the input check. Both arms
+are evaluated before selection, so `select(a >= 1.0, 1.0 / a, 1.0)`
+must still trap at zero. The regression varies the comparison predicate,
+operand order, selected arm and sign of the threshold. This refinement
+requires the same SSA slot as the comparison and a directly defined
+constant. It cannot transfer a bound to a different argument.
 
 For direct source files, add `--export-c exports/full.c` to the dedicated
 source-stage build. The reviewed Linux export can be relinked as follows.

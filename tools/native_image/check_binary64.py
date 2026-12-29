@@ -14,8 +14,31 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "tests/fixtures/native_binary64.mncs"
 TARGET = "mncs:0.2:function:mncs.compiler.live.native_binary64::"
+
+
+def eager(a):
+    value = 1 / a
+    return value if not math.isfinite(value) or a >= 1 else 1.
+
+
+def computed(a, b):
+    value = a * b
+    return value < 1 if math.isfinite(value) else math.nan
+
+
 # Number of exponent tests, including all input checks.
 CASES = {
+    "equal": (operator.eq, 2, 2), "unequal": (operator.ne, 2, 2),
+    "less": (operator.lt, 2, 2), "at_most": (operator.le, 2, 2),
+    "greater": (operator.gt, 2, 2), "at_least": (operator.ge, 2, 2),
+    "minimum": (lambda a, b: a if a < b else b, 2, 2),
+    "guarded": (lambda a: 1 / (a if a >= 1 else 1), 1, 1),
+    "reversed": (lambda a: 1 / (1 if 1 > a else a), 1, 1),
+    "eager": (eager, 1, 2),
+    "foreign": (lambda a, b: 1 / (b if a >= 1 else 1), 2, 3),
+    "tiny": (lambda a: 1 / (a if a > 0 else 1), 1, 2),
+    "invert": (operator.neg, 1, 1),
+    "computed": (computed, 2, 3),
     "add": (operator.add, 2, 3), "sub": (operator.sub, 2, 3),
     "mul": (operator.mul, 2, 3), "div": (operator.truediv, 2, 3),
     "half": (lambda a: a * 0.5, 1, 1), "scale": (lambda a: a / 2, 1, 1),
@@ -50,7 +73,7 @@ def check(exe, fn, arity):
             value = fn(*args) if all(map(math.isfinite, args)) else math.nan
         except ZeroDivisionError:
             value = math.nan
-        expected = (0, struct.pack("<d", value)) if math.isfinite(value) else (2, b"")
+        expected = (0, struct.pack("<Q" if type(value) is bool else "<d", value)) if math.isfinite(value) else (2, b"")
         result = subprocess.run([exe], input=struct.pack("<" + "d"*arity, *args),
                                 capture_output=True, timeout=3, env={"PATH": ""})
         if (result.returncode, result.stdout) != expected:
@@ -65,14 +88,14 @@ def check(exe, fn, arity):
 
 
 def run(root, compiler, emitter, direct):
-    def compile_case(name):
+    def compile_case(name, source=SOURCE):
         path = root / (name + ".image")
-        command = [compiler, TARGET+name, path, SOURCE]
+        command = [compiler, TARGET+name, path, source]
         if not direct:
             command[:0] = [ROOT / "tools/compile_sources.sh", "--binary64"]
         result = subprocess.run(command, capture_output=True, timeout=120,
                                 env={"PATH": ""} if direct else None)
-        if name not in CASES:
+        if source == SOURCE and name not in CASES:
             if result.returncode != 1 or path.exists() or (not direct and b"image refused" not in result.stderr):
                 raise ValueError((name, result))
             return None
@@ -101,6 +124,19 @@ def run(root, compiler, emitter, direct):
                           runs=runs, traps=traps)
         if emit(image, bytes(32)) or emit(b"MNCSVM01"+image[8:], pin):
             raise ValueError("wrong pin or profile admitted")
+        if name in ("equal", "minimum"):
+            # Rewrite the result contract, comparison type, operand or predicate
+            # without leaving a digest mismatch to mask a type-check failure.
+            changes = [(len(image)-16, 43 if name == "equal" else 44),
+                       (136, 3082), (124, 7), (118, 2)]
+            if name == "minimum":
+                changes.extend([(150, 0), (152, 2), (154, 2)])
+            for offset, word in changes:
+                bad = bytearray(image)
+                struct.pack_into("<H", bad, offset, word)
+                bad[8:40] = sha256(bad[40:]).digest()
+                if emit(bad, bad[8:40]):
+                    raise ValueError((name, offset, "invalid comparison admitted"))
         if name in ("add", "constant"):
             # Reseal well-sized corruptions to exercise semantic admission.
             changes = [(114, 26), (116, 0), (118, 63), (124, 5), (136, 1027)] if name == "add" else [
@@ -113,6 +149,53 @@ def run(root, compiler, emitter, direct):
                     raise ValueError((name, offset, "invalid image admitted"))
     for name in ("wrong", "mixed", "trig"):
         compile_case(name)
+    # Compile all predicate, operand-order and selected-arm combinations.
+    # The other arm is 1.0, so the selected divisor is at least one iff
+    # the variable arm proves that lower bound, including equality.
+    predicates = [("==", operator.eq), ("!=", operator.ne), ("<", operator.lt),
+                  ("<=", operator.le), (">", operator.gt), (">=", operator.ge)]
+    source = root / "matrix.mncs"
+    for i, (symbol, predicate) in enumerate(predicates):
+        for reverse in (False, True):
+            for yes in (False, True):
+                name = f"guard_{i}_{int(reverse)}_{int(yes)}"
+                left, right = ("1.0", "a") if reverse else ("a", "1.0")
+                arms = "a, 1.0" if yes else "1.0, a"
+                source.write_text(
+                    "mncs 0.19; module mncs.compiler.live.native_binary64;\n"
+                    f"fn {name}(a: f64) -> (result: f64) {{ "
+                    f"return 1.0 / select({left} {symbol} {right}, {arms}); }}\n")
+                image = compile_case(name, source)
+                # Mirror every unit literal and reseal the payload to test
+                # upper bounds at -1, including the equality predicates.
+                original = image
+                for negative in (False, True):
+                    key = name + ("_negative" if negative else "")
+                    bound = -1. if negative else 1.
+                    image = bytearray(original)
+                    for pos in range(114, len(image)-24, 32):
+                        if image[pos] == 26:
+                            if struct.unpack_from("<d", image, pos+24)[0] != 1.:
+                                raise ValueError("expected unit literal")
+                            struct.pack_into("<d", image, pos+24, bound)
+                    image[8:40] = sha256(image[40:]).digest()
+                    pin = sha256(image[40:]).digest()
+                    code = emit(image, pin)
+                    lower = ((i == 0) == yes if i < 2 else (predicate(2., 1.) != reverse) == (yes != negative))
+                    guards = code.count(bytes.fromhex("4889c248d1e248c1ea3581faff070000"))
+                    if guards != 2 - int(lower):
+                        raise ValueError((name, guards, lower))
+                    exe = root / key
+                    exe.write_bytes(code)
+                    exe.chmod(0o500)
+
+                    def oracle(a):
+                        condition = predicate(bound, a) if reverse else predicate(a, bound)
+                        return bound / (a if condition == yes else bound)
+
+                    runs, traps = check(exe, oracle, 1)
+                    rows[key] = dict(pin=pin.hex(), elf=sha256(code).hexdigest(),
+                                      guards=guards, runs=runs, traps=traps)
     return rows
 
 

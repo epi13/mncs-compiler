@@ -103,10 +103,10 @@ fn auxiliary(s: Image, x: vm.VmInstruction) -> (result: u64) {
 fn instruction(s: Image, x: vm.VmInstruction) -> (result: Image) {
     let op: u64 = x.opcode;
     let a: Args = collect(x.inputs);
-    if s.binary64 && op != 26 && op != 27 { return Image { ..s, ok: false }; }
+    if s.binary64 && op != 12 && op != 26 && op != 27 && op != 28 && !(op == 29 && x.op_code == 3) { return Image { ..s, ok: false }; }
     let indirect: bool = op == 13 || op == 16 || op == 19 || op == 31;
     if x.result >= s.slots || s.ni >= 128 || !ssa.id_list_empty(a.rest) || (op != 13 && !vm.vm_nat_list_empty(x.callee_nat_args))
-        || !(indirect || (s.binary64 && (op == 26 || op == 27)) || (op >= 1 && op <= 5) || op == 8 || op == 10 || op == 11 || op == 12 || op == 14 || op == 15 || op == 18)
+        || !(indirect || (s.binary64 && op >= 26 && op <= 29) || (op >= 1 && op <= 5) || op == 8 || op == 10 || op == 11 || op == 12 || op == 14 || op == 15 || op == 18)
         || (!indirect && (a.n > 3 || a.ids[0] >= s.slots || a.ids[1] >= s.slots || a.ids[2] >= s.slots)) {
         return Image { ..s, ok: false };
     }
@@ -276,10 +276,11 @@ fn float_inputs(values: vm.VmValueList) -> (result: bool) {
     return vm.vm_value_list_empty(rest);
 }
 
-fn float_entry(functions: vm.VmFunctionList) -> (result: bool) {
+fn float_entry(functions: vm.VmFunctionList) -> (result: u64) {
     return match functions {
-        VFNil => false,
-        VFCons { head: h, tail: t } => h.result_type.kind == 10 && float_inputs(h.inputs)
+        VFNil => 0,
+        VFCons { head: h, tail: t } => select(float_inputs(h.inputs),
+            select(h.result_type.kind == 10,43,select(h.result_type.kind == 1,44,0)),0)
     };
 }
 
@@ -291,7 +292,8 @@ fn layout(v: vm.VmEmitResult, target: decl.SemanticIdentity, compact: bool, bina
     let args: u64 = code + v.instruction_count * select(compact,18,32);
     let blank: [byte; 4096] = [0;4096];
     let magic: [byte; up_to 8] = [77,78,67,83,select(binary64,70,86) as byte,select(binary64,80,77) as byte,48,49];
-    if binary64 && (v.function_count != 1 || !float_entry(v.functions) || v.block_count != 2 || v.instruction_count > 64) { return []; }
+    let profile: u64 = select(binary64,float_entry(v.functions),42);
+    if binary64 && (v.function_count != 1 || profile == 0 || v.block_count != 2 || v.instruction_count > 64) { return []; }
     let init: Image = Image { binary64: binary64, data: copy_span(blank,0,magic,0,8), ok: true, functions: v.functions,
         nf: 0, nb: 0, ni: 0, na: 0, nt: 0, block_at: blocks, inst_at: code, arg_at: args, slots: select(compact,256,64), seen: [false;64], regions: [0;64] };
     let raw: Image = write_fn(init,v.functions);
@@ -299,7 +301,7 @@ fn layout(v: vm.VmEmitResult, target: decl.SemanticIdentity, compact: bool, bina
     let end: u64 = call + 24 + raw.nt * 8;
     if !raw.ok || raw.nf != v.function_count || raw.nb != v.block_count || raw.ni != v.instruction_count || end > 4096 { return []; }
     let sizes: Image = row(raw,40,[raw.nf,raw.nb,raw.ni + select(raw.slots == 256,32768,0),raw.na,1,raw.nt]);
-    let entry: Image = row(sizes,call + 8,[select(binary64,43,42),0,0,0,resolve(v.functions,target,vm.VmNatArgList.NANil)]);
+    let entry: Image = row(sizes,call + 8,[profile,0,0,0,resolve(v.functions,target,vm.VmNatArgList.NANil)]);
     if !entry.ok { return []; }
     iterate i up_to 32 carrying out: Image = entry {
         if i >= raw.nt { return seal(out,end); }

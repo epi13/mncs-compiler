@@ -15,3 +15,18 @@ fn constant() -> (result: f64) { return 0.5 + 0.25; }
 fn wrong(a: u64) -> (result: u64) { return a + 1; }
 fn mixed(a: f64, b: u64) -> (result: f64) { return a * 0.5; }
 fn trig(a: f64) -> (result: f64) { return sin(a); }
+
+fn equal(a: f64, b: f64) -> (result: bool) { return a == b; }
+fn unequal(a: f64, b: f64) -> (result: bool) { return a != b; }
+fn less(a: f64, b: f64) -> (result: bool) { return a < b; }
+fn at_most(a: f64, b: f64) -> (result: bool) { return a <= b; }
+fn greater(a: f64, b: f64) -> (result: bool) { return a > b; }
+fn at_least(a: f64, b: f64) -> (result: bool) { return a >= b; }
+fn minimum(a: f64, b: f64) -> (result: f64) { return select(a < b, a, b); }
+fn guarded(a: f64) -> (result: f64) { return 1.0 / select(a >= 1.0, a, 1.0); }
+fn reversed(a: f64) -> (result: f64) { return 1.0 / select(1.0 > a, 1.0, a); }
+fn eager(a: f64) -> (result: f64) { return select(a >= 1.0, 1.0 / a, 1.0); }
+fn foreign(a: f64, b: f64) -> (result: f64) { return 1.0 / select(a >= 1.0, b, 1.0); }
+fn tiny(a: f64) -> (result: f64) { return 1.0 / select(a > 0.0, a, 1.0); }
+fn invert(a: f64) -> (result: f64) { return neg(a); }
+fn computed(a: f64, b: f64) -> (result: bool) { return a * b < 1.0; }

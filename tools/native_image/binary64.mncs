@@ -17,12 +17,86 @@ fn finite(s: native.Code) -> (result: native.Code) {
 // or either zero unless it proves a positive lower magnitude bound.
 fn small(t: byte) -> (result: bool) { return t == 2 || t == 4; }
 
-fn operation(s: native.Code, x: bc.InstrDef) -> (result: native.Code) {
+// Tag 5 is a Boolean word. It must never enter a magnitude proof.
+fn number(t: byte) -> (result: bool) { return t >= 1 && t <= 4; }
+
+fn comparison(s: native.Code, x: bc.InstrDef) -> (result: native.Code) {
     let bad: native.Code = native.Code { ..s, ok: false };
-    if x.dst >= 64 || x.result_ty.kind != 10 || x.result_ty.bits != 64 || !x.result_ty.signed
-        || x.intent != 0 || x.arg_count != 0 || x.arg_start != 0 || x.src2 != 0
+    let op: u64 = x.op_code;
+    if !native.scalar_type(x,1) || op < 1 || op > 6 || x.imm_u64 != 0 { return bad; }
+    if !number(s.live[x.src0]) || !number(s.live[x.src1]) { return bad; }
+    // UCOMISD is ordered here because every live number is finite.
+    // SETE, SETNE, SETB, SETBE, SETA, SETAE followed by MOVZX.
+    let cc: [byte;6] = [148,149,146,150,151,147];
+    let args: native.Code = native.slot(native.slot(s,139,132,x.src0),139,148,x.src1);
+    let body: native.Code = native.append(args,[102,72,15,110,192,102,72,15,110,202,
+        102,15,46,193,15,cc[op-1],192,15,182,192]);
+    return native.save_scalar(body,x.dst,5);
+}
+
+// A selection can refine only the compared operand, and only in the
+// selected value. Never use this fact to skip checks in eager arm code.
+fn guarded(p: bc.VmProgram, end: u64, cond: u64, id: u64, truth: bool) -> (result: bool) {
+    iterate j up_to 64 carrying found: bool = false {
+        if j >= end { return false; }
+        let cmp: bc.InstrDef = p.instrs[j];
+        if cmp.dst == cond {
+            if cmp.opcode != 28 { return false; }
+            let op: u64 = cmp.op_code;
+            let left: bool = cmp.src0 == id;
+            if !left && cmp.src1 != id { return false; }
+            let lower: bool = select(left,op == 5 || op == 6,op == 3 || op == 4);
+            if (op == 1 && !truth) || (op == 2 && truth) { return false; }
+            let other: u64 = select(left,cmp.src1,cmp.src0);
+            iterate k up_to 64 carrying ok: bool = false {
+                if k >= j { return false; }
+                let v: bc.InstrDef = p.instrs[k];
+                if v.dst == other {
+                    if v.opcode != 26 { return false; }
+                    let mag: u64 = v.imm_u64 & 9223372036854775807;
+                    if mag < 4607182418800017408 || mag >= 9218868437227405312 { return false; }
+                    // Equality fixes the magnitude. Ordered comparisons must
+                    // point away from zero on the sign of the constant.
+                    if op <= 2 { return true; }
+                    return (lower == truth) == (v.imm_u64 == mag);
+                }
+                next ok = false;
+            }
+            return false;
+        }
+        next found = false;
+    }
+    return false;
+}
+
+fn choose(s: native.Code, x: bc.InstrDef, p: bc.VmProgram, at: u64) -> (result: native.Code) {
+    let bad: native.Code = native.Code { ..s, ok: false };
+    if x.op_code != 0 || x.imm_u64 != 0 || s.live[x.src0] != 5 { return bad; }
+    let a: byte = s.live[x.src1];
+    let b: byte = s.live[x.src2];
+    if !number(a) || !number(b) { return bad; }
+    let yes: bool = a >= 3 || guarded(p,at,x.src0,x.src1,true);
+    let no: bool = b >= 3 || guarded(p,at,x.src0,x.src2,false);
+    let tag: byte = select(small(a) && small(b),select(yes && no,4,2),select(yes && no,3,1)) as byte;
+    let args: native.Code = native.slot(native.slot(native.slot(s,139,180,x.src0),139,188,x.src1),139,132,x.src2);
+    return native.save_scalar(native.append(args,[72,133,246,72,15,69,199]),x.dst,tag);
+}
+
+fn operation(s: native.Code, x: bc.InstrDef, p: bc.VmProgram, at: u64) -> (result: native.Code) {
+    let bad: native.Code = native.Code { ..s, ok: false };
+    if x.dst >= 64 || x.src0 >= 64 || x.src1 >= 64 || x.src2 >= 64
+        || x.intent != 0 || x.arg_count != 0 || x.arg_start != 0 || (x.opcode != 12 && x.src2 != 0)
         || x.aux != 0 || x.aux2 != 0 { return bad; }
     if s.live[x.dst] != 0 { return bad; }
+    if x.opcode == 28 { return comparison(s,x); }
+    if x.result_ty.kind != 10 || x.result_ty.bits != 64 || !x.result_ty.signed { return bad; }
+    if x.opcode == 12 { return choose(s,x,p,at); }
+    if x.opcode == 29 {
+        if x.op_code != 3 || x.src1 != 0 || x.imm_u64 != 0 || !number(s.live[x.src0]) { return bad; }
+        // BTC rax,63 toggles just the sign, including for signed zero.
+        let inverted: native.Code = native.append(native.slot(s,139,132,x.src0),[72,15,186,248,63]);
+        return native.save_scalar(inverted,x.dst,s.live[x.src0]);
+    }
     if x.opcode == 26 {
         let mag: u64 = x.imm_u64 & 9223372036854775807;
         if mag >= 9218868437227405312 || x.op_code != 0 || x.src0 != 0 || x.src1 != 0 { return bad; }
@@ -34,7 +108,7 @@ fn operation(s: native.Code, x: bc.InstrDef) -> (result: native.Code) {
     if x.opcode != 27 || op < 1 || op > 4 || x.src0 >= 64 || x.src1 >= 64 || x.imm_u64 != 0 { return bad; }
     let a: byte = s.live[x.src0];
     let b: byte = s.live[x.src1];
-    if a == 0 || b == 0 { return bad; }
+    if !number(a) || !number(b) { return bad; }
     // movq xmm0,rax; movq xmm1,rdx; scalar SSE2; movq rax,xmm0.
     let args: native.Code = native.slot(native.slot(s,139,132,x.src0),139,148,x.src1);
     let ins: byte = select(op == 1,88,select(op == 2,92,select(op == 3,89,94))) as byte;
@@ -61,7 +135,7 @@ fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096
     let d: loader.DecodeResult = loader.decode_bytecode(wire[0..image.len]);
     let p: bc.VmProgram = d.program;
     if !d.ok || p.artifact_digest != pin || p.function_count != 1 || p.callable_count != 1
-        || p.callables[0].is_generic || p.callables[0].fn_index != 0 || p.callables[0].fn_id_hash != 43
+        || p.callables[0].is_generic || p.callables[0].fn_index != 0 || (p.callables[0].fn_id_hash != 43 && p.callables[0].fn_id_hash != 44)
         || p.required_cap_count != 0 || p.iter_count != 0 || p.arg_slot_count != 0
         || p.block_count != 2 || p.instr_count > 64 { return []; }
     let f: bc.FunctionDef = p.functions[0];
@@ -82,12 +156,12 @@ fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096
     iterate j up_to 64 carrying code: native.Code = start {
         if !code.ok { return []; }
         if j >= p.instr_count {
-            if code.live[b.term_cond] == 0 { return []; }
+            if code.live[b.term_cond] == 0 || (code.live[b.term_cond] == 5) != (p.callables[0].fn_id_hash == 44) { return []; }
             return native.executable(native.finish(code,b.term_cond));
         }
-        if image[137 + 32*j] != 12 { return []; }
-        next code = operation(code,p.instrs[j]);
+        if image[137 + 32*j] != select(p.instrs[j].opcode == 28,0,12) as byte { return []; }
+        next code = operation(code,p.instrs[j],p,j);
     }
-    if !code.ok || code.live[b.term_cond] == 0 { return []; }
+    if !code.ok || code.live[b.term_cond] == 0 || (code.live[b.term_cond] == 5) != (p.callables[0].fn_id_hash == 44) { return []; }
     return native.executable(native.finish(code,b.term_cond));
 }

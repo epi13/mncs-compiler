@@ -332,11 +332,26 @@ class SelfRebuild(unittest.TestCase):
         self.assertEqual(emitter["closure"][-1], ["30_binary64.mncs",
                          gen9.digest((gen9.ROOT / "tools/native_image/binary64.mncs").read_bytes())])
         cases = report["cases"]
+        matrix = {}
+        for predicate in range(6):
+            for reverse in (0, 1):
+                for yes in (0, 1):
+                    for negative in (0, 1):
+                        key = f"guard_{predicate}_{reverse}_{yes}" + ("_negative" if negative else "")
+                        if predicate < 2:
+                            safe = yes == (predicate == 0)
+                        else:
+                            safe = yes == ((predicate >= 4) ^ reverse ^ negative)
+                        matrix[key] = 1 if safe else 2
+                        self.assertEqual(cases[key]["runs"], 80)
         self.assertEqual({k: v["guards"] for k, v in cases.items()},
                          dict(add=3, sub=3, mul=3, div=3, half=1, scale=1, cancel=1,
-                              chain=3, ratio=2, reciprocal=2, constant=0))
-        self.assertEqual(sum(v["runs"] for v in cases.values()), 2001)
-        self.assertEqual(sum(v["traps"] for v in cases.values()), 536)
+                              chain=3, ratio=2, reciprocal=2, constant=0,
+                              equal=2, unequal=2, less=2, at_most=2, greater=2, at_least=2,
+                              minimum=2, guarded=1, reversed=1, eager=2, foreign=3, tiny=2,
+                              invert=1, computed=3, **matrix))
+        self.assertEqual(sum(v["runs"] for v in cases.values()), 9121)
+        self.assertEqual(sum(v["traps"] for v in cases.values()), 1616)
         self.assertIn("compact pair passed", report["default_regression"])
 
     def test_native_divisor_guards_and_successor_bounds(self):
