@@ -121,3 +121,27 @@ fn intrinsic_zero(x: f64) -> (result: f64) {
     let v: f64 = sin(x);
     return v / v;
 }
+fn checked_ratio(x: f64) -> (result: f64) {
+    let unit: f64 = x / x;
+    return 1.0 / unit;
+}
+fn checked_difference(x: f64) -> (result: f64) {
+    let zero: f64 = x - x;
+    return 1.0 / (zero + 1.0);
+}
+fn checked_square(x: f64) -> (result: f64) {
+    let value: f64 = x * x;
+    return 1.0 / (1.0 + value);
+}
+fn checked_square_zero(x: f64) -> (result: f64) {
+    let value: f64 = x * x;
+    return value / value;
+}
+fn checked_scale(x: f64) -> (result: f64) {
+    let half: f64 = x * 0.5;
+    return half * 2.0;
+}
+fn checked_scale_overflow(x: f64) -> (result: f64) {
+    let half: f64 = x * 0.5;
+    return half * 3.0;
+}

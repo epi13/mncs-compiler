@@ -646,6 +646,15 @@ negation, sine and cosine establish finite input and output. These facts
 preserve narrower known intervals. They imply neither a nonzero divisor
 nor an overflow bound. The first operation keeps its own obligation.
 
+After checked binary arithmetic succeeds, downstream operations can reuse
+the result interval computed from the now-finite operands. For example,
+`x * 0.5` retains its check for an unknown input. Doubling its result is
+safe, while tripling it can still overflow. A successful `x - x` gives
+zero and a successful `x / x` gives one. A checked square is nonnegative
+but can round to zero even for nonzero inputs. Its reciprocal therefore
+still needs a check. These rules require the same SSA operand on both
+sides for the correlated cases.
+
 The finite guard gate checks both signed zeros and the nearest nonzero
 binary64 values. A successful comparison excluding zero splits the value
 range by sign. This permits self-division while keeping ordinary reciprocal

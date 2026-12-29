@@ -784,7 +784,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2681,2271 @@
+@@ -2248,3 +2681,2279 @@
          );
      }
  }
@@ -1151,7 +1151,15 @@
 +                *rhs = nonzero;
 +            }
 +        }
-+        successor.get_or_insert(finite);
++        // Re-evaluate only for downstream uses, after both input checks
++        // and any division-by-zero or result overflow check have succeeded.
++        // A successful square can underflow, so keep zero in its range.
++        successor.get_or_insert_with(|| match (operator.as_str(), a == b) {
++            ("sub", true) => FloatSet::single((0.0, 0.0)),
++            ("div", true) => FloatSet::single((1.0, 1.0)),
++            ("mul", true) => FloatSet::single((0.0, f64::MAX)),
++            _ => facts[a].arithmetic(operator, facts[b]).unwrap_or(finite),
++        });
 +    }
 +    if let (BodyOperationKind::FloatIntrinsic { function }, [input]) =
 +        (&op.kind, op.operands.as_slice())

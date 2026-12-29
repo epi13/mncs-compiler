@@ -28,6 +28,12 @@ if verification.returncode != 1 or Counter(
     raise SystemExit("Expected unresolved guards and matching evidence")
 
 expected = {
+    "checked_ratio": ["UNKNOWN", "PASS"],
+    "checked_difference": ["UNKNOWN", "PASS", "PASS"],
+    "checked_square": ["UNKNOWN", "PASS", "PASS"],
+    "checked_square_zero": ["UNKNOWN", "UNKNOWN"],
+    "checked_scale": ["UNKNOWN", "PASS"],
+    "checked_scale_overflow": ["UNKNOWN", "UNKNOWN"],
     "after_intrinsic": ["UNKNOWN", "PASS", "PASS", "PASS"],
     "intrinsic_zero": ["UNKNOWN", "UNKNOWN"],
     "compared": ["UNKNOWN", "PASS", "PASS"],
@@ -65,6 +71,7 @@ expected = {
     "independent": ["UNKNOWN", "UNKNOWN", "UNKNOWN"],
     "unconstrained": ["UNKNOWN"],
 }
+obligations = sum(map(len, expected.values()))
 facts = {}
 for r in records:
     if "float-finite:" in r["identity"]:
@@ -87,7 +94,20 @@ if expected or facts:
 
 with tempfile.TemporaryDirectory() as directory:
     args = Path(directory) / "args.json"
+    results = traps = 0
     for name, value, answer in [
+        ("checked_ratio", -5e-324, 1.0),
+        ("checked_ratio", -0.0, None),
+        ("checked_ratio", 0.0, None),
+        ("checked_difference", -sys.float_info.max, 1.0),
+        ("checked_square", 2.0, 0.2),
+        ("checked_square", -5e-324, 1.0),
+        ("checked_square", sys.float_info.max, None),
+        ("checked_square_zero", 5e-324, None),
+        ("checked_square_zero", -0.0, None),
+        ("checked_scale", sys.float_info.max, sys.float_info.max),
+        ("checked_scale", -5e-324, -0.0),
+        ("checked_scale_overflow", sys.float_info.max, None),
         ("after_intrinsic", 1.0e308, 0.0),
         ("intrinsic_zero", -0.0, None),
         ("compared", -1.0e308, -5.0e307),
@@ -151,14 +171,17 @@ with tempfile.TemporaryDirectory() as directory:
         )
         call = json.loads(result.stdout)["call"]
         if answer is None:
+            traps += 1
             if (
                 result.returncode != 1
                 or call["status"] != "runtime_failure"
-                or ("float mul" if name in ("square_overflow", "still_overflows", "compared_overflow") else "float div") not in call["failure_reason"]
+                or ("float mul" if name in ("square_overflow", "still_overflows", "compared_overflow", "checked_square", "checked_scale_overflow") else "float div") not in call["failure_reason"]
             ):
                 raise SystemExit(f"Missing {name} trap {call}")
         elif result.returncode or call["returned"][0]["float"][
             "bits"
         ] != int.from_bytes(struct.pack(">d", answer), "big"):
             raise SystemExit(f"Wrong {name} result {call}")
-print("Verified 89 ordered float obligations, 24 binary64 results and 20 traps")
+        else:
+            results += 1
+print(f"Verified {obligations} ordered float obligations, {results} binary64 results and {traps} traps")
