@@ -1000,3 +1000,31 @@ against the stored Stage-0 input and output hashes. Between successes the
 same process handles missing authority, an invalid request, failed publication
 and a one-step budget. None may publish a result. This replay still uses
 Python packaging and the archived Cargo VM. It does not qualify MNCSVM01.
+
+## Check live Environment pressure coverage
+
+Commons CI compares the committed Environment registry. To check the separate
+machine-local reports, use a Git-backed operational installation of
+`mncs-env` and the [Gen-10 bootstrap CLI](../bootstrap/gen10/README.md).
+Run from the compiler checkout with Environment and Stdlib as siblings.
+
+```bash
+python3 -B tools/check_live_pressures.py "$CLI" ../mncs-environment ../MNCS-Commons --controls
+```
+
+This read-only bootstrap check selects compiler and language owners, including
+shared owners. It hashes each complete report locally and joins Commons HEAD
+aliases to historical observations and reviewed evidence. The installed
+provider can use the reviewed source revision only when the provider bytes
+are identical. The receipt keeps both revisions. The adapter passes digests
+and identities to Environment's MNCS planner in a temporary directory.
+It never submits reports or changes pressure status.
+
+Exit 5 requires review. The native decisions are 0 current, 1 missing,
+2 stale, 3 rejected, 4 missing from the repository view and 5 conflicting.
+Removed or reassigned sources are listed separately. On a clean match,
+`--controls` corrupts five in-memory inputs and requires the corresponding
+decisions plus an unchanged result for every other source. The expected
+negative run may print `pending` on stderr. The [local replay](../evidence/gen10-native/live-pressure-plan.json)
+covers mapping and drift detection only. A current link leaves reproduction
+and consumer migration to their own checks.

@@ -4,6 +4,9 @@ on:
   push:
     paths:
       - 'tools/gen9.py'
+      - 'tools/check_live_pressures.py'
+      - 'evidence/gen10-native/live-pressure-plan.json'
+      - 'tools/test_live_pressures.py'
       - 'tools/gen9_discovery.py'
       - 'tools/bootstrap_gen9.py'
       - 'tools/mncs_c11_backend.py'
@@ -50,7 +53,7 @@ jobs:
       - name: Check producer receipts and drift controls without installed seeds
         working-directory: tools
         run: |
-          python3 -m unittest -v test_self_rebuild test_digest_store \
+          python3 -m unittest -v test_self_rebuild test_digest_store test_live_pressures \
             test_gen9_transport.NativeTransport.test_comparison_declarations_require_direct_bindings \
             test_gen9_transport.NativeTransport.test_rejection_context_is_bounded_and_single_source \
             test_gen9_transport.NativeTransport.test_divmod_lineage_and_wrong_named_binary \
