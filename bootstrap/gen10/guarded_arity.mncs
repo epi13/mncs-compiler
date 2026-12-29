@@ -47,3 +47,46 @@ fn too_far(c: C) -> (result: u64) {
     if c.argv.len == 0 { return 0; }
     return c.argv.len - 2;
 }
+fn alias_choice(c: C) -> (result: byte) {
+    if (c.n != 5 && c.n != 7) || c.n != c.argv.len { return 0; }
+    return c.argv[4];
+}
+fn alias_slot(c: C, i: u64) -> (result: byte) {
+    if c.argv.len != c.n || i >= c.n { return 0; }
+    return c.argv[i];
+}
+fn alias_suffix(c: C) -> (result: u64) {
+    if c.n < 3 || c.n != c.argv.len { return 0; }
+    let v: [byte; up_to 16] = c.argv[2..c.n];
+    return v.len;
+}
+fn bounded(c: C) -> (result: bool) { return c.n == c.argv.len; }
+fn helper_choice(c: C) -> (result: byte) {
+    if !bounded(c) || (c.n != 5 && c.n != 7) { return 0; }
+    return c.argv[4];
+}
+fn helper_slot(c: C, i: u64) -> (result: byte) {
+    if !bounded(c) || i >= c.n { return 0; }
+    return c.argv[i];
+}
+fn helper_last(c: C) -> (result: u64) {
+    if !bounded(c) || c.n == 0 { return 0; }
+    return c.argv.len - 1;
+}
+fn short_choice(c: C) -> (result: byte) {
+    if c.n != c.argv.len || (c.n != 4 && c.n != 7) { return 0; }
+    return c.argv[4];
+}
+fn loose(c: C, i: u64) -> (result: byte) {
+    if c.n < c.argv.len || i >= c.n { return 0; }
+    return c.argv[i];
+}
+fn other_count(c: C, d: C, i: u64) -> (result: byte) {
+    if c.n != c.argv.len || i >= d.n { return 0; }
+    return c.argv[i];
+}
+fn missing(c: C) -> (result: u64) {
+    if c.n < 3 { return 0; }
+    let v: [byte; up_to 16] = c.argv[2..c.n];
+    return v.len;
+}

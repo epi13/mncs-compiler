@@ -327,9 +327,11 @@ reply = subprocess.run([sys.argv[1], "verify", arity], capture_output=True, time
 assert reply.returncode == 1, reply.stderr
 expected = Counter()
 for kind, safe, unsafe in (
-    ("sequence-index-bounds", "narrow explicit_min allowed last", "count_only short_arm foreign_arm"),
-    ("integer-overflow", "last", "foreign_last too_far"),
-    ("view-range-valid", "suffix", "suffix_short"),
+    ("sequence-index-bounds", "narrow explicit_min allowed last alias_choice alias_slot helper_choice helper_slot",
+     "count_only short_arm foreign_arm short_choice loose other_count"),
+    ("integer-overflow", "last helper_last", "foreign_last too_far"),
+    ("view-range-valid", "suffix alias_suffix", "suffix_short missing"),
+    ("call-authority-closure", "helper_choice helper_last helper_slot", ""),
 ):
     for status, names in (("PASS", safe), ("UNKNOWN", unsafe)):
         for name in names.split():

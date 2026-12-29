@@ -873,7 +873,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2755,3438 @@
+@@ -2248,3 +2755,3454 @@
          );
      }
  }
@@ -3285,6 +3285,8 @@
 +    // A comparison from a previous iteration cannot guard a new value.
 +    let mut checked_local = false;
 +    let mut length_fields = Vec::new();
++    let mut aliases = Vec::new();
++    let mut choices = Vec::new();
 +    let mut count_bounds = Vec::new();
 +    let mut minimum_length = 0i128;
 +    let mut guards = Vec::new();
@@ -3330,30 +3332,9 @@
 +                if invariant(sequence) && def(term).is_some_and(|op|
 +                    matches!(&op.kind, BooleanOp { operator } if operator == if truth { "or" } else { "and" }))
 +                {
-+                    let alternatives = || {
-+                        let mut work = vec![term];
-+                        let mut visited = BTreeSet::new();
-+                        let mut floor = None;
-+                        while let Some(id) = work.pop() {
-+                            if !visited.insert(id) { continue; }
-+                            let op = def(id)?;
-+                            if matches!(&op.kind, BooleanOp { operator } if operator == if truth { "or" } else { "and" }) {
-+                                work.extend(&op.operands);
-+                                continue;
-+                            }
-+                            let (predicate, a, b) = compare(id)?;
-+                            if !matches!((predicate, truth), ("eq", true) | ("ne", false)) { return None; }
-+                            let n = if length(a) { constant(b)? }
-+                                else if length(b) { constant(a)? } else { return None };
-+                            floor = Some(floor.map_or(n, |v: u64| v.min(n)));
-+                        }
-+                        floor
-+                    };
-+                    if let Some(n) = alternatives() {
-+                        minimum_length = minimum_length.max(i128::from(n));
-+                    }
++                    choices.push((term, truth));
 +                }
-+                if !view {
++                if invariant(sequence) {
 +                    if let Some(source) = def(sequence) {
 +                        if let Some((kind, ids)) = returned_length_equality(program, body, b, term, truth, source, bound) {
 +                            length_fields.push(kind);
@@ -3362,6 +3343,14 @@
 +                    }
 +                }
 +                if let Some((p, a, b)) = compare(term) {
++                    // Only a dominating equality to the live length can
++                    // establish an alias. Both operands must be immutable
++                    // across loop visits, including the projected base.
++                    if invariant(sequence) && matches!((p, truth), ("eq", true) | ("ne", false)) {
++                        for (len, count) in [(a, b), (b, a)] {
++                            if length(len) && invariant(count) { aliases.push(count); }
++                        }
++                    }
 +                    // The count check can precede the helper in either
 +                    // the Boolean DAG or the control-flow graph. Join them
 +                    // only after collecting all dominating premises.
@@ -3400,8 +3389,35 @@
 +            }
 +        }
 +    }
-+    let equivalent = |b: &String| !length_fields.is_empty() && matches!((def(sequence), def(b)),
++    let equivalent = |b: &String| aliases.iter().any(|id| same(id, b))
++        || !length_fields.is_empty() && matches!((def(sequence), def(b)),
 +            (Some(src), Some(count)) if count.operands == src.operands && length_fields.contains(&count.kind));
++    // The length equality may occur after the arity test in the DAG.
++    let length = |id: &String| length(id) || equivalent(id);
++    for (term, truth) in choices {
++        let alternatives = || {
++            let mut work = vec![term];
++            let mut visited = BTreeSet::new();
++            let mut floor = None;
++            while let Some(id) = work.pop() {
++                if !visited.insert(id) { continue; }
++                let op = def(id)?;
++                if matches!(&op.kind, BooleanOp { operator } if operator == if truth { "or" } else { "and" }) {
++                    work.extend(&op.operands);
++                    continue;
++                }
++                let (predicate, a, b) = compare(id)?;
++                if !matches!((predicate, truth), ("eq", true) | ("ne", false)) { return None; }
++                let n = if length(a) { constant(b)? }
++                    else if length(b) { constant(a)? } else { return None };
++                floor = Some(floor.map_or(n, |v: u64| v.min(n)));
++            }
++            floor
++        };
++        if let Some(n) = alternatives() {
++            minimum_length = minimum_length.max(i128::from(n));
++        }
++    }
 +    for (id, lower) in count_bounds {
 +        if equivalent(id) {
 +            minimum_length = minimum_length.max(lower);
@@ -3439,7 +3455,7 @@
 +    let below = |id: &String| {
 +        guards
 +            .iter()
-+            .any(|&(a, b, strict)| strict && same(id, a) && capped(b))
++            .any(|&(a, b, strict)| strict && same(id, a) && (capped(b) || equivalent(b)))
 +    };
 +    // A true conjunction can test the actual projected value, including
 +    // an already wrapped sum. Require a single visit for the boolean DAG,
