@@ -798,16 +798,15 @@ failing additions and table lookups. This does not exhaust all u32 inputs.
 ### Bitwise integer intervals
 
 Run `python3 check_bit_ranges.py /absolute/path/to/mncs` to check the
-proof records, verifier and runtime together. For nonnegative OR and XOR
-operands the solver keeps the common high bits of each interval and allows
-all values of the variable low bits. It passes the resulting bounds into
-checked arithmetic and sequence indexing. Repeated uses of one SSA value
-also permit exact cancellation under XOR. Distinct operands with identical
-ranges cannot use this identity. The model test
-`bitwise_intervals_enclose_all_four_bit_pairs` enumerates every pair of
-four-bit intervals and every pair of values in them for AND, OR and XOR.
-AND preserves bits required by both operands and clears bits excluded
-by either. For example, masking an integer in [8, 15] with 11 gives
+proof records, verifier and runtime together. For signed and unsigned AND, OR and XOR,
+the solver tracks which operand prefixes still match each interval endpoint.
+It chooses the lowest and highest feasible output one bit at a time, accounting
+for signed ordering. This gives exact extrema for independent intervals.
+Repeated uses of one SSA value also permit exact cancellation under XOR.
+Distinct operands with identical ranges cannot use this identity.
+The model test `bitwise_intervals_match_signed_and_unsigned_four_bit_pairs`
+compares both extrema against every concrete pair in all subintervals of
+[-8, 15]. For example, masking an integer in [8, 15] with 11 gives
 [8, 11]. Subtracting 8 then proves an index into four elements. Three
 elements still require a bounds check.
 
