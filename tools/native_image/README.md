@@ -1206,8 +1206,14 @@ run once, use the existing work directory instead.
 bash tools/check_cold_ranges.sh --from-cold "$VM" "$existing_work"
 ```
 
-The second phase checks the provider proof, compiler and 30 helper
-executables against repository receipts. It creates `application/` and
+The second phase checks the provider proof, compiler and 17 helper
+executables against repository receipts. It ignores all other inherited
+helpers. Eleven temporary emitters bootstrap a full rebuild of the 40
+transport tools from MNCS source. Each VM artifact must pass admission.
+The final pass uses the live backend and checks C and ELF identities,
+including those of the emitters. See the [provider receipt](../../evidence/gen10-native/provider-transport.json).
+
+The command creates `application/` and
 `ranges/` and refuses to reuse them. Keep the work directory private
 throughout. The application tree contains neither Gen-9 archives nor
 sibling checkouts. Its project and emitters use the reconstructed UTF-8
@@ -1216,7 +1222,12 @@ The FILES adapter uses the earlier source library.
 
 Inspect `ranges/constructor` and `ranges/qualification.log` after success.
 The command verifies the linked constructor and compares the complete
-test log digest. See [the recorded handoff and outputs](../../evidence/gen10-native/cold-ranges.json).
+test log digest. The outputs still match [the earlier 30-helper run](../../evidence/gen10-native/cold-ranges.json).
 This is a reproducibility check with pinned binary identities. It still
 requires the archived bootstrap inputs for the first phase, the admission
 VM, Python, GCC, Clang and the matching host toolchain.
+
+For a subsequent image build, pass `--transport "$existing_work/ranges/transport"`
+to `tools/build_full_image.py` along with the usual compiler, VM, library
+and output options. This selects a closed set of 40 executables. Missing
+or changed tools stop the build even when local seed archives exist.

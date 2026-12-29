@@ -13,6 +13,88 @@ import rebuild_decimal as driver
 
 
 class ColdConstruction(unittest.TestCase):
+    def test_cold_range_refuses_changed_renewal_receipt(self):
+        import build_cold_ranges as cold
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            proof = work / "full/proof.json"
+            proof.parent.mkdir()
+            proof.write_bytes(gen9.SUBNORMAL.with_name("cold-provider-stack.json").read_bytes())
+
+            def stale(compiler, vm, std, transport, *, source_transport):
+                self.assertTrue(source_transport)
+                transport.mkdir()
+                (transport / "proof.json").write_bytes(b"{}")
+
+            with patch.object(cold, "verify"), patch.object(cold, "stage_helpers"), patch.object(
+                cold.bootstrap_gen9, "renew_transport", side_effect=stale
+            ), patch.object(subprocess, "run") as run:
+                with self.assertRaisesRegex(ValueError, "provider transport receipt drift"):
+                    cold.build(work / "vm", work)
+                run.assert_not_called()
+
+    def test_provider_transport_lineage(self):
+        import bootstrap_gen9 as seed
+
+        evidence = gen9.SUBNORMAL.parent
+        data = (evidence / "provider-transport.json").read_bytes()
+        self.assertEqual(gen9.digest(data), "3b51e4d688732fe81186cbebb9b98d765b2a5c2fc74fc8cdf8a10ac1d16c7fcf")
+        renewal = json.loads(data)
+        prior = json.loads((evidence / "transport-renewal.json").read_bytes())
+        self.assertEqual(list(renewal), list(gen9.TRANSPORT_TOOLS))
+        for name, row in renewal.items():
+            with self.subTest(name=name):
+                self.assertEqual(row["compiler_sha256"], gen9.PROVIDER_STACK_SHA256)
+                for key in ("artifact_id", "sha256"):
+                    self.assertNotEqual(row[key], prior[name][key])
+                for key in ("closure", "target", "c_sha256", "elf_sha256"):
+                    self.assertEqual(row[key], prior[name][key])
+                sources = seed.tool_sources(row, gen9.ROOT / "bootstrap/stdlib")
+                self.assertEqual([[k, gen9.digest(v)] for k, v in sources], row["closure"])
+
+    def test_cold_range_inherits_only_source_parents(self):
+        import bootstrap_gen9 as seed
+        import build_cold_ranges as cold
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            target = source / "copy"
+            for name in seed.SOURCE_PARENTS:
+                (source / (name + ".elf")).write_bytes(name.encode())
+            (source / "specialization.elf").write_bytes(b"must not be inherited")
+            with patch.object(cold, "verify") as verify:
+                cold.stage_helpers(source, target)
+            self.assertEqual(verify.call_count, 17)
+            self.assertEqual({p.stem for p in target.iterdir()}, set(seed.SOURCE_PARENTS))
+            for name in seed.SOURCE_PARENTS:
+                path = target / (name + ".elf")
+                self.assertEqual(path.read_bytes(), name.encode())
+                proof = json.loads(gen9.RECEIPT.with_name(name + ".json").read_bytes())
+                verify.assert_any_call(path, proof["elf_sha256"])
+
+    def test_full_image_requires_selected_transport_before_compilation(self):
+        import build_full_image as image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            compiler = root / "compiler"
+            compiler.write_bytes(b"test producer")
+            output = root / "unused"
+            argv = ["build_full_image.py", "--compiler", str(compiler), "--stdlib",
+                    str(gen9.ROOT / "bootstrap/stdlib"), "--output", str(output),
+                    "--vm", str(root / "vm"), "--transport", str(root)]
+            with patch("sys.argv", argv), patch.object(
+                gen9, "PROVIDER_STACK_SHA256", gen9.digest(compiler.read_bytes())
+            ), patch.object(gen9, "check_provider_stack_lineage") as lineage, patch.object(
+                image, "build"
+            ) as build:
+                with self.assertRaisesRegex(ValueError, "missing or stale source transport parent"):
+                    image.main()
+                lineage.assert_called_once()
+                build.assert_not_called()
+            self.assertFalse(output.exists())
+
     def test_cold_range_handoff_and_outputs(self):
         import bootstrap_gen9 as seed
 
@@ -1063,6 +1145,13 @@ class SelfRebuild(unittest.TestCase):
         def magnitude_input(path):
             data = (gen9.ROOT / path).read_bytes()
             if path == "tools/build_full_image.py":
+                # Undo exactly the explicit transport selection added after cold-ranges.
+                for edit in (b"from bootstrap_gen9 import use_transport\n",
+                             b'    parser.add_argument("--transport", type=Path, help="require a complete verified source-built helper directory")\n',
+                             b"use_transport(args.transport), "):
+                    self.assertEqual(data.count(edit), 1)
+                    data = data.replace(edit, b"")
+                self.assertEqual(gen9.digest(data), "ab664465fcdc14f8cebf8bcb0b29d7b8492a235c4edcad4dd3f0cc38b2bce387")
                 # The historical builder predates the stream result overlay.
                 overlay = (b'        from bootstrap_sources import apply_delta\n'
                            b'        files = apply_delta(files, (ROOT / "bootstrap/gen10/stream-intent.patch").read_bytes())\n'

@@ -506,3 +506,19 @@ CP-0040 remains open. The first phase still needs the Gen-9 compiler
 and 27 helper VM archives plus three C projections. Admission and host
 C compilation remain external. The separate application phase removes
 the need to recover additional source modules from adjacent repositories.
+
+### Source renewal inside the isolated constructor build
+
+The application phase now inherits 17 helpers instead of 30. The
+provider-stack compiler uses these and the bootstrap library to prime
+11 temporary emitters and then rebuild [all 40 transport tools](../evidence/gen10-native/provider-transport.json)
+from MNCS source. Two renewals produced identical receipts and executables.
+All 40 VM identities changed from the paged-index producer. Every source
+closure, entry point, C digest and ELF digest stayed the same. The
+constructor, both emitters and FILES use only the renewed helper set.
+
+The initial bootstrap still requires its archives. In a separate probe,
+Gen-9 reproduced the cycle solver from source, but materializing Gen-9
+itself requested that solver while checking recursive types. Removing
+its archive would leave a circular dependency. The provider-stack
+compiler can rebuild both the solver and specialization after that point.

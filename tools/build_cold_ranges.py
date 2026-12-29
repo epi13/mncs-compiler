@@ -45,9 +45,8 @@ def stage_library(std, modules):
 def stage_helpers(source, target):
     # Check the copies before executing any tool. Never run scripts from a
     # previously created work directory or import its unlisted executables.
-    names = bootstrap_gen9.SOURCE_PARENTS + bootstrap_gen9.SOURCE_EMITTERS + ("c11_cycles", "specialization")
     target.mkdir(parents=True)
-    for name in names:
+    for name in bootstrap_gen9.SOURCE_PARENTS:
         helper = name + ".elf"
         proof = json.loads(gen9.RECEIPT.with_name(name + ".json").read_bytes())
         shutil.copyfile(source / helper, target / helper)
@@ -73,13 +72,19 @@ def build(vm, work):
     stage_library(std, modules)
     check_sources(std, modules, ranges)
     stage_helpers(work / "fresh/.build/gen9", gen9.ROOT / ".build/gen9")
+    # Rebuild every helper before constructing any application artifact.
+    transport = out / "transport"
+    bootstrap_gen9.renew_transport(compiler, vm, gen9.ROOT / "bootstrap/stdlib",
+                                  transport, source_transport=True)
+    if (transport / "proof.json").read_bytes() != (evidence / "provider-transport.json").read_bytes():
+        raise ValueError("provider transport receipt drift")
     python = [sys.executable, "-B", "-s"]
 
     def stage(name, *options):
         target = out / name
         library = gen9.ROOT / "bootstrap/stdlib" if name == "source" else std
         cmd = [*python, "tools/build_full_image.py", "--compiler", compiler, "--vm", vm,
-               "--stdlib", library, "--raw", "--output", target, *options]
+               "--transport", transport, "--stdlib", library, "--raw", "--output", target, *options]
         row = json.loads(subprocess.check_output(cmd))
         if name == "source":
             if row["artifact"] != files["source_builder"] or row["parent"] != files["producer_sha256"]:

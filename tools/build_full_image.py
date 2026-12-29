@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import sys
 
+from bootstrap_gen9 import use_transport
 import gen9
 import mncs_c11_backend as c11
 
@@ -67,6 +68,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("compiler", "stdlib", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--transport", type=Path, help="require a complete verified source-built helper directory")
     parser.add_argument("--vm", type=Path, help="artifact admission runner for native builds")
     parser.add_argument("--cc", default="gcc")
     parser.add_argument("--raw", action="store_true", help="write the sealed bytes directly")
@@ -140,7 +142,7 @@ def main():
         expected = gen9.PAGED_SHA256
     elif gen9.digest(binary) != expected:
         parser.error("compiler does not match the verified session parent")
-    with tempfile.TemporaryDirectory() as tmp:
+    with use_transport(args.transport), tempfile.TemporaryDirectory() as tmp:
         optimizer = None
         if args.native_project and not args.check_project:
             helper = Path(tmp) / "mask"

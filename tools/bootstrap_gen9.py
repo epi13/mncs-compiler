@@ -180,7 +180,9 @@ def renew_transport(seed, vm, std, work, *, source_transport=False):
 
     identity = digest(seed.read_bytes())
     producer = json.loads(RECEIPT.read_bytes())["builds"][2]["compiler"]
-    if identity == gen9.SUBNORMAL_SHA256:
+    if identity == gen9.PROVIDER_STACK_SHA256:
+        gen9.check_provider_stack_lineage(producer)
+    elif identity == gen9.SUBNORMAL_SHA256:
         gen9.check_subnormal_lineage(producer)
     elif identity == gen9.ROW_INDEX_SHA256:
         gen9.check_row_index_lineage(producer)
@@ -189,7 +191,7 @@ def renew_transport(seed, vm, std, work, *, source_transport=False):
     elif identity == gen9.PAGED_SHA256:
         gen9.check_paged_lineage(producer)
     else:
-        raise ValueError("expected pinned checkout or paged-index producer or row-index or subnormal successor")
+        raise ValueError("expected pinned checkout or paged-index producer or row-index, subnormal or provider-stack successor")
     if digest(vm.read_bytes()) != json.loads(gen9.PAGED.read_bytes())["vm_sha256"]:
         raise ValueError("expected pinned VM")
     renewed = _SourceTransport(ROOT / ".build/gen9") if source_transport else {}
