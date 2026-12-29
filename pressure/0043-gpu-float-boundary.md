@@ -21,3 +21,5 @@ until both functions emit instructions. The [row-index replay](../evidence/gen10
 rejected the first f32 annotation at bytes [47, 50) and emitted one
 instruction for f64. This checks frontend admission only. Driver behavior
 and rounding require separate tests.
+
+The gpu_ieee bit-string interface exercises both widths without changing type admission. It does not close this frontend issue.

@@ -1,0 +1,17 @@
+mncs 0.19;
+module mncs.compiler.tests.gpu_ieee;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.gpu_ieee.v1 as gpu;
+
+test gradual_underflow() -> (result: TestResult) {
+    let single: u64 = gpu.calc(gpu.format(false),1,1,1);
+    let double: u64 = gpu.calc(gpu.format(true),3,3,4602678819172646912);
+    return from_assertion(equals_bool(true,single == 2 && double == 2,12520));
+}
+
+test program_safety() -> (result: TestResult) {
+    let cycle: [byte; up_to 128] = gpu.cpu([4,1,2,1,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]);
+    let bad: [byte; up_to 128] = gpu.cpu([4,1,2,2,9,0,0,0,0,0,0,0,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]);
+    return from_assertion(equals_bool(true,cycle.len == 0 && bad.len == 0,12521));
+}

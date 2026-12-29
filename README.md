@@ -174,3 +174,5 @@ Commit compact evidence summaries and manifests with source, fixture, compiler, 
 See [experimental GPU map lowering](evidence/gpu-map-20261228.md) for the supported subset and verification results.
 
 [Indexed floating-point GPU folds](evidence/gpu-fold-20261228.md) add conditional scalar kernels, gather, scatter and segmented reductions.
+
+[IEEE compute programs](evidence/gpu-ieee-20261228.md) cover both binary widths, indirect cells and bounded branch graphs.

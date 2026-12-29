@@ -1,0 +1,205 @@
+mncs 0.19;
+module mncs.compiler.gpu_ieee.v1;
+
+// IEEE binary32 and binary64 bit strings. The arithmetic path uses u64
+// only, with three extra low bits and a sticky least significant bit.
+record Format { f: u64, bias: u64, hidden: u64, sign: u64, inf: u64, nan: u64 }
+
+fn format(wide: bool) -> (result: Format) {
+    if wide {
+        return Format {f:52,bias:1023,hidden:4503599627370496,sign:9223372036854775808,
+                       inf:9218868437227405312,nan:9221120237041090560};
+    }
+    return Format {f:23,bias:127,hidden:8388608,sign:2147483648,inf:2139095040,nan:2143289344};
+}
+
+fn jam(x: u64, n: u64) -> (result: u64) {
+    if n >= 64 { return select(x == 0, 0, 1); }
+    let high: u64 = x >> n;
+    return high | select((high << n) == x, 0, 1);
+}
+
+record Norm { m: u64, e: u64 }
+
+// Add 4096 to exponents to cover tiny intermediate products.
+fn unpack(t: Format, x: u64) -> (result: Norm) {
+    let exp: u64 = x >> t.f;
+    if exp != 0 { return Norm {m:(x & (t.hidden-1)) | t.hidden,e:4096+exp}; }
+    iterate i up_to 52 carrying v: Norm = Norm {m:x,e:4097} {
+        let shift: u64 = select(v.m < t.hidden, 1, 0);
+        next v = Norm {m:v.m << shift,e:v.e-shift};
+    }
+    return v;
+}
+
+fn pack(t: Format, sign: u64, m: u64, e: u64) -> (result: u64) {
+    if m == 0 { return sign; }
+    let carry: u64 = select(m >= (t.hidden << 4), 1, 0);
+    let shifted: Norm = Norm {m:jam(m,carry),e:e+carry};
+    iterate i up_to 56 carrying v: Norm = shifted {
+        let step: u64 = select(v.m < (t.hidden << 3) && v.e > 4097, 1, 0);
+        next v = Norm {m:v.m << step,e:v.e-step};
+    }
+    let under: u64 = 4097 - select(v.e < 4097,v.e,4097);
+    let sig: u64 = jam(v.m,under);
+    let tail: u64 = sig & 7;
+    let rounded: u64 = (sig >> 3) + select(tail > 4 || (tail == 4 && (sig & 8) != 0),1,0);
+    let exponent: u64 = select(v.e < 4097,4097,v.e)-4097;
+    if exponent >= 2*t.bias { return sign | t.inf; }
+    let magnitude: u64 = (exponent << t.f) + rounded;
+    return sign | select(magnitude > t.inf,t.inf,magnitude);
+}
+
+record Pair { hi: u64, lo: u64 }
+
+// The 53-by-53 product fits in four 32-bit limbs. Combine before rounding.
+fn product(a: u64, b: u64, f: u64) -> (result: u64) {
+    let mask: u64 = 4294967295;
+    let low: u64 = (a & mask)*(b & mask);
+    let mid: u64 = (a >> 32)*(b & mask)+(a & mask)*(b >> 32)+(low >> 32);
+    let high: u64 = (a >> 32)*(b >> 32)+(mid >> 32);
+    let bits: u64 = ((mid & mask) << 32) | (low & mask);
+    return (high << (67-f)) | jam(bits,f-3);
+}
+
+fn quotient(a: u64, b: u64, f: u64) -> (result: u64) {
+    let start: Pair = Pair {hi:a,lo:0};
+    iterate i up_to 56 carrying v: Pair = start {
+        let digit: u64 = select(v.hi >= b,1,0);
+        next v = Pair {hi:(v.hi-digit*b)*2,lo:(v.lo << 1) | digit};
+    }
+    return jam(v.lo | select(v.hi != 0,1,0),52-f);
+}
+
+fn calc(t: Format, op: u64, a: u64, b: u64) -> (result: u64) {
+    let x: u64 = a & (t.sign-1);
+    let y: u64 = b & (t.sign-1);
+    let sa: u64 = a & t.sign;
+    let sb: u64 = (b & t.sign) ^ select(op == 2,t.sign,0);
+    let sign: u64 = sa ^ sb;
+    if x > t.inf || y > t.inf { return t.nan; }
+    if op == 3 {
+        if (x == 0 && y == t.inf) || (y == 0 && x == t.inf) { return t.nan; }
+        if x == t.inf || y == t.inf { return sign | t.inf; }
+        if x == 0 || y == 0 { return sign; }
+        let u: Norm = unpack(t,x);
+        let v: Norm = unpack(t,y);
+        return pack(t,sign,product(u.m,v.m,t.f),u.e+v.e-4096-t.bias);
+    }
+    if op == 4 {
+        if (x == 0 && y == 0) || (x == t.inf && y == t.inf) { return t.nan; }
+        if x == t.inf || y == 0 { return sign | t.inf; }
+        if x == 0 || y == t.inf { return sign; }
+        let dividend: Norm = unpack(t,x);
+        let divisor: Norm = unpack(t,y);
+        return pack(t,sign,quotient(dividend.m,divisor.m,t.f),dividend.e+4096+t.bias-divisor.e);
+    }
+    if x == t.inf && y == t.inf && sa != sb { return t.nan; }
+    if x == t.inf || y == t.inf { return select(x == t.inf,sa,sb) | t.inf; }
+    if x == 0 && y == 0 { return sa & sb; }
+    if x == 0 { return sb | y; }
+    if y == 0 { return sa | x; }
+    if x == y && sa != sb { return 0; }
+    let big: Norm = unpack(t,select(x >= y,x,y));
+    let small: Norm = unpack(t,select(x >= y,y,x));
+    let l: u64 = big.m << 3;
+    let r: u64 = jam(small.m << 3,big.e-small.e);
+    return pack(t,select(x >= y,sa,sb),select(sa == sb,l+r,l-r),big.e);
+}
+
+fn compare(t: Format, op: u64, a: u64, b: u64) -> (result: bool) {
+    let x: u64 = a & (t.sign-1);
+    let y: u64 = b & (t.sign-1);
+    if x > t.inf || y > t.inf { return false; }
+    if x == 0 && y == 0 { return op == 7; }
+    if op == 7 { return a == b; }
+    if (a & t.sign) != (b & t.sign) { return (a & t.sign) != 0; }
+    return select((a & t.sign) == 0,x < y,x > y);
+}
+
+record Lane { cells: [u64; 8], pc: u64, stopped: bool, fault: bool }
+
+fn advance(t: Format, p: [byte; up_to 2048], v: Lane) -> (result: Lane) {
+    if v.stopped || v.fault { return v; }
+    if v.pc >= (p[3] as u64) { return Lane {..v,fault:true}; }
+    let i: u64 = 4+4*v.pc;
+    let op: u64 = p[i] as u64;
+    let d: u64 = p[i+1] as u64;
+    let x: u64 = p[i+2] as u64;
+    let y: u64 = p[i+3] as u64;
+    if op == 0 { return Lane {..v,stopped:true}; }
+    if op > 11 || x >= 8 || y >= 8 { return Lane {..v,fault:true}; }
+    let a: u64 = v.cells[x];
+    let b: u64 = v.cells[y];
+    if op >= 6 && op <= 8 {
+        let take: bool = op == 8 || compare(t,op,a,b);
+        return Lane {..v,pc:select(take,d,v.pc+1)};
+    }
+    if d >= 8 { return Lane {..v,fault:true}; }
+    if op == 9 || op == 10 || op == 11 {
+        if a >= 8 { return Lane {..v,fault:true}; }
+        if op == 10 { return Lane {..v,cells:replace(v.cells,a,b),pc:v.pc+1}; }
+        if op == 11 {
+            if b >= 8 { return Lane {..v,fault:true}; }
+            if a+b >= 8 { return Lane {..v,fault:true}; }
+            return Lane {..v,cells:replace(v.cells,d,a+b),pc:v.pc+1};
+        }
+        return Lane {..v,cells:replace(v.cells,d,v.cells[a]),pc:v.pc+1};
+    }
+    if op == 5 { return Lane {..v,cells:replace(v.cells,d,a),pc:v.pc+1}; }
+    return Lane {..v,cells:replace(v.cells,d,calc(t,op,a,b)),pc:v.pc+1};
+}
+
+fn lane(t: Format, p: [byte; up_to 2048], base: u64, width: u64) -> (result: Lane) {
+    iterate i up_to 8 carrying cells: [u64; 8] = [0; 8] {
+        let start: u64 = base+i*width;
+        let bytes: [byte; up_to 2048] = p[start..start+width];
+        iterate j over bytes carrying value: u64 = 0 {
+            next value = value | ((bytes[j] as u64) << (8*j));
+        }
+        next cells = replace(cells,i,value);
+    }
+    let limit: u64 = p[2] as u64;
+    iterate k up_to 128 carrying state: Lane = Lane {cells:cells,pc:0,stopped:false,fault:false} {
+        next state = select(k < limit,advance(t,p,state),state);
+    }
+    return state;
+}
+
+record Output { data: [byte; 128], ok: bool }
+
+fn write_word(buf: [byte; 128], base: u64, width: u64, value: u64) -> (result: [byte; 128]) {
+    iterate j up_to 8 carrying data: [byte; 128] = buf {
+        let idx: u64 = base + (j % width);
+        let octet: u64 = (value >> (8*j)) & 255;
+        next data = replace(data,idx,select(j < width,octet as byte,data[idx]));
+    }
+    return data;
+}
+
+fn cpu(p: [byte; up_to 2048]) -> (result: [byte; up_to 128]) {
+    if p.len < 4 { return []; }
+    let width: u64 = p[0] as u64;
+    let n: u64 = p[1] as u64;
+    let count: u64 = p[3] as u64;
+    if (width != 4 && width != 8) || n == 0 || n > 16 || p[2] == 0 || p[2] > 128 || count == 0 || count > 32 { return []; }
+    let base: u64 = 4+count*4;
+    if p.len != base+n*8*width { return []; }
+    let instructions: [byte; up_to 2048] = p[0..count];
+    iterate j over instructions carrying valid: bool = true {
+        let pc: u64 = 4+j*4;
+        let op: u64 = p[pc] as u64;
+        let limit: u64 = select(op >= 6 && op <= 8,count,8);
+        next valid = valid && op <= 11 && (p[pc+1] as u64) < limit && p[pc+2] < 8 && p[pc+3] < 8;
+    }
+    if !valid || (p[base-4] != 0 && p[base-4] != 8) { return []; }
+    let lanes: [byte; up_to 2048] = p[0..n];
+    let t: Format = format(width == 8);
+    iterate i over lanes carrying out: Output = Output {data:[0;128],ok:true} {
+        let state: Lane = lane(t,p,base+8*width*i,width);
+        let data: [byte; 128] = write_word(out.data,i*width,width,state.cells[0]);
+        next out = Output {data:data,ok:out.ok && state.stopped && !state.fault};
+    }
+    if !out.ok { return []; }
+    return out.data[0..n*width];
+}
