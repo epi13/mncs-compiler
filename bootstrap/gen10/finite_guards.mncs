@@ -195,3 +195,43 @@ fn all_caller(x: f64, choose: bool) -> (result: bool) {
 fn unchecked_peer(x: f64, y: f64) -> (result: bool) {
     return fixed(x) > y;
 }
+record Pair { a: f64, b: f64 }
+fn values(x: f64) -> (result: [f64; 2]) { return [x + 1.0, 0.0]; }
+fn elements(x: f64) -> (result: bool) {
+    let a: [f64; 2] = values(x);
+    return a[0] > 0.0;
+}
+fn unsafe_values(x: f64) -> (result: [f64; 2]) { return [x, 0.0]; }
+fn bad_elements(x: f64) -> (result: bool) {
+    let a: [f64; 2] = unsafe_values(x);
+    return a[0] > 0.0;
+}
+fn pair(x: f64) -> (result: Pair) { return Pair { a: x + 1.0, b: x }; }
+fn field(x: f64) -> (result: bool) {
+    let p: Pair = pair(x);
+    return p.a > 0.0;
+}
+fn bad_field(x: f64) -> (result: bool) {
+    let p: Pair = pair(x);
+    return p.b > 0.0;
+}
+fn literal() -> (result: bool) {
+    let p: Pair = Pair { a: 1.0, b: 2.0 };
+    return p.a < p.b;
+}
+fn safe_sibling(x: f64) -> (result: bool) {
+    let a: [f64; 2] = unsafe_values(x);
+    return a[1] > 0.0;
+}
+fn unknown_slot(x: f64, i: u64) -> (result: bool) {
+    let a: [f64; 2] = unsafe_values(x);
+    return a[i] > 0.0;
+}
+fn maybe_pair(x: f64, c: bool) -> (result: Pair) {
+    if c { return Pair { a: 1.0, b: x }; }
+    return Pair { a: x, b: 1.0 };
+}
+fn different_returns(x: f64, c: bool) -> (result: bool) {
+    let p: Pair = maybe_pair(x, c);
+    return p.a > 0.0;
+}

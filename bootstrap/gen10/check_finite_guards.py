@@ -28,6 +28,10 @@ if verification.returncode != 1 or Counter(
     raise SystemExit("Expected unresolved guards and matching evidence")
 
 expected = {
+    "values": ["UNKNOWN"], "elements": ["PASS"], "unsafe_values": [],
+    "bad_elements": ["UNKNOWN"], "pair": ["UNKNOWN"], "field": ["PASS"],
+    "bad_field": ["UNKNOWN"], "literal": ["PASS"], "safe_sibling": ["PASS"],
+    "unknown_slot": ["UNKNOWN"], "maybe_pair": [], "different_returns": ["UNKNOWN"],
     "input": ["UNKNOWN"], "checked": ["UNKNOWN", "PASS"],
     "constants": ["PASS"], "fixed": ["UNKNOWN"], "caller": ["PASS"],
     "passthrough": [], "bad": ["UNKNOWN"], "mixed_input": ["UNKNOWN"],

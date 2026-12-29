@@ -861,7 +861,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2743,3019 @@
+@@ -2248,3 +2743,3069 @@
          );
      }
  }
@@ -1186,6 +1186,41 @@
 +    }
 +}
 +
++// Resolve one component of a concrete constructor. Field order is canonical
++// in the IR. A dynamic slot requires evidence for every possible element.
++fn projected_float_inputs<'a>(
++    block: &crate::BodyBlock,
++    projection: &crate::BodyOperation,
++    source: &'a crate::BodyOperation,
++) -> Option<&'a [String]> {
++    use BodyOperationKind::*;
++    match (&projection.kind, &source.kind) {
++        (RecordProject { type_identity, field }, RecordConstruct { type_identity: ty, field_names })
++            if ty == type_identity && field_names.len() == source.operands.len()
++                && field_names.windows(2).all(|pair| pair[0] < pair[1]) =>
++        {
++            let i = field_names.binary_search(field).ok()?;
++            source.operands.get(i..=i)
++        }
++        (SequenceProject { bound: crate::SequenceBound::Exact(n), .. },
++         SequenceConstruct { element_type, length })
++            if matches!(element_type.as_ref(), crate::BodyType::Float(ty) if ty.bits == 64)
++                && length == n && *n > 0 && *n as usize == source.operands.len() =>
++        {
++            let index = projection.operands.get(1)?;
++            if let Some(op) = defining_op(block, index) {
++                if let Constant { value, ty } = &op.kind {
++                    if !is_unsigned_u64(ty) { return None; }
++                    let i = usize::try_from(*value).ok()?;
++                    return source.operands.get(i..=i);
++                }
++            }
++            Some(&source.operands)
++        }
++        _ => None,
++    }
++}
++
 +// Inspect only the inputs to this comparison, before it establishes any
 +// facts on its normal successor. A successful projection has already
 +// checked its index. A normal call must return a finite producer on every
@@ -1213,17 +1248,23 @@
 +        }
 +        let op = defining_op(block, operand)?;
 +        proof.insert(op.identity(namespace, name, &block.id));
-+        match (&op.kind, op.operands.as_slice()) {
-+            (SequenceProject { bound: crate::SequenceBound::Exact(n), .. }, [source, _]) => {
-+                let array = defining_op(block, source)?;
-+                let SequenceConstruct { element_type, length } = &array.kind else { return None };
-+                if !matches!(element_type.as_ref(), crate::BodyType::Float(ty) if ty.bits == 64)
-+                    || length != n || *n == 0 || *n as usize != array.operands.len()
-+                    || !array.operands.iter().all(|v| facts.contains_key(v))
-+                {
++        let origin = match (&op.kind, op.operands.as_slice()) {
++            (SequenceProject { .. }, [source, index]) => {
++                if let Some(slot) = defining_op(block, index) {
++                    proof.insert(slot.identity(namespace, name, &block.id));
++                }
++                defining_op(block, source)?
++            }
++            (RecordProject { .. }, [source]) => defining_op(block, source)?,
++            (Call { .. }, _) => op,
++            _ => return None,
++        };
++        proof.insert(origin.identity(namespace, name, &block.id));
++        match (&origin.kind, origin.operands.as_slice()) {
++            (SequenceConstruct { .. } | RecordConstruct { .. }, _) => {
++                if !projected_float_inputs(block, op, origin)?.iter().all(|v| facts.contains_key(v)) {
 +                    return None;
 +                }
-+                proof.insert(array.identity(namespace, name, &block.id));
 +            }
 +            (Call { function, function_name, generic_args, instantiation, specialization, .. }, _) => {
 +                if !generic_args.is_empty() || instantiation.is_some() || specialization.is_some() {
@@ -1248,10 +1289,19 @@
 +                    let crate::BodyTerminator::Return { values } = &exit.terminator else { continue };
 +                    let [id] = values.as_slice() else { return None };
 +                    let producer = defining_op(exit, id)?;
-+                    match &producer.kind {
-+                        Float { operator } if matches!(operator.as_str(), "add" | "sub" | "mul" | "div") => {}
-+                        FloatConstant { bits, .. } if f64::from_bits(*bits).is_finite() => {}
-+                        _ => return None,
++                    let inputs = if matches!(op.kind, Call { .. }) {
++                        values.as_slice()
++                    } else {
++                        projected_float_inputs(block, op, producer)?
++                    };
++                    for input in inputs {
++                        let leaf = defining_op(exit, input)?;
++                        match &leaf.kind {
++                            Float { operator } if matches!(operator.as_str(), "add" | "sub" | "mul" | "div") => {}
++                            FloatConstant { bits, .. } if f64::from_bits(*bits).is_finite() => {}
++                            _ => return None,
++                        }
++                        proof.insert(leaf.identity(module, &callee.name, &exit.id));
 +                    }
 +                    proof.insert(crate::identity::block_id(module, &callee.name, &exit.id));
 +                    proof.insert(producer.identity(module, &callee.name, &exit.id));
