@@ -501,7 +501,7 @@
              }
          }
      }
-@@ -1315,9 +1589,62 @@
+@@ -1315,9 +1589,84 @@
              }
          }
      }
@@ -536,7 +536,27 @@
 +        };
 +        ranges.insert(result.id.clone(), interval);
 +    }
-+    transfer_integer_blocks(&body.blocks, &mut ranges, &pinned, &def_counts);
++    // Only immutable arguments and literal constants can share comparisons
++    // across arbitrary block boundaries. A loop parameter can be rebound.
++    let mut stable: BTreeSet<_> = body.parameters.iter().map(|p| &p.id).collect();
++    for op in body.blocks.iter().flat_map(|b| &b.operations) {
++        if matches!(op.kind, BodyOperationKind::Constant { .. }) {
++            stable.extend(op.results.iter().map(|v| &v.id));
++        }
++    }
++    let mut guards = BTreeMap::new();
++    for op in body.blocks.iter().flat_map(|b| &b.operations) {
++        if let (BodyOperationKind::IntegerCompare { predicate, .. }, [a, b], [out]) =
++            (&op.kind, op.operands.as_slice(), op.results.as_slice())
++        {
++            if stable.contains(a) && stable.contains(b)
++                && [a, b, &out.id].iter().all(|id| def_counts.get(*id) == Some(&1))
++            {
++                guards.insert(&out.id, (a, b, predicate.as_str()));
++            }
++        }
++    }
++    transfer_integer_blocks(&body.blocks, &mut ranges, &pinned, &def_counts, &guards, None);
 +    ranges
 +}
 +
@@ -545,6 +565,8 @@
 +    ranges: &mut IntegerRanges,
 +    pinned: &BTreeSet<String>,
 +    def_counts: &BTreeMap<String, usize>,
++    guards: &BTreeMap<&String, (&String, &String, &str)>,
++    baseline: Option<&IntegerRanges>,
 +) {
 +    for block in blocks {
 +        let mut comparisons = BTreeMap::new();
@@ -565,7 +587,7 @@
                  crate::body::BodyOperationKind::Constant { value, ty } => {
                      for result in &operation.results {
                          if pinned.contains(&result.id) {
-@@ -1352,13 +1679,27 @@
+@@ -1352,13 +1701,35 @@
                          }
                      }
                  }
@@ -573,12 +595,20 @@
 +                    let guard = operation
 +                        .operands
 +                        .first()
-+                        .and_then(|id| comparisons.get(id));
++                        .and_then(|id| comparisons.get(id).or_else(|| guards.get(id)));
 +                    let joined = select_interval(operation, guard, |id| ranges.get(id).copied());
 +                    for result in &operation.results {
 +                        if !pinned.contains(&result.id) {
 +                            if let Some(dest) = scalar_value_bounds(&result.ty) {
-+                                ranges.insert(result.id.clone(), joined.unwrap_or(dest));
++                                // A block-local replay may lack a comparison
++                                // known by the whole-body analysis. Both
++                                // intervals bound this same SSA result.
++                                let mut value = joined.unwrap_or(dest);
++                                if let Some(&(lo, hi)) = baseline.and_then(|b| b.get(&result.id)) {
++                                    let both = (value.0.max(lo), value.1.min(hi));
++                                    if both.0 <= both.1 { value = both; }
++                                }
++                                ranges.insert(result.id.clone(), value);
 +                            }
 +                        }
 +                    }
@@ -595,7 +625,7 @@
                          operator,
                          operation
                              .operands
-@@ -1392,10 +1733,54 @@
+@@ -1392,10 +1763,54 @@
              }
          }
      }
@@ -652,7 +682,7 @@
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1792,80 @@
+@@ -1407,6 +1822,80 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
@@ -733,7 +763,7 @@
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -1443,7 +1902,7 @@
+@@ -1443,7 +1932,7 @@
          return false;
      }
      let dest = integer_bounds(*operand_type);
@@ -742,7 +772,7 @@
          operator,
          operation
              .operands
-@@ -1482,12 +1941,8 @@
+@@ -1482,12 +1971,8 @@
  /// Push the explicit checked-division obligations for one scalar `div`/`mod`
  /// operation (ENG-PRESSURE-0008):
  ///
@@ -757,7 +787,7 @@
  ///
  /// Both obligations carry canonical digest-bound identities through the
  /// existing constructors, record the same function assumptions as every
-@@ -1506,6 +1961,7 @@
+@@ -1506,6 +1991,7 @@
      operation: &crate::BodyOperation,
      operand_type: &crate::IntegerType,
      body_constants: &BTreeMap<String, (i128, crate::IntegerType)>,
@@ -765,7 +795,7 @@
  ) {
      let assumptions: Vec<SemanticId> = function
          .assumptions
-@@ -1522,7 +1978,15 @@
+@@ -1522,7 +2008,15 @@
          .first()
          .and_then(|operand| body_constants.get(operand))
          .copied();
@@ -782,7 +812,7 @@
      push_single_obligation(
          obligations,
          function_identity,
-@@ -1530,7 +1994,11 @@
+@@ -1530,7 +2024,11 @@
          subject,
          "divisor-nonzero",
          divisor_nonzero,
@@ -795,7 +825,7 @@
          "runtime-checked-division",
          Some("retain the zero-divisor runtime guard"),
      );
-@@ -1538,7 +2006,7 @@
+@@ -1538,7 +2036,7 @@
          // Signed minimum for this width; only `MIN / -1` (and, by the same
          // conservative rule, `MIN % -1`) can overflow.
          let minimum = -(1_i128 << (operand_type.bits.saturating_sub(1)));
@@ -804,7 +834,7 @@
              && divisor.is_some_and(|(value, _)| {
                  value != -1 || dividend.is_some_and(|(dividend, _)| dividend != minimum)
              });
-@@ -1548,8 +2016,12 @@
+@@ -1548,8 +2046,12 @@
              &assumptions,
              subject,
              "signed-division-overflow",
@@ -819,7 +849,7 @@
              "runtime-checked-signed-division",
              Some("retain the signed-division-overflow runtime guard"),
          );
-@@ -2148,7 +2620,38 @@
+@@ -2148,7 +2650,38 @@
      }
 
      #[test]
@@ -858,7 +888,7 @@
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
              .body
-@@ -2171,8 +2674,8 @@
+@@ -2171,8 +2704,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -869,7 +899,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2751,3798 @@
+@@ -2248,3 +2781,3812 @@
          );
      }
  }
@@ -2573,7 +2603,19 @@
 +    let state = *local
 +        .get(&it.initial_value)
 +        .or_else(|| base.get(&it.initial_value))?;
-+    let parameters: BTreeSet<_> = body.parameters.iter().map(|p| &p.id).collect();
++    // The validated preheader executes once per traversal. Its results
++    // remain fixed even when the carried state changes on each edge.
++    *budget = budget.checked_sub(update.pre.operations.len())?;
++    let mut invariant: BTreeSet<_> = body.parameters.iter().map(|p| &p.id).collect();
++    let mut guards = BTreeMap::new();
++    for op in &update.pre.operations {
++        invariant.extend(op.results.iter().map(|r| &r.id));
++        if let (BodyOperationKind::IntegerCompare { predicate, .. }, [a, b], [out]) =
++            (&op.kind, op.operands.as_slice(), op.results.as_slice())
++        {
++            guards.insert(&out.id, (a, b, predicate.as_str()));
++        }
++    }
 +    let apply = |block: &crate::BodyBlock, input: &str, value, output: &str| {
 +        *budget = budget.checked_sub(block.operations.len().checked_add(1)?)?;
 +        let mut facts = BTreeMap::from([(input.to_owned(), value)]);
@@ -2583,7 +2625,7 @@
 +                continue;
 +            };
 +            let lookup = |key: &String| {
-+                if parameters.contains(key) {
++                if invariant.contains(key) {
 +                    local.get(key).or_else(|| base.get(key)).copied()
 +                } else {
 +                    facts.get(key).copied()
@@ -2598,7 +2640,7 @@
 +                (BodyOperationKind::Select { .. }, [condition, _, _]) => {
 +                    // Only the selected result is refined. Both eager arms
 +                    // keep their own independent arithmetic obligations.
-+                    select_interval(op, comparisons.get(condition), lookup)
++                    select_interval(op, comparisons.get(condition).or_else(|| guards.get(condition)), lookup)
 +                }
 +                (BodyOperationKind::Integer { operator, .. }, [a, b]) => {
 +                    operand_interval(op, operator, lookup(a), lookup(b))
@@ -3168,6 +3210,8 @@
 +        facts,
 +        &BTreeSet::new(),
 +        &counts,
++        &BTreeMap::new(),
++        Some(base),
 +    );
 +}
 +

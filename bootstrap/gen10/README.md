@@ -475,8 +475,14 @@ work units per body and uses the same phase order as binary64 replay.
 An unsupported or overflowing intermediate cannot supply a later operand.
 A failed replay contributes no partial proof.
 
-Integer replay also follows `select` updates. When a comparison in the
-same block determines the outcome, only the selected range feeds the
+Integer replay also follows `select` updates. The comparison can be in
+the update block or its validated loop preheader. Across other blocks,
+only comparisons of uniquely defined function arguments and integer
+literals qualify for reuse. Moving `x <= 2` before the loop preserves
+the bound on four additions of `select(small, x, 2)`. The resulting
+index can reach eight, so nine elements suffice and eight do not.
+
+When a comparison determines the outcome, only the selected range feeds the
 next iteration. Otherwise the analysis joins both possible results,
 narrowing compared operands on their respective arms. Both arms still
 execute and retain their own arithmetic checks. The

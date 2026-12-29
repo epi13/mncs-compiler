@@ -122,6 +122,11 @@ for name in ("cycle", "short", "bounded", "prefix", "choose", "choose_short"):
     status = "PASS" if name in ("cycle", "bounded", "choose") else "UNKNOWN"
     expected[name, "sequence-index-bounds", status] = 1
 expected["eager", "integer-overflow", "UNKNOWN"] = 1
+for name in ("hoisted", "hoisted_short", "computed", "reverse", "unrelated", "wrong_arm"):
+    safe = name not in ("unrelated", "wrong_arm")
+    expected[name, "integer-overflow", "PASS" if safe else "UNKNOWN"] = 1
+    fits = safe and name != "hoisted_short"
+    expected[name, "sequence-index-bounds", "PASS" if fits else "UNKNOWN"] = 1
 actual = Counter()
 rows = read("obligations", selected)["obligations"]
 for row in rows:
@@ -157,6 +162,15 @@ cases = [
 ]
 for x in (0, 1, 2, 2**64 - 1):
     cases.append(("bounded", [sequence(8), {"integer": {"value": x}}], min(7, 24*x)))
+    for name in ("hoisted", "computed", "reverse"):
+        cases.append((name, [sequence(9), {"integer": {"value": x}}], 4 * min(x, 2)))
+maximum = {"integer": {"value": 2**64 - 1}}
+cases.extend([
+    ("hoisted_short", [sequence(8), maximum], "sequence index"),
+    ("wrong_arm", [sequence(9), maximum], "integer add overflow"),
+    ("unrelated", [sequence(9), {"integer": {"value": 0}}, maximum], "integer add overflow"),
+    ("unrelated", [sequence(9), {"integer": {"value": 0}}, {"integer": {"value": 3}}], "sequence index"),
+])
 for n in range(18):
     cases.append(("prefix", [sequence(2), sequence(n)], n % 4 if n % 4 < 2 else "sequence index"))
 with tempfile.TemporaryDirectory() as directory:

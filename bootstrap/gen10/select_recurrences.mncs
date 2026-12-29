@@ -44,3 +44,45 @@ fn choose_short(a: [u64; 8], flag: bool) -> (result: u64) {
     }
     return a[s];
 }
+fn hoisted(a: [u64; 9], x: u64) -> (result: u64) {
+    let small: bool = x <= 2;
+    iterate k up_to 4 carrying s: u64 = 0 {
+        next s = s + select(small, x, 2);
+    }
+    return a[s];
+}
+fn computed(a: [u64; 9], x: u64) -> (result: u64) {
+    let step: u64 = select(x <= 2, x, 2);
+    iterate k up_to 4 carrying s: u64 = 0 {
+        next s = s + step;
+    }
+    return a[s];
+}
+fn hoisted_short(a: [u64; 8], x: u64) -> (result: u64) {
+    let small: bool = x <= 2;
+    iterate k up_to 4 carrying s: u64 = 0 {
+        next s = s + select(small, x, 2);
+    }
+    return a[s];
+}
+fn unrelated(a: [u64; 9], x: u64, y: u64) -> (result: u64) {
+    let small: bool = x <= 2;
+    iterate k up_to 4 carrying s: u64 = 0 {
+        next s = s + select(small, y, 2);
+    }
+    return a[s];
+}
+fn reverse(a: [u64; 9], x: u64) -> (result: u64) {
+    let large: bool = x > 2;
+    iterate k up_to 4 carrying s: u64 = 0 {
+        next s = s + select(large, 2, x);
+    }
+    return a[s];
+}
+fn wrong_arm(a: [u64; 9], x: u64) -> (result: u64) {
+    let large: bool = x > 2;
+    iterate k up_to 4 carrying s: u64 = 0 {
+        next s = s + select(large, x, 2);
+    }
+    return a[s];
+}
