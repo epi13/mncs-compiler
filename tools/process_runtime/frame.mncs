@@ -1,0 +1,29 @@
+mncs 0.19;
+module mncs.compiler.frame;
+
+// Keep twelve values in scope across both arms of successive guards.
+// The host supplies the deadline. No process effects are needed here.
+fn check(
+    program: [byte; up_to 1024],
+    arg0: [byte; up_to 1024],
+    cwd: [byte; up_to 1024],
+    deadline_ms: u64
+) -> (result: u64) {
+    let a: u64 = deadline_ms + 1;
+    let b: u64 = deadline_ms + 2;
+    let c: u64 = deadline_ms + 3;
+    let d: u64 = deadline_ms + 4;
+    let e: u64 = deadline_ms + 5;
+    let f: u64 = deadline_ms + 6;
+    let g: u64 = deadline_ms + 7;
+    let h: u64 = deadline_ms + 8;
+    if a >= b { return 1; }
+    if b >= c { return 2; }
+    if c >= d { return 3; }
+    if d >= e { return 4; }
+    if e >= f { return 5; }
+    if f >= g { return 6; }
+    if g >= h { return 7; }
+    if h <= a { return 8; }
+    return a + b + c + d + e + f + g + h;
+}

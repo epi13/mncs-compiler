@@ -1,0 +1,85 @@
+--- a/12_full_image.mncs
++++ b/12_full_image.mncs
+@@ -25,0 +26,13 @@
++// The compact loader snapshots outgoing arguments before overwriting
++// target parameters. Reserve slots 0..15 for inputs, 16..31 for the
++// current block parameters and a unique slot for every result thereafter.
++// Never map another block's parameters as if they were still current.
++record FrameMap {
++    active: bool, argc: u64, first: u64, width: u64,
++    cursor: u64, results: [u64;2048]
++}
++fn empty_frame(active: bool, argc: u64) -> (result: FrameMap) {
++    return FrameMap { active: active, argc: argc, first: 0, width: 0,
++        cursor: 32, results: [0;2048] };
++}
++
+@@ -26,0 +40 @@
++    frame: FrameMap,
+@@ -65 +79,10 @@
+-fn operand(s: Image, id: u64) -> (result: u64) {
++fn operand(s: Image, logical: u64) -> (result: u64) {
++    if !s.frame.active { return physical(s,logical); }
++    let f: FrameMap = s.frame;
++    if logical < f.argc { return logical; }
++    if logical >= f.first && logical < f.first+f.width { return 16+(logical-f.first); }
++    if logical >= 2048 || f.results[logical] == 0 { return 65536; }
++    return physical(s,f.results[logical]);
++}
++
++fn physical(s: Image, id: u64) -> (result: u64) {
+@@ -147,0 +171,9 @@
++    let f: FrameMap = s.frame;
++    if !f.active { return allocated(s,x); }
++    if x.result < f.argc || x.result >= 2048 || f.cursor >= 256 { return Image { ..s, ok: false }; }
++    if f.results[x.result] != 0 { return Image { ..s, ok: false }; }
++    let mapped: FrameMap = FrameMap { ..f, results: replace(f.results,x.result,f.cursor), cursor: f.cursor+1 };
++    return allocated(Image { ..s, frame: mapped },vm.VmInstruction { ..x, result: f.cursor });
++}
++
++fn allocated(s: Image, x: vm.VmInstruction) -> (result: Image) {
+@@ -180,0 +213,5 @@
++fn direct(s: Image, a: Args, index: u64) -> (result: u64) {
++    if s.frame.active && index >= a.n { return 0; }
++    return operand(s,a.ids[index]);
++}
++
+@@ -188 +225 @@
+-        || (!indirect && (a.n > 3 || operand(s,a.ids[0]) >= s.slots || operand(s,a.ids[1]) >= s.slots || operand(s,a.ids[2]) >= s.slots)) {
++        || (!indirect && (a.n > 3 || direct(s,a,0) >= s.slots || direct(s,a,1) >= s.slots || direct(s,a,2) >= s.slots)) {
+@@ -200,2 +237,2 @@
+-    let words: [u64; up_to 12] = [op,x.result,select(indirect,0,operand(s,a.ids[0])),select(indirect,0,operand(s,a.ids[1])),
+-        select(indirect,0,operand(s,a.ids[2])),x.op_code,x.intent,aux,extra,
++    let words: [u64; up_to 12] = [op,x.result,select(indirect,0,direct(s,a,0)),select(indirect,0,direct(s,a,1)),
++        select(indirect,0,direct(s,a,2)),x.op_code,x.intent,aux,extra,
+@@ -223 +260 @@
+-    return Params { rest: rest, start: id, n: p.n + 1, ok: id < 256 && good };
++    return Params { rest: rest, start: id, n: p.n + 1, ok: id < 2048 && good };
+@@ -286 +323,2 @@
+-    if !p.ok || p.start + p.n > s.slots || b.id >= count || base + b.id >= 64 || s.nb >= 64 || (b.id == 0 && p.n != 0) { return Image { ..s, ok: false }; }
++    let start: u64 = select(s.frame.active && p.n != 0,16,p.start);
++    if !p.ok || start + p.n > s.slots || b.id >= count || base + b.id >= 64 || s.nb >= 64 || (b.id == 0 && p.n != 0) { return Image { ..s, ok: false }; }
+@@ -291 +329,2 @@
+-    let code: Image = write_inst(Image { ..s, literals: Literals { ..s.literals, entry: b.id == 0 }, seen: replace(s.seen,index,true) }, b.instructions);
++    let current: FrameMap = FrameMap { ..s.frame, first: p.start, width: p.n };
++    let code: Image = write_inst(Image { ..s, frame: current, literals: Literals { ..s.literals, entry: b.id == 0 }, seen: replace(s.seen,index,true) }, b.instructions);
+@@ -294 +333 @@
+-    let header: Image = row(code, pos, [p.start,select(b.id == 0,argc,p.n),s.ni,code.ni - s.ni]);
++    let header: Image = row(code, pos, [start,select(b.id == 0,argc,p.n),s.ni,code.ni - s.ni]);
+@@ -314 +353,2 @@
+-    let out: Image = write_block(Image { ..hdr, scratch: scratch(select(s.slots == 256,f.temporary_base,256)), literals: fresh_literals(s.literals.removed) }, f.blocks, s.nb, p.n, f.block_count);
++    let out: Image = write_block(Image { ..hdr, frame: empty_frame(s.frame.active,p.n),
++        scratch: scratch(select(s.slots == 256 && !s.frame.active,f.temporary_base,256)), literals: fresh_literals(s.literals.removed) }, f.blocks, s.nb, p.n, f.block_count);
+@@ -343 +383,3 @@
+-    return layout(v,target,true,false);
++    let compact: [byte; up_to 4096] = layout(v,target,true,false);
++    if compact.len != 0 { return compact; }
++    return build_layout(v,target,true,false,true);
+@@ -373,0 +416,4 @@
++    return build_layout(v,target,compact,binary64,false);
++}
++
++fn build_layout(v: vm.VmEmitResult, target: decl.SemanticIdentity, compact: bool, binary64: bool, remap: bool) -> (result: [byte; up_to 4096]) {
+@@ -384 +430 @@
+-        nf: 0, nb: 0, ni: 0, na: 0, nt: 0, block_at: blocks, inst_at: code, arg_at: 0, scratch: scratch(256), sizing: true, compact_literals: share, literals: fresh_literals(0), slots: select(compact,256,64), seen: [false;64], regions: [0;64] };
++        nf: 0, nb: 0, ni: 0, na: 0, nt: 0, block_at: blocks, inst_at: code, arg_at: 0, frame: empty_frame(remap,0), scratch: scratch(256), sizing: true, compact_literals: share, literals: fresh_literals(0), slots: select(compact,256,64), seen: [false;64], regions: [0;64] };

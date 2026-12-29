@@ -863,7 +863,7 @@ class SelfRebuild(unittest.TestCase):
         stream = dict(build_full_image.closure(std, True))
         pins = {
             "05_decl.mncs": "eb3a74de4848ca27c0e7e330f74c6d1828241b3c113d2874200b68f6a684b038",
-            "12_full_image.mncs": "9338dce96276f8b9575bd8eb81c23c15c0d3de354ab1e8198541d8ca17eac996",
+            "12_full_image.mncs": "430d26e9f190020fb00db53d7efc55eb67e2a8f1ed475882b3c0cf2e0f188934",
             "09_vm_emit.mncs": "438be63385a7484b911515236e14ab601fed0dd358dbae5f725790030a2679db",
         }
         self.assertEqual({k: gen9.digest(stream[k]) for k in original if original[k] != stream[k]}, pins)
@@ -884,7 +884,8 @@ class SelfRebuild(unittest.TestCase):
                 overlay = (b'        from bootstrap_sources import apply_delta\n'
                            b'        files = apply_delta(files, (ROOT / "bootstrap/gen10/stream-intent.patch").read_bytes())\n'
                            b'        files = apply_delta(files, (ROOT / "bootstrap/gen10/compact-literals.patch").read_bytes())\n'
-                           b'        files = apply_delta(files, (ROOT / "bootstrap/gen10/compact-slots.patch").read_bytes())\n')
+                           b'        files = apply_delta(files, (ROOT / "bootstrap/gen10/compact-slots.patch").read_bytes())\n'
+                           b'        files = apply_delta(files, (ROOT / "bootstrap/gen10/compact-frame.patch").read_bytes())\n')
                 self.assertEqual(data.count(overlay), 1)
                 data = data.replace(overlay, b"")
                 start = data.index(b"    if gen9.digest(binary) == gen9.PROVIDER_STACK_SHA256:")

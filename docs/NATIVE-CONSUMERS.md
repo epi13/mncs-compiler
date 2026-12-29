@@ -236,10 +236,33 @@ followed by a record constructor. The constructor copies its argument
 values to the VM pool. At that point the next update may overwrite those
 temporary slots. Other generated results, including loop bounds, keep
 distinct slots until function exit. A broken run, an unavailable operand
-or a frame that still overflows prevents publication. This is a bounded
-allocation for record updates. It does not reclaim source SSA values.
+or a frame that still overflows fails this allocation attempt. This pass
+reclaims temporary slots only.
 
 The stream suite in tools/process_runtime/check_paged_live.py checks
 independent stdout and stderr guards on two live children. It inspects
 the destination slots and constructor arguments for all four record
-updates and rejects an additional guard that exceeds the source frame.
+updates. A third guard exercises the fallback below.
+
+### Block parameter allocation
+
+If the wide and original compact layouts fail, the source-image builder
+tries a compact frame with separate ranges for inputs (0–15), current
+block parameters (16–31) and results (32–255). It maps logical result
+IDs below 2048 in emission order and resets the map for each function.
+The same mapping is used for direct operands, calls, branch arguments,
+conditions and returns. An unmapped use fails serialization. A block
+parameter is available only in its own block. The VM snapshots all
+outgoing arguments before it overwrites the shared parameter range,
+including on loop backedges. The fallback leaves previously encodable
+images unchanged and retains the VM's instruction and byte limits.
+
+Run from the compiler root using the same inputs as the live stream suite
+
+```sh
+python3 -B tools/process_runtime/check_frame.py "$FILES" "$VM_REPO" "$OVERLAY_LIBRARY" "$PATCHED_CLI"
+```
+
+The pure guest exercises both outcomes at the last of eight guards and
+checks that 17 block parameters are rejected. The live stream suite
+exercises the fallback with a loop, two writers and three guards.

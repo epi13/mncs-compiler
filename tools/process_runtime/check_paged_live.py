@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as tmp:
         driver = adapted
     cases = ["live", "denied", "unknown", "budget", "cancel"]
     if stream:
-        cases.extend(["mixed", "paired", "separate"])
+        cases.extend(["mixed", "paired", "separate", "frame"])
     for case in cases:
         work = root / case
         work.mkdir(mode=0o700)
@@ -73,7 +73,7 @@ with tempfile.TemporaryDirectory() as tmp:
             text = text.replace("[page][pos]", "[0][1151]").replace(
                 "        let page: u64 = (end-1)/4096;\n        let pos: u64 = (end-1)%4096;",
                 "        if x.stdout[0].len != 1152 { return 3; }")
-            if case == "separate":
+            if case in ("separate", "frame"):
                 text = text.replace("        let _send:", "        if y.stderr[0].len != 1152 { return 4; }\n        let _send:")
             if case == "paired":
                 text = text.replace("x.stdout[0].len != 1152", "x.stdout[0].len != 1152 || y.stderr[0].len != 1152")
@@ -83,18 +83,28 @@ with tempfile.TemporaryDirectory() as tmp:
         image = work / "guest.bin"
         compile_guest = [compiler, "mncs:0.2:function:mncs.vm.live.paged_rounds::collect", image,
                          library / "std/process.mncs", guest]
-        if case == "separate":
-            # A third guard pushes source SSA itself beyond the frame.
-            # Reusing projections cannot authorize wrapping source slots.
+        if case == "frame":
+            text = text.replace("        let _send:", "        if x.stdout.len != 1 { return 5; }\n        let _send:")
+            # A fourth guard exceeds the instruction limit even after sharing.
             guest.write_text(text.replace("        let _send:",
-                                          "        if x.stdout.len != 1 { return 5; }\n        let _send:"))
-            assert subprocess.run(compile_guest, timeout=30).returncode == 1
-            assert not image.exists()
+                                          "        if y.stderr.len != 1 { return 6; }\n        let _send:"))
+            refused = subprocess.run(compile_guest, timeout=30)
+            assert refused.returncode == 1 and not image.exists()
         guest.write_text(text)
         subprocess.run(compile_guest, check=True)
         raw = bytearray(image.read_bytes())
         image.unlink()
         starts = process_rows(raw, 33)
+        if case == "frame":
+            assert raw[8:40].hex() == "44bc645d2544b730a6d34a815f813260c834cf3ed2d01ebb275004a1a8e5c0ec"
+            nf, nb, tag = struct.unpack_from("<3H", raw, 40)
+            assert tag == 32768 + 128
+            blocks = 52 + 14 * nf
+            params = [struct.unpack_from("<HH", raw, blocks + 24*i) for i in range(nb)]
+            assert params[0] == (0, 4)
+            assert sum(start == 16 and 0 < count <= 16 for start, count in params) == 15
+            code = blocks + 24 * nb
+            assert all(raw[code + 18*i + 1] >= 32 for i in range(128))
         if case == "separate":
             check_scratch(raw)
             assert raw[8:40].hex() == "0c89f6b46352b3b18a769ede5d0f97131d53e5c07f998d011d98f7ba7e7f6d66"
@@ -131,7 +141,7 @@ with tempfile.TemporaryDirectory() as tmp:
         trace = [e["provenance"] for e in events]
         print(case, raw[8:40].hex(), values, len(events), flush=True)
         assert all(e["target"] == str(target) for e in events)
-        if case in ("live", "mixed", "paired", "separate"):
+        if case in ("live", "mixed", "paired", "separate", "frame"):
             extra = 4 if case == "mixed" else 0
             assert values == [0, 20 + extra, 4608]
             assert sum("process_observe:status=Running" in e for e in trace) == 8 + extra
