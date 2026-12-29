@@ -263,3 +263,27 @@ with tempfile.TemporaryDirectory() as tmp:
             row = next(r for r in rows if "::checked::" in r["subject"])
             assert any(d.endswith("::consistent") for d in row["dependencies"]), row
 print("Verified exact guards, returned views and invalidation after weakening helper equality")
+
+slices = Path(__file__).with_name("guarded_slices.mncs").read_text()
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / "slices.mncs"
+    for before, after, lost in (
+        ("", "", ""),
+        (" && ", " || ", "checked"),
+        ("c.n == c.argv.len", "c.n >= c.argv.len", "checked"),
+        ("if first > tail", "if i > tail", "across"),
+        ("if tail > hay.len", "if first > hay.len", "across"),
+        ("if end > hay.len", "if i > hay.len", "prefix"),
+    ):
+        path.write_text(slices.replace(before, after))
+        reply = subprocess.run([sys.argv[1], "verify", path], capture_output=True, timeout=90)
+        assert reply.returncode == 1, reply.stderr
+        rows = json.loads(reply.stdout)
+        got = Counter((r["subject"].split("::")[1], r["status"]) for r in rows
+                      if r["obligation"].split(":")[-2] in ("sequence-index-bounds", "view-range-valid"))
+        active = {"checked", "prefix", "across"} - {lost}
+        assert got == Counter((name, "PASS" if name in active else "UNKNOWN")
+                              for name in ("checked", "wrong_count", "prefix", "across", "unchecked")), (before, got)
+        sums = [r["status"] for r in rows if "integer-overflow:" in r["obligation"]]
+        assert sums == ["PASS"] * 4, sums
+print("Verified computed endpoints, conjunctive counts and weakened guards")

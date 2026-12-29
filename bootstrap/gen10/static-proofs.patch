@@ -861,7 +861,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2743,3167 @@
+@@ -2248,3 +2743,3178 @@
          );
      }
  }
@@ -2799,23 +2799,33 @@
 +        || !unique_body_names(body) { return None; }
 +    let crate::BodyTerminator::Return { values } = &exit.terminator else { return None };
 +    let [result] = values.as_slice() else { return None };
-+    let eq = defining_op(exit, result)?;
-+    let IntegerCompare { predicate, operand_type } = &eq.kind else { return None };
-+    let [a, b] = eq.operands.as_slice() else { return None };
-+    if predicate != "eq" || operand_type.signed || operand_type.bits != 64 { return None; }
-+    for (value, len) in [(a, b), (b, a)] {
-+        let count = defining_op(exit, value)?;
-+        let length = defining_op(exit, len)?;
-+        if !matches!(length.kind, SequenceLength { bound: ref cap } if cap == bound) { continue; }
-+        let [src] = length.operands.as_slice() else { return None };
-+        let field = defining_op(exit, src)?;
-+        if field.kind != sequence.kind || !matches!(count.kind, RecordProject { .. })
-+            || !matches!(field.operands.as_slice(), [id] if id == &param.id)
-+            || count.operands != field.operands { return None; }
-+        let module = callee.identity_namespace(&program.module);
-+        let mut ids = vec![function.clone(), crate::identity::block_id(module, &callee.name, &exit.id)];
-+        ids.extend(exit.operations.iter().map(|op| op.identity(module, &callee.name, &exit.id)));
-+        return Some((count.kind.clone(), ids));
++    // Only true conjunctions imply their individual equalities.
++    let mut terms = vec![result];
++    let mut seen = std::collections::BTreeSet::new();
++    while let Some(term) = terms.pop() {
++        if !seen.insert(term) { continue; }
++        let Some(eq) = defining_op(exit, term) else { continue };
++        if matches!(&eq.kind, BooleanOp { operator } if operator == "and") {
++            terms.extend(&eq.operands);
++            continue;
++        }
++        let IntegerCompare { predicate, operand_type } = &eq.kind else { return None };
++        let [a, b] = eq.operands.as_slice() else { return None };
++        if predicate != "eq" || operand_type.signed || operand_type.bits != 64 { continue; }
++        for (value, len) in [(a, b), (b, a)] {
++            let count = defining_op(exit, value)?;
++            let length = defining_op(exit, len)?;
++            if !matches!(length.kind, SequenceLength { bound: ref cap } if cap == bound) { continue; }
++            let [src] = length.operands.as_slice() else { return None };
++            let field = defining_op(exit, src)?;
++            if field.kind != sequence.kind || !matches!(count.kind, RecordProject { .. })
++                || !matches!(field.operands.as_slice(), [id] if id == &param.id)
++                || count.operands != field.operands { continue; }
++            let module = callee.identity_namespace(&program.module);
++            let mut ids = vec![function.clone(), crate::identity::block_id(module, &callee.name, &exit.id)];
++            ids.extend(exit.operations.iter().map(|op| op.identity(module, &callee.name, &exit.id)));
++            return Some((count.kind.clone(), ids));
++        }
 +    }
 +    None
 +}
@@ -3218,8 +3228,9 @@
 +    };
 +    // A wrapped sum can be a safe endpoint only when the guards constrain
 +    // that very result. Never infer ordering from addition itself.
++    let stable_term = |id: &String| invariant(id) || constant(id).is_some();
 +    let endpoint = |x: &String, y: &String| {
-+        same(x, y) || (x == y && matches!(add(x), Some((l, r)) if invariant(l) && invariant(r)))
++        same(x, y) || (x == y && matches!(add(x), Some((l, r)) if stable_term(l) && stable_term(r)))
 +    };
 +    let below = |id: &String| {
 +        guards
