@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
+import bootstrap_sources
 from gen9 import ROOT, RECEIPT, GEN10, build, digest
 from mncs_c11_backend import C11Emitter, decode_dag_ssa_module
 
@@ -24,7 +25,7 @@ def rebuild(seed, vm, std, work, gen10=False):
     receipt = json.loads(RECEIPT.read_bytes())
     expected = receipt["builds"][2]["compiler"]
     successor = json.loads(GEN10.read_bytes()) if gen10 else None
-    sources = sources_for(successor if gen10 else receipt, std)
+    sources = bootstrap_sources.historical(successor if gen10 else receipt, std, gen10=gen10)
     payload = successor["stages"][0] if gen10 else expected
     if gen10 and digest(seed.read_bytes()) != expected["elf_sha256"]:
         raise ValueError("expected Gen 9 parent")
@@ -71,7 +72,8 @@ def rebuild(seed, vm, std, work, gen10=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("seed", "vm", "std", "work"):
+    for name in ("seed", "vm", "work"):
         parser.add_argument("--" + name, required=True, type=Path)
+    parser.add_argument("--std", type=Path, default=ROOT / "bootstrap/stdlib")
     parser.add_argument("--gen10", action="store_true")
     rebuild(**vars(parser.parse_args()))

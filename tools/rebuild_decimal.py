@@ -7,28 +7,15 @@ import subprocess
 import tempfile
 
 import gen9
+import bootstrap_sources
 from mncs_c11_backend import C11Emitter, decode_dag_ssa_module
 
 
 def sources_for(proof, std, integer=False, divmod=False):
     integer = integer or divmod
     sources = []
-    for index, row in enumerate(proof["sources"]):
-        label = row["source_id"]
-        path = (
-            "bootstrap/" + label
-            if index == len(proof["sources"]) - 1
-            else "src/compiler/" + label[3:]
-        )
-        data = (
-            (std / label[3:]).read_bytes()
-            if index < 3
-            else subprocess.check_output(
-                ["git", "show", proof["revision"] + ":" + path], cwd=gen9.ROOT
-            )
-        )
-        if gen9.digest(data) != row["sha256"]:
-            raise ValueError("source drift: " + label)
+    for label, data in bootstrap_sources.historical(proof, std, gen10=True):
+        path = "src/compiler/" + label[3:]
         if label == "04_decl_lex.mncs":
             old = b"select(is_neg_exp, neg_exp10 as u64, exp10 as u64)"
             fixed = b"select(is_neg_exp, neg_exp10, exp10) as u64"

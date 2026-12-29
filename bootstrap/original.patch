@@ -1,0 +1,43 @@
+--- a/04_decl_lex.mncs
++++ b/04_decl_lex.mncs
+@@ -785,2 +784,0 @@
+-    // Division and remainder adapt a bare left literal to the divisor type.
+-    if op == 53 || op == 54 { return true; }
+@@ -1272 +1270 @@
+-    let abs_k: u64 = select(is_neg_exp, neg_exp10, exp10) as u64;
++    let abs_k: u64 = select(is_neg_exp, neg_exp10 as u64, exp10 as u64);
+--- a/05_decl.mncs
++++ b/05_decl.mncs
+@@ -1383 +1382,0 @@
+-    if parsed.overflow || parsed.value > 9223372036854775808 { return expr_fail(st, minus.start, literal.end); }
+@@ -1429 +1427,0 @@
+-        if value.overflow { return expr_fail(st, tok.start, tok.end); }
+@@ -2468 +2465,0 @@
+-    if end > start && end - start > 1024 { return IntVal { value: 0, overflow: true }; }
+--- a/05_decl_prove.mncs
++++ b/05_decl_prove.mncs
+@@ -1976 +1976 @@
+-        XNone => finish_int_checked<P, N>(pages, stride, total, st, value, dcore.SemType.TInt { width: 64, signed: true }, 64, true, start, end),
++        XNone => finish_int_plain(st, value, start, end),
+@@ -1980,16 +1980,2 @@
+-// Payloads are two's complement. Inspect the token sign before deciding
+-// whether a high bit denotes a negative value or an out-of-range positive.
+-fn finish_int_checked<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, value: u64, ty: dcore.SemType, width: u64, signed: bool, start: u64, end: u64) -> (result: dcore.SemState) {
+-    let negative: bool = end > start && segment.byte_at_global<P, N>(pages, stride, total, start) == 45;
+-    let magnitude: u64 = select(negative, 0 -% value, value);
+-    let upper: u64 = match width {
+-        8 => 255,
+-        16 => 65535,
+-        32 => 4294967295,
+-        64 => 18446744073709551615,
+-        _ => 0
+-    };
+-    let limit: u64 = select(signed, upper / 2 + select(negative, 1, 0), upper);
+-    if upper == 0 || magnitude > limit || (negative && !(signed) && magnitude != 0) {
+-        return dcore.sem_drain(dcore.sem_emit(st, 3, start, end, 1));
+-    }
++fn finish_int_plain(st: dcore.SemState, value: u64, start: u64, end: u64) -> (result: dcore.SemState) {
++    let ty: dcore.SemType = dcore.SemType.TInt { width: 64, signed: true };
+@@ -2000 +1986 @@
+-        TInt { width: w, signed: g } => finish_int_checked<P, N>(pages, stride, total, st, value, r, w, g, start, end),
++        TInt { width: w, signed: g } => dcore.sem_accept_top(st, r, dcore.TOp.TInt { value: value, ty: r, start: start, end: end }),

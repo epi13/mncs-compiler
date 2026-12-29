@@ -7,7 +7,43 @@ import unittest
 from unittest.mock import Mock, patch
 
 import gen9
+import bootstrap_sources
 import rebuild_decimal as driver
+
+
+class ColdConstruction(unittest.TestCase):
+    def test_historical_sources_without_repository_history(self):
+        std = gen9.ROOT / "bootstrap/stdlib"
+        for path in (gen9.RECEIPT, gen9.GEN10):
+            proof = json.loads(path.read_bytes())
+            sources = bootstrap_sources.historical(proof, std, gen10=path == gen9.GEN10)
+            self.assertEqual(len(sources), 15)
+            self.assertEqual([(k, gen9.digest(v)) for k, v in sources],
+                             [(r["source_id"], r["sha256"]) for r in proof["sources"]])
+        for path in (gen9.DECIMAL, gen9.INTEGER, gen9.DIVMOD, gen9.PAGED):
+            sources = driver.sources_for(proof, std, integer=path == gen9.INTEGER,
+                                         divmod=path in (gen9.DIVMOD, gen9.PAGED))
+            if path == gen9.PAGED:
+                sources = driver.indexed_sources(sources)
+            bootstrap_sources.pin(sources, json.loads(path.read_bytes())["stages"][0]["closure"], path.name)
+        checkout = bootstrap_sources.checkout(std)
+        rows = driver.row_index_sources(checkout)
+        bootstrap_sources.pin(rows, json.loads(gen9.ROW_INDEX.read_bytes())["stages"][0]["closure"], "rows")
+        bootstrap_sources.pin(driver.subnormal_sources(rows),
+                              json.loads(gen9.SUBNORMAL.read_bytes())["stages"][0]["closure"], "subnormal")
+
+    def test_invalid_reconstruction_inputs(self):
+        with self.assertRaisesRegex(ValueError, "source label"):
+            bootstrap_sources.restore([("../outside", b"")], "divmod", [])
+        with patch.object(Path, "read_bytes", return_value=b"changed"):
+            with self.assertRaisesRegex(ValueError, "patch drift"):
+                bootstrap_sources.restore([], "divmod", [])
+            with self.assertRaisesRegex(ValueError, "receipt drift"):
+                bootstrap_sources.checkout(None)
+        with self.assertRaisesRegex(ValueError, "source drift"):
+            bootstrap_sources.pin([("a", b"changed")], [["a", gen9.digest(b"")]], "test")
+
+
 
 
 class SelfRebuild(unittest.TestCase):

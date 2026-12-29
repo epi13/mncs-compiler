@@ -1,0 +1,700 @@
+--- a/04_decl_lex.mncs
++++ b/04_decl_lex.mncs
+@@ -77,10 +76,0 @@
+-// Match a complete intrinsic across source page boundaries.
+-fn process_span<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, start: u64, end: u64, expected: [byte; up_to 24]) -> (result: bool) {
+-    if end < start || end > total || end - start != expected.len { return false; }
+-    iterate i up_to 24 carrying ok: bool = true {
+-        if i >= expected.len { return ok; }
+-        if segment.byte_at_global<P, N>(pages, stride, total, start + i) != (expected[i] as u64) { return false; }
+-        next ok = true;
+-    }
+-    return true;
+-}
+@@ -90,5 +79,0 @@
+-    if len == 11 && process_span<P, N>(pages, stride, total, ns, ne, [112,114,111,99,101,115,115,95,114,117,110]) { return 32; } // process_run
+-    if len == 13 && process_span<P, N>(pages, stride, total, ns, ne, [112,114,111,99,101,115,115,95,115,116,97,114,116]) { return 33; } // process_start
+-    if len == 15 && process_span<P, N>(pages, stride, total, ns, ne, [112,114,111,99,101,115,115,95,111,98,115,101,114,118,101]) { return 34; } // process_observe
+-    if len == 14 && process_span<P, N>(pages, stride, total, ns, ne, [112,114,111,99,101,115,115,95,99,97,110,99,101,108]) { return 35; } // process_cancel
+-    if len == 12 && process_span<P, N>(pages, stride, total, ns, ne, [112,114,111,99,101,115,115,95,114,101,97,112]) { return 36; } // process_reap
+@@ -404,3 +388,0 @@
+-        // fs_entry_name_at and fs_read_bytes_at
+-        if span_is_fs_entry_name_at<P, N>(pages, stride, total, ns) { return 30; }
+-        if span_is_fs_read_bytes_at<P, N>(pages, stride, total, ns) { return 31; }
+@@ -818,3 +800 @@
+-    if slot == 0 || slot == 3 || slot == 4 || slot == 23 || slot == 24 || slot == 30 { return op_span_is_fs_list<P, N>(pages, stride, total, ks, ke); }
+-    if slot >= 32 && slot <= 36 { return process_span<P, N>(pages, stride, total, ks, ke, [112,114,111,99,101,115,115,95,114,117,110]); }
+-    if slot == 31 { return len == 7 && span_is_fs_read<P, N>(pages, stride, total, ks); }
++    if slot == 0 || slot == 3 || slot == 4 || slot == 23 || slot == 24 { return op_span_is_fs_list<P, N>(pages, stride, total, ks, ke); }
+@@ -1292 +1271,0 @@
+-    // select evaluates both operands. Only convert the nonnegative magnitude.
+@@ -1310,51 +1288,0 @@
+-
+-fn span_is_fs_entry_name_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+-    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 95 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 101 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 110 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 116 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 114 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 121 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 95 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 110 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 97 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 11) != 109 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 12) != 101 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 13) != 95 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 14) != 97 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 15) != 116 { return false; }
+-    return true;
+-}
+-
+-fn span_is_fs_read_bytes_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+-    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 95 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 114 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 101 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 97 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 100 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 7) != 95 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 8) != 98 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 9) != 121 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 10) != 116 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 11) != 101 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 12) != 115 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 13) != 95 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 14) != 97 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 15) != 116 { return false; }
+-    return true;
+-}
+-
+-fn span_is_fs_read<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, a: u64) -> (result: bool) {
+-    if segment.byte_at_global<P, N>(pages, stride, total, a) != 102 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 1) != 115 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 2) != 95 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 3) != 114 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 4) != 101 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 5) != 97 { return false; }
+-    if segment.byte_at_global<P, N>(pages, stride, total, a + 6) != 100 { return false; }
+-    return true;
+-}
+--- a/04_lexer.mncs
++++ b/04_lexer.mncs
+@@ -638,3 +638 @@
+-// window. Continue in comment mode across chunks so the tail of a long
+-// comment can never become executable source. Even one byte of progress
+-// per inner step covers a full 1024-page module.
++// window. The 1024 iterations preserve the original 8192-byte post-seed bound.
+@@ -642,9 +639,0 @@
+-    iterate chunk up_to 1024 carrying cursor: Scan = st {
+-        let part: Scan = scan_line_comment_chunk<P, N>(pages, stride, total, cursor);
+-        if part.done || part.end >= total { return part; }
+-        next cursor = part;
+-    }
+-    return Scan { ..cursor, done: true, scan_error: 4, error_start: cursor.end };
+-}
+-
+-fn scan_line_comment_chunk<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: Scan) -> (result: Scan) {
+@@ -1327,10 +1316,12 @@
+-    // Each trivia token consumes at least one byte. Cover every byte of
+-    // a full module, including dense alternating comments and whitespace.
+-    iterate chunk up_to 1024 carrying current: Token = second {
+-        iterate i up_to 1024 carrying token: Token = current {
+-            if !(token.kind >= 1 && token.kind <= 3 && (token.diagnostic == 0 || token.diagnostic == 6)) { return token; }
+-            next token = next_token_global<P, N>(pages, stride, total, token.end);
+-        }
+-        next current = token;
+-    }
+-    return current;
++    // Keep the prior 2049-token inspection bound using legal 1024-step
++    // chunks, without checking the second token again at the first loop head.
++    let third: Token = next_token_global<P, N>(pages, stride, total, second.end);
++    iterate i up_to 1024 carrying token: Token = third {
++        if !(token.kind >= 1 && token.kind <= 3 && (token.diagnostic == 0 || token.diagnostic == 6)) { return token; }
++        next token = next_token_global<P, N>(pages, stride, total, token.end);
++    }
++    iterate i up_to 1023 carrying token2: Token = token {
++        if !(token2.kind >= 1 && token2.kind <= 3 && (token2.diagnostic == 0 || token2.diagnostic == 6)) { return token2; }
++        next token2 = next_token_global<P, N>(pages, stride, total, token2.end);
++    }
++    return token2;
+--- a/05_decl.mncs
++++ b/05_decl.mncs
+@@ -1505 +1504,0 @@
+-    if slot >= 32 && slot <= 36 { return 1; }
+@@ -1508 +1507 @@
+-    if slot == 0 || slot == 3 || slot == 4 || slot == 30 { return 1; }
++    if slot == 0 || slot == 3 || slot == 4 { return 1; }
+@@ -1517 +1516 @@
+-    if slot == 13 || slot == 20 || slot == 21 || slot == 31 { return 3; }
++    if slot == 13 || slot == 20 || slot == 21 { return 3; }
+@@ -5099 +5098 @@
+-    // use 1025..66560 so a semantic type can cross module boundaries without
++    // use 1025..2048 so a semantic type can cross module boundaries without
+@@ -5101 +5100 @@
+-    if index > 66560 { return 0; }
++    if index > 2048 { return 0; }
+@@ -5275,0 +5275,2 @@
++record ScopeLookup { rest: BindList, start: u64, end: u64, found: bool, ty: SemType }
++record EnvLookup { rest: ScopeStack, start: u64, end: u64, found: bool, ty: SemType }
+@@ -7266,0 +7268 @@
++record SigScan { rest: SigTab, start: u64, end: u64, found: bool, sig: Sig }
+@@ -7296,3 +7298 @@
+-// Persistent 8 by 8 table. Preserve the original bucket number and
+-// collision list order while copying just one row and the row directory.
+-record NB64 { buckets: [[NominalTypeIdentityList; 8]; 8] }
++record NB64 { buckets: [NominalTypeIdentityList; 64] }
+@@ -7300,2 +7300 @@
+-    let row: [NominalTypeIdentityList; 8] = [NominalTypeIdentityList.NINil; 8];
+-    return NB64 { buckets: [row; 8] };
++    return NB64 { buckets: [NominalTypeIdentityList.NINil; 64] };
+@@ -7304,2 +7303 @@
+-    let row: [NominalTypeIdentityList; 8] = t.buckets[idx / 8];
+-    return row[idx % 8];
++    return t.buckets[idx];
+@@ -7308,5 +7306 @@
+-    let page: u64 = idx / 8;
+-    let slot: u64 = idx % 8;
+-    let row: [NominalTypeIdentityList; 8] = t.buckets[page];
+-    let head: NominalTypeIdentityList = NominalTypeIdentityList.NICons { head: item, tail: row[slot] };
+-    return NB64 { buckets: replace(t.buckets, page, replace(row, slot, head)) };
++    return NB64 { buckets: replace(t.buckets, idx, NominalTypeIdentityList.NICons { head: item, tail: t.buckets[idx] }) };
+@@ -7475,57 +7468,0 @@
+-// Process operations use the standard nominal records. A local record
+-// with the same unqualified name cannot satisfy the provider contract.
+-// Long records use the canonical record-type-ref key without a schema
+-// suffix. Compare its complete module and name, including the delimiter.
+-// Inline identities must have the same name followed by the schema separator.
+-fn process_record_prefix(id: SemanticIdentity, name: [byte; up_to 64]) -> (result: bool) {
+-    if !(id.valid) || id.len > id.bytes.len { return false; }
+-    let indirect: bool = is_long_record_ref_key(id);
+-    let offset: u64 = select(indirect, 25, 21);
+-    if indirect {
+-        if id.len != offset + name.len { return false; }
+-    } else {
+-        let tag: [byte; 21] = [109,110,99,115,58,48,46,50,58,114,101,99,111,114,100,45,116,121,112,101,58];
+-        if id.len < offset + name.len + 2 { return false; }
+-        iterate j up_to 21 carrying valid_tag: bool = true {
+-            if id.bytes[j] != tag[j] { return false; }
+-            next valid_tag = true;
+-        }
+-        if id.bytes[offset + name.len] != 58 || id.bytes[offset + name.len + 1] != 58 { return false; }
+-    }
+-    iterate i up_to 64 carrying ok: bool = true {
+-        if i >= name.len { return ok; }
+-        if id.bytes[offset + i] != name[i] { return false; }
+-        next ok = true;
+-    }
+-    return true;
+-}
+-fn process_record_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: NominalTypeIdentityList, start: u64, end: u64, role: u64) -> (result: bool) {
+-    let direct: NominalLookup = nominal_identity_at<P, N>(pages, stride, total, nominals, start, end);
+-    let local: NominalLookup = nominal_identity_by_name<P, N>(pages, stride, total, nominals, start, end);
+-    let id: SemanticIdentity = process_record_identity(direct, local);
+-    if role == 0 { return process_record_prefix(id, [109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,82,101,113,117,101,115,116]); } // ProcessRequest
+-    if role == 1 { return process_record_prefix(id, [109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,72,97,110,100,108,101]); } // ProcessHandle
+-    if role == 2 && process_record_prefix(id, [109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,67,97,112,116,117,114,101]) { return true; } // ProcessCapture
+-    if role == 2 { return process_record_prefix(id, [109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,82,101,115,117,108,116]); } // ProcessResult
+-    if role == 3 { return process_record_prefix(id, [109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,83,116,97,114,116,82,101,115,117,108,116]); } // ProcessStartResult
+-    if role == 4 && process_record_prefix(id, [109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,80,97,103,101,100,79,98,115,101,114,118,97,116,105,111,110]) { return true; } // ProcessPagedObservation
+-    if role == 4 { return process_record_prefix(id, [109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,79,98,115,101,114,118,97,116,105,111,110]); } // ProcessObservation
+-    return false;
+-}
+-fn process_record_identity(direct: NominalLookup, local: NominalLookup) -> (result: SemanticIdentity) {
+-    if direct.found { return direct.identity; }
+-    if local.found { return local.identity; }
+-    return invalid_semantic_identity();
+-}
+-fn process_record_ok<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: NominalTypeIdentityList, ty: SemType, role: u64) -> (result: bool) {
+-    return match ty {
+-        TNamed { start: s, end: e } => process_record_at<P, N>(pages, stride, total, nominals, s, e, role),
+-        TBool => false,
+-        TByte => false,
+-        TF64 => false,
+-        TInt { width: w, signed: g } => false,
+-        TSeq => false,
+-        TSeqExact { element: elem, length: n, length_valid: valid } => false,
+-        TPoison => false
+-    };
+-}
+@@ -7533,3 +7469,0 @@
+-    if slot >= 32 && slot <= 36 {
+-        return select(index == 0 && process_record_ok<P, N>(pages, stride, total, nominals, ty, select(slot <= 33, 0, 1)), 0, 67);
+-    }
+@@ -7544,2 +7478 @@
+-    if slot == 31 { return select(index < 3 && is_u64_ty(ty), 0, 56); }
+-    if slot == 14 {
++    if slot == 14 || slot == 19 {
+@@ -7550,2 +7483,2 @@
+-    if slot == 16 || slot == 19 {
+-        if index == 0 { return select(is_u64_ty(ty), 0, 56); }
++    if slot == 16 {
++        if index == 0 { return select(is_u64_ty(ty) || op_is_byte_seq(ty), 0, 56); }
+@@ -7556 +7489 @@
+-        if index == 0 { return select(is_u64_ty(ty), 0, 56); }
++        if index == 0 { return select(is_u64_ty(ty) || op_is_byte_seq(ty), 0, 56); }
+@@ -8068,7 +8001,4 @@
+-    iterate chunk up_to 64 carrying outer: ImportedRecordList = records {
+-        iterate i up_to 1024 carrying rest: ImportedRecordList = outer {
+-            if imported_record_list_empty(rest) { return ImportedRecordLookup { rest: ImportedRecordList.IRNil, wanted: wanted, found: false, schema: empty_imported_record_schema() }; }
+-            if imported_record_head_matches(rest, wanted) { return ImportedRecordLookup { rest: ImportedRecordList.IRNil, wanted: wanted, found: true, schema: imported_record_head(rest) }; }
+-            next rest = imported_record_tail(rest);
+-        }
+-        next outer = rest;
++    iterate i up_to 1024 carrying rest: ImportedRecordList = records {
++        if imported_record_list_empty(rest) { return ImportedRecordLookup { rest: ImportedRecordList.IRNil, wanted: wanted, found: false, schema: empty_imported_record_schema() }; }
++        if imported_record_head_matches(rest, wanted) { return ImportedRecordLookup { rest: ImportedRecordList.IRNil, wanted: wanted, found: true, schema: imported_record_head(rest) }; }
++        next rest = imported_record_tail(rest);
+@@ -8176,7 +8106,4 @@
+-    iterate chunk up_to 64 carrying outer: ImportedEnumList = enums {
+-        iterate i up_to 1024 carrying rest: ImportedEnumList = outer {
+-            if imported_enum_list_empty(rest) { return ImportedEnumLookup { rest: ImportedEnumList.IENil, wanted: wanted, found: false, schema: empty_imported_enum_schema() }; }
+-            if imported_enum_head_matches(rest, wanted) { return ImportedEnumLookup { rest: ImportedEnumList.IENil, wanted: wanted, found: true, schema: imported_enum_head(rest) }; }
+-            next rest = imported_enum_tail(rest);
+-        }
+-        next outer = rest;
++    iterate i up_to 1024 carrying rest: ImportedEnumList = enums {
++        if imported_enum_list_empty(rest) { return ImportedEnumLookup { rest: ImportedEnumList.IENil, wanted: wanted, found: false, schema: empty_imported_enum_schema() }; }
++        if imported_enum_head_matches(rest, wanted) { return ImportedEnumLookup { rest: ImportedEnumList.IENil, wanted: wanted, found: true, schema: imported_enum_head(rest) }; }
++        next rest = imported_enum_tail(rest);
+@@ -8399,0 +8327 @@
++record LoopDomain { bound: u64, obls: OblList, tops: TOpList, ok: bool, valid: bool }
+--- a/05_decl_prove.mncs
++++ b/05_decl_prove.mncs
+@@ -2540 +2540 @@
+-    return slot <= 4 || (slot >= 12 && slot <= 36);
++    return slot <= 4 || (slot >= 12 && slot <= 29);
+@@ -2546,6 +2546,6 @@
+-    return slot == 1 || slot == 13 || slot == 26 || (slot >= 32 && slot <= 36);
+-}
+-fn op_returns_byte_view64(slot: u64) -> (result: bool) {
+-    return slot == 12 || slot == 22 || slot == 30 || slot == 31;
+-}
+-fn op_byte_view64_result() -> (result: dcore.SemType) {
++    return slot == 1 || slot == 13 || slot == 26;
++}
++fn op_returns_digest_slot(slot: u64) -> (result: bool) {
++    return slot == 12 || slot == 22;
++}
++fn op_digest_result() -> (result: dcore.SemType) {
+@@ -2561 +2561 @@
+-    if op_returns_byte_view64(slot) { return seed_op_byte_view64<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
++    if op_returns_digest_slot(slot) { return seed_op_digest<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
+@@ -2575 +2575 @@
+-fn seed_op_byte_view64<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
++fn seed_op_digest<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy) -> (result: dcore.SemState) {
+@@ -2578,5 +2578,5 @@
+-        XSome { ty: r } => seed_op_byte_view64_req<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp, r)
+-    };
+-}
+-fn seed_op_byte_view64_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy, r: dcore.SemType) -> (result: dcore.SemState) {
+-    if dcore.sem_eq<P, N>(pages, stride, total, r, op_byte_view64_result()) { return seed_op_auth<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
++        XSome { ty: r } => seed_op_digest_req<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp, r)
++    };
++}
++fn seed_op_digest_req<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, slot: u64, ns: u64, ne: u64, args: dcore.ExprList, start: u64, end: u64, exp: dcore.ExpTy, r: dcore.SemType) -> (result: dcore.SemState) {
++    if dcore.sem_eq<P, N>(pages, stride, total, r, op_digest_result()) { return seed_op_auth<P, N>(pages, stride, total, st, slot, ns, ne, args, start, end, exp); }
+@@ -2614,3 +2613,0 @@
+-    if slot >= 32 && slot <= 36 && !(dcore.process_record_ok<P, N>(pages, stride, total, st.ctx.nominals, r, select(slot == 32, 2, select(slot == 33, 3, 4)))) {
+-        return dcore.sem_drain(dcore.sem_emit(st, 57, start, end, 1));
+-    }
+@@ -2644 +2641 @@
+-    if slot == 0 || slot == 3 || slot == 4 || slot == 15 || slot == 17 || slot == 30 || slot == 31 { return dcore.ExpTy.XSome { ty: dcore.SemType.TInt { width: 64, signed: false } }; }
++    if slot == 0 || slot == 3 || slot == 4 || slot == 15 || slot == 17 { return dcore.ExpTy.XSome { ty: dcore.SemType.TInt { width: 64, signed: false } }; }
+@@ -2672 +2669 @@
+-    if op_returns_byte_view64(slot) { return op_byte_view64_result(); }
++    if op_returns_digest_slot(slot) { return op_digest_result(); }
+@@ -2683 +2680 @@
+-    if op_returns_byte_view64(slot) { return finish_op_ty<P, N>(pages, stride, total, st, slot, ns, ne, start, end, op_byte_view64_result()); }
++    if op_returns_digest_slot(slot) { return finish_op_ty<P, N>(pages, stride, total, st, slot, ns, ne, start, end, op_digest_result()); }
+@@ -2695 +2692 @@
+-    if slot > 36 || slot == 5 || argc != dcore.op_arity(slot) || dcore.is_poison(ty) || !(identity.valid) { return dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false }; }
++    if slot > 29 || slot == 5 || argc != dcore.op_arity(slot) || dcore.is_poison(ty) || !(identity.valid) { return dcore.TDepth { rest: dcore.TOpList.PNil, stack: dcore.TyStack.WNil, depth: 0, ok: false }; }
+@@ -2850 +2847 @@
+-    if slot == 1 || slot == 8 || slot == 13 || slot == 26 || (slot >= 32 && slot <= 36) { return !(dcore.is_poison(ty)); }
++    if slot == 1 || slot == 8 || slot == 13 || slot == 26 { return !(dcore.is_poison(ty)); }
+@@ -2853 +2850 @@
+-    if slot == 9 || slot == 12 || slot == 22 || slot == 30 || slot == 31 { return is_sequence_sem(ty); }
++    if slot == 9 || slot == 12 || slot == 22 { return is_sequence_sem(ty); }
+--- a/07_ssa.mncs
++++ b/07_ssa.mncs
+@@ -53,0 +54 @@
++record InstructionRev { rest: InstructionList, acc: InstructionList }
+@@ -120,0 +122 @@
++record FiniteArmPrepared { arm: decl.TypedFiniteMatchArm, source: ExprBuild, arm_id: u64, arm_params: ValueList, arm_env: Environment, base_env: Environment, base_stack: ValueStack, subject: Value, nominal: decl.SemanticIdentity, join_id: u64, join_env: Environment, join_stack: ValueStack, join_params: ValueList, result_ty: decl.SemType, match_start: u64, match_end: u64, next_value: u64, next_instruction: u64, ok: bool }
+@@ -155,0 +158 @@
++record SequenceIndexOperands { base: Value, index: Value, remaining: ValueStack, valid: bool }
+@@ -808 +811 @@
+-        return decl.nominal_identity_at<P, N>(pages, stride, total, decl.nb64_get(vctx.nom_index, start % 64), start, end);
++        return decl.nominal_identity_at<P, N>(pages, stride, total, vctx.nom_index.buckets[start % 64], start, end);
+@@ -849,0 +853 @@
++record NominalSpanCheck { rest: decl.NominalTypeIdentityList, start: u64, end: u64, found: bool }
+@@ -980 +984 @@
+-        1 => decl.nominal_identity_at<P, N>(pages, stride, total, decl.nb64_get(st.nom_index, start % 64), start, end),
++        1 => decl.nominal_identity_at<P, N>(pages, stride, total, st.nom_index.buckets[start % 64], start, end),
+@@ -993,8 +997,5 @@
+-    iterate chunk up_to 64 carrying outer: FunctionRecordFilter = FunctionRecordFilter { rest: records, used: used, acc: decl.ImportedRecordList.IRNil } {
+-        iterate i up_to 1024 carrying st: FunctionRecordFilter = outer {
+-            if imported_record_list_empty_local(st.rest) { return st.acc; }
+-            next st = filter_function_imported_record_step(st);
+-        }
+-        next outer = st;
+-    }
+-    return outer.acc;
++    iterate i up_to 1024 carrying st: FunctionRecordFilter = FunctionRecordFilter { rest: records, used: used, acc: decl.ImportedRecordList.IRNil } {
++        if imported_record_list_empty_local(st.rest) { return st.acc; }
++        next st = filter_function_imported_record_step(st);
++    }
++    return st.acc;
+@@ -1016,8 +1017,5 @@
+-    iterate chunk up_to 64 carrying outer: FunctionEnumFilter = FunctionEnumFilter { rest: enums, used: used, acc: decl.ImportedEnumList.IENil } {
+-        iterate i up_to 1024 carrying st: FunctionEnumFilter = outer {
+-            if imported_enum_list_empty_local(st.rest) { return st.acc; }
+-            next st = filter_function_imported_enum_step(st);
+-        }
+-        next outer = st;
+-    }
+-    return outer.acc;
++    iterate i up_to 1024 carrying st: FunctionEnumFilter = FunctionEnumFilter { rest: enums, used: used, acc: decl.ImportedEnumList.IENil } {
++        if imported_enum_list_empty_local(st.rest) { return st.acc; }
++        next st = filter_function_imported_enum_step(st);
++    }
++    return st.acc;
+@@ -2312,0 +2311 @@
++record BindingScan { rest: Environment, start: u64, end: u64, found: bool, binding: Binding }
+@@ -2356 +2355 @@
+-    if slot > 4 && (slot < 12 || slot > 36) { return ExprBuild { ..st, rest: rest, ok: false }; }
++    if slot > 4 && (slot < 12 || slot > 29) { return ExprBuild { ..st, rest: rest, ok: false }; }
+@@ -4104 +4103 @@
+-    if (inst.operator > 4 && inst.operator != 8 && (inst.operator < 12 || inst.operator > 36)) || inst.argc != decl.op_arity(inst.operator) || !(inst.binding_end > inst.binding_start) { return false; }
++    if (inst.operator > 4 && inst.operator != 8 && (inst.operator < 12 || inst.operator > 29)) || inst.argc != decl.op_arity(inst.operator) || !(inst.binding_end > inst.binding_start) { return false; }
+@@ -4109,4 +4107,0 @@
+-    if inst.operator >= 32 && inst.operator <= 36 {
+-        let role: u64 = select(inst.operator == 32, 2, select(inst.operator == 33, 3, 4));
+-        if !(decl.process_record_ok<P, N>(pages, stride, total, function.nominals, inst.ty, role)) { return false; }
+-    }
+@@ -4117,2 +4112,2 @@
+-    if slot == 1 || slot == 8 || slot == 13 || slot == 26 || (slot >= 32 && slot <= 36) { return !(decl.is_poison(ty)); }
+-    if slot == 12 || slot == 22 || slot == 30 || slot == 31 { return sequence_value_type(ty); }
++    if slot == 1 || slot == 8 || slot == 13 || slot == 26 { return !(decl.is_poison(ty)); }
++    if slot == 12 || slot == 22 { return sequence_value_type(ty); }
+--- a/08_project.mncs
++++ b/08_project.mncs
+@@ -1943,0 +1944 @@
++record ResolvedImportLookupWalk { rest: ResolvedImportFactList, member_start: u64, member_end: u64, provider_source_index: u64, found: bool, signature: decl.Sig }
+@@ -2013,0 +2015 @@
++record ProviderVisitWalk { rest: ModuleList, target_index: u64, state: ProviderSearchState, done: bool }
+@@ -3169 +3171 @@
+-    if !(identity.identity.valid) || exists.found || st.count >= 65536 {
++    if !(identity.identity.valid) || exists.found || st.count >= 1024 {
+@@ -3655,8 +3657,5 @@
+-    iterate chunk up_to 64 carrying outer: ImportedRecordHasWalk = ImportedRecordHasWalk { rest: records, wanted: wanted, found: false } {
+-        iterate i up_to 1024 carrying st: ImportedRecordHasWalk = outer {
+-            if st.found || imported_record_list_empty(st.rest) { return st.found; }
+-            next st = imported_record_list_has_step(st);
+-        }
+-        next outer = st;
+-    }
+-    return outer.found;
++    iterate i up_to 1024 carrying st: ImportedRecordHasWalk = ImportedRecordHasWalk { rest: records, wanted: wanted, found: false } {
++        if st.found || imported_record_list_empty(st.rest) { return st.found; }
++        next st = imported_record_list_has_step(st);
++    }
++    return st.found;
+@@ -3677,8 +3676,5 @@
+-    iterate chunk up_to 64 carrying outer: ImportedEnumHasWalk = ImportedEnumHasWalk { rest: enums, wanted: wanted, found: false } {
+-        iterate i up_to 1024 carrying st: ImportedEnumHasWalk = outer {
+-            if st.found || imported_enum_list_empty(st.rest) { return st.found; }
+-            next st = imported_enum_list_has_step(st);
+-        }
+-        next outer = st;
+-    }
+-    return outer.found;
++    iterate i up_to 1024 carrying st: ImportedEnumHasWalk = ImportedEnumHasWalk { rest: enums, wanted: wanted, found: false } {
++        if st.found || imported_enum_list_empty(st.rest) { return st.found; }
++        next st = imported_enum_list_has_step(st);
++    }
++    return st.found;
+--- a/09_vm_emit.mncs
++++ b/09_vm_emit.mncs
+@@ -544,13 +543,0 @@
+-// A verified call can forward one grant covering multiple declared
+-// effects. Declaration proof checks effect/key coverage at the call site.
+-// Never truncate a multi-capability signature to its first grant.
+-fn call_grant(caps: decl.CapabilityIdentityList) -> (result: decl.SemanticIdentity) {
+-    return match caps {
+-        decl.CapabilityIdentityList.CINil => decl.invalid_semantic_identity(),
+-        decl.CapabilityIdentityList.CICons { head: h, tail: t } => select(capabilities_empty(t), h.key, decl.invalid_semantic_identity())
+-    };
+-}
+-fn call_bindings(caps: decl.CapabilityIdentityList) -> (result: VmNameList) {
+-    if capabilities_empty(caps) { return VmNameList.VNNil; }
+-    return VmNameList.VNCons { head: call_grant(caps), tail: VmNameList.VNNil };
+-}
+@@ -673,8 +660,5 @@
+-    iterate chunk up_to 64 carrying outer: VmRecordTypeRev = VmRecordTypeRev { rest: recs, acc: VmRecordTypeList.VRTNil } {
+-        iterate i up_to 1024 carrying st: VmRecordTypeRev = outer {
+-            if vm_record_type_list_empty(st.rest) { return st.acc; }
+-            next st = reverse_vm_record_type_step(st);
+-        }
+-        next outer = st;
+-    }
+-    return outer.acc;
++    iterate i up_to 1024 carrying st: VmRecordTypeRev = VmRecordTypeRev { rest: recs, acc: VmRecordTypeList.VRTNil } {
++        if vm_record_type_list_empty(st.rest) { return st.acc; }
++        next st = reverse_vm_record_type_step(st);
++    }
++    return st.acc;
+@@ -1322 +1306 @@
+-    iterate chunk up_to 64 carrying outer: VmRecordTypeList = recs {
++    iterate chunk up_to 16 carrying outer: VmRecordTypeList = recs {
+@@ -1334,7 +1318,4 @@
+-    iterate chunk up_to 64 carrying outer: VmRecordTypeList = recs {
+-        iterate i up_to 1024 carrying rest: VmRecordTypeList = outer {
+-            if vm_record_type_list_empty(rest) { return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() }; }
+-            if rec_type_head_eq(rest, wanted) { return RecordTypeLookup { found: true, index: chunk * 1024 + i + 1, schema: rec_type_head(rest) }; }
+-            next rest = rec_type_tail(rest);
+-        }
+-        next outer = rest;
++    iterate i up_to 1024 carrying rest: VmRecordTypeList = recs {
++        if vm_record_type_list_empty(rest) { return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() }; }
++        if rec_type_head_eq(rest, wanted) { return RecordTypeLookup { found: true, index: i + 1, schema: rec_type_head(rest) }; }
++        next rest = rec_type_tail(rest);
+@@ -1346,7 +1327,4 @@
+-    iterate chunk up_to 64 carrying outer: VmRecordTypeList = recs {
+-        iterate i up_to 1024 carrying rest: VmRecordTypeList = outer {
+-            if vm_record_type_list_empty(rest) { return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() }; }
+-            if chunk * 1024 + i + 1 == target_index { return RecordTypeLookup { found: true, index: target_index, schema: rec_type_head(rest) }; }
+-            next rest = rec_type_tail(rest);
+-        }
+-        next outer = rest;
++    iterate i up_to 1024 carrying rest: VmRecordTypeList = recs {
++        if vm_record_type_list_empty(rest) { return RecordTypeLookup { found: false, index: 0, schema: dummy_record_type() }; }
++        if i + 1 == target_index { return RecordTypeLookup { found: true, index: target_index, schema: rec_type_head(rest) }; }
++        next rest = rec_type_tail(rest);
+@@ -1372 +1350 @@
+-    iterate chunk up_to 64 carrying outer: VmRecordIndexList = schemas.rec_id_buckets[b] {
++    iterate chunk up_to 16 carrying outer: VmRecordIndexList = schemas.rec_id_buckets[b] {
+@@ -1392 +1370 @@
+-    iterate chunk up_to 64 carrying outer: VmRecordIndexList = schemas.rec_idx_buckets[b] {
++    iterate chunk up_to 16 carrying outer: VmRecordIndexList = schemas.rec_idx_buckets[b] {
+@@ -1749,8 +1727,5 @@
+-    iterate chunk up_to 64 carrying outer: VmFiniteTypeRev = VmFiniteTypeRev { rest: fins, acc: VmFiniteTypeList.VFTNil } {
+-        iterate i up_to 1024 carrying st: VmFiniteTypeRev = outer {
+-            if vm_finite_type_list_empty(st.rest) { return st.acc; }
+-            next st = reverse_vm_finite_types_step(st);
+-        }
+-        next outer = st;
+-    }
+-    return outer.acc;
++    iterate i up_to 256 carrying st: VmFiniteTypeRev = VmFiniteTypeRev { rest: fins, acc: VmFiniteTypeList.VFTNil } {
++        if vm_finite_type_list_empty(st.rest) { return st.acc; }
++        next st = reverse_vm_finite_types_step(st);
++    }
++    return st.acc;
+@@ -1791 +1766 @@
+-    iterate chunk up_to 64 carrying outer: VmFiniteTypeList = fins {
++    iterate chunk up_to 16 carrying outer: VmFiniteTypeList = fins {
+@@ -1793 +1768 @@
+-        iterate i up_to 1024 carrying rest: VmFiniteTypeList = outer {
++        iterate i up_to 256 carrying rest: VmFiniteTypeList = outer {
+@@ -1803,7 +1778,4 @@
+-    iterate chunk up_to 64 carrying outer: VmFiniteTypeList = fins {
+-        iterate i up_to 1024 carrying rest: VmFiniteTypeList = outer {
+-            if vm_finite_type_list_empty(rest) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
+-            if vm_fin_head_id_eq(rest, wanted) { return FiniteTypeLookup { found: true, index: chunk * 1024 + i + 1, schema: vm_fin_head(rest) }; }
+-            next rest = vm_fin_tail(rest);
+-        }
+-        next outer = rest;
++    iterate i up_to 256 carrying rest: VmFiniteTypeList = fins {
++        if vm_finite_type_list_empty(rest) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
++        if vm_fin_head_id_eq(rest, wanted) { return FiniteTypeLookup { found: true, index: i + 1, schema: vm_fin_head(rest) }; }
++        next rest = vm_fin_tail(rest);
+@@ -1815,7 +1787,4 @@
+-    iterate chunk up_to 64 carrying outer: VmFiniteTypeList = fins {
+-        iterate i up_to 1024 carrying rest: VmFiniteTypeList = outer {
+-            if vm_finite_type_list_empty(rest) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
+-            if chunk * 1024 + i + 1 == target_index { return FiniteTypeLookup { found: true, index: target_index, schema: vm_fin_head(rest) }; }
+-            next rest = vm_fin_tail(rest);
+-        }
+-        next outer = rest;
++    iterate i up_to 256 carrying rest: VmFiniteTypeList = fins {
++        if vm_finite_type_list_empty(rest) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
++        if i + 1 == target_index { return FiniteTypeLookup { found: true, index: target_index, schema: vm_fin_head(rest) }; }
++        next rest = vm_fin_tail(rest);
+@@ -1841,13 +1810,10 @@
+-    iterate chunk up_to 64 carrying outer: VmFiniteIndexList = schemas.fin_id_buckets[b] {
+-        iterate i up_to 1024 carrying rest: VmFiniteIndexList = outer {
+-            if vm_fin_idx_list_empty(rest) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
+-            let hit: bool = match rest { VFINil => false, VFICons { head: e, tail: t } => semantic_ids_equal(e.schema.identity, wanted) };
+-            if hit {
+-                return match rest {
+-                    VFINil => FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() },
+-                    VFICons { head: e, tail: t } => FiniteTypeLookup { found: true, index: e.index, schema: e.schema }
+-                };
+-            }
+-            next rest = vm_fin_idx_tail(rest);
+-        }
+-        next outer = rest;
++    iterate i up_to 256 carrying rest: VmFiniteIndexList = schemas.fin_id_buckets[b] {
++        if vm_fin_idx_list_empty(rest) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
++        let hit: bool = match rest { VFINil => false, VFICons { head: e, tail: t } => semantic_ids_equal(e.schema.identity, wanted) };
++        if hit {
++            return match rest {
++                VFINil => FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() },
++                VFICons { head: e, tail: t } => FiniteTypeLookup { found: true, index: e.index, schema: e.schema }
++            };
++        }
++        next rest = vm_fin_idx_tail(rest);
+@@ -1860,13 +1826,10 @@
+-    iterate chunk up_to 64 carrying outer: VmFiniteIndexList = schemas.fin_idx_buckets[b] {
+-        iterate i up_to 1024 carrying rest: VmFiniteIndexList = outer {
+-            if vm_fin_idx_list_empty(rest) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
+-            let hit: bool = match rest { VFINil => false, VFICons { head: e, tail: t } => e.index == target_index };
+-            if hit {
+-                return match rest {
+-                    VFINil => FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() },
+-                    VFICons { head: e, tail: t } => FiniteTypeLookup { found: true, index: e.index, schema: e.schema }
+-                };
+-            }
+-            next rest = vm_fin_idx_tail(rest);
+-        }
+-        next outer = rest;
++    iterate i up_to 256 carrying rest: VmFiniteIndexList = schemas.fin_idx_buckets[b] {
++        if vm_fin_idx_list_empty(rest) { return FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() }; }
++        let hit: bool = match rest { VFINil => false, VFICons { head: e, tail: t } => e.index == target_index };
++        if hit {
++            return match rest {
++                VFINil => FiniteTypeLookup { found: false, index: 0, schema: dummy_vm_finite_type() },
++                VFICons { head: e, tail: t } => FiniteTypeLookup { found: true, index: e.index, schema: e.schema }
++            };
++        }
++        next rest = vm_fin_idx_tail(rest);
+@@ -2128 +2091 @@
+-    iterate chunk up_to 64 carrying outer: RecBucketsBuild = initial {
++    iterate chunk up_to 16 carrying outer: RecBucketsBuild = initial {
+@@ -2155,11 +2118,8 @@
+-    iterate chunk up_to 64 carrying outer: FinBucketsBuild = initial {
+-        iterate i up_to 1024 carrying w: FinBucketsBuild = outer {
+-            if vm_finite_type_list_empty(w.rest) { return w; }
+-            next w = match w.rest {
+-                VFTNil => w,
+-                VFTCons { head: f, tail: rest } => add_vm_fin_bucket_entry(w, f, rest)
+-            };
+-        }
+-        next outer = w;
+-    }
+-    return outer;
++    iterate i up_to 256 carrying w: FinBucketsBuild = initial {
++        if vm_finite_type_list_empty(w.rest) { return w; }
++        next w = match w.rest {
++            VFTNil => w,
++            VFTCons { head: f, tail: rest } => add_vm_fin_bucket_entry(w, f, rest)
++        };
++    }
++    return w;
+@@ -2220,8 +2180,5 @@
+-    iterate chunk up_to 64 carrying outer: RecIndexWalk = RecIndexWalk { rest: all_recs, acc: VmRecordTypeList.VRTNil } {
+-        iterate i up_to 1024 carrying w: RecIndexWalk = outer {
+-            if vm_record_type_list_empty(w.rest) { return reverse_vm_record_types(w.acc); }
+-            next w = index_vm_record_step(raw_schemas, w);
+-        }
+-        next outer = w;
+-    }
+-    return reverse_vm_record_types(outer.acc);
++    iterate i up_to 1024 carrying w: RecIndexWalk = RecIndexWalk { rest: all_recs, acc: VmRecordTypeList.VRTNil } {
++        if vm_record_type_list_empty(w.rest) { return reverse_vm_record_types(w.acc); }
++        next w = index_vm_record_step(raw_schemas, w);
++    }
++    return reverse_vm_record_types(w.acc);
+@@ -2251,8 +2208,5 @@
+-    iterate chunk up_to 64 carrying outer: FinIndexWalk = FinIndexWalk { rest: all_fins, acc: VmFiniteTypeList.VFTNil } {
+-        iterate i up_to 1024 carrying w: FinIndexWalk = outer {
+-            if vm_finite_type_list_empty(w.rest) { return reverse_vm_finite_types(w.acc); }
+-            next w = index_vm_finite_step(raw_schemas, w);
+-        }
+-        next outer = w;
+-    }
+-    return reverse_vm_finite_types(outer.acc);
++    iterate i up_to 256 carrying w: FinIndexWalk = FinIndexWalk { rest: all_fins, acc: VmFiniteTypeList.VFTNil } {
++        if vm_finite_type_list_empty(w.rest) { return reverse_vm_finite_types(w.acc); }
++        next w = index_vm_finite_step(raw_schemas, w);
++    }
++    return reverse_vm_finite_types(w.acc);
+@@ -2659 +2613 @@
+-                callee_nat_args: callee_nat_args, field_names: call_bindings(inst.capabilities)
++                callee_nat_args: callee_nat_args, field_names: VmNameList.VNNil
+@@ -2864 +2818 @@
+-    // The image loader admits at most 16 arguments. Encode the
++    // Long runs would overflow the recursive list transport. Encode the
+@@ -2866 +2820 @@
+-    if inst.operator > 16 {
++    if inst.operator > 256 {
+@@ -4645,0 +4600 @@
++record FnDeclSearch { rest: decl.FnList, wanted: decl.SemanticIdentity, found: bool, ambiguous: bool, fn_decl: decl.FnDecl }
+@@ -5686,20 +5640,0 @@
+-// Both standard result records use process_run. Preserve the nested
+-// capture ABI in the authenticated instruction, independent of limits.
+-fn process_result_intent(slot: u64, schemas: VmSchemas, ty: VmType) -> (result: u64) {
+-    if slot != 32 && (slot < 34 || slot > 36) { return 0; }
+-    let rec: RecordTypeLookup = find_vm_record_type_ref_in_schemas(schemas,ty.nominal_identity);
+-    if !rec.found { return 255; }
+-    if slot >= 34 {
+-        if decl.process_record_prefix(rec.schema.identity,[109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,80,97,103,101,100,79,98,115,101,114,118,97,116,105,111,110]) { return 9; }
+-        if decl.process_record_prefix(rec.schema.identity,[109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,79,98,115,101,114,118,97,116,105,111,110]) { return 0; }
+-        return 255;
+-    }
+-    if decl.process_record_prefix(rec.schema.identity,[109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,67,97,112,116,117,114,101]) {
+-        return 8;
+-    }
+-    if decl.process_record_prefix(rec.schema.identity,[109,110,99,115,46,115,116,100,46,112,114,111,99,101,115,115,46,118,49,58,58,80,114,111,99,101,115,115,82,101,115,117,108,116]) {
+-        return 0;
+-    }
+-    return 255;
+-}
+-
+@@ -5753,5 +5688 @@
+-        let binding: decl.SemanticIdentity = call_grant(inst.capabilities);
+-        if inst.kind != 3 || effects_empty(inst.effects) || !(binding.valid) || binding.len == 0
+-            || !(decl.signature_identity_valid<P, N>(pages, stride, total, inst.effects, inst.capabilities)) {
+-            return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 3, error_inst: inst.id };
+-        }
++        return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 3, error_inst: inst.id };
+@@ -5766,12 +5697,6 @@
+-    // Preserve the proven operation slot and its unique declared grant.
+-    // Unsupported host operations never acquire ambient authority.
+-    let slot: u64 = inst.operator;
+-    let file_op: bool = slot <= 4 || (slot >= 14 && slot <= 20) || slot == 23 || slot == 24;
+-    let byte_view: bool = slot == 30 || slot == 31;
+-    let process_op: bool = slot >= 32 && slot <= 36;
+-    if inst.kind == 9 && (file_op || byte_view || process_op) {
+-        let word: bool = res_ty.kind == 3 && res_ty.bits == 64 && !(res_ty.signed);
+-        let view64: bool = res_ty.kind == 4 && res_ty.bits == 0 && res_ty.bound_kind == 2 && res_ty.bound_value == 64;
+-        let valid_result: bool = select(byte_view, view64, select(slot == 1 || process_op, res_ty.kind == 5, word));
+-        if inst.argc != decl.op_arity(slot) || !valid_result || !(inst.identity.valid)
+-            || proof.op_auth_kind<P, N>(pages, stride, total, slot, signature.effects, signature.capabilities) != 0 {
++    // A structured read carries one statically authorized capability.
++    // Keep unsupported host slots closed. The serializer only transports
++    // the resolved binding, never inferring authority from source text.
++    if inst.kind == 9 && inst.operator == 1 {
++        if inst.argc != 2 || res_ty.kind != 5 || !(inst.identity.valid)
++            || proof.op_auth_kind<P, N>(pages, stride, total, 1, signature.effects, signature.capabilities) != 0 {
+@@ -5780 +5705 @@
+-        let grant: dlex.OpEffectScan = proof.op_effect_scan<P, N>(pages, stride, total, slot, signature.effects);
++        let grant: dlex.OpEffectScan = proof.op_effect_scan<P, N>(pages, stride, total, 1, signature.effects);
+@@ -5785,6 +5710,2 @@
+-        let result_intent: u64 = process_result_intent(slot,schemas,res_ty);
+-        if result_intent == 255 {
+-            return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 3, error_inst: inst.id };
+-        }
+-        let host: VmInstruction = VmInstruction {
+-            id: inst.id, result: inst.result, opcode: 31, op_code: slot, intent: result_intent,
++        let read: VmInstruction = VmInstruction {
++            id: inst.id, result: inst.result, opcode: 31, op_code: 1, intent: 0,
+@@ -5796 +5717 @@
+-        return SpecInstListWalk { ..st, rest: rest, acc: VmInstructionList.VICons { head: host, tail: st.acc }, count: st.count + 1 };
++        return SpecInstListWalk { ..st, rest: rest, acc: VmInstructionList.VICons { head: read, tail: st.acc }, count: st.count + 1 };
+@@ -7278,0 +7200 @@
++record ReachableModuleFnSearch { rest: project.ProjectModuleList, reachable: [bool; 64], wanted: decl.SemanticIdentity, found: bool, source_index: u64, unit: decl.Unit, func: ssa.Function }

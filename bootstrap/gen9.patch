@@ -1,0 +1,296 @@
+--- a/05_decl.mncs
++++ b/05_decl.mncs
+@@ -7067,17 +7066,0 @@
+-// An exact Nat and a view Nat use different symbolic encodings. Slicing
+-// keeps the parameter index, even when the live interval is empty.
+-fn derived_view_type(element: SemType, length: u64) -> (result: SemType) {
+-    let index: u64 = exact_generic_bound_index(length);
+-    if index > 0 { return preserve_call_nat_bound(index, true, element); }
+-    return SemType.TSeqExact { element: element, length: length, length_valid: false };
+-}
+-
+-// Use the definition's source pages in both the proof and specialization passes.
+-fn traversal_sequence_limit<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64) -> (result: u64) {
+-    let head: parser.Header = dlex.header<P, N>(pages, stride, total);
+-    if head.code != 0 { return 0; }
+-    if profile_at_least_minor<P, N>(pages, stride, total, head.version_start, head.version_end, 19) { return 4096; }
+-    if profile_at_least_013<P, N>(pages, stride, total, head.version_start, head.version_end) { return 1024; }
+-    return 64;
+-}
+-
+@@ -7086 +7069 @@
+-        TSeqExact { element: element, length: length, length_valid: valid } => derived_view_type(element, length),
++        TSeqExact { element: element, length: length, length_valid: valid } => SemType.TSeqExact { element: element, length: length, length_valid: false },
+--- a/05_decl_prove.mncs
++++ b/05_decl_prove.mncs
+@@ -508,3 +508 @@
+-            dcore.BindList.BCons { head: parameter, tail: params } => dcore.ConstructOperandCheck { stack: stack, params: params, ok: dcore.sem_eq<P, N>(pages, stride, total, actual, parameter.ty)
+-                || dcore.seq_borrow_ok<P, N>(pages, stride, total, actual, parameter.ty)
+-                || dcore.view_widen_ok_profile<P, N>(pages, stride, total, actual, parameter.ty) }
++            dcore.BindList.BCons { head: parameter, tail: params } => dcore.ConstructOperandCheck { stack: stack, params: params, ok: dcore.sem_eq<P, N>(pages, stride, total, actual, parameter.ty) }
+@@ -1881 +1879 @@
+-    let checked: dcore.SemState = construct_value_check<P, N>(pages, stride, total, st, cty, cvs, cve, mismatch_kind, is_record);
++    let checked: dcore.SemState = construct_value_check<P, N>(pages, stride, total, st, cty, cvs, cve, mismatch_kind);
+@@ -1887 +1885 @@
+-fn construct_value_check<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, cty: dcore.SemType, cvs: u64, cve: u64, mismatch_kind: u64, is_record: bool) -> (result: dcore.SemState) {
++fn construct_value_check<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: dcore.SemState, cty: dcore.SemType, cvs: u64, cve: u64, mismatch_kind: u64) -> (result: dcore.SemState) {
+@@ -1889,4 +1886,0 @@
+-    // Index projections retain their element type. Apply the same
+-    // use-site conversions here as for a named record field argument.
+-    if is_record && (dcore.seq_borrow_ok<P, N>(pages, stride, total, st.last_ty, cty)
+-        || dcore.view_widen_ok_profile<P, N>(pages, stride, total, st.last_ty, cty)) { return st; }
+@@ -2233 +2227 @@
+-        KConstructField { remaining: remaining, total: job_count, ty: ty, params: params, vs: vs, ve: ve, cty: cty, cvs: cvs, cve: cve, mismatch_kind: mismatch_kind, shape_ok: shape_ok, is_record: is_record, diagnostic_end: diagnostic_end, start: s, end: e, exp: x } => continue_construct_field<P, N>(pages, stride, total, st, remaining, job_count, ty, params, vs, ve, cty, cvs, cve, mismatch_kind, shape_ok, is_record, diagnostic_end, s, e, x),
++        KConstructField { remaining: remaining, total: total, ty: ty, params: params, vs: vs, ve: ve, cty: cty, cvs: cvs, cve: cve, mismatch_kind: mismatch_kind, shape_ok: shape_ok, is_record: is_record, diagnostic_end: diagnostic_end, start: s, end: e, exp: x } => continue_construct_field<P, N>(pages, stride, total, st, remaining, total, ty, params, vs, ve, cty, cvs, cve, mismatch_kind, shape_ok, is_record, diagnostic_end, s, e, x),
+@@ -2315,6 +2308,0 @@
+-    if cls == 2 && dcore.op_is_byte_seq(lty) {
+-        let head: parser.Header = dlex.header<P, N>(pages, stride, total);
+-        if dcore.profile_at_least_minor<P, N>(pages, stride, total, head.version_start, head.version_end, 19) {
+-            return dcore.sem_accept_top(st, dcore.SemType.TBool, dcore.TOp.TBin { op: op, ty: dcore.SemType.TBool, start: start, end: end });
+-        }
+-    }
+@@ -2736,2 +2724 @@
+-    let ty_ok: bool = dcore.sem_eq<P, N>(pages, stride, total, ty, view_ty) || dcore.view_narrow_ok<P, N>(pages, stride, total, view_ty, ty)
+-        || dcore.view_widen_ok_profile<P, N>(pages, stride, total, view_ty, ty);
++    let ty_ok: bool = dcore.sem_eq<P, N>(pages, stride, total, ty, view_ty) || dcore.view_narrow_ok<P, N>(pages, stride, total, view_ty, ty);
+@@ -3461 +3448,3 @@
+-    let max_sequence: u64 = dcore.traversal_sequence_limit<P, N>(pages, stride, total);
++    let head: parser.Header = dlex.header<P, N>(pages, stride, total);
++    let profile_019: bool = dcore.profile_at_least_minor<P, N>(pages, stride, total, head.version_start, head.version_end, 19);
++    let max_sequence: u64 = select(profile_019, 4096, select(st.profile_013, 1024, 64));
+--- a/07_ssa.mncs
++++ b/07_ssa.mncs
+@@ -2339 +2339 @@
+-    return ExprBuild { rest: rest, env: st.env, stack: ValueStack.WCons { head: value, tail: tail }, instructions: InstructionList.QCons { head: inst, tail: st.instructions }, values: ValueList.VCons { head: value, tail: st.values }, next_value: st.next_value + 1, next_instruction: st.next_instruction + 1, sequence: st.sequence + 1, block: st.block, parameters: st.parameters, generated_blocks: st.generated_blocks, next_block_id: st.next_block_id, nominals: st.nominals, empty_id: st.empty_id, ok: st.ok && (scalar_type(left.ty) || (decl.op_class(op) == 2 && decl.op_is_byte_seq(left.ty))) && decl.sem_eq<P, N>(pages, stride, total, decl.bin_right_expected(op, left.ty), right.ty) && scalar_type(ty), failure_op: st.failure_op };
++    return ExprBuild { rest: rest, env: st.env, stack: ValueStack.WCons { head: value, tail: tail }, instructions: InstructionList.QCons { head: inst, tail: st.instructions }, values: ValueList.VCons { head: value, tail: st.values }, next_value: st.next_value + 1, next_instruction: st.next_instruction + 1, sequence: st.sequence + 1, block: st.block, parameters: st.parameters, generated_blocks: st.generated_blocks, next_block_id: st.next_block_id, nominals: st.nominals, empty_id: st.empty_id, ok: st.ok && scalar_type(left.ty) && decl.sem_eq<P, N>(pages, stride, total, decl.bin_right_expected(op, left.ty), right.ty) && scalar_type(ty), failure_op: st.failure_op };
+@@ -2501,2 +2501 @@
+-    let view_ty_ok: bool = decl.sem_eq<P, N>(pages, stride, total, view_ty, ty) || decl.view_narrow_ok<P, N>(pages, stride, total, view_ty, ty)
+-        || decl.view_widen_ok_profile<P, N>(pages, stride, total, view_ty, ty);
++    let view_ty_ok: bool = decl.sem_eq<P, N>(pages, stride, total, view_ty, ty) || decl.view_narrow_ok<P, N>(pages, stride, total, view_ty, ty);
+@@ -2663,4 +2662 @@
+-    // The first conditional in a loop body or after its exit still
+-    // carries the enclosing loop metadata. Only a loop header branches
+-    // to body and exit instead of two arms sharing a lexical join.
+-    if block.kind == 1 && block.iteration.role != 2 && block.succ_count == 2 && block.succ1 == block.succ0 + 1 {
++    if block.kind == 1 && block.iteration.role == 0 && block.succ_count == 2 && block.succ1 == block.succ0 + 1 {
+@@ -3643,2 +3639 @@
+-    let view_ty_ok: bool = decl.sem_eq<P, N>(pages, stride, total, view_ty, inst.ty) || decl.view_narrow_ok<P, N>(pages, stride, total, view_ty, inst.ty)
+-        || decl.view_widen_ok_profile<P, N>(pages, stride, total, view_ty, inst.ty);
++    let view_ty_ok: bool = decl.sem_eq<P, N>(pages, stride, total, view_ty, inst.ty) || decl.view_narrow_ok<P, N>(pages, stride, total, view_ty, inst.ty);
+@@ -4084 +4078,0 @@
+-    if class == 2 && decl.op_is_byte_seq(ty) { return true; }
+--- a/09_vm_emit.mncs
++++ b/09_vm_emit.mncs
+@@ -4,2 +3,0 @@
+-use mncs.compiler.decl_lex.v1 as dlex;
+-use mncs.compiler.decl_prove.v1 as proof;
+@@ -27 +24,0 @@
+-//  kinds 11 and 12 = nested record and finite sequences, retaining the leaf identity
+@@ -107 +103,0 @@
+-// 30 = ByteSequenceCompare (op_code 1..6, unsigned lexicographic)
+@@ -378,13 +373,0 @@
+-fn nested_kind(inner: u64) -> (result: u64) {
+-    if inner == 8 { return 11; }
+-    if inner == 9 { return 12; }
+-    return 6;
+-}
+-fn row_kind(outer: u64) -> (result: u64) {
+-    if outer == 11 { return 8; }
+-    if outer == 12 { return 9; }
+-    return 4;
+-}
+-fn is_nested_seq_vm_type(ty: VmType) -> (result: bool) {
+-    return ty.valid && (ty.kind == 6 || ty.kind == 11 || ty.kind == 12);
+-}
+@@ -392 +375 @@
+-    if !(is_single_level_seq_vm_type(inner)) || (inner.bound_kind != 1 && inner.bound_kind != 2) || inner.bound_value == 0 || inner.bound_value > 65536 {
++    if !(inner.valid) || inner.kind != 4 || (inner.bound_kind != 1 && inner.bound_kind != 2) || inner.bound_value == 0 || inner.bound_value > 65536 {
+@@ -399 +382 @@
+-        kind: nested_kind(inner.kind), bits: inner.bits, signed: inner.signed,
++        kind: 6, bits: inner.bits, signed: inner.signed,
+@@ -402 +385 @@
+-        nominal_identity: inner.nominal_identity, valid: true
++        nominal_identity: VmIdentityRef.VINone, valid: true
+@@ -409 +392 @@
+-    return is_single_level_seq_vm_type(ty) || is_nested_seq_vm_type(ty);
++    return ty.valid && (ty.kind == 4 || ty.kind == 6 || ty.kind == 8 || ty.kind == 9);
+@@ -493 +476 @@
+-    if is_nested_seq_vm_type(a) {
++    if a.kind == 6 {
+@@ -496,2 +479 @@
+-            && a.inner_bound_kind == b.inner_bound_kind && a.inner_bound_value == b.inner_bound_value
+-            && vm_id_ref_equal(a.nominal_identity, b.nominal_identity);
++            && a.inner_bound_kind == b.inner_bound_kind && a.inner_bound_value == b.inner_bound_value;
+@@ -515 +497 @@
+-    if is_nested_seq_vm_type(seq_ty) {
++    if seq_ty.kind == 6 {
+@@ -520 +502 @@
+-            kind: row_kind(seq_ty.kind), bits: seq_ty.bits, signed: seq_ty.signed,
++            kind: 4, bits: seq_ty.bits, signed: seq_ty.signed,
+@@ -523 +505 @@
+-            nominal_identity: seq_ty.nominal_identity, valid: true
++            nominal_identity: VmIdentityRef.VINone, valid: true
+@@ -1018,0 +1001,3 @@
++fn parse_flat_scalar_seq_at<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, t_elem: lexer.Token, nat_env: NatEnv) -> (result: FlatSeqParseWithEnd) {
++    return parse_flat_seq_at<P, N>(pages, stride, total, t_elem, nat_env, false, decl.NominalTypeIdentityList.NINil, false, empty_vm_schemas());
++}
+@@ -1028 +1013 @@
+-        let inner: FlatSeqParseWithEnd = parse_flat_seq_at<P, N>(pages, stride, total, t_inner_elem, nat_env, use_nominals, nominals, use_schemas, schemas);
++        let inner: FlatSeqParseWithEnd = parse_flat_scalar_seq_at<P, N>(pages, stride, total, t_inner_elem, nat_env);
+@@ -1202 +1187 @@
+-        if !(is_nested_seq_vm_type(arg_ty)) { return acc; }
++        if arg_ty.kind != 6 { return acc; }
+@@ -1609 +1594 @@
+-    if !(ty.valid) || (ty.kind != 5 && ty.kind != 8 && ty.kind != 11) { return st; }
++    if !(ty.valid) || (ty.kind != 5 && ty.kind != 8) { return st; }
+@@ -2152 +2137 @@
+-    if ty.kind == 5 || ty.kind == 8 || ty.kind == 11 {
++    if ty.kind == 5 || ty.kind == 8 {
+@@ -2157 +2142 @@
+-    if ty.kind == 7 || ty.kind == 9 || ty.kind == 12 {
++    if ty.kind == 7 || ty.kind == 9 {
+@@ -2242 +2227 @@
+-    if ty.kind == 5 || ty.kind == 8 || ty.kind == 11 {
++    if ty.kind == 5 || ty.kind == 8 {
+@@ -2255 +2240 @@
+-    if ty.kind == 7 || ty.kind == 9 || ty.kind == 12 {
++    if ty.kind == 7 || ty.kind == 9 {
+@@ -2688 +2673 @@
+-    let valid_res: bool = res_ty.valid && (is_scalar_vm_type(res_ty) || is_single_level_seq_vm_type(res_ty) || res_ty.kind == 5 || res_ty.kind == 7);
++    let valid_res: bool = res_ty.valid && (is_scalar_vm_type(res_ty) || res_ty.kind == 4 || res_ty.kind == 5 || res_ty.kind == 7);
+@@ -2730 +2715 @@
+-    if !(is_seq_vm_type(res_ty)) || (res_ty.bound_kind != 1 && res_ty.bound_kind != 2) || res_ty.bound_value == 0 {
++    if !(is_single_level_seq_vm_type(res_ty)) || (res_ty.bound_kind != 1 && res_ty.bound_kind != 2) || res_ty.bound_value == 0 {
+@@ -2755 +2740 @@
+-    if !(st.ok) || !(id_list_empty(st.inputs)) || st.count != inst.argc { return inst_error(7); }
++    if !(st.ok) || !(st.done) || st.count != inst.argc { return inst_error(7); }
+@@ -2799,3 +2784,3 @@
+-    let exact_ok: bool = res_ty.bound_kind == 1 && res_ty.bound_value > 0 && res_ty.bound_value <= 4096 && inst.operator == res_ty.bound_value;
+-    let view_ok: bool = res_ty.bound_kind == 2 && res_ty.bound_value > 0 && res_ty.bound_value <= 4096 && inst.operator <= res_ty.bound_value;
+-    if !(is_seq_vm_type(res_ty)) || (!(exact_ok) && !(view_ok)) {
++    let exact_ok: bool = res_ty.bound_kind == 1 && res_ty.bound_value > 0 && res_ty.bound_value <= 1024 && inst.operator == res_ty.bound_value;
++    let view_ok: bool = res_ty.bound_kind == 2 && res_ty.bound_value > 0 && res_ty.bound_value <= 1024 && inst.operator <= res_ty.bound_value;
++    if !(is_single_level_seq_vm_type(res_ty)) || (!(exact_ok) && !(view_ok)) {
+@@ -2818,14 +2802,0 @@
+-    // Long runs would overflow the recursive list transport. Encode the
+-    // checked SSA operand once and carry the exact repetition count.
+-    if inst.operator > 256 {
+-        return InstLowerResult {
+-            ok: true, error_code: 0,
+-            inst: VmInstruction {
+-                id: inst.id, result: inst.result, opcode: 19, op_code: 1, intent: 0,
+-                imm_u64: inst.operator, imm_bool: false,
+-                ty: res_ty, from_ty: elem_ty,
+-                inputs: inst.inputs, callee_identity: VmIdentityRef.VINone,
+-                callee_nat_args: VmNatArgList.NANil, field_names: VmNameList.VNNil
+-            }
+-        };
+-    }
+@@ -3054 +3025 @@
+-    if !(arg_lk.found) || (!(vm_type_equal(arg_lk.ty, fld_lk.ty)) && !(vm_type_seq_borrow_ok(arg_lk.ty, fld_lk.ty))) {
++    if !(arg_lk.found) || !(vm_type_equal(arg_lk.ty, fld_lk.ty)) {
+@@ -3141 +3112 @@
+-    if !(arg_lk.found) || (!(vm_type_equal(arg_lk.ty, fld_lk.ty)) && !(vm_type_seq_borrow_ok(arg_lk.ty, fld_lk.ty))) {
++    if !(arg_lk.found) || !(vm_type_equal(arg_lk.ty, fld_lk.ty)) {
+@@ -3493,15 +3463,0 @@
+-    }
+-    // Kind 4 with zero element bits is the byte sequence representation.
+-    // Keep it distinct from scalar byte and integer sequence comparisons.
+-    if lhs.ty.kind == 4 && lhs.ty.bits == 0 {
+-        let pred: u64 = compare_predicate_code(op);
+-        if pred == 0 || res_ty.kind != 1 { return inst_error(5); }
+-        return InstLowerResult {
+-            ok: true, error_code: 0,
+-            inst: VmInstruction {
+-                id: inst.id, result: inst.result, opcode: 30, op_code: pred, intent: 0,
+-                imm_u64: 0, imm_bool: false, ty: res_ty, from_ty: lhs.ty,
+-                inputs: inst.inputs, callee_identity: VmIdentityRef.VINone,
+-                callee_nat_args: VmNatArgList.NANil, field_names: VmNameList.VNNil
+-            }
+-        };
+@@ -4749 +4705 @@
+-fn resolve_inner_seq_vm_type<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, element: decl.SemType, length: u64, length_valid: bool, nominals: decl.NominalTypeIdentityList, schemas: VmSchemas, nat_args: VmNatArgList) -> (result: VmType) {
++fn resolve_inner_scalar_seq_vm_type(element: decl.SemType, length: u64, length_valid: bool, nat_args: VmNatArgList) -> (result: VmType) {
+@@ -4752,2 +4708,2 @@
+-    let elem_ty: VmType = resolve_sem_type_scalar_or_named<P, N>(pages, stride, total, element, nominals, schemas);
+-    return seq_vm_type(elem_ty, bnd.bound_kind, bnd.bound_value);
++    let elem_ty: VmType = sem_type_to_vm_scalar(element);
++    return scalar_seq_vm_type(elem_ty, bnd.bound_kind, bnd.bound_value);
+@@ -4763 +4719 @@
+-        TSeqExact { element: inner_el, length: inner_n, length_valid: inner_v } => nested_seq_vm_type(resolve_inner_seq_vm_type<P, N>(pages, stride, total, inner_el, inner_n, inner_v, nominals, schemas, nat_args), outer.bound_kind, outer.bound_value),
++        TSeqExact { element: inner_el, length: inner_n, length_valid: inner_v } => nested_seq_vm_type(resolve_inner_scalar_seq_vm_type(inner_el, inner_n, inner_v, nat_args), outer.bound_kind, outer.bound_value),
+@@ -5089 +5045 @@
+-    if !(base.found) || !(is_nested_seq_vm_type(base.ty)) {
++    if !(base.found) || !(base.ty.valid) || base.ty.kind != 6 {
+@@ -5093 +5049 @@
+-    if !(is_single_level_seq_vm_type(elem_ty)) {
++    if !(elem_ty.valid) || elem_ty.kind != 4 {
+@@ -5641 +5597 @@
+-fn lower_spec_instructions<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, signature: decl.FnSig, func: ssa.Function, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, val_types: VmValueList, insts: ssa.InstructionList, next_val_id: u64, next_inst_id: u64) -> (result: SpecInstListWalk) {
++fn lower_spec_instructions<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, val_types: VmValueList, insts: ssa.InstructionList, next_val_id: u64, next_inst_id: u64) -> (result: SpecInstListWalk) {
+@@ -5647 +5603 @@
+-        next st = lower_spec_inst_step<P, N>(pages, stride, total, signature, func.nominals, nat_env, nat_args, schemas, st);
++        next st = lower_spec_inst_step<P, N>(pages, stride, total, func.nominals, nat_env, nat_args, schemas, st);
+@@ -5651 +5607 @@
+-fn lower_spec_inst_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, signature: decl.FnSig, nominals: decl.NominalTypeIdentityList, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, st: SpecInstListWalk) -> (result: SpecInstListWalk) {
++fn lower_spec_inst_step<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: decl.NominalTypeIdentityList, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, st: SpecInstListWalk) -> (result: SpecInstListWalk) {
+@@ -5654 +5610 @@
+-        ssa.InstructionList.QCons { head: inst, tail: rest } => lower_spec_inst_one<P, N>(pages, stride, total, signature, nominals, nat_env, nat_args, schemas, st, inst, rest)
++        ssa.InstructionList.QCons { head: inst, tail: rest } => lower_spec_inst_one<P, N>(pages, stride, total, nominals, nat_env, nat_args, schemas, st, inst, rest)
+@@ -5676 +5632 @@
+-    if !(declared.valid) || !(is_seq_vm_type(declared))
++    if !(declared.valid) || !(is_single_level_seq_vm_type(declared))
+@@ -5686 +5642 @@
+-fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, signature: decl.FnSig, nominals: decl.NominalTypeIdentityList, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, st: SpecInstListWalk, inst: ssa.Instruction, rest: ssa.InstructionList) -> (result: SpecInstListWalk) {
++fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, nominals: decl.NominalTypeIdentityList, nat_env: NatEnv, nat_args: VmNatArgList, schemas: VmSchemas, st: SpecInstListWalk, inst: ssa.Instruction, rest: ssa.InstructionList) -> (result: SpecInstListWalk) {
+@@ -5696,22 +5651,0 @@
+-    }
+-    // A structured read carries one statically authorized capability.
+-    // Keep unsupported host slots closed. The serializer only transports
+-    // the resolved binding, never inferring authority from source text.
+-    if inst.kind == 9 && inst.operator == 1 {
+-        if inst.argc != 2 || res_ty.kind != 5 || !(inst.identity.valid)
+-            || proof.op_auth_kind<P, N>(pages, stride, total, 1, signature.effects, signature.capabilities) != 0 {
+-            return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 3, error_inst: inst.id };
+-        }
+-        let grant: dlex.OpEffectScan = proof.op_effect_scan<P, N>(pages, stride, total, 1, signature.effects);
+-        let name: decl.SemanticIdentity = decl.signature_name_key<P, N>(pages, stride, total, grant.cap_start, grant.cap_end);
+-        if !(name.valid) || name.len == 0 {
+-            return SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 3, error_inst: inst.id };
+-        }
+-        let read: VmInstruction = VmInstruction {
+-            id: inst.id, result: inst.result, opcode: 31, op_code: 1, intent: 0,
+-            imm_u64: 0, imm_bool: false, ty: res_ty, from_ty: invalid_vm_type(),
+-            inputs: inst.inputs, callee_identity: VmIdentityRef.VINone,
+-            callee_nat_args: VmNatArgList.NANil,
+-            field_names: VmNameList.VNCons { head: name, tail: VmNameList.VNNil }
+-        };
+-        return SpecInstListWalk { ..st, rest: rest, acc: VmInstructionList.VICons { head: read, tail: st.acc }, count: st.count + 1 };
+@@ -5830 +5764 @@
+-        return lower_spec_block_with_params<P, N>(pages, stride, total, fn_decl.sig, func, schemas, st, blk, rest, VmValueList.VVNil, nat_env, nat_args);
++        return lower_spec_block_with_params<P, N>(pages, stride, total, func, schemas, st, blk, rest, VmValueList.VVNil, nat_env, nat_args);
+@@ -5836,4 +5770,4 @@
+-    return lower_spec_block_with_params<P, N>(pages, stride, total, fn_decl.sig, func, schemas, st, blk, rest, params.acc, nat_env, nat_args);
+-}
+-fn lower_spec_block_with_params<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, signature: decl.FnSig, func: ssa.Function, schemas: VmSchemas, st: SpecBlockListWalk, blk: ssa.SsaBlock, rest: ssa.SsaBlockList, lowered_params: VmValueList, nat_env: NatEnv, nat_args: VmNatArgList) -> (result: SpecBlockListWalk) {
+-    let insts: SpecInstListWalk = lower_spec_instructions<P, N>(pages, stride, total, signature, func, nat_env, nat_args, schemas, st.val_types, blk.instructions, st.next_val_id, st.next_inst_id);
++    return lower_spec_block_with_params<P, N>(pages, stride, total, func, schemas, st, blk, rest, params.acc, nat_env, nat_args);
++}
++fn lower_spec_block_with_params<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, func: ssa.Function, schemas: VmSchemas, st: SpecBlockListWalk, blk: ssa.SsaBlock, rest: ssa.SsaBlockList, lowered_params: VmValueList, nat_env: NatEnv, nat_args: VmNatArgList) -> (result: SpecBlockListWalk) {
++    let insts: SpecInstListWalk = lower_spec_instructions<P, N>(pages, stride, total, func, nat_env, nat_args, schemas, st.val_types, blk.instructions, st.next_val_id, st.next_inst_id);
+@@ -6008,3 +5942 @@
+-    return is_seq_vm_type(actual)
+-        && actual.inner_bound_kind == expected.inner_bound_kind
+-        && actual.inner_bound_value == expected.inner_bound_value
++    return is_single_level_seq_vm_type(actual)
+@@ -6298,3 +6230 @@
+-        // Generic domains only have a concrete capacity after Nat substitution.
+-        let limit: u64 = decl.traversal_sequence_limit<P, N>(pages, stride, total);
+-        return collect_bounded_seq_iter(w, blk, rest, glk.inst, pre.block_id, tgts, back_blk, state_ty, body_blks, val_types, limit);
++        return collect_bounded_seq_iter(w, blk, rest, glk.inst, pre.block_id, tgts, back_blk, state_ty, body_blks, val_types);
+@@ -6304 +6234 @@
+-fn collect_bounded_seq_iter(w: BoundedItersCollect, blk: ssa.SsaBlock, rest: ssa.SsaBlockList, guard: ssa.Instruction, pre_id: u64, tgts: GuardBranchTargets, back_id: u64, state_ty: VmType, body_blks: ssa.IdList, val_types: VmValueList, limit: u64) -> (result: BoundedItersCollect) {
++fn collect_bounded_seq_iter(w: BoundedItersCollect, blk: ssa.SsaBlock, rest: ssa.SsaBlockList, guard: ssa.Instruction, pre_id: u64, tgts: GuardBranchTargets, back_id: u64, state_ty: VmType, body_blks: ssa.IdList, val_types: VmValueList) -> (result: BoundedItersCollect) {
+@@ -6310 +6240 @@
+-    if !(seq_lk.found) || !(is_seq_vm_type(seq_lk.ty)) || seq_lk.ty.bound_value == 0 || seq_lk.ty.bound_value > limit {
++    if !(seq_lk.found) || !(is_seq_vm_type(seq_lk.ty)) || seq_lk.ty.bound_value == 0 {
