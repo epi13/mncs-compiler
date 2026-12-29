@@ -1,0 +1,38 @@
+{
+  "schema": "mncs.compiler.linked-flow/1",
+  "status": "returned",
+  "block_count": 4,
+  "source": "mncs 0.18; module pressure.flow; fn f(x: bool) -> (r: u64) { if x { return 1; } return 2; }",
+  "fixture": "tests/fixtures/linked_flow.mncs",
+  "fixture_sha256": "64681ad9f7eab131a24599890fe59ccbb955f261e3f7262cc00299a8425b101f",
+  "compiler_src_tree": "c823502c7b6667ff8bba99f614db0e42c6652373",
+  "cli": "Gen-10 debug build, exact executable digest not captured",
+  "command": "mncs call tests/fixtures/linked_flow.mncs --module proof.linked --function check --library src --library ../mncs-stdlib/library --args empty.json --step-budget 8000000",
+  "arguments": [],
+  "result": {
+    "call": {
+      "artifact_identity": "mncs:compiler:backend-artifact:f40843185129014c8f7917e5233861904e4aef28df7d52642d9dee4a350411db",
+      "artifact_sha256": "12f106e324ad4704331261e29361dcb910b5fadf973b68ea9082e4d6d7f8428c",
+      "backend": "mncs-research-bytecode",
+      "returned": [
+        {
+          "integer": {
+            "type": {
+              "bits": 64,
+              "signed": false
+            },
+            "value": 4
+          }
+        }
+      ],
+      "reused_session": true,
+      "status": "returned",
+      "steps": 29016
+    },
+    "canonical_arguments_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "function": "check",
+    "module": "proof.linked",
+    "schema_version": "mncs.application-call/1",
+    "status": "returned"
+  }
+}

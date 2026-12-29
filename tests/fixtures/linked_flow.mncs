@@ -1,0 +1,10 @@
+mncs 0.19;
+module proof.linked;
+use mncs.compiler.flow.v1 as flow;
+fn check() -> (result: u64) {
+    let data: [byte; up_to 1024] = [109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 32, 109, 111, 100, 117, 108, 101, 32, 112, 114, 101, 115, 115, 117, 114, 101, 46, 102, 108, 111, 119, 59, 32, 102, 110, 32, 102, 40, 120, 58, 32, 98, 111, 111, 108, 41, 32, 45, 62, 32, 40, 114, 58, 32, 117, 54, 52, 41, 32, 123, 32, 105, 102, 32, 120, 32, 123, 32, 114, 101, 116, 117, 114, 110, 32, 49, 59, 32, 125, 32, 114, 101, 116, 117, 114, 110, 32, 50, 59, 32, 125];
+    let pages: [[byte; up_to 1024]; up_to 4] = [data];
+    let unit: flow.LoweredUnit = flow.lower_unit<4,1024>(pages,1024,data.len);
+    if !unit.valid || !unit.graph_ok { return 0; }
+    return unit.block_count;
+}
