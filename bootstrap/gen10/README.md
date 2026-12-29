@@ -1166,3 +1166,17 @@ cargo test --locked -p mncs-embed --test process_lifecycle \
 This checks a digest across all 1,052,672 bytes and rejects an excess
 byte, mismatched count and empty continuation. Input is assembled before
 launch. Neither test certifies interactive streaming or Forge adoption.
+
+To exercise a built Windows CLI in a private console, run the following
+from the compiler checkout in a separate Python process.
+
+```powershell
+python bootstrap/gen10/check_windows_terminal.py (Get-Command mncs-gen10).Source $env:MNCS_LIBRARY_PATH
+```
+
+The driver detaches only itself from the caller's console and allocates a
+private one. It runs the MNCS entry twice, delivers a Unicode key after
+raw acquisition, reads back the console cells and checks both saved modes.
+One call releases explicitly and the other traps on an invalid index.
+No interactive desktop, filesystem grant or child process grant is required
+by the MNCS entry.

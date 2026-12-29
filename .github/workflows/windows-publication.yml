@@ -93,6 +93,10 @@ jobs:
       - name: Build the patched Gen-10 CLI
         working-directory: bootstrap
         run: cargo build --locked -p mncs-cli
+      - name: Exercise run-app raw console input, output and trap restoration
+        working-directory: bootstrap
+        timeout-minutes: 6
+        run: python ../compiler/bootstrap/gen10/check_windows_terminal.py target/debug/mncs.exe ../mncs-stdlib/library
       - name: Verify standalone inventory resolution and library path handling
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_inventory_closure.py target/debug/mncs.exe
