@@ -36,3 +36,27 @@ fn large(c: C) -> (result: u64) {
 fn trap() -> (result: u64) {
     return sibling(C { n: 0, m: 18446744073709551615, h: 0 });
 }
+
+record Pair { left: C, right: C }
+record Outer { pair: Pair }
+fn deep(x: Outer) -> (result: u64) {
+    if x.pair.left.n >= 16 { return 0; }
+    return x.pair.left.n * 4;
+}
+fn distance(x: Outer) -> (result: u64) {
+    if x.pair.left.n < x.pair.right.n { return 0; }
+    return x.pair.left.n - x.pair.right.n;
+}
+fn neighbor(x: Outer) -> (result: u64) {
+    if x.pair.left.n >= 16 { return 0; }
+    return x.pair.right.n * 4;
+}
+fn foreign(x: Outer, y: Outer) -> (result: u64) {
+    if x.pair.left.n < x.pair.right.n { return 0; }
+    return x.pair.left.n - y.pair.right.n;
+}
+fn nested_trap() -> (result: u64) {
+    let small: C = C { n: 0, m: 0, h: 0 };
+    let large_n: C = C { n: 18446744073709551615, m: 0, h: 0 };
+    return neighbor(Outer { pair: Pair { left: small, right: large_n } });
+}

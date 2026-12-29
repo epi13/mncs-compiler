@@ -347,16 +347,19 @@ assert reply.returncode == 1, reply.stderr
 got = Counter((r["subject"].split("::")[1], r["obligation"].split(":")[-2], r["status"])
               for r in json.loads(reply.stdout))
 expected = Counter([("read", "sequence-index-bounds", "PASS"),
-                    ("trap", "call-authority-closure", "PASS")])
-for status, names in (("PASS", "scaled scaled previous square"),
-                      ("UNKNOWN", "sibling other bypass large")):
+                    ("trap", "call-authority-closure", "PASS"),
+                    ("nested_trap", "call-authority-closure", "PASS")])
+for status, names in (("PASS", "scaled scaled previous square deep distance"),
+                      ("UNKNOWN", "sibling other bypass large neighbor foreign")):
     for name in names.split():
         expected[name, "integer-overflow", status] += 1
 assert got == expected, (got - expected, expected - got)
 with tempfile.TemporaryDirectory() as folder:
     empty = Path(folder) / "args.json"
     empty.write_text("[]")
-    reply = subprocess.run([sys.argv[1], "call", fields, "--module", "audit.fields",
-                            "--function", "trap", "--args", empty], capture_output=True, timeout=90)
-    assert "integer add overflow" in json.loads(reply.stdout)["call"]["failure_reason"], reply.stdout
-print("Verified repeated parameter fields and reproduced sibling field overflow")
+    for function, operation in (("trap", "add"), ("nested_trap", "mul")):
+        reply = subprocess.run([sys.argv[1], "call", fields, "--module", "audit.fields",
+                                "--function", function, "--args", empty], capture_output=True, timeout=90)
+        reason = json.loads(reply.stdout)["call"]["failure_reason"]
+        assert f"integer {operation} overflow" in reason, reply.stdout
+print("Verified nested parameter fields and reproduced both sibling field overflows")

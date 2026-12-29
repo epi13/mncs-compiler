@@ -2897,7 +2897,7 @@
 +    block: &crate::BodyBlock,
 +    base: &IntegerRanges,
 +    facts: &mut IntegerRanges,
-+    fields: &BTreeMap<&String, &crate::BodyOperation>,
++    fields: &BTreeMap<&String, &String>,
 +) {
 +    // Re-evaluate only this block. Do not substitute conditional facts at
 +    // definitions that executed before the guard or in a sibling branch.
@@ -2910,11 +2910,7 @@
 +    // after removing definitions from previous visits to this block.
 +    // Keep sibling fields, separate records and carried values distinct.
 +    if !fields.is_empty() && !facts.is_empty() {
-+        let key = |id: &String| {
-+            let op = fields.get(id)?;
-+            let BodyOperationKind::RecordProject { type_identity, field } = &op.kind else { return None };
-+            Some((&op.operands[0], type_identity, field))
-+        };
++        let key = |id: &String| fields.get(id).copied();
 +        let mut known = BTreeMap::new();
 +        for (id, &(lo, hi)) in facts.iter() {
 +            if let Some(k) = key(id) {
@@ -4205,29 +4201,33 @@
 +
 +// Only identical projections of an immutable function argument can
 +// substitute for each other. Block arguments can change on a backedge.
-+fn immutable_fields(body: &crate::FunctionBody) -> BTreeMap<&String, &crate::BodyOperation> {
++fn immutable_fields(body: &crate::FunctionBody) -> BTreeMap<&String, &String> {
++    // Intern each path by its parent's representative and typed field.
++    // Advance one level per round so block order cannot affect coverage.
++    let mut frontier: BTreeMap<_, _> = body.parameters.iter().map(|p| (&p.id, &p.id)).collect();
 +    let mut fields = BTreeMap::new();
-+    for block in &body.blocks {
-+        for op in &block.operations {
-+            if let (BodyOperationKind::RecordProject { .. }, [base], [out]) =
++    for _ in 0..8 {
++        let mut names = BTreeMap::new();
++        let mut next = BTreeMap::new();
++        for op in body.blocks.iter().flat_map(|b| &b.operations) {
++            if let (BodyOperationKind::RecordProject { type_identity, field }, [base], [out]) =
 +                (&op.kind, op.operands.as_slice(), op.results.as_slice())
 +            {
-+                if body.parameters.iter().any(|p| &p.id == base) {
-+                    fields.insert(&out.id, op);
++                if let Some(&parent) = frontier.get(base) {
++                    let id = *names.entry((parent, type_identity, field)).or_insert(&out.id);
++                    next.insert(&out.id, id);
 +                }
 +            }
 +        }
++        if next.is_empty() { break; }
++        fields.extend(next.iter().map(|(&key, &value)| (key, value)));
++        frontier = next;
 +    }
 +    fields
 +}
 +
-+fn same_operand(
-+    fields: &BTreeMap<&String, &crate::BodyOperation>,
-+    x: &String,
-+    y: &String,
-+) -> bool {
-+    x == y || matches!((fields.get(x), fields.get(y)), (Some(a), Some(b))
-+        if a.kind == b.kind && a.operands == b.operands)
++fn same_operand(fields: &BTreeMap<&String, &String>, x: &String, y: &String) -> bool {
++    x == y || matches!((fields.get(x), fields.get(y)), (Some(a), Some(b)) if a == b)
 +}
 +
 +// For unsigned x-y, x >= y rules out underflow even when the two
@@ -4375,7 +4375,7 @@
 +fn direct_unsigned_order(
 +    body: &crate::FunctionBody,
 +    blocks: &BTreeMap<&String, &crate::BodyBlock>,
-+    fields: &BTreeMap<&String, &crate::BodyOperation>,
++    fields: &BTreeMap<&String, &String>,
 +    use_block: &crate::BodyBlock,
 +    operand_type: &crate::IntegerType,
 +    x: &String,
