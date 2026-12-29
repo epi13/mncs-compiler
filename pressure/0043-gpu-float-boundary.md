@@ -114,3 +114,20 @@ difference can round to zero, and dividing by it can overflow.
 
 The pinned VM still disagrees on the ten binary32 probes. All ten
 binary64 controls agree. CP-0043 remains open for the VM and GPU paths.
+
+## Reusing successful binary32 operations
+
+The [operand replay](../evidence/gen10-native/binary32-pairs.json)
+checks 42 programs on 785 inputs each. All 32,970 executions matched
+the preceding constructor, including 10,650 traps. Static finiteness
+checks fell from 169 to 157. The separate 800-execution arithmetic
+matrix retained its result digest and 220 traps with 315 checks, down
+from 391.
+
+The native constructor records the operation and both immutable operand
+origins on the successful path. Swapping operands preserves finiteness
+for addition, subtraction and multiplication under round-to-nearest.
+Division is directional. A successful division excludes both signed zeros
+as divisors, but the quotient may still round to zero. Branch siblings
+retain their own facts. CP-0043 remains open for the ten pinned VM
+binary32 discrepancies and GPU qualification.

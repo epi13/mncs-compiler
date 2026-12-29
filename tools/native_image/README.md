@@ -1205,6 +1205,26 @@ overflow check for the difference itself and the check for an arbitrary
 numerator divided by a tiny difference. This proof assumes gradual
 underflow on the standalone Linux AMD64 path.
 
+### Reusing checked binary32 operands
+
+For the [operand replay](../../evidence/gen10-native/binary32-pairs.json),
+build BASELINE at `272b4ab` and CURRENT with the same subnormal parent.
+
+```sh
+python3 -B tools/native_image/check_binary32_signed.py "$BASELINE" --pairs --baseline
+python3 -B tools/native_image/check_binary32_signed.py "$CURRENT" --pairs
+python3 -B tools/native_image/check_binary32.py "$BASELINE" --prior-pairs
+python3 -B tools/native_image/check_binary32.py "$CURRENT"
+```
+
+The first operation must still succeed. The emitter tracks four sets of
+32 operand rows per path. A bit marks a finite result for that operation
+and pair of SSA origins. Only the check is omitted on reuse. The hardware
+still computes the result, including its zero sign. The reversed subtraction
+rule assumes the standalone Linux AMD64 round-to-nearest environment.
+After a finite division by `b`, both `b / b` and `0 / b` are safe.
+Neither a reversed division nor division by the quotient follows from that.
+
 ### Rebuild the range constructor in isolation
 
 On Linux AMD64, from the compiler repository root, set VM to the

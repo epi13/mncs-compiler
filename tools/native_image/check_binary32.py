@@ -164,7 +164,7 @@ def branches(compile_source, root):
     return rows
 
 
-def check(compiler, root, baseline=False, runtime=None, flow=True):
+def check(compiler, root, baseline=False, runtime=None, flow=True, prior_pairs=False):
     def compile_source(source, target="test"):
         path = root / "request"
         path.write_bytes(request(source, target))
@@ -214,6 +214,8 @@ def check(compiler, root, baseline=False, runtime=None, flow=True):
     checks = dict(cancel=2, zero_product=2, unit_scale=3, unit_divisor=3,
                   unit_sum=4, zero_sum=2, unit_diff=4, negative=4,
                   zero_divisor=3, prior_overflow=3, prior_division=5)
+    if not prior_pairs:
+        checks.update(negative=3, prior_division=4)
     # Repeated squaring builds exact powers 2^1 through 2^64. Their
     # product is 2^127. One more doubling must keep the overflow guard.
     prefix = "let one: f32 = a / a; let x0: f32 = one + one; "
@@ -288,7 +290,9 @@ if __name__ == "__main__":
     parser.add_argument("--differential", type=Path, help="report from tools/check_binary32.py --vm")
     parser.add_argument("--straight-only", action="store_true",
                         help="replay a historical constructor without control flow")
+    parser.add_argument("--prior-pairs", action="store_true",
+                        help="expect the guard counts before successful operand-pair propagation")
     args = parser.parse_args()
     runtime = json.loads(args.differential.read_bytes())["runtime"] if args.differential else None
     with tempfile.TemporaryDirectory() as folder:
-        print(json.dumps(check(args.compiler.resolve(), Path(folder), args.baseline, runtime, not (args.baseline or args.straight_only)), indent=2))
+        print(json.dumps(check(args.compiler.resolve(), Path(folder), args.baseline, runtime, not (args.baseline or args.straight_only), args.prior_pairs or args.straight_only), indent=2))

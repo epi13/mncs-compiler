@@ -1,0 +1,632 @@
+{
+  "schema": "mncs.compiler.binary32-pairs/1",
+  "prior_sha256": "7b573a2b48e13d1edd0eb90d049529e3a2d6a58ebd318c34bd31111f512ab962",
+  "checkers": {
+    "check_binary32_signed.py": "0e386a6c70ea4b54b06215e4372bffeda10e6a4dca44cd91e41096129341d8b3",
+    "pair_cases.py": "fcdf2465c31f43bcf275fa0651b46376e17a82a1a9e3b4619acd4ab246d73e30",
+    "check_binary32.py": "52854b8c543f341e39f737b46413d8777a6c6eb069981c2b77ae03b7dd412669"
+  },
+  "constructor": {
+    "artifact": "sha256:2d76f06f19940c993005ceb30826ccac7acc55527aaf845ccaee4d0f68398145",
+    "sha256": "8c580b3cd76be77532b4b6662306faa1498f2a5492c41140b16d01440c7de547",
+    "parent": "7f89352986aadf453185d2645db5575d3b33c19616c2d4314073d05b0955f5fc",
+    "closure": [
+      [
+        "00_utf8_primitives.mncs",
+        "6f6cf43073cbd7d0e2fe22977845b38311dc3a61e2b8806607b4c4ab8c267a45"
+      ],
+      [
+        "01_utf8_scalar.mncs",
+        "43821c9e71cd5ac64d49baed55501ceacbfe4290c54bf3068f23474c4abae28c"
+      ],
+      [
+        "02_text_utf8.mncs",
+        "e1be1e5c4fc75571e82276d2343ff38ece1df20df326f63c6d821abfa19a67c3"
+      ],
+      [
+        "03_source.mncs",
+        "a616f236c1520912917aab72bf5d94499f986277c208895fb551716e3b836d52"
+      ],
+      [
+        "04_decl_lex.mncs",
+        "77336a6534dd0bb69cd0916df35dc2f0dc6f6d993a5b45c486f566e2a0eacbe4"
+      ],
+      [
+        "04_lexer.mncs",
+        "bf6ab3d8382a556260a8ac6359c5d90a5a2d7f3a166e3b9b0375c045561dd2f4"
+      ],
+      [
+        "04_parser.mncs",
+        "4c29394be5c5fed1ca257464a1fc5dd9d138006ea3aa718932b60aafb51e9745"
+      ],
+      [
+        "05_decl.mncs",
+        "7b8fc2dbd7846a00fa2c62b66fd5cb0ccde82994179d9771e81ca0a2a106656b"
+      ],
+      [
+        "05_decl_prove.mncs",
+        "1539f910e6eee1ae5438e02f176de893316ddfd05096e81f24deff5c8ab8f8bf"
+      ],
+      [
+        "05_segment.mncs",
+        "c7c9c17135bc358405504bf72d5aa2b0b9d7bc0666d48e2863c4f0ba91df28a5"
+      ],
+      [
+        "06_flow.mncs",
+        "7999e528508dd34f3d8f806bf19e4dd2ba5d44fce5d80f23a78dab2516291723"
+      ],
+      [
+        "07_ssa.mncs",
+        "759261e8eec2da500c3c3c1004561a644c206938d06b823e2abad9277471fcf6"
+      ],
+      [
+        "08_project.mncs",
+        "83ed86d60392d4ac098ce5843066d98e57b9f972b41edc967bf872743e3a0eff"
+      ],
+      [
+        "09_vm_emit.mncs",
+        "573a1ef0a739dbf08c891983e42c743a771d4030926840e2cc1840cf4b12a2be"
+      ],
+      [
+        "10_encoding.mncs",
+        "86c3cab77708b87dc2d01ff484416ebf815ef6c0c3b0776fde99745f3b8eb9c5"
+      ],
+      [
+        "10_sha256.mncs",
+        "eaca4fbc51546dbb6bd8001fbfd270c54a1db30ebf7cb9f52234bfab0a28aa43"
+      ],
+      [
+        "11_image_fields.mncs",
+        "fbf03c06a40ebfa68963dfa532e2ee51e8d4e833300540a959da72f90a3ccf72"
+      ],
+      [
+        "12_full_image.mncs",
+        "b2ce027c3784af1be312098a3eb623dd6a7c3c0940b83303fb7e8af601f79beb"
+      ],
+      [
+        "13_artifact_digest.mncs",
+        "37560a439cde95b0e7ef6c88cf54742a5b0c200b526ff20ae4b1caa5a9cd43e4"
+      ],
+      [
+        "14_project_wire.mncs",
+        "632730c534bb1de1d9553b40c9034444139b60ea240e87c15174335490a7dab0"
+      ],
+      [
+        "15_scalar_ops.mncs",
+        "acb07a22751000611cc42bcd711d01308e1d926d5e90042097588896dfb3cc55"
+      ],
+      [
+        "16_elf64_leaf.mncs",
+        "ab6e9a5323a4c0292126858090cdd93fbcbe7fac6dcf461c022d33d8c440f59f"
+      ],
+      [
+        "17_binary32.mncs",
+        "35abcb047e51ec9ae01836994788104ed364de1675a110ccfa4888476f12003e"
+      ]
+    ],
+    "cc": "clang",
+    "raw": true,
+    "target": "mncs:0.2:function:mncs.compiler.binary32.v1::compile",
+    "translation_unit": "7b9f2907c6e9ad21eeeb28d641917fe86435946be3c279c5be3f8c6859a43962"
+  },
+  "baseline": {
+    "compiler_sha256": "d70bab0b58be310375611f6ee525c8ebc76a0dccd66ee0b36440c5f599763144",
+    "cases": {
+      "pair-000": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 140,
+        "results": "4d291b7dffccf335a9e47b36db6b651ece898aacf217b05dae7c1a80e8e98c3e"
+      },
+      "pair-001": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 140,
+        "results": "4d291b7dffccf335a9e47b36db6b651ece898aacf217b05dae7c1a80e8e98c3e"
+      },
+      "pair-010": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 150,
+        "results": "1089abfad46ad415c80fa8eb5b7fda02f0f07e2079b41dfb7669523f7be9e0de"
+      },
+      "pair-011": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 150,
+        "results": "f261e5ac2b598a4201c4bcfd5c65d1b8365804322785634cf84b481f7b95d529"
+      },
+      "pair-020": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "249143115ed262a2c3c0cb6d24a2dfffb4bd4836a5a423bafac2ab905110220f"
+      },
+      "pair-021": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "249143115ed262a2c3c0cb6d24a2dfffb4bd4836a5a423bafac2ab905110220f"
+      },
+      "pair-030": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 296,
+        "results": "fe8afad2815204b4569cd3f672ed921815dc2fdfda54bae890a434083695a8b6"
+      },
+      "pair-031": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 303,
+        "results": "ba54927bd236a08299b26399fd1c456741773cdb9a29a02de351a292bbbe14c1"
+      },
+      "pair-100": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 150,
+        "results": "042a7361e5b5ce0f5beb4252dd6605480fc4f1df956fc6ea0203f6e5a5430811"
+      },
+      "pair-101": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 150,
+        "results": "042a7361e5b5ce0f5beb4252dd6605480fc4f1df956fc6ea0203f6e5a5430811"
+      },
+      "pair-110": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 140,
+        "results": "8806ba65a345caf1f52483c1cd159d4a9c4058a9c93332c83eac20bb9600fbea"
+      },
+      "pair-111": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 140,
+        "results": "3aa84dc233eef961388ec33a38506d00a6019d291bbdacb9f31ebbd4dd07e96b"
+      },
+      "pair-120": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "249143115ed262a2c3c0cb6d24a2dfffb4bd4836a5a423bafac2ab905110220f"
+      },
+      "pair-121": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "249143115ed262a2c3c0cb6d24a2dfffb4bd4836a5a423bafac2ab905110220f"
+      },
+      "pair-130": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 296,
+        "results": "acf5e2e23d39fd8c6dbb10b723ce030e2fbe54dc2712781ff31c9cf14e2971f2"
+      },
+      "pair-131": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 303,
+        "results": "2f482d809c4231ee6567c6cc6eaa21c7e29a8220d2d7ce6d0913bb370f4b0c11"
+      },
+      "pair-200": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "2e2874eeeced704301b160dc8c51d8a5880e1633c6969d3598e8ae29e0b549c4"
+      },
+      "pair-201": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "2e2874eeeced704301b160dc8c51d8a5880e1633c6969d3598e8ae29e0b549c4"
+      },
+      "pair-210": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "32a917f602cc1fa7ed1b5970d3e330c486be42073dad818d4be863e601ea0770"
+      },
+      "pair-211": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "3f88f7c20e738388be5b969f796385ea82000b00aae005e1074b40ecb8cfb20d"
+      },
+      "pair-220": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "249143115ed262a2c3c0cb6d24a2dfffb4bd4836a5a423bafac2ab905110220f"
+      },
+      "pair-221": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "249143115ed262a2c3c0cb6d24a2dfffb4bd4836a5a423bafac2ab905110220f"
+      },
+      "pair-230": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 342,
+        "results": "4f68d0306d138f4be8e3811c667c40512f1a2f19870730c69b835126911214be"
+      },
+      "pair-231": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 349,
+        "results": "32d61b26b746af3177033051284205e714a84cbc4e090a8dca0dadb40f483f68"
+      },
+      "pair-300": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 296,
+        "results": "1b7c29e8105744a634839220e0c5287530c0cae68750f8cc36657b19da852efc"
+      },
+      "pair-301": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 296,
+        "results": "1b7c29e8105744a634839220e0c5287530c0cae68750f8cc36657b19da852efc"
+      },
+      "pair-310": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 296,
+        "results": "88aae5a9f69ca4b8a81fa7881b79bfdf58e048093fcb4c6cad31042eea67160f"
+      },
+      "pair-311": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 296,
+        "results": "7bf4aafdd8cac32f6e5aa187745008df3e5dcb74bf0017dccdb842659732158b"
+      },
+      "pair-320": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 342,
+        "results": "6089ba1bfcf899eaa4994d17d46af74578f70ae8a66ed95e3ae0e4bb5ce26831"
+      },
+      "pair-321": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 342,
+        "results": "6089ba1bfcf899eaa4994d17d46af74578f70ae8a66ed95e3ae0e4bb5ce26831"
+      },
+      "pair-330": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 286,
+        "results": "2be833ff85ea8f94eccc71589790760100cdbb0e70cd6e4c2f330f4456294bf5"
+      },
+      "pair-331": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 441,
+        "results": "b8d885fc28e3fc5174dd7ff40be57dbf1ea9a8f9954bcfe01ddc769b8f146ae0"
+      },
+      "divisor-0": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 286,
+        "results": "b80ff4b1178c75d1c962f5996016d4ab6188a807a5758ba7623109a7aa38f3f6"
+      },
+      "divisor-1": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 286,
+        "results": "52f81af8a3512a1ef9ffa3d74247926627f4959a94b32eefb5bd78b21e21d848"
+      },
+      "divisor-2": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 344,
+        "results": "93614e69b460ba82fb447c440810c2d1eadbc7df7290f59ab4342317d4ab0998"
+      },
+      "divisor-3": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 441,
+        "results": "b8d885fc28e3fc5174dd7ff40be57dbf1ea9a8f9954bcfe01ddc769b8f146ae0"
+      },
+      "copy": {
+        "guards": 5,
+        "runs": 785,
+        "traps": 286,
+        "results": "60b1dd888d05e8522714fa3fb52d5353d33033497de598615e87d3c3625f16ec"
+      },
+      "siblings": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 244,
+        "results": "f9ece3c1a43fcaeb9e046af1323b40ef3a3fa8286f4bfaa864e596b32159388b"
+      },
+      "reverse_arm": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "9ef61ccb4ba27ec58040f9be7caae0442c372c3802e11e3c33bcf0664b7f4457"
+      },
+      "different_value": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 376,
+        "results": "fd7bc3b984217ac23521cc102d375f6c034f8a742d87dfb98e2e8ac5a18fb8b0"
+      },
+      "underflow": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 411,
+        "results": "59b52d07b0017cd8e778589ac96fc1a4fb52043bb53635cab0d3df2ceafe7f45"
+      },
+      "signed_zero": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 286,
+        "results": "29c3a0e9e8dc8e599dd74aba5c9ff8b1e35bfaae42bbe52a262eedb29cf7771e"
+      }
+    }
+  },
+  "native": {
+    "compiler_sha256": "8c580b3cd76be77532b4b6662306faa1498f2a5492c41140b16d01440c7de547",
+    "cases": {
+      "pair-000": {
+        "guards": 3,
+        "runs": 785,
+        "traps": 140,
+        "results": "4d291b7dffccf335a9e47b36db6b651ece898aacf217b05dae7c1a80e8e98c3e"
+      },
+      "pair-001": {
+        "guards": 3,
+        "runs": 785,
+        "traps": 140,
+        "results": "4d291b7dffccf335a9e47b36db6b651ece898aacf217b05dae7c1a80e8e98c3e"
+      },
+      "pair-010": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 150,
+        "results": "1089abfad46ad415c80fa8eb5b7fda02f0f07e2079b41dfb7669523f7be9e0de"
+      },
+      "pair-011": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 150,
+        "results": "f261e5ac2b598a4201c4bcfd5c65d1b8365804322785634cf84b481f7b95d529"
+      },
+      "pair-020": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "249143115ed262a2c3c0cb6d24a2dfffb4bd4836a5a423bafac2ab905110220f"
+      },
+      "pair-021": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "249143115ed262a2c3c0cb6d24a2dfffb4bd4836a5a423bafac2ab905110220f"
+      },
+      "pair-030": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 296,
+        "results": "fe8afad2815204b4569cd3f672ed921815dc2fdfda54bae890a434083695a8b6"
+      },
+      "pair-031": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 303,
+        "results": "ba54927bd236a08299b26399fd1c456741773cdb9a29a02de351a292bbbe14c1"
+      },
+      "pair-100": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 150,
+        "results": "042a7361e5b5ce0f5beb4252dd6605480fc4f1df956fc6ea0203f6e5a5430811"
+      },
+      "pair-101": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 150,
+        "results": "042a7361e5b5ce0f5beb4252dd6605480fc4f1df956fc6ea0203f6e5a5430811"
+      },
+      "pair-110": {
+        "guards": 3,
+        "runs": 785,
+        "traps": 140,
+        "results": "8806ba65a345caf1f52483c1cd159d4a9c4058a9c93332c83eac20bb9600fbea"
+      },
+      "pair-111": {
+        "guards": 3,
+        "runs": 785,
+        "traps": 140,
+        "results": "3aa84dc233eef961388ec33a38506d00a6019d291bbdacb9f31ebbd4dd07e96b"
+      },
+      "pair-120": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "249143115ed262a2c3c0cb6d24a2dfffb4bd4836a5a423bafac2ab905110220f"
+      },
+      "pair-121": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "249143115ed262a2c3c0cb6d24a2dfffb4bd4836a5a423bafac2ab905110220f"
+      },
+      "pair-130": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 296,
+        "results": "acf5e2e23d39fd8c6dbb10b723ce030e2fbe54dc2712781ff31c9cf14e2971f2"
+      },
+      "pair-131": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 303,
+        "results": "2f482d809c4231ee6567c6cc6eaa21c7e29a8220d2d7ce6d0913bb370f4b0c11"
+      },
+      "pair-200": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "2e2874eeeced704301b160dc8c51d8a5880e1633c6969d3598e8ae29e0b549c4"
+      },
+      "pair-201": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "2e2874eeeced704301b160dc8c51d8a5880e1633c6969d3598e8ae29e0b549c4"
+      },
+      "pair-210": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "32a917f602cc1fa7ed1b5970d3e330c486be42073dad818d4be863e601ea0770"
+      },
+      "pair-211": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "3f88f7c20e738388be5b969f796385ea82000b00aae005e1074b40ecb8cfb20d"
+      },
+      "pair-220": {
+        "guards": 3,
+        "runs": 785,
+        "traps": 186,
+        "results": "249143115ed262a2c3c0cb6d24a2dfffb4bd4836a5a423bafac2ab905110220f"
+      },
+      "pair-221": {
+        "guards": 3,
+        "runs": 785,
+        "traps": 186,
+        "results": "249143115ed262a2c3c0cb6d24a2dfffb4bd4836a5a423bafac2ab905110220f"
+      },
+      "pair-230": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 342,
+        "results": "4f68d0306d138f4be8e3811c667c40512f1a2f19870730c69b835126911214be"
+      },
+      "pair-231": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 349,
+        "results": "32d61b26b746af3177033051284205e714a84cbc4e090a8dca0dadb40f483f68"
+      },
+      "pair-300": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 296,
+        "results": "1b7c29e8105744a634839220e0c5287530c0cae68750f8cc36657b19da852efc"
+      },
+      "pair-301": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 296,
+        "results": "1b7c29e8105744a634839220e0c5287530c0cae68750f8cc36657b19da852efc"
+      },
+      "pair-310": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 296,
+        "results": "88aae5a9f69ca4b8a81fa7881b79bfdf58e048093fcb4c6cad31042eea67160f"
+      },
+      "pair-311": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 296,
+        "results": "7bf4aafdd8cac32f6e5aa187745008df3e5dcb74bf0017dccdb842659732158b"
+      },
+      "pair-320": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 342,
+        "results": "6089ba1bfcf899eaa4994d17d46af74578f70ae8a66ed95e3ae0e4bb5ce26831"
+      },
+      "pair-321": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 342,
+        "results": "6089ba1bfcf899eaa4994d17d46af74578f70ae8a66ed95e3ae0e4bb5ce26831"
+      },
+      "pair-330": {
+        "guards": 3,
+        "runs": 785,
+        "traps": 286,
+        "results": "2be833ff85ea8f94eccc71589790760100cdbb0e70cd6e4c2f330f4456294bf5"
+      },
+      "pair-331": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 441,
+        "results": "b8d885fc28e3fc5174dd7ff40be57dbf1ea9a8f9954bcfe01ddc769b8f146ae0"
+      },
+      "divisor-0": {
+        "guards": 3,
+        "runs": 785,
+        "traps": 286,
+        "results": "b80ff4b1178c75d1c962f5996016d4ab6188a807a5758ba7623109a7aa38f3f6"
+      },
+      "divisor-1": {
+        "guards": 3,
+        "runs": 785,
+        "traps": 286,
+        "results": "52f81af8a3512a1ef9ffa3d74247926627f4959a94b32eefb5bd78b21e21d848"
+      },
+      "divisor-2": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 344,
+        "results": "93614e69b460ba82fb447c440810c2d1eadbc7df7290f59ab4342317d4ab0998"
+      },
+      "divisor-3": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 441,
+        "results": "b8d885fc28e3fc5174dd7ff40be57dbf1ea9a8f9954bcfe01ddc769b8f146ae0"
+      },
+      "copy": {
+        "guards": 3,
+        "runs": 785,
+        "traps": 286,
+        "results": "60b1dd888d05e8522714fa3fb52d5353d33033497de598615e87d3c3625f16ec"
+      },
+      "siblings": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 244,
+        "results": "f9ece3c1a43fcaeb9e046af1323b40ef3a3fa8286f4bfaa864e596b32159388b"
+      },
+      "reverse_arm": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 186,
+        "results": "9ef61ccb4ba27ec58040f9be7caae0442c372c3802e11e3c33bcf0664b7f4457"
+      },
+      "different_value": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 376,
+        "results": "fd7bc3b984217ac23521cc102d375f6c034f8a742d87dfb98e2e8ac5a18fb8b0"
+      },
+      "underflow": {
+        "guards": 4,
+        "runs": 785,
+        "traps": 411,
+        "results": "59b52d07b0017cd8e778589ac96fc1a4fb52043bb53635cab0d3df2ceafe7f45"
+      },
+      "signed_zero": {
+        "guards": 3,
+        "runs": 785,
+        "traps": 286,
+        "results": "29c3a0e9e8dc8e599dd74aba5c9ff8b1e35bfaae42bbe52a262eedb29cf7771e"
+      }
+    }
+  },
+  "regression": {
+    "runs": 800,
+    "traps": 220,
+    "guards": 315,
+    "results_sha256": "f5b8b4b8564efeba588373a636dca42c96bd4d163af65644c32963ae5c9edf8f"
+  }
+}

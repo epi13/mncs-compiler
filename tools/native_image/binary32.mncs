@@ -13,7 +13,10 @@ use mncs.compiler.elf64_leaf.v1 as elf;
 // Each row describes comparisons on this path only. A zero cell means
 // unknown, 1 means <= and 2 means <. A positional copy keeps the same
 // origin as its immutable source, even across multiple block transfers.
-record Order { cells: [byte;1024], origins: [u64;32] }
+// One row per operation and left origin. Set bits identify right
+// origins whose result is finite on this path. A successful division
+// also proves the divisor can divide itself, even for subnormals.
+record Order { finite_pairs: [u64;128], cells: [byte;1024], origins: [u64;32] }
 fn origin(o: Order, id: u64) -> (result: u64) {
     if o.origins[id] == 0 { return id; }
     return o.origins[id]-1;
@@ -44,7 +47,7 @@ fn input(s: Code, v: vm.VmValue, i: u64) -> (result: Code) {
 record Inputs { rest: vm.VmValueList, code: Code }
 fn start(values: vm.VmValueList) -> (result: Code) {
     let p: image.Params = image.params(values,true);
-    let bad: Code = Code { order: Order { cells: [0;1024], origins: [0;32] }, data: [0;4096], n: 176, live: [0;32], ok: false };
+    let bad: Code = Code { order: Order { finite_pairs: [0;128], cells: [0;1024], origins: [0;32] }, data: [0;4096], n: 176, live: [0;32], ok: false };
     if !p.ok || p.n == 0 || p.n > 16 { return bad; }
     let n: byte = (p.n*4) as byte;
     // Reserve 32 words, read the complete argument vector or exit 1.
@@ -261,6 +264,24 @@ fn guard(s: Code, needed: bool) -> (result: Code) {
     if needed { return finite(s); }
     return s;
 }
+fn checked_pair(s: Code, op: u64, left: u64, right: u64, fact: Fact) -> (result: Code) {
+    let x: u64 = origin(s.order,left);
+    let y: u64 = origin(s.order,right);
+    let one: u64 = 1;
+    let bit: u64 = one << y;
+    let base: u64 = (op-1)*32;
+    let rows: [u64;128] = s.order.finite_pairs;
+    let known: bool = (rows[base+x] & bit) != 0;
+    let zero: bool = op == 4 && s.live[left] == 3 && (rows[96+y] & bit) != 0;
+    let checked: Code = guard(s,fact.check && !known && !zero);
+    // Only the fallthrough edge reaches this point at run time. Reversing
+    // subtraction negates the exact difference, preserving finiteness
+    // under round-to-nearest. Never infer the reciprocal is finite.
+    let first: [u64;128] = replace(rows,base+x,rows[base+x] | bit);
+    let other: u64 = select(op == 4,y,x);
+    let both: [u64;128] = replace(first,base+y,first[base+y] | (one << other));
+    return Code { ..checked, order: Order { ..s.order, finite_pairs: both } };
+}
 fn instruction(s: Code, x: vm.VmInstruction) -> (result: Code) {
     let bad: Code = Code { ..s, ok: false };
     let a: image.Args = image.collect(x.inputs);
@@ -280,7 +301,7 @@ fn instruction(s: Code, x: vm.VmInstruction) -> (result: Code) {
         let calc: Code = append(lhs,[243,15,ins[op-1],68,36,at,102,15,126,192]);
         let prior: Fact = arithmetic(op,left == right,s.live[left],s.live[right]);
         let fact: Fact = select(op == 4,quotient(s,left,right),select(op == 2,difference(s,left,right,prior),prior));
-        let checked: Code = guard(calc,fact.check);
+        let checked: Code = checked_pair(calc,op,left,right,fact);
         let saved: Code = append(checked,[137,68,36,dst]);
         return Code { ..saved, live: replace(s.live,x.result,fact.tag) };
     }
