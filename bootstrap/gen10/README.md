@@ -487,9 +487,16 @@ functional update proves that the same SSA index fits the same immutable
 sequence. The proof also applies to another exact-length sequence if its
 length covers the first sequence's capacity. A larger capacity on another
 view does not establish its actual length. Each proof names the earlier
-operation in its dependencies. A different index cannot reuse that evidence.
+operation in its dependencies.
 
-Across blocks, the index and destination must be immutable function inputs
+For unsigned 64-bit indices in the same block, a successful access at
+`i + k` covers `i`, and one at `i` covers `i - k`. This requires checked
+or trapping arithmetic. The arithmetic retains its own overflow checks.
+Across blocks, any successful access establishes that index zero fits.
+An access at a literal slot also covers an index whose current range
+is nonnegative and ends at or below that slot.
+
+For cross-block identity comparisons, the index and destination must be immutable function inputs
 or direct field projections of those inputs. The compiler searches from
 entry, stopping each path at a sufficient checked access. It accepts the
 proof only if no path can reach the use without such a check. At a join

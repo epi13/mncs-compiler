@@ -1,0 +1,44 @@
+mncs 0.19;
+module proofs.access_order;
+
+fn stride(a: [u64; up_to 8], i: u64) -> (result: u64) {
+    let x: u64 = a[i + 1];
+    return x +% a[i];
+}
+fn retreat(a: [u64; up_to 8], i: u64) -> (result: u64) {
+    let x: u64 = a[i];
+    return x +% a[i - 1];
+}
+fn wrap_add(a: [u64; up_to 8], i: u64) -> (result: u64) {
+    let x: u64 = a[i +% 1];
+    return x +% a[i];
+}
+fn wrap_sub(a: [u64; up_to 8], i: u64) -> (result: u64) {
+    let x: u64 = a[i];
+    return x +% a[i -% 1];
+}
+fn first(a: [u64; up_to 8], i: u64, stop: bool) -> (result: u64) {
+    let x: u64 = a[i];
+    if stop { return x; }
+    return a[0];
+}
+fn bounded(a: [u64; up_to 8], i: u64, stop: bool) -> (result: u64) {
+    let x: u64 = a[3];
+    if stop { return x; }
+    return a[i & 3];
+}
+fn past(a: [u64; up_to 8], stop: bool) -> (result: u64) {
+    let x: u64 = a[3];
+    if stop { return x; }
+    return a[4];
+}
+fn stride_ok() -> (result: u64) { return stride([3,5], 0); }
+fn retreat_ok() -> (result: u64) { return retreat([3,5], 1); }
+fn first_ok() -> (result: u64) { return first([3,5], 1, false); }
+fn mask_ok() -> (result: u64) { return bounded([1,2,3,4], 6, false); }
+fn empty() -> (result: u64) { return first([], 0, false); }
+fn too_far() -> (result: u64) { return past([1,2,3,4], false); }
+fn add_edge() -> (result: u64) { return wrap_add([1], 18446744073709551615); }
+fn sub_edge() -> (result: u64) { return wrap_sub([1], 0); }
+fn overflow() -> (result: u64) { return stride([1], 18446744073709551615); }
+fn underflow() -> (result: u64) { return retreat([1], 0); }

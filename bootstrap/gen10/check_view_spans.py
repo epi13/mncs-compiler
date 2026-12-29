@@ -63,8 +63,14 @@ def check(path, changed=None):
         else:
             assert row["status"] == "PASS" and row["freshness"] == "current", row
             assert row["method"] == "language-proven-view-span" and row["dependencies"]
-    # Subtracting two invalidates the last index but leaves index zero safe.
-    failures = 0 if changed != "stem" else (1 if "text.len -% 2" in path.read_text() else 2)
+    # Even without a nonempty guard, reaching text[0] means text[end] succeeded.
+    failures = int(changed == "stem")
+    if failures and "text.len -% 2" not in path.read_text():
+        indices = [r for r in rows["obligations"] if "sequence-index-bounds" in r["identity"]
+                   and "::stem::" in r["subject"]]
+        earlier = next(r for r in indices if r["status"] == "UNKNOWN")
+        later = next(r for r in indices if r["status"] == "PASS")
+        assert earlier["subject"] in later["dependencies"] and not later.get("fallback")
     assert index_states == Counter(PASS=2-failures, UNKNOWN=failures), index_states
     assert actual == Counter(word=1, stem=1, stem_index=2, fixed=1, guarded=1, generic=1, narrow=2, unchecked=1, common=1, smaller=1, projected=1)
 

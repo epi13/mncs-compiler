@@ -810,7 +810,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2707,2339 @@
+@@ -2248,3 +2707,2369 @@
          );
      }
  }
@@ -2575,6 +2575,43 @@
 +    {
 +        return None;
 +    }
++    let mut defs = BTreeMap::new();
++    for b in &body.blocks {
++        for op in &b.operations {
++            if let [r] = op.results.as_slice() {
++                defs.insert(&r.id, op);
++            }
++        }
++    }
++    let def = |id: &String| defs.get(id).copied();
++    // Only the current index uses facts from the use site. A literal
++    // earlier slot is stable even across loop visits. Any successful
++    // unsigned access establishes a lower bound of one on length.
++    let below_literal = |slot: &String| {
++        let floor = match def(slot).map(|op| &op.kind) {
++            Some(Constant { value, ty }) if is_unsigned_u64(ty) => *value,
++            _ => 0,
++        };
++        ranges.get(index).is_some_and(|&(lo, hi)| 0 <= lo && lo <= hi && hi <= floor)
++    };
++    // Restrict arithmetic relations to this block visit. The operation
++    // must complete normally and its own overflow check remains in force.
++    let local_order = |slot: &String| {
++        for (result, smaller, add) in [(slot, index, true), (index, slot, false)] {
++            let Some(op) = def(result) else { continue };
++            let (Integer { operator, operand_type, intent }, [x, y]) =
++                (&op.kind, op.operands.as_slice()) else { continue };
++            if !operand_type.signed && operand_type.bits == 64
++                && matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping)
++                && (if add { operator == "add" && (x == smaller || y == smaller) }
++                    else { operator == "sub" && x == smaller })
++                && use_block.operations[..operation_index].iter().any(|v| std::ptr::eq(v, op))
++            {
++                return true;
++            }
++        }
++        false
++    };
 +    if !view {
 +        // The earlier instruction must have succeeded on this visit to
 +        // the block. A view capacity only bounds its length from above,
@@ -2586,7 +2623,8 @@
 +                _ => continue,
 +            };
 +            let [base, slot, ..] = prior.operands.as_slice() else { continue };
-+            if slot != index || sequences.get(base) != Some(prior_bound) {
++            if sequences.get(base) != Some(prior_bound)
++                || !(slot == index || below_literal(slot) || local_order(slot)) {
 +                continue;
 +            }
 +            let same = base == sequence || (matches!(prior.kind, SequenceReplace { .. })
@@ -2606,15 +2644,6 @@
 +    if blocks.len() != body.blocks.len() {
 +        return None;
 +    }
-+    let mut defs = BTreeMap::new();
-+    for b in &body.blocks {
-+        for op in &b.operations {
-+            if let [r] = op.results.as_slice() {
-+                defs.insert(&r.id, op);
-+            }
-+        }
-+    }
-+    let def = |id: &String| defs.get(id).copied();
 +    let parameter = |id: &String| body.parameters.iter().any(|p| p.id == *id);
 +    let invariant = |id: &String| {
 +        parameter(id)
@@ -2723,7 +2752,7 @@
 +    // Cut a path only after an earlier access has succeeded. The search
 +    // tests the use block before applying the cut, so its own instructions
 +    // (including a previous loop visit) cannot establish this premise.
-+    if !view && invariant(index) {
++    if !view {
 +        let mut checks = Vec::new();
 +        let bypass = reaches(None, &mut |block| {
 +            for prior in &block.operations {
@@ -2733,7 +2762,8 @@
 +                    _ => continue,
 +                };
 +                let [base, slot, ..] = prior.operands.as_slice() else { continue };
-+                if !same(index, slot) || sequences.get(base) != Some(source_bound) {
++                if sequences.get(base) != Some(source_bound)
++                    || !(same(index, slot) || below_literal(slot)) {
 +                    continue;
 +                }
 +                let fits = matches!((source_bound, bound),

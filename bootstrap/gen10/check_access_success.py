@@ -47,9 +47,9 @@ def check(module, expected, answers):
         args.write_text("[]")
         for name, answer in answers.items():
             call = run(source, "call", "--module", f"proofs.{module}", "--function", name,
-                       "--args", args, code=int(answer is None))["call"]
-            if answer is None:
-                if call["status"] != "runtime_failure" or "bound" not in call["failure_reason"]:
+                       "--args", args, code=int(not isinstance(answer, int)))["call"]
+            if not isinstance(answer, int):
+                if call["status"] != "runtime_failure" or (answer or "bound") not in call["failure_reason"]:
                     raise SystemExit((name, call))
             elif call["returned"][0]["integer"]["value"] != answer:
                 raise SystemExit((name, call))
@@ -70,4 +70,11 @@ check("access_paths",
       dict(field_ok=7, left_ok=11, right_ok=13, exact_ok=3, three_trips=20,
            field_edge=None, left_edge=None, right_edge=None, open_path=None,
            foreign_edge=None, zero_trips=None, first_edge=None))
-print("Verified 34 bounds obligations, nine results and fifteen retained traps")
+check("access_order",
+      dict(stride=[None, [0]], retreat=[None, [0]], first=[None, [0]],
+           bounded=[None, [0]], past=[None, None], wrap_add=[None, None],
+           wrap_sub=[None, None]),
+      dict(stride_ok=8, retreat_ok=8, first_ok=3, mask_ok=3, empty=None,
+           too_far=None, add_edge=None, sub_edge=None,
+           overflow="integer add overflow", underflow="integer sub overflow"))
+print("Verified 48 bounds obligations, 13 results and 21 retained traps")
