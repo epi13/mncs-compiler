@@ -199,3 +199,13 @@ and 4608 bytes. Only the test process is granted. The test also denies
 observation, supplies an invalid start intent, requests more pool space
 than remains and explicitly cancels both writers. The default flat
 entry cannot execute the new lifecycle result type.
+
+### Pure worker descriptor boundary
+
+The fixed `worker.c` launcher passes stdin, stdout and stderr to the worker
+application. It closes all higher descriptors before exec, including any
+copies of a directory lease. On Linux the launcher requires the close_range
+system call and exits 126 if descriptor isolation fails. It never unlocks
+the parent's shared open file description. Build the worker again when
+upgrading an installed leased application. The parent application keeps
+its own descriptor until exit.

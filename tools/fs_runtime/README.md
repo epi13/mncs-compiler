@@ -190,3 +190,12 @@ For parallel refresh commands, define MNCS_WORKER_WIDTH together with
 MNCS_PARALLEL_APP to pass the validated worker ceiling as the argument
 immediately following the fixed worker path. Serial commands and builds
 without this opt-in keep their existing argument layout.
+
+Run `python3 -B tools/fs_runtime/check_lease.py` on Linux to hold the
+launched application at a pipe barrier. The test observes the lease
+through an independent open, checks contention before projection, and
+checks release after normal exit and forced termination. It also passes
+two copies of a locked directory to the fixed worker launcher. The parent
+must retain exclusion until it closes its final copy. The worker stays
+alive on stdin throughout that check. This is a descriptor lifetime test.
+Index exercises persistent generation publication separately.

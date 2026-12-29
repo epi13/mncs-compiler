@@ -27,3 +27,29 @@ parallel workers and bounded channels, plus writer and reader leases that
 survive the entire application call without an external flock convention.
 The current grant parallelizes reads only. No general thread syntax or
 parallel VM, remote scheduling, event subscription or lock-free MVCC claim.
+
+## Application lease and worker isolation
+
+The compiler-owned Linux launcher now binds the lease across projection
+and application execution. The configured read commands share the lease.
+A writer or an unrecognized command requests exclusive access. Contention
+returns 75 before the projected files can change. Direct run-app callers
+still have to follow the advisory protocol.
+
+The fixed process worker previously inherited arbitrary open descriptors.
+A worker waiting for input could keep an inherited directory locked after
+the application exited. It now closes descriptors above stderr before
+executing the worker program. Run the following from the compiler root.
+
+```sh
+bash tools/fs_runtime/check_tree.sh
+python3 -B tools/fs_runtime/check_lease.py
+bash "$INDEX/scripts/check-native-tree.sh" "$PWD" "$STDLIB/library" "$PLATFORM/src/platform" "$VM"
+```
+
+Use the Platform revision from the Index CI workflow. The VM argument
+selects the parallel application and fixed page worker. Omitting it tests
+only serial application execution with parallel input reads. The scoped
+implementation uses a private projection and supervised processes.
+General guest directory traversal, thread syntax and arbitrary bounded
+channels remain separate work.
