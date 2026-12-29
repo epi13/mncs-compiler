@@ -1,0 +1,49 @@
+mncs 0.19;
+module proof.paths;
+fn reflected(n: u64, k: u64, step: u64) -> (result: u64) {
+    if k > n { return 0; }
+    let count: u64 = select(k > n - k, n - k, k);
+    if step > count { return 0; }
+    return n - (count - step);
+}
+fn bad_reflected(n: u64, k: u64, step: u64) -> (result: u64) {
+    if k > n { return 0; }
+    let count: u64 = select(k > n - k, n - k, k);
+    return n - (count - step);
+}
+fn loop_product(b: u64) -> (result: u64) {
+    if b == 0 { return 0; }
+    iterate i up_to 10 carrying acc: u64 = 1 {
+        if acc > 9223372036854775807 / b { return 0; }
+        next acc = acc * b;
+    }
+    return acc;
+}
+fn loop_bad(b: u64) -> (result: u64) {
+    if b == 0 { return 0; }
+    iterate i up_to 10 carrying acc: u64 = 1 {
+        if acc > 9223372036854775807 / b { return 0; }
+        next acc = acc * (b +% 2);
+    }
+    return acc;
+}
+fn stale(a: u64, b: u64) -> (result: u64) {
+    if b == 0 { return 0; }
+    if a > 9223372036854775807 / b { return 0; }
+    iterate i up_to 3 carrying acc: u64 = a {
+        next acc = acc * b;
+    }
+    return acc;
+}
+fn wrong_arm(n: u64, k: u64, other: u64, step: u64) -> (result: u64) {
+    if k > n { return 0; }
+    let count: u64 = select(k > n - k, n - k, other);
+    if step > count { return 0; }
+    return n - (count - step);
+}
+fn loop_ok() -> (result: u64) { return loop_product(2); }
+fn loop_stop() -> (result: u64) { return loop_product(4294967296); }
+fn stale_trap() -> (result: u64) { return stale(1,4294967296); }
+fn reflected_ok() -> (result: u64) { return reflected(10,7,2); }
+fn bad_trap() -> (result: u64) { return bad_reflected(10,7,4); }
+fn arm_trap() -> (result: u64) { return wrong_arm(10,1,11,0); }

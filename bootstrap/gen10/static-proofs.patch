@@ -856,7 +856,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2739,2730 @@
+@@ -2248,3 +2739,2797 @@
          );
      }
  }
@@ -3301,6 +3301,7 @@
 +    let (min, max) = integer_bounds(*ty);
 +    let mut ranges = IntegerRanges::new();
 +    let mut factors = Vec::new();
++    let mut rebindings = BTreeSet::new();
 +    match hazard {
 +        Hazard::Zero => {
 +            ranges.insert(y.clone(), (0, 0));
@@ -3319,6 +3320,16 @@
 +                    return None;
 +                }
 +                if parameter(v) || field(v).is_some() {
++                    factors.push(v);
++                    continue;
++                }
++                // Start another overflow search at each carried factor's
++                // binding. Every path from a fresh value to the product must
++                // cross a guard, even when the entry path was already cut.
++                if let Some(owner) = body.blocks.iter()
++                    .find(|b| b.parameters.iter().any(|arg| &arg.id == v))
++                {
++                    rebindings.insert(&owner.id);
 +                    factors.push(v);
 +                    continue;
 +                }
@@ -3349,6 +3360,7 @@
 +        _ => return None,
 +    }
 +    let mut pending = vec![&body.entry];
++    pending.extend(rebindings);
 +    let mut seen = BTreeSet::new();
 +    let mut evidence = Vec::new();
 +    for factor in &factors {
@@ -3512,7 +3524,6 @@
 +    namespace: &str,
 +    function: &str,
 +) -> Option<Vec<SemanticId>> {
-+    use crate::BodyTerminator::*;
 +    use BodyOperationKind::*;
 +    let (Integer { operator, operand_type, intent }, [x, y]) = (&op.kind, op.operands.as_slice()) else {
 +        return None;
@@ -3529,6 +3540,62 @@
 +    if blocks.len() != body.blocks.len() {
 +        return None;
 +    }
++    let direct = |at, a, b| {
++        direct_unsigned_order(body, &blocks, at, operand_type, a, b, namespace, function)
++    };
++    if let Some(proof) = direct(use_block, x, y) {
++        return Some(proof);
++    }
++    // An immutable ceiling survives loop visits. Check each relation at
++    // the definition consuming it, never using a later edge retroactively.
++    if !body.parameters.iter().any(|p| &p.id == x) {
++        return None;
++    }
++    let mut pending = vec![(use_block, y)];
++    let mut proof = BTreeSet::new();
++    for _ in 0..16 {
++        let Some((at, value)) = pending.pop() else {
++            return Some(proof.into_iter().collect());
++        };
++        if value == x {
++            continue;
++        }
++        if let Some(ids) = direct(at, x, value) {
++            proof.extend(ids);
++            continue;
++        }
++        let (owner, def) = body.blocks.iter()
++            .find_map(|b| defining_op(b, value).map(|d| (b, d)))?;
++        proof.insert(def.identity(namespace, function, &owner.id));
++        match (&def.kind, def.operands.as_slice()) {
++            (Select { .. }, [_, a, b]) => {
++                pending.extend([(owner, a), (owner, b)]);
++            }
++            (Integer { operator, operand_type: ty, intent }, [a, b])
++                if operator == "sub" && ty == operand_type
++                    && matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping) =>
++            {
++                proof.extend(direct(owner, a, b)?);
++                pending.push((owner, a));
++            }
++            _ => return None,
++        }
++    }
++    None
++}
++
++fn direct_unsigned_order(
++    body: &crate::FunctionBody,
++    blocks: &BTreeMap<&String, &crate::BodyBlock>,
++    use_block: &crate::BodyBlock,
++    operand_type: &crate::IntegerType,
++    x: &String,
++    y: &String,
++    namespace: &str,
++    function: &str,
++) -> Option<Vec<SemanticId>> {
++    use crate::BodyTerminator::*;
++    use BodyOperationKind::*;
 +    let mut evidence = BTreeSet::new();
 +    let mut pending = vec![(&body.entry, false)];
 +    let mut visited = BTreeSet::new();

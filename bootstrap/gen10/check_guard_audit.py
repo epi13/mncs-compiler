@@ -82,3 +82,42 @@ with tempfile.TemporaryDirectory() as tmp:
         elif call["returned"][0]["integer"]["value"] != expected:
             raise SystemExit((name, call))
 print("Verified guarded arithmetic and spans, 12 retained checks, ten results and eight traps")
+
+source = source.with_name("arithmetic_paths.mncs")
+rows = run("obligations")["obligations"]
+if Counter((r["identity"], r["status"]) for r in rows) != Counter(
+        (r["obligation"], r["status"]) for r in run("verify", code=1)):
+    raise SystemExit("arithmetic path verification disagrees")
+checks = Counter()
+for row in rows:
+    if "integer-overflow:" not in row["identity"]:
+        continue
+    name = row["subject"].split("::")[1]
+    if row["status"] == "UNKNOWN":
+        if not row.get("fallback"):
+            raise SystemExit(row)
+        checks[name, "checked"] += 1
+    elif row["method"] in ("language-guarded-unsigned-product", "language-ordered-unsigned-subtraction"):
+        if row["status"] != "PASS" or row["freshness"] != "current" or not row["dependencies"]:
+            raise SystemExit(row)
+        checks[name, "proved"] += 1
+expected = Counter({("loop_product", "proved"): 1, ("reflected", "proved"): 4,
+                    ("bad_reflected", "proved"): 2, ("wrong_arm", "proved"): 3,
+                    ("loop_bad", "checked"): 1, ("stale", "checked"): 1,
+                    ("wrong_arm", "checked"): 1, ("bad_reflected", "checked"): 2})
+if checks != expected:
+    raise SystemExit((checks, expected))
+with tempfile.TemporaryDirectory() as tmp:
+    args = Path(tmp) / "args.json"
+    args.write_text("[]")
+    for name, answer in dict(loop_ok=1024, loop_stop=0, reflected_ok=9,
+                             stale_trap="mul", arm_trap="sub", bad_trap="sub").items():
+        trap = isinstance(answer, str)
+        call = run("call", "--module", "proof.paths", "--function", name,
+                   "--args", args, code=int(trap))["call"]
+        if trap:
+            if call["status"] != "runtime_failure" or f"integer {answer} overflow" not in call["failure_reason"]:
+                raise SystemExit((name, call))
+        elif call["returned"][0]["integer"]["value"] != answer:
+            raise SystemExit((name, call))
+print("Verified carried products and selected differences, five retained checks and six executions")

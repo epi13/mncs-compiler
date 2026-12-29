@@ -529,6 +529,14 @@ blocks. For slices the exclusive end may equal the guaranteed length.
 For span copies the verifier checks both offsets plus the count against
 the source length and exact destination size independently.
 
+For a product with a loop-carried factor, the overflow search starts at
+entry and at every block that binds a fresh factor. A check before the
+loop cannot justify later iterations. For unsigned subtraction from an
+immutable parameter, the verifier follows both arms of a selection and
+checked differences for up to 16 work items. Each difference needs its
+own ordering proof at the subtraction site. A missing premise keeps the
+runtime check.
+
 Run `python3 bootstrap/gen10/check_guard_audit.py CLI` to compare obligation
 and verification results and exercise the runtime guards, including
 off-by-one lengths, mismatched inputs and repeated factors.
