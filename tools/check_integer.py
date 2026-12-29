@@ -55,12 +55,33 @@ def verify(compiler, vm):
                 continue
             if value is None:
                 raise ValueError(f"accepted out-of-range {ty} body {body}")
-            result = json.loads(subprocess.check_output(
-                [vm, "run", "--artifact", out, "--callable", fn, "--args", args], timeout=60
-            ))
+            artifact = json.loads(out.read_bytes())
+            ssa = "mncs:0.4:ssa:function:" + fn
+            semantic = "mncs:0.2:function:" + fn
+            if (artifact["schema_version"] != "mncs.vm.artifact/1"
+                    or artifact["artifact_id"] != info["artifact_id"]
+                    or artifact["callables"] != [dict(module="audit.integer", name="value",
+                                                       function=ssa, semantic=semantic)]
+                    or set(artifact["code"]) != {"mncs-selected-ssa"}
+                    or set(artifact["code"]["mncs-selected-ssa"]["module"]) != {"nodes", "root"}):
+                raise ValueError(f"incorrect frozen artifact for {ty} {body}")
             expected = dict(value=value, bits=int(ty[1:]), signed=ty.startswith("i"))
-            if result["record"]["returned"] != [{"Integer": expected}]:
-                raise ValueError(f"incorrect readback for {ty} {body}")
+            for flag, target in (("--callable", fn), ("--function", ssa), ("--function", semantic)):
+                result = json.loads(subprocess.check_output(
+                    [vm, "run", "--artifact", out, flag, target, "--args", args], timeout=60
+                ))
+                record = result["record"]
+                if record["artifact_id"] != info["artifact_id"]:
+                    raise ValueError("VM executed a different artifact")
+                if target == semantic:
+                    if result["outcome"]["kind"] != "invalid_request" or record["returned"]:
+                        raise ValueError("semantic identity accepted as SSA identity")
+                    continue
+                if (result["outcome"]["kind"] != "completed"
+                        or record["callable_function"] != ssa or record["callable_name"] != fn
+                        or record["returned"] != [{"Integer": expected}]
+                        or type(record["returned"][0]["Integer"]["value"]) is not int):
+                    raise ValueError(f"incorrect readback for {ty} {body} via {flag}")
             row.update(artifact=info["artifact_id"], returned=expected)
     return results
 

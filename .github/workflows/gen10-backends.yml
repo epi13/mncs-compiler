@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - 'bootstrap/gen10/**'
+      - 'bootstrap/artifact_admission.json'
+      - 'tools/vm-artifact-codec/**'
       - '.github/workflows/gen10-backends.yml'
 permissions:
   contents: read
@@ -24,6 +26,11 @@ jobs:
           ref: f06513c35583ab74258b360ca4a903d9b487f14f
           path: bootstrap
           persist-credentials: false
+      - name: Verify frozen integer fidelity under both JSON feature sets
+        working-directory: compiler/tools/vm-artifact-codec
+        run: |
+          cargo test --locked
+          cargo test --locked --features serde_json/arbitrary_precision
       - name: Apply the Unix distribution patches
         working-directory: bootstrap
         run: bash ../compiler/bootstrap/gen10/apply-unix.sh

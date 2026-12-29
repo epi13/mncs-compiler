@@ -163,7 +163,12 @@ fn canonical_order(mut nodes: Vec<Node>, root: u32) -> Graph {
     }
     Graph { nodes, root }
 }
+// serde_json emits Number through this reserved Serde struct when another
+// dependency enables arbitrary_precision. Never interpret ordinary map keys.
+const JSON_NUMBER: &str = "$serde_json::private::Number";
+
 struct Compound<'a> {
+    number: bool,
     builder: &'a mut Builder,
     values: Vec<u32>,
     fields: Vec<(u32, u32)>,
@@ -174,6 +179,7 @@ struct Compound<'a> {
 impl<'a> Compound<'a> {
     fn new(builder: &'a mut Builder, object: bool, variant: Option<u32>) -> Self {
         Self {
+            number: false,
             builder,
             values: Vec::new(),
             fields: Vec::new(),
@@ -183,12 +189,33 @@ impl<'a> Compound<'a> {
         }
     }
     fn field<T: Serialize + ?Sized>(&mut self, k: &str, v: &T) -> Result<(), Error> {
+        if self.number {
+            if k != JSON_NUMBER || self.key.is_some() {
+                return Err(serde::ser::Error::custom("invalid number wrapper"));
+            }
+            let serde_json::Value::String(text) = serde_json::to_value(v)? else {
+                return Err(serde::ser::Error::custom("expected number text"));
+            };
+            let n = text.parse::<serde_json::Number>()?;
+            if !n.is_i64() && !n.is_u64() && !n.is_f64() {
+                return Err(serde::ser::Error::custom(
+                    "integer outside frozen JSON range",
+                ));
+            }
+            self.key = Some(self.builder.intern(Node::I(n)));
+            return Ok(());
+        }
         let key = self.builder.intern(Node::S(k.into()));
         let value = v.serialize(&mut *self.builder)?;
         self.fields.push((key, value));
         Ok(())
     }
     fn finish(mut self) -> Result<u32, Error> {
+        if self.number {
+            return self
+                .key
+                .ok_or_else(|| serde::ser::Error::custom("empty number wrapper"));
+        }
         let node = if self.object {
             self.fields.sort_by(|(a, _), (b, _)| {
                 let Node::S(a) = &self.builder.nodes[*a as usize] else {
@@ -236,12 +263,16 @@ impl<'a> Serializer for &'a mut Builder {
     fn serialize_i64(self, v: i64) -> Result<u32, Error> {
         Ok(self.intern(Node::I(v.into())))
     }
+    // The frozen I node is interoperable from i64::MIN through u64::MAX.
+    // Dependency feature unification must not silently extend the wire format.
     fn serialize_i128(self, v: i128) -> Result<u32, Error> {
-        Ok(
-            self.intern(Node::I(serde_json::Number::from_i128(v).ok_or_else(
-                || serde::ser::Error::custom("integer outside frozen JSON range"),
-            )?)),
-        )
+        if v < 0 {
+            self.serialize_i64(i64::try_from(v).map_err(|_| {
+                <Error as serde::ser::Error>::custom("integer outside frozen JSON range")
+            })?)
+        } else {
+            self.serialize_u128(v as u128)
+        }
     }
     fn serialize_u8(self, v: u8) -> Result<u32, Error> {
         self.serialize_u64(v.into())
@@ -256,11 +287,9 @@ impl<'a> Serializer for &'a mut Builder {
         Ok(self.intern(Node::I(v.into())))
     }
     fn serialize_u128(self, v: u128) -> Result<u32, Error> {
-        Ok(
-            self.intern(Node::I(serde_json::Number::from_u128(v).ok_or_else(
-                || serde::ser::Error::custom("integer outside frozen JSON range"),
-            )?)),
-        )
+        self.serialize_u64(u64::try_from(v).map_err(|_| {
+            <Error as serde::ser::Error>::custom("integer outside frozen JSON range")
+        })?)
     }
     fn serialize_f32(self, v: f32) -> Result<u32, Error> {
         self.serialize_f64(v.into())
@@ -341,8 +370,10 @@ impl<'a> Serializer for &'a mut Builder {
     fn serialize_map(self, _: Option<usize>) -> Result<Compound<'a>, Error> {
         Ok(Compound::new(self, true, None))
     }
-    fn serialize_struct(self, _: &'static str, _: usize) -> Result<Compound<'a>, Error> {
-        self.serialize_map(None)
+    fn serialize_struct(self, name: &'static str, _: usize) -> Result<Compound<'a>, Error> {
+        let mut compound = self.serialize_map(None)?;
+        compound.number = name == JSON_NUMBER && serde_json::Number::from_u128(u128::MAX).is_some();
+        Ok(compound)
     }
     fn serialize_struct_variant(
         self,
@@ -493,6 +524,9 @@ impl Graph {
             let mut size = 1u32;
             let mut depth = 1u8;
             match n {
+                Node::I(n) if !n.is_i64() && !n.is_u64() && !n.is_f64() => {
+                    return Err("integer outside frozen JSON range".into());
+                }
                 Node::A(refs) => {
                     for &reference in refs {
                         account_ref(reference, i, &sizes, &depths, &mut size, &mut depth)?;
@@ -861,6 +895,48 @@ mod canonical_tests {
         #[serde(with = "crate")]
         module: Row,
     }
+    #[test]
+    fn frozen_integer_boundaries_are_exact_and_feature_independent() {
+        for value in [i64::MIN as i128, -1, 0, i64::MAX as i128, u64::MAX as i128] {
+            let frozen = freeze(&value).unwrap();
+            assert_eq!(
+                freeze(&serde_json::to_value(value).unwrap()).unwrap(),
+                frozen
+            );
+            let bytes = serde_json::to_vec(&frozen).unwrap();
+            let graph: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(graph["nodes"][0]["I"].to_string(), value.to_string());
+            assert_eq!(deserialize::<i128, _>(graph.clone()).unwrap(), value);
+            if value >= 0 {
+                assert_eq!(freeze(&(value as u128)).unwrap(), frozen);
+                assert_eq!(deserialize::<u128, _>(graph).unwrap(), value as u128);
+            } else {
+                assert!(deserialize::<u128, _>(graph).is_err());
+            }
+        }
+        for value in [
+            i128::MIN,
+            i64::MIN as i128 - 1,
+            u64::MAX as i128 + 1,
+            i128::MAX,
+        ] {
+            assert!(freeze(&value).is_err());
+        }
+        assert!(freeze(&(u64::MAX as u128 + 1)).is_err());
+        assert!(freeze(&u128::MAX).is_err());
+        if let Some(wide) = serde_json::Number::from_u128(u128::MAX) {
+            assert!(freeze(&wide).is_err());
+        }
+        let map = std::collections::BTreeMap::from([(JSON_NUMBER, "42")]);
+        let graph = freeze(&map).unwrap();
+        assert!(graph["nodes"][2].get("O").is_some());
+        for literal in ["18446744073709551616", "-9223372036854775809"] {
+            let raw = format!(r#"{{"nodes":[{{"I":{literal}}}],"root":0}}"#);
+            let graph: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            assert!(deserialize::<i128, _>(graph).is_err());
+        }
+    }
+
     #[test]
     fn canonical_order_is_independent_of_struct_order_and_freezes_once() {
         let row = Row {
