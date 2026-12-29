@@ -239,6 +239,7 @@ def assert_execution_equivalent(
     artifact = response.get("artifact", {}).get("value")
     if not isinstance(artifact, dict):
         raise AssertionError(f"{label}: verified VM artifact is missing")
+    argument = digest_app.digest_request(argument, artifact)
     oracle, execution, oracle_metrics = incremental.oracle_one(
         probe, root_source, modules, call=digest_call(argument)
     )
@@ -513,7 +514,7 @@ def main() -> None:
             changed_work, changed_observation = work_for("imported_body_edit", changed)
             assert_modules(
                 "imported_body_edit", changed_observation,
-                reused={"mncs.std.application.v1", "mncs.test.suite"},
+                reused={"mncs.core.sequences.v1", "mncs.std.application.v1", "mncs.test.suite"},
                 linked={"mncs.test.assertions"},
                 invalidated={"mncs.test.assertions"},
             )
@@ -574,12 +575,12 @@ def main() -> None:
                 nominal_assertions,
             )
             nominal_root_marker = (
-                "        assertion_code: test.assertion_code\n"
+                "        assertion_code: test.native_result.assertion_code\n"
                 "    };\n}\n\nfn to_failure"
             )
             nominal_root = root_source.replace(
                 nominal_root_marker,
-                "        assertion_code: test.assertion_code,\n"
+                "        assertion_code: test.native_result.assertion_code,\n"
                 "        extension_identity: 0\n"
                 "    };\n}\n\nfn to_failure",
                 1,
@@ -600,7 +601,7 @@ def main() -> None:
                 modules,
                 nominal_root,
                 nominal_modules,
-                reused_modules={"mncs.std.application.v1"},
+                reused_modules={"mncs.core.sequences.v1", "mncs.std.application.v1"},
                 linked_modules={"mncs.test.assertions", "mncs.test.suite"},
                 invalidated_modules={"mncs.test.assertions", "mncs.test.suite"},
                 recomputed_subject_suffixes={
@@ -638,7 +639,7 @@ def main() -> None:
                 modules,
                 root_source,
                 signature_modules,
-                reused_modules={"mncs.std.application.v1", "mncs.test.assertions"},
+                reused_modules={"mncs.core.sequences.v1", "mncs.std.application.v1", "mncs.test.assertions"},
                 linked_modules={"mncs.test.suite"},
                 invalidated_modules={"mncs.test.suite"},
                 recomputed_subject_suffixes={"mncs.test.digest::build_digest"},
@@ -671,7 +672,7 @@ def main() -> None:
                 modules,
                 root_source,
                 generic_modules,
-                reused_modules={"mncs.std.application.v1", "mncs.test.assertions"},
+                reused_modules={"mncs.core.sequences.v1", "mncs.std.application.v1", "mncs.test.assertions"},
                 linked_modules={"mncs.test.suite"},
                 invalidated_modules={"mncs.test.suite"},
                 recomputed_subject_suffixes={"mncs.test.suite::summarize"},
