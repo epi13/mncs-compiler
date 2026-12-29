@@ -64,6 +64,13 @@ def project_closure(std, vm_repo, binary64=False):
     return files + extras + [("30_source.mncs", (ROOT / "tools/native_image/source.mncs").read_bytes())]
 
 
+def source_adapter_closure(std):
+    # The standalone constructor and binary64 receipts retain their own
+    # historical serializer. Only the general FILES adapter uses this pass.
+    from bootstrap_sources import apply_delta
+    return apply_delta(closure(std, True), (ROOT / "bootstrap/gen10/compact-blocks.patch").read_bytes())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("compiler", "stdlib", "output"):
@@ -114,7 +121,10 @@ def main():
         target = SOURCE_TARGET if args.sources else TARGET
         if args.binary64:
             target = SOURCE_TARGET.replace("::compile_sources", "::compile_binary64")
-        files = closure(args.stdlib, args.sources)
+        if args.sources and not args.binary64:
+            files = source_adapter_closure(args.stdlib)
+        else:
+            files = closure(args.stdlib, args.sources)
     if args.prove_ranges:
         target += "_proven"
     parent = json.loads((ROOT / "evidence/gen10-native/session-20261227.json").read_bytes())

@@ -27,7 +27,7 @@ cp --parents tools/*.py src/compiler/*.mncs bootstrap/stdlib/*.mncs \
     tools/source_files.c tools/process_runtime/release.h \
     tools/native_image/{emit.mncs,source.mncs,source_stage.h,source_stage.c,standalone.c,link_standalone.sh} \
     tools/native_image/{check,check_values,check_returns,check_ranges}.py \
-    bootstrap/gen10/{stream-intent,compact-literals,compact-slots,compact-frame,compact-fields}.patch \
+    bootstrap/gen10/{stream-intent,compact-literals,compact-slots,compact-frame,compact-fields,compact-blocks}.patch \
     bootstrap/ranges/src/vm/{types,bytecode,dag,loader}.mncs bootstrap/ranges/std/{application,hex}.mncs bootstrap/ranges/utf8.patch \
     tests/fixtures/native_{ranges,intervals,operands,residues,divisors,edges}.mncs "$root/"
 cd "$root"

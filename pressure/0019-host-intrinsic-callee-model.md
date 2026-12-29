@@ -228,3 +228,20 @@ but dispatches only 20, including cleanup of all four remaining children.
 This qualifies generation isolation on the sealed Linux stream profile.
 The VM still retains capture reservations after reap. CP-0019 remains
 open for general C11 HostCalls and portable readiness.
+
+## Dynamic requests in a stream loop
+
+The [block-local serializer replay](../evidence/gen10-native/block-fields.json)
+covers a source that the entry-only FILES adapter rejected. The 107-row
+guest sends stdin byte 0 to one generation and byte 1 to its replacement.
+Both stderr challenges and the three persistent stdout streams complete.
+The guest reports exit codes 17 and 23. The 117-row variant keeps reads from different
+requests separate. A third guest fits five guards in 126 rows. The
+sixth remains outside the compact profile. All 14 earlier stream cases
+and five paged cases retained their payload digests and results.
+
+The compiler only reuses immutable fields and integer literals inside
+one block in the new fallback. The 128-instruction limit, capture pool,
+capability checks and effect charges are unchanged. The Linux replay
+uses the sealed stream host and the patched provider. Portable readiness
+and general C11 HostCalls remain open.

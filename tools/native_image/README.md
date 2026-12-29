@@ -1222,7 +1222,9 @@ The FILES adapter uses the earlier source library.
 
 Inspect `ranges/constructor` and `ranges/qualification.log` after success.
 The command verifies the linked constructor and compares the complete
-test log digest. The outputs still match [the earlier 30-helper run](../../evidence/gen10-native/cold-ranges.json).
+test log digest. The constructor and emitters match [the earlier run](../../evidence/gen10-native/cold-ranges.json).
+The [current FILES adapter](../../evidence/gen10-native/block-fields.json)
+adds block-local sharing for dynamic process requests.
 This is a reproducibility check with pinned binary identities. It still
 requires the archived bootstrap inputs for the first phase, the admission
 VM, Python, GCC, Clang and the matching host toolchain.

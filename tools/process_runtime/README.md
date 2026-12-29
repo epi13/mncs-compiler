@@ -266,3 +266,27 @@ The `stale` variant starts the replacement and then asks for another read
 through the retired handle. The VM charges the request and stops before
 provider dispatch. Four cancellations and four more completed reaps
 must follow. The test checks that no second-round replies were sent.
+
+### Changing the request inside the loop
+
+With the default `--sources` adapter the stream suite also runs
+[dynamic.mncs](dynamic.mncs). It builds a new request inside the loop
+using the iteration number as stdin. The writer records bytes 0 and 1
+in separate files. This distinguishes guest-supplied input from the
+fixed-request test, where the writer infers the round from a marker.
+The guest still checks both exit codes and exchanges eight challenges.
+
+The [compact serializer pass](../../bootstrap/gen10/compact-blocks.patch)
+runs only after the previous layouts fail. A field can share an earlier
+read when the record slot and field ordinal agree inside one basic block.
+Literal keys also include the type. Block transitions forget all available
+expressions because slots 16 through 31 are rebound. Redirects survive
+for existing SSA uses, and function boundaries reset both tables.
+
+The live checker inspects slot 18 specifically. In the loop it holds
+the gate request, and at exit it holds a child result. Reading field 0
+must produce separate instructions. The distinct-base variant uses the
+original request for the writer and the gate for the two control calls.
+It checks that even matching field ordinals in the same block remain
+separate when the records differ. The checker also exercises five
+separate guards and verifies that a sixth exceeds the profile.

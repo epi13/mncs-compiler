@@ -1,0 +1,100 @@
+--- a/four.c
++++ b/four.c
+@@ -26,2 +26 @@
+-    int dynamic = tag <= 1;
+-    int rotating = dynamic || tag == 'e';
++    int rotating = tag == 'e';
+@@ -29,2 +28 @@
+-    int first = dynamic ? tag : rotating && access("done-d0", F_OK) == 0;
+-    if (dynamic && publish(first ? "stdin-1" : "stdin-0", tag)) return 11;
++    int first = rotating && access("done-d0", F_OK) == 0;
+--- a/check_paged_live.py
++++ b/check_paged_live.py
+@@ -37,39 +36,0 @@
+-def check_dynamic(image, distinct):
+-    nf, nb, tag = struct.unpack_from("<3H", image, 40)
+-    assert tag == 32768 + (117 if distinct else 107)
+-    blocks = 52 + 14 * nf
+-    code = blocks + 24 * nb
+-    args = code + 18 * (tag & 32767)
+-    # The loop uses parameter slot 18 for the gate request. The exit
+-    # block rebinds that slot to a child. Never reuse the gate's field 0.
+-    reads = {}
+-    other = {}
+-    requests = []
+-    for block in (2, 3):
+-        start, width, offset, count = struct.unpack_from("<4H", image, blocks + 24 * block)
+-        assert start <= 18 < start + width
+-        fields = reads[block] = {}
+-        for i in range(offset, offset + count):
+-            op, dst, base, _, _, _, field, argc, _, _, pos, _, _ = struct.unpack_from(
+-                "<8B5H", image, code + 18 * i)
+-            if op == 18 and base == 18:
+-                assert field not in fields
+-                fields[field] = dst
+-            if op == 18 and block == 2 and base == 22:
+-                assert field not in other
+-                other[field] = dst
+-            if op == 16 and argc == 13:
+-                requests.append(struct.unpack_from("<13H", image, args + 2 * pos))
+-    assert set(reads[2]) == set(range(13)) - {7}
+-    assert reads[2][0] != reads[3][0]
+-    assert len(requests) == 3 and len({r[7] for r in requests}) == 3
+-    if distinct:
+-        assert set(other) == set(reads[2]) - {10, 11}
+-        assert all(requests[0][k] == slot and slot != reads[2][k] for k, slot in other.items())
+-    else:
+-        assert not other
+-    for i, request in enumerate(requests):
+-        changed = {k for k, slot in reads[2].items() if request[k] != slot}
+-        assert changed == ((set(reads[2]) if distinct else {11}) if i == 0 else set())
+-
+-
+@@ -117 +78 @@
+-        cases = ["distinct", "dynamic", "stale", "rotate", "four", "overflow", "fields", "fifth"] + cases
++        cases = ["stale", "rotate", "four", "overflow", "fields"] + cases
+@@ -142 +103 @@
+-            if case in ("separate", "frame", "fields", "fifth"):
++            if case in ("separate", "frame", "fields"):
+@@ -150 +111 @@
+-        if case in ("four", "overflow", "rotate", "stale", "dynamic", "distinct"):
++        if case in ("four", "overflow", "rotate", "stale"):
+@@ -154 +115 @@
+-            if case in ("rotate", "stale", "dynamic", "distinct"):
++            if case in ("rotate", "stale"):
+@@ -157,6 +117,0 @@
+-            if case in ("dynamic", "distinct"):
+-                module = "mncs.compiler.live.dynamic"
+-                text = Path(__file__).with_name("dynamic.mncs").read_text()
+-            if case == "distinct":
+-                text = text.replace("..gate, stdin: [i as byte], stderr_limit: 1152",
+-                                    "..req, stdin: [i as byte], stdout_limit: 0, stderr_limit: 1152")
+@@ -176 +131 @@
+-        if case in ("frame", "fields", "fifth"):
++        if case in ("frame", "fields"):
+@@ -178 +133 @@
+-        if case in ("fields", "fifth"):
++        if case == "fields":
+@@ -180,3 +135 @@
+-        if case == "fifth":
+-            text = text.replace("        let _send:", "        if y.stderr[0].len == 0 { return 7; }\n        let _send:")
+-            # A sixth separate guard still exceeds the compact limits.
++            # A fifth guard still exceeds the compact instruction limit.
+@@ -184 +137 @@
+-                                          "        if x.stdout[0].len == 1 { return 8; }\n        let _send:"))
++                                          "        if y.stderr[0].len == 0 { return 7; }\n        let _send:"))
+@@ -191,4 +143,0 @@
+-        if case in ("dynamic", "distinct"):
+-            check_dynamic(raw, case == "distinct")
+-        if case == "fifth":
+-            assert int.from_bytes(raw[44:46], "little") == 32768 + 126
+@@ -247 +196 @@
+-        if case in ("rotate", "stale", "dynamic", "distinct"):
++        if case in ("rotate", "stale"):
+@@ -265,3 +213,0 @@
+-                if case in ("dynamic", "distinct"):
+-                    for i in range(2):
+-                        assert (work / f"stdin-{i}").read_bytes() == bytes([i])
+@@ -288 +234 @@
+-        if case in ("live", "mixed", "paired", "separate", "frame", "fields", "fifth"):
++        if case in ("live", "mixed", "paired", "separate", "frame", "fields"):

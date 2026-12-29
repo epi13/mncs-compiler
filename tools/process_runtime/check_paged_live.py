@@ -34,6 +34,45 @@ def check_fields(image, overflow):
         assert changed == ({10} if index == 4 else {7})
 
 
+def check_dynamic(image, distinct):
+    nf, nb, tag = struct.unpack_from("<3H", image, 40)
+    assert tag == 32768 + (117 if distinct else 107)
+    blocks = 52 + 14 * nf
+    code = blocks + 24 * nb
+    args = code + 18 * (tag & 32767)
+    # The loop uses parameter slot 18 for the gate request. The exit
+    # block rebinds that slot to a child. Never reuse the gate's field 0.
+    reads = {}
+    other = {}
+    requests = []
+    for block in (2, 3):
+        start, width, offset, count = struct.unpack_from("<4H", image, blocks + 24 * block)
+        assert start <= 18 < start + width
+        fields = reads[block] = {}
+        for i in range(offset, offset + count):
+            op, dst, base, _, _, _, field, argc, _, _, pos, _, _ = struct.unpack_from(
+                "<8B5H", image, code + 18 * i)
+            if op == 18 and base == 18:
+                assert field not in fields
+                fields[field] = dst
+            if op == 18 and block == 2 and base == 22:
+                assert field not in other
+                other[field] = dst
+            if op == 16 and argc == 13:
+                requests.append(struct.unpack_from("<13H", image, args + 2 * pos))
+    assert set(reads[2]) == set(range(13)) - {7}
+    assert reads[2][0] != reads[3][0]
+    assert len(requests) == 3 and len({r[7] for r in requests}) == 3
+    if distinct:
+        assert set(other) == set(reads[2]) - {10, 11}
+        assert all(requests[0][k] == slot and slot != reads[2][k] for k, slot in other.items())
+    else:
+        assert not other
+    for i, request in enumerate(requests):
+        changed = {k for k, slot in reads[2].items() if request[k] != slot}
+        assert changed == ((set(reads[2]) if distinct else {11}) if i == 0 else set())
+
+
 def check_scratch(image):
     # Separate guards push the original generated IDs past 255. Field
     # copies must use exactly the slots consumed by each constructor.
@@ -75,7 +114,7 @@ with tempfile.TemporaryDirectory() as tmp:
     cases = ["live", "denied", "unknown", "budget", "cancel"]
     if stream:
         cases.extend(["mixed", "paired", "separate", "frame"])
-        cases = ["stale", "rotate", "four", "overflow", "fields"] + cases
+        cases = ["distinct", "dynamic", "stale", "rotate", "four", "overflow", "fields", "fifth"] + cases
         build(root / "four-writers", "four.c")
     for case in cases:
         target = root / "progress"
@@ -100,7 +139,7 @@ with tempfile.TemporaryDirectory() as tmp:
             text = text.replace("[page][pos]", "[0][1151]").replace(
                 "        let page: u64 = (end-1)/4096;\n        let pos: u64 = (end-1)%4096;",
                 "        if x.stdout[0].len != 1152 { return 3; }")
-            if case in ("separate", "frame", "fields"):
+            if case in ("separate", "frame", "fields", "fifth"):
                 text = text.replace("        let _send:", "        if y.stderr[0].len != 1152 { return 4; }\n        let _send:")
             if case == "paired":
                 text = text.replace("x.stdout[0].len != 1152", "x.stdout[0].len != 1152 || y.stderr[0].len != 1152")
@@ -108,13 +147,19 @@ with tempfile.TemporaryDirectory() as tmp:
                 text = text.replace("        let x:", "        let snap: proc.ProcessPagedObservation = proc.observe_pages(a.handle);\n        let x:")
                 text = text.replace("        if x.stdout[0].len != 1152 { return 3; }\n", "")
         module = "mncs.vm.live.paged_rounds"
-        if case in ("four", "overflow", "rotate", "stale"):
+        if case in ("four", "overflow", "rotate", "stale", "dynamic", "distinct"):
             target = root / "four-writers"
             module = "mncs.compiler.live.four"
             text = Path(__file__).with_name("four.mncs").read_text()
-            if case in ("rotate", "stale"):
+            if case in ("rotate", "stale", "dynamic", "distinct"):
                 module = "mncs.compiler.live.rotate"
                 text = Path(__file__).with_name("rotate.mncs").read_text()
+            if case in ("dynamic", "distinct"):
+                module = "mncs.compiler.live.dynamic"
+                text = Path(__file__).with_name("dynamic.mncs").read_text()
+            if case == "distinct":
+                text = text.replace("..gate, stdin: [i as byte], stderr_limit: 1152",
+                                    "..req, stdin: [i as byte], stdout_limit: 0, stderr_limit: 1152")
             if case == "stale":
                 text = text.split("        next n")[0] + """        let replacement: proc.ProcessStartResult = proc.start(rotating);
         let stale: proc.ProcessStreamObservation = proc.observe_stream(d.handle);
@@ -128,19 +173,25 @@ with tempfile.TemporaryDirectory() as tmp:
         image = work / "guest.bin"
         compile_guest = [compiler, f"mncs:0.2:function:{module}::collect", image,
                          library / "std/process.mncs", guest]
-        if case in ("frame", "fields"):
+        if case in ("frame", "fields", "fifth"):
             text = text.replace("        let _send:", "        if x.stdout.len != 1 { return 5; }\n        let _send:")
-        if case == "fields":
+        if case in ("fields", "fifth"):
             text = text.replace("        let _send:", "        if y.stderr.len != 1 { return 6; }\n        let _send:")
-            # A fifth guard still exceeds the compact instruction limit.
+        if case == "fifth":
+            text = text.replace("        let _send:", "        if y.stderr[0].len == 0 { return 7; }\n        let _send:")
+            # A sixth separate guard still exceeds the compact limits.
             guest.write_text(text.replace("        let _send:",
-                                          "        if y.stderr[0].len == 0 { return 7; }\n        let _send:"))
+                                          "        if x.stdout[0].len == 1 { return 8; }\n        let _send:"))
             refused = subprocess.run(compile_guest, timeout=30)
             assert refused.returncode == 1 and not image.exists()
         guest.write_text(text)
         subprocess.run(compile_guest, check=True)
         raw = bytearray(image.read_bytes())
         image.unlink()
+        if case in ("dynamic", "distinct"):
+            check_dynamic(raw, case == "distinct")
+        if case == "fifth":
+            assert int.from_bytes(raw[44:46], "little") == 32768 + 126
         starts = process_rows(raw, 33)
         if case in ("four", "overflow"):
             check_fields(raw, case == "overflow")
@@ -193,7 +244,7 @@ with tempfile.TemporaryDirectory() as tmp:
         trace = [e["provenance"] for e in events]
         print(case, raw[8:40].hex(), values, len(events), flush=True)
         assert all(e["target"] == str(target) for e in events)
-        if case in ("rotate", "stale"):
+        if case in ("rotate", "stale", "dynamic", "distinct"):
             assert sum("start:status=Running:has_handle=true" in e for e in trace) == 5
             assert sum("process_reap:" in e and "cleanup=Some(true)" in e for e in trace) == 5
             assert "process_reap:status=Exited" in trace[10] and "start:status=Running" in trace[11]
@@ -211,6 +262,9 @@ with tempfile.TemporaryDirectory() as tmp:
                 for letter in ("a", "b", "c", "d1"):
                     assert (work / f"done-{letter}").read_bytes() == b"\x01"
                 assert len(list(work.glob("reply-*"))) == 8
+                if case in ("dynamic", "distinct"):
+                    for i in range(2):
+                        assert (work / f"stdin-{i}").read_bytes() == bytes([i])
             continue
         if case in ("four", "overflow"):
             assert sum("start:status=Running:has_handle=true" in e for e in trace) == 4
@@ -231,7 +285,7 @@ with tempfile.TemporaryDirectory() as tmp:
                         data = (work / f"reply-{letter}{round_id}").read_bytes()
                         assert len(data) == 1 and data[0] & 7 == round_id * 4 + slot
             continue
-        if case in ("live", "mixed", "paired", "separate", "frame", "fields"):
+        if case in ("live", "mixed", "paired", "separate", "frame", "fields", "fifth"):
             extra = 4 if case == "mixed" else 0
             assert values == [0, 20 + extra, 4608]
             assert sum("process_observe:status=Running" in e for e in trace) == 8 + extra

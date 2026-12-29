@@ -24,10 +24,9 @@ def check_sources(std, vm_sources, ranges):
     for name in ("default", "proven"):
         bootstrap_sources.pin(emitter, ranges[name]["closure"], name)
     # FILES was qualified with the earlier compiler bootstrap library.
-    sources = image.closure(gen9.ROOT / "bootstrap/stdlib", True)
-    expected = [row[:] for row in ranges["project"]["closure"][:len(sources)]]
-    for i in (1, 2):
-        expected[i][1] = json.loads(gen9.PROVIDER_STACK.read_bytes())["stages"][1]["closure"][i][1]
+    sources = image.source_adapter_closure(gen9.ROOT / "bootstrap/stdlib")
+    adapter = json.loads(gen9.SUBNORMAL.with_name("block-fields.json").read_bytes())
+    expected = adapter["builder"]["closure"]
     bootstrap_sources.pin(sources, expected, "source adapter")
     for name, expected in ranges["inputs"].items():
         verify(gen9.ROOT / name, expected)
@@ -58,7 +57,7 @@ def build(vm, work):
     evidence = gen9.ROOT / "evidence/gen10-native"
     cold = (evidence / "cold-provider-stack.json").read_bytes()
     ranges = json.loads((evidence / "constructor-operands.json").read_bytes())
-    files = json.loads((evidence / "four-writers.json").read_bytes())
+    files = json.loads((evidence / "block-fields.json").read_bytes())
     proof = work / "full/proof.json"
     if proof.read_bytes() != cold:
         raise ValueError("cold provider receipt drift")
@@ -87,9 +86,9 @@ def build(vm, work):
                "--transport", transport, "--stdlib", library, "--raw", "--output", target, *options]
         row = json.loads(subprocess.check_output(cmd))
         if name == "source":
-            if row["artifact"] != files["source_builder"] or row["parent"] != files["producer_sha256"]:
+            if row != files["builder"]:
                 raise ValueError("source adapter identity drift")
-            verify(out / "full.c", files["translation_unit_sha256"])
+            verify(out / "full.c", files["builder"]["translation_unit"])
         elif row != ranges[name]:
             raise ValueError(f"{name} build drift")
         verify(target, row["sha256"])

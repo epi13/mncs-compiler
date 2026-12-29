@@ -13,14 +13,50 @@ import rebuild_decimal as driver
 
 
 class ColdConstruction(unittest.TestCase):
+    def test_block_local_fields_and_stream_compatibility(self):
+        import build_full_image as image
+
+        evidence = gen9.SUBNORMAL.parent
+        prior = json.loads((evidence / "rotating-writers.json").read_bytes())
+        replay = json.loads((evidence / "block-fields.json").read_bytes())
+        for path, digest in replay["inputs"].items():
+            self.assertEqual(gen9.digest((gen9.ROOT / path).read_bytes()), digest, path)
+        std = gen9.ROOT / "bootstrap/stdlib"
+        parent = dict(image.closure(std, True))
+        current = image.source_adapter_closure(std)
+        self.assertEqual([k for k, v in current if parent[k] != v], ["12_full_image.mncs"])
+        bootstrap_sources.pin(current, replay["builder"]["closure"], "block fields")
+        self.assertEqual(replay["builder"]["parent"], gen9.PROVIDER_STACK_SHA256)
+        expected = json.loads((evidence / "constructor-operands.json").read_bytes())
+        self.assertEqual(replay["qualification"], expected["qualification"])
+        for key in ("vm_revision", "cli_sha256", "process_module_sha256"):
+            self.assertEqual(replay[key], prior[key])
+        paged = json.loads((evidence / "four-writers.json").read_bytes())["paged"]
+        self.assertEqual(replay["paged"], paged)
+        cases = replay["stream"]
+        self.assertEqual(set(cases), set(prior["stream"]) | {"dynamic", "fifth", "distinct"})
+        for name, case in prior["stream"].items():
+            for key in ("vm_result", "provider_events", "payload_sha256"):
+                self.assertEqual(cases[name][key], case[key], name)
+        for name, count, result in (
+            ("dynamic", 107, [0, 22, 1723]),
+            ("distinct", 117, [0, 22, 1723]),
+            ("fifth", 126, [0, 20, 4608]),
+        ):
+            self.assertEqual(cases[name]["instructions"], count)
+            self.assertEqual(cases[name]["vm_result"], result)
+            self.assertEqual(cases[name]["provider_events"], result[1])
+
     def test_rotating_writer_receipt(self):
         evidence = gen9.SUBNORMAL.parent
         prior = json.loads((evidence / "four-writers.json").read_bytes())
         replay = json.loads((evidence / "rotating-writers.json").read_bytes())
         for key in ("vm_revision", "files_sha256", "cli_sha256", "process_module_sha256"):
             self.assertEqual(replay[key], prior[key])
+        sources = [(Path(path).name, (gen9.ROOT / path).read_bytes()) for path in replay["inputs"]]
+        restored = dict(bootstrap_sources.apply_delta(sources, (evidence / "rotating-parent.patch").read_bytes()))
         for path, pin in replay["inputs"].items():
-            self.assertEqual(gen9.digest((gen9.ROOT / path).read_bytes()), pin)
+            self.assertEqual(gen9.digest(restored[Path(path).name]), pin)
         cases = replay["stream"]
         self.assertEqual(set(cases), set(prior["stream"]) | {"stale", "rotate"})
         for name, case in prior["stream"].items():
@@ -1166,7 +1202,13 @@ class SelfRebuild(unittest.TestCase):
         def magnitude_input(path):
             data = (gen9.ROOT / path).read_bytes()
             if path == "tools/build_full_image.py":
-                # Undo exactly the explicit transport selection added after cold-ranges.
+                # Restore the builder used by the entry-only and cold range receipts.
+                begin = data.index(b"def source_adapter_closure(")
+                end = data.index(b"def main():", begin)
+                data = data[:begin] + data[end:]
+                begin = data.index(b"        if args.sources and not args.binary64:")
+                end = data.index(b"    if args.prove_ranges:", begin)
+                data = data[:begin] + b"        files = closure(args.stdlib, args.sources)\n" + data[end:]
                 for edit in (b"from bootstrap_gen9 import use_transport\n",
                              b'    parser.add_argument("--transport", type=Path, help="require a complete verified source-built helper directory")\n',
                              b"use_transport(args.transport), "):

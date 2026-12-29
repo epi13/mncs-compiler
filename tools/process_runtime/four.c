@@ -23,9 +23,11 @@ int main(void) {
         }
         return 0;
     }
-    int rotating = tag == 'e';
+    int dynamic = tag <= 1;
+    int rotating = dynamic || tag == 'e';
     // A replacement starts only after the first generation was reaped.
-    int first = rotating && access("done-d0", F_OK) == 0;
+    int first = dynamic ? tag : rotating && access("done-d0", F_OK) == 0;
+    if (dynamic && publish(first ? "stdin-1" : "stdin-0", tag)) return 11;
     if (rotating) tag = 'd';
     if (tag < 'a' || tag > 'd') return 6;
     int id = tag - 'a';

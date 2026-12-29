@@ -1,0 +1,37 @@
+--- a/12_full_image.mncs
++++ b/12_full_image.mncs
+@@ -42 +42 @@
+-    literals: Literals, projections: bool, compact_literals: bool, sizing: bool,
++    literals: Literals, projections: bool, local: bool, compact_literals: bool, sizing: bool,
+@@ -197,2 +197,2 @@
+-    // Only the remapped frame assigns unique, permanent slots to all
+-    // entry results. Share immutable fields by record slot and ordinal.
++    // Only remapped results have permanent slots. Reuse a field only
++    // within its current scope, keyed by record slot and ordinal.
+@@ -345 +345,5 @@
+-    let code: Image = write_inst(Image { ..s, frame: current, literals: Literals { ..s.literals, entry: b.id == 0 }, seen: replace(s.seen,index,true) }, b.instructions);
++    // Block parameters reuse slots 16..31. Forget every candidate on a
++    // block edge, but preserve redirects for uses of earlier SSA results.
++    let scope: Literals = Literals { ..s.literals, entry: b.id == 0 || s.local };
++    let active: Literals = select(s.local,Literals { ..scope, keys: [0;256] },scope);
++    let code: Image = write_inst(Image { ..s, frame: current, literals: active, seen: replace(s.seen,index,true) }, b.instructions);
+@@ -400 +404 @@
+-    let mapped: [byte; up_to 4096] = build_layout(v,target,true,false,true,false);
++    let mapped: [byte; up_to 4096] = build_layout(v,target,true,false,true,false,false);
+@@ -402 +406,3 @@
+-    return build_layout(v,target,true,false,true,true);
++    let fields: [byte; up_to 4096] = build_layout(v,target,true,false,true,true,false);
++    if fields.len != 0 { return fields; }
++    return build_layout(v,target,true,false,true,true,true);
+@@ -433,4 +439,4 @@
+-    return build_layout(v,target,compact,binary64,false,false);
+-}
+-
+-fn build_layout(v: vm.VmEmitResult, target: decl.SemanticIdentity, compact: bool, binary64: bool, remap: bool, projections: bool) -> (result: [byte; up_to 4096]) {
++    return build_layout(v,target,compact,binary64,false,false,false);
++}
++
++fn build_layout(v: vm.VmEmitResult, target: decl.SemanticIdentity, compact: bool, binary64: bool, remap: bool, projections: bool, local: bool) -> (result: [byte; up_to 4096]) {
+@@ -447 +453 @@
+-        nf: 0, nb: 0, ni: 0, na: 0, nt: 0, block_at: blocks, inst_at: code, arg_at: 0, frame: empty_frame(remap,0), scratch: scratch(256), sizing: true, projections: projections, compact_literals: share, literals: fresh_literals(0), slots: select(compact,256,64), seen: [false;64], regions: [0;64] };
++        nf: 0, nb: 0, ni: 0, na: 0, nt: 0, block_at: blocks, inst_at: code, arg_at: 0, frame: empty_frame(remap,0), scratch: scratch(256), sizing: true, projections: projections, local: local, compact_literals: share, literals: fresh_literals(0), slots: select(compact,256,64), seen: [false;64], regions: [0;64] };
