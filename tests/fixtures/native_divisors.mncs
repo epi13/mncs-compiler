@@ -1,0 +1,37 @@
+mncs 0.19;
+module mncs.compiler.live.native_divisors;
+
+fn self_div(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    return data[a / a] as u64;
+}
+
+fn self_mod(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    return data[a % a] as u64;
+}
+
+fn limited_div(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    return data[(a & 7) / b] as u64;
+}
+
+fn limited_mod(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    return data[(a & 7) % b] as u64;
+}
+
+fn edge_div(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    return data[(a & 15) / b] as u64;
+}
+
+fn edge_mod(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    return data[(a & 15) % b] as u64;
+}
+
+fn preserved(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    return data[((a & 3) + 4) % 9 - 4] as u64;
+}

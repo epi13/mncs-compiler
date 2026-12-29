@@ -634,8 +634,8 @@ The proof suite tests both outcomes and operand orders for all four
 ordering predicates, including zero and the maximum u64.
 
 The emitter tracks
-literals, AND masks, arithmetic that fits, division and remainder by
-positive ranges, and both arms of a select. Each physical destination
+literals, AND masks, arithmetic that fits, division and remainder on
+the nonzero path, and both arms of a select. Each physical destination
 replaces its old fact. Calls and unsupported operations
 supply no result bound. The emitter checks the largest possible index
 against the actual logical length, including repeated sequences. A
@@ -644,7 +644,12 @@ declared capacity alone cannot justify removing the bounds check.
 A checked sum, difference or product uses the low word directly only
 when all operand combinations fit. The multiplication proof divides
 the maximum word by a nonzero upper bound, handling zero separately.
-Division and remainder keep their runtime divisor checks. Each proof
+Division and remainder keep their runtime divisor checks. On the successful
+path the smallest possible divisor is at least one. The remainder cannot
+exceed the dividend and is strictly below the divisor. If the dividend is
+already smaller than every possible nonzero divisor, both its bounds survive.
+Using one physical operand twice gives a quotient of one or remainder of zero
+only after the zero check succeeds. Each proof
 affects only the instruction being lowered. The source image, admission
 checks and input pin remain unchanged.
 

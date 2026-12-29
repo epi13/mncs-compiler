@@ -14,6 +14,9 @@ exercise checked integer operations and indexing through the standalone
 constructor. The [forward branch receipt](../evidence/gen10-native/constructor-edges.json)
 extends the optional unsigned proofs across branch arguments and joins.
 Function entries and loop headers discard incoming bounds.
+The [division and remainder receipt](../evidence/gen10-native/constructor-divisors.json)
+covers index proofs after checked division, including unsigned
+boundary inputs and retained zero-divisor traps.
 It does not depend on the bootstrap obligation reporter.
 
 For binary64 finiteness, signed arithmetic and loop reasoning, use the

@@ -12,11 +12,21 @@ from check_returns import compact_image, MASK, ROOT
 DATA = (2, 3, 5, 7, 11, 13, 17, 19)
 # Expected bytes saved. Zero means the original trap sequence must remain.
 SAVINGS = dict(affine=47, boundary=27, joined=34, unknown_arm=0, unchecked_input=0,
-               product=13, overflow=0, remainder=20, quotient=20, zero_divisor=0,
+               product=13, overflow=0, remainder=20, quotient=20, zero_divisor=20,
                wrapped=0, opaque_call=14, short_data=0, zero_factor=47, across=20,
                guarded=20, reversed=20, inclusive=0, floor_guard=14, rejoined=0)
 EDGES = ('guarded', 'reversed', 'inclusive', 'floor_guard', 'rejoined')
+DIVISORS = dict(self_div=20, self_mod=20, limited_div=20, limited_mod=20,
+                edge_div=0, edge_mod=0, preserved=48)
+SAVINGS.update(DIVISORS)
 PINS = {
+    "self_div": "acf6086ab7ef0843f1aee2b824b36e726fa197324aa346fd0ac371a812f834e6",
+    "self_mod": "b1e07030dab815b14e2ab234e9d34cfef1bc0ab7dc64981cdff96c3e10898b2d",
+    "limited_div": "2fcb66b82cddd7c314a51ce95d05f3fe9360443eac617c055b0c0b66f173253d",
+    "limited_mod": "23b9cd29a5120c1b88860804985076036b483b154e5d313f68344f25928c1b9b",
+    "edge_div": "950ea46c8076835325392ad4ffd83bd17c6f89395a057a68d384cf3c64ff2545",
+    "edge_mod": "d80e60f707482acdb03d2c5395bbd163444673fe4a490303e8ad9a51293df4d6",
+    "preserved": "71364697bafb5aad8408a3aef46a86201eb873a859f6f2cfcd3fb9ca8366afc8",
     "guarded": "477b6590675f0c9a7b2a411a3218471f1ce1e14351a2ce3d48dfaa75d9713a68",
     "reversed": "22899ee146f329f21d7e6bef5369fd38dace73cb53241b580598e4668dcc778c",
     "inclusive": "72ae42cf8017729d69ea00f45bcd48ec5602ffa0627dffc63edeaa881790ecb7",
@@ -43,6 +53,15 @@ PINS = {
 
 
 def oracle(name, a, b):
+    if name == "preserved":
+        return DATA[a & 3]
+    if name in DIVISORS:
+        left = a if name.startswith("self") else a & (7 if name.startswith("limited") else 15)
+        right = a if name.startswith("self") else b
+        if not right:
+            return None
+        index = left // right if name.endswith("div") else left % right
+        return DATA[index] if index < len(DATA) else None
     if name == "chain":
         return 127 * (a & 15)
     if name == "tail":
@@ -179,6 +198,37 @@ def check_thresholds(args, root, raw):
     print("threshold comparisons", cases, flush=True)
 
 
+def check_divisors(args, root, raw):
+    """Reseal each dividend mask and exercise zero and nonzero divisors."""
+    if struct.unpack_from("<3H", raw, 40) != (1, 2, 14):
+        raise ValueError("unexpected division fixture layout")
+    start = 52 + 14 + 2 * 24
+    exe = root / "divisor"
+    count = 0
+    for mask in (0, 1, 6, 7, 8, 9, 15, 255, MASK):
+        for op in (4, 5):
+            image = bytearray(raw)
+            struct.pack_into("<Q", image, start + 32 * 9 + 24, mask)
+            struct.pack_into("<H", image, start + 32 * 11 + 10, op)
+            image[8:40] = sha256(image[40:]).digest()
+            before = emit(args.default, root, image)
+            after = emit(args.proven, root, image)
+            if not after or len(before) - len(after) != 20 * (mask < len(DATA)):
+                raise ValueError((mask, op, "unexpected index check"))
+            exe.write_bytes(after)
+            exe.chmod(0o700)
+            for a in (0, 1, 7, 8, 15, MASK):
+                for b in (0, 1, 2, 7, 8, 9, MASK):
+                    index = len(DATA) if b == 0 else divmod(a & mask, b)[op - 4]
+                    want = (0, struct.pack("<Q", DATA[index])) if index < len(DATA) else (2, b"")
+                    got = subprocess.run([exe], input=struct.pack("<QQ", a, b),
+                                         capture_output=True, timeout=3)
+                    if (got.returncode, got.stdout) != want:
+                        raise ValueError((mask, op, a, b, got, want))
+                    count += 1
+    print("divisor comparisons", count, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     for key in ("files", "default", "proven"):
@@ -198,6 +248,8 @@ def main():
             if name == "tail":
                 chain.write_text(chain.read_text().replace("return v125 + v0;", "return v125 + b;"))
             source = chain if name in ("chain", "tail") else ROOT / "tests/fixtures/native_ranges.mncs"
+            if name in DIVISORS:
+                source = ROOT / "tests/fixtures/native_divisors.mncs"
             if name in EDGES:
                 source = ROOT / "tests/fixtures/native_edges.mncs"
             target = f"mncs:0.2:function:mncs.compiler.live.{source.stem}::{'chain' if name == 'tail' else name}"
@@ -209,6 +261,8 @@ def main():
                 raise ValueError((name, "wrong image"))
             if name in ("guarded", "reversed"):
                 check_branches(args, root, raw, name == "guarded")
+            if name == "limited_mod":
+                check_divisors(args, root, raw)
             if name == "affine":
                 check_thresholds(args, root, raw)
             # Compact immediates are 16 bits. The long chain is already compact.

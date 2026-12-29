@@ -1017,8 +1017,18 @@ fn result_range(facts: [Interval;64], x: bc.InstrDef) -> (result: Interval) {
     let b: Interval = facts[x.src1];
     let op: u64 = x.op_code;
     if op == 6 { return Interval { low: 0, high: select(a.high < b.high,a.high,b.high) }; }
-    if op == 5 && b.low > 0 { return Interval { low: 0, high: b.high-1 }; }
-    if op == 4 && b.low > 0 { return Interval { low: a.low/b.high, high: a.high/b.low }; }
+    if op == 4 || op == 5 {
+        // The emitted zero check dominates every use of the result.
+        if b.high == 0 { return unknown_range(); }
+        if x.src0 == x.src1 {
+            let exact: u64 = select(op == 4,1,0);
+            return Interval { low: exact, high: exact };
+        }
+        let minimum: u64 = select(b.low == 0,1,b.low);
+        if op == 4 { return Interval { low: a.low/b.high, high: a.high/minimum }; }
+        if a.high < minimum { return a; }
+        return Interval { low: 0, high: select(a.high < b.high,a.high,b.high-1) };
+    }
     if !within_word(op,a,b) { return unknown_range(); }
     if op == 1 { return Interval { low: a.low+b.low, high: a.high+b.high }; }
     if op == 2 { return Interval { low: a.low-b.high, high: a.high-b.low }; }
