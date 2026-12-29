@@ -259,6 +259,30 @@ class SelfRebuild(unittest.TestCase):
         for name in ("boundary", "short_data", "overflow", "zero_divisor", "opaque_call"):
             self.assertGreater(cases[name]["traps"], 0)
 
+    def test_checkout_narrow_divmod_traps_and_signed_remainders(self):
+        import hashlib
+        report = json.loads(gen9.CHECKOUT.with_name("checkout-narrow-divmod.json").read_bytes())
+        qualified = json.loads(gen9.CHECKOUT.with_name("checkout-qualification.json").read_bytes())
+        for field in ("compiler", "vm", "host"):
+            self.assertEqual(report[field], qualified[field])
+        driver = (gen9.ROOT / "tools/check_divmod.py").read_bytes()
+        self.assertEqual(report["driver"], hashlib.sha256(driver).hexdigest())
+        self.assertEqual(len(report["cases"]), 4)
+        for row, (ty, op) in zip(report["cases"], (("u32", "/"), ("i32", "/"),
+                                                    ("u32", "%"), ("i32", "%")), strict=True):
+            self.assertTrue(row["unguarded"])
+            self.assertEqual(row["type"], ty)
+            maximum = 4294967295 if ty == "u32" else 2147483647
+            self.assertEqual(row["expression"], f"{maximum} {op} span == 1")
+            first, *rest = row["checks"]
+            instruction = "div" if op == "/" else "mod"
+            self.assertEqual(first, [0, {"kind": "program_failure", "mode": "runtime-failure",
+                                        "detail": f"integer {instruction} overflow or no value"}])
+            expected = [[1, False], [2, op == "%"], [maximum, op == "/"]]
+            if ty == "i32":
+                expected.extend([[-1, False], [-2, op == "%"], [-2147483648, False]])
+            self.assertEqual(rest, expected)
+
     def test_forward_range_transfer_pins_and_controls(self):
         report = json.loads(gen9.CHECKOUT.with_name("constructor-edges.json").read_bytes())
         prior = json.loads(gen9.CHECKOUT.with_name("constructor-ranges.json").read_bytes())

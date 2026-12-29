@@ -33,6 +33,27 @@ def verify(compiler, vm):
             rows.append((ty, f"{maximum} {op} span == 1", inputs, answers))
             rows.append((ty, f"{maximum + 1} {op} span == 1", inputs, None))
 
+    # The Alpine guard returns false before evaluating a zero divisor.
+    # Probe the same inferred narrow operations without that guard as well.
+    guarded_count = len(rows)
+    guard = "    if span == 0 { return false; }\n"
+    if source.count(guard) != 1:
+        raise ValueError("Alpine zero guard changed")
+    for op, instruction in (("/", "div"), ("%", "mod")):
+        trap = dict(kind="program_failure", mode="runtime-failure",
+                    detail=f"integer {instruction} overflow or no value")
+        for ty, maximum in (("u32", 2**32 - 1), ("i32", 2**31 - 1)):
+            inputs = [0, 1, 2, maximum]
+            if ty == "i32":
+                inputs.extend([-1, -2, -(2**31)])
+            # Signed integer division truncates toward zero.
+            answers = [trap]
+            for divisor in inputs[1:]:
+                quotient = (maximum // abs(divisor)) * (-1 if divisor < 0 else 1)
+                remainder = maximum - quotient * divisor
+                answers.append((quotient if op == "/" else remainder) == 1)
+            rows.append((ty, f"{maximum} {op} span == 1", inputs, answers))
+
     results = []
     fn = "mncs.alpine.literal::probe"
     with tempfile.TemporaryDirectory() as tmp:
@@ -41,6 +62,9 @@ def verify(compiler, vm):
             data = source.replace("span: u64", f"span: {ty}").replace(original, expr)
             out = Path(tmp) / f"{index}.json"
             row = dict(type=ty, expression=expr)
+            if index >= guarded_count:
+                data = data.replace(guard, "")
+                row["unguarded"] = True
             results.append(row)
             try:
                 info = gen9.build([("00_probe.mncs", data.encode())], "mncs:0.2:function:" + fn,

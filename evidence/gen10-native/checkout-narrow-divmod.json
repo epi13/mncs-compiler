@@ -1,0 +1,144 @@
+{
+  "compiler": "c4c797ec0d32fdd62114f13703a100c4503f4b2d47be540ab8f8a0aa4a603d7d",
+  "vm": "94dddf6d10d20c743722994479959485e0bfeea64bf5c6d3988ba5802f102233",
+  "host": "Linux x86-64",
+  "driver": "660908ad0bf93056648bef724c3ee2b2f840e9e81554839e3d753aecf315bd2a",
+  "cases": [
+    {
+      "type": "u32",
+      "expression": "4294967295 / span == 1",
+      "unguarded": true,
+      "artifact": "sha256:8720fd02d6fe62b0f5dbbcda0cb9489acb17fd46955e03428d3cabbb8cac51d5",
+      "checks": [
+        [
+          0,
+          {
+            "kind": "program_failure",
+            "mode": "runtime-failure",
+            "detail": "integer div overflow or no value"
+          }
+        ],
+        [
+          1,
+          false
+        ],
+        [
+          2,
+          false
+        ],
+        [
+          4294967295,
+          true
+        ]
+      ]
+    },
+    {
+      "type": "i32",
+      "expression": "2147483647 / span == 1",
+      "unguarded": true,
+      "artifact": "sha256:921b8c3d4cda25a0fdd51cb048f5dfef07eeb0049c024f0af88df8acfd6b8804",
+      "checks": [
+        [
+          0,
+          {
+            "kind": "program_failure",
+            "mode": "runtime-failure",
+            "detail": "integer div overflow or no value"
+          }
+        ],
+        [
+          1,
+          false
+        ],
+        [
+          2,
+          false
+        ],
+        [
+          2147483647,
+          true
+        ],
+        [
+          -1,
+          false
+        ],
+        [
+          -2,
+          false
+        ],
+        [
+          -2147483648,
+          false
+        ]
+      ]
+    },
+    {
+      "type": "u32",
+      "expression": "4294967295 % span == 1",
+      "unguarded": true,
+      "artifact": "sha256:89678e39d23e60d27e7eee670ac8f0efced76aea590343f1e7436f3427c5aff0",
+      "checks": [
+        [
+          0,
+          {
+            "kind": "program_failure",
+            "mode": "runtime-failure",
+            "detail": "integer mod overflow or no value"
+          }
+        ],
+        [
+          1,
+          false
+        ],
+        [
+          2,
+          true
+        ],
+        [
+          4294967295,
+          false
+        ]
+      ]
+    },
+    {
+      "type": "i32",
+      "expression": "2147483647 % span == 1",
+      "unguarded": true,
+      "artifact": "sha256:55f60bdc24441e41ed66cc97da22fd0560f0776c77dfdc317a30ff0a60a582dc",
+      "checks": [
+        [
+          0,
+          {
+            "kind": "program_failure",
+            "mode": "runtime-failure",
+            "detail": "integer mod overflow or no value"
+          }
+        ],
+        [
+          1,
+          false
+        ],
+        [
+          2,
+          true
+        ],
+        [
+          2147483647,
+          false
+        ],
+        [
+          -1,
+          false
+        ],
+        [
+          -2,
+          true
+        ],
+        [
+          -2147483648,
+          false
+        ]
+      ]
+    }
+  ]
+}

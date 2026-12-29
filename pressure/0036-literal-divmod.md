@@ -79,3 +79,17 @@ boundary cases. Of 87 VM executions, 75 returned the expected Boolean and
 cases were rejected before artifact publication. In particular the cast
 divisor case now diagnoses the exact span of 4294967296 during phase 1.
 These results apply to the pinned native producer and VM on Linux.
+
+## Direct narrow zero-divisor checks
+
+The original Alpine guard returns false for zero before division or
+remainder executes. The checkout replay additionally removes that guard
+for four independent u32 and i32 probes. With the producer and VM pinned in
+[checkout qualification](../evidence/gen10-native/checkout-qualification.json),
+the [additional cases](../evidence/gen10-native/checkout-narrow-divmod.json)
+returned 18 Booleans and four arithmetic failures. Signed divisors include
+-1, -2 and the minimum i32. The remainder of 2147483647 by -2 is 1.
+
+Run `python3 -B tools/check_divmod.py --compiler "$PARENT" --vm "$VM"` with
+the qualified checkout successor and canonical VM. The last four rows
+have `unguarded` set. The preceding 21 rows retain the Alpine guard.
