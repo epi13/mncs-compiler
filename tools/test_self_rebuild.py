@@ -11,6 +11,48 @@ import rebuild_decimal as driver
 
 
 class SelfRebuild(unittest.TestCase):
+    def test_binary32_candidate(self):
+        folder = gen9.SUBNORMAL.parent
+        proof = json.loads((folder / "binary32-rebuild.json").read_bytes())
+        evidence = json.loads((folder / "binary32.json").read_bytes())
+        self.assertEqual(proof["schema"], "mncs.compiler.binary32-rebuild/1")
+        self.assertEqual(proof["base"], gen9.digest(gen9.SUBNORMAL.read_bytes()))
+        parent = json.loads(gen9.SUBNORMAL.read_bytes())["stages"][1]
+        first, second, third = proof["stages"]
+        self.assertEqual(first["compiler_sha256"], gen9.SUBNORMAL_SHA256)
+        self.assertEqual(second["compiler_sha256"], first["elf_sha256"])
+        self.assertEqual(second, third)
+        for field in ("target", "closure", "elf_sha256", "c_sha256"):
+            self.assertEqual(first[field], second[field])
+        self.assertEqual(first["target"], parent["target"])
+        before, after = parent["closure"], first["closure"]
+        self.assertEqual([n for n, _ in before], [n for n, _ in after])
+        self.assertEqual([n for (n, a), (_, b) in zip(before, after) if a != b],
+                         ["05_decl.mncs", "05_decl_prove.mncs", "07_ssa.mncs",
+                          "08_project.mncs", "09_vm_emit.mncs"])
+        with self.assertRaisesRegex(ValueError, "parent source drift"):
+            driver.binary32_sources([])
+        self.assertEqual(evidence["patch_sha256"],
+                         gen9.digest((gen9.ROOT / "bootstrap/binary32.patch").read_bytes()))
+        typed = evidence["typed"]
+        self.assertEqual(typed["compiler_sha256"], first["elf_sha256"])
+        self.assertEqual(len(typed["cases"]), 28)
+        self.assertEqual(sum(x["ok"] for x in typed["cases"].values()), 20)
+        runtime = typed["runtime"]
+        self.assertEqual(runtime["vm_sha256"], proof["vm_sha256"])
+        for ty, expected in [("f32", 0x4b800000), ("f64", 0x4170000010000000)]:
+            row = runtime["cases"][ty]
+            self.assertEqual(row["expected"], expected)
+            self.assertEqual(row["agrees"], row["observed"] == expected)
+        constructor = evidence["constructor"]
+        self.assertEqual(constructor["parent"], gen9.SUBNORMAL_SHA256)
+        self.assertEqual(dict(constructor["closure"])["17_binary32.mncs"],
+                         gen9.digest((gen9.ROOT / "tools/native_image/binary32.mncs").read_bytes()))
+        native = evidence["native"]
+        self.assertEqual(native["compiler_sha256"], constructor["sha256"])
+        self.assertEqual(sum(x["runs"] for x in native["cases"].values()), 5512)
+        self.assertEqual(native["refused"], 5)
+
     def test_subnormal_successor_preserves_parent(self):
         lexer = (gen9.ROOT / "src/compiler/decl_lex.mncs").read_bytes()
         parent = [("04_decl_lex.mncs", lexer), ("other", lexer)]

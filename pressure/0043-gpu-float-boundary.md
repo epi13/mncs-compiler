@@ -23,3 +23,18 @@ instruction for f64. This checks frontend admission only. Driver behavior
 and rounding require separate tests.
 
 The gpu_ieee bit-string interface exercises both widths without changing type admission. It does not close this frontend issue.
+
+## Opt-in binary32 successor
+
+The [typed candidate](../evidence/gen10-native/binary32-rebuild.json)
+accepts scalar f32 parameters and preserves their width through arithmetic
+and comparisons. The [Linux AMD64 replay](../evidence/gen10-native/binary32.json)
+passed 5,512 executions, including 1,848 expected nonfinite traps. This
+finite-only subset checks intermediate results and rounds each operation.
+
+CP-0043 remains open. For 16,777,216 + 1 the pinned VM admitted the f32
+artifact and returned 0x8b000000. Round-to-nearest-even requires 0x4b800000.
+The binary64 control passed. The candidate remains outside default selection.
+Follow the [replay steps](../tools/native_image/README.md#experimental-binary32-source-filters)
+to check both paths. Literals, general control flow in the native filter,
+VM agreement and hardware execution remain unqualified.

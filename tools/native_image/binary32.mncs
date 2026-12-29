@@ -1,0 +1,130 @@
+mncs 0.19;
+module mncs.compiler.binary32.v1;
+use mncs.compiler.vm_emit.v1 as vm;
+use mncs.compiler.ssa.v1 as ssa;
+use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.project.v1 as project;
+use mncs.compiler.project_wire.v1 as wire;
+use mncs.compiler.full_image.v1 as image;
+use mncs.compiler.elf64_leaf.v1 as elf;
+
+// Linux AMD64 scalar filters. Slots are four bytes, with offsets in
+// 0..124 so the stack addressing disp8 never changes sign.
+record Code { data: [byte;4096], n: u64, live: [byte;32], ok: bool }
+fn append(s: Code, bytes: [byte; up_to 64]) -> (result: Code) {
+    if !s.ok || s.n + bytes.len > 4096 { return Code { ..s, ok: false }; }
+    return Code { ..s, data: copy_span(s.data,s.n,bytes,0,bytes.len), n: s.n + bytes.len };
+}
+fn scalar(t: vm.VmType) -> (result: bool) {
+    return t.valid && t.kind == 10 && t.bits == 32 && t.signed;
+}
+// Test the binary32 exponent in EAX without disturbing the sign or
+// significand. Both special inputs and nonfinite intermediates exit 2.
+fn finite(s: Code) -> (result: Code) {
+    return append(s,[137,194,129,226,0,0,128,127,129,250,0,0,128,127,
+        117,12,191,2,0,0,0,184,60,0,0,0,15,5]);
+}
+fn load(s: Code, id: u64) -> (result: Code) {
+    return append(s,[139,68,36,(id*4) as byte]);
+}
+fn input(s: Code, v: vm.VmValue, i: u64) -> (result: Code) {
+    if !scalar(v.ty) || v.id != i { return Code { ..s, ok: false }; }
+    let checked: Code = finite(load(s,i));
+    return Code { ..checked, live: replace(s.live,i,1) };
+}
+record Inputs { rest: vm.VmValueList, code: Code }
+fn start(values: vm.VmValueList) -> (result: Code) {
+    let p: image.Params = image.params(values,true);
+    let bad: Code = Code { data: [0;4096], n: 176, live: [0;32], ok: false };
+    if !p.ok || p.n == 0 || p.n > 16 { return bad; }
+    let n: byte = (p.n*4) as byte;
+    // Reserve 32 words, read the complete argument vector or exit 1.
+    let read: Code = append(Code { ..bad, ok: true },[72,129,236,128,0,0,0,
+        49,192,49,255,72,137,230,186,n,0,0,0,15,5,72,131,248,n,
+        116,12,191,1,0,0,0,184,60,0,0,0,15,5]);
+    iterate i up_to 16 carrying st: Inputs = Inputs { rest: values, code: read } {
+        if i >= p.n { return st.code; }
+        next st = match st.rest {
+            VVNil => Inputs { ..st, code: bad },
+            VVCons { head: h, tail: t } => Inputs { rest: t, code: input(st.code,h,i) }
+        };
+    }
+    return st.code;
+}
+fn instruction(s: Code, x: vm.VmInstruction) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    let a: image.Args = image.collect(x.inputs);
+    if !s.ok || a.n != 2 || !ssa.id_list_empty(a.rest) || x.result >= 32 || !scalar(x.from_ty)
+        || x.intent != 0 || x.imm_u64 != 0 || x.imm_bool { return bad; }
+    let left: u64 = a.ids[0];
+    let right: u64 = a.ids[1];
+    if left >= 32 || right >= 32 { return bad; }
+    if s.live[left] != 1 || s.live[right] != 1 || s.live[x.result] != 0 { return bad; }
+    let op: u64 = x.op_code;
+    let at: byte = (right*4) as byte;
+    let dst: byte = (x.result*4) as byte;
+    let lhs: Code = append(load(s,left),[102,15,110,192]);
+    if x.opcode == 27 && scalar(x.ty) && op >= 1 && op <= 4 {
+        // ADDSS, SUBSS, MULSS or DIVSS. Round at every SSA operation.
+        let ins: [byte;4] = [88,92,89,94];
+        let calc: Code = append(lhs,[243,15,ins[op-1],68,36,at,102,15,126,192]);
+        let saved: Code = append(finite(calc),[137,68,36,dst]);
+        return Code { ..saved, live: replace(s.live,x.result,1) };
+    }
+    if x.opcode == 28 && x.ty.valid && x.ty.kind == 1 && op >= 1 && op <= 6 {
+        // UCOMISS on finite operands, then a canonical Boolean word.
+        let cc: [byte;6] = [148,149,146,150,151,147];
+        let cmp: Code = append(lhs,[15,46,68,36,at,15,cc[op-1],192,15,182,192,137,68,36,dst]);
+        return Code { ..cmp, live: replace(s.live,x.result,2) };
+    }
+    return bad;
+}
+record Walk { rest: vm.VmInstructionList, code: Code }
+fn emit(f: vm.VmFunction, b: vm.VmBlock) -> (result: [byte; up_to 4096]) {
+    if f.block_count != 2 || f.instruction_count > 32 || b.id != 0 || b.is_error_path
+        || !vm.vm_value_list_empty(b.parameters) || !vm.vm_bounded_iter_list_empty(f.bounded_iterations) { return []; }
+    let id: u64 = match b.terminator {
+        VmReturn { value: v } => v, VmFailure => 32,
+        VmBranch { target: d, arguments: a } => 32,
+        VmCondBranch { condition: c, then_target: y, then_arguments: a, else_target: n, else_arguments: e } => 32
+    };
+    if id >= 32 { return []; }
+    iterate i up_to 32 carrying w: Walk = Walk { rest: b.instructions, code: start(f.inputs) } {
+        if !w.code.ok { return []; }
+        next w = match w.rest {
+            VINil => w,
+            VICons { head: h, tail: t } => Walk { rest: t, code: instruction(w.code,h) }
+        };
+    }
+    if !vm.vm_inst_list_empty(w.rest) || !w.code.ok { return []; }
+    let tag: byte = w.code.live[id];
+    if !((tag == 1 && scalar(f.result_type)) || (tag == 2 && f.result_type.kind == 1)) { return []; }
+    // Write one four-byte result. Failed writes exit 1.
+    let out: Code = append(w.code,[184,1,0,0,0,191,1,0,0,0,72,141,116,36,(id*4) as byte,
+        186,4,0,0,0,15,5,49,255,72,131,248,4,64,15,149,199,184,60,0,0,0,15,5]);
+    if !out.ok { return []; }
+    let bytes: [byte;4096] = copy_span(out.data,0,elf.linux_header(out.n),0,176);
+    return bytes[0..out.n];
+}
+fn lower(f: vm.VmFunction) -> (result: [byte; up_to 4096]) {
+    return match f.blocks { VBNil => [], VBCons { head: b, tail: t } => emit(f,b) };
+}
+fn compile(inputs: [wire.Input; up_to 64], pages: [[byte; up_to 1024]; up_to 4096],
+           name: [byte; up_to 512]) -> (result: [byte; up_to 4096]) {
+    if inputs.len != 1 { return []; }
+    let checked: wire.Snapshot = wire.snapshot(inputs,name,pages);
+    let plan: wire.Plan = checked.plan;
+    if plan.error != 0 || plan.header.len != 80 { return []; }
+    let file: wire.Input = inputs[0];
+    let item: project.ProjectSource = project.ProjectSource { source_id: file.key, source_path: file.key,
+        page_start: 0, page_count: pages.len, stride: plan.stride, total: file.size };
+    let header: [byte; up_to 560] = plan.header;
+    let snapshot: project.ProjectSnapshot = project.ProjectSnapshot {
+        fingerprint: header[8..72], sources: [item] };
+    let zero: [byte;512] = [0;512];
+    let target: decl.SemanticIdentity = decl.SemanticIdentity {
+        bytes: copy_span(zero,0,name,0,name.len), len: name.len, valid: true };
+    let v: vm.VmEmitResult = vm.compile_and_emit_project_vm_callable<4096,1024>(snapshot,pages,0,target);
+    if !v.ok || v.function_count != 1 { return []; }
+    return match v.functions { VFNil => [], VFCons { head: h, tail: t } => lower(h) };
+}

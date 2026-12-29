@@ -1,0 +1,502 @@
+{
+  "schema": "mncs.compiler.binary32-qualification/1",
+  "patch_sha256": "f504e6a0df2ba8d4f6515dcfc535f36cc07c66595f9a1a0a558df977a397d874",
+  "parameters": {
+    "compiler_sha256": "1df65ae004894e057cb2982dd71ee7c80e966484428ba5421b5f33c06646c7d6",
+    "cases": {
+      "f32": {
+        "source": "mncs 0.19; module proof.float_input; fn add(a: f32, b: f32) -> (result: f32) { return a + b; }",
+        "ok": true,
+        "error_code": 0,
+        "phase": 0,
+        "start": 0,
+        "end": 0,
+        "instructions": 1,
+        "wire_sha256": "9bd008f4f0060ba09c2758a9569066fdf6a5b8fbc1bcc24cdf6da8b7d0695a22"
+      },
+      "f64": {
+        "source": "mncs 0.19; module proof.float_input; fn add(a: f64, b: f64) -> (result: f64) { return a + b; }",
+        "ok": true,
+        "error_code": 0,
+        "phase": 0,
+        "start": 0,
+        "end": 0,
+        "instructions": 1,
+        "wire_sha256": "4d07c71f1894612482e9048c1f0fc92026bc3996d6a3a1d7e5e854cf0095c53c"
+      }
+    }
+  },
+  "typed": {
+    "compiler_sha256": "1df65ae004894e057cb2982dd71ee7c80e966484428ba5421b5f33c06646c7d6",
+    "cases": {
+      "f32-27-1": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f32, b: f32) -> (result: f32) { return a + b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "0ecfb0e1204752c02a9f88851c30ac8d64592f47c77f0fb6777c200e2754c4df",
+        "width": 32,
+        "opcode": 27,
+        "operator": 1
+      },
+      "f32-27-2": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f32, b: f32) -> (result: f32) { return a - b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "e5c0963887ba55a3058c6b8a61cb3fb3ed13fbc0730679e0a461c5ab0a7f5adc",
+        "width": 32,
+        "opcode": 27,
+        "operator": 2
+      },
+      "f32-27-3": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f32, b: f32) -> (result: f32) { return a * b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "878f9e59dab67bc2b015c623172fb341c434554df65cae3597453c2d25d114ed",
+        "width": 32,
+        "opcode": 27,
+        "operator": 3
+      },
+      "f32-27-4": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f32, b: f32) -> (result: f32) { return a / b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "6a20ee54e3dd8e4a707f0927c5e24fa31a4054d7a08cd766c03a54d0ff240c98",
+        "width": 32,
+        "opcode": 27,
+        "operator": 4
+      },
+      "f32-28-1": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f32, b: f32) -> (result: bool) { return a == b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "98b32d7adfe1390a273dc7c040b9d8a84d841b59d4b188ce45331c40cf772481",
+        "width": 32,
+        "opcode": 28,
+        "operator": 1
+      },
+      "f32-28-2": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f32, b: f32) -> (result: bool) { return a != b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "3918170f935750ba7af1a1d738ef509374b037a3cad2f34b8ed4e41af448f9aa",
+        "width": 32,
+        "opcode": 28,
+        "operator": 2
+      },
+      "f32-28-3": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f32, b: f32) -> (result: bool) { return a < b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "bbbc0ad31689ddbf836eab7ffca338ca064b4388367ec16294bea59e2575ce4b",
+        "width": 32,
+        "opcode": 28,
+        "operator": 3
+      },
+      "f32-28-4": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f32, b: f32) -> (result: bool) { return a <= b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "aeb0917a791e6e1fa179ca5105f3f698f025df42d20f4b06a217446fb2ae48d5",
+        "width": 32,
+        "opcode": 28,
+        "operator": 4
+      },
+      "f32-28-5": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f32, b: f32) -> (result: bool) { return a > b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "89af843d5ee1290720dfa5c52ca5a14e1f78db3ecba0f1b9c856e535509011fe",
+        "width": 32,
+        "opcode": 28,
+        "operator": 5
+      },
+      "f32-28-6": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f32, b: f32) -> (result: bool) { return a >= b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "394b1351be2af02963a976522d07a4dc5b754b9d0524355df3b7c0c9e5039586",
+        "width": 32,
+        "opcode": 28,
+        "operator": 6
+      },
+      "f64-27-1": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f64, b: f64) -> (result: f64) { return a + b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "e6fd813df7ff4a0b359c86dda03062879e55ad7e33020a7a1ee3eacf6c602571",
+        "width": 64,
+        "opcode": 27,
+        "operator": 1
+      },
+      "f64-27-2": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f64, b: f64) -> (result: f64) { return a - b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "8af65e5a2de6dce3acfba00a040bc3e6c2297dc423002ae4d041809b783bdce8",
+        "width": 64,
+        "opcode": 27,
+        "operator": 2
+      },
+      "f64-27-3": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f64, b: f64) -> (result: f64) { return a * b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "e0a82913ad428483654bcd09cad174c70c4e17944473b7c775c5af074f531dbe",
+        "width": 64,
+        "opcode": 27,
+        "operator": 3
+      },
+      "f64-27-4": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f64, b: f64) -> (result: f64) { return a / b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "613fbe28b0fc468dc041a85ffdb94107e8fe8dd2ed66fdcd32ae4a74b599514e",
+        "width": 64,
+        "opcode": 27,
+        "operator": 4
+      },
+      "f64-28-1": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f64, b: f64) -> (result: bool) { return a == b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "5a6a436b06e4c03ac23990f62eb0c93fb9d0b5fd631f135147efd6234f61c0f4",
+        "width": 64,
+        "opcode": 28,
+        "operator": 1
+      },
+      "f64-28-2": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f64, b: f64) -> (result: bool) { return a != b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "b316c7e5974a3f4951a297a9dd568d4546bb3d97e3921a542d6dc6cfaa984b59",
+        "width": 64,
+        "opcode": 28,
+        "operator": 2
+      },
+      "f64-28-3": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f64, b: f64) -> (result: bool) { return a < b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "a16ccb01694ea26fb0d2533123b5930cefbce157004ba39f74059f8504f40884",
+        "width": 64,
+        "opcode": 28,
+        "operator": 3
+      },
+      "f64-28-4": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f64, b: f64) -> (result: bool) { return a <= b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "ed6513a92c68e5dff7022e295db7efe4f7b7268082bb4a57e487ea6f77885f0e",
+        "width": 64,
+        "opcode": 28,
+        "operator": 4
+      },
+      "f64-28-5": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f64, b: f64) -> (result: bool) { return a > b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "04ba28bf69836b1b0dbe3c45d6285772970128363cd718907f062c346e3cfbad",
+        "width": 64,
+        "opcode": 28,
+        "operator": 5
+      },
+      "f64-28-6": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f64, b: f64) -> (result: bool) { return a >= b; }",
+        "ok": true,
+        "phase": 0,
+        "code": 0,
+        "wire_sha256": "8698680598e466c7d63fd59beeaa7cf32dcc0ca76a31e58e3953b38f449be894",
+        "width": 64,
+        "opcode": 28,
+        "operator": 6
+      },
+      "mixed": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f32, b: f64) -> (result: f32) { return a + b; }",
+        "ok": false,
+        "phase": 1,
+        "code": 1,
+        "wire_sha256": "6392da22c0dcab186407117dcf88ce6b146b80dec7d793f847532eeb277a1b8d"
+      },
+      "reverse": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f64, b: f32) -> (result: f64) { return a + b; }",
+        "ok": false,
+        "phase": 1,
+        "code": 1,
+        "wire_sha256": "6392da22c0dcab186407117dcf88ce6b146b80dec7d793f847532eeb277a1b8d"
+      },
+      "compare": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f32, b: f64) -> (result: bool) { return a < b; }",
+        "ok": false,
+        "phase": 1,
+        "code": 1,
+        "wire_sha256": "ed996f303df2800e4b0ad6ca3d8982974b384e97c311fc32a36b5514819a0264"
+      },
+      "narrow": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f64) -> (result: f32) { return a; }",
+        "ok": false,
+        "phase": 1,
+        "code": 1,
+        "wire_sha256": "75f8d95fd7f84554f1cec5dc60819daae7ad26fca1fc91cc033363219974e826"
+      },
+      "cast": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f64) -> (result: f32) { return a as f32; }",
+        "ok": false,
+        "phase": 1,
+        "code": 1,
+        "wire_sha256": "4f8bc43d8051aca8cb7fb480404442169ac99e7f59be2723635534d94d30ad86"
+      },
+      "literal": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f32) -> (result: f32) { return a + 0.1; }",
+        "ok": false,
+        "phase": 1,
+        "code": 1,
+        "wire_sha256": "538f04e1a44946ce7b582b45c6e41f6f7951194d81e7332914f245f2ea72e498"
+      },
+      "integer": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f32) -> (result: f32) { return a + 1; }",
+        "ok": false,
+        "phase": 1,
+        "code": 1,
+        "wire_sha256": "d38bb4760a13f42497270031ab030686cb5868bc7033a3fffc9adf01ea10e031"
+      },
+      "width": {
+        "source": "mncs 0.19; module proof.width; fn test(a: f16) -> (result: f16) { return a; }",
+        "ok": false,
+        "phase": 1,
+        "code": 1,
+        "wire_sha256": "d4ba68a08131e1a50206e769e438f07b8b6c8333d55372ce6841a7a6d0464346"
+      }
+    },
+    "runtime": {
+      "vm_sha256": "94dddf6d10d20c743722994479959485e0bfeea64bf5c6d3988ba5802f102233",
+      "cases": {
+        "f32": {
+          "inputs": [
+            1266679808,
+            1065353216
+          ],
+          "observed": 2332033024,
+          "expected": 1266679808,
+          "agrees": false,
+          "artifact_sha256": "49f967500f34e226a69988fbe2c96378efc035c5461fe3da7d54148d21993fe2"
+        },
+        "f64": {
+          "inputs": [
+            4715268809856909312,
+            4607182418800017408
+          ],
+          "observed": 4715268810125344768,
+          "expected": 4715268810125344768,
+          "agrees": true,
+          "artifact_sha256": "efc5d6cf9e713405db63a73680649c5f3583c114ce8ad4be1817dd1a0bbafdc0"
+        }
+      }
+    }
+  },
+  "constructor": {
+    "artifact": "sha256:7ec4de349b2bdd4c4c8dd01a78e8e78142f7b8a1cfc42e5727c59731602f64c7",
+    "sha256": "a96b3bf5cde2c259eccb9dd90a92a64512459e000d0e4b151b0e4b5e38c2eb3a",
+    "parent": "7f89352986aadf453185d2645db5575d3b33c19616c2d4314073d05b0955f5fc",
+    "closure": [
+      [
+        "00_utf8_primitives.mncs",
+        "6f6cf43073cbd7d0e2fe22977845b38311dc3a61e2b8806607b4c4ab8c267a45"
+      ],
+      [
+        "01_utf8_scalar.mncs",
+        "43821c9e71cd5ac64d49baed55501ceacbfe4290c54bf3068f23474c4abae28c"
+      ],
+      [
+        "02_text_utf8.mncs",
+        "e1be1e5c4fc75571e82276d2343ff38ece1df20df326f63c6d821abfa19a67c3"
+      ],
+      [
+        "03_source.mncs",
+        "a616f236c1520912917aab72bf5d94499f986277c208895fb551716e3b836d52"
+      ],
+      [
+        "04_decl_lex.mncs",
+        "77336a6534dd0bb69cd0916df35dc2f0dc6f6d993a5b45c486f566e2a0eacbe4"
+      ],
+      [
+        "04_lexer.mncs",
+        "bf6ab3d8382a556260a8ac6359c5d90a5a2d7f3a166e3b9b0375c045561dd2f4"
+      ],
+      [
+        "04_parser.mncs",
+        "4c29394be5c5fed1ca257464a1fc5dd9d138006ea3aa718932b60aafb51e9745"
+      ],
+      [
+        "05_decl.mncs",
+        "7b8fc2dbd7846a00fa2c62b66fd5cb0ccde82994179d9771e81ca0a2a106656b"
+      ],
+      [
+        "05_decl_prove.mncs",
+        "1539f910e6eee1ae5438e02f176de893316ddfd05096e81f24deff5c8ab8f8bf"
+      ],
+      [
+        "05_segment.mncs",
+        "c7c9c17135bc358405504bf72d5aa2b0b9d7bc0666d48e2863c4f0ba91df28a5"
+      ],
+      [
+        "06_flow.mncs",
+        "7999e528508dd34f3d8f806bf19e4dd2ba5d44fce5d80f23a78dab2516291723"
+      ],
+      [
+        "07_ssa.mncs",
+        "759261e8eec2da500c3c3c1004561a644c206938d06b823e2abad9277471fcf6"
+      ],
+      [
+        "08_project.mncs",
+        "83ed86d60392d4ac098ce5843066d98e57b9f972b41edc967bf872743e3a0eff"
+      ],
+      [
+        "09_vm_emit.mncs",
+        "573a1ef0a739dbf08c891983e42c743a771d4030926840e2cc1840cf4b12a2be"
+      ],
+      [
+        "10_encoding.mncs",
+        "86c3cab77708b87dc2d01ff484416ebf815ef6c0c3b0776fde99745f3b8eb9c5"
+      ],
+      [
+        "10_sha256.mncs",
+        "eaca4fbc51546dbb6bd8001fbfd270c54a1db30ebf7cb9f52234bfab0a28aa43"
+      ],
+      [
+        "11_image_fields.mncs",
+        "fbf03c06a40ebfa68963dfa532e2ee51e8d4e833300540a959da72f90a3ccf72"
+      ],
+      [
+        "12_full_image.mncs",
+        "b2ce027c3784af1be312098a3eb623dd6a7c3c0940b83303fb7e8af601f79beb"
+      ],
+      [
+        "13_artifact_digest.mncs",
+        "37560a439cde95b0e7ef6c88cf54742a5b0c200b526ff20ae4b1caa5a9cd43e4"
+      ],
+      [
+        "14_project_wire.mncs",
+        "632730c534bb1de1d9553b40c9034444139b60ea240e87c15174335490a7dab0"
+      ],
+      [
+        "15_scalar_ops.mncs",
+        "acb07a22751000611cc42bcd711d01308e1d926d5e90042097588896dfb3cc55"
+      ],
+      [
+        "16_elf64_leaf.mncs",
+        "ab6e9a5323a4c0292126858090cdd93fbcbe7fac6dcf461c022d33d8c440f59f"
+      ],
+      [
+        "17_binary32.mncs",
+        "2431a2c0e394aa656d89dfa11e674c3aba451235d1d33ed0d560dd9ace58a4fb"
+      ]
+    ],
+    "cc": "clang",
+    "raw": true,
+    "target": "mncs:0.2:function:mncs.compiler.binary32.v1::compile",
+    "translation_unit": "f29fdd05974a79a43107fa71e02b489c346f37348c8da10e5a4cd75126ef7e58"
+  },
+  "native": {
+    "compiler_sha256": "a96b3bf5cde2c259eccb9dd90a92a64512459e000d0e4b151b0e4b5e38c2eb3a",
+    "cases": {
+      "add": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return a + b; }",
+        "elf": "49d9287baee10cbb5f95d9966ecb152c37b1cc11875ab2013f6b6ef8a2460b0a",
+        "runs": 424,
+        "traps": 132
+      },
+      "sub": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return a - b; }",
+        "elf": "cd1707ae10fa26dd76896cd456a6830cd39b73a8a50fd229f32942e135962a91",
+        "runs": 424,
+        "traps": 132
+      },
+      "mul": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return a * b; }",
+        "elf": "aadc27bd098036da25dbaf70f13685790e3e4b6476cffc9268af18d3d9b0b60e",
+        "runs": 424,
+        "traps": 162
+      },
+      "div": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return a / b; }",
+        "elf": "9d6cc3f6afa3b70d413188a7d16aac5525a11c5de0b403a05f9c73e8fffdadd5",
+        "runs": 424,
+        "traps": 190
+      },
+      "eq": {
+        "source": "fn test(a: f32, b: f32) -> (result: bool) { return a == b; }",
+        "elf": "f2d283ff79a9740cfb5aa39beba570075df1f49d90d8052932e5e631e421a654",
+        "runs": 424,
+        "traps": 130
+      },
+      "ne": {
+        "source": "fn test(a: f32, b: f32) -> (result: bool) { return a != b; }",
+        "elf": "28a85057dbb45f8aabc9fad4a7a10f1c92d0a3a4ae038b22d8587b0f6039df02",
+        "runs": 424,
+        "traps": 130
+      },
+      "lt": {
+        "source": "fn test(a: f32, b: f32) -> (result: bool) { return a < b; }",
+        "elf": "f3e295e269ad3b05a609f75241a7bd529d3f06bf938b72d7cca8bd857081e49d",
+        "runs": 424,
+        "traps": 130
+      },
+      "le": {
+        "source": "fn test(a: f32, b: f32) -> (result: bool) { return a <= b; }",
+        "elf": "cc99cdacfc8acad7e4294cb2db48e2f739b1c640ebf31d7db19287c8a4b5dc80",
+        "runs": 424,
+        "traps": 130
+      },
+      "gt": {
+        "source": "fn test(a: f32, b: f32) -> (result: bool) { return a > b; }",
+        "elf": "24d9b4af8502f16f81b3902ae259e5b45b1611bd4f98768f00ef6d1c1e913bf3",
+        "runs": 424,
+        "traps": 130
+      },
+      "ge": {
+        "source": "fn test(a: f32, b: f32) -> (result: bool) { return a >= b; }",
+        "elf": "74e934732fdef3a9859b52e9b2ea0406d3011be74b67fe2dd98e9ae714d4b7e2",
+        "runs": 424,
+        "traps": 130
+      },
+      "step": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return (a + b) - a; }",
+        "elf": "feed6c145d0c6febbb00b0009b0731bb780b25c8fff5fdbe09ab91614baecab4",
+        "runs": 424,
+        "traps": 132
+      },
+      "ratio": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return (a / b) * b; }",
+        "elf": "a69f5e2c85144debaddd1def8869fc4982ae7c397a0dc551557f8f2725122561",
+        "runs": 424,
+        "traps": 190
+      },
+      "unused": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return a; }",
+        "elf": "51ec23baa991d79ddc45adf19ae40329979255d86d8e00506d868afdbaf3d6c5",
+        "runs": 424,
+        "traps": 130
+      }
+    },
+    "refused": 5
+  }
+}

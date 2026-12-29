@@ -854,3 +854,36 @@ file as `--seed` to rebuild_decimal.py with `--self-rebuild` and a fresh
 work directory. The self-rebuild reconstructs the pinned declaration
 module from the checkout and the verified fragment. Discovery still uses
 its separately qualified scanner producer.
+
+## Experimental binary32 source filters
+
+Use the verified subnormal stage3 ELF as SEED, its pinned VM and three
+UTF-8 modules as VM and STD, and the standard library directory containing
+encoding.mncs and sha256.mncs as LIBRARY. Use new output paths.
+
+```sh
+python3 -B tools/rebuild_decimal.py --binary32 --seed "$SEED" --vm "$VM" --std "$STD" --work "$OUT/rebuild"
+candidate="$OUT/rebuild/third/stage3.elf"
+python3 -B tools/check_float_input.py "$candidate"
+python3 -B tools/check_binary32.py "$candidate"
+python3 -B tools/build_binary32.py --seed "$SEED" --vm "$VM" --std "$STD" --library "$LIBRARY" --output "$OUT/constructor"
+python3 -B tools/native_image/check_binary32.py "$OUT/constructor"
+python3 -B tools/check_binary32.py "$candidate" --vm "$VM"
+```
+
+The last check exits nonzero on a VM rounding disagreement. The candidate
+is excluded from default producer selection. The patch applies only to the
+verified parent source closure. Initial construction still uses host packaging,
+the VM and a C compiler.
+
+The constructor reads one request file (see `request` in
+`check_binary32.py` beside this document) and writes a Linux AMD64 ELF to
+stdout, or zero bytes on unsupported source. It compiles one straight-line
+function with 1–16 f32 parameters, at most 32 SSA slots, arithmetic and
+comparisons. No f32 literals, mixed widths, conversions or control flow.
+The resulting program reads one vector of little-endian binary32 words in
+a single read and writes one little-endian binary32 or Boolean word.
+Short reads or failed writes exit 1. Nonfinite inputs, even unused ones,
+and nonfinite intermediate results exit 2. Each arithmetic step rounds
+in single precision. Neither source translation by this constructor nor
+execution of its output invokes host build tools.

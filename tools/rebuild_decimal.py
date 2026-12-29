@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
+import tempfile
 
 import gen9
 from mncs_c11_backend import C11Emitter, decode_dag_ssa_module
@@ -200,14 +201,34 @@ def subnormal_sources(sources):
              if name.endswith("decl_lex.mncs") else raw) for name, raw in sources]
 
 
-def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False, paged_index=False, checkout=False, row_index=False, subnormal=False):
+def binary32_sources(sources):
+    """Apply the typed scalar extension only to the verified subnormal closure."""
+    parent = json.loads(gen9.SUBNORMAL.read_bytes())["stages"][1]["closure"]
+    if [[name, gen9.digest(data)] for name, data in sources] != parent:
+        raise ValueError("binary32 parent source drift")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for name, data in sources:
+            (root / name).write_bytes(data)
+        subprocess.run(["git", "apply", gen9.ROOT / "bootstrap/binary32.patch"],
+                       cwd=root, check=True)
+        return [(name, (root / name).read_bytes()) for name, _ in sources]
+
+
+def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False, paged_index=False, checkout=False, row_index=False, subnormal=False, binary32=False):
     base = gen9.GEN10
-    if self_rebuild or paged_index or checkout or row_index or subnormal:
+    if self_rebuild or paged_index or checkout or row_index or subnormal or binary32:
         proof, sources, expected = self_inputs(seed, vm, std, checkout)
         entry = expected["target"]
         base = gen9.DIVMOD
         schema = "mncs.compiler.divmod-self-rebuild/1"
-        if subnormal:
+        if binary32:
+            if expected["elf_sha256"] != gen9.SUBNORMAL_SHA256:
+                raise ValueError("binary32 construction requires the subnormal parent")
+            sources = binary32_sources(sources)
+            base = gen9.SUBNORMAL
+            schema = "mncs.compiler.binary32-rebuild/1"
+        elif subnormal:
             if expected["elf_sha256"] != gen9.ROW_INDEX_SHA256:
                 raise ValueError("subnormal construction requires the row-index parent")
             sources = subnormal_sources(sources)
@@ -257,11 +278,11 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False
         schema = f"mncs.compiler.{variant}-rebuild/1"
     work.mkdir(parents=True, exist_ok=False)
     stages = []
-    names = ["first", "second", "third"] if checkout or row_index or subnormal else ["first", "second"]
+    names = ["first", "second", "third"] if checkout or row_index or subnormal or binary32 else ["first", "second"]
     for index, name in enumerate(names):
         folder = work / name
         folder.mkdir()
-        if (paged_index or checkout or row_index or subnormal) and name == "first":
+        if (paged_index or checkout or row_index or subnormal or binary32) and name == "first":
             result = gen9.build(sources, entry, seed, vm, folder / "compiler.json", gen10=True)
         elif self_rebuild:
             compiler = seed if name == "first" else work / "first/stage3.elf"
@@ -284,7 +305,7 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False
     for key in ("closure", "target", "c_sha256", "elf_sha256"):
         if stages[0][key] != stages[1][key]:
             raise ValueError("fixed point mismatch: " + key)
-    if (checkout or row_index or subnormal) and stages[1] != stages[2]:
+    if (checkout or row_index or subnormal or binary32) and stages[1] != stages[2]:
         raise ValueError("successor receipt mismatch")
     receipt = dict(
         schema=schema,
@@ -311,6 +332,8 @@ if __name__ == "__main__":
                           help="build the row-directory successor from the pinned checkout")
     variants.add_argument("--subnormal", action="store_true",
                           help="build the binary64 underflow successor from the row-index parent")
+    variants.add_argument("--binary32", action="store_true",
+                          help="build the typed binary32 successor from the subnormal parent")
     variants.add_argument("--transport", action="store_true",
                           help="reproduce the native helper set from checked MNCS sources")
     args = vars(parser.parse_args())
