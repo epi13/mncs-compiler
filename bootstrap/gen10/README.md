@@ -267,6 +267,29 @@ included MNCS test with both libraries before changing the active version.
 It preserves the previous managed directory alongside the new installation
 and refuses to replace an unrelated command.
 
+A command named `mncs-gen10` can point to a different Language build.
+Check the proof records before selecting a CLI. If the command is
+unmanaged, keep it intact and install the authenticated package under
+a fresh prefix. From the unpacked archive:
+
+```sh
+prefix=$(mktemp -d "$HOME/.mncs-gen10.XXXXXXXX")
+sh install-unix.sh "$prefix"
+python3 -I check_static_proofs.py "$prefix/bin/mncs-gen10"
+```
+
+From the compiler checkout, use the absolute executable for each check.
+This leaves the current shell and other consumers on their existing PATH.
+
+```sh
+for suite in static_proofs finite_guards finite_recurrences bit_ranges \
+    branch_ranges counted_ranges guarded_ranges signed_ranges region_ranges \
+    loop_bounds proof_joins
+do
+    python3 -B "bootstrap/gen10/check_$suite.py" "$prefix/bin/mncs-gen10" || exit 1
+done
+```
+
 For interactive tests, use `mncs-gen10 test SOURCE --library
 PREFIX/lib/mncs-gen10/mncs-test/native --library
 PREFIX/lib/mncs-gen10/mncs-stdlib/library --format json` with the actual

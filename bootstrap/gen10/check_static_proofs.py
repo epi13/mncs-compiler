@@ -37,7 +37,10 @@ for record in records:
     ):
         raise SystemExit(f"Inconsistent evidence {record}")
 if actual != expected:
-    raise SystemExit(f"Missing {expected - actual}, unexpected {actual - expected}")
+    raise SystemExit(
+        f"Gen-10 proof mismatch for {Path(cli).resolve()} (sha256 {binary})\n"
+        f"Missing {expected - actual}, unexpected {actual - expected}"
+    )
 print(f"{len(records)} static proof records verified")
 print(
     json.dumps(
