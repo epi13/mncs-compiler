@@ -207,3 +207,36 @@ fn {name}(r: Report) -> (result: byte) {{
     assert got == Counter({("first", "PASS"): 3, ("short", "PASS"): 2, ("short", "UNKNOWN"): 1,
                            ("another", "PASS"): 2, ("another", "UNKNOWN"): 1}), got
 print("Verified nested row lengths, undersized guards and distinct row identities")
+
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / "fields.mncs"
+    path.write_text("""mncs 0.19;
+module proof.fields;
+record State { value: u64, divisor: u64 }
+fn safe(s: State) -> (result: u64) {
+    if s.divisor == 0 { return 0; }
+    return s.value / s.divisor;
+}
+fn bad(s: State) -> (result: u64) {
+    if s.value == 0 { return 0; }
+    return s.value / s.divisor;
+}
+fn wrong_input(s: State, other: State) -> (result: u64) {
+    if other.divisor == 0 { return 0; }
+    return s.value / s.divisor;
+}
+fn read<N: Nat>(xs: [byte; N], i: u64) -> (result: byte) {
+    if i >= xs.len { return 0; }
+    return xs[i];
+}
+fn unsafe_read<N: Nat>(xs: [byte; N], i: u64) -> (result: byte) {
+    if i > xs.len { return 0; }
+    return xs[i];
+}
+""")
+    reply = subprocess.run([sys.argv[1], "verify", path], capture_output=True, timeout=90)
+    assert reply.returncode == 1, reply.stderr
+    got = Counter((r["subject"].split("::")[1], r["status"]) for r in json.loads(reply.stdout))
+    assert got == Counter((name, "PASS" if name in ("safe", "read") else "UNKNOWN")
+                          for name in ("safe", "bad", "wrong_input", "read", "unsafe_read")), got
+print("Verified immutable divisor projections and strict generic array bounds")

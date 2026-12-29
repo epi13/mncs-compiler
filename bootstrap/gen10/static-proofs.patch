@@ -861,7 +861,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2743,3081 @@
+@@ -2248,3 +2743,3093 @@
          );
      }
  }
@@ -3292,7 +3292,7 @@
 +                    && constant(b)
 +                        .is_some_and(|v| v < u64::from(*n) || (strict && v == u64::from(*n)))
 +            }),
-+            crate::SequenceBound::UpTo(_) | crate::SequenceBound::UpToParam(_)
++            crate::SequenceBound::Param(_) | crate::SequenceBound::UpTo(_) | crate::SequenceBound::UpToParam(_)
 +                if checked_local || guarded_slot() == Some(true) || below(index) || last(index) || within_minimum => true,
 +            crate::SequenceBound::UpTo(cap) => {
 +                // start < length proves the zero fallback valid. The independent
@@ -3436,7 +3436,7 @@
 +    let parameter = |id: &String| body.parameters.iter().any(|p| p.id == *id);
 +    if !(1..=64).contains(&ty.bits)
 +        || (operator != "mul"
-+            && (!parameter(y) || (!matches!(hazard, Hazard::Zero) && !parameter(x))))
++            && !matches!(hazard, Hazard::Zero) && (!parameter(y) || !parameter(x)))
 +        || body.blocks.len() > 128
 +        || body
 +            .blocks
@@ -3456,7 +3456,7 @@
 +    // same immutable input. Other results (including calls) must share
 +    // their SSA identity and be guarded after every fresh definition.
 +    let mut defs = BTreeMap::new();
-+    if operator == "mul" {
++    if operator == "mul" || (matches!(hazard, Hazard::Zero) && !parameter(y)) {
 +        for block in &body.blocks {
 +            for op in &block.operations {
 +                if let [out] = op.results.as_slice() {
@@ -3480,9 +3480,22 @@
 +    let mut ranges = IntegerRanges::new();
 +    let mut factors = Vec::new();
 +    let mut rebindings = BTreeSet::new();
++    let mut evidence = Vec::new();
 +    match hazard {
 +        Hazard::Zero => {
-+            ranges.insert(y.clone(), (0, 0));
++            if !parameter(y) {
++                // Replay the zero case for all reads of this one immutable
++                // field. A sibling or a different input remains unconstrained.
++                field(y)?;
++                for (id, (block, op)) in &defs {
++                    if same_factor(id, y) {
++                        ranges.insert((*id).clone(), (0, 0));
++                        evidence.push(op.identity(namespace, function, &block.id));
++                    }
++                }
++            } else {
++                ranges.insert(y.clone(), (0, 0));
++            }
 +        }
 +        Hazard::SignedOverflow if ty.signed => {
 +            ranges.insert(x.clone(), (min, min));
@@ -3540,7 +3553,6 @@
 +    let mut pending = vec![&body.entry];
 +    pending.extend(rebindings);
 +    let mut seen = BTreeSet::new();
-+    let mut evidence = Vec::new();
 +    for factor in &factors {
 +        if let Some((block, op)) = defs.get(factor) {
 +            evidence.push(op.identity(namespace, function, &block.id));
