@@ -1,0 +1,93 @@
+mncs 0.19;
+
+// mncs.std.hex — pure-MNCS hexadecimal encoding, decoding, and content-identity formatting.
+//
+// Consolidates recurring hex-encoding and SHA-256 digest formatting shared across
+// `mncs-vm` (`sha256:<64 hex>`) and `mncs-platform` (128-bit machine-id fingerprints).
+// Total, deterministic, effect-free, and zero host dependency.
+module mncs.std.hex.v1;
+
+record HexNibble {
+    value: u64,
+    valid: bool
+}
+
+record HexByte {
+    value: byte,
+    valid: bool
+}
+
+fn encode_nibble(n: u64) -> (result: byte) {
+    let v: u64 = n & 15;
+    return select(v < 10, (48 +% v) as byte, (87 +% v) as byte);
+}
+
+fn decode_nibble(ch: byte) -> (result: HexNibble) {
+    if ch >= 48 && ch <= 57 {
+        return HexNibble { value: (ch as u64) -% 48, valid: true };
+    }
+    if ch >= 97 && ch <= 102 {
+        return HexNibble { value: (ch as u64) -% 87, valid: true };
+    }
+    if ch >= 65 && ch <= 70 {
+        return HexNibble { value: (ch as u64) -% 55, valid: true };
+    }
+    return HexNibble { value: 0, valid: false };
+}
+
+fn decode_byte(hi_ch: byte, lo_ch: byte) -> (result: HexByte) {
+    let hi: HexNibble = decode_nibble(hi_ch);
+    let lo: HexNibble = decode_nibble(lo_ch);
+    if !hi.valid || !lo.valid {
+        return HexByte { value: 0, valid: false };
+    }
+    return HexByte { value: ((hi.value << 4) | lo.value) as byte, valid: true };
+}
+
+// Format a 32-byte digest as 64 lowercase ASCII hex bytes.
+fn encode_digest_64(digest: [byte; 32]) -> (result: [byte; 64]) {
+    iterate i up_to 32 carrying out: [byte; 64] = [0; 64] {
+        let b: u64 = digest[i] as u64;
+        let out1: [byte; 64] = replace(out, i *% 2, encode_nibble((b >> 4) & 15));
+        next out = replace(out1, (i *% 2) +% 1, encode_nibble(b & 15));
+    }
+    return out;
+}
+
+// Format the first 16 bytes (128 bits) of a 32-byte digest as 32 lowercase hex bytes.
+fn encode_fingerprint_32(digest: [byte; 32]) -> (result: [byte; 32]) {
+    iterate i up_to 16 carrying out: [byte; 32] = [0; 32] {
+        let b: u64 = digest[i] as u64;
+        let out1: [byte; 32] = replace(out, i *% 2, encode_nibble((b >> 4) & 15));
+        next out = replace(out1, (i *% 2) +% 1, encode_nibble(b & 15));
+    }
+    return out;
+}
+
+// Format a 32-byte digest as canonical `sha256:<64 lowercase hex>` (71 bytes).
+fn format_sha256_id(digest: [byte; 32]) -> (result: [byte; 71]) {
+    let p0: [byte; 71] = [0; 71];
+    let p1: [byte; 71] = replace(p0, 0, 115);
+    let p2: [byte; 71] = replace(p1, 1, 104);
+    let p3: [byte; 71] = replace(p2, 2, 97);
+    let p4: [byte; 71] = replace(p3, 3, 50);
+    let p5: [byte; 71] = replace(p4, 4, 53);
+    let p6: [byte; 71] = replace(p5, 5, 54);
+    let p7: [byte; 71] = replace(p6, 6, 58);
+    iterate i up_to 32 carrying out: [byte; 71] = p7 {
+        let b: u64 = digest[i] as u64;
+        let out1: [byte; 71] = replace(out, 7 +% (i *% 2), encode_nibble((b >> 4) & 15));
+        next out = replace(out1, 8 +% (i *% 2), encode_nibble(b & 15));
+    }
+    return out;
+}
+
+// Validate that every byte in a bounded slice is an ASCII hex digit.
+fn is_valid_hex(data: [byte; up_to 256]) -> (result: bool) {
+    if data.len == 0 { return false; }
+    iterate i over data carrying ok: bool = true {
+        let n: HexNibble = decode_nibble(data[i]);
+        next ok = ok && n.valid;
+    }
+    return ok;
+}

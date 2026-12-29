@@ -13,6 +13,31 @@ import rebuild_decimal as driver
 
 
 class ColdConstruction(unittest.TestCase):
+    def test_cold_range_handoff_and_outputs(self):
+        import bootstrap_gen9 as seed
+
+        evidence = gen9.SUBNORMAL.parent
+        receipt = json.loads((evidence / "cold-ranges.json").read_bytes())
+        self.assertEqual(receipt["schema"], "mncs.compiler.cold-ranges.v1")
+        handoff = {
+            "full/proof.json": gen9.digest((evidence / "cold-provider-stack.json").read_bytes()),
+            "full/self/stage3.elf": gen9.PROVIDER_STACK_SHA256,
+        }
+        for name in seed.SOURCE_PARENTS + seed.SOURCE_EMITTERS + ("c11_cycles", "specialization"):
+            proof = json.loads(gen9.RECEIPT.with_name(name + ".json").read_bytes())
+            handoff[f"fresh/.build/gen9/{name}.elf"] = proof["elf_sha256"]
+        self.assertEqual(receipt["handoff"], handoff)
+        ranges = json.loads((evidence / "constructor-operands.json").read_bytes())
+        files = json.loads((evidence / "four-writers.json").read_bytes())
+        self.assertEqual(receipt["outputs"], {
+            **{name: ranges[name]["sha256"] for name in ("project", "default", "proven")},
+            "project.c": ranges["project"]["translation_unit"],
+            "constructor": ranges["constructor"],
+            "files": files["files_sha256"],
+            "full.c": files["translation_unit_sha256"],
+            "qualification.log": ranges["qualification"],
+        })
+
     def test_provider_stack_lineage_and_memory(self):
         producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
         gen9.check_provider_stack_lineage(producer)
@@ -95,6 +120,63 @@ class ColdConstruction(unittest.TestCase):
         self.assertEqual(last, expected)
         self.assertEqual(middle, bootstrap_gen10.bridge(parent, expected))
         self.assertEqual(len(old), len(current))
+
+    def test_cold_range_source_closures(self):
+        import build_cold_ranges as cold
+
+        modules = gen9.ROOT / "bootstrap/ranges"
+        evidence = gen9.ROOT / "evidence/gen10-native"
+        ranges = json.loads((evidence / "constructor-operands.json").read_bytes())
+        files = json.loads((evidence / "four-writers.json").read_bytes())
+        self.assertEqual(files["producer_sha256"], gen9.PROVIDER_STACK_SHA256)
+        with tempfile.TemporaryDirectory() as tmp:
+            std = Path(tmp) / "std"
+            cold.stage_library(std, modules)
+            cold.check_sources(std, modules, ranges)
+            for name in ("hex.mncs", "application.mncs", "utf8_scalar.mncs", "text_utf8.mncs"):
+                with self.subTest(name=name):
+                    path = std / name
+                    data = path.read_bytes()
+                    path.write_bytes(data + b"\n")
+                    with self.assertRaisesRegex(ValueError, "range project source drift"):
+                        cold.check_sources(std, modules, ranges)
+                    path.write_bytes(data)
+            ranges["proven"]["closure"].reverse()
+            with self.assertRaisesRegex(ValueError, "proven source drift"):
+                cold.check_sources(std, modules, ranges)
+
+    def test_cold_range_helper_drift_before_execution(self):
+        import bootstrap_gen9
+        import build_cold_ranges as cold
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(subprocess, "run") as run:
+            root = Path(tmp)
+            name = bootstrap_gen9.SOURCE_PARENTS[0] + ".elf"
+            (root / name).write_bytes(b"wrong helper")
+            with self.assertRaisesRegex(ValueError, "unexpected digest"):
+                cold.stage_helpers(root, root / "staged")
+            self.assertFalse((root / "staged" / name).stat().st_mode & 0o111)
+            with self.assertRaises(FileNotFoundError):
+                cold.stage_helpers(root / "missing", root / "absent")
+            run.assert_not_called()
+
+    def test_cold_range_receipt_and_vm_drift(self):
+        import build_cold_ranges as cold
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(subprocess, "run") as run:
+            work = Path(tmp)
+            proof = work / "full/proof.json"
+            proof.parent.mkdir()
+            proof.write_bytes(b"{}")
+            vm = work / "vm"
+            vm.write_bytes(b"wrong VM")
+            with self.assertRaisesRegex(ValueError, "provider receipt drift"):
+                cold.build(vm, work)
+            proof.write_bytes(gen9.SUBNORMAL.with_name("cold-provider-stack.json").read_bytes())
+            with self.assertRaisesRegex(ValueError, "unexpected digest for vm"):
+                cold.build(vm, work)
+            self.assertFalse((work / "ranges").exists())
+            run.assert_not_called()
 
     def test_cold_provider_stack_receipt(self):
         vm, old, parent, sources, expected = bootstrap_gen10.inputs(provider_stack=True)

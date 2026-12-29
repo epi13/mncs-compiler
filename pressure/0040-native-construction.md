@@ -490,3 +490,19 @@ range run covers 76,978 executions and 5,980 additional comparisons.
 The standalone constructor checks the original source images. The raw
 emitter handles compact variants and resealed threshold cases. This
 proof does not remove the remaining bootstrap dependencies.
+
+### Isolated construction of the range constructor
+
+[Cold range replay](../tools/native_image/README.md#rebuild-the-range-constructor-in-isolation)
+now reaches a usable standalone constructor without sibling source
+checkouts or installed compiler helpers. Two overlapping runs used the
+same [handoff](../evidence/gen10-native/cold-ranges.json). The application
+run used a previous isolated build, then the fresh bootstrap reproduced
+its compiler, 30 helpers and provider proof byte for byte. The application
+run rebuilt the admitted project, both emitters and the four-writer FILES
+adapter and reproduced the checked-operand qualification log above.
+
+CP-0040 remains open. The first phase still needs the Gen-9 compiler
+and 27 helper VM archives plus three C projections. Admission and host
+C compilation remain external. The separate application phase removes
+the need to recover additional source modules from adjacent repositories.

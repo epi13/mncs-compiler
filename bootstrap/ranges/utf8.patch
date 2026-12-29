@@ -1,0 +1,213 @@
+--- a/utf8_scalar.mncs
++++ b/utf8_scalar.mncs
+@@ -20,2 +20,2 @@
+-    let window: u64 = select(view_length <= view.len, view_length, view.len);
+-    if at >= window {
++    if at >= view_length { return ScalarStep { scalar: 0, next: at, valid: false }; }
++    if at >= view.len {
+@@ -24 +24,3 @@
+-    let b0: u64 = view[at] as u64;
++    let lead: byte = view[at];
++    let b0: u64 = lead as u64;
++    let p1: u64 = at + 1;
+@@ -26 +28 @@
+-        return ScalarStep { scalar: b0 as u32, next: at + 1, valid: true };
++        return ScalarStep { scalar: b0 as u32, next: p1, valid: true };
+@@ -28,3 +30,13 @@
+-    let need: u64 = utf8_lead_need(view[at]) as u64;
+-    if need == 0 {
+-        return ScalarStep { scalar: 0, next: at + 1, valid: false };
++    let bad: ScalarStep = ScalarStep { scalar: 0, next: p1, valid: false };
++    let need: byte = utf8_lead_need(lead);
++    if need == 0 { return bad; }
++    if p1 >= view_length { return bad; }
++    if p1 >= view.len { return bad; }
++    let first: byte = view[p1];
++    if !utf8_first_continuation_valid(lead, first) { return bad; }
++    let b1: u64 = (first as u64) % 64;
++    let p2: u64 = p1 + 1;
++    // The lead contributes 5, 4 or 3 payload bits. Each continuation adds 6.
++    if need == 1 {
++        let pair: u64 = (b0 % 32) * 64 + b1;
++        return ScalarStep { scalar: pair as u32, next: p2, valid: true };
+@@ -32,10 +44,9 @@
+-    if need == 1 {
+-        if at + 1 >= window {
+-            return ScalarStep { scalar: 0, next: at + 1, valid: false };
+-        }
+-        let b1: u64 = view[at + 1] as u64;
+-        if !utf8_first_continuation_valid(view[at], view[at + 1]) {
+-            return ScalarStep { scalar: 0, next: at + 1, valid: false };
+-        }
+-        let scalar: u64 = (b0 - 192) * 64 + b1 % 64;
+-        return ScalarStep { scalar: scalar as u32, next: at + 2, valid: true };
++    if p2 >= view_length { return bad; }
++    if p2 >= view.len { return bad; }
++    let second: byte = view[p2];
++    if !is_utf8_continuation(second) { return bad; }
++    let b2: u64 = (second as u64) % 64;
++    let p3: u64 = p2 + 1;
++    if need == 2 {
++        let triple: u64 = (b0 % 16) * 4096 + b1 * 64 + b2;
++        return ScalarStep { scalar: triple as u32, next: p3, valid: true };
+@@ -43,32 +54,7 @@
+-    if need == 2 {
+-        if at + 2 >= window {
+-            return ScalarStep { scalar: 0, next: at + 1, valid: false };
+-        }
+-        if !utf8_first_continuation_valid(view[at], view[at + 1]) {
+-            return ScalarStep { scalar: 0, next: at + 1, valid: false };
+-        }
+-        let b1: u64 = view[at + 1] as u64;
+-        let b2: u64 = view[at + 2] as u64;
+-        if !is_utf8_continuation(view[at + 2]) {
+-            return ScalarStep { scalar: 0, next: at + 1, valid: false };
+-        }
+-        let scalar: u64 = (b0 - 224) * 4096 + (b1 % 64) * 64 + b2 % 64;
+-        return ScalarStep { scalar: scalar as u32, next: at + 3, valid: true };
+-    }
+-    if at + 3 >= window {
+-        return ScalarStep { scalar: 0, next: at + 1, valid: false };
+-    }
+-    if !utf8_first_continuation_valid(view[at], view[at + 1]) {
+-        return ScalarStep { scalar: 0, next: at + 1, valid: false };
+-    }
+-    let c1: u64 = view[at + 1] as u64;
+-    let c2: u64 = view[at + 2] as u64;
+-    let c3: u64 = view[at + 3] as u64;
+-    if !is_utf8_continuation(view[at + 2]) {
+-        return ScalarStep { scalar: 0, next: at + 1, valid: false };
+-    }
+-    if !is_utf8_continuation(view[at + 3]) {
+-        return ScalarStep { scalar: 0, next: at + 1, valid: false };
+-    }
+-    let wide: u64 = (b0 - 240) * 262144 + (c1 % 64) * 4096 + (c2 % 64) * 64 + c3 % 64;
+-    return ScalarStep { scalar: wide as u32, next: at + 4, valid: true };
++    if p3 >= view_length { return bad; }
++    if p3 >= view.len { return bad; }
++    let third: byte = view[p3];
++    if !is_utf8_continuation(third) { return bad; }
++    let b3: u64 = (third as u64) % 64;
++    let wide: u64 = (b0 % 8) * 262144 + b1 * 4096 + b2 * 64 + b3;
++    return ScalarStep { scalar: wide as u32, next: p3 + 1, valid: true };
+--- a/text_utf8.mncs
++++ b/text_utf8.mncs
+@@ -48,2 +48,5 @@
+-        let active: bool = state.low < state.high && !state.found;
+-        let midpoint: u64 = select(active, (state.low + state.high) / 2, 0);
++        let lo: u64 = state.low;
++        let hi: u64 = state.high;
++        if lo >= hi { return value; }
++        let midpoint: u64 = lo + (hi - lo) / 2;
++        if midpoint >= keys.len { return value; }
+@@ -51,9 +54,7 @@
+-        let updated: UnicodeMappingSearch = match select(active, 1, 0) {
+-            0 => state,
+-            _ => match select(value < key, 1, 0) {
+-                1 => UnicodeMappingSearch { ..state, high: midpoint },
+-                _ => match select(value > key, 1, 0) {
+-                    1 => UnicodeMappingSearch { ..state, low: midpoint + 1 },
+-                    _ => UnicodeMappingSearch { ..state, found: true, mapped: mapped[midpoint] }
+-                }
+-            }
++        if key == value {
++            if midpoint >= mapped.len { return value; }
++            return mapped[midpoint];
++        }
++        let updated: UnicodeMappingSearch = match select(value < key, 1, 0) {
++            1 => UnicodeMappingSearch { ..state, high: midpoint },
++            _ => UnicodeMappingSearch { ..state, low: midpoint + 1 }
+@@ -99,17 +100,27 @@
+-let initial: UnicodeMappingSearch = UnicodeMappingSearch { low: 0, high: starts.len, found: false, mapped: 0 };
+-iterate step up_to 12 carrying state: UnicodeMappingSearch = initial {
+-let active: bool = state.low < state.high && !state.found;
+-let midpoint: u64 = select(active, (state.low + state.high) / 2, 0);
+-let start: u64 = starts[midpoint];
+-let updated: UnicodeMappingSearch = match select(active, 1, 0) {
+-0 => state,
+-_ => match select(value < start, 1, 0) {
+-1 => UnicodeMappingSearch { ..state, high: midpoint },
+-_ => UnicodeMappingSearch { ..state, low: midpoint + 1, mapped: midpoint + 1 }
+-}
+-};
+-next state = updated;
+-}
+-let has_candidate: bool = state.mapped > 0;
+-let candidate: u64 = select(has_candidate, state.mapped - 1, 0);
+-return select(has_candidate && value <= ends[candidate], properties[candidate], 0);
++    let initial: UnicodeMappingSearch = UnicodeMappingSearch { low: 0, high: starts.len, found: false, mapped: 0 };
++    iterate step up_to 12 carrying state: UnicodeMappingSearch = initial {
++        let lo: u64 = state.low;
++        let hi: u64 = state.high;
++        if lo >= hi {
++            if lo == 0 { return 0; }
++            let candidate: u64 = lo - 1;
++            if candidate >= ends.len { return 0; }
++            if candidate >= properties.len { return 0; }
++            if value > ends[candidate] { return 0; }
++            return properties[candidate];
++        }
++        let midpoint: u64 = lo + (hi - lo) / 2;
++        if midpoint >= starts.len { return 0; }
++        let updated: UnicodeMappingSearch = match select(value < starts[midpoint], 1, 0) {
++            1 => UnicodeMappingSearch { ..state, high: midpoint },
++            _ => UnicodeMappingSearch { ..state, low: midpoint + 1 }
++        };
++        next state = updated;
++    }
++    let insertion: u64 = state.low;
++    if insertion == 0 { return 0; }
++    let candidate: u64 = insertion - 1;
++    if candidate >= ends.len { return 0; }
++    if candidate >= properties.len { return 0; }
++    if value > ends[candidate] { return 0; }
++    return properties[candidate];
+@@ -724,0 +736 @@
++    let pos: u64 = state.output_length;
+@@ -726 +738 @@
+-        if state.output_length + 1 > 192 { return LowercaseBuild { ..state, valid: false }; }
++        if pos > 191 { return LowercaseBuild { ..state, valid: false }; }
+@@ -729,2 +741,2 @@
+-            bytes: replace(state.bytes, state.output_length, scalar as byte),
+-            output_length: state.output_length + 1
++            bytes: replace(state.bytes, pos, scalar as byte),
++            output_length: pos + 1
+@@ -734 +746 @@
+-        if state.output_length + 2 > 192 { return LowercaseBuild { ..state, valid: false }; }
++        if pos > 190 { return LowercaseBuild { ..state, valid: false }; }
+@@ -737 +749 @@
+-        let with_first: [byte; 192] = replace(state.bytes, state.output_length, first);
++        let with_first: [byte; 192] = replace(state.bytes, pos, first);
+@@ -740,2 +752,2 @@
+-            bytes: replace(with_first, state.output_length + 1, second),
+-            output_length: state.output_length + 2
++            bytes: replace(with_first, pos + 1, second),
++            output_length: pos + 2
+@@ -745 +757 @@
+-        if state.output_length + 3 > 192 { return LowercaseBuild { ..state, valid: false }; }
++        if pos > 189 { return LowercaseBuild { ..state, valid: false }; }
+@@ -749,2 +761,2 @@
+-        let with_first: [byte; 192] = replace(state.bytes, state.output_length, first);
+-        let with_second: [byte; 192] = replace(with_first, state.output_length + 1, second);
++        let with_first: [byte; 192] = replace(state.bytes, pos, first);
++        let with_second: [byte; 192] = replace(with_first, pos + 1, second);
+@@ -753,2 +765,2 @@
+-            bytes: replace(with_second, state.output_length + 2, third),
+-            output_length: state.output_length + 3
++            bytes: replace(with_second, pos + 2, third),
++            output_length: pos + 3
+@@ -757 +769 @@
+-    if state.output_length + 4 > 192 { return LowercaseBuild { ..state, valid: false }; }
++    if pos > 188 { return LowercaseBuild { ..state, valid: false }; }
+@@ -762,3 +774,3 @@
+-    let with_first: [byte; 192] = replace(state.bytes, state.output_length, first);
+-    let with_second: [byte; 192] = replace(with_first, state.output_length + 1, second);
+-    let with_third: [byte; 192] = replace(with_second, state.output_length + 2, third);
++    let with_first: [byte; 192] = replace(state.bytes, pos, first);
++    let with_second: [byte; 192] = replace(with_first, pos + 1, second);
++    let with_third: [byte; 192] = replace(with_second, pos + 2, third);
+@@ -767,2 +779,2 @@
+-        bytes: replace(with_third, state.output_length + 3, fourth),
+-        output_length: state.output_length + 4
++        bytes: replace(with_third, pos + 3, fourth),
++        output_length: pos + 4

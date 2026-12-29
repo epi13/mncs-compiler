@@ -1186,3 +1186,37 @@ subnormal parent. From the compiler root run
 python3 -B tools/native_image/check_binary32_signed.py "$BASELINE" --orders --baseline
 python3 -B tools/native_image/check_binary32_signed.py "$CURRENT" --orders
 ```
+
+### Rebuild the range constructor in isolation
+
+On Linux AMD64, from the compiler repository root, set VM to the
+absolute path of the admission executable pinned by
+`evidence/gen10-native/cold-provider-stack.json`. Use a new directory
+under a private, executable filesystem with room for the compiler builds.
+
+```bash
+work=$(mktemp -d)
+bash tools/check_cold_ranges.sh "$VM" "$work/build"
+```
+
+To continue a completed `check_cold_construction.sh --provider-stack`
+run once, use the existing work directory instead.
+
+```bash
+bash tools/check_cold_ranges.sh --from-cold "$VM" "$existing_work"
+```
+
+The second phase checks the provider proof, compiler and 30 helper
+executables against repository receipts. It creates `application/` and
+`ranges/` and refuses to reuse them. Keep the work directory private
+throughout. The application tree contains neither Gen-9 archives nor
+sibling checkouts. Its project and emitters use the reconstructed UTF-8
+modules described in [the bootstrap notes](../../bootstrap/ranges/README.md).
+The FILES adapter uses the earlier source library.
+
+Inspect `ranges/constructor` and `ranges/qualification.log` after success.
+The command verifies the linked constructor and compares the complete
+test log digest. See [the recorded handoff and outputs](../../evidence/gen10-native/cold-ranges.json).
+This is a reproducibility check with pinned binary identities. It still
+requires the archived bootstrap inputs for the first phase, the admission
+VM, Python, GCC, Clang and the matching host toolchain.
