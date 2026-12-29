@@ -242,3 +242,12 @@ checks the overlap and appends only unseen bytes. Reusing a child slot
 starts fresh offsets. Reap retires the guest handle. Reservations and
 existing page descriptors stay live for the rest of the run, so the
 12288-cell VM pool still bounds combined capture and guest state.
+
+The same `--stream` invocation also exercises all four owned child slots.
+Each writer receives its own stdin tag and emits two 1152-byte stdout
+chunks. The last byte encodes the writer and round plus five random
+bits. All four writers must receive their respective bytes back through
+the guest before they can finish. The guest reaps them in reverse order.
+The overflow case requests a fifth child with zero capture limits.
+The VM charges the attempt, refuses it before dispatch and cancels and
+reaps all four live children.

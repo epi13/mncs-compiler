@@ -266,3 +266,18 @@ python3 -B tools/process_runtime/check_frame.py "$FILES" "$VM_REPO" "$OVERLAY_LI
 The pure guest exercises both outcomes at the last of eight guards and
 checks that 17 block parameters are rejected. The live stream suite
 exercises the fallback with a loop, two writers and three guards.
+
+### Sharing entry-block field reads
+
+When the earlier layouts fail and the original program exceeds 128
+instructions, the source-image builder retries the remapped frame with
+field sharing. Only single-input record projections in the function's
+entry block qualify. The key combines the permanent source slot and
+field ordinal in a range disjoint from integer literal keys. Two reads
+of different fields or different records remain distinct. Each function
+gets a fresh table. No HostCall is removed or reordered.
+
+The four-writer [streaming fixture](../tools/process_runtime/four.mncs)
+uses separate requests derived from one record. It checks the repeated
+projections through live execution with distinct stdin tags. The compact
+format still allows at most 128 instructions in a 4096-byte image.

@@ -1,0 +1,62 @@
+mncs 0.19;
+
+// Only bytes observed from four running children can release their writers.
+module mncs.compiler.live.four;
+
+use mncs.std.process.v1 as proc;
+
+fn default_envelope() -> (result: proc.ProcessResourceEnvelope) {
+    return proc.ProcessResourceEnvelope {
+        memory_high_bytes: 0,
+        memory_max_bytes: 0,
+        swap_max_bytes: 0,
+        has_swap_max: false,
+        process_max: 0
+    };
+}
+
+fn collect(
+    program: [byte; up_to 1024],
+    arg0: [byte; up_to 1024],
+    cwd: [byte; up_to 1024],
+    deadline_ms: u64
+) -> (result: u64)
+    capability process_capability
+    effect process_run authorized_by process_capability
+{
+    let req: proc.ProcessRequest = proc.ProcessRequest {
+        program: program,
+        argv: [arg0],
+        argv_count: 1,
+        current_dir: cwd,
+        environment: [],
+        environment_count: 0,
+        resources: default_envelope(),
+        stdin: [97],
+        stdin_chunks: [],
+        stdin_chunk_count: 0,
+        stdout_limit: 2304,
+        stderr_limit: 0,
+        deadline_ms: deadline_ms
+    };
+    let a: proc.ProcessStartResult = proc.start(req);
+    let b: proc.ProcessStartResult = proc.start(proc.ProcessRequest { ..req, stdin: [98] });
+    let c: proc.ProcessStartResult = proc.start(proc.ProcessRequest { ..req, stdin: [99] });
+    let d: proc.ProcessStartResult = proc.start(proc.ProcessRequest { ..req, stdin: [100] });
+    let gate: proc.ProcessRequest = proc.ProcessRequest { ..req, stdout_limit: 0 };
+    iterate i up_to 2 carrying n: u64 = 0 {
+        let _wait: proc.ProcessResult = proc.run(proc.ProcessRequest { ..gate, stdin: [119,i as byte] });
+        let x: proc.ProcessStreamObservation = proc.observe_stream(a.handle);
+        let y: proc.ProcessStreamObservation = proc.observe_stream(b.handle);
+        let z: proc.ProcessStreamObservation = proc.observe_stream(c.handle);
+        let t: proc.ProcessStreamObservation = proc.observe_stream(d.handle);
+        let _send: proc.ProcessResult = proc.run(proc.ProcessRequest { ..gate,
+            stdin: [114,i as byte,x.stdout[0][1151],y.stdout[0][1151],z.stdout[0][1151],t.stdout[0][1151]] });
+        next n = n+1152;
+    }
+    let _q: proc.ProcessStreamObservation = proc.reap_stream(d.handle);
+    let _r: proc.ProcessStreamObservation = proc.reap_stream(c.handle);
+    let _s: proc.ProcessStreamObservation = proc.reap_stream(b.handle);
+    let _u: proc.ProcessStreamObservation = proc.reap_stream(a.handle);
+    return n;
+}

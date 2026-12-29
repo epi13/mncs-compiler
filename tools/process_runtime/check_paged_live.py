@@ -1,4 +1,4 @@
-"""Sealed lifecycle result layouts with two directly granted live writers."""
+"""Sealed lifecycle result layouts with two or four directly granted live writers."""
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -8,6 +8,30 @@ import sys
 import tempfile
 
 from check import build, process_rows, seq
+
+
+def check_fields(image, overflow):
+    nf, nb, tag = struct.unpack_from("<3H", image, 40)
+    assert tag == 32768 + (121 if overflow else 120)
+    code = 52 + 14 * nf + 24 * nb
+    args = code + 18 * (tag & 32767)
+    records = []
+    reads = {}
+    for at in range(code, args, 18):
+        op, dst, base, _, _, _, field, argc, _, _, offset, _, _ = struct.unpack_from("<8B5H", image, at)
+        if op == 18 and records and base == records[0][0]:
+            assert field not in reads
+            reads[field] = dst
+        if op == 16 and argc == 13:
+            records.append((dst, struct.unpack_from("<13H", image, args + 2 * offset)))
+            if len(records) == 5:
+                break
+    # Original request, three stdin overrides, then a zero-limit gate.
+    assert len(records) == 5 and set(reads) == set(range(13))
+    assert len({fields[7] for _, fields in records}) == 5
+    for index, (_, fields) in enumerate(records[1:], 1):
+        changed = {i for i in reads if fields[i] != reads[i]}
+        assert changed == ({10} if index == 4 else {7})
 
 
 def check_scratch(image):
@@ -51,7 +75,10 @@ with tempfile.TemporaryDirectory() as tmp:
     cases = ["live", "denied", "unknown", "budget", "cancel"]
     if stream:
         cases.extend(["mixed", "paired", "separate", "frame"])
+        cases = ["four", "overflow", "fields"] + cases
+        build(root / "four-writers", "four.c")
     for case in cases:
+        target = root / "progress"
         work = root / case
         work.mkdir(mode=0o700)
         guest = root / "guest.mncs"
@@ -73,21 +100,30 @@ with tempfile.TemporaryDirectory() as tmp:
             text = text.replace("[page][pos]", "[0][1151]").replace(
                 "        let page: u64 = (end-1)/4096;\n        let pos: u64 = (end-1)%4096;",
                 "        if x.stdout[0].len != 1152 { return 3; }")
-            if case in ("separate", "frame"):
+            if case in ("separate", "frame", "fields"):
                 text = text.replace("        let _send:", "        if y.stderr[0].len != 1152 { return 4; }\n        let _send:")
             if case == "paired":
                 text = text.replace("x.stdout[0].len != 1152", "x.stdout[0].len != 1152 || y.stderr[0].len != 1152")
             if case == "mixed":
                 text = text.replace("        let x:", "        let snap: proc.ProcessPagedObservation = proc.observe_pages(a.handle);\n        let x:")
                 text = text.replace("        if x.stdout[0].len != 1152 { return 3; }\n", "")
+        module = "mncs.vm.live.paged_rounds"
+        if case in ("four", "overflow"):
+            target = root / "four-writers"
+            module = "mncs.compiler.live.four"
+            text = Path(__file__).with_name("four.mncs").read_text()
+            if case == "overflow":
+                text = text.replace("    iterate i", "    let fifth: proc.ProcessStartResult = proc.start(gate);\n    iterate i")
         image = work / "guest.bin"
-        compile_guest = [compiler, "mncs:0.2:function:mncs.vm.live.paged_rounds::collect", image,
+        compile_guest = [compiler, f"mncs:0.2:function:{module}::collect", image,
                          library / "std/process.mncs", guest]
-        if case == "frame":
+        if case in ("frame", "fields"):
             text = text.replace("        let _send:", "        if x.stdout.len != 1 { return 5; }\n        let _send:")
-            # A fourth guard exceeds the instruction limit even after sharing.
+        if case == "fields":
+            text = text.replace("        let _send:", "        if y.stderr.len != 1 { return 6; }\n        let _send:")
+            # A fifth guard still exceeds the compact instruction limit.
             guest.write_text(text.replace("        let _send:",
-                                          "        if y.stderr.len != 1 { return 6; }\n        let _send:"))
+                                          "        if y.stderr[0].len == 0 { return 7; }\n        let _send:"))
             refused = subprocess.run(compile_guest, timeout=30)
             assert refused.returncode == 1 and not image.exists()
         guest.write_text(text)
@@ -95,6 +131,8 @@ with tempfile.TemporaryDirectory() as tmp:
         raw = bytearray(image.read_bytes())
         image.unlink()
         starts = process_rows(raw, 33)
+        if case in ("four", "overflow"):
+            check_fields(raw, case == "overflow")
         if case == "frame":
             assert raw[8:40].hex() == "44bc645d2544b730a6d34a815f813260c834cf3ed2d01ebb275004a1a8e5c0ec"
             nf, nb, tag = struct.unpack_from("<3H", raw, 40)
@@ -105,6 +143,9 @@ with tempfile.TemporaryDirectory() as tmp:
             assert sum(start == 16 and 0 < count <= 16 for start, count in params) == 15
             code = blocks + 24 * nb
             assert all(raw[code + 18*i + 1] >= 32 for i in range(128))
+        if case == "fields":
+            assert raw[8:40].hex() == "7314d203774ba2bf1dbff3dd65df5eb30633e51cf77c9ddbb0aa90d8f5926b2f"
+            assert struct.unpack_from("<H", raw, 44)[0] == 32768 + 123
         if case == "separate":
             check_scratch(raw)
             assert raw[8:40].hex() == "0c89f6b46352b3b18a769ede5d0f97131d53e5c07f998d011d98f7ba7e7f6d66"
@@ -141,7 +182,26 @@ with tempfile.TemporaryDirectory() as tmp:
         trace = [e["provenance"] for e in events]
         print(case, raw[8:40].hex(), values, len(events), flush=True)
         assert all(e["target"] == str(target) for e in events)
-        if case in ("live", "mixed", "paired", "separate", "frame"):
+        if case in ("four", "overflow"):
+            assert sum("start:status=Running:has_handle=true" in e for e in trace) == 4
+            assert sum("process_reap:" in e and "cleanup=Some(true)" in e for e in trace) == 4
+            if case == "overflow":
+                # The attempted fifth start costs a VM effect but never reaches the provider.
+                assert values == [7, 13] and len(trace) == 12
+                assert sum("process_cancel:" in e for e in trace) == 4
+                assert not list(work.glob("reply-*"))
+            else:
+                assert values == [0, 20, 2304] and len(trace) == 20
+                assert sum("process_observe:status=Running" in e for e in trace) == 8
+                assert sum("process:exit=Some(0)" in e for e in trace) == 4
+                for letter in "abcd":
+                    assert (work / f"done-{letter}").read_bytes() == bytes([1])
+                for round_id in range(2):
+                    for slot, letter in enumerate("abcd"):
+                        data = (work / f"reply-{letter}{round_id}").read_bytes()
+                        assert len(data) == 1 and data[0] & 7 == round_id * 4 + slot
+            continue
+        if case in ("live", "mixed", "paired", "separate", "frame", "fields"):
             extra = 4 if case == "mixed" else 0
             assert values == [0, 20 + extra, 4608]
             assert sum("process_observe:status=Running" in e for e in trace) == 8 + extra

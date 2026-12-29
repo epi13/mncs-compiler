@@ -199,3 +199,19 @@ captured data, decodes ordered stdin chunks and supervises overlapping
 children. The compact image path handles short functions with high SSA
 IDs. The direct source tests verify both a split and an unsplit pair.
 General C11 HostCalls under MNCS-LANG-6EADB5B43079 remain separate.
+
+## Incremental observations with four distinct requests
+
+The [Linux replay](../evidence/gen10-native/four-writers.json) advances
+MNCS-LANG-7181F1DBC345 beyond the earlier snapshot limit. With the
+[stream profile](../tools/process_runtime/README.md#sealed-incremental-output),
+the guest consumes two 1152-byte stdout chunks per child. Each writer
+validates both random challenges before recording completion, and the
+guest reaps all four in reverse order. A fifth start with zero capture
+limits fails before dispatch and triggers cleanup of the original four.
+
+Sharing immutable entry-block projections reduced the four-writer
+guest to 120 instructions. The previous serializer refused this source.
+The test uses the patched Linux provider, a sealed compiler profile and
+a 12288-cell VM pool. It does not establish unrestricted capture,
+portable readiness, or general C11 HostCalls. CP-0019 remains open.

@@ -32,6 +32,7 @@ def closure(std, sources=False):
         files = apply_delta(files, (ROOT / "bootstrap/gen10/compact-literals.patch").read_bytes())
         files = apply_delta(files, (ROOT / "bootstrap/gen10/compact-slots.patch").read_bytes())
         files = apply_delta(files, (ROOT / "bootstrap/gen10/compact-frame.patch").read_bytes())
+        files = apply_delta(files, (ROOT / "bootstrap/gen10/compact-fields.patch").read_bytes())
     return files
 
 
