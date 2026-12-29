@@ -1,5 +1,4 @@
 """Check finite default coverage, dispatch sharing, payload scope and lazy traps."""
-from collections import Counter
 import json
 from pathlib import Path
 import re
@@ -7,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 
+if len(sys.argv) not in (2, 4, 5):
+    raise SystemExit("usage: check_finite_default.py CLI [SERVICE BASELINE [RIGHTS]]")
 cli = sys.argv[1]
 fixture = Path(__file__).with_name("finite_default.mncs")
 backends = ("mncs-research-bytecode", "mncs-c11", "mncs-llvm-ir",
@@ -79,32 +80,29 @@ with tempfile.TemporaryDirectory() as tmp:
         exercise(root, fixture, [case("proofs.defaults", name) for name in expected], expected)
 
         service = Path(sys.argv[2])
-        original = (service / "src/svc/lifecycle.mncs").read_text()
-        original = original.replace("mncs 0.13;", "mncs 0.19;")
+        baseline = Path(sys.argv[3])
+        original = (baseline / "src/svc/lifecycle.mncs").read_text()
+        reduced = (service / "src/svc/lifecycle.mncs").read_text()
+        if reduced.count("_ =>") != 14:
+            raise SystemExit("Expected production default arms in all lifecycle decisions")
         tables = []
-
-        def compact(match):
+        for match in re.findall(r"return match s\.phase \{(.*?)\n    \};", original, re.S):
             arms = [line.strip().removesuffix(",").split(" => ", 1)
-                    for line in match[1].splitlines() if line.strip()]
-            if len(arms) != 9 or len(dict(arms)) != 9:
-                raise SystemExit("Unexpected lifecycle phase set")
+                    for line in match.splitlines() if line.strip()]
+            if len(arms) != 9 or len(dict(arms)) != 9 or "_" in dict(arms):
+                raise SystemExit("Expected nine explicit reference phases")
             tables.append(dict(arms))
-            default, count = Counter(value for _, value in arms).most_common(1)[0]
-            if count < 2:
-                raise SystemExit("Expected a shared lifecycle verdict")
-            keep = [f"{variant} => {value}" for variant, value in arms if value != default]
-            return "return match s.phase { " + ", ".join(keep + ["_ => " + default]) + " };"
-
-        reduced = re.sub(r"return match s\.phase \{(.*?)\n    \};", compact, original, flags=re.S)
         functions = re.findall(r"fn (\w+)\(s: Svc(, reason: u64)?\) -> \(result: (Transition|bool)\)",
                                original)
         if len(tables) != len(functions) or len(tables) != 14:
             raise SystemExit("Expected fourteen lifecycle decisions")
-        corpus = json.loads((service / "tests/corpora/lifecycle.json").read_bytes())
+        corpus = json.loads((baseline / "tests/corpora/lifecycle.json").read_bytes())
         cases = corpus["cases"]
         expected = {c["id"]: ("returned", c["expected"]) for c in cases}
         # Pack all acceptance and predicate bits for each phase. Derive the
         # oracle from explicit arms, independently of the compressed matches.
+        if len(expected) != 3:
+            raise SystemExit("Expected the three reference lifecycle cases")
         for phase in tables[0]:
             name = "phase_" + phase.lower()
             terms = []
@@ -128,8 +126,8 @@ with tempfile.TemporaryDirectory() as tmp:
         path.write_text(reduced)
         exercise(root, path, cases, expected)
 
-    if len(sys.argv) > 3:
-        language = Path(sys.argv[3]) / "language"
+    if len(sys.argv) > 4:
+        language = Path(sys.argv[4]) / "language"
         policy = (language / "rights_policy.mncs").read_text().replace("mncs 0.6;", "mncs 0.19;")
         # Exercise defaults inside nested matches on a second real consumer.
         for common, exception in (("Review", "Blocking"), ("Finding", "None")):

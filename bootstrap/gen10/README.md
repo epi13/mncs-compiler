@@ -1427,8 +1427,9 @@ checks explicit variants, payload fields, exhaustiveness and result types.
 A declared underscore variant always takes precedence, including in older
 profiles. Integer and boolean match rules are unchanged.
 
-Run `python3 check_finite_default.py /path/to/mncs /path/to/mncs-service /path/to/mncs-rights-provenance`
-with Service `0b79baf` and Rights `1aaad66`. The test translates repeated
-verdicts in temporary copies. It checks all nine phases against fourteen
-explicit lifecycle decisions, the original lifecycle corpus and both Rights
-policy corpora. The source repositories retain their explicit arms.
+Run `python3 check_finite_default.py CLI SERVICE BASELINE RIGHTS` with
+the Gen-10 executable, Service `ca3360e`, the explicit-arm Service baseline
+`0b79baf` and Rights `1aaad66`. The test executes the published Service
+lifecycle module with appended probes for all nine phases and fourteen
+decisions. The baseline supplies the independent verdicts and original
+lifecycle corpus. The two Rights corpora still use a temporary translation.

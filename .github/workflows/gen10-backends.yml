@@ -118,13 +118,20 @@ jobs:
         with:
           repository: epi13/mncs-service
           ref: 0b79baf31826cfa5a8c9b3c80e5991c717203d72
-          path: service
+          path: service-baseline
           sparse-checkout: |
             src/svc
             tests/corpora
           persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-service
+          ref: ca3360e468b91865a4a87a9817b7daa8f2653806
+          path: service
+          sparse-checkout: src/svc
+          persist-credentials: false
       - name: Check finite defaults across all Service phases and Rights severity levels
-        run: python3 compiler/bootstrap/gen10/check_finite_default.py bootstrap/target/debug/mncs service rights
+        run: python3 compiler/bootstrap/gen10/check_finite_default.py bootstrap/target/debug/mncs service service-baseline rights
       - name: Check unsigned decoder arithmetic and bounds on all five backends
         run: python3 compiler/bootstrap/gen10/check_decoder_backends.py bootstrap/target/debug/mncs
       - name: Check bitwise interval enclosure and bytecode traps
