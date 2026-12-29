@@ -1,0 +1,41 @@
+mncs 0.19;
+module proofs.process_input;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+
+record ApplicationContext {
+    application_identity: [byte; 32],
+    argv: [[byte; up_to 1024]; up_to 256],
+    argv_count: u64,
+    environment: [app.EnvironmentEntry; up_to 256],
+    environment_count: u64,
+    current_dir: [byte; up_to 1024],
+    stdin: [byte; up_to 4096]
+}
+record PagedApplicationExit {
+    exit_code: i64, stderr: [byte; up_to 1024], stdout: [[byte; up_to 4096]; up_to 1024]
+}
+
+fn run(ctx: ApplicationContext) -> (result: PagedApplicationExit)
+    capability copier
+    effect process_run authorized_by copier
+{
+    let limits: proc.ProcessResourceEnvelope = proc.ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    let marker: [byte; up_to 4096] = [255, 0, 13];
+    let chunks: [[byte; up_to 4096]; 2] = [marker, ctx.stdin];
+    let count: u64 = select(ctx.argv_count == 1, 0, 2);
+    let request: proc.ProcessRequest = proc.ProcessRequest {
+        program: ctx.argv[0], current_dir: ctx.current_dir,
+        argv: [], argv_count: 0, environment: [], environment_count: 0,
+        resources: limits, stdin: ctx.stdin, stdin_chunks: chunks[0..count], stdin_chunk_count: count,
+        stdout_limit: 8195, stderr_limit: 1024, deadline_ms: 10000
+    };
+    let result: proc.ProcessCapture = process_run(request);
+    if !result.success || !result.has_exit_code || result.exit_code != 0 || result.timed_out
+        || result.stdout_truncated || result.stderr_truncated || result.stderr.len != 0 {
+        return PagedApplicationExit { exit_code: 1, stderr: [69], stdout: [] };
+    }
+    return PagedApplicationExit { exit_code: 0, stderr: [], stdout: result.stdout };
+}

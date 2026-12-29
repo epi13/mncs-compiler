@@ -1127,3 +1127,37 @@ callee interface, implementation, effect and capability changes (CP-0027).
 The gate requires named tests to pass even if Cargo accepts an empty
 filter. These tests do not measure application build latency or parse
 reuse after trivia edits.
+
+### Bounded child stdin and paged output
+
+For Commons `MNCS-LANG-9342C3B5FB80`, use Profile 0.19 and a Stdlib
+with `mncs.std.process.v1.ProcessCapture` (tested with `f04c01f`). Run
+the following from the compiler checkout on Linux with a user systemd
+session and cgroup v2.
+
+```sh
+python3 bootstrap/gen10/check_process_input.py /path/to/mncs ../mncs-stdlib/library
+```
+
+[The MNCS entry](process_input.mncs) takes a 4096-byte application input
+and passes it to a child through `ProcessRequest.stdin`. The fixture
+uses only `--grant-process copier=/usr/bin/cat`, an empty environment,
+a 10-second deadline and explicit stdout and stderr limits. The first
+case reproduces the reported 1158-byte size with synthetic binary data.
+The continuation cases append a three-byte marker and another copy of
+the input through `stdin_chunks`. The driver compares all 2319 or 8195
+returned bytes, including zero bytes and page boundaries. It also checks
+missing authority and a 4097-byte application input are refused.
+
+The application input limit is independent of the child request capacity.
+The latter admits one 4096-byte prefix plus up to 256 nonempty 4096-byte
+continuations. In the patched Language export run
+
+```sh
+cargo test --locked -p mncs-embed --test process_lifecycle \
+  process_stdin_streams_the_full_mncs_capacity_without_loss_or_reordering -- --exact
+```
+
+This checks a digest across all 1,052,672 bytes and rejects an excess
+byte, mismatched count and empty continuation. Input is assembled before
+launch. Neither test certifies interactive streaming or Forge adoption.
