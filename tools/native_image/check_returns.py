@@ -16,9 +16,15 @@ from check_values import MASK, start
 # compiled with 99653a9 before generic calls were serializable.
 SPECIALIZED = ("distinct", "inverted", "shared", "swapped", "inferred")
 
-SNAPSHOTS = ("literal_gap", "literal_full", "gap", "projected", "crowded", "rounds", "alias", "held", "across", "branch", "literals", "repeated_view")
+SNAPSHOTS = ("capture_record", "capture_rows", "capture_full", "literal_gap", "literal_full", "gap", "projected", "crowded", "rounds", "alias", "held", "across", "branch", "literals", "repeated_view")
 
 PINS = {
+    "capture_record": ("0dc01424d33e5b204d4a90e2c615acc49c7cee4608542f22ac9505a460aa40b1",
+                       "8f5d3cd1edf3bee63c07119c6627f2b16718dcd3a92066dc78fd1f485a80d4cb"),
+    "capture_rows": ("43cb3c0b2e8f5f575ed9288d9ed954f28818def3cf3be1f6f6008c7ffc403525",
+                       "b0eab47afb4fd2b0c4a6776f27915acfcaa3d261af18c66a948efd3e7828bb68"),
+    "capture_full": ("dd28680f83d6aa95b6408aa5d16a41b0e97e05b816c00bb46e48c69e46bab7cb",
+                       None),
     "literal_gap": ("35880900fdad5203e9db2255d24d24c8d5f125afcab606649d450aee508955f8",
                     "fb494a9b6783f6b820ee9a382a9ada8e462f3b9e4a664cbf12274c1b8ad747de"),
     "literal_full": ("3819d9f60ac77972d31b4ddd0f5897b834124c4b692331b4331eaa5cf43017d1",
@@ -161,6 +167,8 @@ def oracle(name, a, b):
         x, y, z, w = a & 255, b & 255, (a ^ b) & 255, (a+b) & 255
         if name == "projected":
             return x*31+y*17+z
+        if name in ("capture_record", "capture_rows"):
+            return y*31+x*17+z*5+x+(y if name == "capture_record" else 0)
         if name == "literal_gap":
             return y*31+x*17+z*5+y+x
         if name == "gap":
@@ -625,7 +633,9 @@ def main():
         check_generic_pages(args.files, root, emit, args)
         for name, (pin, elf) in PINS.items():
             providers = []
-            if name in ("literal_gap", "literal_full"):
+            if name.startswith("capture_"):
+                module = "native_capture_gap"
+            elif name in ("literal_gap", "literal_full"):
                 module = "native_literal_gap"
             elif name in ("gap", "projected", "crowded"):
                 module = "native_gap"

@@ -789,3 +789,21 @@ The range-proving ELF is 1831 bytes. Default lowering produces 1931
 bytes. The `literal_full` control keeps the middle snapshot live and
 must return status 4 without publishing a file even with its correct
 pin `3819d9f60ac77972d31b4ddd0f5897b834124c4b692331b4331eaa5cf43017d1`.
+
+### Nested captures in expired storage
+
+The paired return gate checks `capture_record` and `capture_rows` against
+the input bytes, including the original source and its surviving neighbor.
+Both image formats must refuse `capture_full`. To replay the matrix case
+directly with a fresh destination, run
+
+```sh
+env PATH='' ./exports/ranges/constructor tests/fixtures/native_capture_gap.mncs \
+    mncs:0.2:function:mncs.compiler.live.native_capture_gap::capture_rows \
+    43cb3c0b2e8f5f575ed9288d9ed954f28818def3cf3be1f6f6008c7ffc403525 ./rows.elf
+```
+
+The allocation uses physical words. Each repeated payload needs two header
+words and one data word. A normal payload needs one header word plus its
+contents. The destination must follow all captured sources so a forward
+copy cannot overwrite unread data.

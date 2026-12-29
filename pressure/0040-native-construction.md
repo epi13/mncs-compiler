@@ -343,3 +343,19 @@ Keeping the middle result live too must refuse the same allocation.
 Run `tools/native_image/check_returns.py` with the files compiler, default
 emitter and `--proven-emitter` for both standard and compact forms. This
 still uses the pinned parent to build the source constructor.
+
+### Reusing interior storage for nested captures
+
+The constructor now accounts for scalar fields, nested headers, compact
+repetitions and captured payloads before choosing a free span. Row
+sequences also reserve their two header words. Forward copies require
+the destination to start above every captured source. A live projected
+view still protects its entire span.
+
+In `tests/fixtures/native_capture_gap.mncs`, a 12-word source and a live
+16-word neighbor surround an expired 16-word result. A nested record
+needs 14 words and a one-row matrix needs 15. Keeping the middle result
+live leaves only four words and must fail. See the
+[constructor receipt](../evidence/gen10-native/constructor-captures.json).
+The fixed 48-word frame, forward-copy restriction and need for a parent
+compiler and host toolchain remain.

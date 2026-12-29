@@ -1,0 +1,34 @@
+mncs 0.19;
+module mncs.compiler.live.native_capture_gap;
+
+record Packet { data: [byte;12], last: byte }
+
+fn small(x: u64) -> (result: [byte;12]) { return [x as byte;12]; }
+fn fill(x: u64) -> (result: [byte;16]) { return [x as byte;16]; }
+
+fn capture_record(a: u64, b: u64) -> (result: u64) {
+    let x: [byte;12] = small(a);
+    let y: [byte;16] = fill(b);
+    let z: [byte;16] = fill(a ^ b);
+    let first: u64 = y[7] as u64;
+    let w: Packet = Packet { data: x, last: b as byte };
+    return first *% 31 +% (x[3] as u64) *% 17 +% (z[12] as u64) *% 5 +% (w.data[8] as u64) +% (w.last as u64);
+}
+
+fn capture_rows(a: u64, b: u64) -> (result: u64) {
+    let x: [byte;12] = small(a);
+    let y: [byte;16] = fill(b);
+    let z: [byte;16] = fill(a ^ b);
+    let first: u64 = y[7] as u64;
+    let w: [[byte;12];1] = [x];
+    return first *% 31 +% (x[3] as u64) *% 17 +% (z[12] as u64) *% 5 +% (w[0][8] as u64);
+}
+
+fn capture_full(a: u64, b: u64) -> (result: u64) {
+    let x: [byte;12] = small(a);
+    let y: [byte;16] = fill(b);
+    let z: [byte;16] = fill(a ^ b);
+    let w: [[byte;12];1] = [x];
+    let first: u64 = y[7] as u64;
+    return first *% 31 +% (x[3] as u64) *% 17 +% (z[12] as u64) *% 5 +% (w[0][8] as u64);
+}

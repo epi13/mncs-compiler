@@ -961,21 +961,46 @@ fn occupied(s: Code, t: Lifetimes, id: u64, at: u64) -> (result: u64) {
     return ((one << n)-1) << a.base;
 }
 
-fn destination_width(f: Flow, x: bc.InstrDef) -> (result: u64) {
-    if x.opcode == 13 && x.aux < 8 { return f.results[x.aux][96] as u64; }
-    if x.opcode == 19 && x.result_ty.kind == 4 { return x.arg_count; }
-    return 0;
+// A nested capture copies forward from an earlier immutable payload.
+// Reserve its complete physical width and keep the destination above
+// each source end, even if that source dies at this instruction.
+record CaptureSpan { words: u64, floor: u64 }
+
+fn destination_span(f: Flow, p: bc.VmProgram, x: bc.InstrDef) -> (result: CaptureSpan) {
+    let none: CaptureSpan = CaptureSpan { words: 0, floor: 0 };
+    if x.opcode == 13 && x.aux < 8 { return CaptureSpan { ..none, words: f.results[x.aux][96] as u64 }; }
+    if x.opcode == 19 && x.result_ty.kind == 4 { return CaptureSpan { ..none, words: x.arg_count }; }
+    let rows: bool = x.opcode == 19 && (x.result_ty.kind == 6 || x.result_ty.kind == 8);
+    if (!rows && x.opcode != 16) || x.arg_count == 0 || x.arg_count > 16
+        || x.arg_start+x.arg_count > p.arg_slot_count { return none; }
+    let start: CaptureSpan = CaptureSpan { ..none, words: select(rows,2,0) };
+    iterate i up_to 16 carrying span: CaptureSpan = start {
+        if i >= x.arg_count { return span; }
+        let id: u64 = p.arg_slots[x.arg_start+i];
+        if id >= 256 { return none; }
+        let src: u64 = local_slot(f.code,id);
+        if src >= 64 { return none; }
+        let tag: byte = f.code.live[src];
+        if tag == 0 || tag == 4 || tag > 8 { return none; }
+        let a: Layout = f.code.layouts[src];
+        let nested: bool = tag >= 5;
+        let n: u64 = select(nested,select(a.repeated,1,a.count),0);
+        let end: u64 = select(nested,a.base+n,0);
+        if end > f.code.used { return none; }
+        let width: u64 = select(nested && a.repeated,2,1)+n;
+        next span = CaptureSpan { words: span.words+width, floor: select(end > span.floor,end,span.floor) };
+    }
+    return span;
 }
 
 fn aggregate_destination(f: Flow, t: Lifetimes, b: bc.BlockDef, p: bc.VmProgram, j: u64, x: bc.InstrDef) -> (result: u64) {
     let s: Code = f.code;
     if !t.ok || !s.ok { return s.used; }
-    // A flat byte literal stores one word per operand, including one
-    // for a compact repeat. Nested rows and records may add headers
-    // and payloads, so their operand count is not a reservation size.
-    let n: u64 = destination_width(f,x);
+    let span: CaptureSpan = destination_span(f,p,x);
+    let n: u64 = span.words;
     if n == 0 || n > 48 || s.used+n <= 48 { return s.used; }
-    iterate k up_to 64 carrying params: u64 = 0 {
+    let one: u64 = 1;
+    iterate k up_to 64 carrying params: u64 = (one << span.floor)-1 {
         next params = params | occupied_param(s,t,b,k,j+1);
     }
     iterate k up_to 128 carrying mask: u64 = params {

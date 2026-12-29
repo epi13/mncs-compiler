@@ -424,7 +424,13 @@ class SelfRebuild(unittest.TestCase):
             "tests/fixtures/native_literal_gap.mncs", "evidence/gen10-native/constructor-residues.json",
         })
         self.assertEqual(latest["before"], current["inputs"]["tools/native_image/emit.mncs"])
-        for path, expected in {**report["inputs"], **current["inputs"], **latest["inputs"]}.items():
+        captures = json.loads(gen9.CHECKOUT.with_name("constructor-captures.json").read_bytes())
+        self.assertEqual(set(captures["inputs"]), {
+            "tools/native_image/emit.mncs", "tools/native_image/check_returns.py",
+            "tests/fixtures/native_capture_gap.mncs", "evidence/gen10-native/constructor-literals.json",
+        })
+        self.assertEqual(captures["before"], latest["inputs"]["tools/native_image/emit.mncs"])
+        for path, expected in {**report["inputs"], **current["inputs"], **latest["inputs"], **captures["inputs"]}.items():
             self.assertEqual(gen9.digest((gen9.ROOT / path).read_bytes()), expected)
         linker = (gen9.ROOT / "tools/native_image/link_standalone.sh").read_text()
         self.assertIn(report["project"]["translation_unit"], linker)
@@ -458,6 +464,30 @@ class SelfRebuild(unittest.TestCase):
         self.assertEqual(report["literal_full"]["refused"], [True, True])
         self.assertEqual(report["literal_gap"]["elf"],
                          "fb494a9b6783f6b820ee9a382a9ada8e462f3b9e4a664cbf12274c1b8ad747de")
+        linker = (gen9.ROOT / "tools/native_image/link_standalone.sh").read_text()
+        self.assertIn(report["project"]["translation_unit"], linker)
+
+    def test_nested_capture_gap_and_live_frame_refusal(self):
+        report = json.loads(gen9.CHECKOUT.with_name("constructor-captures.json").read_bytes())
+        prior = json.loads(gen9.CHECKOUT.with_name("constructor-literals.json").read_bytes())
+        for key in ("parent", "files", "vm_source", "qualification", "formats"):
+            self.assertEqual(report[key], prior[key])
+        self.assertEqual(report["prior_returns"], prior["returns"])
+        self.assertEqual(report["baseline"], prior["default"])
+        self.assertEqual(report["stdlib"], "00f7dc8e89f3f207f3badaa07b3035a5c66ef206")
+        changes = {
+            "29_emit.mncs": report["inputs"]["tools/native_image/emit.mncs"],
+            "01_utf8_scalar.mncs": "4c2f325ecbf30625ac5d2fb4f1e37339aa521aace60190fea18a4e23eba1f775",
+            "02_text_utf8.mncs": "e4bf88a93f6851b3fdb3a4a5a82f3476422b64443bd127955735fba6cc5a6c25",
+        }
+        for key in ("closure", "emitter_closure"):
+            expected = [[name, changes.get(name, pin)] for name, pin in prior[key]]
+            self.assertEqual(report[key], expected)
+        for case in ("capture_record", "capture_rows"):
+            self.assertEqual(report[case]["refused"], [False, False])
+            self.assertEqual(report[case]["comparisons_per_execution"], 737)
+            self.assertEqual(report[case]["short_inputs"], 16)
+        self.assertEqual(report["capture_full"]["refused"], [True, True])
         linker = (gen9.ROOT / "tools/native_image/link_standalone.sh").read_text()
         self.assertIn(report["project"]["translation_unit"], linker)
 
