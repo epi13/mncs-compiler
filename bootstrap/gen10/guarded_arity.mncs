@@ -90,3 +90,27 @@ fn missing(c: C) -> (result: u64) {
     let v: [byte; up_to 16] = c.argv[2..c.n];
     return v.len;
 }
+fn scan(c: C) -> (result: bool) {
+    if c.n != c.argv.len { return false; }
+    iterate i up_to 16 carrying valid: bool = true {
+        if i >= c.n || !valid { return valid; }
+        next valid = c.argv[i] != 0;
+    }
+    return valid;
+}
+fn skip_check(c: C) -> (result: bool) {
+    if c.n != c.argv.len { return false; }
+    iterate i up_to 16 carrying valid: bool = true {
+        if i >= c.n && !valid { return valid; }
+        next valid = c.argv[i] != 0;
+    }
+    return valid;
+}
+fn stale(c: C) -> (result: bool) {
+    if c.n != c.argv.len || c.n == 0 { return false; }
+    iterate i up_to 16 carrying valid: bool = true {
+        if !valid { return false; }
+        next valid = c.argv[i] != 0;
+    }
+    return valid;
+}

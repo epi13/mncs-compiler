@@ -327,9 +327,9 @@ reply = subprocess.run([sys.argv[1], "verify", arity], capture_output=True, time
 assert reply.returncode == 1, reply.stderr
 expected = Counter()
 for kind, safe, unsafe in (
-    ("sequence-index-bounds", "narrow explicit_min allowed last alias_choice alias_slot helper_choice helper_slot",
-     "count_only short_arm foreign_arm short_choice loose other_count"),
-    ("integer-overflow", "last helper_last", "foreign_last too_far"),
+    ("sequence-index-bounds", "narrow explicit_min allowed last alias_choice alias_slot helper_choice helper_slot scan",
+     "count_only short_arm foreign_arm short_choice loose other_count skip_check stale"),
+    ("integer-overflow", "last helper_last scan scan skip_check skip_check stale stale", "foreign_last too_far"),
     ("view-range-valid", "suffix alias_suffix", "suffix_short missing"),
     ("call-authority-closure", "helper_choice helper_last helper_slot", ""),
 ):
@@ -337,6 +337,6 @@ for kind, safe, unsafe in (
         for name in names.split():
             expected[name, kind, status] += 1
 got = Counter((r["subject"].split("::")[1], r["obligation"].split(":")[-2], r["status"])
-              for r in json.loads(reply.stdout))
+              for r in json.loads(reply.stdout) if ":iteration-" not in r["obligation"])
 assert got == expected, (got - expected, expected - got)
 print("Verified alternative arities, suffixes and checked length subtraction")

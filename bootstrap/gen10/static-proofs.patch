@@ -873,7 +873,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2755,3454 @@
+@@ -2248,3 +2755,3469 @@
          );
      }
  }
@@ -3283,7 +3283,7 @@
 +    // Compare the actual SSA result, including any wrap. An edge that
 +    // dominates from entry must also dominate from each fresh binding.
 +    // A comparison from a previous iteration cannot guard a new value.
-+    let mut checked_local = false;
++    let mut local_limits = Vec::new();
 +    let mut length_fields = Vec::new();
 +    let mut aliases = Vec::new();
 +    let mut choices = Vec::new();
@@ -3299,16 +3299,30 @@
 +            if reaches(Some((&b.id, truth)), false, &mut |_| false) {
 +                continue;
 +            }
-+            if !view && binding.is_some() && defining_op(b, condition).is_some() {
-+                if let Some((predicate, left, right)) = compare(condition) {
-+                    let strict = match (predicate, truth) {
-+                        ("lt", true) | ("ge", false) => left == index && length(right),
-+                        ("gt", true) | ("le", false) => right == index && length(left),
-+                        _ => false,
-+                    };
-+                    if strict && !reaches(Some((&b.id, truth)), true, &mut |_| false) {
-+                        checked_local = true;
++            if !view && binding.is_some() {
++                // A loop index must be checked on every visit. Follow
++                // only Boolean operations defined by this branch block,
++                // then cut its edge from entry and every fresh binding.
++                let mut local = vec![condition];
++                let mut visited = BTreeSet::new();
++                let mut limits = Vec::new();
++                while let Some(id) = local.pop() {
++                    if !visited.insert(id) { continue; }
++                    let Some(op) = defining_op(b, id) else { continue };
++                    if matches!(&op.kind, BooleanOp { operator } if operator == if truth { "and" } else { "or" }) {
++                        local.extend(&op.operands);
++                        continue;
 +                    }
++                    if let Some((predicate, left, right)) = compare(id) {
++                        match (predicate, truth) {
++                            ("lt", true) | ("ge", false) if left == index => limits.push(right),
++                            ("gt", true) | ("le", false) if right == index => limits.push(left),
++                            _ => {}
++                        }
++                    }
++                }
++                if !limits.is_empty() && !reaches(Some((&b.id, truth)), true, &mut |_| false) {
++                    local_limits.extend(limits);
 +                }
 +            }
 +            // Only true conjunctions and false disjunctions establish
@@ -3394,6 +3408,7 @@
 +            (Some(src), Some(count)) if count.operands == src.operands && length_fields.contains(&count.kind));
 +    // The length equality may occur after the arity test in the DAG.
 +    let length = |id: &String| length(id) || equivalent(id);
++    let checked_local = local_limits.into_iter().any(length);
 +    for (term, truth) in choices {
 +        let alternatives = || {
 +            let mut work = vec![term];
