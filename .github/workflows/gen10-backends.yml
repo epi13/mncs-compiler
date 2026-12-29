@@ -103,6 +103,17 @@ jobs:
           persist-credentials: false
       - name: Verify generic span specialization and Numerics P-015 on five backends
         run: python3 compiler/bootstrap/gen10/check_generic_span.py bootstrap/target/debug/mncs numerics
+      - name: Check module constants and typed rejection cases
+        run: python3 compiler/bootstrap/gen10/check_module_constants.py bootstrap/target/debug/mncs
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-rights-provenance
+          ref: 1aaad6651c055f8378eecd2d48ef3795b91fe522
+          path: rights
+          sparse-checkout: language
+          persist-credentials: false
+      - name: Verify named Rights policy codes against both golden corpora
+        run: python3 compiler/bootstrap/gen10/check_rights_constants.py bootstrap/target/debug/mncs rights
       - name: Check unsigned decoder arithmetic and bounds on all five backends
         run: python3 compiler/bootstrap/gen10/check_decoder_backends.py bootstrap/target/debug/mncs
       - name: Check bitwise interval enclosure and bytecode traps

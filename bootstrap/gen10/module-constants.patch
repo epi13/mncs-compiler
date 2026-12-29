@@ -1,0 +1,367 @@
+--- a/crates/mncs-syntax/src/source.rs
++++ b/crates/mncs-syntax/src/source.rs
+@@ -419,6 +419,7 @@
+     Header,
+     ModuleDeclaration,
+     UseDeclaration,
++    ConstantDeclaration,
+     FunctionDeclaration,
+     TestDeclaration,
+     FiniteTypeDeclaration,
+@@ -472,6 +473,13 @@
+ }
+
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++pub struct AstConstant {
++    pub name: SpannedText,
++    pub value_type: SpannedText,
++    pub value: AstExpr,
++}
++
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+ pub struct AstParameter {
+     pub name: SpannedText,
+     pub value_type: SpannedText,
+@@ -1246,6 +1254,8 @@
+     pub finite_types: Vec<AstFiniteType>,
+     #[serde(default)]
+     pub record_types: Vec<AstRecordDecl>,
++    #[serde(default, skip_serializing_if = "Vec::is_empty")]
++    pub constants: Vec<AstConstant>,
+     pub functions: Vec<AstFunction>,
+     pub span: SourceSpan,
+ }
+@@ -1824,6 +1834,7 @@
+         // its own source profile.
+         let mut finite_types = Vec::new();
+         let mut record_types = Vec::new();
++        let mut constants = Vec::new();
+         let mut functions = Vec::new();
+         let mut declaration_nodes = Vec::new();
+         loop {
+@@ -1852,6 +1863,24 @@
+                         record_types.push(record_decl);
+                     }
+                 }
++                Some(TokenKind::Identifier)
++                    if self.current_token().is_some_and(|t| t.text == "const")
++                        && profile_at_least(&self.profile, SOURCE_PROFILE_VERSION_0_19) =>
++                {
++                    let start = self.current_token_index();
++                    self.cursor += 1;
++                    let name = self.value_name("MNP050", "expected constant name");
++                    self.expect(TokenKind::Colon, "MNP051", "expected ':' after constant name");
++                    let ty = self.type_annotation("MNP052", "expected constant type");
++                    self.expect(TokenKind::Equal, "MNP053", "expected '=' after constant type");
++                    let value = self.expression();
++                    self.expect(TokenKind::Semicolon, "MNP054", "expected ';' after constant");
++                    let end = self.previous_token_index(start);
++                    declaration_nodes.push(self.node(CstKind::ConstantDeclaration, start, end, Vec::new()));
++                    if let (Some(name), Some(value_type), Some(value)) = (name, ty, value) {
++                        constants.push(AstConstant { name, value_type, value });
++                    }
++                }
+                 Some(TokenKind::FunctionKeyword) => {
+                     let (node, function) = self.function();
+                     declaration_nodes.push(node);
+@@ -1902,7 +1931,7 @@
+         }
+         // A module must declare something: a function, a type, or an import.
+         // Vocabulary-only modules (shared enums/records) are legitimate.
+-        let declared_anything = !(functions.is_empty()
++        let declared_anything = !(constants.is_empty() && functions.is_empty()
+             && finite_types.is_empty()
+             && record_types.is_empty()
+             && uses.is_empty());
+@@ -1949,6 +1978,7 @@
+                     uses,
+                     finite_types,
+                     record_types,
++                    constants,
+                     functions,
+                     span: source_span,
+                 })
+--- a/crates/mncs-compiler/src/frontend.rs
++++ b/crates/mncs-compiler/src/frontend.rs
+@@ -3061,6 +3061,22 @@
+             continue;
+         }
+     }
++    let mut constants = ModuleConstants::new();
++    for item in &ast.constants {
++        if !names.insert(item.name.text.clone()) || context.signatures.contains_key(&item.name.text) {
++            diagnostics.push(elaboration_diagnostic("MNE305", "duplicate module value", item.name.span));
++            continue;
++        }
++        let ty = profile_type(&item.value_type.text, item.value_type.span,
++            &finite_types_by_name, &record_types_by_name, &mut diagnostics, admitted_sequence_ceiling(ast));
++        if let Some(value) = fold_constant(&item.value, &ty, &constants, 0) {
++            constants.insert(item.name.text.clone(), (ty, value, item.name.span));
++        } else {
++            diagnostics.push(elaboration_diagnostic("MNE306",
++                "expected a finite, in-range scalar constant expression of the declared type using only earlier constants",
++                item.value.span()));
++        }
++    }
+     let mut signatures = context.signatures.clone();
+     for function in &ast.functions {
+         signatures.insert(
+@@ -3084,6 +3100,7 @@
+         }
+         match elaborate_function(
+             ast,
++            &constants,
+             function,
+             &finite_types_by_name,
+             &record_types_by_name,
+@@ -4323,8 +4340,120 @@
+     operation_sources: BTreeMap<SemanticId, SourceSpan>,
+ }
+
++type ModuleConstants = BTreeMap<String, (BodyType, AstExpr, SourceSpan)>;
++
++// Fold in declaration order. A reference can only name an earlier scalar,
++// so alias chains cannot expand recursively or capture a function local.
++fn fold_constant(
++    expr: &AstExpr,
++    ty: &BodyType,
++    known: &ModuleConstants,
++    depth: usize,
++) -> Option<AstExpr> {
++    use AstBinaryOp::*;
++    if depth > 128 {
++        return None;
++    }
++    let fold = |value| fold_constant(value, ty, known, depth + 1);
++    let text = |value: String| SpannedText {
++        text: value,
++        span: expr.span(),
++    };
++    match (expr, ty) {
++        (AstExpr::Name(name), _) => {
++            let (declared, literal, _) = known.get(&name.text)?;
++            (declared == ty).then(|| literal.clone())
++        }
++        (AstExpr::Boolean { .. }, BodyType::Bool) => Some(expr.clone()),
++        (AstExpr::Integer { value, .. }, BodyType::Float(_))
++            if (-9_007_199_254_740_992..=9_007_199_254_740_992).contains(value) =>
++        {
++            Some(AstExpr::Float {
++                text: text(value.to_string()),
++                bits: (*value as f64).to_bits(),
++            })
++        }
++        (AstExpr::Float { bits, .. }, BodyType::Float(_)) if f64::from_bits(*bits).is_finite() => {
++            Some(expr.clone())
++        }
++        (AstExpr::Integer { value, .. }, BodyType::Integer(_) | BodyType::Byte)
++            if !ty.integer_literal_out_of_range(*value) =>
++        {
++            Some(expr.clone())
++        }
++        (AstExpr::Not { value, .. }, BodyType::Bool) => {
++            let AstExpr::Boolean { value, .. } = fold(value)? else {
++                return None;
++            };
++            Some(AstExpr::Boolean {
++                text: text((!value).to_string()),
++                value: !value,
++            })
++        }
++        (
++            AstExpr::Binary {
++                op, left, right, ..
++            },
++            _,
++        ) => match (fold(left)?, fold(right)?) {
++            (AstExpr::Integer { value: a, .. }, AstExpr::Integer { value: b, .. }) => {
++                let value = match op {
++                    Add => a.checked_add(b)?,
++                    Sub => a.checked_sub(b)?,
++                    Mul => a.checked_mul(b)?,
++                    Div => a.checked_div(b)?,
++                    Mod => a.checked_rem(b)?,
++                    BitwiseAnd => a & b,
++                    BitwiseOr => a | b,
++                    BitwiseXor => a ^ b,
++                    _ => return None,
++                };
++                if ty.integer_literal_out_of_range(value)
++                    || (matches!(op, Mod)
++                        && b == -1
++                        && ty.integer_literal_out_of_range(a.checked_neg()?))
++                {
++                    return None;
++                }
++                Some(AstExpr::Integer {
++                    text: text(value.to_string()),
++                    value,
++                })
++            }
++            (AstExpr::Boolean { value: a, .. }, AstExpr::Boolean { value: b, .. }) => {
++                let value = match op {
++                    And => a && b,
++                    Or => a || b,
++                    _ => return None,
++                };
++                Some(AstExpr::Boolean {
++                    text: text(value.to_string()),
++                    value,
++                })
++            }
++            (AstExpr::Float { bits: a, .. }, AstExpr::Float { bits: b, .. }) => {
++                let (a, b) = (f64::from_bits(a), f64::from_bits(b));
++                let value = match op {
++                    Add => a + b,
++                    Sub => a - b,
++                    Mul => a * b,
++                    Div => a / b,
++                    _ => return None,
++                };
++                value.is_finite().then(|| AstExpr::Float {
++                    text: text(value.to_string()),
++                    bits: value.to_bits(),
++                })
++            }
++            _ => None,
++        },
++        _ => None,
++    }
++}
++
+ fn elaborate_function(
+     ast: &AbstractSyntaxTree,
++    constants: &ModuleConstants,
+     function: &AstFunction,
+     finite_types: &BTreeMap<String, FiniteType>,
+     record_types: &BTreeMap<String, RecordType>,
+@@ -4626,7 +4755,7 @@
+     // synthesizes the borrow there. The probe resolves against a cloned
+     // environment so no resolution or diagnostic leaks from the check itself.
+     let tail_name = match &function.body.returned_value {
+-        AstExpr::Name(returned_name) => Some(returned_name),
++        AstExpr::Name(returned_name) if !constants.contains_key(&returned_name.text) => Some(returned_name),
+         _ => None,
+     };
+     let tail_borrows = tail_name.is_some_and(|returned_name| {
+@@ -4691,6 +4820,7 @@
+                 ast.language_version.text.clone(),
+                 measure.clone(),
+             );
++            builder.constants = Some(constants);
+             builder.elaborate_statements(&function.body.statements, &mut env, &mut diagnostics);
+             if let Some(returned) = builder.elaborate_expr(
+                 &function.body.returned_value,
+@@ -5743,6 +5873,7 @@
+     blocks: Vec<BodyBlock>,
+     bounded_iterations: Vec<BodyBoundedIteration>,
+     current: usize,
++    constants: Option<&'a ModuleConstants>,
+     next_value: usize,
+     next_block: usize,
+     output_type: BodyType,
+@@ -5894,6 +6025,7 @@
+             }],
+             bounded_iterations: Vec::new(),
+             current: 0,
++            constants: None,
+             next_value: 0,
+             next_block: 0,
+             output_type,
+@@ -8971,6 +9103,19 @@
+         Some(ResolvedBinding::plain(id, result_ty))
+     }
+
++    // Bounds consumers run after type checking. A lexical binding always
++    // wins, including a traversal index shadowing a module constant.
++    fn constant_operand<'b>(&'b self, expr: &'b AstExpr, env: &BindingEnv) -> &'b AstExpr {
++        if let AstExpr::Name(name) = expr {
++            if !env.scopes.iter().any(|scope| scope.contains_key(&name.text)) {
++                if let Some((_, value, _)) = self.constants.and_then(|items| items.get(&name.text)) {
++                    return value;
++                }
++            }
++        }
++        expr
++    }
++
+     fn elaborate_expr(
+         &mut self,
+         expr: &AstExpr,
+@@ -9040,7 +9185,17 @@
+                 )
+             }
+             AstExpr::Name(name) => {
+-                let resolved = env.resolve(&name.text, name.span, diagnostics)?;
++                let resolved = if let Some((ty, value, declaration)) = self.constants
++                    .and_then(|items| items.get(&name.text))
++                    .filter(|_| !env.scopes.iter().any(|scope| scope.contains_key(&name.text)))
++                {
++                    self.resolutions.push(NameResolution::new(
++                        name.span, *declaration, ResolvedNameKind::Binding,
++                    ));
++                    self.elaborate_expr_inner(value, Some(ty), env, diagnostics)?
++                } else {
++                    env.resolve(&name.text, name.span, diagnostics)?
++                };
+                 if let Some(expected_ty) = expected {
+                     if expected_ty != &resolved.ty {
+                         if let Some(borrowed) =
+@@ -10846,7 +11001,7 @@
+                 // provably invalid: fail closed here rather than deferring a
+                 // guaranteed runtime failure.
+                 if let (mncs_model::SequenceBound::Exact(length), AstExpr::Integer { value, .. }) =
+-                    (&bound, index.as_ref())
++                    (&bound, self.constant_operand(index, env))
+                 {
+                     if *value < 0 || *value >= i128::from(*length) {
+                         diagnostics.push(elaboration_diagnostic(
+@@ -10863,7 +11018,7 @@
+                 // inside an exact bound are static; traversal indices are
+                 // discharged by traversal semantics; anything else keeps an
+                 // explicit runtime-checked failure obligation.
+-                let evidence = match index.as_ref() {
++                let evidence = match self.constant_operand(index, env) {
+                     AstExpr::Integer { value, .. }
+                         if matches!(&bound, mncs_model::SequenceBound::Exact(length)
+                             if *value >= 0 && (*value as u64) < u64::from(*length)) =>
+@@ -11502,7 +11657,7 @@
+                 // provably invalid: fail closed at elaboration instead of
+                 // deferring a guaranteed runtime failure.
+                 if let (mncs_model::SequenceBound::Exact(length), AstExpr::Integer { value, .. }) =
+-                    (&bound, index.as_ref())
++                    (&bound, self.constant_operand(index, env))
+                 {
+                     if *value < 0 || *value >= i128::from(*length) {
+                         diagnostics.push(elaboration_diagnostic(
+@@ -11519,7 +11674,7 @@
+                 // index inside an exact declared bound is statically valid; a
+                 // traversal-domain binding is discharged by traversal
+                 // semantics; anything else keeps an explicit runtime check.
+-                let evidence = match (&bound, index.as_ref()) {
++                let evidence = match (&bound, self.constant_operand(index, env)) {
+                     (mncs_model::SequenceBound::Exact(length), AstExpr::Integer { value, .. })
+                         if *value >= 0 && (*value as u64) < u64::from(*length) =>
+                     {
+@@ -12466,7 +12621,7 @@
+                 }
+             }
+             let index = self.elaborate_expr(&arguments[1], Some(&counter), env, diagnostics)?;
+-            let evidence = lane_evidence(&arguments[1], lanes);
++            let evidence = lane_evidence(self.constant_operand(&arguments[1], env), lanes);
+             if name == "extract_lane" {
+                 return Some(self.emit_profile08_value(
+                     "lane",
+@@ -13197,7 +13352,11 @@
+         // fails closed rather than deferring a guaranteed runtime failure.
+         // View sources have dynamic lengths, so a literal window over a
+         // view source always stays runtime-checked.
+-        let literal_window = match (dst_at, src_at, len) {
++        let literal_window = match (
++            self.constant_operand(dst_at, env),
++            self.constant_operand(src_at, env),
++            self.constant_operand(len, env),
++        ) {
+             (
+                 AstExpr::Integer { value: dst_at, .. },
+                 AstExpr::Integer { value: src_at, .. },

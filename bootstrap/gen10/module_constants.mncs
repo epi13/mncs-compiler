@@ -1,0 +1,20 @@
+mncs 0.19;
+module pressure.constants;
+
+const LOW: u64 = 3;
+const ALLOW: u64 = (LOW * 2) | 1;
+const RATE: f64 = 3 / 2.0;
+const ACTIVE: bool = !false;
+const LIMIT: i32 = -2147483648;
+const UNUSED: u8 = 255;
+
+fn probe() -> (result: u64) { return ALLOW; }
+fn ratio() -> (result: f64) { return RATE; }
+fn enabled() -> (result: bool) { return ACTIVE; }
+fn floor_value() -> (result: i32) { return LIMIT; }
+fn shadow(ALLOW: u64) -> (result: u64) { return ALLOW; }
+fn local() -> (result: u64) { let LOW: u64 = 4; return LOW; }
+fn budget(xs: [u64; 8]) -> (result: u64) { return xs[ALLOW]; }
+fn swap(xs: [u64; 8]) -> (result: [u64; 8]) { return replace(xs, ALLOW, 0); }
+fn copy(xs: [u64; 8]) -> (result: [u64; 8]) { return copy_span(xs, 0, xs, ALLOW, 1); }
+fn dynamic(xs: [u64; 8], ALLOW: u64) -> (result: u64) { return xs[ALLOW]; }

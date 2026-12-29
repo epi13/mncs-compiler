@@ -1380,3 +1380,36 @@ The checker compares the original corpus with each backend's typed
 binary64 result. It also tests overlapping copies in both directions,
 a generic element type, unequal capacities, empty windows, offsets near
 the unsigned limit, dynamic length failures and both view refusals.
+
+### Module-local scalar constants (Rights LF-3)
+
+Gen-10 profile 0.19 supports typed scalar declarations at module scope.
+For example, the bounds checker sees the following index as exactly 7.
+
+```mncs
+mncs 0.19;
+module policy.codes;
+const BASE: u64 = 3;
+const ALLOW: u64 = (BASE * 2) | 1;
+fn read(xs: [u64; 8]) -> (result: u64) { return xs[ALLOW]; }
+```
+
+Initializers may refer to earlier constants of the same type. Integers
+support checked arithmetic, remainder and bitwise AND, OR and XOR. Binary64
+supports finite arithmetic and exact integer literals through 2^53 in
+magnitude. Booleans support negation, conjunction and disjunction.
+The compiler validates unused declarations too. It rejects duplicate
+module values (MNE305) and unsupported, cyclic, forward, trapping or
+ill-typed initializers (MNE306). Expression folding stops beyond depth 128.
+Calls, imported constants, composite constants and type-level substitution
+are outside this implementation. Parameters and local bindings shadow
+module constants. Uses lower to the same literals as inline source, with
+no initializer function or additional runtime storage.
+
+Run `python3 check_module_constants.py /path/to/mncs` for scope, canonical
+equivalence, bounds and rejection tests. Run
+`python3 check_rights_constants.py /path/to/mncs /path/to/mncs-rights-provenance`
+with Rights revision `1aaad6651c055f8378eecd2d48ef3795b91fe522`. The latter
+translates nine gate codes in a temporary profile 0.19 copy, compares its
+canonical form with the inline policy and checks both original golden
+corpora on five backends. The Rights source stays unchanged.
