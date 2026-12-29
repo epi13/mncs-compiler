@@ -589,16 +589,31 @@ def main():
     parser.add_argument("files", type=Path)
     parser.add_argument("emitter", type=Path)
     parser.add_argument("--constructor", type=Path)
+    parser.add_argument("--proven-emitter", type=Path,
+                        help="also verify range lowering against every named return oracle")
     parser.add_argument("--runtime", nargs=2, type=Path, metavar=("VM_REPO", "LIBRARY"))
     parser.add_argument("--wide-runtime", nargs=3, type=Path, metavar=("CLI", "VM_REPO", "LIBRARY"))
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
 
-        def emit(image):
+        def emit(image, emitter=args.emitter):
             request = root / "request"
             request.write_bytes(struct.pack("<Q", len(image))+image+struct.pack("<Q", 32)+image[8:40])
-            return subprocess.check_output([args.emitter.resolve(), request], timeout=10)
+            return subprocess.check_output([emitter.resolve(), request], timeout=10)
+
+        def verify_proven(name, label, image, original):
+            if not args.proven_emitter:
+                return
+            code = emit(image, args.proven_emitter)
+            if bool(code) != bool(original) or len(code) > len(original):
+                raise ValueError((label, "range lowering changed admission or grew"))
+            if code == original:
+                return  # The pinned executable already exercises these bytes.
+            control = root / ("proven-" + label)
+            control.write_bytes(code)
+            control.chmod(0o500)
+            verify(name, control, control.name)
 
         check_long_chain(args.files, emit, root, args.constructor)
         check_generic_pages(args.files, root, emit, args)
@@ -659,6 +674,7 @@ def main():
                 if (functions, calls) != expected:
                     raise ValueError((name, functions, calls))
             code = emit(raw)
+            verify_proven(name, name, raw, code)
             if args.constructor:
                 result = subprocess.run([args.constructor.resolve(), source, target, pin, exe, *providers],
                                         env={"PATH": ""}, timeout=180)
@@ -685,7 +701,9 @@ def main():
                 check_pressure(raw, emit, root)
             if name in SNAPSHOTS + ("distinct", "swapped", "ordered", "row_fold", "looped", "grid",
                         "matrix", "bundled", "source_byte", "nested_run", "flags", "pairs"):
-                packed = emit(compact_image(raw))
+                image = compact_image(raw)
+                packed = emit(image)
+                verify_proven(name, "compact-"+name, image, packed)
                 if not packed:
                     raise ValueError((name, "compact control refused"))
                 control = root / ("compact-"+name)
@@ -693,6 +711,9 @@ def main():
                 control.chmod(0o500)
                 verify(name, control, "compact-"+name)
 
+        profiles = [args.emitter]
+        if args.proven_emitter:
+            profiles.append(args.proven_emitter)
         # Reseal call kind changes, conflicting record widths and field
         # tags, an invalid return slot and a call back into the caller.
         refused = 0
@@ -725,13 +746,13 @@ def main():
                 raw = bytearray((root / (name+".bin")).read_bytes())
                 struct.pack_into("<H", raw, start(raw)+32*index+field, value)
                 raw[8:40] = sha256(raw[40:]).digest()
-                if emit(raw):
+                if any(emit(raw, tool) for tool in profiles):
                     raise ValueError((name, index, field, value))
                 refused += 1
         raw = bytearray((root / "address.bin").read_bytes())
         raw[52+2*14+3*24+10] = 63
         raw[8:40] = sha256(raw[40:]).digest()
-        if emit(raw):
+        if any(emit(raw, tool) for tool in profiles):
             raise ValueError("dead return slot")
         print(refused+1, "incompatible or malformed returns refused")
 
@@ -743,11 +764,11 @@ def main():
         struct.pack_into("<H", raw, pos+4*32+4, 4)
         struct.pack_into("<H", raw, pos+4*32+14, 1)
         raw[8:40] = sha256(raw[40:]).digest()
-        if not emit(raw):
+        if not all(emit(raw, tool) for tool in profiles):
             raise ValueError("48-word control refused")
         struct.pack_into("<H", raw, pos+6*32+17*2, 2)
         raw[8:40] = sha256(raw[40:]).digest()
-        if emit(raw):
+        if any(emit(raw, tool) for tool in profiles):
             raise ValueError("oversized nested snapshot")
         print("48-word control admitted and 50-word expansion refused")
 

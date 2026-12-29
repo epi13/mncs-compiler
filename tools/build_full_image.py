@@ -67,11 +67,14 @@ def main():
                       help="build the scalar image-to-ELF stage")
     mode.add_argument("--native-project", type=Path, metavar="VM_REPO",
                       help="build the combined MNCS project-to-ELF constructor")
+    parser.add_argument("--prove-ranges", action="store_true", help="prove block-local unsigned arithmetic and index bounds")
     parser.add_argument("--predicate", action="store_true",
                         help="require a Boolean entry result for the native emitter")
     parser.add_argument("--check-project", action="store_true",
                         help="verify the full project through native SSA emission only")
     args = parser.parse_args()
+    if args.prove_ranges and (args.predicate or not (args.native_project or args.native_emitter)):
+        parser.error("--prove-ranges requires a u64 native project or emitter")
     if args.predicate and not args.native_emitter:
         parser.error("--predicate requires --native-emitter")
     if args.check_project:
@@ -90,6 +93,8 @@ def main():
     else:
         target = SOURCE_TARGET if args.sources else TARGET
         files = closure(args.stdlib, args.sources)
+    if args.prove_ranges:
+        target += "_proven"
     parent = json.loads((ROOT / "evidence/gen10-native/session-20261227.json").read_bytes())
     expected = parent["self_rebuild"]["sha256"]["candidate.elf"]
     binary = args.compiler.read_bytes()

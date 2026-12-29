@@ -234,6 +234,31 @@ class SelfRebuild(unittest.TestCase):
             self.assertRegex(pin, r"^[0-9a-f]{64}$")
             self.assertIn(pin, (tools / path).read_text())
 
+    def test_native_range_profiles_keep_distinct_targets_and_pins(self):
+        report = json.loads(gen9.CHECKOUT.with_name("constructor-ranges.json").read_bytes())
+        prior = json.loads(gen9.CHECKOUT.with_name("constructor-gaps.json").read_bytes())
+        self.assertEqual(report["parent"], gen9.CHECKOUT_SHA256)
+        self.assertEqual(report["files"], prior["files"]["linked_sha256"])
+        self.assertEqual(report["vm_source"], prior["vm_source"])
+        self.assertEqual(report["closure"][:-2], prior["closure"][:-2])
+        self.assertEqual(report["emitter_closure"][:-1], prior["emitter"]["closure"][:-1])
+        self.assertEqual(report["closure"][-2][1], report["emitter_closure"][-1][1])
+        linker = (gen9.ROOT / "tools/native_image/link_standalone.sh").read_text()
+        for stage in ("project", "emitter"):
+            base, proven = report["default"][stage], report["proven"][stage]
+            self.assertEqual(proven["target"], base["target"] + "_proven")
+            self.assertNotEqual(base["sha256"], proven["sha256"])
+            if stage == "project":
+                for profile in (base, proven):
+                    self.assertIn(profile["translation_unit"], linker)
+        cases = {case["name"]: case for case in report["cases"]}
+        self.assertEqual(cases["chain"]["baseline_bytes"], 0)
+        self.assertEqual(cases["tail"]["proven_bytes"] - cases["chain"]["proven_bytes"], 14)
+        self.assertGreater(cases["tail"]["traps"], 0)
+        self.assertEqual(cases["affine"]["traps"], 0)
+        for name in ("boundary", "short_data", "overflow", "zero_divisor", "opaque_call"):
+            self.assertGreater(cases[name]["traps"], 0)
+
     def test_renewal_matches_all_pinned_transport_outputs(self):
         renewal = json.loads(gen9.CHECKOUT.with_name("transport-renewal.json").read_bytes())
         self.assertEqual(set(renewal), set(gen9.TRANSPORT_TOOLS))

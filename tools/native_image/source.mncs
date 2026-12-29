@@ -22,6 +22,12 @@ fn construct_project(files: [wire.Input; up_to 64], pages: [[byte; up_to 1024]; 
     return native.emit(image,pin);
 }
 
+fn construct_project_proven(files: [wire.Input; up_to 64], pages: [[byte; up_to 1024]; up_to 4096],
+                     target: [byte; up_to 512], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
+    let image: [byte; up_to 4096] = source.compile_sources(files,pages,target);
+    return native.emit_proven(image,pin);
+}
+
 // Source on stdin, logical key, callable identity and independently
 // reviewed image digest in argv. No filesystem or process authority.
 fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {

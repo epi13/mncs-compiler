@@ -1,0 +1,85 @@
+mncs 0.19;
+module mncs.compiler.live.native_ranges;
+
+fn affine(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    let i: u64 = (a & 3) * 2 + (b & 1);
+    return data[i] as u64;
+}
+
+fn boundary(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    let i: u64 = (a & 3) * 2 + (b & 2);
+    return data[i] as u64;
+}
+
+fn joined(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    let i: u64 = select(a < b, a & 3, b & 7);
+    return data[7 - i] as u64;
+}
+
+fn unknown_arm(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    let i: u64 = select(a < b, a & 3, b);
+    return data[7 - i] as u64;
+}
+
+fn unchecked_input(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    return data[a + b] as u64;
+}
+
+fn product(a: u64, b: u64) -> (result: u64) {
+    return (a & 4294967295) * (b & 4294967295);
+}
+
+fn overflow(a: u64, b: u64) -> (result: u64) {
+    return (a & 8589934591) * (b & 4294967295);
+}
+
+fn remainder(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    return data[a % 8] as u64 +% b;
+}
+
+fn quotient(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    return data[(a & 15) / 2] as u64 +% b;
+}
+
+fn zero_divisor(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    return data[a % (b & 7)] as u64;
+}
+
+fn wrapped(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    return data[(a +% 1) +% b] as u64;
+}
+
+fn pass(a: u64) -> (result: u64) { return a; }
+
+fn opaque_call(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    let first: u64 = (a & 7) + 1;
+    let index: u64 = pass(b);
+    return data[index] as u64 +% first;
+}
+
+fn short_data(a: u64, b: u64) -> (result: u64) {
+    let data: [byte; up_to 8] = [2,3,5,7];
+    return data[a & 7] as u64 +% b;
+}
+
+fn zero_factor(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    return data[a * 0 + (b & 7)] as u64;
+}
+
+fn across(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    let i: u64 = a & 7;
+    if i < b { return data[i] as u64; }
+    return data[a] as u64;
+}

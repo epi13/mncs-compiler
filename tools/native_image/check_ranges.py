@@ -1,0 +1,188 @@
+"""Run native unsigned range proofs against independent executable outcomes."""
+import argparse
+from hashlib import sha256
+from pathlib import Path
+import random
+import struct
+import subprocess
+import tempfile
+
+from check_returns import compact_image, MASK, ROOT
+
+DATA = (2, 3, 5, 7, 11, 13, 17, 19)
+# Expected bytes saved. Zero means the original trap sequence must remain.
+SAVINGS = dict(affine=47, boundary=27, joined=34, unknown_arm=0, unchecked_input=0,
+               product=13, overflow=0, remainder=20, quotient=20, zero_divisor=0,
+               wrapped=0, opaque_call=14, short_data=0, zero_factor=47, across=0)
+PINS = {
+    "tail": "f2eb6508b16742d87f868dc953fe242b4550264bee0fc7dc38836184065475d1",
+    "short_data": "2a4ea5716046355481dbf3a29ae9937d49f7e9f09c221948ad1961ec3274f604",
+    "zero_factor": "7f4c64603b2da134cc94d6dc8ae3eff36c68fd412e1e8ff71de06397d58e583e",
+    "across": "b4823cc515a27b2e83b83502c86d98c083e90597c0483b38dd212feac1bc6442",
+    "affine": "201a4e65e17a976927429be75617656d83e9753f432767c413c44c6fb819b11a",
+    "boundary": "d161196740fb9d1ba766a0e5ba2b1348ccff5c8895fa553ed244d499b447d94d",
+    "chain": "d8e5925b6a8597ea58719f2bb25c453b064461431776d4627f09c8a7472d87fb",
+    "joined": "5129a609187398915f37e77f5aebd8e2db5eb215679d4725ff003bad9aedbc8f",
+    "opaque_call": "325cb9ca259275456ab9e2c882487e5fb0a6936c9299577a41700d8997c151a3",
+    "overflow": "9546f9e057e00a900d60344597fd6bcaf2877628bc0c00a2ec48621af87ad442",
+    "product": "d26fb77c4d8ac8b70668f95a67ac6a1c254e909491ecacdc3f156891460dfed4",
+    "quotient": "1372e3e0c561e211f041a9e176b1548e45252008ae52869152c276d2b06a8a40",
+    "remainder": "af9ac8f0ced1533cb390b0c5980df87b6875c7c816062099c3b208f7ad27c737",
+    "unchecked_input": "2bc54bbf133735f9c888f0cd66e46a221796ce6bfdfb0398db58b7decc016823",
+    "unknown_arm": "e09b21fab3c6187a20989f65668756a9a9480a2bf79c0aa1b31e484fe3b7dd56",
+    "wrapped": "0f67853539c1cf1a7420ef34ec35a906d9b1802393d8fbab39763c17b5826fc6",
+    "zero_divisor": "b4b85f62730ba96da500bf14544853af1097a48550715d77488a7b888190d00a",
+}
+
+
+def oracle(name, a, b):
+    if name == "chain":
+        return 127 * (a & 15)
+    if name == "tail":
+        value = 126 * (a & 15) + b
+        return value if value <= MASK else None
+    if name == "short_data":
+        return (DATA[a & 7] + b) & MASK if (a & 7) < 4 else None
+    if name == "zero_factor":
+        return DATA[b & 7]
+    if name == "across":
+        index = (a & 7) if (a & 7) < b else a
+        return DATA[index] if index < 8 else None
+    if name == "product":
+        return (a & 0xffffffff) * (b & 0xffffffff)
+    if name == "overflow":
+        product = (a & 0x1ffffffff) * (b & 0xffffffff)
+        return product if product <= MASK else None
+    if name in ("affine", "boundary"):
+        index = (a & 3) * 2 + (b & (1 if name == "affine" else 2))
+    elif name in ("joined", "unknown_arm"):
+        index = 7 - ((a & 3) if a < b else ((b & 7) if name == "joined" else b))
+    elif name == "unchecked_input":
+        index = a + b
+    elif name == "wrapped":
+        index = (a + 1 + b) & MASK
+    elif name == "opaque_call":
+        return DATA[b] + (a & 7) + 1 if b < 8 else None
+    elif name == "zero_divisor":
+        return DATA[a % (b & 7)] if b & 7 else None
+    elif name in ("remainder", "quotient"):
+        index = a % 8 if name == "remainder" else (a & 15) // 2
+        return (DATA[index] + b) & MASK
+    else:
+        raise ValueError(name)
+    return DATA[index] if 0 <= index < len(DATA) else None
+
+
+def verify(exe, name):
+    edges = (0, 1, 2, 3, 6, 7, 8, 15, 16, 2**32-1, 2**32, 2**33-1, 2**63, MASK-1, MASK)
+    rng = random.Random(131)
+    cases = [(a, b) for a in edges for b in edges]
+    cases.extend((rng.getrandbits(64), rng.getrandbits(64)) for _ in range(128))
+    traps = 0
+    for a, b in cases:
+        value = oracle(name, a, b)
+        want = (2, b"") if value is None else (0, struct.pack("<Q", value))
+        result = subprocess.run([exe], input=struct.pack("<QQ", a, b), capture_output=True, timeout=3)
+        if (result.returncode, result.stdout) != want:
+            raise ValueError((name, a, b, result, want))
+        traps += value is None
+    return len(cases), traps
+
+
+def emit(tool, root, image):
+    request = root / "request"
+    request.write_bytes(struct.pack("<Q", len(image)) + image + struct.pack("<Q", 32) + image[8:40])
+    return subprocess.check_output([tool.resolve(), request], timeout=20)
+
+
+def check_thresholds(args, root, raw):
+    """Vary the independent masks and multiplier on the pinned affine image."""
+    functions, blocks, count = struct.unpack_from("<3H", raw, 40)
+    if (functions, blocks, count) != (1, 2, 18):
+        raise ValueError("unexpected affine shape")
+    start = 52 + 14 * functions + 24 * blocks
+    cases = 0
+    exe = root / "threshold"
+    for left in (0, 1, 2, 3, 7, 2**32-1, MASK):
+        for factor in (0, 1, 2, 3, 2**32+1, MASK):
+            for right in (0, 1, 2, 7, MASK):
+                data = bytearray(raw)
+                for index, value in ((9, left), (11, factor), (13, right)):
+                    struct.pack_into("<Q", data, start + 32*index + 24, value)
+                data[8:40] = sha256(data[40:]).digest()
+                before = emit(args.default, root, data)
+                after = emit(args.proven, root, data)
+                product = left * factor
+                # A failed product proof discards that range. Adding zero
+                # is still safe for every value that reaches the addition.
+                high = product if product <= MASK else MASK
+                saved = 13*(product <= MASK) + 14*(high + right <= MASK) + 20*(high + right < 8)
+                if not after or len(before) - len(after) != saved:
+                    raise ValueError((left, factor, right, "incorrect guard count"))
+                exe.write_bytes(after)
+                exe.chmod(0o700)
+                for a, b in ((MASK, MASK), (0, 0), (1, 1), (2, 0), (MASK, 0), (0, MASK)):
+                    index = (a & left) * factor + (b & right)
+                    want = (0, struct.pack("<Q", DATA[index])) if index < 8 else (2, b"")
+                    got = subprocess.run([exe], input=struct.pack("<QQ", a, b), capture_output=True, timeout=3)
+                    if (got.returncode, got.stdout) != want:
+                        raise ValueError((left, factor, right, a, b, want, got))
+                    cases += 1
+    print("threshold comparisons", cases, flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    for key in ("files", "default", "proven"):
+        parser.add_argument(key, type=Path)
+    parser.add_argument("--constructor", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        chain = root / "range_chain.mncs"
+        chain.write_text(
+            "mncs 0.19; module mncs.compiler.live.range_chain;\n"
+            "fn chain(a: u64, b: u64) -> (result: u64) {\n    let v0: u64 = a & 15;\n"
+            + "".join(f"    let v{i}: u64 = v{i-1} + v0;\n" for i in range(1, 126))
+            + "    return v125 + v0;\n}\n"
+        )
+        for name in (*SAVINGS, "chain", "tail"):
+            if name == "tail":
+                chain.write_text(chain.read_text().replace("return v125 + v0;", "return v125 + b;"))
+            source = chain if name in ("chain", "tail") else ROOT / "tests/fixtures/native_ranges.mncs"
+            target = f"mncs:0.2:function:mncs.compiler.live.{source.stem}::{'chain' if name == 'tail' else name}"
+            path = root / (name + ".bin")
+            subprocess.run([args.files.resolve(), target, path, source], check=True,
+                           stdout=subprocess.PIPE, timeout=120)
+            raw = path.read_bytes()
+            if raw[8:40].hex() != PINS[name] or sha256(raw[40:]).hexdigest() != PINS[name]:
+                raise ValueError((name, "wrong image"))
+            if name == "affine":
+                check_thresholds(args, root, raw)
+            # Compact immediates are 16 bits. The long chain is already compact.
+            images = [raw] if name in ("product", "overflow", "chain", "tail") else [raw, compact_image(raw)]
+            for i, image in enumerate(images):
+                before = emit(args.default, root, image)
+                after = emit(args.proven, root, image)
+                if name in ("chain", "tail"):
+                    length = 2942 if name == "chain" else 2956
+                    if before or len(after) != length or struct.unpack_from("<H", image, 44)[0] != 0x8080:
+                        raise ValueError("128-instruction range boundary")
+                elif not after or len(before) - len(after) != SAVINGS[name] or (
+                        SAVINGS[name] == 0 and before != after):
+                    raise ValueError((name, len(before), len(after)))
+                exe = root / f"{name}-{i}"
+                if args.constructor and i == 0:
+                    subprocess.run([args.constructor.resolve(), source, target, PINS[name], exe],
+                                   env={"PATH": ""}, check=True, timeout=120)
+                    if exe.read_bytes() != after:
+                        raise ValueError((name, "standalone mismatch"))
+                else:
+                    exe.write_bytes(after)
+                    exe.chmod(0o500)
+                cases, traps = verify(exe, name)
+                print(name, i, len(before), len(after), cases, traps, flush=True)
+
+
+if __name__ == "__main__":
+    main()

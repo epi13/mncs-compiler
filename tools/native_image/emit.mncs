@@ -7,7 +7,7 @@ use mncs.vm.bytecode.v1 as bc;
 
 // Standalone Linux AMD64 filter. The host grants a fixed record of little-endian u64
 // operands on stdin and one u64 result on stdout. No guest effects.
-record Code { short_arithmetic: bool, compact: bool, mapping: [byte;256], bytes: [byte;4096], n: u64, live: [byte;64], ok: bool,
+record Code { prove_ranges: bool, short_arithmetic: bool, compact: bool, mapping: [byte;256], bytes: [byte;4096], n: u64, live: [byte;64], ok: bool,
     used: u64, fields: [byte;48], layouts: [Layout;64] }
 
 fn append(s: Code, data: [byte; up_to 64]) -> (result: Code) {
@@ -236,7 +236,7 @@ fn nested_layout(s: Code, pos: u64, marker: u64) -> (result: Layout) {
     return Layout { base: pos+1, count: marker-prefix, repeated: false };
 }
 
-fn project(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
+fn project(s: Code, x: bc.InstrDef, slots: u64, bound: u64) -> (result: Code) {
     let bad: Code = Code { ..s, ok: false };
     if x.dst >= slots || x.src0 >= slots || x.arg_count != 0 { return bad; }
     let tag: byte = s.live[x.src0];
@@ -250,12 +250,17 @@ fn project(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
         if !scalar_type(x,field) { return bad; }
         return save_scalar(slot(s,139,132,80+pos),x.dst,field);
     }
-    if tag == 6 || tag == 8 { return sequence_project(s,x,slots,row_layout(s,layout),true); }
+    if tag == 6 || tag == 8 { return sequence_project(s,x,slots,row_layout(s,layout),true,bound); }
     if tag != 7 { return bad; }
-    return sequence_project(s,x,slots,layout,false);
+    return sequence_project(s,x,slots,layout,false,bound);
 }
 
-fn sequence_project(s: Code, x: bc.InstrDef, slots: u64, layout: Layout, rows: bool) -> (result: Code) {
+fn guard_index(index: Code, bound: u64, count: u64, lo: byte, hi: byte) -> (result: Code) {
+    if bound < count { return index; }
+    return append(index,[72,61,lo,hi,0,0,114,12,191,2,0,0,0,184,60,0,0,0,15,5]);
+}
+
+fn sequence_project(s: Code, x: bc.InstrDef, slots: u64, layout: Layout, rows: bool, bound: u64) -> (result: Code) {
     let bad: Code = Code { ..s, ok: false };
     let lo: byte = (layout.count & 255) as byte;
     let hi: byte = (layout.count >> 8) as byte;
@@ -267,7 +272,7 @@ fn sequence_project(s: Code, x: bc.InstrDef, slots: u64, layout: Layout, rows: b
     if s.live[x.src1] != 3 { return bad; }
     // cmp rax,length ; jb valid ; exit(2) before any indexed load.
     let index: Code = slot(s,139,132,x.src1);
-    let checked: Code = append(index,[72,61,lo,hi,0,0,114,12,191,2,0,0,0,184,60,0,0,0,15,5]);
+    let checked: Code = guard_index(index,bound,layout.count,lo,hi);
     if rows { return load_row(checked,x,layout); }
     if layout.repeated { return save_scalar(slot(checked,139,132,80+layout.base),x.dst,2); }
     let offset: u64 = (80+layout.base)*8;
@@ -410,16 +415,20 @@ fn read_inputs(s: Code, high: byte, count: u64) -> (result: Code) {
 }
 
 fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
-    return emit_scalar(image,pin,3);
+    return emit_scalar(image,pin,3,false);
 }
 
 // Separate admission contract. The Linux wire transports a Boolean
 // as one canonical zero or one word, never an arbitrary u64.
 fn emit_predicate(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
-    return emit_scalar(image,pin,1);
+    return emit_scalar(image,pin,1,false);
 }
 
-fn emit_scalar(image: [byte; up_to 4096], pin: [byte;32], kind: byte) -> (result: [byte; up_to 4096]) {
+fn emit_proven(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
+    return emit_scalar(image,pin,3,true);
+}
+
+fn emit_scalar(image: [byte; up_to 4096], pin: [byte;32], kind: byte, prove_ranges: bool) -> (result: [byte; up_to 4096]) {
     if kind != 1 && kind != 3 { return []; }
     let d: loader.DecodeResult = loader.decode_bytecode(image);
     let p: bc.VmProgram = d.program;
@@ -433,7 +442,7 @@ fn emit_scalar(image: [byte; up_to 4096], pin: [byte;32], kind: byte) -> (result
     let block: bc.BlockDef = p.blocks[0];
     if block.param_count != f.param_count || block.param_slot_start != 0 || block.instr_start != 0
         || p.instr_count > 128 { return []; }
-    let start: Code = Code { short_arithmetic: p.instr_count > 110, compact: false, mapping: [255;256], bytes: [0;4096], n: 176, ok: true, live: [0;64], used: 0, fields: [0;48],
+    let start: Code = Code { prove_ranges: prove_ranges, short_arithmetic: p.instr_count > 110, compact: false, mapping: [255;256], bytes: [0;4096], n: 176, ok: true, live: [0;64], used: 0, fields: [0;48],
         layouts: [Layout { base: 0, count: 0, repeated: false };64] };
     // Reserve a second set of 64 slots for simultaneous edge transfers.
     let high: byte = select(p.arg_slot_count == 0,2,4) as byte;
@@ -702,9 +711,9 @@ fn send_result(s: Code, src: u64, shape: [byte;97]) -> (result: Code) {
     return append(value,[72,141,188,36,8,4,0,0,185,shape[96],0,0,0,243,72,165]);
 }
 
-fn instruction(f: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64, result_base: u64) -> (result: Flow) {
+fn instruction(f: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64, result_base: u64, bound: u64) -> (result: Flow) {
     if x.opcode == 16 || x.opcode == 19 { return Flow { ..f, code: construct(f.code,p,x,slots) }; }
-    if x.opcode == 14 || x.opcode == 15 || x.opcode == 18 { return Flow { ..f, code: project(f.code,x,slots) }; }
+    if x.opcode == 14 || x.opcode == 15 || x.opcode == 18 { return Flow { ..f, code: project(f.code,x,slots,bound) }; }
     if x.opcode != 13 { return Flow { ..f, code: lower(f.code,x,slots) }; }
     if x.aux <= f.owner || x.aux >= p.function_count || x.arg_count > 64
         || x.arg_start+x.arg_count > p.arg_slot_count || f.count >= 128 || x.dst >= slots
@@ -975,17 +984,81 @@ fn first_gap(mask: u64, n: u64, fallback: u64) -> (result: u64) {
     return fallback;
 }
 
+// Inclusive unsigned facts belong to physical slots for this block only.
+// A reused destination always replaces the previous fact, including on calls.
+record Interval { low: u64, high: u64 }
+record RangeState { flow: Flow, facts: [Interval;64] }
+
+fn unknown_range() -> (result: Interval) {
+    return Interval { low: 0, high: 18446744073709551615 };
+}
+
+fn within_word(op: u64, a: Interval, b: Interval) -> (result: bool) {
+    let maximum: u64 = 18446744073709551615;
+    if op == 1 { return a.high <= maximum - b.high; }
+    if op == 2 { return a.low >= b.high; }
+    if op != 3 { return false; }
+    if b.high == 0 { return true; }
+    return a.high <= maximum / b.high;
+}
+
+fn result_range(facts: [Interval;64], x: bc.InstrDef) -> (result: Interval) {
+    if !scalar_type(x,3) { return unknown_range(); }
+    if x.opcode == 1 { return Interval { low: x.imm_u64, high: x.imm_u64 }; }
+    if x.opcode == 12 && x.src1 < 64 && x.src2 < 64 {
+        let yes: Interval = facts[x.src1];
+        let no: Interval = facts[x.src2];
+        return Interval { low: select(yes.low < no.low,yes.low,no.low),
+                          high: select(yes.high > no.high,yes.high,no.high) };
+    }
+    if x.opcode != 3 || x.src0 >= 64 || x.src1 >= 64 { return unknown_range(); }
+    let a: Interval = facts[x.src0];
+    let b: Interval = facts[x.src1];
+    let op: u64 = x.op_code;
+    if op == 6 { return Interval { low: 0, high: select(a.high < b.high,a.high,b.high) }; }
+    if op == 5 && b.low > 0 { return Interval { low: 0, high: b.high-1 }; }
+    if op == 4 && b.low > 0 { return Interval { low: a.low/b.high, high: a.high/b.low }; }
+    if !within_word(op,a,b) { return unknown_range(); }
+    if op == 1 { return Interval { low: a.low+b.low, high: a.high+b.high }; }
+    if op == 2 { return Interval { low: a.low-b.high, high: a.high-b.low }; }
+    return Interval { low: a.low*b.low, high: a.high*b.high };
+}
+
+fn range_step(state: RangeState, ready: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64, base: u64) -> (result: RangeState) {
+    let facts: [Interval;64] = state.facts;
+    let on: bool = ready.code.prove_ranges;
+    let bound: u64 = index_limit(on,facts,x);
+    let body: Flow = instruction(ready,p,proven_instruction(on,facts,x),slots,base,bound);
+    if !on || !body.code.ok || x.dst >= 64 { return RangeState { ..state, flow: body }; }
+    return RangeState { flow: body, facts: replace(facts,x.dst,result_range(facts,x)) };
+}
+
+fn index_limit(on: bool, facts: [Interval;64], x: bc.InstrDef) -> (result: u64) {
+    if on && x.opcode == 15 && x.src1 < 64 { return facts[x.src1].high; }
+    return 18446744073709551615;
+}
+
+fn proven_instruction(on: bool, facts: [Interval;64], x: bc.InstrDef) -> (result: bc.InstrDef) {
+    if !on || x.opcode != 3 || x.intent != 1 || x.src0 >= 64 || x.src1 >= 64 { return x; }
+    if !within_word(x.op_code,facts[x.src0],facts[x.src1]) { return x; }
+    // The low word is exact on the proven interval. Preserve checked
+    // semantics everywhere else, including division and remainder.
+    return bc.InstrDef { ..x, intent: 2 };
+}
+
 fn block_body(initial: Flow, p: bc.VmProgram, i: u64, slots: u64, t: Lifetimes) -> (result: Flow) {
     let b: bc.BlockDef = p.blocks[i];
-    iterate j up_to 128 carrying state: Flow = initial {
+    let start: RangeState = RangeState { flow: initial, facts: [unknown_range();64] };
+    iterate j up_to 128 carrying step: RangeState = start {
+        let state: Flow = step.flow;
         if !state.code.ok { return state; }
         if j >= b.instr_count { return terminate(state,p,i,slots); }
         let x: bc.InstrDef = local_instruction(state.code,p.instrs[b.instr_start+j]);
         let trimmed: Code = trim_tail(state.code,t,b,p,j,x.opcode);
         let ready: Flow = Flow { ..state, code: trimmed };
-        next state = instruction(ready,p,x,slots,call_destination(ready,t,b,p,j,x));
+        next step = range_step(step,ready,p,x,slots,call_destination(ready,t,b,p,j,x));
     }
-    return terminate(state,p,i,slots);
+    return terminate(step.flow,p,i,slots);
 }
 
 fn block_params(s: Code, shape: [byte;97], i: u64, b: bc.BlockDef) -> (result: Code) {

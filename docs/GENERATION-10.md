@@ -5,6 +5,20 @@ The acceptance criterion for retiring a host path is an equivalent MNCS
 implementation, tests included, with observable failure behavior preserved.
 A green compiler run alone cannot establish that a repository is host-free.
 
+## Native arithmetic and bounds proofs
+
+The [range constructor receipt](../evidence/gen10-native/constructor-ranges.json)
+covers the default and opt-in Linux AMD64 builds from the same checkout
+successor. The [reproduction commands](../tools/native_image/README.md#proving-unsigned-ranges-during-native-construction)
+exercise checked integer operations and indexing through the standalone
+constructor. The optional mode proves local unsigned intervals in MNCS.
+It does not depend on the bootstrap obligation reporter.
+
+For binary64 finiteness, signed arithmetic and loop reasoning, use the
+[isolated bootstrap proof checks](../bootstrap/gen10/README.md#linux-and-freebsd-installation).
+These results describe the verified bootstrap CLI. The direct AMD64
+constructor still has no floating-point lowering.
+
 ## Current compiler and helper reconstruction
 
 The paged-index parent can compile the current checkout without Git history.

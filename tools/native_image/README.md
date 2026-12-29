@@ -601,3 +601,47 @@ Entry operands are still u64. Every reachable root return must have Boolean
 type. The result is a little-endian 64-bit zero or one. The test compiles
 three unmodified UTF-8 functions from the compiler source module, checks
 the pinned images against both contracts and executes 2322 cases.
+
+## Proving unsigned ranges during native construction
+
+The optional `--prove-ranges` build flag selects `emit_proven` for the raw
+emitter and `construct_project_proven` for the standalone u64 constructor.
+Use the qualified checkout successor as PARENT with the build_stage
+function above. Keep the regular files compiler for the independent
+image and digest checks.
+
+```sh
+mkdir exports/ranges
+build_stage --native-emitter "$VM_REPO" --output exports/default
+build_stage --native-emitter "$VM_REPO" --prove-ranges --output exports/ranges/emitter
+build_stage --native-project "$VM_REPO" --prove-ranges \
+    --export-c exports/ranges/project.c --output exports/ranges/project
+tools/native_image/link_standalone.sh exports/ranges exports/ranges/constructor
+python3 -B tools/native_image/check_ranges.py exports/files exports/default \
+    exports/ranges/emitter --constructor exports/ranges/constructor
+python3 -B tools/native_image/check_returns.py exports/files exports/default \
+    --proven-emitter exports/ranges/emitter
+```
+
+The emitter starts each block with unknown u64 intervals. It tracks
+literals, AND masks, arithmetic that fits, division and remainder by
+positive ranges, and both arms of a select. Each physical destination
+replaces its old fact. Block transfers, calls and unsupported operations
+supply no result bound. The emitter checks the largest possible index
+against the actual logical length, including repeated sequences. A
+declared capacity alone cannot justify removing the bounds check.
+
+A checked sum, difference or product uses the low word directly only
+when all operand combinations fit. The multiplication proof divides
+the maximum word by a nonzero upper bound, handling zero separately.
+Division and remainder keep their runtime divisor checks. Each proof
+affects only the instruction being lowered. The source image, admission
+checks and input pin remain unchanged.
+
+The range suite compares the two emitters on standard and compact images,
+then runs generated code against independent integer results and trap
+expectations. It also varies two masks and a multiplier in the admitted
+affine fixture and independently reseals each payload. Two 128-instruction
+chains exceed the baseline output budget. With range proofs the bounded
+chain fits in 2,942 bytes. The second chain adds an unconstrained input
+at the end and retains the 14-byte overflow guard.
