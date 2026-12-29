@@ -145,3 +145,19 @@ fn checked_scale_overflow(x: f64) -> (result: f64) {
     let half: f64 = x * 0.5;
     return half * 3.0;
 }
+fn positive_product(x: f64) -> (result: f64) {
+    let v: f64 = select(x >= 1.0, x, 1.0);
+    return 1.0 / (v * 2.0);
+}
+fn negative_quotient(x: f64) -> (result: f64) {
+    let v: f64 = select(x <= -1.0, x, -1.0);
+    return 1.0 / (v / 0.5);
+}
+fn product_tiny(x: f64) -> (result: f64) {
+    let v: f64 = select(x > 0.0, x, 1.0);
+    return 1.0 / (v * 2.0);
+}
+fn product_zero(x: f64) -> (result: f64) {
+    let v: f64 = select(x >= 0.0, x, 1.0);
+    return 1.0 / (v * 2.0);
+}

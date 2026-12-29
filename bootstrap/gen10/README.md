@@ -737,6 +737,14 @@ but can round to zero even for nonzero inputs. Its reciprocal therefore
 still needs a check. These rules require the same SSA operand on both
 sides for the correlated cases.
 
+When only some endpoint calculations overflow, the normal successor
+retains the finite portion of the result range. For example, if `v >= 1.0`,
+`v * 2.0` still needs an overflow check, but every successful product lies
+in `[2.0, MAX]`. Its reciprocal is safe. A merely positive lower bound can
+admit subnormals, so that reciprocal keeps its check. The interval analysis
+separates divisor signs before using endpoint bounds. This refinement
+changes proof evidence only and never saturates runtime arithmetic.
+
 The finite guard gate checks both signed zeros and the nearest nonzero
 binary64 values. A successful comparison excluding zero splits the value
 range by sign. This permits self-division while keeping ordinary reciprocal

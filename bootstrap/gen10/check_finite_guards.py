@@ -28,6 +28,10 @@ if verification.returncode != 1 or Counter(
     raise SystemExit("Expected unresolved guards and matching evidence")
 
 expected = {
+    "positive_product": ["UNKNOWN", "UNKNOWN", "PASS"],
+    "negative_quotient": ["UNKNOWN", "UNKNOWN", "PASS"],
+    "product_tiny": ["UNKNOWN", "UNKNOWN", "UNKNOWN"],
+    "product_zero": ["UNKNOWN", "UNKNOWN", "UNKNOWN"],
     "checked_ratio": ["UNKNOWN", "PASS"],
     "checked_difference": ["UNKNOWN", "PASS", "PASS"],
     "checked_square": ["UNKNOWN", "PASS", "PASS"],
@@ -96,6 +100,12 @@ with tempfile.TemporaryDirectory() as directory:
     args = Path(directory) / "args.json"
     results = traps = 0
     for name, value, answer in [
+        ("positive_product", 2.0, 0.25),
+        ("positive_product", 1.0e308, None),
+        ("negative_quotient", -2.0, -0.25),
+        ("negative_quotient", -1.0e308, None),
+        ("product_tiny", 5e-324, None),
+        ("product_zero", -0.0, None),
         ("checked_ratio", -5e-324, 1.0),
         ("checked_ratio", -0.0, None),
         ("checked_ratio", 0.0, None),
@@ -175,7 +185,7 @@ with tempfile.TemporaryDirectory() as directory:
             if (
                 result.returncode != 1
                 or call["status"] != "runtime_failure"
-                or ("float mul" if name in ("square_overflow", "still_overflows", "compared_overflow", "checked_square", "checked_scale_overflow") else "float div") not in call["failure_reason"]
+                or ("float mul" if name in ("positive_product", "square_overflow", "still_overflows", "compared_overflow", "checked_square", "checked_scale_overflow") else "float div") not in call["failure_reason"]
             ):
                 raise SystemExit(f"Missing {name} trap {call}")
         elif result.returncode or call["returned"][0]["float"][

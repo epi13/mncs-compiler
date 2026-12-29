@@ -40,8 +40,8 @@ def main(cli, region, sums):
             return dict(fields)["status"]
 
         doc = "mncs.doc.region"
-        for index, (variant, count) in enumerate([("Missing", 0), ("Invalid", 2), ("Valid", 1)]):
-            inputs = [integer(v) for v in (10, count, 1, 1, 2, 4, 5)]
+        for index, (variant, begins, ends) in enumerate([("Missing", 0, 0), ("Invalid", 2, 1), ("Valid", 1, 1)]):
+            inputs = [integer(v) for v in (10, begins, ends, 1, 2, 4, 5)]
             observed = status(call(region, doc, "classify_fields", inputs))
             body = observed["finite"]
             assert body == {
