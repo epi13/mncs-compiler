@@ -1,6 +1,7 @@
 """Check typed native SSA, including negative controls, before backend admission."""
 import argparse
 import json
+import operator
 import struct
 from pathlib import Path
 import subprocess
@@ -88,23 +89,36 @@ def differential(compiler, vm):
             return int.from_bytes(struct.pack(fmt, value), "big")
 
         ty = f"f{width}"
-        source = (f"mncs 0.19; module proof.width; fn add(a: {ty}, b: {ty}) "
-                  f"-> (result: {ty}) {{ return a + b; }}").encode()
-        with tempfile.TemporaryDirectory() as folder:
-            artifact, args = Path(folder) / "add.json", Path(folder) / "args.json"
-            gen9._compile_snapshot([("add.mncs", source)], "mncs:0.2:function:proof.width::add",
-                                   binary, vm, artifact, entry, "sha256:" + gen9.digest(binary))
-            inputs = [bits(16777216.), bits(1.)]
-            args.write_text(json.dumps([dict(float=dict(type=dict(bits=width), bits=v)) for v in inputs]))
-            run = subprocess.run([vm, "run", "--artifact", artifact, "--callable", "proof.width::add",
-                                  "--args", args], capture_output=True, check=True, timeout=30)
-            result = json.loads(run.stdout)
-            if result["outcome"]["kind"] != "completed":
-                raise ValueError(result["outcome"])
-            observed = result["record"]["returned"][0]["FloatBits"]
-            expected = bits(16777217.)
-            rows[ty] = dict(inputs=inputs, observed=observed, expected=expected,
-                            agrees=observed == expected, artifact_sha256=gen9.digest(artifact.read_bytes()))
+        for name, op, a, b in [
+            ("add", "+", 16777216., 1.), ("sub", "-", 1., 2.),
+            ("mul", "*", 1.5, 2.), ("div", "/", 3., 2.),
+            ("eq", "==", -0., 0.), ("ne", "!=", -0., 0.),
+            ("lt", "<", -2., 1.), ("le", "<=", -1., -2.),
+            ("gt", ">", -1., -2.), ("ge", ">=", -2., 1.),
+        ]:
+            value = getattr(operator, name if name != "div" else "truediv")(a, b)
+            boolean = isinstance(value, bool)
+            result_type = "bool" if boolean else ty
+            source = (f"mncs 0.19; module proof.width; fn {name}(a: {ty}, b: {ty}) "
+                      f"-> (result: {result_type}) {{ return a {op} b; }}").encode()
+            with tempfile.TemporaryDirectory() as folder:
+                artifact, args = Path(folder) / f"{name}.json", Path(folder) / "args.json"
+                target = f"proof.width::{name}"
+                gen9._compile_snapshot([(f"{name}.mncs", source)], "mncs:0.2:function:" + target,
+                                       binary, vm, artifact, entry, "sha256:" + gen9.digest(binary))
+                inputs = [bits(a), bits(b)]
+                args.write_text(json.dumps([dict(float=dict(type=dict(bits=width), bits=v)) for v in inputs]))
+                run = subprocess.run([vm, "run", "--artifact", artifact, "--callable", target,
+                                      "--args", args], capture_output=True, check=True, timeout=30)
+                result = json.loads(run.stdout)
+                if result["outcome"]["kind"] != "completed":
+                    raise ValueError(result["outcome"])
+                observed = result["record"]["returned"][0]["Boolean" if boolean else "FloatBits"]
+                expected = value if boolean else bits(value)
+                key = ty if name == "add" else f"{ty}-{name}"
+                rows[key] = dict(inputs=inputs, observed=observed, expected=expected,
+                                 agrees=type(observed) is type(expected) and observed == expected,
+                                 artifact_sha256=gen9.digest(artifact.read_bytes()))
     return dict(vm_sha256=gen9.digest(vm.read_bytes()), cases=rows)
 
 
@@ -118,4 +132,4 @@ if __name__ == "__main__":
         report["runtime"] = differential(args.compiler, args.vm)
     print(json.dumps(report, indent=2))
     if args.vm and not all(row["agrees"] for row in report["runtime"]["cases"].values()):
-        raise SystemExit("VM rounding mismatch")
+        raise SystemExit("VM floating-point mismatch")

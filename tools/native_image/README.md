@@ -887,3 +887,43 @@ Short reads or failed writes exit 1. Nonfinite inputs, even unused ones,
 and nonfinite intermediate results exit 2. Each arithmetic step rounds
 in single precision. Neither source translation by this constructor nor
 execution of its output invokes host build tools.
+
+### Binary32 finiteness and range proofs
+
+The source constructor tracks a fact per immutable SSA slot. Successful
+input checks establish finiteness. Subtracting a value from itself gives
+a zero of unspecified sign. Dividing it by itself establishes +1 only
+after a successful finite-result check, since either signed zero traps.
+The emitter always executes the original arithmetic, preserving signed
+zero and per-step rounding. It omits only a proved redundant exponent test.
+
+For magnitudes bounded by powers of two with exponents i and j, the sum
+or difference is bounded by 2^(max(i,j)+1), and the product by 2^(i+j).
+Through exponent 127 the ceiling itself is representable, so rounding
+cannot push a finite exact result outside the ceiling. A larger exponent
+restores the runtime check. Division by an unknown value always retains
+the check. No facts cross source invocations or depend on a host cache.
+
+To reproduce the range comparison, keep the previous constructor built
+at compiler 5702f60 as BASELINE. Build the current constructor as above.
+Capture the differential JSON even when the VM reports a mismatch.
+
+```sh
+python3 -B tools/check_binary32.py "$candidate" --vm "$VM" > "$OUT/differential.json"
+python3 -B tools/native_image/check_binary32.py "$BASELINE" --baseline --differential "$OUT/differential.json"
+python3 -B tools/native_image/check_binary32.py "$OUT/constructor" --differential "$OUT/differential.json"
+```
+
+The [range replay](../../evidence/gen10-native/binary32-ranges.json)
+distinguishes original and optimized guard counts. The matrix crosses
+five operand forms with four operators in both operand positions. Its
+digest includes each expression, input, exit code and output word.
+The final two commands also run the ten binary32 VM vectors directly
+through the native filters.
+
+For the pinned VM, all ten selected binary32 vectors disagree and all
+ten binary64 controls agree. The historical VM source at 062e3df uses
+`f64::from_bits` in both `src/engine.rs` and `src/fast_engine.rs`, and
+`src/value.rs` discards the argument width. This explains the pattern
+but does not identify the exact source revision of the installed binary.
+Use the VM digest in the replay to distinguish builds.

@@ -51,6 +51,49 @@ fn start(values: vm.VmValueList) -> (result: Code) {
     }
     return st.code;
 }
+// Live facts hold only after all earlier checks have succeeded.
+// 0 absent, 1 arbitrary finite, 2 Boolean, 3 either zero, 4 exactly +1,
+// 5..131 magnitude at most 2^(tag-4). A power-of-two ceiling is
+// representable through 2^127, so nearest rounding cannot exceed it.
+fn number(tag: byte) -> (result: bool) {
+    return tag == 1 || (tag >= 3 && tag <= 131);
+}
+record Fact { tag: byte, check: bool }
+fn bound(exponent: u64) -> (result: Fact) {
+    if exponent > 127 { return Fact { tag: 1, check: true }; }
+    return Fact { tag: (exponent + 4) as byte, check: false };
+}
+fn arithmetic(op: u64, same: bool, a: byte, b: byte) -> (result: Fact) {
+    let zero: Fact = Fact { tag: 3, check: false };
+    let unknown: Fact = Fact { tag: 1, check: true };
+    if op == 4 {
+        // x/x still traps for either zero. Only successful division
+        // establishes the unit fact for subsequent instructions.
+        if same { return Fact { tag: 4, check: a != 4 }; }
+        if b == 4 { return Fact { tag: a, check: false }; }
+        return unknown;
+    }
+    if op == 3 {
+        if a == 3 || b == 3 { return zero; }
+        if a == 4 { return Fact { tag: b, check: false }; }
+        if b == 4 { return Fact { tag: a, check: false }; }
+        if a >= 5 && b >= 5 { return bound((a as u64) + (b as u64) - 8); }
+        return unknown;
+    }
+    if op == 2 && (same || (a == 4 && b == 4)) { return zero; }
+    if b == 3 { return Fact { tag: a, check: false }; }
+    if a == 3 {
+        // 0 - 1 is not +1. Retain only a magnitude ceiling.
+        if op == 2 && b == 4 { return bound(1); }
+        return Fact { tag: b, check: false };
+    }
+    if a >= 4 && b >= 4 { return bound(select(a > b,a as u64,b as u64) - 3); }
+    return unknown;
+}
+fn guard(s: Code, needed: bool) -> (result: Code) {
+    if needed { return finite(s); }
+    return s;
+}
 fn instruction(s: Code, x: vm.VmInstruction) -> (result: Code) {
     let bad: Code = Code { ..s, ok: false };
     let a: image.Args = image.collect(x.inputs);
@@ -59,7 +102,7 @@ fn instruction(s: Code, x: vm.VmInstruction) -> (result: Code) {
     let left: u64 = a.ids[0];
     let right: u64 = a.ids[1];
     if left >= 32 || right >= 32 { return bad; }
-    if s.live[left] != 1 || s.live[right] != 1 || s.live[x.result] != 0 { return bad; }
+    if !number(s.live[left]) || !number(s.live[right]) || s.live[x.result] != 0 { return bad; }
     let op: u64 = x.op_code;
     let at: byte = (right*4) as byte;
     let dst: byte = (x.result*4) as byte;
@@ -68,8 +111,10 @@ fn instruction(s: Code, x: vm.VmInstruction) -> (result: Code) {
         // ADDSS, SUBSS, MULSS or DIVSS. Round at every SSA operation.
         let ins: [byte;4] = [88,92,89,94];
         let calc: Code = append(lhs,[243,15,ins[op-1],68,36,at,102,15,126,192]);
-        let saved: Code = append(finite(calc),[137,68,36,dst]);
-        return Code { ..saved, live: replace(s.live,x.result,1) };
+        let fact: Fact = arithmetic(op,left == right,s.live[left],s.live[right]);
+        let checked: Code = guard(calc,fact.check);
+        let saved: Code = append(checked,[137,68,36,dst]);
+        return Code { ..saved, live: replace(s.live,x.result,fact.tag) };
     }
     if x.opcode == 28 && x.ty.valid && x.ty.kind == 1 && op >= 1 && op <= 6 {
         // UCOMISS on finite operands, then a canonical Boolean word.
@@ -98,7 +143,7 @@ fn emit(f: vm.VmFunction, b: vm.VmBlock) -> (result: [byte; up_to 4096]) {
     }
     if !vm.vm_inst_list_empty(w.rest) || !w.code.ok { return []; }
     let tag: byte = w.code.live[id];
-    if !((tag == 1 && scalar(f.result_type)) || (tag == 2 && f.result_type.kind == 1)) { return []; }
+    if !((number(tag) && scalar(f.result_type)) || (tag == 2 && f.result_type.kind == 1)) { return []; }
     // Write one four-byte result. Failed writes exit 1.
     let out: Code = append(w.code,[184,1,0,0,0,191,1,0,0,0,72,141,116,36,(id*4) as byte,
         186,4,0,0,0,15,5,49,255,72,131,248,4,64,15,149,199,184,60,0,0,0,15,5]);

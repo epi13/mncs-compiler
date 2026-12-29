@@ -38,7 +38,51 @@ def inputs():
         yield rng.randbytes(8)
 
 
-def check(compiler, root):
+GUARD = bytes.fromhex("89c281e20000807f81fa0000807f")
+
+
+def matrix(compile_source, root):
+    """Cross each live fact with every operator, checking every rounded step."""
+    operands = [
+        ("a", lambda a, b: a),
+        ("(b - b)", lambda a, b: b - b),
+        ("(b / b)", lambda a, b: b / b),
+        ("((a - a) - (b / b))", lambda a, b: -(b / b)),
+        ("((b / b) + (b / b))", lambda a, b: 2 * (b / b)),
+    ]
+    vectors = [(0x7f7fffff, 1), (0xff7fffff, 0x80000001), (1, 0x3f800000),
+               (0x80000000, 0x40000000), (0, 0), (0x3f800000, 0x80000000),
+               (0x00800000, 0x7f7fffff), (0x3eaaaaab, 0x3f800001)]
+    digest = sha256()
+    runs = traps = guards = 0
+    for (lhs, left), (rhs, right) in itertools.product(operands, repeat=2):
+        for op, fn in zip("+-*/", [operator.add, operator.sub, operator.mul, operator.truediv]):
+            expr = f"{lhs} {op} {rhs}"
+            source = f"fn test(a: f32, b: f32) -> (result: f32) {{ return {expr}; }}"
+            code = compile_source(source)
+            if not code.startswith(b"\x7fELF"):
+                raise ValueError(("missing matrix executable", expr))
+            guards += code[176:].count(GUARD)
+            exe = root / f"matrix{runs}"
+            exe.write_bytes(code)
+            exe.chmod(0o500)
+            for words in vectors:
+                data = struct.pack("<II", *words)
+                a, b = struct.unpack("<ff", data)
+                try:
+                    expected = (0, struct.pack("<f", fn(left(a, b), right(a, b))))
+                except (ZeroDivisionError, OverflowError):
+                    expected = (2, b"")
+                result = subprocess.run([exe], input=data, capture_output=True, timeout=3)
+                if (result.returncode, result.stdout) != expected:
+                    raise ValueError((expr, words, expected, result.returncode, result.stdout))
+                runs += 1
+                traps += result.returncode == 2
+                digest.update(expr.encode() + b"\0" + data + bytes([result.returncode]) + result.stdout)
+    return dict(runs=runs, traps=traps, guards=guards, results_sha256=digest.hexdigest())
+
+
+def check(compiler, root, baseline=False, runtime=None):
     def compile_source(source, target="test"):
         path = root / "request"
         path.write_bytes(request(source, target))
@@ -71,13 +115,47 @@ def check(compiler, root):
         ("ratio", "(a / b) * b", lambda a, b: rounded(a / b) * b),
         ("unused", "a", lambda a, b: a),
     ]
+    # Each division by itself must retain a check unless +1 is known.
+    cases.extend([
+        ("cancel", "a - a", lambda a, b: a - a),
+        ("zero_product", "(a - a) * b", lambda a, b: (a - a) * b),
+        ("unit_scale", "(a / a) * b", lambda a, b: (a / a) * b),
+        ("unit_divisor", "b / (a / a)", lambda a, b: b / (a / a)),
+        ("unit_sum", "(a / a) + (b / b)", lambda a, b: a / a + b / b),
+        ("zero_sum", "(a - a) + b", lambda a, b: (a - a) + b),
+        ("unit_diff", "(a / a) - (b / b)", lambda a, b: a / a - b / b),
+        ("negative", "((a - a) - (b / b)) - (b / b)", lambda a, b: -2 * (b / b)),
+        ("zero_divisor", "(a - a) / (b - b)", lambda a, b: (a - a) / (b - b)),
+        ("prior_overflow", "(a + b) * (a - a)", lambda a, b: rounded(a + b) * (a - a)),
+        ("prior_division", "(a / b) - (a / b)", lambda a, b: rounded(a / b) - rounded(a / b)),
+    ])
+    checks = dict(cancel=2, zero_product=2, unit_scale=3, unit_divisor=3,
+                  unit_sum=4, zero_sum=2, unit_diff=4, negative=4,
+                  zero_divisor=3, prior_overflow=3, prior_division=5)
+    # Repeated squaring builds exact powers 2^1 through 2^64. Their
+    # product is 2^127. One more doubling must keep the overflow guard.
+    prefix = "let one: f32 = a / a; let x0: f32 = one + one; "
+    for i in range(6):
+        prefix += f"let x{i+1}: f32 = x{i} * x{i}; "
+    product = " * ".join(f"x{i}" for i in range(7))
+    for exponent in (127, 128):
+        name = f"power{exponent}"
+        cases.append((name, product + (" * x0" if exponent == 128 else ""),
+                      lambda a, b, n=exponent: (a / a) * (2.0 ** n)))
+        checks[name] = 3 + int(exponent == 128)
     for key, expression, fn in cases:
         boolean = key in ("eq", "ne", "lt", "le", "gt", "ge")
         result = "bool" if boolean else "f32"
-        source = f"fn test(a: f32, b: f32) -> (result: {result}) {{ return {expression}; }}"
+        setup = prefix if key.startswith("power") else ""
+        source = f"fn test(a: f32, b: f32) -> (result: {result}) {{ {setup}return {expression}; }}"
         code = compile_source(source)
         if not code.startswith(b"\x7fELF") or compile_source(source) != code:
             raise ValueError((key, "missing or unstable executable", len(code)))
+        guards = code[176:].count(GUARD)
+        if baseline:
+            checks[key] = 2 + sum((setup + expression).count(op) for op in "+-*/")
+        if key in checks and guards != checks[key]:
+            raise ValueError((key, "finite guard count", guards, checks[key]))
         exe = root / key
         exe.write_bytes(code)
         exe.chmod(0o500)
@@ -98,7 +176,14 @@ def check(compiler, root):
         short = subprocess.run([exe], input=bytes(7), capture_output=True, timeout=3)
         if (short.returncode, short.stdout) != (1, b""):
             raise ValueError("short read")
-        rows[key] = dict(source=source, elf=sha256(code).hexdigest(), runs=count, traps=traps)
+        rows[key] = dict(source=source, elf=sha256(code).hexdigest(), runs=count, traps=traps, guards=guards)
+        if runtime and key in ("add", "sub", "mul", "div", "eq", "ne", "lt", "le", "gt", "ge"):
+            case = runtime["cases"]["f32" if key == "add" else "f32-" + key]
+            data = struct.pack("<II", *case["inputs"])
+            actual = subprocess.check_output([exe], input=data, timeout=3)
+            if actual != struct.pack("<I", case["expected"]):
+                raise ValueError(("VM differential native disagreement", key, actual))
+            rows[key]["differential_word"] = int.from_bytes(actual, "little")
     for source in [
         "fn test(a: f64, b: f64) -> (result: f64) { return a + b; }",
         "fn test(a: f32, b: f64) -> (result: f32) { return a + b; }",
@@ -108,11 +193,17 @@ def check(compiler, root):
     ]:
         if compile_source(source):
             raise ValueError(("unsupported source emitted", source))
-    return dict(compiler_sha256=sha256(compiler.read_bytes()).hexdigest(), cases=rows, refused=5)
+    return dict(compiler_sha256=sha256(compiler.read_bytes()).hexdigest(), cases=rows, refused=5,
+                matrix=matrix(compile_source, root))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path)
+    parser.add_argument("--baseline", action="store_true",
+                        help="require the original constructor's check after every arithmetic operation")
+    parser.add_argument("--differential", type=Path, help="report from tools/check_binary32.py --vm")
+    args = parser.parse_args()
+    runtime = json.loads(args.differential.read_bytes())["runtime"] if args.differential else None
     with tempfile.TemporaryDirectory() as folder:
-        print(json.dumps(check(parser.parse_args().compiler.resolve(), Path(folder)), indent=2))
+        print(json.dumps(check(args.compiler.resolve(), Path(folder), args.baseline, runtime), indent=2))

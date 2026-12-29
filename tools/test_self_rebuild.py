@@ -11,6 +11,49 @@ import rebuild_decimal as driver
 
 
 class SelfRebuild(unittest.TestCase):
+    def test_binary32_magnitude_proofs(self):
+        folder = gen9.SUBNORMAL.parent
+        historic = json.loads((folder / "binary32.json").read_bytes())
+        evidence = json.loads((folder / "binary32-ranges.json").read_bytes())
+        old, new = historic["constructor"], evidence["constructor"]
+        self.assertEqual(old["closure"][:-1], new["closure"][:-1])
+        self.assertEqual(old["parent"], new["parent"])
+        self.assertEqual(new["closure"][-1], ["17_binary32.mncs",
+                         gen9.digest((gen9.ROOT / "tools/native_image/binary32.mncs").read_bytes())])
+        self.assertEqual(evidence["checker_sha256"],
+                         gen9.digest((gen9.ROOT / "tools/native_image/check_binary32.py").read_bytes()))
+        base, candidate = evidence["baseline"], evidence["native"]
+        self.assertEqual(base["compiler_sha256"], old["sha256"])
+        self.assertEqual(candidate["compiler_sha256"], new["sha256"])
+        self.assertEqual(base["cases"].keys(), candidate["cases"].keys())
+        self.assertEqual(len(candidate["cases"]), 26)
+        for key, case in candidate["cases"].items():
+            before = base["cases"][key]
+            for field in ("runs", "traps", "source"):
+                self.assertEqual(case[field], before[field], key)
+            self.assertEqual(case["runs"], 424)
+            self.assertLessEqual(case["guards"], before["guards"], key)
+        for name, count in (("power127", 3), ("power128", 4), ("prior_overflow", 3),
+                            ("unit_divisor", 3), ("zero_divisor", 3), ("cancel", 2)):
+            self.assertEqual(candidate["cases"][name]["guards"], count, name)
+        self.assertEqual(candidate["matrix"]["runs"], 800)
+        self.assertEqual(candidate["matrix"]["traps"], 220)
+        self.assertEqual(candidate["matrix"]["results_sha256"], base["matrix"]["results_sha256"])
+        self.assertLess(candidate["matrix"]["guards"], base["matrix"]["guards"])
+        runtime = evidence["runtime"]
+        self.assertEqual(runtime["vm_sha256"], historic["typed"]["runtime"]["vm_sha256"])
+        self.assertEqual(len(runtime["cases"]), 20)
+        for op in ("add", "sub", "mul", "div", "eq", "ne", "lt", "le", "gt", "ge"):
+            for ty in ("f32", "f64"):
+                row = runtime["cases"][ty if op == "add" else ty + "-" + op]
+                self.assertEqual(row["agrees"], type(row["observed"]) is type(row["expected"])
+                                 and row["observed"] == row["expected"])
+                if ty == "f32":
+                    for run in (base, candidate):
+                        self.assertEqual(run["cases"][op]["differential_word"], int(row["expected"]))
+                else:
+                    self.assertTrue(row["agrees"])
+
     def test_binary32_candidate(self):
         folder = gen9.SUBNORMAL.parent
         proof = json.loads((folder / "binary32-rebuild.json").read_bytes())
@@ -47,7 +90,7 @@ class SelfRebuild(unittest.TestCase):
         constructor = evidence["constructor"]
         self.assertEqual(constructor["parent"], gen9.SUBNORMAL_SHA256)
         self.assertEqual(dict(constructor["closure"])["17_binary32.mncs"],
-                         gen9.digest((gen9.ROOT / "tools/native_image/binary32.mncs").read_bytes()))
+                         "2431a2c0e394aa656d89dfa11e674c3aba451235d1d33ed0d560dd9ace58a4fb")
         native = evidence["native"]
         self.assertEqual(native["compiler_sha256"], constructor["sha256"])
         self.assertEqual(sum(x["runs"] for x in native["cases"].values()), 5512)
