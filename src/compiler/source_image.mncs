@@ -11,6 +11,16 @@ use mncs.compiler.full_image.v1 as image;
 record Sources { items: [project.ProjectSource;64], at: u64 }
 fn compile_sources(inputs: [wire.Input; up_to 64], pages: [[byte; up_to 1024]; up_to 4096],
                    name: [byte; up_to 512]) -> (result: [byte; up_to 4096]) {
+    return compile_mode(inputs,pages,name,false);
+}
+
+fn compile_binary64(inputs: [wire.Input; up_to 64], pages: [[byte; up_to 1024]; up_to 4096],
+                   name: [byte; up_to 512]) -> (result: [byte; up_to 4096]) {
+    return compile_mode(inputs,pages,name,true);
+}
+
+fn compile_mode(inputs: [wire.Input; up_to 64], pages: [[byte; up_to 1024]; up_to 4096],
+                   name: [byte; up_to 512], binary64: bool) -> (result: [byte; up_to 4096]) {
     let checked: wire.Snapshot = wire.snapshot(inputs,name,pages);
     let plan: wire.Plan = checked.plan;
     if plan.error != 0 || plan.header.len != 80 || inputs.len == 0 { return []; }
@@ -30,5 +40,6 @@ fn compile_sources(inputs: [wire.Input; up_to 64], pages: [[byte; up_to 1024]; u
     let zero: [byte;512] = [0;512];
     let target: decl.SemanticIdentity = decl.SemanticIdentity {
         bytes: copy_span(zero,0,name,0,name.len), len: name.len, valid: true };
+    if binary64 { return image.compile_binary64(snapshot,pages,inputs.len-1,target); }
     return image.compile_image(snapshot,pages,inputs.len-1,target);
 }

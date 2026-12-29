@@ -4,8 +4,10 @@
 set -euo pipefail
 export LC_ALL=C
 umask 077
+magic=MNCSVM01
+if [[ ${1:-} == --binary64 ]]; then magic=MNCSFP01; shift; fi
 if (( $# < 4 || $# > 67 )); then
-    echo 'usage: compile_sources.sh COMPILER TARGET NEW_OUTPUT SOURCE...' >&2
+    echo 'usage: compile_sources.sh [--binary64] COMPILER TARGET NEW_OUTPUT SOURCE...' >&2
     exit 2
 fi
 compiler=$1 target=$2 output=$3
@@ -55,7 +57,7 @@ text() {
 "$compiler" "$work/input" "$work/image"
 size=$(stat -c %s "$work/image")
 (( size >= 52 && size <= 4096 )) || { echo 'image refused' >&2; exit 1; }
-[[ $(head -c 8 "$work/image") == MNCSVM01 ]] || exit 1
+[[ $(head -c 8 "$work/image") == "$magic" ]] || exit 1
 hash=$(tail -c +41 "$work/image" | sha256sum)
 pin=$(od -An -tx1 -j8 -N32 -v "$work/image" | tr -d ' \n')
 [[ ${hash%% *} == "$pin" ]] || exit 1

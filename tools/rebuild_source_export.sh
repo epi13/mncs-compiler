@@ -9,8 +9,15 @@ fi
 tools=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-gzip -dc -- "$1" | head -c 32781030 >"$work/full.c"
+gzip -dc -- "$1" | head -c 32816005 >"$work/full.c"
 digest=$(sha256sum <"$work/full.c")
+flags=()
+case ${digest%% *} in
+    99aa02c761d3f446c515d85e27197aa147eb0997774244210b754036e330f2f0)
+        flags=(-DMNCS_PROFILE_DISPATCH -DMNCS_BINARY64) ;;
+    aeb2d730e50381ae7bcd0429ad8fb580a13a60ff474be28f27ab6421a2f1ea49)
+        flags=(-DMNCS_PROFILE_DISPATCH) ;;
+    *)
 [[ ${digest%% *} == 37d3364e631a056d5bf1c04651056badfd6d5b14a0da6fdfd054850fc41e590c ||
    ${digest%% *} == 5f5aa90c498d8ce4536d1edc343bec3335e54210a2bde0b3134de5da16f88448 ||
    ${digest%% *} == 0bb7a2d7e7c60c8e558c9231623f551ebc27f007c0ff2551d4c64efd51811acb ||
@@ -19,6 +26,7 @@ digest=$(sha256sum <"$work/full.c")
    ${digest%% *} == 28b68f753f166a0224517d6d55a7d029d0d664396058953c81fb642bad410670 ||
    ${digest%% *} == 5083718bfb76f0a06fc729eadda4ef4148c225bef45348293e247510a9fdb5ed ||
    ${digest%% *} == e69930c3526568550672e18c4e1f45bd831cf43e9eb6512f33c669cea0ecd7e1 ]] ||
-    { echo 'unrecognized source export' >&2; exit 1; }
-clang -std=c11 -O1 -I"$work" -c "$tools/source_files.c" -o "$work/files.o"
+    { echo 'unrecognized source export' >&2; exit 1; } ;;
+esac
+clang -std=c11 -O1 "${flags[@]}" -I"$work" -c "$tools/source_files.c" -o "$work/files.o"
 bash "$tools/link_source_object.sh" "$work/files.o" "$2"

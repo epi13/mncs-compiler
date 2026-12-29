@@ -660,3 +660,60 @@ affine fixture and independently reseals each payload. Two 128-instruction
 chains exceed the baseline output budget. With range proofs the bounded
 chain fits in 2,942 bytes. The second chain adds an unconstrained input
 at the end and retains the 14-byte overflow guard.
+
+## Checked binary64 filters on Linux AMD64
+
+Build the two dedicated raw stages with the same verified compiler and VM
+used above. The first takes source descriptors and emits a sealed image.
+The second takes an image and a separate 32-byte payload pin.
+
+```bash
+python3 -B tools/build_full_image.py --compiler "$COMPILER" --stdlib "$STD" \
+    --vm "$VM" --cc clang --sources --raw --binary64 --output exports/fp-source
+python3 -B tools/build_full_image.py --compiler "$COMPILER" --stdlib "$STD" \
+    --vm "$VM" --native-emitter "$VM_REPO" --raw --binary64 --output exports/fp-emit
+python3 -B tools/native_image/check_binary64.py exports/fp-source exports/fp-emit
+```
+
+`STD` points at Stdlib's `library/std`. The checked source transport accepts
+`tools/compile_sources.sh --binary64 COMPILER TARGET NEW_IMAGE SOURCE...`.
+The emitter request contains a little-endian u64 image length, the image,
+a little-endian u64 equal to 32 and the expected digest. Empty output means
+refusal. Use an independently trusted pin for admission. The regression
+derives pins from freshly built test images to exercise both stages.
+
+`MNCSFP01` identifies the binary64 profile. It uses wide instruction rows
+and callable tag 43. The loader checks the payload digest after the emitter
+checks the profile. Literal bits travel in the immediate word. These images
+cannot be executed by the ordinary VM loader. Supported functions have
+zero to sixteen f64 arguments and one f64 result, a straight-line body
+and an empty failure block. The emitter accepts only finite constants and
+scalar addition, subtraction, multiplication and division. It requires
+unique destinations, defined operands and at most 64 physical slots.
+The 4096-byte executable budget still applies.
+
+The executable reads little-endian binary64 words and returns one word.
+Short reads exit 1. A nonfinite input or result, including division by either
+zero, exits 2 without output. Linux process entry supplies the default SSE2
+rounding mode and masked exceptions. Every input is checked, including unused
+parameters. Successful arithmetic establishes finiteness downstream. The
+emitter omits result checks for self-subtraction, sums and differences of
+two magnitudes at most one, multiplication by a magnitude at most one, and
+division by a magnitude at least one. Zero and subnormal inputs remain
+possible in the small-magnitude class. No reassociation or fusion is used.
+
+For direct source files, add `--export-c exports/full.c` to the dedicated
+source-stage build. The reviewed Linux export can be relinked as follows.
+The reader and emitter run with an empty PATH in this test.
+
+```bash
+gzip -nc exports/full.c >exports/full.c.gz
+tools/rebuild_source_export.sh exports/full.c.gz exports/fp-files
+python3 -B tools/native_image/check_binary64.py --direct exports/fp-files exports/fp-emit
+exports/fp-files mncs:0.2:function:mncs.compiler.live.native_binary64::half \
+    exports/half.image tests/fixtures/native_binary64.mncs
+```
+
+The reader prints the payload digest and refuses overwrite. The raw and
+direct source routes share the same MNCS code. Building the stages still
+requires the parent compiler, artifact admission and host C toolchain.

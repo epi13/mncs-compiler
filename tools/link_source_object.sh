@@ -12,6 +12,8 @@ trap 'rm -rf -- "$work"' EXIT
 cp -- "$1" "$work/seed.o"
 digest=$(sha256sum <"$work/seed.o")
 [[ ${digest%% *} == 555de18b8e9e52127889d279886c0104005fe46db6350bc7cc273ff38137c7ed ||
+   ${digest%% *} == 887ceff33667ce62c89bc12ec477060a4cdce3978b6f60bc4b10d31333f3be04 ||
+   ${digest%% *} == 1e96dab3638cd92290040fcbfb35e989f3ea71213604a214bfa26517aee321ca ||
    ${digest%% *} == "$pin" ||
    ${digest%% *} == 8c0276512fcb0bcbbfad724fdd43139917cd089d633e4045101d99cb288d63e2 ||
    ${digest%% *} == c6bafbbf62da8e0d7d7f87a90edc79f1540e96550cd74b5957a0dc0a24ca6480 ||

@@ -21,8 +21,12 @@ It does not depend on the bootstrap obligation reporter.
 
 For binary64 finiteness, signed arithmetic and loop reasoning, use the
 [isolated bootstrap proof checks](../bootstrap/gen10/README.md#linux-and-freebsd-installation).
-These results describe the verified bootstrap CLI. The direct AMD64
-constructor still has no floating-point lowering.
+These results describe the verified bootstrap CLI. The separate
+[AMD64 binary64 profile](../tools/native_image/README.md#checked-binary64-filters-on-linux-amd64)
+lowers straight-line f64 constants and arithmetic to SSE2 and proves selected
+result checks redundant. Its [qualification receipt](../evidence/gen10-native/constructor-binary64.json)
+compares source transports and executed output bits. The combined integer
+constructor and VM interpreter do not consume these images.
 
 ## Test digest application replay
 

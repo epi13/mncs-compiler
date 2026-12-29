@@ -1,0 +1,17 @@
+mncs 0.19;
+module mncs.compiler.live.native_binary64;
+
+fn add(a: f64, b: f64) -> (result: f64) { return a + b; }
+fn sub(a: f64, b: f64) -> (result: f64) { return a - b; }
+fn mul(a: f64, b: f64) -> (result: f64) { return a * b; }
+fn div(a: f64, b: f64) -> (result: f64) { return a / b; }
+fn half(a: f64) -> (result: f64) { return a * 0.5; }
+fn scale(a: f64) -> (result: f64) { return a / 2.0; }
+fn cancel(a: f64) -> (result: f64) { return a - a; }
+fn chain(a: f64, b: f64) -> (result: f64) { return (a + b) * 0.5; }
+fn ratio(a: f64) -> (result: f64) { return a / a; }
+fn reciprocal(a: f64) -> (result: f64) { return 1.0 / a; }
+fn constant() -> (result: f64) { return 0.5 + 0.25; }
+fn wrong(a: u64) -> (result: u64) { return a + 1; }
+fn mixed(a: f64, b: u64) -> (result: f64) { return a * 0.5; }
+fn trig(a: f64) -> (result: f64) { return sin(a); }

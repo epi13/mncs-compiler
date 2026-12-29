@@ -12,6 +12,24 @@
 
 #include "process_runtime/release.h"
 
+// The reviewed profile dispatcher shifts the generated SHA entry points.
+#ifdef MNCS_PROFILE_DISPATCH
+#define sha_constants mncs_fn_8
+#define sha_start mncs_fn_9
+#define sha_update mncs_fn_12
+#define sha_finish mncs_fn_29
+#else
+#define sha_constants mncs_fn_7
+#define sha_start mncs_fn_8
+#define sha_update mncs_fn_11
+#define sha_finish mncs_fn_28
+#endif
+#ifdef MNCS_BINARY64
+#define IMAGE_MAGIC "MNCSFP01"
+#else
+#define IMAGE_MAGIC "MNCSVM01"
+#endif
+
 int main(int argc, char **argv) {
     if (argc < 4 || argc > 67 || !*argv[1] || strlen(argv[1]) > 512) return 2;
     int owned = !strcmp(argv[2], "--owned");
@@ -43,14 +61,14 @@ int main(int argc, char **argv) {
         (mncs_seq_3){count, pages}, (mncs_seq_0){strlen(argv[1]), (uint8_t *)argv[1]});
     // Reuse std.sha256 from the pinned --sources export (constants,
     // init, update, finalize). Check these ABI slots on regeneration.
-    if (image.len < 52 || image.len > 4096 || memcmp(image.data, "MNCSVM01", 8)) return 1;
-    mncs_seq_11 constants = mncs_fn_7();
-    mncs_rec_12 digest = mncs_fn_8();
+    if (image.len < 52 || image.len > 4096 || memcmp(image.data, IMAGE_MAGIC, 8)) return 1;
+    mncs_seq_11 constants = sha_constants();
+    mncs_rec_12 digest = sha_start();
     for (size_t i = 40; i < image.len; i += 64) {
         size_t n = image.len - i < 64 ? image.len - i : 64;
-        digest = mncs_fn_11(digest, (mncs_seq_0){n, image.data+i}, n, constants);
+        digest = sha_update(digest, (mncs_seq_0){n, image.data+i}, n, constants);
     }
-    mncs_seq_0 pin = mncs_fn_28(digest, constants);
+    mncs_seq_0 pin = sha_finish(digest, constants);
     if (pin.len != 32 || memcmp(pin.data, image.data+8, 32)) return 1;
     const char *out = owned ? "image" : argv[2];
     char *tmp = malloc(strlen(out)+16);

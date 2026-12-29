@@ -68,11 +68,14 @@ def main():
     mode.add_argument("--native-project", type=Path, metavar="VM_REPO",
                       help="build the combined MNCS project-to-ELF constructor")
     parser.add_argument("--prove-ranges", action="store_true", help="prove unsigned arithmetic and index bounds across forward branches")
+    parser.add_argument("--binary64", action="store_true", help="emit homogeneous binary64 filters")
     parser.add_argument("--predicate", action="store_true",
                         help="require a Boolean entry result for the native emitter")
     parser.add_argument("--check-project", action="store_true",
                         help="verify the full project through native SSA emission only")
     args = parser.parse_args()
+    if args.binary64 and (not (args.native_emitter or args.sources) or args.prove_ranges or args.predicate):
+        parser.error("--binary64 requires --sources or --native-emitter and excludes other profiles")
     if args.prove_ranges and (args.predicate or not (args.native_project or args.native_emitter)):
         parser.error("--prove-ranges requires a u64 native project or emitter")
     if args.predicate and not args.native_emitter:
@@ -88,10 +91,15 @@ def main():
         target, files = PROJECT_TARGET, project_closure(args.stdlib, args.native_project)
     elif args.native_emitter:
         target, files = EMITTER_TARGET, emitter_closure(args.stdlib, args.native_emitter)
+        if args.binary64:
+            files.append(("30_binary64.mncs", (ROOT / "tools/native_image/binary64.mncs").read_bytes()))
+            target = "mncs:0.2:function:mncs.compiler.binary64.v1::emit"
         if args.predicate:
             target = EMITTER_TARGET + "_predicate"
     else:
         target = SOURCE_TARGET if args.sources else TARGET
+        if args.binary64:
+            target = SOURCE_TARGET.replace("::compile_sources", "::compile_binary64")
         files = closure(args.stdlib, args.sources)
     if args.prove_ranges:
         target += "_proven"

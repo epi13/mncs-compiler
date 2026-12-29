@@ -307,6 +307,38 @@ class SelfRebuild(unittest.TestCase):
                 expected.extend([[-1, False], [-2, op == "%"], [-2147483648, False]])
             self.assertEqual(rest, expected)
 
+    def test_binary64_constructor_profiles_and_guards(self):
+        report = json.loads(gen9.CHECKOUT.with_name("constructor-binary64.json").read_bytes())
+        for path, pin in report["inputs"].items():
+            self.assertEqual(gen9.digest((gen9.ROOT / path).read_bytes()), pin)
+        files = report["source"]
+        default = report["default"]
+        emitter = report["emitter"]
+        self.assertEqual(default["closure"], files["closure"])
+        self.assertNotEqual(default["files"], files["files"])
+        self.assertTrue(files["target"].endswith("::compile_binary64"))
+        self.assertTrue(default["target"].endswith("::compile_sources"))
+        self.assertTrue(emitter["target"].endswith("binary64.v1::emit"))
+        for stage in (files, default, emitter):
+            self.assertEqual(stage["parent"], gen9.CHECKOUT_SHA256)
+        for stage in (files, default):
+            for name, key in [("rebuild_source_export.sh", "translation_unit"),
+                              ("link_source_object.sh", "file_object")]:
+                self.assertIn(stage[key], (gen9.ROOT / "tools" / name).read_text())
+        for name in ("full_image", "source_image"):
+            path = gen9.ROOT / "src/compiler" / (name + ".mncs")
+            pin, = [v for k, v in files["closure"] if k[3:] == path.name]
+            self.assertEqual(gen9.digest(path.read_bytes()), pin)
+        self.assertEqual(emitter["closure"][-1], ["30_binary64.mncs",
+                         gen9.digest((gen9.ROOT / "tools/native_image/binary64.mncs").read_bytes())])
+        cases = report["cases"]
+        self.assertEqual({k: v["guards"] for k, v in cases.items()},
+                         dict(add=3, sub=3, mul=3, div=3, half=1, scale=1, cancel=1,
+                              chain=3, ratio=2, reciprocal=2, constant=0))
+        self.assertEqual(sum(v["runs"] for v in cases.values()), 2001)
+        self.assertEqual(sum(v["traps"] for v in cases.values()), 536)
+        self.assertIn("compact pair passed", report["default_regression"])
+
     def test_native_divisor_guards_and_successor_bounds(self):
         report = json.loads(gen9.CHECKOUT.with_name("constructor-divisors.json").read_bytes())
         prior = json.loads(gen9.CHECKOUT.with_name("constructor-edges.json").read_bytes())
