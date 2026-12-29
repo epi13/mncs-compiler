@@ -2,11 +2,36 @@
 from hashlib import sha256
 import json
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
 
 from check import build, process_rows, seq
+
+
+def check_scratch(image):
+    # Separate guards push the original generated IDs past 255. Field
+    # copies must use exactly the slots consumed by each constructor.
+    nf, nb, tag = struct.unpack_from("<3H", image, 40)
+    assert tag == 32768 + 123
+    code = 52 + 14 * nf + 24 * nb
+    args = code + 18 * (tag & 32767)
+    runs = []
+    pending = []
+    for at in range(code, args, 18):
+        op, dst, _, _, _, _, _, argc, _, _, offset, _, _ = struct.unpack_from("<8B5H", image, at)
+        if op == 18 and dst >= 229:
+            pending.append(dst)
+        elif pending:
+            assert op == 16 and argc == 13
+            fields = struct.unpack_from("<13H", image, args + 2 * offset)
+            assert [slot for slot in fields if slot >= 229] == pending
+            runs.append(pending)
+            pending = []
+    # The loop limit occupies slot 229 after the first two updates.
+    assert not pending and runs == [list(range(229, 239))] * 2 + [list(range(230, 242))] * 2
+
 
 stream = sys.argv[-1] == "--stream"
 if stream:
@@ -25,7 +50,7 @@ with tempfile.TemporaryDirectory() as tmp:
         driver = adapted
     cases = ["live", "denied", "unknown", "budget", "cancel"]
     if stream:
-        cases.extend(["mixed", "paired"])
+        cases.extend(["mixed", "paired", "separate"])
     for case in cases:
         work = root / case
         work.mkdir(mode=0o700)
@@ -48,18 +73,31 @@ with tempfile.TemporaryDirectory() as tmp:
             text = text.replace("[page][pos]", "[0][1151]").replace(
                 "        let page: u64 = (end-1)/4096;\n        let pos: u64 = (end-1)%4096;",
                 "        if x.stdout[0].len != 1152 { return 3; }")
+            if case == "separate":
+                text = text.replace("        let _send:", "        if y.stderr[0].len != 1152 { return 4; }\n        let _send:")
             if case == "paired":
                 text = text.replace("x.stdout[0].len != 1152", "x.stdout[0].len != 1152 || y.stderr[0].len != 1152")
             if case == "mixed":
                 text = text.replace("        let x:", "        let snap: proc.ProcessPagedObservation = proc.observe_pages(a.handle);\n        let x:")
                 text = text.replace("        if x.stdout[0].len != 1152 { return 3; }\n", "")
-        guest.write_text(text)
         image = work / "guest.bin"
-        subprocess.run([compiler, "mncs:0.2:function:mncs.vm.live.paged_rounds::collect", image,
-                        library / "std/process.mncs", guest], check=True)
+        compile_guest = [compiler, "mncs:0.2:function:mncs.vm.live.paged_rounds::collect", image,
+                         library / "std/process.mncs", guest]
+        if case == "separate":
+            # A third guard pushes source SSA itself beyond the frame.
+            # Reusing projections cannot authorize wrapping source slots.
+            guest.write_text(text.replace("        let _send:",
+                                          "        if x.stdout.len != 1 { return 5; }\n        let _send:"))
+            assert subprocess.run(compile_guest, timeout=30).returncode == 1
+            assert not image.exists()
+        guest.write_text(text)
+        subprocess.run(compile_guest, check=True)
         raw = bytearray(image.read_bytes())
         image.unlink()
         starts = process_rows(raw, 33)
+        if case == "separate":
+            check_scratch(raw)
+            assert raw[8:40].hex() == "0c89f6b46352b3b18a769ede5d0f97131d53e5c07f998d011d98f7ba7e7f6d66"
         if case == "paired":
             assert int.from_bytes(raw[44:46], "little") == 32768 + 123
             assert raw[8:40].hex() == "213d01f0f1a618fe3421917e7d2368fa20d93cecb1a0872e4739dc969c6c2123"
@@ -93,7 +131,7 @@ with tempfile.TemporaryDirectory() as tmp:
         trace = [e["provenance"] for e in events]
         print(case, raw[8:40].hex(), values, len(events), flush=True)
         assert all(e["target"] == str(target) for e in events)
-        if case in ("live", "mixed", "paired"):
+        if case in ("live", "mixed", "paired", "separate"):
             extra = 4 if case == "mixed" else 0
             assert values == [0, 20 + extra, 4608]
             assert sum("process_observe:status=Running" in e for e in trace) == 8 + extra

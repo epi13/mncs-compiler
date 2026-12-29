@@ -221,3 +221,25 @@ newly built direct adapter. For the ten historical source-image pins in
 `tools/test_source_image.sh`, use Platform revision `88eb5e0` and set
 `MNCS_DIRECT_FILES=1`. The sealed stream test also exercises combined
 checks on live stdout and stderr lengths.
+
+### Compact record updates
+
+The source-image build applies `bootstrap/gen10/compact-slots.patch`
+after the literal pass. The VM emitter records the first generated ID
+for functions whose lowered values exceed the compact frame. The
+serializer leaves every original SSA ID intact, including block
+parameters and explicit field projections. Functions that already fit
+retain their slot numbering.
+
+A record update lowers to a contiguous run of generated projections
+followed by a record constructor. The constructor copies its argument
+values to the VM pool. At that point the next update may overwrite those
+temporary slots. Other generated results, including loop bounds, keep
+distinct slots until function exit. A broken run, an unavailable operand
+or a frame that still overflows prevents publication. This is a bounded
+allocation for record updates. It does not reclaim source SSA values.
+
+The stream suite in tools/process_runtime/check_paged_live.py checks
+independent stdout and stderr guards on two live children. It inspects
+the destination slots and constructor arguments for all four record
+updates and rejects an additional guard that exceeds the source frame.

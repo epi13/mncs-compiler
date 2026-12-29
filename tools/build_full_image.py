@@ -30,6 +30,7 @@ def closure(std, sources=False):
         from bootstrap_sources import apply_delta
         files = apply_delta(files, (ROOT / "bootstrap/gen10/stream-intent.patch").read_bytes())
         files = apply_delta(files, (ROOT / "bootstrap/gen10/compact-literals.patch").read_bytes())
+        files = apply_delta(files, (ROOT / "bootstrap/gen10/compact-slots.patch").read_bytes())
     return files
 
 

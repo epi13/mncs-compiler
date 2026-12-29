@@ -1,0 +1,67 @@
+--- a/09_vm_emit.mncs
++++ b/09_vm_emit.mncs
+@@ -180,0 +181,3 @@
++    // Source SSA IDs end before this boundary. Only overflowing lowered
++    // functions expose their generated temporaries to the image allocator.
++    temporary_base: u64,
+@@ -4616 +4619 @@
+-        identity: func.identity,
++        temporary_base: 256, identity: func.identity,
+@@ -6588,0 +6592 @@
++        temporary_base: select(blocks.next_val_id > 256,max_ids.next_val,256),
+@@ -6625 +6629 @@
+-        identity: decl.invalid_semantic_identity(),
++        temporary_base: 256, identity: decl.invalid_semantic_identity(),
+--- a/12_full_image.mncs
++++ b/12_full_image.mncs
+@@ -18,0 +19,7 @@
++// A generated projection run feeds exactly one record constructor.
++// Other generated values retain their own slots for the whole function.
++record Scratch { base: u64, high: u64, first: u64, width: u64, kept: [u64;256] }
++fn scratch(base: u64) -> (result: Scratch) {
++    return Scratch { base: base, high: base, first: 0, width: 0, kept: [0;256] };
++}
++
+@@ -19,0 +27 @@
++    scratch: Scratch,
+@@ -57,0 +66,8 @@
++    let t: Scratch = s.scratch;
++    if t.base < 256 && id >= t.base {
++        if id >= t.base+256 { return 65536; }
++        if id >= t.first && id < t.first+t.width { return t.high+(id-t.first); }
++        let saved: u64 = t.kept[id-t.base];
++        if saved == 0 { return 65536; }
++        return saved-1;
++    }
+@@ -74 +90 @@
+-        if v >= s.slots { return Image { ..s, ok: false }; }
++        if operand(out,v) >= s.slots { return Image { ..s, ok: false }; }
+@@ -131,0 +148,17 @@
++    let t: Scratch = s.scratch;
++    if t.base < 256 && x.result >= t.base {
++        if x.result >= t.base+256 || t.high+t.width >= 256 { return Image { ..s, ok: false }; }
++        if x.opcode == 18 {
++            if t.width != 0 && x.result != t.first+t.width { return Image { ..s, ok: false }; }
++            let run: Scratch = Scratch { ..t, first: select(t.width == 0,x.result,t.first), width: t.width+1 };
++            return emit_instruction(Image { ..s, scratch: run },vm.VmInstruction { ..x, result: t.high+t.width });
++        }
++        if t.width != 0 { return Image { ..s, ok: false }; }
++        let held: Scratch = Scratch { ..t, kept: replace(t.kept,x.result-t.base,t.high+1), high: t.high+1 };
++        return emit_instruction(Image { ..s, scratch: held },vm.VmInstruction { ..x, result: t.high });
++    }
++    if t.width != 0 {
++        if x.opcode != 16 { return Image { ..s, ok: false }; }
++        let built: Image = emit_instruction(s,x);
++        return Image { ..built, scratch: Scratch { ..t, width: 0 } };
++    }
+@@ -155 +188 @@
+-        || (!indirect && (a.n > 3 || a.ids[0] >= s.slots || a.ids[1] >= s.slots || a.ids[2] >= s.slots)) {
++        || (!indirect && (a.n > 3 || operand(s,a.ids[0]) >= s.slots || operand(s,a.ids[1]) >= s.slots || operand(s,a.ids[2]) >= s.slots)) {
+@@ -258,0 +292 @@
++    if code.scratch.width != 0 { return Image { ..code, ok: false }; }
+@@ -280 +314 @@
+-    let out: Image = write_block(Image { ..hdr, literals: fresh_literals(s.literals.removed) }, f.blocks, s.nb, p.n, f.block_count);
++    let out: Image = write_block(Image { ..hdr, scratch: scratch(select(s.slots == 256,f.temporary_base,256)), literals: fresh_literals(s.literals.removed) }, f.blocks, s.nb, p.n, f.block_count);
+@@ -350 +384 @@
+-        nf: 0, nb: 0, ni: 0, na: 0, nt: 0, block_at: blocks, inst_at: code, arg_at: 0, sizing: true, compact_literals: share, literals: fresh_literals(0), slots: select(compact,256,64), seen: [false;64], regions: [0;64] };
++        nf: 0, nb: 0, ni: 0, na: 0, nt: 0, block_at: blocks, inst_at: code, arg_at: 0, scratch: scratch(256), sizing: true, compact_literals: share, literals: fresh_literals(0), slots: select(compact,256,64), seen: [false;64], regions: [0;64] };
