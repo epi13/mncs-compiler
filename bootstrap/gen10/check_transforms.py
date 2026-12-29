@@ -32,6 +32,15 @@ cases = {
 }
 expected = Counter()
 seed_checks = {}
+# Successful x+1 leaves room for -1. Successful x-1 leaves room for
+# +1. In endtrap the inner update also keeps y positive for y+1-2.
+# The overflowing addition itself must retain its runtime fallback.
+checked_pairs = {
+    ("seedtrap", 0): ("add", "sub"),
+    ("steptrap", 1): ("add", "sub"),
+    ("endtrap", 2): ("add", "sub"),
+}
+intermediate = {}
 for f in program["functions"]:
     name = f["name"]
     n, counts, trap = cases[name]
@@ -49,6 +58,19 @@ for f in program["functions"]:
             else "float-finite"
         )
         safe = not trap or (name in ("rounded", "short") and index < 3)
+        if (name, index) in checked_pairs:
+            ops = [op for b in f["body"]["blocks"] if b["id"] == block
+                   for op in b["operations"] if "integer" in op["kind"]
+                   and "iteration_decrement" not in op["id"] and "counted_index" not in op["id"]]
+            assert tuple(op["kind"]["integer"]["operator"] for op in ops) == checked_pairs[name, index]
+            for op, status in zip(ops, ("UNKNOWN", "PASS")):
+                intermediate[name, block, op["id"]] = status
+                expected[name, block, kind, status] += 1
+            continue
+        # seedtrap can only reach the inner loop with y <= MAX-1.
+        # endtrap enters with y >= 1 and preserves it via y-1+1.
+        if index == 1 and name in ("seedtrap", "endtrap"):
+            safe = True
         # The checked product may overflow. Its finite continuation can
         # safely divide by 32 and multiply by 1. It also retains a
         # positive lower bound at the reciprocal on normal exit.
@@ -72,11 +94,16 @@ for r in read("obligations", source)["obligations"]:
     if "counted_index" in op or "iteration_decrement" in op:
         continue
     actual[name, block, kind, r["status"]] += 1
+    key = name, block, unquote(op)
+    if key in intermediate and intermediate.pop(key) != r["status"]:
+        raise SystemExit(f"Incorrect intermediate arithmetic fallback {r}")
     if name == "floattrap" and unquote(op) in seed_checks:
         if seed_checks.pop(unquote(op)) != r["status"]:
             raise SystemExit(f"Incorrect checked seed operation {r}")
     if bool(r.get("fallback")) != (r["status"] == "UNKNOWN"):
         raise SystemExit(f"Unexpected fallback {r}")
+if intermediate:
+    raise SystemExit(f"Missing intermediate arithmetic {intermediate}")
 if seed_checks:
     raise SystemExit(f"Missing checked seed operations {seed_checks}")
 if actual != expected:

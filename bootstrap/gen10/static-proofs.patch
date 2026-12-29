@@ -895,7 +895,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2777,3557 @@
+@@ -2248,3 +2777,3552 @@
          );
      }
  }
@@ -2956,7 +2956,7 @@
 +// Do not infer a relation from names, calls returning inputs, or sibling fields.
 +fn returned_length_equality(
 +    program: &Program,
-+    caller: &crate::FunctionBody,
++    same: &impl Fn(&String, &String) -> bool,
 +    branch: &crate::BodyBlock,
 +    condition: &String,
 +    truth: bool,
@@ -2965,9 +2965,7 @@
 +) -> Option<(BodyOperationKind, Vec<SemanticId>)> {
 +    use BodyOperationKind::*;
 +    let [base] = sequence.operands.as_slice() else { return None };
-+    if !matches!(sequence.kind, RecordProject { .. })
-+        || !caller.parameters.iter().any(|p| &p.id == base)
-+    {
++    if !matches!(sequence.kind, RecordProject { .. }) {
 +        return None;
 +    }
 +    let op = defining_op(branch, condition)?;
@@ -2977,7 +2975,10 @@
 +        _ => return None,
 +    };
 +    let Call { function, generic_args, instantiation, specialization, .. } = &call.kind else { return None };
-+    if call.operands != sequence.operands || !generic_args.is_empty()
++    // The helper and later access can project the same nested record
++    // independently. Require the complete invariant path on both sides.
++    let [argument] = call.operands.as_slice() else { return None };
++    if !same(argument, base) || !generic_args.is_empty()
 +        || instantiation.is_some() || specialization.is_some()
 +    {
 +        return None;
@@ -3416,7 +3417,7 @@
 +                }
 +                if invariant(sequence) {
 +                    if let Some(source) = def(sequence) {
-+                        if let Some((kind, ids)) = returned_length_equality(program, body, b, term, truth, source, bound) {
++                        if let Some((kind, ids)) = returned_length_equality(program, &same, b, term, truth, source, bound) {
 +                            length_fields.push(kind);
 +                            evidence.extend(ids);
 +                        }
@@ -3471,7 +3472,9 @@
 +    }
 +    let equivalent = |b: &String| aliases.iter().any(|id| same(id, b))
 +        || !length_fields.is_empty() && matches!((def(sequence), def(b)),
-+            (Some(src), Some(count)) if count.operands == src.operands && length_fields.contains(&count.kind));
++            (Some(src), Some(count)) if length_fields.contains(&count.kind)
++                && matches!((src.operands.as_slice(), count.operands.as_slice()),
++                    ([base], [argument]) if same(base, argument)));
 +    // The length equality may occur after the arity test in the DAG.
 +    let length = |id: &String| length(id) || equivalent(id);
 +    let checked_local = local_limits.into_iter().any(length);
@@ -3950,17 +3953,9 @@
 +            }
 +        }
 +    }
-+    let field = |id: &String| {
-+        let (_, op) = *defs.get(id)?;
-+        (matches!(op.kind, RecordProject { .. })
-+            && matches!(op.operands.as_slice(), [base] if parameter(base)))
-+        .then_some(op)
-+    };
-+    let same_factor = |a: &String, b: &String| {
-+        a == b
-+            || matches!((field(a), field(b)), (Some(l), Some(r))
-+            if l.kind == r.kind && l.operands == r.operands)
-+    };
++    let fields = if defs.is_empty() { BTreeMap::new() } else { immutable_fields(body) };
++    let field = |id: &String| fields.get(id);
++    let same_factor = |a: &String, b: &String| same_operand(&fields, a, b);
 +    let (min, max) = integer_bounds(*ty);
 +    let mut ranges = IntegerRanges::new();
 +    let mut factors = Vec::new();

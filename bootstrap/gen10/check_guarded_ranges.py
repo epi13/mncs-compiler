@@ -318,9 +318,22 @@ reply = subprocess.run([sys.argv[1], "verify", args], capture_output=True, timeo
 assert reply.returncode == 1, reply.stderr
 reads = Counter((r["subject"].split("::")[1], r["status"]) for r in json.loads(reply.stdout)
                 if "sequence-index-bounds:" in r["obligation"])
-assert reads == Counter([(name, "PASS") for name in ("combined", "reversed", "separate")] +
-                        [(name, "UNKNOWN") for name in ("either", "wrong_field", "wrong_base", "too_short")]), reads
-print("Verified compound argument guards and four independent negative controls")
+assert reads == Counter([(name, "PASS") for name in ("combined", "reversed", "separate", "nested")] +
+                        [(name, "UNKNOWN") for name in ("either", "wrong_field", "wrong_base", "too_short",
+                                                         "other_helper", "other_count")]), reads
+divisors = Counter((r["subject"].split("::")[1], r["status"]) for r in json.loads(reply.stdout)
+                   if "divisor-nonzero:" in r["obligation"])
+assert divisors == Counter([("quotient", "PASS"), ("other_divisor", "UNKNOWN")]), divisors
+with tempfile.TemporaryDirectory() as folder:
+    empty = Path(folder) / "args.json"
+    empty.write_text("[]")
+    for function in ("trap_helper", "trap_count", "trap_div"):
+        reply = subprocess.run([sys.argv[1], "call", args, "--module", "audit.arguments",
+                                "--function", function, "--args", empty], capture_output=True, timeout=90)
+        reason = json.loads(reply.stdout)["call"]["failure_reason"]
+        expected = "integer div overflow" if function == "trap_div" else "sequence index out of bounds"
+        assert expected in reason, reply.stdout
+print("Verified nested argument lengths and product guards with distinct sibling paths")
 
 arity = Path(__file__).with_name("guarded_arity.mncs")
 reply = subprocess.run([sys.argv[1], "verify", arity], capture_output=True, timeout=90)

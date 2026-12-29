@@ -32,3 +32,42 @@ fn too_short(c: Args) -> (result: byte) {
     if !bounded(c) || c.n != 1 { return 0; }
     return c.argv[1];
 }
+
+record Requests { first: Args, second: Args }
+fn nested(c: Requests) -> (result: byte) {
+    if !bounded(c.first) || c.first.n != 2 { return 0; }
+    return c.first.argv[1];
+}
+fn other_helper(c: Requests) -> (result: byte) {
+    if !bounded(c.second) || c.first.n != 2 { return 0; }
+    return c.first.argv[1];
+}
+fn other_count(c: Requests) -> (result: byte) {
+    if !bounded(c.first) || c.second.n != 2 { return 0; }
+    return c.first.argv[1];
+}
+fn quotient(c: Requests) -> (result: u64) {
+    let b: u64 = 64;
+    if b >= c.first.n *% c.first.m { return 0; }
+    return 64 / c.first.n;
+}
+fn other_divisor(c: Requests) -> (result: u64) {
+    let b: u64 = 64;
+    if b >= c.first.n *% c.first.m { return 0; }
+    return 64 / c.second.n;
+}
+fn trap_div() -> (result: u64) {
+    let a: Args = Args { n: 65, m: 1, argv: [], env: [] };
+    let b: Args = Args { n: 0, m: 0, argv: [], env: [] };
+    return other_divisor(Requests { first: a, second: b });
+}
+fn trap_helper() -> (result: byte) {
+    let a: Args = Args { n: 2, m: 0, argv: [], env: [] };
+    let b: Args = Args { n: 0, m: 0, argv: [], env: [] };
+    return other_helper(Requests { first: a, second: b });
+}
+fn trap_count() -> (result: byte) {
+    let a: Args = Args { n: 2, m: 0, argv: [], env: [] };
+    let b: Args = Args { n: 0, m: 0, argv: [], env: [] };
+    return other_count(Requests { first: b, second: a });
+}
