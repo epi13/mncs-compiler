@@ -1,0 +1,19 @@
+mncs 0.16;
+module proofs.partitions;
+fn rotate(xs: [f64; 4], k: u64) -> (result: [f64; 4]) {
+    let n: u64 = xs.len;
+    let part: u64 = k % n;
+    let tmp: [f64; 4] = copy_span(xs, 0, xs, part, n - part);
+    return copy_span(tmp, n - part, xs, 0, part);
+}
+fn short_dst(xs: [f64; 4], dst: [f64; 3], k: u64) -> (result: [f64; 3]) {
+    let part: u64 = k % 4;
+    return copy_span(dst, 4 - part, xs, 0, part);
+}
+fn short_src(xs: [f64; 3], dst: [f64; 4], k: u64) -> (result: [f64; 4]) {
+    let part: u64 = k % 4;
+    return copy_span(dst, 0, xs, part, 4 - part);
+}
+fn unrelated(xs: [f64; 4], k: u64, j: u64) -> (result: [f64; 4]) {
+    return copy_span(xs, 0, xs, k % 4, 4 - (j % 4));
+}

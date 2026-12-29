@@ -899,7 +899,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2781,3812 @@
+@@ -2248,3 +2781,3825 @@
          );
      }
  }
@@ -3899,7 +3899,19 @@
 +            let (n, removed) = checked_pair(count, "sub")?;
 +            Some(identical(suffix(base)?, n) && identical(skip, removed))
 +        };
-+        let fits_source = exact_suffix() == Some(true);
++        // On this block visit a successful checked (total - part) plus
++        // that same SSA part equals total. Independent interval maxima
++        // lose this correlation in both windows of a split copy.
++        let complements = |a: &String, b: &String, limit: i128| {
++            let fits = |difference: &String, part: &String| {
++                checked_pair(difference, "sub").is_some_and(|(total, removed)| {
++                    removed == part && upper(total).is_some_and(|n| n <= limit)
++                })
++            };
++            fits(a, b) || fits(b, a)
++        };
++        let fits_source = exact_suffix() == Some(true)
++            || complements(start, count, source_limit);
 +        let source_cap = match bound {
 +            crate::SequenceBound::Exact(n) | crate::SequenceBound::UpTo(n) if fits_source =>
 +                Some(i128::from(*n)),
@@ -3910,7 +3922,8 @@
 +            (a, b) => a.or(b)?,
 +        };
 +        sequences.get(dst) == Some(&crate::SequenceBound::Exact(*cap))
-+            && upper(offset)?.checked_add(count_max)? <= i128::from(*cap)
++            && (complements(offset, count, i128::from(*cap))
++                || upper(offset)?.checked_add(count_max)? <= i128::from(*cap))
 +            && (fits_source || upper(start)?.checked_add(count_max)? <= source_limit)
 +    } else if let ViewConstruct { view_bound, .. } = &access.kind {
 +        use crate::SequenceBound::{Exact, UpTo, UpToParam};

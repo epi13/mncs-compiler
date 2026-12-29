@@ -1,4 +1,5 @@
 """Run the pinned Numerics P-015 corpus and independent window controls."""
+from collections import Counter
 import json
 from pathlib import Path
 import subprocess
@@ -58,8 +59,34 @@ for key, d, s, n, result in [
     add(key, "transfer", [4, 7], [sequence(range(4)), sequence([8, 9]),
                                   integer(d), integer(s), integer(n)], result)
 
+def check_windows(path, proved, unresolved):
+    records = json.loads(subprocess.check_output([cli, "obligations", path], timeout=60))
+    actual = Counter()
+    for record in records["obligations"]:
+        if "span-copy" not in record["method"]:
+            continue
+        name = record["subject"].split("::")[1]
+        if "__spec_" in name:
+            name = name.split("__spec_")[0] + "__spec"
+        passed = record["status"] == "PASS"
+        if passed and (not record["dependencies"] or record["freshness"] != "current"):
+            raise SystemExit(f"Missing span proof dependencies {record}")
+        actual[name, record["status"], record["method"]] += 1
+    expected = Counter((name, "PASS", "language-guarded-span-copy") for name in proved)
+    expected.update((name, "UNKNOWN", "runtime-checked-span-copy") for name in unresolved)
+    if expected != actual:
+        raise SystemExit(f"Unexpected span bounds in {path}: {actual} != {expected}")
+
+
+check_windows(source.with_name("span_partitions.mncs"), ["rotate"] * 2,
+              ["short_dst", "short_src", "unrelated"])
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
+    specialized = root / "rotation.mncs"
+    specialized.write_text((fixture / "repro.mncs").read_text() +
+                           "\nfn main(xs: [f64; 4], k: u64) -> (result: [f64; 4]) "
+                           "{ return rot_sym<4>(xs, k); }\n")
+    check_windows(specialized, ["rot_sym__spec"] * 2, ["rot_sym"] * 2)
     for width, code in (("N", "MNB142"), ("4", "MNE265")):
         bad = root / "view.mncs"
         bad.write_text("mncs 0.19; module proofs.invalid; "
