@@ -14,3 +14,10 @@ example_fold.mncs with f64 replaced by f32. Keep arbitrary f64-to-f32
 narrowing excluded. The compiler needs typed binary32 admission and
 backend agreement. Platform still needs a capability-bound driver interface
 before it can retire the host Vulkan and EGL transports.
+
+Run `python3 tools/check_float_input.py /path/to/stage3.elf` to compare
+parameter admission with the same compiler and target. The probe exits 1
+until both functions emit instructions. The [row-index replay](../evidence/gen10-native/float-input.json)
+rejected the first f32 annotation at bytes [47, 50) and emitted one
+instruction for f64. This checks frontend admission only. Driver behavior
+and rounding require separate tests.
