@@ -1,0 +1,60 @@
+mncs 0.19;
+module audit.suffix;
+fn tail(a: [byte; up_to 16], n: u64) -> (result: [byte; up_to 16]) {
+    if n > a.len { return []; }
+    return a[a.len - n..a.len];
+}
+fn prefix(a: [byte; up_to 16], n: u64) -> (result: [byte; up_to 16]) {
+    if a.len < n { return []; }
+    return a[0..a.len - n];
+}
+fn unchecked(a: [byte; up_to 16], n: u64) -> (result: [byte; up_to 16]) {
+    return a[a.len - n..a.len];
+}
+fn foreign(a: [byte; up_to 16], b: [byte; up_to 16], n: u64) -> (result: u64) {
+    if n > b.len { return 0; }
+    return a.len - n;
+}
+fn shifted(a: [byte; up_to 16], n: u64) -> (result: [byte; 16]) {
+    let z: [byte; 16] = [0; 16];
+    if n == 0 || n > a.len { return z; }
+    return copy_span(z, 0, a, a.len - n + 1, n - 1);
+}
+fn overrun(a: [byte; up_to 16], n: u64) -> (result: [byte; 16]) {
+    let z: [byte; 16] = [0; 16];
+    if n == 0 || n > a.len { return z; }
+    return copy_span(z, 0, a, a.len - n + 1, n);
+}
+fn small(a: [byte; up_to 16], n: u64) -> (result: [byte; 8]) {
+    let z: [byte; 8] = [0; 8];
+    if n > a.len { return z; }
+    return copy_span(z, 0, a, a.len - n, n);
+}
+fn wrapped(a: [byte; up_to 16], n: u64) -> (result: [byte; 16]) {
+    let z: [byte; 16] = [0; 16];
+    return copy_span(z, 0, a, a.len -% n, n);
+}
+fn full() -> (result: u64) { return shifted([1, 2, 3, 4], 4)[0] as u64; }
+fn empty() -> (result: u64) { return tail([], 0).len; }
+fn sub_fail() -> (result: [byte; up_to 16]) { return unchecked([1], 2); }
+fn src_fail() -> (result: [byte; 16]) { return overrun([1, 2], 2); }
+fn dst_fail() -> (result: [byte; 8]) { return small([0; 9], 9); }
+fn wrap_fail() -> (result: [byte; 16]) { return wrapped([1], 2); }
+fn survivor(n: u64) -> (result: u64) {
+    let left: u64 = 16 - n;
+    return left + 1;
+}
+fn wrapping(n: u64) -> (result: u64) {
+    let left: u64 = 16 -% n;
+    return left + 1;
+}
+fn both(n: u64) -> (result: u64) {
+    if n > 0 && n <= 16 { return (n - 1) * 2; }
+    return 0;
+}
+fn either(n: u64) -> (result: u64) {
+    if n > 0 || n <= 16 { return n - 1; }
+    return 0;
+}
+fn wrap_add_fail() -> (result: u64) { return wrapping(17); }
+fn either_fail() -> (result: u64) { return either(0); }

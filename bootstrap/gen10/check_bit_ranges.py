@@ -28,9 +28,10 @@ for name, count in dict(inside=2, outside=2, offset=2, below=2, cancel=1,
                         unrelated=1, signed=1, toggled=3, masked=3,
                         short=3, cleared=2, under=3).items():
     expected[name, "PASS", "language-explicit-Wrapping-semantics"] = count
-for name in ("inside", "offset", "cancel", "toggled", "masked", "cleared"):
+# Successful subtraction narrows the index. The underflow checks remain below.
+for name in ("inside", "offset", "cancel", "toggled", "masked", "cleared", "below", "under"):
     expected[name, "PASS", "language-exact-sequence-range"] = 1
-for name in ("outside", "below", "unrelated", "short", "under"):
+for name in ("outside", "unrelated", "short"):
     expected[name, "UNKNOWN", "runtime-checked-sequence-index"] = 1
 for name in ("offset", "masked", "short"):
     expected[name, "PASS", "language-range-arithmetic-sound"] = 1
@@ -44,7 +45,7 @@ for name in ("residue", "residue_short", "residue_under", "buckets", "buckets_sh
     )
     if name == "residue_under":
         expected[name, "UNKNOWN", "symbolic-Checked"] = 1
-    if name in ("residue", "buckets"):
+    if name in ("residue", "residue_under", "buckets"):
         expected[name, "PASS", "language-exact-sequence-range"] = 1
     else:
         expected[name, "UNKNOWN", "runtime-checked-sequence-index"] = 1
@@ -67,6 +68,7 @@ with tempfile.TemporaryDirectory() as directory:
         ("masked", 4, [0], 0), ("masked", 4, [2**64 - 1], 3),
         ("short", 3, [3], "bounds"), ("under", 4, [0], "overflow"),
         ("cleared", 1, [7], 0),
+        ("below", 8, [7], 6), ("under", 4, [3], 2), ("residue_under", 4, [1, 0], 2),
         ("inside", 16, [7], 15), ("outside", 15, [7], "bounds"),
         ("offset", 8, [7], 7), ("below", 8, [0], "overflow"),
         ("cancel", 1, [123], 0), ("unrelated", 1, [0, 1], "bounds"),
@@ -84,4 +86,4 @@ with tempfile.TemporaryDirectory() as directory:
                 raise SystemExit(f"{name}: {call}")
         elif call["returned"][0]["integer"]["value"] != answer:
             raise SystemExit(f"{name}: {call}")
-print(f"Verified {len(rows)} bitwise and remainder proof outcomes, eleven results and nine traps")
+print(f"Verified {len(rows)} bitwise and remainder proof outcomes, fourteen results and nine traps")

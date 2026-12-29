@@ -158,3 +158,36 @@ with tempfile.TemporaryDirectory() as tmp:
         else:
             assert call["status"] == "runtime_failure" and reason in call["failure_reason"]
 print("Verified immutable field order and clipped lengths, six retained checks and three traps")
+
+source = source.with_name("guarded_suffix.mncs")
+rows = run("obligations")["obligations"]
+assert Counter((r["identity"], r["status"]) for r in rows) == Counter(
+    (r["obligation"], r["status"]) for r in run("verify", code=1))
+expected = Counter()
+for kind, safe, unsafe in (
+    ("integer-overflow", "tail prefix shifted shifted shifted overrun overrun small wrapped survivor wrapping both both",
+     "unchecked foreign survivor wrapping either"),
+    ("view-range-valid", "tail prefix unchecked", ""),
+    ("sequence-copy-bounds", "shifted", "overrun small wrapped"),
+):
+    for status, names in (("PASS", safe), ("UNKNOWN", unsafe)):
+        for name in names.split():
+            expected[name, kind, status] += 1
+actual = Counter((r["subject"].split("::")[1], r["identity"].split(":")[-2], r["status"])
+                 for r in rows if "call-authority-closure:" not in r["identity"])
+assert actual == expected, (actual - expected, expected - actual)
+with tempfile.TemporaryDirectory() as tmp:
+    args = Path(tmp) / "empty.json"
+    args.write_text("[]")
+    for name, answer in (("full", 2), ("empty", 0), ("sub_fail", "integer sub overflow"),
+                         ("src_fail", "span copy range"), ("dst_fail", "span copy range"),
+                         ("wrap_fail", "span copy range"), ("wrap_add_fail", "integer add overflow"),
+                         ("either_fail", "integer sub overflow")):
+        trap = isinstance(answer, str)
+        call = run("call", "--module", "audit.suffix", "--function", name,
+                   "--args", args, code=int(trap))["call"]
+        if trap:
+            assert call["status"] == "runtime_failure" and answer in call["failure_reason"], call
+        else:
+            assert call["returned"][0]["integer"]["value"] == answer, call
+print("Verified suffix arithmetic, source and destination bounds, two results and six traps")

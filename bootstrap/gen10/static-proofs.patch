@@ -616,11 +616,11 @@
 +                } if matches!(operator.as_str(), "add" | "sub" | "mul" | "and" | "or" | "xor" | "div" | "mod") => {
                      let dest = integer_bounds(*operand_type);
 -                    let interval = range_interval(
-+                    let interval = operand_interval(operation,
++                    let interval = successful_interval(operation,
                          operator,
                          operation
                              .operands
-@@ -1392,10 +1758,33 @@
+@@ -1392,10 +1758,54 @@
              }
          }
      }
@@ -628,6 +628,27 @@
  }
 
 -/// Closed interval of `add`/`sub`/`mul` over operand ranges, or `None` when
++// Only uses after successful checked arithmetic see the intersection.
++// The operation's own proof still checks the full mathematical interval.
++fn successful_interval(
++    operation: &crate::BodyOperation,
++    operator: &str,
++    lhs: Option<(i128, i128)>,
++    rhs: Option<(i128, i128)>,
++) -> Option<(i128, i128)> {
++    let (lo, hi) = operand_interval(operation, operator, lhs, rhs)?;
++    if let BodyOperationKind::Integer { operand_type, intent, .. } = &operation.kind {
++        if matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping)
++            && matches!(operator, "add" | "sub" | "mul")
++        {
++            let (min, max) = integer_bounds(*operand_type);
++            let bounded = (lo.max(min), hi.min(max));
++            return (bounded.0 <= bounded.1).then_some(bounded);
++        }
++    }
++    Some((lo, hi))
++}
++
 +// Equal SSA operands denote one value. Preserve this correlation even
 +// when their interval spans the entire destination type.
 +fn operand_interval(
@@ -656,7 +677,7 @@
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1796,80 @@
+@@ -1407,6 +1817,80 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
@@ -737,7 +758,7 @@
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -1443,7 +1906,7 @@
+@@ -1443,7 +1927,7 @@
          return false;
      }
      let dest = integer_bounds(*operand_type);
@@ -746,7 +767,7 @@
          operator,
          operation
              .operands
-@@ -1482,12 +1945,8 @@
+@@ -1482,12 +1966,8 @@
  /// Push the explicit checked-division obligations for one scalar `div`/`mod`
  /// operation (ENG-PRESSURE-0008):
  ///
@@ -761,7 +782,7 @@
  ///
  /// Both obligations carry canonical digest-bound identities through the
  /// existing constructors, record the same function assumptions as every
-@@ -1506,6 +1965,7 @@
+@@ -1506,6 +1986,7 @@
      operation: &crate::BodyOperation,
      operand_type: &crate::IntegerType,
      body_constants: &BTreeMap<String, (i128, crate::IntegerType)>,
@@ -769,7 +790,7 @@
  ) {
      let assumptions: Vec<SemanticId> = function
          .assumptions
-@@ -1522,7 +1982,15 @@
+@@ -1522,7 +2003,15 @@
          .first()
          .and_then(|operand| body_constants.get(operand))
          .copied();
@@ -786,7 +807,7 @@
      push_single_obligation(
          obligations,
          function_identity,
-@@ -1530,7 +1998,11 @@
+@@ -1530,7 +2019,11 @@
          subject,
          "divisor-nonzero",
          divisor_nonzero,
@@ -799,7 +820,7 @@
          "runtime-checked-division",
          Some("retain the zero-divisor runtime guard"),
      );
-@@ -1538,7 +2010,7 @@
+@@ -1538,7 +2031,7 @@
          // Signed minimum for this width; only `MIN / -1` (and, by the same
          // conservative rule, `MIN % -1`) can overflow.
          let minimum = -(1_i128 << (operand_type.bits.saturating_sub(1)));
@@ -808,7 +829,7 @@
              && divisor.is_some_and(|(value, _)| {
                  value != -1 || dividend.is_some_and(|(dividend, _)| dividend != minimum)
              });
-@@ -1548,8 +2020,12 @@
+@@ -1548,8 +2041,12 @@
              &assumptions,
              subject,
              "signed-division-overflow",
@@ -823,7 +844,7 @@
              "runtime-checked-signed-division",
              Some("retain the signed-division-overflow runtime guard"),
          );
-@@ -2148,7 +2624,38 @@
+@@ -2148,7 +2645,38 @@
      }
 
      #[test]
@@ -862,7 +883,7 @@
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
              .body
-@@ -2171,8 +2678,8 @@
+@@ -2171,8 +2699,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -873,7 +894,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2755,3469 @@
+@@ -2248,3 +2776,3522 @@
          );
      }
  }
@@ -2779,14 +2800,27 @@
 +            local_integer_ranges(block, base, &mut facts);
 +            facts.retain(|key, r| base.get(key) != Some(r));
 +        }
-+        let lookup = |key: &String| facts.get(key).or_else(|| base.get(key)).copied();
 +        let mut send = |target: &'a String, args: &[String], guard: Option<(&String, bool)>| {
 +            let Some(dest) = blocks.get(target) else {
 +                return;
 +            };
 +            let mut edge = facts.clone();
 +            if let Some((condition, truth)) = guard {
-+                if let Some(op) = defining_op(block, condition) {
++                // A true conjunction or false disjunction establishes
++                // every member. Intersect consecutive tests of the same
++                // SSA value and never refine the opposite, ambiguous edge.
++                let mut pending = vec![condition];
++                let mut seen = BTreeSet::new();
++                while let Some(term) = pending.pop() {
++                    if !seen.insert(term) { continue; }
++                    let Some(op) = defining_op(block, term) else { continue };
++                    if matches!(&op.kind, BodyOperationKind::BooleanOp { operator }
++                        if operator == if truth { "and" } else { "or" })
++                    {
++                        pending.extend(&op.operands);
++                        continue;
++                    }
++                    let lookup = |key: &String| edge.get(key).or_else(|| base.get(key)).copied();
 +                    if let (BodyOperationKind::IntegerCompare { predicate, .. }, [lhs, rhs]) =
 +                        (&op.kind, op.operands.as_slice())
 +                    {
@@ -3516,8 +3550,26 @@
 +        }
 +        None
 +    };
++    // A successful checked subtraction from this live length yields a
++    // valid suffix start. Keep every intermediate on this block visit.
++    let checked_pair = |id: &String, expected: &str| {
++        let op = defining_op(use_block, id)?;
++        match (&op.kind, op.operands.as_slice()) {
++            (Integer { operator, operand_type, intent }, [x, y])
++                if operator == expected && operand_type.bits == 64 && !operand_type.signed
++                    && matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping)
++                    && use_block.operations[..operation_index].iter().any(|v| std::ptr::eq(v, op)) =>
++                Some((x, y)),
++            _ => None,
++        }
++    };
++    let suffix = |id: &String| {
++        let (len, n) = checked_pair(id, "sub")?;
++        (invariant(sequence) && length(len)).then_some(n)
++    };
 +    let proved = if subtract {
-+        invariant(sequence) && constant(index).is_some_and(|n| i128::from(n) <= minimum_length)
++        invariant(sequence) && (constant(index).is_some_and(|n| i128::from(n) <= minimum_length)
++            || guards.iter().any(|&(a, b, _)| endpoint(index, a) && length(b)))
 +    } else if let SequenceCopy { dst_bound: crate::SequenceBound::Exact(cap), .. } = &access.kind {
 +        let [dst, offset, _, start, count] = access.operands.as_slice() else { return None };
 +        let upper = |v: &String| {
@@ -3529,9 +3581,30 @@
 +            _ if invariant(sequence) => minimum_length,
 +            _ => return None,
 +        };
++        // (len - n) + k and n - k exactly partition the suffix.
++        // The arithmetic checks are separate obligations. A wrapping
++        // intermediate cannot establish this identity.
++        let identical = |a: &String, b: &String| a == b || same(a, b)
++            || (constant(a).is_some() && constant(a) == constant(b));
++        let exact_suffix = || {
++            if let Some(n) = suffix(start) { return Some(identical(n, count)); }
++            let (base, skip) = checked_pair(start, "add")?;
++            let (n, removed) = checked_pair(count, "sub")?;
++            Some(identical(suffix(base)?, n) && identical(skip, removed))
++        };
++        let fits_source = exact_suffix() == Some(true);
++        let source_cap = match bound {
++            crate::SequenceBound::Exact(n) | crate::SequenceBound::UpTo(n) if fits_source =>
++                Some(i128::from(*n)),
++            _ => None,
++        };
++        let count_max = match (upper(count), source_cap) {
++            (Some(a), Some(b)) => a.min(b),
++            (a, b) => a.or(b)?,
++        };
 +        sequences.get(dst) == Some(&crate::SequenceBound::Exact(*cap))
-+            && upper(offset)?.checked_add(upper(count)?)? <= i128::from(*cap)
-+            && upper(start)?.checked_add(upper(count)?)? <= source_limit
++            && upper(offset)?.checked_add(count_max)? <= i128::from(*cap)
++            && (fits_source || upper(start)?.checked_add(count_max)? <= source_limit)
 +    } else if let ViewConstruct { view_bound, .. } = &access.kind {
 +        use crate::SequenceBound::{Exact, UpTo, UpToParam};
 +        let [_, start, end] = access.operands.as_slice() else {
@@ -3562,7 +3635,7 @@
 +        };
 +        let ordered = hi <= min_end
 +            || start == end
-+            || (length(end) && (within(start) || (invariant(sequence) && hi <= minimum_length)))
++            || (length(end) && (suffix(start).is_some() || within(start) || (invariant(sequence) && hi <= minimum_length)))
 +            || guards
 +                .iter()
 +                .any(|&(a, b, _)| endpoint(start, a) && endpoint(end, b));
@@ -3598,6 +3671,7 @@
 +            || (invariant(sequence) && max_end <= minimum_length)
 +            || max_end == 0
 +            || length(end)
++            || suffix(end).is_some()
 +            || last(end)
 +            || within(end)
 +            // A strict index bound leaves room for one more element.
