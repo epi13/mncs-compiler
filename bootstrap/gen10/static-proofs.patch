@@ -647,7 +647,7 @@
                          operator,
                          operation
                              .operands
-@@ -1392,10 +1784,54 @@
+@@ -1392,10 +1784,133 @@
              }
          }
      }
@@ -700,11 +700,90 @@
 +    range_interval(operator, lhs, rhs)
 +}
 +
++// Exact extrema for independent two's-complement intervals. Sign extension
++// commutes with each bitwise operation. Bias only the sign bit for ordering.
++fn bit_extrema(op: &str, a: (i128, i128), b: (i128, i128)) -> Option<(i128, i128)> {
++    if a.0 > a.1 || b.0 > b.1 { return None; }
++    let apply = |x: i128, y: i128| match op {
++        "and" => x & y,
++        "or" => x | y,
++        _ => x ^ y,
++    };
++    // Aligned power-of-two blocks (including literals and full integer
++    // types) vary independently in every low bit. Avoid a search for masks.
++    let aligned = |(lo, hi): (i128, i128)| {
++        let mask = lo ^ hi;
++        lo >= 0 && lo & mask == 0 && mask & mask.wrapping_add(1) == 0
++    };
++    if aligned(a) && aligned(b) {
++        let base = apply(a.0, b.0);
++        let x = apply(a.1, b.0);
++        let y = apply(a.0, b.1);
++        let z = apply(a.1, b.1);
++        return Some((base & x & y & z, base | x | y | z));
++    }
++    let varying = (a.0 ^ a.1) | (b.0 ^ b.1);
++    // When an interval crosses zero, keep just one copy of the common
++    // sign extension, then restore it on the result. Otherwise the output
++    // sign is fixed and we need only the varying low bits.
++    let (bits, sign, fixed) = if varying < 0 {
++        let width = [a.0, a.1, b.0, b.1].into_iter()
++            .map(|v| 129 - v.leading_zeros().max(v.leading_ones()))
++            .max()?;
++        (width, 1i128 << (width - 1), 0)
++    } else {
++        let width = 128 - varying.leading_zeros();
++        (width, 0, (-1i128) << width)
++    };
++    let extreme = |maximize: bool| {
++        let mut result = apply(a.0, b.0) & fixed;
++        // Each state records which of the four endpoint prefixes still
++        // match. Equal states admit exactly the same remaining suffixes.
++        let mut states = 1u16 << 15;
++        for shift in (0..bits).rev() {
++            let bit = 1i128 << shift;
++            let mut next = [0u16; 2];
++            while states != 0 {
++                let tight = states.trailing_zeros();
++                states &= states - 1;
++                for x in [0, bit] {
++                    for y in [0, bit] {
++                        let mut keep = tight;
++                        let mut valid = true;
++                        for (flag, value, bound, lower) in [
++                            (1, x, a.0, true), (2, x, a.1, false),
++                            (4, y, b.0, true), (8, y, b.1, false),
++                        ] {
++                            if tight & flag != 0 && value != bound & bit {
++                                if ((value ^ sign) & bit != 0) != lower {
++                                    valid = false;
++                                    break;
++                                }
++                                keep &= !flag;
++                            }
++                        }
++                        if valid {
++                            next[usize::from(apply(x, y) != 0)] |= 1 << keep;
++                        }
++                    }
++                }
++            }
++            // Prefer a set sign bit for the minimum, clear for the maximum.
++            let preferred = usize::from(maximize != (bit == sign));
++            let chosen = if next[preferred] != 0 { preferred } else { 1 - preferred };
++            states = next[chosen];
++            if chosen == 1 { result |= bit; }
++        }
++        if result & sign != 0 { result | sign.wrapping_neg() } else { result }
++    };
++    Some((extreme(false), extreme(true)))
++}
++
 +/// Enclosing interval of supported integer operations over operand ranges, or `None` when
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1843,80 @@
+@@ -1407,6 +1922,54 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
@@ -755,37 +834,11 @@
 +                Some((-magnitude(0, alo.unsigned_abs()).1, magnitude(0, ahi as u128).1))
 +            }
 +        }
-+        // Above the highest varying bit every value in an interval
-+        // shares a prefix. Below it, allow either bit independently.
-+        // Restrict to nonnegative operands so extension preserves the
-+        // source bit pattern regardless of integer width.
-+        "and" | "or" | "xor" if alo >= 0 && blo >= 0 => {
-+            let known = |lo: i128, hi: i128| {
-+                let varying = i128::MAX >> ((lo ^ hi).leading_zeros() - 1);
-+                (lo & !varying, hi | varying)
-+            };
-+            let (a_must, a_may) = known(alo, ahi);
-+            let (b_must, b_may) = known(blo, bhi);
-+            if operator == "and" {
-+                // Shared mandatory bits survive masking. Intersect the
-+                // possible bits with the numeric cap from each operand.
-+                Some((a_must & b_must, (a_may & b_may).min(ahi).min(bhi)))
-+            } else if operator == "or" {
-+                Some((alo.max(blo).max(a_must | b_must), a_may | b_may))
-+            } else {
-+                Some((
-+                    (a_must & !b_may) | (b_must & !a_may),
-+                    (a_may & !b_must) | (b_may & !a_must),
-+                ))
-+            }
-+        }
-+        // A nonnegative mask clears the sign bit even for signed inputs.
-+        "and" if alo >= 0 => Some((0, ahi)),
-+        "and" if blo >= 0 => Some((0, bhi)),
++        "and" | "or" | "xor" => bit_extrema(operator, (alo, ahi), (blo, bhi)),
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -1443,7 +1953,7 @@
+@@ -1443,7 +2006,7 @@
          return false;
      }
      let dest = integer_bounds(*operand_type);
@@ -794,7 +847,7 @@
          operator,
          operation
              .operands
-@@ -1482,12 +1992,8 @@
+@@ -1482,12 +2045,8 @@
  /// Push the explicit checked-division obligations for one scalar `div`/`mod`
  /// operation (ENG-PRESSURE-0008):
  ///
@@ -809,7 +862,7 @@
  ///
  /// Both obligations carry canonical digest-bound identities through the
  /// existing constructors, record the same function assumptions as every
-@@ -1506,6 +2012,7 @@
+@@ -1506,6 +2065,7 @@
      operation: &crate::BodyOperation,
      operand_type: &crate::IntegerType,
      body_constants: &BTreeMap<String, (i128, crate::IntegerType)>,
@@ -817,7 +870,7 @@
  ) {
      let assumptions: Vec<SemanticId> = function
          .assumptions
-@@ -1522,7 +2029,15 @@
+@@ -1522,7 +2082,15 @@
          .first()
          .and_then(|operand| body_constants.get(operand))
          .copied();
@@ -834,7 +887,7 @@
      push_single_obligation(
          obligations,
          function_identity,
-@@ -1530,7 +2045,11 @@
+@@ -1530,7 +2098,11 @@
          subject,
          "divisor-nonzero",
          divisor_nonzero,
@@ -847,7 +900,7 @@
          "runtime-checked-division",
          Some("retain the zero-divisor runtime guard"),
      );
-@@ -1538,7 +2057,7 @@
+@@ -1538,7 +2110,7 @@
          // Signed minimum for this width; only `MIN / -1` (and, by the same
          // conservative rule, `MIN % -1`) can overflow.
          let minimum = -(1_i128 << (operand_type.bits.saturating_sub(1)));
@@ -856,7 +909,7 @@
              && divisor.is_some_and(|(value, _)| {
                  value != -1 || dividend.is_some_and(|(dividend, _)| dividend != minimum)
              });
-@@ -1548,8 +2067,12 @@
+@@ -1548,8 +2120,12 @@
              &assumptions,
              subject,
              "signed-division-overflow",
@@ -871,7 +924,7 @@
              "runtime-checked-signed-division",
              Some("retain the signed-division-overflow runtime guard"),
          );
-@@ -2148,7 +2671,38 @@
+@@ -2148,7 +2724,38 @@
      }
 
      #[test]
@@ -910,7 +963,7 @@
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
              .body
-@@ -2171,8 +2725,8 @@
+@@ -2171,8 +2778,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -921,7 +974,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2802,3825 @@
+@@ -2248,3 +2855,3832 @@
          );
      }
  }
@@ -1832,23 +1885,29 @@
 +mod static_proofs {
 +    use super::*;
 +    #[test]
-+    fn bitwise_intervals_enclose_all_four_bit_pairs() {
-+        let ranges: Vec<_> = (0i128..16)
++    fn bitwise_intervals_match_signed_and_unsigned_four_bit_pairs() {
++        let ranges: Vec<_> = (-8i128..16)
 +            .flat_map(|lo| (lo..16).map(move |hi| (lo, hi)))
 +            .collect();
 +        for &a in &ranges {
 +            for &b in &ranges {
 +                for op in ["and", "or", "xor"] {
 +                    let (lo, hi) = range_interval(op, Some(a), Some(b)).unwrap();
++                    let mut exact = (i128::MAX, i128::MIN);
 +                    for x in a.0..=a.1 {
 +                        for y in b.0..=b.1 {
 +                            let v = match op { "and" => x & y, "or" => x | y, _ => x ^ y };
-+                            assert!(lo <= v && v <= hi);
++                            exact = (exact.0.min(v), exact.1.max(v));
 +                        }
 +                    }
++                    assert_eq!((lo, hi), exact, "{a:?} {op} {b:?}");
 +                }
 +            }
 +        }
++        let all = Some((i128::MIN, i128::MAX));
++        assert_eq!(range_interval("xor", all, Some((-1, -1))), all);
++        assert_eq!(range_interval("and", all, Some((-2, -2))), Some((i128::MIN, i128::MAX - 1)));
++        assert_eq!(range_interval("or", all, Some((1, 1))), Some((i128::MIN + 1, i128::MAX)));
 +        let high = 1i128 << 63;
 +        assert_eq!(range_interval("and", Some((high, high + 7)), Some((high + 3, high + 3))),
 +                   Some((high, high + 3)));
@@ -1856,7 +1915,8 @@
 +        for op in ["or", "xor"] {
 +            assert_eq!(range_interval(op, Some((0, 7)), Some((high, high))),
 +                       Some((high, high + 7)));
-+            assert_eq!(range_interval(op, Some((-1, 7)), Some((1, 1))), None);
++            assert_eq!(range_interval(op, Some((-1, 7)), Some((1, 1))),
++                       Some((if op == "or" { -1 } else { -2 }, 7)));
 +        }
 +    }
 +

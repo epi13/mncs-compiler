@@ -29,3 +29,8 @@ fn buckets_short(a: [u64; 5], y: u64) -> (result: u64) {
     let n: u64 = 21;
     return a[n % ((y & 3) + 6)];
 }
+fn sparse_or(a: [u64; 14], x: u64) -> (result: u64) { return a[(x % 6) | 8]; }
+fn sparse_short(a: [u64; 13], x: u64) -> (result: u64) { return a[(x % 6) | 8]; }
+fn sparse_xor(a: [u64; 6], x: u64) -> (result: u64) { return a[((x % 6) ^ 8) - 8]; }
+fn sparse_and(a: [u64; 5], x: u64) -> (result: u64) { return a[(x % 6) & 6]; }
+fn signed_clear(x: i64) -> (result: i64) { return (x & (0 - 2)) + 1; }

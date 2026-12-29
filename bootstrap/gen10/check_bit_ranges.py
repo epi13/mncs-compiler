@@ -49,6 +49,16 @@ for name in ("residue", "residue_short", "residue_under", "buckets", "buckets_sh
         expected[name, "PASS", "language-exact-sequence-range"] = 1
     else:
         expected[name, "UNKNOWN", "runtime-checked-sequence-index"] = 1
+for name in ("sparse_or", "sparse_short", "sparse_xor", "sparse_and"):
+    expected[name, "PASS", "language-literal-divisor-nonzero"] = 1
+    expected[name, "PASS", "language-explicit-Wrapping-semantics"] = 1
+    if name == "sparse_short":
+        expected[name, "UNKNOWN", "runtime-checked-sequence-index"] = 1
+    else:
+        expected[name, "PASS", "language-exact-sequence-range"] = 1
+expected["sparse_xor", "PASS", "language-range-arithmetic-sound"] = 1
+expected["signed_clear", "PASS", "language-explicit-Wrapping-semantics"] = 1
+expected["signed_clear", "PASS", "language-range-arithmetic-sound"] = 2
 actual = Counter((r["subject"].split("::")[1], r["status"], r["method"]) for r in rows)
 if expected != actual:
     raise SystemExit(f"missing {expected - actual}, unexpected {actual - expected}")
@@ -61,6 +71,10 @@ def integer(n):
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory) / "args.json"
     for name, length, values, answer in [
+        ("sparse_or", 14, [5], 13), ("sparse_short", 13, [5], "bounds"),
+        ("sparse_xor", 6, [5], 5), ("sparse_and", 5, [5], 4),
+        ("signed_clear", 0, [2**63 - 1], 2**63 - 1),
+        ("signed_clear", 0, [-(2**63)], -(2**63) + 1),
         ("residue", 4, [0, 1], 0), ("residue", 4, [1, 0], 3),
         ("residue_short", 3, [1, 0], "bounds"), ("residue_under", 4, [0, 1], "overflow"),
         ("buckets", 6, [1], 0), ("buckets", 6, [2], 5),
@@ -86,4 +100,4 @@ with tempfile.TemporaryDirectory() as directory:
                 raise SystemExit(f"{name}: {call}")
         elif call["returned"][0]["integer"]["value"] != answer:
             raise SystemExit(f"{name}: {call}")
-print(f"Verified {len(rows)} bitwise and remainder proof outcomes, fourteen results and nine traps")
+print(f"Verified {len(rows)} bitwise and remainder proof outcomes, nineteen results and ten traps")
