@@ -46,7 +46,7 @@
 +                        let repeated = repeated_float_inputs(
 +                            body, block, operation_index, operation, &mut floats, namespace, &function.name,
 +                        );
-+                        let inputs = finite_comparison_inputs(
++                        let inputs = finite_return_inputs(
 +                            self, body, block, operation, &floats, namespace, &function.name,
 +                        );
 +                        let finite = update_float_facts(operation, &mut floats, &mut guards) || inputs.is_some();
@@ -865,7 +865,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2747,3332 @@
+@@ -2248,3 +2747,3350 @@
          );
      }
  }
@@ -1275,29 +1275,33 @@
 +    evidence
 +}
 +
-+// Inspect only the inputs to this comparison, before it establishes any
++// Inspect only the inputs to this operation, before it establishes any
 +// facts on its normal successor. A successful projection has already
 +// checked its index. A normal call must return a finite producer on every
 +// returning path. Neither rule discharges the producer's own trap.
-+fn finite_comparison_inputs(
++fn finite_return_inputs(
 +    program: &Program,
 +    body: &crate::FunctionBody,
 +    block: &crate::BodyBlock,
-+    comparison: &crate::BodyOperation,
++    consumer: &crate::BodyOperation,
 +    facts: &FloatFacts,
 +    namespace: &str,
 +    name: &str,
 +) -> Option<Vec<SemanticId>> {
 +    use BodyOperationKind::*;
-+    if !matches!(comparison.kind, FloatCompare { .. }) || comparison.operands.len() != 2
-+        || comparison.operands.iter().all(|v| facts.contains_key(v))
++    if !matches!(consumer.kind, FloatCompare { .. } | Float { .. } | FloatIntrinsic { .. })
++        || consumer.operands.iter().all(|v| facts.contains_key(v))
 +        || block.operations.len() > 512 || !unique_body_names(body)
 +    {
 +        return None;
 +    }
 +    let mut proof = BTreeSet::new();
-+    for operand in &comparison.operands {
-+        if facts.contains_key(operand) {
++    // Keep interprocedural ranges local to this obligation. A later
++    // consumer cannot inherit a dependency on another function silently.
++    let mut trial = FloatFacts::new();
++    for operand in &consumer.operands {
++        if let Some(value) = facts.get(operand) {
++            trial.insert(operand.clone(), *value);
 +            continue;
 +        }
 +        let op = defining_op(block, operand)?;
@@ -1316,9 +1320,11 @@
 +        proof.insert(origin.identity(namespace, name, &block.id));
 +        match (&origin.kind, origin.operands.as_slice()) {
 +            (SequenceConstruct { .. } | RecordConstruct { .. }, _) => {
-+                if !projected_float_inputs(block, op, origin)?.iter().all(|v| facts.contains_key(v)) {
-+                    return None;
++                let mut range = FloatSet::default();
++                for input in projected_float_inputs(block, op, origin)? {
++                    range = range.join(*facts.get(input)?);
 +                }
++                trial.insert(operand.clone(), range);
 +            }
 +            (Call { function, function_name, generic_args, instantiation, specialization, .. }, _) => {
 +                if !generic_args.is_empty() || instantiation.is_some() || specialization.is_some() {
@@ -1338,35 +1344,47 @@
 +                }
 +                let module = callee.identity_namespace(&program.module);
 +                proof.insert(function.clone());
++                if target.parameters.len() != origin.operands.len() { return None; }
 +                let mut returned = false;
++                let mut range = FloatSet::default();
 +                for exit in &target.blocks {
 +                    let crate::BodyTerminator::Return { values } = &exit.terminator else { continue };
 +                    let [id] = values.as_slice() else { return None };
-+                    let producer = defining_op(exit, id)?;
++                    // Replay each return block independently. Only immutable
++                    // parameters inherit caller facts. Unknown incoming block
++                    // arguments stay unknown until a successful local check.
++                    let mut local = FloatFacts::new();
++                    for (param, actual) in target.parameters.iter().zip(&origin.operands) {
++                        if let Some(value) = facts.get(actual) {
++                            local.insert(param.id.clone(), *value);
++                        }
++                    }
++                    let mut guards = FloatGuards::new();
++                    for step in &exit.operations {
++                        update_float_facts(step, &mut local, &mut guards);
++                        proof.insert(step.identity(module, &callee.name, &exit.id));
++                    }
 +                    let inputs = if matches!(op.kind, Call { .. }) {
 +                        values.as_slice()
 +                    } else {
-+                        projected_float_inputs(block, op, producer)?
++                        projected_float_inputs(block, op, defining_op(exit, id)?)?
 +                    };
 +                    for input in inputs {
-+                        let leaf = defining_op(exit, input)?;
-+                        match &leaf.kind {
-+                            Float { operator } if matches!(operator.as_str(), "add" | "sub" | "mul" | "div") => {}
-+                            FloatConstant { bits, .. } if f64::from_bits(*bits).is_finite() => {}
-+                            _ => return None,
-+                        }
-+                        proof.insert(leaf.identity(module, &callee.name, &exit.id));
++                        range = range.join(*local.get(input)?);
 +                    }
 +                    proof.insert(crate::identity::block_id(module, &callee.name, &exit.id));
-+                    proof.insert(producer.identity(module, &callee.name, &exit.id));
 +                    returned = true;
 +                }
 +                if !returned { return None; }
++                trial.insert(operand.clone(), range);
 +            }
 +            _ => return None,
 +        }
 +    }
-+    Some(proof.into_iter().collect())
++    // Finiteness of both operands alone never proves a product,
++    // a sum or a division. Apply the ordinary overflow and zero tests.
++    update_float_facts(consumer, &mut trial, &mut FloatGuards::new())
++        .then(|| proof.into_iter().collect())
 +}
 +
 +fn update_float_facts<'a>(

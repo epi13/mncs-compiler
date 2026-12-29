@@ -211,7 +211,7 @@ fn field(x: f64) -> (result: bool) {
     let p: Pair = pair(x);
     return p.a > 0.0;
 }
-fn bad_field(x: f64) -> (result: bool) {
+fn checked_sibling(x: f64) -> (result: bool) {
     let p: Pair = pair(x);
     return p.b > 0.0;
 }
@@ -250,4 +250,28 @@ fn scaled_field(p: Pair) -> (result: f64) {
 fn overflow_field(p: Pair) -> (result: f64) {
     let first: f64 = p.a * 0.5;
     return first + p.a * 2.0;
+}
+
+fn half_return(x: f64) -> (result: f64) { return fixed(x) * 0.5; }
+fn double_return(x: f64) -> (result: f64) { return fixed(x) * 2.0; }
+fn bounded_return(c: bool) -> (result: f64) {
+    if c { return -2.0; }
+    return 4.0;
+}
+fn split_ratio(c: bool) -> (result: f64) { return 1.0 / bounded_return(c); }
+fn zero_return(c: bool) -> (result: f64) {
+    if c { return 0.0; }
+    return 4.0;
+}
+fn zero_ratio(c: bool) -> (result: f64) { return 1.0 / zero_return(c); }
+fn argument_ratio() -> (result: f64) { return 1.0 / passthrough(2.0); }
+fn argument_zero() -> (result: f64) { return 1.0 / passthrough(0.0); }
+fn independent_pair(x: f64, y: f64) -> (result: Pair) { return Pair { a: x + 1.0, b: y }; }
+fn unrelated_field(x: f64, y: f64) -> (result: bool) {
+    let p: Pair = independent_pair(x, y);
+    return p.b > 0.0;
+}
+fn scaled_slot(x: f64) -> (result: f64) {
+    let a: [f64; 2] = values(x);
+    return a[0] * 0.5;
 }

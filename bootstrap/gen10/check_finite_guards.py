@@ -28,6 +28,12 @@ if verification.returncode != 1 or Counter(
     raise SystemExit("Expected unresolved guards and matching evidence")
 
 expected = {
+    "half_return": ["PASS"], "double_return": ["UNKNOWN"],
+    "bounded_return": [], "split_ratio": ["PASS"],
+    "zero_return": [], "zero_ratio": ["UNKNOWN"],
+    "argument_ratio": ["PASS"], "argument_zero": ["UNKNOWN"],
+    "independent_pair": ["UNKNOWN"], "unrelated_field": ["UNKNOWN"],
+    "scaled_slot": ["PASS"],
     "reread": ["UNKNOWN", "PASS"],
     "sibling": ["UNKNOWN", "UNKNOWN"],
     "other": ["UNKNOWN", "UNKNOWN"],
@@ -39,7 +45,7 @@ expected = {
     "overflow_field": ["UNKNOWN", "UNKNOWN", "UNKNOWN"],
     "values": ["UNKNOWN"], "elements": ["PASS"], "unsafe_values": [],
     "bad_elements": ["UNKNOWN"], "pair": ["UNKNOWN"], "field": ["PASS"],
-    "bad_field": ["UNKNOWN"], "literal": ["PASS"], "safe_sibling": ["PASS"],
+    "checked_sibling": ["PASS"], "literal": ["PASS"], "safe_sibling": ["PASS"],
     "unknown_slot": ["UNKNOWN"], "maybe_pair": [], "different_returns": ["UNKNOWN"],
     "input": ["UNKNOWN"], "checked": ["UNKNOWN", "PASS"],
     "constants": ["PASS"], "fixed": ["UNKNOWN"], "caller": ["PASS"],
@@ -129,6 +135,8 @@ with tempfile.TemporaryDirectory() as directory:
         ("checked_ratio", 0.0, None),
         ("checked_difference", -sys.float_info.max, 1.0),
         ("checked_square", 2.0, 0.2),
+        ("half_return", sys.float_info.max, sys.float_info.max * 0.5),
+        ("double_return", sys.float_info.max, None),
         ("checked_square", -5e-324, 1.0),
         ("checked_square", sys.float_info.max, None),
         ("checked_square_zero", 5e-324, None),
@@ -203,7 +211,7 @@ with tempfile.TemporaryDirectory() as directory:
             if (
                 result.returncode != 1
                 or call["status"] != "runtime_failure"
-                or ("float mul" if name in ("positive_product", "square_overflow", "still_overflows", "compared_overflow", "checked_square", "checked_scale_overflow") else "float div") not in call["failure_reason"]
+                or ("float mul" if name in ("double_return", "positive_product", "square_overflow", "still_overflows", "compared_overflow", "checked_square", "checked_scale_overflow") else "float div") not in call["failure_reason"]
             ):
                 raise SystemExit(f"Missing {name} trap {call}")
         elif result.returncode or call["returned"][0]["float"][
@@ -246,3 +254,16 @@ with tempfile.TemporaryDirectory() as tmp:
             else:
                 assert "float mul" in call["failure_reason"], call
 print("Verified both binary64 extrema and retained field multiplication traps")
+
+# Retain the caller and one valid return while adding a reachable zero.
+ratio = next(r for r in records if "::split_ratio::" in r["subject"] and "float-finite:" in r["identity"])
+assert any(d.endswith("::bounded_return") and ":function:" in d for d in ratio["dependencies"])
+with tempfile.TemporaryDirectory() as tmp:
+    changed = Path(tmp) / "changed.mncs"
+    original = "if c { return -2.0; }"
+    assert source.read_text().count(original) == 1
+    changed.write_text(source.read_text().replace(original, "if c { return 0.0; }"))
+    rows = json.loads(subprocess.check_output([cli, "obligations", changed], timeout=120))["obligations"]
+    replay = next(r for r in rows if r["subject"] == ratio["subject"])
+    assert replay["status"] == "UNKNOWN" and replay["fallback"], replay
+print("Verified caller division fallback after introducing a zero return")
