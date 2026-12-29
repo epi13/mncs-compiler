@@ -145,6 +145,35 @@ fn bound(exponent: u64) -> (result: Fact) {
     if exponent > 127 { return Fact { tag: 1, check: true }; }
     return Fact { tag: (exponent + 4) as byte, check: false };
 }
+// Product facts describe the rounded value on the successful edge.
+// Squaring fixes its sign, but even a nonzero square can round to zero.
+// A factor of magnitude at least one preserves the other factor's
+// nonzero lower bound, including the smallest subnormal.
+fn product(same: bool, a: byte, b: byte) -> (result: Fact) {
+    let pos: bool = same || (nonnegative(a) && nonnegative(b)) || (nonpositive(a) && nonpositive(b));
+    let neg: bool = (nonnegative(a) && nonpositive(b)) || (nonpositive(a) && nonnegative(b));
+    if small(a) && small(b) {
+        if pos { return Fact { tag: 145, check: false }; }
+        if neg { return Fact { tag: 144, check: false }; }
+        return Fact { tag: 135, check: false };
+    }
+    let power: u64 = ceiling(a) + ceiling(b);
+    if power <= 127 { return bound(power); }
+    let check: bool = !small(a) && !small(b);
+    if large(a) && large(b) {
+        if pos { return Fact { tag: 137, check: check }; }
+        if neg { return Fact { tag: 142, check: check }; }
+        return Fact { tag: 133, check: check };
+    }
+    if (large(a) && nonzero(b)) || (large(b) && nonzero(a)) {
+        if pos { return Fact { tag: 136, check: check }; }
+        if neg { return Fact { tag: 141, check: check }; }
+        return Fact { tag: 132, check: check };
+    }
+    if pos { return Fact { tag: 134, check: check }; }
+    if neg { return Fact { tag: 140, check: check }; }
+    return Fact { tag: 1, check: check };
+}
 fn arithmetic(op: u64, same: bool, a: byte, b: byte) -> (result: Fact) {
     let zero: Fact = Fact { tag: 3, check: false };
     let unknown: Fact = Fact { tag: 1, check: true };
@@ -168,13 +197,7 @@ fn arithmetic(op: u64, same: bool, a: byte, b: byte) -> (result: Fact) {
         if a == 139 { return Fact { tag: opposite(b), check: false }; }
         if b == 4 { return Fact { tag: a, check: false }; }
         if b == 139 { return Fact { tag: opposite(a), check: false }; }
-        if small(a) && small(b) { return Fact { tag: 135, check: false }; }
-        if small(a) || small(b) {
-            if ceiling(a) + ceiling(b) <= 127 { return bound(ceiling(a) + ceiling(b)); }
-            return Fact { tag: 1, check: false };
-        }
-        if ceiling(a) <= 127 && ceiling(b) <= 127 { return bound(ceiling(a) + ceiling(b)); }
-        return unknown;
+        return product(same,a,b);
     }
     if op == 2 && (same || (a == b && (a == 4 || a == 139))) { return zero; }
     if b == 3 { return Fact { tag: a, check: false }; }

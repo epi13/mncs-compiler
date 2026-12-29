@@ -1136,3 +1136,22 @@ output bytes, including errors. Peak RSS is measured per process with GNU
 time and varies across runs. The last command checks native SSA only.
 This successor can also serve as a seed for `--self-rebuild`. Binary32
 construction still uses the original subnormal parent.
+
+### Rounded binary32 products
+
+Build BASELINE at compiler revision `57884a3` and CURRENT from the
+updated source with the same subnormal parent. Run the
+[product replay](../../evidence/gen10-native/binary32-products.json)
+from the compiler root.
+
+```sh
+python3 -B tools/native_image/check_binary32_signed.py "$BASELINE" --products --baseline
+python3 -B tools/native_image/check_binary32_signed.py "$CURRENT" --products
+```
+
+The product sign holds after rounding, including underflow to either
+zero. For example, subtracting two successfully computed squares cannot
+overflow. Each square still needs its own check unless an earlier bound
+proves it finite. The tests cover both sides of the tie at 2^-150 and
+products near overflow. They compare output bytes and exit codes and
+count the static guards in each generated executable.

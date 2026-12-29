@@ -70,3 +70,19 @@ The pinned VM differential still disagrees on all ten binary32 cases.
 The ten binary64 controls agree. These results cover the executable
 identified by the [width differential](../evidence/gen10-native/binary32-ranges.json),
 not the new native VM launcher. CP-0043 remains open.
+
+## Rounded binary32 products
+
+The Linux AMD64 constructor propagates signs through a finite product.
+A square is nonnegative, including when rounding produces zero. Two
+factors with magnitude at least one establish the same lower bound for
+their product. One such factor preserves a nonzero multiplicand but
+does not by itself make the product a safe divisor for every numerator.
+
+The [product replay](../evidence/gen10-native/binary32-products.json)
+compared 25 programs on 680 inputs each. All 17,000 results, including
+4,798 traps, matched the signed constructor. Static finiteness checks
+fell from 109 to 96. The 800-run arithmetic matrix retained its prior
+digest and 220 traps. The [pinned VM comparison](../evidence/gen10-native/binary32-ranges.json)
+again disagreed on ten binary32 cases and agreed on ten binary64
+controls. CP-0043 remains open for the generic VM and GPU paths.

@@ -1,0 +1,427 @@
+{
+  "schema": "mncs.compiler.binary32-products/1",
+  "prior_sha256": "c63e4f852a2866caf72d90453b73d818677c15475174172151ed18ce3a3d94c6",
+  "checkers": {
+    "check_binary32_signed.py": "93d0e55028201e33c2e2198734241270c3ca288714e08b03b60caf9f9ecf00df",
+    "product_cases.py": "f247b76795204cb40c59e901614b2b89a5dca3cc408e1eec3550b9998689d309"
+  },
+  "constructor": {
+    "artifact": "sha256:825b75f104535186eafca0fe2035f3fa0a2f838a3afb58694512a59def22406f",
+    "sha256": "2045b1d6b41390c9b283daf57e1fe649a6eb54880eeb7e9dc5a07174f019ec87",
+    "parent": "7f89352986aadf453185d2645db5575d3b33c19616c2d4314073d05b0955f5fc",
+    "closure": [
+      [
+        "00_utf8_primitives.mncs",
+        "6f6cf43073cbd7d0e2fe22977845b38311dc3a61e2b8806607b4c4ab8c267a45"
+      ],
+      [
+        "01_utf8_scalar.mncs",
+        "43821c9e71cd5ac64d49baed55501ceacbfe4290c54bf3068f23474c4abae28c"
+      ],
+      [
+        "02_text_utf8.mncs",
+        "e1be1e5c4fc75571e82276d2343ff38ece1df20df326f63c6d821abfa19a67c3"
+      ],
+      [
+        "03_source.mncs",
+        "a616f236c1520912917aab72bf5d94499f986277c208895fb551716e3b836d52"
+      ],
+      [
+        "04_decl_lex.mncs",
+        "77336a6534dd0bb69cd0916df35dc2f0dc6f6d993a5b45c486f566e2a0eacbe4"
+      ],
+      [
+        "04_lexer.mncs",
+        "bf6ab3d8382a556260a8ac6359c5d90a5a2d7f3a166e3b9b0375c045561dd2f4"
+      ],
+      [
+        "04_parser.mncs",
+        "4c29394be5c5fed1ca257464a1fc5dd9d138006ea3aa718932b60aafb51e9745"
+      ],
+      [
+        "05_decl.mncs",
+        "7b8fc2dbd7846a00fa2c62b66fd5cb0ccde82994179d9771e81ca0a2a106656b"
+      ],
+      [
+        "05_decl_prove.mncs",
+        "1539f910e6eee1ae5438e02f176de893316ddfd05096e81f24deff5c8ab8f8bf"
+      ],
+      [
+        "05_segment.mncs",
+        "c7c9c17135bc358405504bf72d5aa2b0b9d7bc0666d48e2863c4f0ba91df28a5"
+      ],
+      [
+        "06_flow.mncs",
+        "7999e528508dd34f3d8f806bf19e4dd2ba5d44fce5d80f23a78dab2516291723"
+      ],
+      [
+        "07_ssa.mncs",
+        "759261e8eec2da500c3c3c1004561a644c206938d06b823e2abad9277471fcf6"
+      ],
+      [
+        "08_project.mncs",
+        "83ed86d60392d4ac098ce5843066d98e57b9f972b41edc967bf872743e3a0eff"
+      ],
+      [
+        "09_vm_emit.mncs",
+        "573a1ef0a739dbf08c891983e42c743a771d4030926840e2cc1840cf4b12a2be"
+      ],
+      [
+        "10_encoding.mncs",
+        "86c3cab77708b87dc2d01ff484416ebf815ef6c0c3b0776fde99745f3b8eb9c5"
+      ],
+      [
+        "10_sha256.mncs",
+        "eaca4fbc51546dbb6bd8001fbfd270c54a1db30ebf7cb9f52234bfab0a28aa43"
+      ],
+      [
+        "11_image_fields.mncs",
+        "fbf03c06a40ebfa68963dfa532e2ee51e8d4e833300540a959da72f90a3ccf72"
+      ],
+      [
+        "12_full_image.mncs",
+        "b2ce027c3784af1be312098a3eb623dd6a7c3c0940b83303fb7e8af601f79beb"
+      ],
+      [
+        "13_artifact_digest.mncs",
+        "37560a439cde95b0e7ef6c88cf54742a5b0c200b526ff20ae4b1caa5a9cd43e4"
+      ],
+      [
+        "14_project_wire.mncs",
+        "632730c534bb1de1d9553b40c9034444139b60ea240e87c15174335490a7dab0"
+      ],
+      [
+        "15_scalar_ops.mncs",
+        "acb07a22751000611cc42bcd711d01308e1d926d5e90042097588896dfb3cc55"
+      ],
+      [
+        "16_elf64_leaf.mncs",
+        "ab6e9a5323a4c0292126858090cdd93fbcbe7fac6dcf461c022d33d8c440f59f"
+      ],
+      [
+        "17_binary32.mncs",
+        "334207028c35f5f032aaf99c53c6f1bf02e13c34ebe3f5bddeab6e4da175a2e6"
+      ]
+    ],
+    "cc": "clang",
+    "raw": true,
+    "target": "mncs:0.2:function:mncs.compiler.binary32.v1::compile",
+    "translation_unit": "d82e9849888c10c7696c19de81dbc4d068b4049809d4903a1297cda23904557f"
+  },
+  "baseline": {
+    "compiler_sha256": "84a129dbb36b78369b995b147e67cb0f16f33bd6a86097515c92a83f7828558f",
+    "cases": {
+      "product-0-0-0": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 139,
+        "results": "b2ef44a261d9cfd2a385a53c0789bd6ca77a5726455332219a9ee2e6c96c7d6c"
+      },
+      "product-0-0-1": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 142,
+        "results": "595f1a0d9d93f4748a9e4270131e0a95c878fadaaa033e707ecb8b14636d738a"
+      },
+      "product-0-1-0": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 149,
+        "results": "ac6c53bdbeb3d537be639fb7126ef5c871058809ae59bfa1c7c09c0ff6904589"
+      },
+      "product-0-1-1": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 147,
+        "results": "6e104e21f9364d710e50e13e919c350dde16364529a85f63dd6eb0a32d253e71"
+      },
+      "product-1-0-0": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 146,
+        "results": "a6edae727eb5313a9caf82df2eafc6b772108a8131f831277e5beb09b1fd613c"
+      },
+      "product-1-0-1": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 149,
+        "results": "0fc240cd00afe8d4e71f538dd3e571b8f9555a0cea084c6e75446b57332c86bc"
+      },
+      "product-1-1-0": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 154,
+        "results": "3b510d3e884965e89933f76a12117dfe0a6c9404dcd6f1f98682fffdd8525e82"
+      },
+      "product-1-1-1": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 152,
+        "results": "da7e6cf9f5c009f258ebb1a9372a1f7abbaa7515a0276fe03e8f26890c0e81a9"
+      },
+      "squares": {
+        "guards": 5,
+        "runs": 680,
+        "traps": 345,
+        "results": "bc180dfc1962e5ca4160db6cbd3f89e56504ebedd2e3a20ff704b00ead2b06c0"
+      },
+      "squares_add": {
+        "guards": 5,
+        "runs": 680,
+        "traps": 350,
+        "results": "0e5c432a858d02bb3d7b020709075d5c8060bf940b4051aa5dbe1eae28cbd233"
+      },
+      "tiny_square": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 385,
+        "results": "1272ea0aef7e805f504ee3e5f9f86667851fa0b3e1b87f4acb34d16ce1a8ef9f"
+      },
+      "tiny_pair": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 169,
+        "results": "cb0535e5b2bd53e2301308d5fc8487f86737f09129b1c36a30d71f51d6b8d2b6"
+      },
+      "nonzero-0": {
+        "guards": 5,
+        "runs": 680,
+        "traps": 197,
+        "results": "c9bf82eb71ef961968bdd9c1d54096a2f9494f08fa82cd308ff204204627dc43"
+      },
+      "preserved-0": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 169,
+        "results": "be57dccc391cb967e247b2b0ddab70f08972b24b833c7db98b472d6047450ffc"
+      },
+      "nonzero-1": {
+        "guards": 5,
+        "runs": 680,
+        "traps": 197,
+        "results": "c9bf82eb71ef961968bdd9c1d54096a2f9494f08fa82cd308ff204204627dc43"
+      },
+      "preserved-1": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 169,
+        "results": "be57dccc391cb967e247b2b0ddab70f08972b24b833c7db98b472d6047450ffc"
+      },
+      "large_square": {
+        "guards": 5,
+        "runs": 680,
+        "traps": 222,
+        "results": "bd619265d2217e47c2d9790caccbd33f993e47bfffa6f3498efa3a6c1c8b9219"
+      },
+      "negative_square": {
+        "guards": 5,
+        "runs": 680,
+        "traps": 217,
+        "results": "ec7d19d89d4aa397aadc30ba827b1feb38878aada01b350b0203d5c95b80ce35"
+      },
+      "bounded_square": {
+        "guards": 3,
+        "runs": 680,
+        "traps": 152,
+        "results": "4c9b795d1186ab8bee810951604c1b457baf563dba71e599177b0cdfef97f142"
+      },
+      "bounded_negative": {
+        "guards": 3,
+        "runs": 680,
+        "traps": 140,
+        "results": "1d17564ba3b2661085e3212c47f2abe4e58c4d7bda2036cc2ab9a74c85316741"
+      },
+      "divisor-0-0": {
+        "guards": 5,
+        "runs": 680,
+        "traps": 167,
+        "results": "bc5ec9f602b4130a108183b5a4a105b9920f139fd50a2196bf8c0cdfac02555c"
+      },
+      "divisor-0-1": {
+        "guards": 5,
+        "runs": 680,
+        "traps": 175,
+        "results": "1d4036033bbd8834b06321ee8052a6440d2457dfc2099e348faaa3aa2a8522c0"
+      },
+      "divisor-1-0": {
+        "guards": 5,
+        "runs": 680,
+        "traps": 174,
+        "results": "8f49d116fcd22a80121ab28bff4c12d3076f9adc2cedfa045b300e74b8cce0fa"
+      },
+      "divisor-1-1": {
+        "guards": 5,
+        "runs": 680,
+        "traps": 180,
+        "results": "467eac1654dca4d29c2b97702e980a074ad0caf7df179262c77ba858f453b486"
+      },
+      "tiny_divisor": {
+        "guards": 5,
+        "runs": 680,
+        "traps": 212,
+        "results": "ce02767ef6568b64264f8bc3278cd5b62c12ace6642c68ce997b3b58ffb8c14f"
+      }
+    }
+  },
+  "native": {
+    "compiler_sha256": "2045b1d6b41390c9b283daf57e1fe649a6eb54880eeb7e9dc5a07174f019ec87",
+    "cases": {
+      "product-0-0-0": {
+        "guards": 3,
+        "runs": 680,
+        "traps": 139,
+        "results": "b2ef44a261d9cfd2a385a53c0789bd6ca77a5726455332219a9ee2e6c96c7d6c"
+      },
+      "product-0-0-1": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 142,
+        "results": "595f1a0d9d93f4748a9e4270131e0a95c878fadaaa033e707ecb8b14636d738a"
+      },
+      "product-0-1-0": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 149,
+        "results": "ac6c53bdbeb3d537be639fb7126ef5c871058809ae59bfa1c7c09c0ff6904589"
+      },
+      "product-0-1-1": {
+        "guards": 3,
+        "runs": 680,
+        "traps": 147,
+        "results": "6e104e21f9364d710e50e13e919c350dde16364529a85f63dd6eb0a32d253e71"
+      },
+      "product-1-0-0": {
+        "guards": 3,
+        "runs": 680,
+        "traps": 146,
+        "results": "a6edae727eb5313a9caf82df2eafc6b772108a8131f831277e5beb09b1fd613c"
+      },
+      "product-1-0-1": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 149,
+        "results": "0fc240cd00afe8d4e71f538dd3e571b8f9555a0cea084c6e75446b57332c86bc"
+      },
+      "product-1-1-0": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 154,
+        "results": "3b510d3e884965e89933f76a12117dfe0a6c9404dcd6f1f98682fffdd8525e82"
+      },
+      "product-1-1-1": {
+        "guards": 3,
+        "runs": 680,
+        "traps": 152,
+        "results": "da7e6cf9f5c009f258ebb1a9372a1f7abbaa7515a0276fe03e8f26890c0e81a9"
+      },
+      "squares": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 345,
+        "results": "bc180dfc1962e5ca4160db6cbd3f89e56504ebedd2e3a20ff704b00ead2b06c0"
+      },
+      "squares_add": {
+        "guards": 5,
+        "runs": 680,
+        "traps": 350,
+        "results": "0e5c432a858d02bb3d7b020709075d5c8060bf940b4051aa5dbe1eae28cbd233"
+      },
+      "tiny_square": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 385,
+        "results": "1272ea0aef7e805f504ee3e5f9f86667851fa0b3e1b87f4acb34d16ce1a8ef9f"
+      },
+      "tiny_pair": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 169,
+        "results": "cb0535e5b2bd53e2301308d5fc8487f86737f09129b1c36a30d71f51d6b8d2b6"
+      },
+      "nonzero-0": {
+        "guards": 5,
+        "runs": 680,
+        "traps": 197,
+        "results": "c9bf82eb71ef961968bdd9c1d54096a2f9494f08fa82cd308ff204204627dc43"
+      },
+      "preserved-0": {
+        "guards": 3,
+        "runs": 680,
+        "traps": 169,
+        "results": "be57dccc391cb967e247b2b0ddab70f08972b24b833c7db98b472d6047450ffc"
+      },
+      "nonzero-1": {
+        "guards": 5,
+        "runs": 680,
+        "traps": 197,
+        "results": "c9bf82eb71ef961968bdd9c1d54096a2f9494f08fa82cd308ff204204627dc43"
+      },
+      "preserved-1": {
+        "guards": 3,
+        "runs": 680,
+        "traps": 169,
+        "results": "be57dccc391cb967e247b2b0ddab70f08972b24b833c7db98b472d6047450ffc"
+      },
+      "large_square": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 222,
+        "results": "bd619265d2217e47c2d9790caccbd33f993e47bfffa6f3498efa3a6c1c8b9219"
+      },
+      "negative_square": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 217,
+        "results": "ec7d19d89d4aa397aadc30ba827b1feb38878aada01b350b0203d5c95b80ce35"
+      },
+      "bounded_square": {
+        "guards": 3,
+        "runs": 680,
+        "traps": 152,
+        "results": "4c9b795d1186ab8bee810951604c1b457baf563dba71e599177b0cdfef97f142"
+      },
+      "bounded_negative": {
+        "guards": 3,
+        "runs": 680,
+        "traps": 140,
+        "results": "1d17564ba3b2661085e3212c47f2abe4e58c4d7bda2036cc2ab9a74c85316741"
+      },
+      "divisor-0-0": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 167,
+        "results": "bc5ec9f602b4130a108183b5a4a105b9920f139fd50a2196bf8c0cdfac02555c"
+      },
+      "divisor-0-1": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 175,
+        "results": "1d4036033bbd8834b06321ee8052a6440d2457dfc2099e348faaa3aa2a8522c0"
+      },
+      "divisor-1-0": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 174,
+        "results": "8f49d116fcd22a80121ab28bff4c12d3076f9adc2cedfa045b300e74b8cce0fa"
+      },
+      "divisor-1-1": {
+        "guards": 4,
+        "runs": 680,
+        "traps": 180,
+        "results": "467eac1654dca4d29c2b97702e980a074ad0caf7df179262c77ba858f453b486"
+      },
+      "tiny_divisor": {
+        "guards": 5,
+        "runs": 680,
+        "traps": 212,
+        "results": "ce02767ef6568b64264f8bc3278cd5b62c12ace6642c68ce997b3b58ffb8c14f"
+      }
+    }
+  },
+  "regression": {
+    "runs": 800,
+    "traps": 220,
+    "guards": 391,
+    "results_sha256": "f5b8b4b8564efeba588373a636dca42c96bd4d163af65644c32963ae5c9edf8f"
+  }
+}

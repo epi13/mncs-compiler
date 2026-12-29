@@ -202,7 +202,7 @@ class SelfRebuild(unittest.TestCase):
 
         with patch.object(gen9, "digest", side_effect=digest):
             files = build_binary32.closure(seed, vm, library, library)
-        baseline = json.loads(gen9.SUBNORMAL.with_name("binary32-signed.json").read_bytes())
+        baseline = json.loads(gen9.SUBNORMAL.with_name("binary32-products.json").read_bytes())
         self.assertEqual([[k, original(v)] for k, v in files], baseline["constructor"]["closure"])
 
     def test_bootstrap_library_covers_all_pinned_inputs(self):
@@ -269,6 +269,44 @@ class SelfRebuild(unittest.TestCase):
                 for field in ("target", "closure", "c_sha256", "elf_sha256"):
                     self.assertEqual(result[field], reference[field])
 
+    def test_binary32_product_proofs(self):
+        folder = gen9.SUBNORMAL.parent
+        prior = (folder / "binary32-signed.json").read_bytes()
+        report = json.loads((folder / "binary32-products.json").read_bytes())
+        self.assertEqual(report["schema"], "mncs.compiler.binary32-products/1")
+        self.assertEqual(report["prior_sha256"], gen9.digest(prior))
+        root = gen9.ROOT / "tools/native_image"
+        for name in ("check_binary32_signed.py", "product_cases.py"):
+            self.assertEqual(report["checkers"][name], gen9.digest((root / name).read_bytes()))
+        old, new = json.loads(prior)["constructor"], report["constructor"]
+        self.assertEqual(new["closure"][:-1], old["closure"][:-1])
+        self.assertEqual(new["closure"][-1], ["17_binary32.mncs", gen9.digest((root / "binary32.mncs").read_bytes())])
+        self.assertEqual(new["parent"], old["parent"])
+        self.assertEqual(report["baseline"]["compiler_sha256"], old["sha256"])
+        self.assertEqual(report["native"]["compiler_sha256"], new["sha256"])
+        before, after = report["baseline"]["cases"], report["native"]["cases"]
+        self.assertEqual(len(after), 25)
+        self.assertEqual(after.keys(), before.keys())
+        for key, row in after.items():
+            self.assertEqual(row["runs"], 680)
+            for field in ("results", "traps", "runs"):
+                self.assertEqual(row[field], before[key][field], key)
+            self.assertLessEqual(row["guards"], before[key]["guards"], key)
+        for left in (0, 1):
+            for right in (0, 1):
+                self.assertEqual(after[f"divisor-{left}-{right}"]["guards"], 4)
+                for sub in (0, 1):
+                    key = f"product-{left}-{right}-{sub}"
+                    self.assertEqual(after[key]["guards"], 3 + (right != sub), key)
+        for key in ("tiny_square", "tiny_pair", "squares", "large_square", "negative_square"):
+            self.assertEqual(after[key]["guards"], 4, key)
+        for key in ("squares_add", "tiny_divisor", "nonzero-0", "nonzero-1"):
+            self.assertEqual(after[key]["guards"], 5, key)
+        for key in ("preserved-0", "preserved-1", "bounded_square", "bounded_negative"):
+            self.assertEqual(after[key]["guards"], 3, key)
+        for key in ("runs", "traps", "results_sha256"):
+            self.assertEqual(report["regression"][key], json.loads(prior)["regression"][key])
+
     def test_binary32_signed_intervals(self):
         folder = gen9.SUBNORMAL.parent
         prior = (folder / "binary32-predicates.json").read_bytes()
@@ -276,11 +314,10 @@ class SelfRebuild(unittest.TestCase):
         report = json.loads((folder / "binary32-signed.json").read_bytes())
         self.assertEqual(report["schema"], "mncs.compiler.binary32-signed/1")
         self.assertEqual(report["prior_sha256"], gen9.digest(prior))
-        root = gen9.ROOT / "tools/native_image"
-        self.assertEqual(report["checker_sha256"], gen9.digest((root / "check_binary32_signed.py").read_bytes()))
+        self.assertEqual(report["checker_sha256"], "0228a7772518915e2ef1e27f54c5c45591b0ddd164728151063b59e85f1fcc5c")
         new = report["constructor"]
         self.assertEqual(new["closure"][:-1], previous["closure"][:-1])
-        self.assertEqual(new["closure"][-1], ["17_binary32.mncs", gen9.digest((root / "binary32.mncs").read_bytes())])
+        self.assertEqual(new["closure"][-1], ["17_binary32.mncs", "c0a119deaef367a586ab1de277a362e6c500e14b67adae091e3dec31fa7cc7c0"])
         self.assertEqual(new["parent"], previous["parent"])
         self.assertEqual(report["baseline"]["compiler_sha256"], previous["sha256"])
         self.assertEqual(report["native"]["compiler_sha256"], new["sha256"])

@@ -65,11 +65,17 @@ def cases():
         lambda a, b: rounded(a + b) / rounded(a + b) if a >= 0 and b <= 0 else a, 3
 
 
-def check(compiler, root, baseline):
+def check(compiler, root, baseline, products=False):
     words = [0xbf800001, 0xbf7fffff, 0xbf000000, 0x80000001, 0xff7fffff, 0x7f7fffff]
+    suite = cases
+    if products:
+        from product_cases import cases as suite
+        # Squares straddling half the minimum subnormal and the overflow boundary.
+        words += [0x19ffffff, 0x1a000000, 0x1a000001, 0x9a000000, 0x9a000001,
+                  0x5f3504f2, 0x5f3504f3, 0x5f7fffff, 0x5f800000, 0xdf800000]
     vectors = list(inputs()) + [struct.pack("<II", a, b) for a, b in product(words, repeat=2)]
     rows = {}
-    for key, body, evaluate, expected_guards in cases():
+    for key, body, evaluate, expected_guards in suite():
         source = "fn test(a: f32, b: f32) -> (result: f32) { " + body + " }"
         path = root / "request"
         path.write_bytes(request(source))
@@ -103,6 +109,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path)
     parser.add_argument("--baseline", action="store_true")
+    parser.add_argument("--products", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
-        print(json.dumps(check(args.compiler.resolve(), Path(folder), args.baseline), indent=2))
+        print(json.dumps(check(args.compiler.resolve(), Path(folder), args.baseline, args.products), indent=2))
