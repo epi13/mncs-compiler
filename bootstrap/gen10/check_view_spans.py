@@ -97,3 +97,54 @@ with tempfile.TemporaryDirectory() as tmp:
         else:
             assert run.returncode == 0 and call["returned"][0]["integer"]["value"] == expected
 print("Verified ten span proofs, two indices, an unguarded slice, 27 controls, seven returns and two traps")
+
+# The array constructor can exceed the CFG analysis budget. Its coercion
+# still uses adjacent literal endpoints, independent of element count.
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / "large.mncs"
+    source = """mncs 0.19;
+module proof.large;
+fn count<N: Nat>(xs: [u64; up_to N]) -> (result: u64) { return xs.len; }
+"""
+    expected = {}
+    for n in (257, 512, 628, 1024):
+        for kind, data in (("exact", ",".join(map(str, range(n)))), ("repeat", f"0; {n}")):
+            name = f"{kind}{n}"
+            source += f"fn {name}() -> (result: u64) {{ let xs: [u64; {n}] = [{data}]; return count<{n}>(xs); }}\n"
+            expected[name] = "PASS"
+    source += """fn dynamic(n: u64) -> (result: u64) {
+    let xs: [u64; 628] = [0; 628];
+    let v: [u64; up_to 628] = xs[0..n];
+    return v.len;
+}
+fn too_long() -> (result: u64) { return dynamic(629); }
+"""
+    expected["dynamic"] = "UNKNOWN"
+    path.write_text(source)
+    for action in ("obligations", "verify"):
+        result = subprocess.run([cli, action, str(path)], capture_output=True, timeout=120)
+        assert result.returncode == int(action == "verify"), result.stderr
+        rows = json.loads(result.stdout)
+        if action == "obligations":
+            rows = rows["obligations"]
+        actual = [(r["subject"].split("::")[1], r["status"]) for r in rows
+                  if "view-range-valid:" in r.get("obligation", r.get("identity", ""))]
+        assert sorted(actual) == sorted(expected.items()), actual
+    args = Path(tmp) / "args.json"
+    args.write_text("[]")
+    for name in ("exact628", "repeat1024", "too_long"):
+        # Keep each execution independent of unrelated large constructors.
+        header = source[:source.index("fn exact257")]
+        if name == "too_long":
+            body = source[source.index("fn dynamic("):]
+        else:
+            body = next(line for line in source.splitlines() if line.startswith(f"fn {name}("))
+        path.write_text(header + body + "\n")
+        result = subprocess.run([cli, "call", str(path), "--module", "proof.large",
+                                 "--function", name, "--args", str(args)], capture_output=True, timeout=120)
+        call = json.loads(result.stdout)["call"]
+        if name == "too_long":
+            assert result.returncode == 1 and "view range end" in call["failure_reason"], call
+        else:
+            assert result.returncode == 0 and call["returned"][0]["integer"]["value"] == {"exact628": 628, "repeat1024": 1024}[name]
+print("Verified eight exact coercions, dynamic fallback, two lengths and an overlong trap")

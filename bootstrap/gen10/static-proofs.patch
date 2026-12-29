@@ -856,7 +856,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2739,2868 @@
+@@ -2248,3 +2739,2894 @@
          );
      }
  }
@@ -2646,6 +2646,32 @@
 +        return None;
 +    };
 +    let view = copy || matches!(access.kind, ViewConstruct { .. });
++    // Exact array coercion emits adjacent constant endpoints. Check those
++    // operands directly without building a control graph or walking all
++    // element definitions. The caller has matched the source SSA bound.
++    if let (ViewConstruct { view_bound: crate::SequenceBound::UpTo(cap), .. },
++            crate::SequenceBound::Exact(len), [_, lo, hi]) =
++        (&access.kind, bound, access.operands.as_slice())
++    {
++        let endpoint = |offset: usize, id: &String, expected: i128| {
++            let op = use_block.operations.get(operation_index.checked_sub(offset)?)?;
++            let [out] = op.results.as_slice() else { return None };
++            if &out.id != id || !op.operands.is_empty()
++                || !matches!(&op.kind, Constant { value, ty }
++                    if *value == expected && is_unsigned_u64(ty) && ty == &out.ty)
++            {
++                return None;
++            }
++            Some(op.identity(namespace, function, &use_block.id))
++        };
++        if len <= cap {
++            if let (Some(start), Some(end)) = (endpoint(2, lo, 0), endpoint(1, hi, i128::from(*len))) {
++                if unique_body_names(body) {
++                    return Some(vec![crate::identity::block_id(namespace, function, &use_block.id), start, end]);
++                }
++            }
++        }
++    }
 +    if body.blocks.len() > 128
 +        || body
 +            .blocks
