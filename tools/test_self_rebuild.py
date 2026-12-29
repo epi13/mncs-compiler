@@ -11,6 +11,36 @@ import rebuild_decimal as driver
 
 
 class SelfRebuild(unittest.TestCase):
+    def test_subnormal_self_rebuild_with_local_library(self):
+        original = json.loads(gen9.SUBNORMAL.read_bytes())
+        replay = json.loads(gen9.SUBNORMAL.with_name("subnormal-self-rebuild.json").read_bytes())
+        self.assertEqual(replay["schema"], "mncs.compiler.subnormal-self-rebuild/1")
+        self.assertEqual(replay["base"], gen9.digest(gen9.SUBNORMAL.read_bytes()))
+        self.assertEqual(replay["vm_sha256"], original["vm_sha256"])
+        self.assertEqual(replay["stages"], [original["stages"][1]] * 2)
+
+    def test_local_library_recreates_binary32_constructor_inputs(self):
+        import build_binary32
+
+        library = gen9.ROOT / "bootstrap/stdlib"
+        proof = json.loads(gen9.SUBNORMAL.read_bytes())
+        seed, vm = Mock(), Mock()
+        seed.read_bytes.return_value = b"subnormal"
+        vm.read_bytes.return_value = b"vm"
+        original = gen9.digest
+
+        def digest(data):
+            if data == b"subnormal":
+                return gen9.SUBNORMAL_SHA256
+            if data == b"vm":
+                return proof["vm_sha256"]
+            return original(data)
+
+        with patch.object(gen9, "digest", side_effect=digest):
+            files = build_binary32.closure(seed, vm, library, library)
+        baseline = json.loads(gen9.SUBNORMAL.with_name("binary32-predicates.json").read_bytes())
+        self.assertEqual([[k, original(v)] for k, v in files], baseline["constructor"]["closure"])
+
     def test_bootstrap_library_covers_all_pinned_inputs(self):
         import bootstrap_gen9 as bootstrap
 

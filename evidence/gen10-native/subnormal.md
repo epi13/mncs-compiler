@@ -31,3 +31,25 @@ hashes and the production build path admitted a function returning
 Use the third executable with `--self-rebuild` and a fresh work directory
 to replay construction. The parent seed, VM, native transport, host C
 emitter and GCC remain dependencies of initial construction.
+
+## Rebuilding with renewed tools
+
+[Transport renewal](subnormal-transport.json) reproduced the same 40 ELF
+files and proof from a cold archive set, a 28-helper installation and a
+17-helper installation. The [replay commands](../../tools/native_image/README.md#rebuilding-with-a-smaller-installed-transport)
+use the seven source modules in bootstrap/stdlib. The 17-helper run uses
+the checked C11 catalogues for a temporary pass before normal renewal.
+
+The [self-rebuild](subnormal-self-rebuild.json) used an isolated directory
+containing the renewed tools in .build/gen9, compiler sources, local library,
+bootstrap inputs and receipts. It had no Git history, archived tools or
+sibling library checkout. Both compiler receipts match the original third
+stage. Each rebuilt executable passed the 28 signed encoding checks above.
+
+The separate binary32 constructor replay selected the renewed tools with
+`--transport-dir` in a directory with no .build cache. Its receipt and ELF
+matched the [predicate constructor](binary32-predicates.json). The predicate
+replay matched all 27,136 executions. The earlier 15,640 arithmetic and
+conditional executions also reproduced their recorded results. The generic
+VM binary32 disagreement remains open. This replay still requires a pinned
+parent compiler and VM, Python, GCC for renewal and Clang for the constructor.
