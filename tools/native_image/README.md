@@ -1333,3 +1333,22 @@ each branch. Equality supplies both sides. A comparison that puts a
 divisor farther from zero than a known positive or negative constant
 also supplies a lower bound on its magnitude. Each sibling starts with
 its own snapshot of the facts established before the split.
+
+### Transitive binary32 comparisons
+
+Replay the [chain evidence](../../evidence/gen10-native/binary32-chains.json)
+with the constructor from 7018914 and the current constructor.
+
+```sh
+python3 -B tools/native_image/check_binary32_chains.py "$BASELINE" --baseline
+python3 -B tools/native_image/check_binary32_chains.py "$CURRENT"
+```
+
+Each comparison updates the path's order relation across at most 32
+immutable origins. A new edge joins every predecessor of its left side
+to every successor of its right side. Any strict link makes the result
+strict. Equality adds both directions. The compiler then revisits related
+operands so that a late bound on b can close the interval for a in
+`-4.0 <= a <= b <= 4.0`. For `a <= b < c`, subtraction of opposite extremes
+can overflow. Once it succeeds, the difference is nonzero, so dividing
+it by itself is safe. Two weak links still allow equal inputs.

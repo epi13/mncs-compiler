@@ -423,7 +423,7 @@ class SelfRebuild(unittest.TestCase):
 
         with patch.object(gen9, "digest", side_effect=digest):
             files = build_binary32.closure(seed, vm, library, library)
-        baseline = json.loads(gen9.SUBNORMAL.with_name("binary32-intervals.json").read_bytes())
+        baseline = json.loads(gen9.SUBNORMAL.with_name("binary32-chains.json").read_bytes())
         self.assertEqual([[k, original(v)] for k, v in files], baseline["constructor"]["closure"])
 
     def test_bootstrap_library_covers_all_pinned_inputs(self):
@@ -490,7 +490,7 @@ class SelfRebuild(unittest.TestCase):
                 for field in ("target", "closure", "c_sha256", "elf_sha256"):
                     self.assertEqual(result[field], reference[field])
 
-    def check_magnitude_replay(self, name, parent, runs, traps, after, before_count):
+    def check_magnitude_replay(self, name, parent, runs, traps, after, before_count, cases=12):
         folder = gen9.SUBNORMAL.parent
         prior = (folder / f"binary32-{parent}.json").read_bytes()
         old = json.loads(prior)
@@ -504,7 +504,7 @@ class SelfRebuild(unittest.TestCase):
         for key, build, guards in (("native", report, after), ("baseline", old, before_count)):
             self.assertEqual(report[key]["compiler_sha256"], build["constructor"]["sha256"])
             rows = report[key]["cases"]
-            self.assertEqual(len(rows), 12)
+            self.assertEqual(len(rows), cases)
             self.assertEqual([sum(row[k] for row in rows.values())
                               for k in ("runs", "traps", "guards")], [runs, traps, guards])
         for name, row in report["native"]["cases"].items():
@@ -512,6 +512,16 @@ class SelfRebuild(unittest.TestCase):
             self.assertEqual(row, dict(before, guards=before["expected_guards"]))
             self.assertLessEqual(row["guards"], before["guards"])
         return report
+
+    def test_binary32_chained_bounds(self):
+        report = self.check_magnitude_replay("chains", "intervals", 6176, 3174, 57, 69, cases=17)
+        rows = report["native"]["cases"]
+        for name in ("late", "early", "reverse", "false-edge", "positive", "negative"):
+            self.assertEqual(rows[name]["guards"], 2)
+        for name in ("unbounded", "fork"):
+            self.assertEqual(rows[name]["guards"], 3)
+        for name in ("diff-<=-<=", "diff-==-<=", "diff-<=-=="):
+            self.assertEqual(rows[name]["guards"], 5)
 
     def test_binary32_interval_bounds(self):
         report = self.check_magnitude_replay("intervals", "powers", 3888, 1674, 30, 38)

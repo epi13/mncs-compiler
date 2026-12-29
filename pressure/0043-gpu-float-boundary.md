@@ -159,3 +159,12 @@ covers 12 Linux AMD64 filters. All 3,888 executions matched the prior
 constructor, including 1,674 traps. Static guards fell from 38 to 30.
 One-sided square bounds, branch siblings, small divisors and possible
 division by zero retained checks. VM and GPU qualification remain open.
+
+### Transitive comparisons
+
+The [chain replay](../evidence/gen10-native/binary32-chains.json) covers
+17 Linux AMD64 filters. All 6,176 executions matched the preceding
+constructor, including 3,174 traps. Static guards fell from 69 to 57.
+The cases exercise late bounds, reversed and false branches, strict
+differences, signed-zero ties and comparisons with no implied order
+between the outer operands. VM and GPU qualification remain open.

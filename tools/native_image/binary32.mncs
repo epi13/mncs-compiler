@@ -459,6 +459,41 @@ fn interval(o: Order, id: u64, tag: byte, other: u64, peer: byte) -> (result: Or
     let floor: u64 = select(improve,o.floors[other],o.floors[id]);
     return Order { ..o, powers: replace(o.powers,id,power), floors: replace(o.floors,id,floor) };
 }
+// The previous relation is closed. Every new path crosses the added
+// edge, so join predecessors of a to successors of b. A single strict
+// link makes the composed comparison strict, including through aliases.
+fn extend_row(old: [byte;1024], cells: [byte;1024], i: u64, b: u64, prefix: byte) -> (result: [byte;1024]) {
+    if prefix == 0 { return cells; }
+    iterate j up_to 32 carrying row: [byte;1024] = cells {
+        let suffix: byte = select(j == b,1,old[32*b+j]);
+        let tag: byte = select(prefix > suffix,prefix,suffix);
+        let at: u64 = 32*i+j;
+        next row = select(suffix != 0 && tag > row[at],replace(row,at,tag),row);
+    }
+    return row;
+}
+fn extend_order(old: [byte;1024], a: u64, b: u64, tag: byte) -> (result: [byte;1024]) {
+    if old[32*a+b] >= tag { return old; }
+    iterate i up_to 32 carrying cells: [byte;1024] = old {
+        let before: byte = select(i == a,1,old[32*i+a]);
+        let prefix: byte = select(before > tag,before,tag);
+        next cells = extend_row(old,cells,i,b,select(before == 0,0,prefix));
+    }
+    return cells;
+}
+fn refresh_bound(info: Order, id: u64, t: byte, a: u64, b: u64, l: byte, r: byte, related: bool) -> (result: Order) {
+    if !related || !number(t) || id == a || id == b { return info; }
+    return interval(interval(info,id,t,a,l),id,t,b,r);
+}
+fn close_bounds(o: Order, live: [byte;32], a: u64, b: u64, l: byte, r: byte) -> (result: Order) {
+    iterate i up_to 32 carrying info: Order = o {
+        let id: u64 = origin(o,i);
+        let related: bool = o.cells[32*id+a] != 0 || o.cells[32*a+id] != 0
+            || o.cells[32*id+b] != 0 || o.cells[32*b+id] != 0;
+        next info = refresh_bound(info,id,live[i],a,b,l,r,related);
+    }
+    return info;
+}
 fn refine_pair(h: vm.VmInstruction, facts: PathFacts, truth: bool) -> (result: PathFacts) {
     let args: image.Args = image.collect(h.inputs);
     let x: u64 = args.ids[0];
@@ -473,15 +508,14 @@ fn refine_pair(h: vm.VmInstruction, facts: PathFacts, truth: bool) -> (result: P
     let equal: bool = (op == 1 && truth) || (op == 2 && !truth);
     let below: bool = (op == 3 || op == 4) == truth;
     let strict: bool = (op == 3 || op == 5) == truth;
-    let xy: u64 = 32*a+b;
-    let yx: u64 = 32*b+a;
-    let at: u64 = select(below,xy,yx);
     let tag: byte = select(strict,2,1) as byte;
-    let cells: [byte;1024] = select(equal,replace(replace(o.cells,xy,1),yx,1),
-        select(op > 2 && tag > o.cells[at],replace(o.cells,at,tag),o.cells));
+    let from_id: u64 = select(below,a,b);
+    let to_id: u64 = select(below,b,a);
+    let cells: [byte;1024] = select(equal,extend_order(extend_order(o.cells,a,b,1),b,a,1),
+        extend_order(o.cells,from_id,to_id,select(op > 2,tag,0)));
     let first: Order = interval(Order { ..o, cells: cells },a,l,b,r);
     let second: Order = interval(first,b,r,a,l);
-    return PathFacts { live: replace(replace(facts.live,x,l),y,r), order: second };
+    return PathFacts { live: replace(replace(facts.live,x,l),y,r), order: close_bounds(second,facts.live,a,b,l,r) };
 }
 fn split(f: Flow, b: vm.VmBlock, c: u64, y: u64, a: ssa.IdList, n: u64, e: ssa.IdList) -> (result: Flow) {
     if c >= 32 { return reject_flow(f); }
