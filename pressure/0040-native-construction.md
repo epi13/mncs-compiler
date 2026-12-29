@@ -396,3 +396,18 @@ use the compiler-owned snapshot of seven pinned standard library modules.
 No sibling library checkout is needed for the replay. This narrows the
 installed seed requirement. A cold start still needs the original archives,
 a verified compiler seed, VM admission, Python and GCC. CP-0040 remains open.
+
+### Cold construction from archived Gen 9
+
+The [isolated replay](../tools/native_image/README.md#constructing-gen-10-without-an-installed-compiler)
+recovers the binary64 Gen 10 compiler with no preinstalled compiler or
+helper executables, repository history or sibling standard library.
+The [receipt](../evidence/gen10-native/cold-construction.json) records
+three VM admissions. Gen 9 builds the divmod compiler, divmod builds the
+binary64 compiler, and the binary64 compiler rebuilds itself. The last
+two products agree byte for byte in C and ELF despite different admitted
+artifacts. The self-build matches the existing subnormal producer receipt.
+
+CP-0040 remains open. The isolated input includes 28 VM archives (one
+compiler and 27 helpers) and three compressed C projections. Python,
+Git patch application, VM admission and GCC remain host dependencies.

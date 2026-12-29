@@ -1017,3 +1017,39 @@ that baseline. Each runs in a separate source directory. Both installed
 runs omit the archives. The smaller installation uses additional projection
 catalogues and pays for 11 extra compilations. This reduces the executable
 seed count. It does not eliminate the cold bootstrap dependency cycle.
+
+## Constructing Gen 10 without an installed compiler
+
+From the compiler repository root on the qualified Linux host, set
+`VM` to the executable identified by `vm_sha256` in
+`evidence/gen10-native/subnormal-rebuild.json`. Use the GCC release in that
+receipt. A different toolchain can change the executable digest.
+
+```sh
+out=$(mktemp -d)
+bash tools/check_cold_construction.sh "$VM" "$out/replay"
+sha256sum "$out/replay/full/self/stage3.elf"
+```
+
+The script copies the construction inputs to a fresh directory without
+Git history, installed compiler binaries, a helper cache or sibling
+repositories. It runs `python3 -B -s tools/bootstrap_gen10.py --vm "$VM"
+--work NEW_DIRECTORY`, compares the proof with the checked-in receipt,
+compares both final C files and executables, then checks signed binary64
+literals. Running the Python command directly in a populated checkout
+allows reuse of digest-checked helper executables.
+
+The archived Gen 9 compiler can compile the divmod generation. It cannot
+compile the current nominal table implementation directly. The pinned
+`bootstrap/divmod.patch` recovers the earlier 15-source closure from the
+checkout. The resulting compiler accepts the current binary64 sources.
+Its repeated array operands differ on the wire, so the intermediate
+artifact has its own digest. C and ELF must match the later self-build.
+The final receipt must also match the original self-build's admitted
+artifact identity. The resulting compiler is `full/self/stage3.elf`.
+
+Historical source replay for the original Gen 10 and Gen 9 additionally
+uses `bootstrap/original.patch` and `bootstrap/gen9.patch`. Git applies
+these verified patches in temporary directories without fetching commits.
+The cold build still uses Python, Git, the archived Gen 9 compiler and
+helper inputs, the pinned VM and GCC.

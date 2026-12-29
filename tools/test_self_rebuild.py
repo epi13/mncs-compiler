@@ -7,11 +7,41 @@ import unittest
 from unittest.mock import Mock, patch
 
 import gen9
+import bootstrap_gen10
 import bootstrap_sources
 import rebuild_decimal as driver
 
 
 class ColdConstruction(unittest.TestCase):
+    def test_cold_receipts(self):
+        vm, old, parent, current, expected = bootstrap_gen10.inputs()
+        proof = json.loads(gen9.SUBNORMAL.with_name("cold-construction.json").read_bytes())
+        self.assertEqual(proof["schema"], "mncs.compiler.cold-construction/1")
+        self.assertEqual(proof["vm_sha256"], vm)
+        self.assertEqual(proof["patch_sha256"], bootstrap_sources.PATCHES["divmod"])
+        first, middle, last = proof["stages"]
+        self.assertEqual(first, parent)
+        self.assertEqual(last, expected)
+        self.assertEqual(middle, bootstrap_gen10.bridge(parent, expected))
+        self.assertEqual(len(old), len(current))
+
+    def test_cold_stage_rejects_changed_product(self):
+        _, _, parent, _, expected = bootstrap_gen10.inputs()
+        wrong = dict(expected, artifact_id=parent["artifact_id"])
+        with tempfile.TemporaryDirectory() as tmp, patch.object(gen9, "build", return_value=wrong), \
+                patch.object(driver, "emit", return_value={}):
+            folder = Path(tmp) / "self"
+            with self.assertRaisesRegex(ValueError, "artifact_id"):
+                bootstrap_gen10.stage(folder, None, None, [], expected)
+            self.assertFalse((folder / "receipt.json").exists())
+
+    def test_wrong_vm_leaves_no_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "out"
+            with self.assertRaisesRegex(ValueError, "pinned VM"):
+                bootstrap_gen10.build(gen9.GEN10, work)
+            self.assertFalse(work.exists())
+
     def test_historical_sources_without_repository_history(self):
         std = gen9.ROOT / "bootstrap/stdlib"
         for path in (gen9.RECEIPT, gen9.GEN10):
