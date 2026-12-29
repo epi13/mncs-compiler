@@ -212,9 +212,15 @@ Neither rule narrows unrelated values or the eagerly evaluated candidate
 expressions. Nonzero divisors
 and signed overflow are separate obligations. A signed or unsigned divisor interval
 excluding zero propagates quotient bounds from its four endpoint combinations.
-Remainder bounds follow the dividend sign and the maximum divisor magnitude.
-For a fixed divisor with one truncated quotient, the endpoint remainders
-give the exact interval. Results outside the destination type lose their
+Remainder bounds follow the dividend sign. For each sign, the analysis
+considers up to 16 consecutive quotient magnitudes. For each quotient it
+restricts the divisor to the values that could produce it and bounds the
+remainder using both the dividend and divisor. For example, dividends
+in [17, 18] and divisors in [7, 8] always give quotient 2 and remainder
+in [1, 4]. Subtracting one proves a valid index into four elements.
+For wider quotient ranges, the maximum remainder magnitude is bounded by
+the dividend magnitude and one less than the largest divisor magnitude.
+Results outside the destination type lose their
 range fact. Division by zero and signed minimum divided by minus one retain
 their own obligations.
 

@@ -36,6 +36,18 @@ for name in ("offset", "masked", "short"):
     expected[name, "PASS", "language-range-arithmetic-sound"] = 1
 for name in ("below", "signed", "under"):
     expected[name, "UNKNOWN", "symbolic-Checked"] = 1
+for name in ("residue", "residue_short", "residue_under", "buckets", "buckets_short"):
+    expected[name, "PASS", "language-range-divisor-nonzero"] = 1
+    expected[name, "PASS", "language-explicit-Wrapping-semantics"] = 2 if name.startswith("residue") else 1
+    expected[name, "PASS", "language-range-arithmetic-sound"] = (
+        2 if name == "residue_under" else 3 if name.startswith("residue") else 1
+    )
+    if name == "residue_under":
+        expected[name, "UNKNOWN", "symbolic-Checked"] = 1
+    if name in ("residue", "buckets"):
+        expected[name, "PASS", "language-exact-sequence-range"] = 1
+    else:
+        expected[name, "UNKNOWN", "runtime-checked-sequence-index"] = 1
 actual = Counter((r["subject"].split("::")[1], r["status"], r["method"]) for r in rows)
 if expected != actual:
     raise SystemExit(f"missing {expected - actual}, unexpected {actual - expected}")
@@ -48,6 +60,10 @@ def integer(n):
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory) / "args.json"
     for name, length, values, answer in [
+        ("residue", 4, [0, 1], 0), ("residue", 4, [1, 0], 3),
+        ("residue_short", 3, [1, 0], "bounds"), ("residue_under", 4, [0, 1], "overflow"),
+        ("buckets", 6, [1], 0), ("buckets", 6, [2], 5),
+        ("buckets_short", 5, [2], "bounds"),
         ("masked", 4, [0], 0), ("masked", 4, [2**64 - 1], 3),
         ("short", 3, [3], "bounds"), ("under", 4, [0], "overflow"),
         ("cleared", 1, [7], 0),
@@ -68,4 +84,4 @@ with tempfile.TemporaryDirectory() as directory:
                 raise SystemExit(f"{name}: {call}")
         elif call["returned"][0]["integer"]["value"] != answer:
             raise SystemExit(f"{name}: {call}")
-print(f"Verified {len(rows)} bitwise proof outcomes, seven results and six traps")
+print(f"Verified {len(rows)} bitwise and remainder proof outcomes, eleven results and nine traps")

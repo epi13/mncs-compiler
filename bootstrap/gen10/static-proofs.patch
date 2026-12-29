@@ -593,7 +593,7 @@
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1748,54 @@
+@@ -1407,6 +1748,80 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
@@ -610,13 +610,39 @@
 +            Some((*corners.iter().min()?, *corners.iter().max()?))
 +        }
 +        "mod" => {
-+            // A constant quotient makes the remainder affine. Otherwise
-+            // bound its magnitude by |divisor|-1 and keep the dividend sign.
-+            if blo == bhi && alo.checked_div(blo)? == ahi.checked_div(blo)? {
-+                return Some((alo.checked_rem(blo)?, ahi.checked_rem(blo)?));
++            if alo == i128::MIN && blo <= -1 && bhi >= -1 { return None; }
++            // Unsigned magnitudes represent abs(MIN). Restore the dividend sign below.
++            let small = blo.unsigned_abs().min(bhi.unsigned_abs());
++            let large = blo.unsigned_abs().max(bhi.unsigned_abs());
++            let magnitude = |lo: u128, hi: u128| {
++                let first = lo / large;
++                let last = hi / small;
++                if last - first >= 16 {
++                    return (0, hi.min(large - 1) as i128);
++                }
++                let mut lower = u128::MAX;
++                let mut upper = 0;
++                for q in first..=last {
++                    // For n = q*d + r with 0 <= r < d, only divisors
++                    // lo/(q+1) < d <= hi/q can realize this quotient.
++                    let left = small.max(lo / (q + 1) + 1);
++                    let right = if q == 0 { large } else { large.min(hi / q) };
++                    if left > right {
++                        continue;
++                    }
++                    lower = lower.min(lo.saturating_sub(q * right));
++                    upper = upper.max((hi - q * left).min(right - 1));
++                }
++                (lower as i128, upper as i128)
++            };
++            if alo >= 0 {
++                Some(magnitude(alo as u128, ahi as u128))
++            } else if ahi <= 0 {
++                let (lo, hi) = magnitude(ahi.unsigned_abs(), alo.unsigned_abs());
++                Some((-hi, -lo))
++            } else {
++                Some((-magnitude(0, alo.unsigned_abs()).1, magnitude(0, ahi as u128).1))
 +            }
-+            let limit = (blo.unsigned_abs().max(bhi.unsigned_abs()) - 1) as i128;
-+            Some((alo.min(0).max(-limit), ahi.max(0).min(limit)))
 +        }
 +        // Above the highest varying bit every value in an interval
 +        // shares a prefix. Below it, allow either bit independently.
@@ -648,7 +674,7 @@
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -1443,7 +1832,7 @@
+@@ -1443,7 +1858,7 @@
          return false;
      }
      let dest = integer_bounds(*operand_type);
@@ -657,7 +683,7 @@
          operator,
          operation
              .operands
-@@ -1482,12 +1871,8 @@
+@@ -1482,12 +1897,8 @@
  /// Push the explicit checked-division obligations for one scalar `div`/`mod`
  /// operation (ENG-PRESSURE-0008):
  ///
@@ -672,7 +698,7 @@
  ///
  /// Both obligations carry canonical digest-bound identities through the
  /// existing constructors, record the same function assumptions as every
-@@ -1506,6 +1891,7 @@
+@@ -1506,6 +1917,7 @@
      operation: &crate::BodyOperation,
      operand_type: &crate::IntegerType,
      body_constants: &BTreeMap<String, (i128, crate::IntegerType)>,
@@ -680,7 +706,7 @@
  ) {
      let assumptions: Vec<SemanticId> = function
          .assumptions
-@@ -1522,7 +1908,15 @@
+@@ -1522,7 +1934,15 @@
          .first()
          .and_then(|operand| body_constants.get(operand))
          .copied();
@@ -697,7 +723,7 @@
      push_single_obligation(
          obligations,
          function_identity,
-@@ -1530,7 +1924,11 @@
+@@ -1530,7 +1950,11 @@
          subject,
          "divisor-nonzero",
          divisor_nonzero,
@@ -710,7 +736,7 @@
          "runtime-checked-division",
          Some("retain the zero-divisor runtime guard"),
      );
-@@ -1538,7 +1936,7 @@
+@@ -1538,7 +1962,7 @@
          // Signed minimum for this width; only `MIN / -1` (and, by the same
          // conservative rule, `MIN % -1`) can overflow.
          let minimum = -(1_i128 << (operand_type.bits.saturating_sub(1)));
@@ -719,7 +745,7 @@
              && divisor.is_some_and(|(value, _)| {
                  value != -1 || dividend.is_some_and(|(dividend, _)| dividend != minimum)
              });
-@@ -1548,8 +1946,12 @@
+@@ -1548,8 +1972,12 @@
              &assumptions,
              subject,
              "signed-division-overflow",
@@ -734,7 +760,7 @@
              "runtime-checked-signed-division",
              Some("retain the signed-division-overflow runtime guard"),
          );
-@@ -2148,7 +2550,38 @@
+@@ -2148,7 +2576,38 @@
      }
 
      #[test]
@@ -773,7 +799,7 @@
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
              .body
-@@ -2171,8 +2604,8 @@
+@@ -2171,8 +2630,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -784,7 +810,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2681,2279 @@
+@@ -2248,3 +2707,2283 @@
          );
      }
  }
@@ -1299,6 +1325,10 @@
 +                }
 +            }
 +        }
++        assert_eq!(range_interval("mod", Some((17, 18)), Some((7, 8))), Some((1, 4)));
++        assert_eq!(range_interval("mod", Some((-18, -17)), Some((-8, -7))), Some((-4, -1)));
++        assert_eq!(range_interval("mod", Some((21, 21)), Some((6, 9))), Some((0, 5)));
++        assert_eq!(range_interval("mod", Some((0, i128::MAX)), Some((1, 9))), Some((0, 8)));
 +        let min = Some((i128::MIN, i128::MIN));
 +        for op in ["div", "mod"] {
 +            assert_eq!(range_interval(op, min, Some((-1, -1))), None);

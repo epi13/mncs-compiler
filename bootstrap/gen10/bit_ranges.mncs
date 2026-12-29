@@ -12,3 +12,20 @@ fn masked(a: [u64; 4], x: u64) -> (result: u64) { return a[(((x & 7) | 8) & 11) 
 fn short(a: [u64; 3], x: u64) -> (result: u64) { return a[(((x & 7) | 8) & 11) - 8]; }
 fn cleared(a: [u64; 1], x: u64) -> (result: u64) { return a[8 & (x & 7)]; }
 fn under(a: [u64; 4], x: u64) -> (result: u64) { return a[(((x & 7) | 8) & 11) - 9]; }
+fn residue(a: [u64; 4], x: u64, y: u64) -> (result: u64) {
+    return a[(((x & 1) + 17) % ((y & 1) + 7)) - 1];
+}
+fn residue_short(a: [u64; 3], x: u64, y: u64) -> (result: u64) {
+    return a[(((x & 1) + 17) % ((y & 1) + 7)) - 1];
+}
+fn residue_under(a: [u64; 4], x: u64, y: u64) -> (result: u64) {
+    return a[(((x & 1) + 17) % ((y & 1) + 7)) - 2];
+}
+fn buckets(a: [u64; 6], y: u64) -> (result: u64) {
+    let n: u64 = 21;
+    return a[n % ((y & 3) + 6)];
+}
+fn buckets_short(a: [u64; 5], y: u64) -> (result: u64) {
+    let n: u64 = 21;
+    return a[n % ((y & 3) + 6)];
+}
