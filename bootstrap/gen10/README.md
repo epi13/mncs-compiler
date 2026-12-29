@@ -594,15 +594,20 @@ local proof examines at most 512 preceding operations in functions with
 at most 128 blocks and requires unique value names.
 
 For arithmetic across blocks, the compiler follows predecessors back to
-the first successful check on each path. Only immutable integer parameters
-and matching field paths rooted at those parameters qualify. The proof
+a successful check on each path. At a block parameter it follows the
+argument supplied by each incoming edge. This tracks the seed and each
+update of a loop-carried index separately. A check of the previous
+index cannot bound an unchecked replacement. A newly computed value
+stops the search unless it projects the same immutable parameter field.
+The proof
 uses the largest capacity among the incoming checks. For example, after
 checking an index against either four or eight slots, subtracting it from
 seven is safe, but subtracting it from three still requires a runtime
 check. A path reaching entry without a check defeats the refinement,
-including the zero-trip path around a loop. Checks after the use cannot
-justify an earlier operation through a backedge. The cross-block search
-is limited to 512 operations across at most 128 blocks.
+including the zero-trip path around a loop. A forwarded value can retain
+its seed bound through repeated iterations. The search visits each
+(block, value) pair once, with a limit of 512 pairs per operand in
+functions of at most 512 operations and 128 blocks.
 
 For cross-block identity comparisons, the index and destination must be immutable function inputs
 or direct field projections of those inputs. The compiler searches from

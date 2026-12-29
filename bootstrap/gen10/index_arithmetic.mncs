@@ -91,3 +91,49 @@ fn through_loop(a: [u64; 8], b: [u64; up_to 4], i: u64) -> (result: u64) {
 }
 fn loop_ok() -> (result: u64) { return through_loop([0; 8], [1,2], 7); }
 fn loop_empty() -> (result: u64) { return through_loop([0; 8], [], 7); }
+fn checked(a: [u64; 8], b: [u64; up_to 8], i: u64) -> (result: u64) {
+    let first: u64 = a[i];
+    iterate k over b carrying s: u64 = i {
+        let j: u64 = b[k];
+        let value: u64 = a[j];
+        next s = j;
+    }
+    return s + 1;
+}
+fn unchecked_seed(a: [u64; 8], b: [u64; up_to 8], i: u64) -> (result: u64) {
+    iterate k over b carrying s: u64 = i {
+        let j: u64 = b[k];
+        let value: u64 = a[j];
+        next s = j;
+    }
+    return s + 1;
+}
+fn unchecked_step(a: [u64; 8], b: [u64; up_to 8], i: u64) -> (result: u64) {
+    let first: u64 = a[i];
+    iterate k over b carrying s: u64 = i {
+        let value: u64 = a[s];
+        next s = b[k];
+    }
+    return s + 1;
+}
+fn forwarded(a: [u64; 8], b: [u64; up_to 8], i: u64) -> (result: u64) {
+    let first: u64 = a[i];
+    iterate k over b carrying s: u64 = i { next s = s; }
+    return 7 - s;
+}
+fn wide_step(a: [u64; 4], b: [u64; up_to 8], i: u64) -> (result: u64) {
+    let first: u64 = a[i];
+    iterate k over b carrying s: u64 = i {
+        let j: u64 = b[k];
+        let value: u64 = b[j];
+        next s = j;
+    }
+    return 3 - s;
+}
+fn carried_empty() -> (result: u64) { return checked([0; 8], [], 7); }
+fn carried_last() -> (result: u64) { return checked([0; 8], [2,3,6], 0); }
+fn carried_index_trap() -> (result: u64) { return checked([0; 8], [1,8], 0); }
+fn seed_trap() -> (result: u64) { return unchecked_seed([0; 8], [], 18446744073709551615); }
+fn step_trap() -> (result: u64) { return unchecked_step([0; 8], [0,18446744073709551615], 0); }
+fn forwarded_ok() -> (result: u64) { return forwarded([0; 8], [0,1,2], 5); }
+fn wide_trap() -> (result: u64) { return wide_step([0; 4], [0,1,2,3,4], 0); }
