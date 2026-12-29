@@ -1295,3 +1295,23 @@ rounding or implicit conversion of f64 variables. Unconstrained literals
 still default to f64. The native emitter stores the immediate word,
 including its sign bit, and derives sign and magnitude facts from it.
 Input checks remain mandatory even when the function returns a constant.
+
+### Binary32 magnitude propagation
+
+Replay the [power bounds](../../evidence/gen10-native/binary32-powers.json)
+with the literal constructor from 0d7636b and the current constructor.
+
+```sh
+python3 -B tools/native_image/check_binary32_powers.py "$BASELINE" --baseline
+python3 -B tools/native_image/check_binary32_powers.py "$CURRENT"
+```
+
+A literal starts a chain of upper bounds carried by immutable SSA origin.
+For example, multiplying a finite input by 0.125 bounds its magnitude by
+2^125. Dividing that result by -0.25 gives a ceiling of 2^127, which is
+representable. Dividing by 0.0625 instead needs a runtime check. The
+denominator uses a lower magnitude bound, rounded down to a power of two.
+A zero or subnormal literal supplies no positive normal lower bound.
+Tiny product ceilings round outward to the minimum normal. Addition and
+subtraction with one magnitude strictly below 2^103 cannot reach the
+overflow midpoint under round-to-nearest. Equality still needs a check.

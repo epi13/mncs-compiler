@@ -16,7 +16,7 @@ use mncs.compiler.elf64_leaf.v1 as elf;
 // One row per operation and left origin. Set bits identify right
 // origins whose result is finite on this path. A successful division
 // also proves the divisor can divide itself, even for subnormals.
-record Order { finite_pairs: [u64;128], cells: [byte;1024], origins: [u64;32] }
+record Order { powers: [u64;32], floors: [u64;32], finite_pairs: [u64;128], cells: [byte;1024], origins: [u64;32] }
 fn origin(o: Order, id: u64) -> (result: u64) {
     if o.origins[id] == 0 { return id; }
     return o.origins[id]-1;
@@ -47,7 +47,7 @@ fn input(s: Code, v: vm.VmValue, i: u64) -> (result: Code) {
 record Inputs { rest: vm.VmValueList, code: Code }
 fn start(values: vm.VmValueList) -> (result: Code) {
     let p: image.Params = image.params(values,true);
-    let bad: Code = Code { order: Order { finite_pairs: [0;128], cells: [0;1024], origins: [0;32] }, data: [0;4096], n: 176, live: [0;32], ok: false };
+    let bad: Code = Code { order: Order { powers: [0;32], floors: [0;32], finite_pairs: [0;128], cells: [0;1024], origins: [0;32] }, data: [0;4096], n: 176, live: [0;32], ok: false };
     if !p.ok || p.n == 0 || p.n > 16 { return bad; }
     let n: byte = (p.n*4) as byte;
     // Reserve 32 words, read the complete argument vector or exit 1.
@@ -282,6 +282,36 @@ fn checked_pair(s: Code, op: u64, left: u64, right: u64, fact: Fact) -> (result:
     let both: [u64;128] = replace(first,base+y,first[base+y] | (one << other));
     return Code { ..checked, order: Order { ..s.order, finite_pairs: both } };
 }
+// Independent magnitude bounds indexed by immutable origin. Zero means
+// absent. A stored p bounds |x| by 2^(p-127), including p=255 for any
+// finite input. Only powers through 254 are finite representable ceilings.
+// Round tiny upper bounds outward to the minimum normal.
+fn magnitude(s: Code, id: u64) -> (result: u64) {
+    let p: u64 = s.order.powers[origin(s.order,id)];
+    let prior: u64 = ceiling(s.live[id]) + 127;
+    if p != 0 && p < prior { return p; }
+    return prior;
+}
+fn propagate(s: Code, op: u64, left: u64, right: u64, dst: u64, fact: Fact) -> (result: Code) {
+    let x: u64 = origin(s.order,left);
+    let y: u64 = origin(s.order,right);
+    if s.order.powers[x] == 0 && s.order.powers[y] == 0 {
+        return checked_pair(s,op,left,right,fact);
+    }
+    let a: u64 = magnitude(s,left);
+    let b: u64 = magnitude(s,right);
+    let den: u64 = s.order.floors[y];
+    let sum: u64 = select(a > b,a,b) + 1;
+    let mul: u64 = select(a+b > 127,a+b,128) - 127;
+    let div: u64 = select(a+127 > den,a+127,den+1) - den;
+    let power: u64 = select(op == 3,mul,select(op == 4,select(den == 0,255,div),sum));
+    // The overflow midpoint is max_finite + 2^103. Equality can trap.
+    let tiny: bool = op <= 2 && (a < 230 || b < 230);
+    let needed: bool = fact.check && power > 254 && !tiny;
+    let checked: Code = checked_pair(s,op,left,right,Fact { ..fact, check: needed });
+    let limits: [u64;32] = replace(checked.order.powers,dst,select(power > 254,255,power));
+    return Code { ..checked, order: Order { ..checked.order, powers: limits } };
+}
 fn literal(s: Code, x: vm.VmInstruction) -> (result: Code) {
     let bad: Code = Code { ..s, ok: false };
     let word: u64 = x.imm_u64;
@@ -293,7 +323,12 @@ fn literal(s: Code, x: vm.VmInstruction) -> (result: Code) {
     let tag: byte = select(word >= 2147483648,opposite(pos),pos);
     let saved: Code = append(s,[199,68,36,(4*x.result) as byte,(word & 255) as byte,
         ((word >> 8) & 255) as byte,((word >> 16) & 255) as byte,(word >> 24) as byte]);
-    return Code { ..saved, live: replace(s.live,x.result,tag) };
+    let exponent: u64 = mag >> 23;
+    let exact: bool = (mag & 8388607) == 0;
+    let upper: u64 = select(exponent == 0,1,select(exact,exponent,exponent+1));
+    let info: Order = Order { ..s.order, powers: replace(s.order.powers,x.result,upper),
+        floors: replace(s.order.floors,x.result,exponent) };
+    return Code { ..saved, order: info, live: replace(s.live,x.result,tag) };
 }
 fn instruction(s: Code, x: vm.VmInstruction) -> (result: Code) {
     let bad: Code = Code { ..s, ok: false };
@@ -315,7 +350,7 @@ fn instruction(s: Code, x: vm.VmInstruction) -> (result: Code) {
         let calc: Code = append(lhs,[243,15,ins[op-1],68,36,at,102,15,126,192]);
         let prior: Fact = arithmetic(op,left == right,s.live[left],s.live[right]);
         let fact: Fact = select(op == 4,quotient(s,left,right),select(op == 2,difference(s,left,right,prior),prior));
-        let checked: Code = checked_pair(calc,op,left,right,fact);
+        let checked: Code = propagate(calc,op,left,right,x.result,fact);
         let saved: Code = append(checked,[137,68,36,dst]);
         return Code { ..saved, live: replace(s.live,x.result,fact.tag) };
     }

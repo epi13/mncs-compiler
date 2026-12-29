@@ -142,3 +142,12 @@ the smallest normal and the largest finite value. Multiplying by 0.5 and
 dividing by 2.0 need only the input check. Division by 0.5 or negative
 zero retains the result check. General decimal rounding, the VM discrepancy
 and GPU execution remain open.
+
+### Literal magnitude propagation
+
+The [power-bound replay](../evidence/gen10-native/binary32-powers.json)
+compares 12 native filters with the preceding literal constructor. Static
+checks fell from 24 to 18 with identical results across 168 executions,
+including 60 traps. The tests distinguish an increment below the overflow
+midpoint from a tie, exercise rounded intermediate products and retain
+checks on zero and subnormal divisors. The VM and GPU gaps remain open.
