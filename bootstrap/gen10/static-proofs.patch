@@ -856,7 +856,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2739,2894 @@
+@@ -2248,3 +2739,2929 @@
          );
      }
  }
@@ -2966,9 +2966,9 @@
 +            }
 +        }
 +    }
-+    // Use a lower bound only for this immutable sequence, never its capacity.
++    // A lower bound on min(limit, sequence.len) also bounds the actual length.
 +    for &(a, b, strict) in &guards {
-+        if length(b) {
++        if capped(b) {
 +            let lower = i128::from(constant(a).unwrap_or(0)) + i128::from(strict);
 +            minimum_length = minimum_length.max(lower);
 +        }
@@ -3536,6 +3536,33 @@
 +    Some(evidence)
 +}
 +
++// Only identical projections of an immutable function argument can
++// substitute for each other. Block arguments can change on a backedge.
++fn immutable_fields(body: &crate::FunctionBody) -> BTreeMap<&String, &crate::BodyOperation> {
++    let mut fields = BTreeMap::new();
++    for block in &body.blocks {
++        for op in &block.operations {
++            if let (BodyOperationKind::RecordProject { .. }, [base], [out]) =
++                (&op.kind, op.operands.as_slice(), op.results.as_slice())
++            {
++                if body.parameters.iter().any(|p| &p.id == base) {
++                    fields.insert(&out.id, op);
++                }
++            }
++        }
++    }
++    fields
++}
++
++fn same_operand(
++    fields: &BTreeMap<&String, &crate::BodyOperation>,
++    x: &String,
++    y: &String,
++) -> bool {
++    x == y || matches!((fields.get(x), fields.get(y)), (Some(a), Some(b))
++        if a.kind == b.kind && a.operands == b.operands)
++}
++
 +// For unsigned x-y, x >= y rules out underflow even when the two
 +// independent intervals overlap. Track both possible states at joins.
 +fn ordered_unsigned_arithmetic(
@@ -3561,6 +3588,7 @@
 +    if blocks.len() != body.blocks.len() {
 +        return None;
 +    }
++    let fields = immutable_fields(body);
 +    if operator == "add" {
 +        // lo + floor((hi - lo) / d) <= hi for d >= 1. The inequality
 +        // is strict for a positive span and d >= 2, leaving room for one.
@@ -3590,11 +3618,11 @@
 +            for (lo, part) in [(a, b), (b, a)] {
 +                let Some((span, divisor)) = pair(part, "div") else { continue };
 +                let Some((hi, base)) = pair(span, "sub") else { continue };
-+                if base != lo || !literal(divisor).is_some_and(|d| d >= if advance { 2 } else { 1 }) {
++                if !same_operand(&fields, base, lo) || !literal(divisor).is_some_and(|d| d >= if advance { 2 } else { 1 }) {
 +                    continue;
 +                }
 +                let Some(mut evidence) = direct_unsigned_order(
-+                    body, &blocks, use_block, operand_type, hi, lo, advance, namespace, function,
++                    body, &blocks, &fields, use_block, operand_type, hi, lo, advance, namespace, function,
 +                ) else { continue };
 +                for id in [left, right, part, span, divisor] {
 +                    if let Some(def) = defining_op(use_block, id) {
@@ -3608,7 +3636,7 @@
 +    }
 +    let direct = |at: &crate::BodyBlock, a: &String, b: &String| {
 +        let order = |lower, strict| {
-+            direct_unsigned_order(body, &blocks, at, operand_type, a, lower, strict, namespace, function)
++            direct_unsigned_order(body, &blocks, &fields, at, operand_type, a, lower, strict, namespace, function)
 +        };
 +        if let Some(proof) = order(b, false) {
 +            return Some(proof);
@@ -3680,6 +3708,7 @@
 +fn direct_unsigned_order(
 +    body: &crate::FunctionBody,
 +    blocks: &BTreeMap<&String, &crate::BodyBlock>,
++    fields: &BTreeMap<&String, &crate::BodyOperation>,
 +    use_block: &crate::BodyBlock,
 +    operand_type: &crate::IntegerType,
 +    x: &String,
@@ -3690,6 +3719,7 @@
 +) -> Option<Vec<SemanticId>> {
 +    use crate::BodyTerminator::*;
 +    use BodyOperationKind::*;
++    let same = |a, b| same_operand(fields, a, b);
 +    let mut evidence = BTreeSet::new();
 +    let mut pending = vec![(&body.entry, false)];
 +    let mut visited = BTreeSet::new();
@@ -3700,9 +3730,14 @@
 +        }
 +        let block = *blocks.get(id)?;
 +        evidence.insert(crate::identity::block_id(namespace, function, id));
++        for op in &block.operations {
++            if matches!(&op.kind, RecordProject { .. }) {
++                evidence.insert(op.identity(namespace, function, id));
++            }
++        }
 +        // Revisiting a definition may bind a different value to the same name.
 +        if block.parameters.iter().chain(block.operations.iter().flat_map(|o| &o.results))
-+            .any(|v| &v.id == x || &v.id == y)
++            .any(|v| (&v.id == x || &v.id == y) && !fields.contains_key(&v.id))
 +        {
 +            ordered = false;
 +        }
@@ -3731,12 +3766,12 @@
 +                                terms.extend(&test.operands),
 +                            (IntegerCompare { predicate, operand_type: ty }, [a, b]) if ty == operand_type => {
 +                                established = match (predicate.as_str(), truth) {
-+                                    ("gt", true) | ("le", false) => a == x && b == y,
-+                                    ("lt", true) | ("ge", false) => a == y && b == x,
++                                    ("gt", true) | ("le", false) => same(a, x) && same(b, y),
++                                    ("lt", true) | ("ge", false) => same(a, y) && same(b, x),
 +                                    _ if strict => false,
-+                                    ("ge", true) | ("lt", false) => a == x && b == y,
-+                                    ("le", true) | ("gt", false) => a == y && b == x,
-+                                    ("eq", true) | ("ne", false) => (a == x && b == y) || (a == y && b == x),
++                                    ("ge", true) | ("lt", false) => same(a, x) && same(b, y),
++                                    ("le", true) | ("gt", false) => same(a, y) && same(b, x),
++                                    ("eq", true) | ("ne", false) => (same(a, x) && same(b, y)) || (same(a, y) && same(b, x)),
 +                                    _ => false,
 +                                };
 +                            }

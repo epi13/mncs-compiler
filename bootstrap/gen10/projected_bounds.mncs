@@ -1,0 +1,44 @@
+mncs 0.19;
+module proof.projected_bounds;
+
+record Bounds { low: u64, high: u64 }
+
+fn middle(b: Bounds) -> (result: u64) {
+    if b.low >= b.high { return 0; }
+    return b.low + (b.high - b.low) / 2;
+}
+
+fn reversed(b: Bounds) -> (result: u64) {
+    if b.low >= b.high { return 0; }
+    return b.low + (b.low - b.high) / 2;
+}
+
+fn foreign(b: Bounds, other: Bounds) -> (result: u64) {
+    if b.low >= b.high { return 0; }
+    return b.low + (other.high - b.low) / 2;
+}
+
+fn clipped(line: [byte; up_to 64], limit: u64) -> (result: byte) {
+    let n: u64 = select(limit <= line.len, limit, line.len);
+    if n >= 7 { return line[6]; }
+    return 0;
+}
+
+fn short(line: [byte; up_to 64], limit: u64) -> (result: byte) {
+    let n: u64 = select(limit <= line.len, limit, line.len);
+    if n >= 6 { return line[6]; }
+    return 0;
+}
+
+fn eager(line: [byte; up_to 64]) -> (result: bool) {
+    return line.len == 7 && line[6] == 1;
+}
+
+fn near_max() -> (result: u64) {
+    return middle(Bounds { low: 18446744073709551613, high: 18446744073709551615 });
+}
+fn bad_pair() -> (result: u64) {
+    return foreign(Bounds { low: 1, high: 2 }, Bounds { low: 0, high: 0 });
+}
+fn empty() -> (result: bool) { return eager([]); }
+fn edge() -> (result: byte) { return short([1,2,3,4,5,6],6); }

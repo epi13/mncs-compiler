@@ -132,3 +132,29 @@ with tempfile.TemporaryDirectory() as tmp:
         elif call["returned"][0]["integer"]["value"] != answer:
             raise SystemExit((name, call))
 print("Verified carried products and selected differences, thirteen retained checks and fifteen executions")
+
+source = source.with_name("projected_bounds.mncs")
+for action in ("obligations", "verify"):
+    report = run(action, code=int(action == "verify"))
+    rows = report["obligations"] if action == "obligations" else report
+    observed = Counter()
+    for row in rows:
+        identity = row.get("obligation", row.get("identity", ""))
+        if "integer-overflow:" in identity or "sequence-index-bounds:" in identity:
+            observed[row["subject"].split("::")[1], row["status"]] += 1
+    assert observed == Counter({
+        ("middle", "PASS"): 2, ("foreign", "UNKNOWN"): 2, ("reversed", "UNKNOWN"): 2,
+        ("clipped", "PASS"): 1, ("short", "UNKNOWN"): 1, ("eager", "UNKNOWN"): 1,
+    }), observed
+with tempfile.TemporaryDirectory() as tmp:
+    args = Path(tmp) / "args.json"
+    args.write_text("[]")
+    for name, reason in (("near_max", None), ("bad_pair", "integer sub overflow"),
+                         ("empty", "sequence index out of bounds"), ("edge", "sequence index out of bounds")):
+        call = run("call", "--module", "proof.projected_bounds", "--function", name,
+                   "--args", args, code=int(reason is not None))["call"]
+        if reason is None:
+            assert call["returned"][0]["integer"]["value"] == 2**64-2
+        else:
+            assert call["status"] == "runtime_failure" and reason in call["failure_reason"]
+print("Verified immutable field order and clipped lengths, six retained checks and three traps")

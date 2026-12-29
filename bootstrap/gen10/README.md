@@ -545,6 +545,18 @@ requires both `lo < hi` and `d >= 2`. The calculation must use the same
 lower endpoint and checked operations in one block. This arithmetic
 proof establishes no relationship to a particular sequence length.
 
+The same ordering proof applies to repeated projections of a field from
+one immutable function argument. A field of a different argument or a
+loop-carried record needs its own proof. A lower bound on
+`min(limit, line.len)` also bounds the actual length. Only a controlling
+branch establishes the premise. Eager Boolean operands can still trap.
+
+Large exact array coercions use the two adjacent unsigned constants
+emitted for the range from zero to the declared length. Their proof
+checks the source shape and destination capacity without expanding the
+512-operation graph analysis. Run `check_view_spans.py CLI` for explicit
+and repeated literals through 1024 elements and an overlong dynamic end.
+
 Run `python3 bootstrap/gen10/check_guard_audit.py CLI` to compare obligation
 and verification results and exercise the runtime guards, including
 off-by-one lengths, mismatched inputs and repeated factors.
