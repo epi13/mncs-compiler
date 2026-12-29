@@ -856,7 +856,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2739,2797 @@
+@@ -2248,3 +2739,2819 @@
          );
      }
  }
@@ -2798,8 +2798,14 @@
 +        }
 +        None
 +    };
-+    let reaches = |cut: Option<(&String, bool)>, checked: &mut dyn FnMut(&crate::BodyBlock) -> bool| {
++    let binding = body.blocks.iter().find(|block| {
++        block.parameters.iter().any(|p| &p.id == index) || defining_op(block, index).is_some()
++    });
++    let reaches = |cut: Option<(&String, bool)>, restart: bool, checked: &mut dyn FnMut(&crate::BodyBlock) -> bool| {
 +        let mut pending = vec![&body.entry];
++        if restart {
++            pending.extend(binding.map(|block| &block.id));
++        }
 +        let mut seen = BTreeSet::new();
 +        while let Some(id) = pending.pop() {
 +            if !seen.insert(id) {
@@ -2831,7 +2837,7 @@
 +        }
 +        false
 +    };
-+    if (!view && !invariant(sequence)) || !reaches(None, &mut |_| false) {
++    if (!view && !invariant(sequence)) || !reaches(None, false, &mut |_| false) {
 +        return None;
 +    }
 +    // Cut a path only after an earlier access has succeeded. The search
@@ -2839,7 +2845,7 @@
 +    // (including a previous loop visit) cannot establish this premise.
 +    if !view {
 +        let mut checks = Vec::new();
-+        let bypass = reaches(None, &mut |block| {
++        let bypass = reaches(None, false, &mut |block| {
 +            for prior in &block.operations {
 +                let source_bound = match &prior.kind {
 +                    SequenceProject { bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. } }
@@ -2865,6 +2871,10 @@
 +            return Some(checks);
 +        }
 +    }
++    // Compare the actual SSA result, including any wrap. An edge that
++    // dominates from entry must also dominate from each fresh binding.
++    // A comparison from a previous iteration cannot guard a new value.
++    let mut checked_local = false;
 +    let mut minimum_length = 0i128;
 +    let mut guards = Vec::new();
 +    let mut evidence = Vec::new();
@@ -2873,8 +2883,20 @@
 +            continue;
 +        };
 +        for truth in [true, false] {
-+            if reaches(Some((&b.id, truth)), &mut |_| false) {
++            if reaches(Some((&b.id, truth)), false, &mut |_| false) {
 +                continue;
++            }
++            if !view && binding.is_some() && defining_op(b, condition).is_some() {
++                if let Some((predicate, left, right)) = compare(condition) {
++                    let strict = match (predicate, truth) {
++                        ("lt", true) | ("ge", false) => left == index && length(right),
++                        ("gt", true) | ("le", false) => right == index && length(left),
++                        _ => false,
++                    };
++                    if strict && !reaches(Some((&b.id, truth)), true, &mut |_| false) {
++                        checked_local = true;
++                    }
++                }
 +            }
 +            // Only true conjunctions and false disjunctions establish
 +            // every leaf. Bound traversal even for shared Boolean DAGs.
@@ -3088,7 +3110,7 @@
 +                        .is_some_and(|v| v < u64::from(*n) || (strict && v == u64::from(*n)))
 +            }),
 +            crate::SequenceBound::UpTo(_) | crate::SequenceBound::UpToParam(_)
-+                if guarded_slot() == Some(true) || below(index) || last(index) || within_minimum => true,
++                if checked_local || guarded_slot() == Some(true) || below(index) || last(index) || within_minimum => true,
 +            crate::SequenceBound::UpTo(cap) => {
 +                // start < length proves the zero fallback valid. The independent
 +                // count bound rules out wrap in start+count. On the selected arm

@@ -7,6 +7,12 @@ import tempfile
 
 source = Path(__file__).with_name("guarded_sequences.mncs").read_text()
 mutations = [
+    ("computed", "i >= v.len", "i > v.len"),
+    ("computed", "i >= v.len", "a >= v.len"),
+    ("computed", "v[i]", "v[b]"),
+    ("derived", "v.len <= i", "v.len < i"),
+    ("derived", "v.len <= i", "v.len <= acc"),
+    ("derived", "v[i]", "v[acc]"),
     ("generic", "i >= v.len", "i > v.len"),
     ("generic", "v.len", "other.len"),
     ("generic", "||", "&&"),
@@ -56,15 +62,16 @@ def check(path, unknown=None):
         if not any(k in row["identity"] for k in ("sequence-index-bounds", "sequence-replace-bounds")):
             continue
         name = row["subject"].split("::")[1]
+        name = name.split("__spec_")[0] + ("__spec" if "__spec_" in name else "")
         assert name not in seen
         seen.add(name)
-        if name == unknown:
+        if name.removesuffix("__spec") == unknown:
             assert row["status"] == "UNKNOWN" and row["fallback"], row
         else:
             assert row["status"] == "PASS" and row["freshness"] == "current", row
             assert row["method"] == "language-guarded-sequence-range"
             assert any(":block:" in d for d in row["dependencies"])
-    assert seen == {"read", "update", "window", "scan", "fixed", "exact", "reversed", "minimum", "generic"}
+    assert seen == {"read", "update", "window", "scan", "fixed", "exact", "reversed", "minimum", "generic", "computed", "derived", "computed__spec", "derived__spec"}
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -72,20 +79,22 @@ with tempfile.TemporaryDirectory() as tmp:
     path.write_text(source)
     check(path)
     for name, old, new in mutations:
-        start = source.index("fn " + name + ("<" if name == "generic" else "("))
+        start = source.index("fn " + name + ("<" if name in ("generic", "computed", "derived") else "("))
         assert old in source[start:]
         path.write_text(source[:start] + source[start:].replace(old, new, 1))
         check(path, name)
-print("9 guarded accesses and 38 missing-premise controls passed")
+print("13 guarded accesses and 44 missing-premise controls passed")
 
 # The third window iteration selects slot zero, so the sum is 20+30+10.
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / "guards.mncs"
     args = Path(tmp) / "args.json"
     args.write_text("[]")
-    for name, expected in (("wrapped", 40), ("good", 60), ("empty", 0), ("edge", 0), ("edge", None),
+    for name, expected in (("wrap_edge", None), ("wrap_index", 42), ("wrap_edge", 0), ("wrap_loop", 41), ("wrapped", 40), ("good", 60), ("empty", 0), ("edge", 0), ("edge", None),
                            ("third", 30), ("fewer", 0), ("fewer", None)):
         altered = source.replace("a.len != 3", "a.len != 2") if name == "fewer" else source.replace("i < size", "i <= size")
+        if name == "wrap_edge":
+            altered = source.replace("if i >= v.len {", "if i > v.len {")
         path.write_text(source if expected is not None else altered)
         run = subprocess.run(
             [sys.argv[1], "call", str(path), "--module", "proof.guarded_sequences",
@@ -99,4 +108,4 @@ with tempfile.TemporaryDirectory() as tmp:
         else:
             assert run.returncode == 0 and call["status"] == "returned"
             assert call["returned"][0]["integer"]["value"] == expected
-print("Six exact returns and two out-of-bounds traps verified")
+print("Nine exact returns and three out-of-bounds traps verified")

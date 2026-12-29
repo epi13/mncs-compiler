@@ -70,3 +70,22 @@ fn generic<N: Nat>(v: [byte; up_to N], other: [byte; up_to N], i: u64, limit: u6
     if i >= v.len || i >= limit { return 0; }
     return v[i];
 }
+
+fn computed<N: Nat>(v: [u64; up_to N], a: u64, b: u64) -> (result: u64) {
+    let i: u64 = a +% b;
+    if i >= v.len { return 0; }
+    return v[i];
+}
+
+fn derived<N: Nat>(v: [u64; up_to N], a: u64, b: u64) -> (result: u64) {
+    iterate j up_to 2 carrying acc: u64 = a {
+        let i: u64 = acc +% b;
+        if v.len <= i { return 0; }
+        next acc = v[i];
+    }
+    return acc;
+}
+
+fn wrap_index() -> (result: u64) { return computed<4>([42], 18446744073709551615, 1); }
+fn wrap_edge() -> (result: u64) { return computed<4>([42], 18446744073709551615, 2); }
+fn wrap_loop() -> (result: u64) { return derived<4>([0,41], 18446744073709551615, 1); }
