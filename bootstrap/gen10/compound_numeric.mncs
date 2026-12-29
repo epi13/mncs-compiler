@@ -1,0 +1,38 @@
+mncs 0.19;
+module proofs.compound;
+fn inside(x: f64) -> (result: f64) {
+    if x >= -2.0 && x <= 2.0 { return x * x; }
+    return 0.0;
+}
+fn outside(x: f64) -> (result: f64) {
+    if x < -2.0 || x > 2.0 { return 0.0; }
+    return x * x;
+}
+fn inverted(x: f64) -> (result: f64) {
+    if !(x >= -2.0 && !(x > 2.0)) { return 0.0; }
+    return x * x;
+}
+fn ambiguous(x: f64) -> (result: f64) {
+    if x >= -2.0 || x <= 2.0 { return x * x; }
+    return 0.0;
+}
+fn incomplete(x: f64) -> (result: f64) {
+    if x < -2.0 && x > 2.0 { return 0.0; }
+    return x * x;
+}
+fn reciprocal(x: f64) -> (result: f64) {
+    if !(x >= 1.0) || x > 10.0 { return 0.0; }
+    return 1.0 / x;
+}
+fn eager_check(x: f64) -> (result: f64) {
+    if x >= 1.0 && 1.0 / x > 0.0 { return 1.0 / x; }
+    return 0.0;
+}
+fn predecessor(x: u64) -> (result: u64) {
+    if !(x > 0 && x <= 16) { return 0; }
+    return x - 1;
+}
+fn bad_predecessor(x: u64) -> (result: u64) {
+    if !(x > 0 || x <= 16) { return 0; }
+    return x - 1;
+}

@@ -367,3 +367,52 @@ with tempfile.TemporaryDirectory() as tmp:
             bits = struct.unpack(">Q", struct.pack(">d", answer))[0]
             assert reply.returncode == 0 and call["returned"][0]["float"]["bits"] == bits, call
 print("Verified nested field bounds, five exact binary64 results and four retained traps")
+
+# Inspect branch arithmetic separately from eager operand evaluation.
+compound = source.with_name("compound_numeric.mncs")
+reply = subprocess.run([cli, "verify", compound], capture_output=True, timeout=120)
+assert reply.returncode == 1, reply.stderr
+observed = Counter()
+for row in json.loads(reply.stdout):
+    _, name, block, _ = row["subject"].split("::")
+    observed[name, block == "entry", row["status"]] += 1
+expected = Counter()
+for name in ("inside", "outside", "inverted", "ambiguous", "incomplete", "reciprocal",
+             "eager_check", "predecessor", "bad_predecessor"):
+    if not name.endswith("predecessor"):
+        expected[name, True, "UNKNOWN"] = 2 if name == "eager_check" else 1
+        expected[name, True, "PASS"] = 1
+    unsafe = name in ("ambiguous", "incomplete", "bad_predecessor")
+    expected[name, False, "UNKNOWN" if unsafe else "PASS"] = 1
+assert observed == expected, (observed - expected, expected - observed)
+
+with tempfile.TemporaryDirectory() as tmp:
+    args = Path(tmp) / "number.json"
+    for name, value, answer in [
+        ("inside", -2.0, 4.0),
+        ("outside", 2.0, 4.0),
+        ("inverted", sys.float_info.max, 0.0),
+        ("reciprocal", 2.0, 0.5),
+        ("eager_check", -0.0, "float div"),
+        ("ambiguous", sys.float_info.max, "float mul"),
+        ("incomplete", -sys.float_info.max, "float mul"),
+        ("predecessor", 16, 15),
+        ("bad_predecessor", 0, "integer sub"),
+    ]:
+        integer = isinstance(value, int)
+        arg = ({"integer": {"type": {"bits": 64, "signed": False}, "value": value}}
+               if integer else {"float": {"value": value}})
+        args.write_text(json.dumps([arg]))
+        reply = subprocess.run([cli, "call", compound, "--module", "proofs.compound",
+                                "--function", name, "--args", args], capture_output=True, timeout=120)
+        call = json.loads(reply.stdout)["call"]
+        if isinstance(answer, str):
+            assert reply.returncode == 1 and answer in call["failure_reason"], call
+        else:
+            assert reply.returncode == 0, call
+            result = call["returned"][0]
+            if integer:
+                assert result["integer"]["value"] == answer, result
+            else:
+                assert result["float"]["bits"] == struct.unpack(">Q", struct.pack(">d", answer))[0], result
+print("Verified compound numeric guards, five exact results and four retained traps")

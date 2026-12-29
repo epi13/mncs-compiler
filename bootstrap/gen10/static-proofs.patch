@@ -895,7 +895,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2777,3592 @@
+@@ -2248,3 +2777,3607 @@
          );
      }
  }
@@ -966,6 +966,31 @@
 +    (a.0.min(b.0), a.1.max(b.1))
 +}
 +
++// Only true conjunctions and false disjunctions imply both operands.
++// A shared subexpression may occur under either polarity. Never use
++// branch facts to justify the eager comparisons that established them.
++fn implied_comparisons<'a>(
++    block: &'a crate::BodyBlock, condition: &'a String, truth: bool,
++) -> Vec<(&'a crate::BodyOperation, bool)> {
++    use BodyOperationKind::*;
++    let mut pending = vec![(condition, truth)];
++    let mut seen = BTreeSet::new();
++    let mut terms = Vec::new();
++    while let Some((id, truth)) = pending.pop() {
++        if !seen.insert((id, truth)) { continue; }
++        let Some(op) = defining_op(block, id) else { continue };
++        match (&op.kind, op.operands.as_slice()) {
++            (BooleanNot, [v]) => pending.push((v, !truth)),
++            (BooleanOp { operator }, [a, b]) if operator == if truth { "and" } else { "or" } => {
++                pending.extend([(a, truth), (b, truth)]);
++            }
++            (FloatCompare { .. } | IntegerCompare { .. }, _) => terms.push((op, truth)),
++            _ => {}
++        }
++    }
++    terms
++}
++
 +// Only publish a fixed point. Missing blocks are unreachable so far, whereas
 +// a reachable block with no facts contributes unknown on every incoming slot.
 +// Expanding recurrences and deep graphs fall back to block-local analysis.
@@ -980,6 +1005,7 @@
 +            .iter()
 +            .flat_map(|b| &b.operations)
 +            .any(|op| matches!(op.kind, BodyOperationKind::FloatConstant { .. } | BodyOperationKind::FloatCompare { .. } | BodyOperationKind::FloatIntrinsic { .. } | BodyOperationKind::Float { .. }))
++        || !unique_body_names(body)
 +    {
 +        return BTreeMap::new();
 +    }
@@ -1002,9 +1028,11 @@
 +                    return;
 +                };
 +                let mut edge = FloatFacts::new();
-+                if let Some((condition, truth)) = guard {
-+                    if let Some(&(lhs, rhs, predicate)) = guards.get(condition.as_str()) {
-+                        let finite = |key: &str| facts.get(key).copied()
++                if let Some((condition, truth)) = guard.filter(|_| !guards.is_empty()) {
++                    for (op, truth) in implied_comparisons(block, condition, truth) {
++                        let [result] = op.results.as_slice() else { continue };
++                        let Some(&(lhs, rhs, predicate)) = guards.get(result.id.as_str()) else { continue };
++                        let finite = |key: &str| edge.get(key).or_else(|| facts.get(key)).copied()
 +                            .unwrap_or_else(|| FloatSet::single((-f64::MAX, f64::MAX)));
 +                        let (a, b) = (finite(lhs), finite(rhs));
 +                        if let Some(v) = float_arm(a, b, predicate, false, truth) {
@@ -2848,20 +2876,7 @@
 +            };
 +            let mut edge = facts.clone();
 +            if let Some((condition, truth)) = guard {
-+                // A true conjunction or false disjunction establishes
-+                // every member. Intersect consecutive tests of the same
-+                // SSA value and never refine the opposite, ambiguous edge.
-+                let mut pending = vec![condition];
-+                let mut seen = BTreeSet::new();
-+                while let Some(term) = pending.pop() {
-+                    if !seen.insert(term) { continue; }
-+                    let Some(op) = defining_op(block, term) else { continue };
-+                    if matches!(&op.kind, BodyOperationKind::BooleanOp { operator }
-+                        if operator == if truth { "and" } else { "or" })
-+                    {
-+                        pending.extend(&op.operands);
-+                        continue;
-+                    }
++                for (op, truth) in implied_comparisons(block, condition, truth) {
 +                    let lookup = |key: &String| edge.get(key).or_else(|| base.get(key)).copied();
 +                    if let (BodyOperationKind::IntegerCompare { predicate, .. }, [lhs, rhs]) =
 +                        (&op.kind, op.operands.as_slice())
