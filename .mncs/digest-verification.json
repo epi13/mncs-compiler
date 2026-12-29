@@ -1,0 +1,36 @@
+{
+  "name": "mncs-compiler-digest-verification",
+  "working_checkout": "current",
+  "verification": {
+    "max_executions": 0
+  },
+  "workspace_scope": {
+    "kind": "workspace",
+    "repositories": [
+      "mncs-compiler",
+      "mncs-test",
+      "mncs-language",
+      "mncs-vm",
+      "mncs-stdlib"
+    ]
+  },
+  "intent": {
+    "goal": "Develop and verify the selected MNCS Compiler checkout.",
+    "repositories": [
+      "mncs-compiler"
+    ],
+    "protected_repositories": [
+      "mncs-test",
+      "mncs-language",
+      "mncs-vm",
+      "mncs-stdlib"
+    ],
+    "constraints": [
+      "Keep compiler implementation changes in mncs-compiler.",
+      "Use the selected checkout and its declared verification tools."
+    ]
+  },
+  "required_capabilities": [
+    "mncs.test-verification-coherence/2"
+  ]
+}

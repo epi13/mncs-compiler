@@ -46,6 +46,41 @@ the report and bounded VM artifact chunks. Without the CLI variable the
 existing reference executor runs alone. Neither path verifies execution
 of this application by the pure MNCS VM.
 
+### Environment dispatch and Store readback
+
+The digest obligation is an external integration. Use its registered
+executor. An exit code of zero from `verify --only` can mean the native
+suite selector excluded the external executor (`unsupported=1`,
+`executed=0`). A compiler-only session can invoke the executor even if
+it has no Test coherence binding. For a separate selection audit, enter
+with [the scoped definition](../.mncs/digest-verification.json) inside a
+registered workspace. It requests Test coherence v2 and leaves ambient
+execution disabled.
+
+From the compiler root, use a Store-backed session with verification
+authority, a provisioned Stage-0 probe and the dependencies above.
+Keep the local files until readback completes. Environment exposes only
+the latest invocation on the binding.
+
+```bash
+set -eu
+out=$(mktemp -d)
+cap=mncs-compiler:verification-executor/mncs-compiler.native-test-digest-effectful-app-canonical-vm
+export MNCS_TEST_DIGEST_APP_NATIVE_CLI=$(command -v mncs-gen10)
+test -x "$MNCS_TEST_DIGEST_APP_NATIVE_CLI"
+export MNCS_TEST_DIGEST_APP_ARTIFACT_PATH="$out/app.json"
+export MNCS_TEST_DIGEST_APP_EVIDENCE_PATH="$out/proof.json"
+mncs-env invoke "$SESSION" "$cap" >"$out/invocation.json"
+python3 -B tools/check_digest_store.py "$SESSION" "$out/invocation.json" \
+  "$out/proof.json" "$out/app.json"
+```
+
+The checker compares each Store response with the invocation reference,
+binding and local bytes. It checks the VM and CLI results in the report.
+It does not authenticate arbitrary local reports or replay the VM itself.
+Artifact IDs can differ between checkouts when the provisioned Stage-0
+revision appears in only one set of lowering references.
+
 ## Current compiler and helper reconstruction
 
 The paged-index parent can compile the current checkout without Git history.
