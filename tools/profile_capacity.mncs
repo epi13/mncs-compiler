@@ -1,0 +1,50 @@
+mncs 0.19;
+module proof.capacity;
+
+fn sum(a: [byte; up_to 4096]) -> (result: u64)
+    property full
+    property suffix
+    property empty
+{
+    iterate i over a carrying total: u64 = 0 {
+        next total = total + (a[i] as u64);
+    }
+    return total;
+}
+
+fn full() -> (result: bool) {
+    let a: [byte; 4096] = [7; 4096];
+    let b: [byte; 4096] = replace(a, 4095, 11);
+    let v: [byte; up_to 4096] = b[0..4096];
+    return v.len == 4096 && v[4095] == 11 && sum(v) == 28676 && a[4095] == 7;
+}
+
+fn suffix() -> (result: bool) {
+    let a: [byte; 4096] = [7; 4096];
+    let b: [byte; 4096] = replace(a, 4095, 11);
+    let v: [byte; up_to 4096] = b[1024..4096];
+    return v.len == 3072 && v[3071] == 11 && sum(v) == 21508;
+}
+
+fn empty() -> (result: bool) {
+    let a: [byte; 4096] = [7; 4096];
+    let v: [byte; up_to 4096] = a[4096..4096];
+    return v.len == 0 && sum(v) == 0;
+}
+
+
+fn wide_sum(a: [i64; up_to 4096]) -> (result: i64)
+    property wide
+{
+    iterate i over a carrying total: i64 = 0 {
+        next total = total + a[i];
+    }
+    return total;
+}
+
+fn wide() -> (result: bool) {
+    let a: [i64; 4096] = [-3; 4096];
+    let b: [i64; 4096] = replace(a, 4095, 4294967297);
+    let v: [i64; up_to 4096] = b[0..4096];
+    return wide_sum(v) == 4294955012 && a[4095] == -3;
+}

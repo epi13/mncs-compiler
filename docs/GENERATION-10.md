@@ -1030,3 +1030,23 @@ decisions plus an unchanged result for every other source. The expected
 negative run may print `pending` on stderr. The [local replay](../evidence/gen10-native/live-pressure-plan.json)
 covers mapping and drift detection only. A current link leaves reproduction
 and consumer migration to their own checks.
+
+### Profile 0.19 sequence capacity
+
+Replay Rights Provenance pressure `MNCS-LANG-510A137D824C` with the CLI
+identified by the [capacity receipt](../evidence/gen10-native/profile-capacity.json).
+
+```sh
+python3 -B tools/check_profile_capacity.py "$MNCS"
+```
+
+The fixture checks a persistent update at index 4095, whole byte and
+signed 64-bit views, a 3072-byte suffix, and an empty end slice. It
+uses `iterate i over a` to visit the actual sequence length in one loop.
+Each property must return true on the reference executor, bytecode,
+portable Wasm, C11, LLVM IR and Cranelift. Profile 0.18 rejects a
+1025-element sequence. Profile 0.19 rejects 4097 elements. A literal
+`iterate i up_to 1024` executes, while 1025 and 4096 still produce MNE142.
+The requested higher literal limit remains open. These are CLI backend
+results. The standalone source constructor and Rights Provenance consumer
+have separate qualification requirements.

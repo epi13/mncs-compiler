@@ -28,6 +28,36 @@ class LivePressures(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify(plan, inv, auth, 0)
 
+    def test_profile_capacity(self):
+        import copy
+        from hashlib import sha256
+        import json
+        from check_profile_capacity import FIXTURE, LIMITS, verify
+
+        folder = FIXTURE.parents[1] / "evidence/gen10-native"
+        evidence = json.loads((folder / "profile-capacity.json").read_bytes())
+        self.assertEqual(evidence["pressure"], "MNCS-LANG-510A137D824C")
+        self.assertEqual(evidence["fixture_sha256"], sha256(FIXTURE.read_bytes()).hexdigest())
+        self.assertEqual(evidence["limits"], LIMITS)
+        self.assertEqual(evidence["cli_sha256"],
+                         json.loads((folder / "rotating-writers.json").read_bytes())["cli_sha256"])
+        verify(evidence["report"])
+        for fault in ("missing", "duplicate", "reference", "unstable", "empty"):
+            report = copy.deepcopy(evidence["report"])
+            case = report["predicates"][0]["cases"][0]
+            if fault == "missing":
+                case["backends"].pop()
+            elif fault == "duplicate":
+                case["backends"][0] = case["backends"][1]
+            elif fault == "reference":
+                case["reference"]["observed"][0]["boolean"]["value"] = False
+            elif fault == "unstable":
+                case["determinism_stable"] = False
+            else:
+                report["predicates"].clear()
+            with self.assertRaises(ValueError, msg=fault):
+                verify(report)
+
     def test_live_plan_evidence(self):
         import json
         from pathlib import Path
