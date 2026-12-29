@@ -127,6 +127,15 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
+          repository: epi13/mncs-media
+          ref: 2f1c1e3962fdab6b9f896164b1e96cc317560947
+          path: media
+          sparse-checkout: src/media
+          persist-credentials: false
+      - name: Verify projected dimensions and computed channel budgets
+        run: python3 compiler/bootstrap/gen10/check_media_budget.py bootstrap/target/debug/mncs media stdlib
+      - uses: actions/checkout@v6
+        with:
           repository: epi13/mncs-web
           ref: 922b4bb4aa173c64e451314431895b5b4f240094
           path: web

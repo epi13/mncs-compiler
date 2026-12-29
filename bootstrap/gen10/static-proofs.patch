@@ -856,7 +856,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2739,2630 @@
+@@ -2248,3 +2739,2696 @@
          );
      }
  }
@@ -3209,6 +3209,61 @@
 +    {
 +        return None;
 +    }
++    let blocks: BTreeMap<_, _> = body.blocks.iter().map(|b| (&b.id, b)).collect();
++    if blocks.len() != body.blocks.len() {
++        return None;
++    }
++    // A repeated projection is stable only for the same field of the
++    // same immutable input. Other results (including calls) must share
++    // their SSA identity and be defined outside any cycle.
++    let mut defs = BTreeMap::new();
++    if operator == "mul" {
++        for block in &body.blocks {
++            for op in &block.operations {
++                if let [out] = op.results.as_slice() {
++                    defs.insert(&out.id, (block, op));
++                }
++            }
++        }
++    }
++    let field = |id: &String| {
++        let (_, op) = *defs.get(id)?;
++        (matches!(op.kind, RecordProject { .. })
++            && matches!(op.operands.as_slice(), [base] if parameter(base)))
++        .then_some(op)
++    };
++    let same_factor = |a: &String, b: &String| {
++        a == b
++            || matches!((field(a), field(b)), (Some(l), Some(r))
++            if l.kind == r.kind && l.operands == r.operands)
++    };
++    let single_visit = |start: &String| {
++        let mut pending = vec![start];
++        let mut seen = BTreeSet::new();
++        while let Some(id) = pending.pop() {
++            if !seen.insert(id) {
++                if id == start {
++                    return false;
++                }
++                continue;
++            }
++            let Some(block) = blocks.get(id) else {
++                return false;
++            };
++            match &block.terminator {
++                Branch { target, .. } => pending.push(target),
++                ConditionalBranch {
++                    then_target,
++                    else_target,
++                    ..
++                } => {
++                    pending.extend([then_target, else_target]);
++                }
++                _ => {}
++            }
++        }
++        true
++    };
 +    let (min, max) = integer_bounds(*ty);
 +    let mut ranges = IntegerRanges::new();
 +    let mut factors = Vec::new();
@@ -3229,11 +3284,13 @@
 +                if factors.len() + work.len() >= 8 {
 +                    return None;
 +                }
-+                if parameter(v) {
++                if parameter(v) || field(v).is_some() {
 +                    factors.push(v);
-+                } else {
-+                    let def = defining_op(site, v)?;
-+                    let (
++                    continue;
++                }
++                let (owner, def) = *defs.get(v)?;
++                if owner.id == site.id {
++                    if let (
 +                        Integer {
 +                            operator,
 +                            operand_type,
@@ -3242,25 +3299,29 @@
 +                        },
 +                        [l, r],
 +                    ) = (&def.kind, def.operands.as_slice())
-+                    else {
-+                        return None;
-+                    };
-+                    if operator != "mul" || operand_type != ty {
-+                        return None;
++                    {
++                        if operator == "mul" && operand_type == ty {
++                            work.extend([l, r]);
++                            continue;
++                        }
 +                    }
-+                    work.extend([l, r]);
 +                }
++                if !single_visit(&owner.id) {
++                    return None;
++                }
++                factors.push(v);
 +            }
 +        }
 +        _ => return None,
 +    }
-+    let blocks: BTreeMap<_, _> = body.blocks.iter().map(|b| (&b.id, b)).collect();
-+    if blocks.len() != body.blocks.len() {
-+        return None;
-+    }
 +    let mut pending = vec![&body.entry];
 +    let mut seen = BTreeSet::new();
 +    let mut evidence = Vec::new();
++    for factor in &factors {
++        if let Some((block, op)) = defs.get(factor) {
++            evidence.push(op.identity(namespace, function, &block.id));
++        }
++    }
 +    while let Some(id) = pending.pop() {
 +        if id == &site.id {
 +            return None;
@@ -3283,7 +3344,7 @@
 +                let over_budget = |l: &String, r: &String| {
 +                    let mut remaining = factors.clone();
 +                    let mut consume = |v: &String| {
-+                        if let Some(i) = remaining.iter().position(|f| *f == v) {
++                        if let Some(i) = remaining.iter().position(|f| same_factor(f, v)) {
 +                            remaining.swap_remove(i);
 +                        }
 +                    };
@@ -3311,7 +3372,9 @@
 +                        consume(divisor);
 +                        next = base;
 +                    }
-+                    !factors.is_empty() && factors.contains(&l) && remaining.is_empty()
++                    !factors.is_empty()
++                        && factors.iter().any(|f| same_factor(f, l))
++                        && remaining.is_empty()
 +                };
 +                let mut facts = ranges.clone();
 +                let mut bools = BTreeMap::new();
@@ -3321,6 +3384,9 @@
 +                        continue;
 +                    };
 +                    let value = |v: &String| facts.get(v).copied().unwrap_or((min, max));
++                    if !factors.is_empty() && field(&out.id).is_some() {
++                        evidence.push(op.identity(namespace, function, id));
++                    }
 +                    let truth = match (&op.kind, op.operands.as_slice()) {
 +                        (
 +                            Constant {

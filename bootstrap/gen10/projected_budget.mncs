@@ -1,0 +1,41 @@
+mncs 0.19;
+module proof.fields;
+record Image { w: u64, h: u64 }
+fn projected(d: Image, channels: u64, budget: u64) -> (result: u64) {
+    let h: u64 = d.h;
+    if h == 0 { return 0; }
+    if channels == 0 { return 0; }
+    if d.w > budget / channels / h { return 0; }
+    return d.w * h * channels;
+}
+
+record Shape { width: u64, height: u64 }
+fn other_shape(a: Shape, b: Shape, budget: u64) -> (result: u64) {
+    if a.height == 0 { return 0; }
+    if a.width > budget / a.height { return 0; }
+    return b.width * a.height;
+}
+fn lane(seed: u64) -> (result: u64) { return seed; }
+fn once(w: u64, h: u64, budget: u64) -> (result: u64) {
+    let n: u64 = lane(h);
+    if n == 0 { return 0; }
+    if w > budget / n { return 0; }
+    iterate i up_to 3 carrying size: u64 = 0 {
+        next size = w * n;
+    }
+    return size;
+}
+fn revisited(w: u64, h: u64, budget: u64) -> (result: u64) {
+    if h == 0 { return 0; }
+    if w > budget / h { return 0; }
+    iterate i up_to 3 carrying size: u64 = h {
+        let n: u64 = lane(size);
+        next size = w * n;
+    }
+    return size;
+}
+fn overflow() -> (result: u64) { return revisited(4294967296, 1, 4294967296); }
+fn distinct() -> (result: u64) {
+    return other_shape(Shape { width: 1, height: 2 }, Shape { width: 9223372036854775808, height: 1 }, 2);
+}
+fn stable() -> (result: u64) { return once(8, 3, 24); }

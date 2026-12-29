@@ -69,6 +69,16 @@ are unique per unit and creation refuses collisions. As with the user
 bus itself, other processes running as the operator must be trusted.
 No late unit lookup alone establishes readiness.
 
+To reproduce Media M-006 on Linux with the user bus available, build with
+`linux-literal-process.patch` and use trusted Media
+`2f1c1e3962fdab6b9f896164b1e96cc317560947` and Stdlib
+`f04c01fb8b7729b1fd00b4419b462c411f2c4413` checkouts. Run
+`python3 bootstrap/gen10/check_media_readiness.py CLI MEDIA STDLIB`.
+The probe removes the two retry loops in a temporary copy, runs the PNG
+checks with ImageMagick and ffprobe and requires eight successful results.
+It leaves the user slice CPU quota unchanged. This tests the patched
+provider independently of Media's own compiler pin and retry policy.
+
 ## Owned backend admission
 
 The pinned bootstrap previously serialized each freshly compiled backend
@@ -497,6 +507,14 @@ positive. The bound therefore covers both `w * h` and `w * h * channels`.
 The verifier tracks up to eight factors with multiplicity, expanding only
 checked or trapping intermediate products in the same block. A guard
 missing a factor leaves the corresponding final product checked.
+
+Products can also match repeated reads of the same field on one immutable
+argument. A precomputed factor such as a channel count must refer to the
+same SSA result from a block that cannot be revisited. Two calls with
+the same arguments do not establish identity. Run
+`python3 bootstrap/gen10/check_media_budget.py CLI MEDIA STDLIB` with the
+Media and Stdlib revisions above to test the original decoded-byte budget,
+altered guards and loop behavior.
 
 Arithmetic path searches use immutable arguments and block-local expressions.
 Indeterminate conditions preserve both branches. The search skips bodies
