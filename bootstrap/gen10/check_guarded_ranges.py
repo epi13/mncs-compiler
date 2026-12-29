@@ -177,3 +177,33 @@ fn {name}(r: R, peer: R) -> (result: byte) {{
     assert got == Counter((name, "PASS" if name in ("exact", "lower") else "UNKNOWN")
                           for name in ("exact", "lower", "short", "field", "separate")), got
 print("Verified returned record lengths and three independent negative controls")
+
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / "nested.mncs"
+    path.write_text("""mncs 0.19;
+module proof.nested;
+record Row { ids: [byte; up_to 8] }
+record Report { rows: [Row; up_to 32] }
+fn produce(r: Report) -> (result: Report) { return r; }
+""" + "".join(f"""
+fn {name}(r: Report) -> (result: byte) {{
+    let b: Report = produce(r);
+    let rows: [Row; up_to 32] = b.rows;
+    if rows.len != 2 {{ return 0; }}
+    let row: Row = rows[0];
+    let other: Row = rows[1];
+    let ids: [byte; up_to 8] = row.ids;
+    if {guard} {{ return 0; }}
+    return ids[1];
+}}
+""" for name, guard in [
+        ("first", "ids.len != 2"), ("short", "ids.len != 1"),
+        ("another", "other.ids.len != 2"),
+    ]))
+    result = subprocess.run([sys.argv[1], "verify", path], capture_output=True, timeout=90)
+    assert result.returncode == 1, result.stderr
+    got = Counter((r["subject"].split("::")[1], r["status"])
+                  for r in json.loads(result.stdout) if "sequence-index-bounds:" in r["obligation"])
+    assert got == Counter({("first", "PASS"): 3, ("short", "PASS"): 2, ("short", "UNKNOWN"): 1,
+                           ("another", "PASS"): 2, ("another", "UNKNOWN"): 1}), got
+print("Verified nested row lengths, undersized guards and distinct row identities")
