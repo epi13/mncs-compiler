@@ -895,7 +895,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2777,3607 @@
+@@ -2248,3 +2777,3615 @@
          );
      }
  }
@@ -1573,8 +1573,16 @@
 +            .and_then(|(a, b)| a.arithmetic(operator, b)),
 +        BodyOperationKind::FloatIntrinsic { function } => match function.as_str() {
 +            "neg" => get(0).map(FloatSet::negate),
-+            // Keep only finiteness. Do not depend on libm rounding.
-+            "sin" | "cos" => get(0).map(|_| FloatSet::single((-f64::MAX, f64::MAX))),
++            // Both signed zeros have exact results in the numeric domain.
++            // For every other input avoid assumptions about libm rounding.
++            "sin" | "cos" => get(0).map(|input| {
++                if input == FloatSet::single((0.0, 0.0)) {
++                    let value = if function == "cos" { 1.0 } else { 0.0 };
++                    FloatSet::single((value, value))
++                } else {
++                    FloatSet::single((-f64::MAX, f64::MAX))
++                }
++            }),
 +            _ => None,
 +        },
 +        _ => None,

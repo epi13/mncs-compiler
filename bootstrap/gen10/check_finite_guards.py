@@ -28,6 +28,10 @@ if verification.returncode != 1 or Counter(
     raise SystemExit("Expected unresolved guards and matching evidence")
 
 expected = {
+    "cosine_identity": ["UNKNOWN", "PASS", "PASS"],
+    "sine_identity": ["UNKNOWN", "PASS", "PASS", "PASS", "PASS", "PASS"],
+    "sine_trap": ["UNKNOWN", "PASS", "UNKNOWN"],
+    "mixed_cosine": ["UNKNOWN", "PASS", "UNKNOWN"],
     "field_square": ["UNKNOWN", "PASS", "PASS"],
     "field_sibling": ["UNKNOWN", "PASS", "UNKNOWN"],
     "field_bypass": ["UNKNOWN", "UNKNOWN"],
@@ -137,6 +141,10 @@ with tempfile.TemporaryDirectory() as directory:
     results = traps = 0
     for name, value, answer in [
         ("positive_product", 2.0, 0.25),
+        ("cosine_identity", -0.0, 1.0),
+        ("sine_identity", 1.0e308, 1.0),
+        ("sine_trap", 1.0, None),
+        ("mixed_cosine", -1.0, 1.0),
         ("positive_product", 1.0e308, None),
         ("negative_quotient", -2.0, -0.25),
         ("negative_quotient", -1.0e308, None),

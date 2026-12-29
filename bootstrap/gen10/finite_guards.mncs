@@ -335,3 +335,16 @@ fn field_ratio_other(w: Window, v: Window) -> (result: f64) {
     if w.left.a < 1.0 { return 0.0; }
     return 1.0 / v.left.a;
 }
+
+fn cosine_identity(x: f64) -> (result: f64) {
+    return 1.0 / cos(x - x);
+}
+fn sine_identity(x: f64) -> (result: f64) {
+    return 1.0 / (1.0 + sin((x - x) * (0.0 - 1.0)));
+}
+fn sine_trap(x: f64) -> (result: f64) {
+    return 1.0 / sin(x - x);
+}
+fn mixed_cosine(x: f64) -> (result: f64) {
+    return 1.0 / cos(select(x > 0.0, x, 0.0));
+}
