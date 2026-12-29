@@ -1097,7 +1097,24 @@ provider searches share a 128-entry stack. Both push sites reject indices
 outside 0 through 63 before narrowing them. Popping widens the slot to
 `u64`. Stack capacity, visitation and lookup order are unchanged.
 
-Use the binary64 compiler from the cold replay above as `PARENT`. The VM
+To build this successor directly from archived Gen 9, run
+
+```sh
+out=$(mktemp -d)
+bash tools/check_cold_construction.sh --provider-stack "$VM" "$out/replay"
+child="$out/replay/full/self/stage3.elf"
+```
+
+The cold driver verifies the historical receipts and derives the source
+closure in memory. It builds divmod, uses divmod to compile the compact
+provider stack, then rebuilds the compact compiler with itself. No
+subnormal executable is built or supplied. The bridge artifact has its
+own admitted identity. Its C and ELF must match the self-build, and the
+self-build must reproduce the established provider-stack receipt.
+The default cold command still produces the subnormal compiler.
+
+To reproduce the older parent/child memory comparison, use the
+binary64 compiler from the default cold replay as `PARENT`. The VM
 binary and GCC must match the subnormal receipt. The memory comparison
 also takes the standard library directory and VM source checkout used for
 the project constructor.

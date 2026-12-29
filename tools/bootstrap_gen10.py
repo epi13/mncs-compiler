@@ -1,4 +1,4 @@
-"""Construct the verified subnormal Gen-10 ELF without an installed compiler."""
+"""Construct the verified Gen-10 ELF without an installed compiler."""
 import argparse
 import json
 from pathlib import Path
@@ -9,7 +9,7 @@ import gen9
 import rebuild_decimal as driver
 
 
-def inputs():
+def inputs(provider_stack=False):
     producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
     gen9.check_subnormal_lineage(producer)
     parent = json.loads(gen9.DIVMOD.read_bytes())
@@ -22,12 +22,24 @@ def inputs():
     old = bootstrap_sources.restore(sources, "divmod", divmod["closure"])
     current = driver.subnormal_sources(driver.row_index_sources(sources))
     bootstrap_sources.pin(current, expected["closure"], "subnormal")
+    if provider_stack:
+        gen9.check_provider_stack_lineage(producer)
+        latest = json.loads(gen9.PROVIDER_STACK.read_bytes())
+        if latest["vm_sha256"] != parent["vm_sha256"]:
+            raise ValueError("inconsistent provider-stack VM")
+        current = driver.provider_stack_sources(current)
+        expected = latest["stages"][1]
+        bootstrap_sources.pin(current, expected["closure"], "provider stack")
     return latest["vm_sha256"], old, divmod, current, expected
 
 
 def bridge(parent, expected):
     # Divmod expands repeated operands, so its admitted artifact differs
     # from the self-build even though both lower to the same C and ELF.
+    if expected["elf_sha256"] == gen9.PROVIDER_STACK_SHA256:
+        return dict(expected, compiler_sha256=parent["elf_sha256"],
+                    artifact_id="sha256:c020e684fd253d2c3acce0ffb7ed9440e03062536d6133b6df034e6e6e040df4",
+                    sha256="402e743ac098a7e5a025b5786067aaca79c965a7c9ab3a05dcd7a929b41ba9a1")
     return dict(expected, compiler_sha256=parent["elf_sha256"],
                 artifact_id="sha256:8edc3ebb86e10d7a339fb14319ec18346f367e7509aca584a42571919ad8c856",
                 sha256="f2d22352d90c83bae6df7cfea070c32098b2b719ff22260c8556c476994d6bed")
@@ -38,9 +50,12 @@ def stage(folder, compiler, vm, sources, expected):
     entry = expected["target"]
     result = gen9.build(sources, entry, compiler, vm, folder / "compiler.json")
     print(folder.name, "admitted", result["artifact_id"], flush=True)
-    result.update(driver.emit(folder, entry))
     result = json.loads(json.dumps(result))
-    for field in expected:
+    for field in ("artifact_id", "sha256", "compiler_sha256", "closure", "target"):
+        if result[field] != expected[field]:
+            raise ValueError(f"{folder.name} drift in {field}")
+    result.update(driver.emit(folder, entry))
+    for field in ("c_sha256", "elf_sha256"):
         if result[field] != expected[field]:
             raise ValueError(f"{folder.name} drift in {field}")
     (folder / "receipt.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -48,8 +63,7 @@ def stage(folder, compiler, vm, sources, expected):
     return result
 
 
-def build(vm, work):
-    vm_digest, old, parent, current, expected = inputs()
+def prepare(vm, work, vm_digest, old, parent):
     if gen9.digest(vm.read_bytes()) != vm_digest:
         raise ValueError("expected pinned VM")
     work.mkdir(parents=True, exist_ok=False)
@@ -58,18 +72,33 @@ def build(vm, work):
     if gen9.digest(seed.read_bytes()) != parent["compiler_sha256"]:
         raise ValueError("Gen 9 seed drift")
     print("Gen 9", parent["compiler_sha256"], flush=True)
-    first = stage(work / "divmod", seed, vm, old, parent)
-    second = stage(work / "subnormal", work / "divmod/stage3.elf", vm, current, bridge(parent, expected))
-    third = stage(work / "self", work / "subnormal/stage3.elf", vm, current, expected)
+    return stage(work / "divmod", seed, vm, old, parent)
+
+
+def finish(vm, work, vm_digest, first, current, expected):
+    compact = expected["elf_sha256"] == gen9.PROVIDER_STACK_SHA256
+    variant = "provider-stack" if compact else "subnormal"
+    second = stage(work / variant, work / "divmod/stage3.elf", vm, current, bridge(first, expected))
+    third = stage(work / "self", work / variant / "stage3.elf", vm, current, expected)
     proof = dict(schema="mncs.compiler.cold-construction/1", vm_sha256=vm_digest,
                  patch_sha256=bootstrap_sources.PATCHES["divmod"],
                  stages=[first, second, third])
+    if compact:
+        proof["provider_stack_patch_sha256"] = bootstrap_sources.PATCHES["provider-stack"]
     (work / "proof.json").write_text(json.dumps(proof, indent=2) + "\n")
+
+
+def build(vm, work, provider_stack=False):
+    vm_digest, old, parent, current, expected = inputs(provider_stack)
+    first = prepare(vm, work, vm_digest, old, parent)
+    finish(vm, work, vm_digest, first, current, expected)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vm", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
+    parser.add_argument("--provider-stack", action="store_true",
+                        help="build the compact provider stack directly from divmod")
     args = parser.parse_args()
-    build(args.vm, args.work)
+    build(args.vm, args.work, args.provider_stack)

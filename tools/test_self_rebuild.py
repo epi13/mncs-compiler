@@ -96,6 +96,33 @@ class ColdConstruction(unittest.TestCase):
         self.assertEqual(middle, bootstrap_gen10.bridge(parent, expected))
         self.assertEqual(len(old), len(current))
 
+    def test_cold_provider_stack_receipt(self):
+        vm, old, parent, sources, expected = bootstrap_gen10.inputs(provider_stack=True)
+        report = json.loads(gen9.PROVIDER_STACK.with_name("cold-provider-stack.json").read_bytes())
+        self.assertEqual(report["schema"], "mncs.compiler.cold-construction/1")
+        self.assertEqual(report["vm_sha256"], vm)
+        self.assertEqual(report["patch_sha256"], bootstrap_sources.PATCHES["divmod"])
+        self.assertEqual(report["provider_stack_patch_sha256"], bootstrap_sources.PATCHES["provider-stack"])
+        first, middle, last = report["stages"]
+        self.assertEqual(first, parent)
+        self.assertEqual(middle, bootstrap_gen10.bridge(parent, expected))
+        self.assertEqual(last, expected)
+        self.assertNotEqual(middle["artifact_id"], last["artifact_id"])
+        self.assertEqual(middle["compiler_sha256"], gen9.DIVMOD_SHA256)
+        self.assertEqual(last["compiler_sha256"], gen9.PROVIDER_STACK_SHA256)
+        self.assertEqual(len(old), len(sources))
+
+    def test_cold_provider_stack_rejects_prior_bridge(self):
+        _, _, parent, _, expected = bootstrap_gen10.inputs(provider_stack=True)
+        prior = bootstrap_gen10.bridge(parent, bootstrap_gen10.inputs()[4])
+        with tempfile.TemporaryDirectory() as tmp, patch.object(gen9, "build", return_value=prior), \
+                patch.object(driver, "emit") as emit:
+            folder = Path(tmp) / "provider-stack"
+            with self.assertRaisesRegex(ValueError, "artifact_id"):
+                bootstrap_gen10.stage(folder, None, None, [], bootstrap_gen10.bridge(parent, expected))
+            emit.assert_not_called()
+            self.assertFalse((folder / "receipt.json").exists())
+
     def test_cold_stage_rejects_changed_product(self):
         _, _, parent, _, expected = bootstrap_gen10.inputs()
         wrong = dict(expected, artifact_id=parent["artifact_id"])

@@ -454,3 +454,21 @@ Each also refused a wrong digest without publishing an executable.
 The standalone route reproduced the staged ELF bytes for the original
 image of every fixture. Compact variants and threshold sweeps use the
 raw emitter. Bootstrap archive and host tool dependencies remain open.
+
+### Direct cold construction of the compact provider compiler
+
+On Linux AMD64, run `bash tools/check_cold_construction.sh --provider-stack VM NEW_WORK_DIRECTORY`
+with the pinned admission VM. The [cold receipt](../evidence/gen10-native/cold-provider-stack.json)
+records the archived Gen-9 build, divmod, the compact provider compiler
+and its self-build. Gen-9 rejected the provider sources at phase 8
+during body checking (NB64), so this route keeps divmod. It applies the
+ordered source changes without building a subnormal compiler executable.
+The default subnormal replay retains its historical pins.
+
+The isolated replay ran in two phases with a verified divmod handoff.
+The provider and self-build produced byte-identical C and ELF, matching
+the established [provider build](../tools/native_image/README.md#compact-provider-lookup).
+The final executable checked signed underflow and six provider cases
+covering valid imports, missing types and cycles at 3 and 64 modules.
+CP-0040 remains open for independence from archived Gen-9 and helper
+inputs, Python orchestration, VM admission and GCC.

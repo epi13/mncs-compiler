@@ -1,8 +1,17 @@
 #!/usr/bin/env bash
 # Qualify the archived route without inheriting installed compiler helpers.
 set -euo pipefail
+variant=subnormal
+receipt=cold-construction
+options=()
+if [[ ${1:-} == --provider-stack ]]; then
+    shift
+    variant=provider-stack
+    receipt=cold-provider-stack
+    options=(--provider-stack)
+fi
 if [[ $# != 2 ]]; then
-    echo "usage: $0 VM NEW_WORK_DIRECTORY" >&2
+    echo "usage: $0 [--provider-stack] VM NEW_WORK_DIRECTORY" >&2
     exit 2
 fi
 vm=$(realpath "$1")
@@ -13,7 +22,7 @@ root="$work/fresh"
 mkdir "$root"
 cp --parents tools/*.py src/compiler/*.mncs bootstrap/stdlib/*.mncs \
     bootstrap/*.json bootstrap/*.c.gz bootstrap/*.inc bootstrap/*.mncs \
-    bootstrap/divmod.patch evidence/gen{9-native-20261225,10-native}/*.json \
+    bootstrap/divmod.patch bootstrap/provider-stack.patch evidence/gen{9-native-20261225,10-native}/*.json \
     artifacts/gen9/compiler.artifact.json.gz "$root/"
 PYTHONPATH=tools python3 -B -s - "$root" <<'PY'
 from pathlib import Path
@@ -28,8 +37,12 @@ for name in b.SOURCE_PARENTS + b.SOURCE_EMITTERS + ("c11_cycles", "specializatio
 PY
 cd "$root"
 unset PYTHONPATH
-python3 -B -s tools/bootstrap_gen10.py --vm "$vm" --work "$work/full"
-cmp "$work/full/proof.json" evidence/gen10-native/cold-construction.json
-cmp "$work/full/"{subnormal,self}/stage3.c
-cmp "$work/full/"{subnormal,self}/stage3.elf
+python3 -B -s tools/bootstrap_gen10.py "${options[@]}" --vm "$vm" --work "$work/full"
+cmp "$work/full/proof.json" "evidence/gen10-native/$receipt.json"
+for file in stage3.c stage3.elf; do
+    cmp "$work/full/$variant/$file" "$work/full/self/$file"
+done
 python3 -B -s tools/check_subnormal.py "$work/full/self/stage3.elf"
+if [[ $variant == provider-stack ]]; then
+    python3 -B -s tools/check_cold_provider.py "$work/full/self/stage3.elf"
+fi
