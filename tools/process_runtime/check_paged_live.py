@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory() as tmp:
         driver = adapted
     cases = ["live", "denied", "unknown", "budget", "cancel"]
     if stream:
-        cases.append("mixed")
+        cases.extend(["mixed", "paired"])
     for case in cases:
         work = root / case
         work.mkdir(mode=0o700)
@@ -48,6 +48,8 @@ with tempfile.TemporaryDirectory() as tmp:
             text = text.replace("[page][pos]", "[0][1151]").replace(
                 "        let page: u64 = (end-1)/4096;\n        let pos: u64 = (end-1)%4096;",
                 "        if x.stdout[0].len != 1152 { return 3; }")
+            if case == "paired":
+                text = text.replace("x.stdout[0].len != 1152", "x.stdout[0].len != 1152 || y.stderr[0].len != 1152")
             if case == "mixed":
                 text = text.replace("        let x:", "        let snap: proc.ProcessPagedObservation = proc.observe_pages(a.handle);\n        let x:")
                 text = text.replace("        if x.stdout[0].len != 1152 { return 3; }\n", "")
@@ -58,6 +60,9 @@ with tempfile.TemporaryDirectory() as tmp:
         raw = bytearray(image.read_bytes())
         image.unlink()
         starts = process_rows(raw, 33)
+        if case == "paired":
+            assert int.from_bytes(raw[44:46], "little") == 32768 + 123
+            assert raw[8:40].hex() == "213d01f0f1a618fe3421917e7d2368fa20d93cecb1a0872e4739dc969c6c2123"
         assert starts and all(raw[i] == 0 for i in starts)
         if stream and case in ("live", "denied", "unknown"):
             assert raw[8:40].hex() == "c0b5ee3139377f489af1e68fd254bd131194112212c972c7a638093d297db0a6"
@@ -88,7 +93,7 @@ with tempfile.TemporaryDirectory() as tmp:
         trace = [e["provenance"] for e in events]
         print(case, raw[8:40].hex(), values, len(events), flush=True)
         assert all(e["target"] == str(target) for e in events)
-        if case in ("live", "mixed"):
+        if case in ("live", "mixed", "paired"):
             extra = 4 if case == "mixed" else 0
             assert values == [0, 20 + extra, 4608]
             assert sum("process_observe:status=Running" in e for e in trace) == 8 + extra

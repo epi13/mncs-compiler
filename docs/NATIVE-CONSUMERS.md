@@ -199,3 +199,25 @@ tools/source_files.c -o files.o. Toolchain differences can change the
 object digest. A new object requires independent qualification and pin
 review. The initial export still requires the compiler parent, Python,
 and archived admission path. This is a link-stage independence result.
+
+### Compact instruction overflow
+
+The source-image builder applies `bootstrap/gen10/compact-literals.patch`
+to the pinned serializer in memory. For compact closures with 129 through
+256 input instructions it counts the surviving instructions before placing
+the argument table. The VM still accepts at most 128 compact instructions
+and the entire image must fit in 4096 bytes. Smaller closures keep their
+existing encoding, even when they contain duplicate literals.
+
+Only integer and byte constants in a verified function's entry block can
+be shared. Their kind, bit width, signedness and immediate must match.
+The first slot dominates all redirected uses. Redirects apply to direct
+operands, argument lists, branches and returns, and reset at each function.
+No effect, arithmetic check or branch is removed. The extra sizing pass
+runs only on overflow. An oversized result fails before publication.
+
+Run `python3 -B tools/check_compact_literals.py "$FILES"` against the
+newly built direct adapter. For the ten historical source-image pins in
+`tools/test_source_image.sh`, use Platform revision `88eb5e0` and set
+`MNCS_DIRECT_FILES=1`. The sealed stream test also exercises combined
+checks on live stdout and stderr lengths.

@@ -29,6 +29,7 @@ def closure(std, sources=False):
             files.append((name, (src / name[3:]).read_bytes()))
         from bootstrap_sources import apply_delta
         files = apply_delta(files, (ROOT / "bootstrap/gen10/stream-intent.patch").read_bytes())
+        files = apply_delta(files, (ROOT / "bootstrap/gen10/compact-literals.patch").read_bytes())
     return files
 
 
