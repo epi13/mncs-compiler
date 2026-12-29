@@ -861,7 +861,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2743,3069 @@
+@@ -2248,3 +2743,3081 @@
          );
      }
  }
@@ -2887,26 +2887,38 @@
 +        return None;
 +    }
 +    let parameter = |id: &String| body.parameters.iter().any(|p| p.id == *id);
++    // Follow immutable projections to a parameter or a single entry-call
++    // result. A row selected by a loop-carried index can change between
++    // visits. Comparing the same SSA spelling alone is not enough there.
 +    let invariant = |id: &String| {
-+        parameter(id)
-+            || def(id).is_some_and(|op| {
-+                (matches!(op.kind, RecordProject { .. })
-+                    && matches!(op.operands.as_slice(),[base] if parameter(base)
-+                        // An entry call produces one immutable record per invocation.
-+                        // Compare projections by that SSA result, never by callee.
-+                        || (blocks.get(&body.entry).and_then(|entry| defining_op(entry, base))
-+                            .is_some_and(|op| matches!(op.kind, Call { .. }))
-+                            && body.blocks.iter().all(|b| match &b.terminator {
-+                                Branch { target, .. } => target != &body.entry,
-+                                ConditionalBranch { then_target, else_target, .. } =>
-+                                    then_target != &body.entry && else_target != &body.entry,
-+                                Return { .. } => true,
-+                                _ => false,
-+                            }))))
-+                    || (matches!(op.kind, SequenceProject { .. })
-+                        && matches!(op.operands.as_slice(), [base, slot] if parameter(base)
-+                            && (parameter(slot) || def(slot).is_some_and(|v| matches!(v.kind, Constant { .. })))))
-+            })
++        let mut current = id;
++        for depth in 0..=16 {
++            if parameter(current) {
++                return true;
++            }
++            let Some(op) = def(current) else { return false };
++            match (&op.kind, op.operands.as_slice()) {
++                (RecordProject { .. }, [base]) => current = base,
++                (SequenceProject { .. }, [base, slot])
++                    if parameter(slot) || def(slot).is_some_and(|v| matches!(v.kind, Constant { .. })) =>
++                {
++                    current = base;
++                }
++                // Two calls with identical operands are still distinct.
++                // Only compare projections rooted at the actual result.
++                (Call { .. }, _) if depth > 0 => {
++                    return blocks.get(&body.entry).and_then(|entry| defining_op(entry, current)).is_some()
++                        && body.blocks.iter().all(|b| match &b.terminator {
++                            Branch { target, .. } => target != &body.entry,
++                            ConditionalBranch { then_target, else_target, .. } =>
++                                then_target != &body.entry && else_target != &body.entry,
++                            Return { .. } | Failure { .. } => true,
++                        });
++                }
++                _ => return false,
++            }
++        }
++        false
 +    };
 +    let same = |x: &String, y: &String| {
 +        invariant(x)
