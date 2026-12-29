@@ -51,7 +51,7 @@
 +                        let relational = match &operation.kind {
 +                            BodyOperationKind::SequenceCopy { src_bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, .. }
 +                                if operation.operands.get(2).and_then(|id| body_sequence_bounds.get(id)) == Some(src_bound) =>
-+                                guarded_sequence_access(body, block, operation_index, operation, src_bound, body_ranges, &body_sequence_bounds, namespace, &function.name),
++                                guarded_sequence_access(self, body, block, operation_index, operation, src_bound, body_ranges, &body_sequence_bounds, namespace, &function.name),
 +                            BodyOperationKind::ViewNarrow {source_cap, new_cap} =>
 +                                narrow_span(body, block, operation, *source_cap, *new_cap, body_ranges,
 +                                            &body_sequence_bounds, namespace, &function.name),
@@ -59,7 +59,7 @@
 +                            | BodyOperationKind::SequenceProject {bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }}
 +                            | BodyOperationKind::SequenceReplace {bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, ..}
 +                                if operation.operands.first().and_then(|id| body_sequence_bounds.get(id)) == Some(bound) =>
-+                                guarded_sequence_access(body, block, operation_index, operation, bound, body_ranges, &body_sequence_bounds, namespace, &function.name),
++                                guarded_sequence_access(self, body, block, operation_index, operation, bound, body_ranges, &body_sequence_bounds, namespace, &function.name),
 +                            _ => None,
 +                        };
                          match &operation.kind {
@@ -861,7 +861,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2743,3093 @@
+@@ -2248,3 +2743,3167 @@
          );
      }
  }
@@ -2758,10 +2758,73 @@
 +    );
 +}
 +
++// A true helper result can connect two projections only when its entire
++// return expression is the equality of that count and this sequence length.
++// Do not infer a relation from names, calls returning inputs, or sibling fields.
++fn returned_length_equality(
++    program: &Program,
++    caller: &crate::FunctionBody,
++    branch: &crate::BodyBlock,
++    condition: &String,
++    truth: bool,
++    sequence: &crate::BodyOperation,
++    bound: &crate::SequenceBound,
++) -> Option<(BodyOperationKind, Vec<SemanticId>)> {
++    use BodyOperationKind::*;
++    let [base] = sequence.operands.as_slice() else { return None };
++    if !matches!(sequence.kind, RecordProject { .. })
++        || !caller.parameters.iter().any(|p| &p.id == base)
++    {
++        return None;
++    }
++    let op = defining_op(branch, condition)?;
++    let call = match (&op.kind, op.operands.as_slice(), truth) {
++        (BooleanNot, [id], false) => defining_op(branch, id)?,
++        (Call { .. }, _, true) => op,
++        _ => return None,
++    };
++    let Call { function, generic_args, instantiation, specialization, .. } = &call.kind else { return None };
++    if call.operands != sequence.operands || !generic_args.is_empty()
++        || instantiation.is_some() || specialization.is_some()
++    {
++        return None;
++    }
++    let mut matches = program.functions.iter().filter(|f|
++        function_id(f.identity_namespace(&program.module), &f.name) == *function);
++    let callee = matches.next()?;
++    let body = callee.body.as_ref()?;
++    let [param] = body.parameters.as_slice() else { return None };
++    let [exit] = body.blocks.as_slice() else { return None };
++    if matches.next().is_some() || exit.id != body.entry || exit.operations.len() > 16
++        || !unique_body_names(body) { return None; }
++    let crate::BodyTerminator::Return { values } = &exit.terminator else { return None };
++    let [result] = values.as_slice() else { return None };
++    let eq = defining_op(exit, result)?;
++    let IntegerCompare { predicate, operand_type } = &eq.kind else { return None };
++    let [a, b] = eq.operands.as_slice() else { return None };
++    if predicate != "eq" || operand_type.signed || operand_type.bits != 64 { return None; }
++    for (value, len) in [(a, b), (b, a)] {
++        let count = defining_op(exit, value)?;
++        let length = defining_op(exit, len)?;
++        if !matches!(length.kind, SequenceLength { bound: ref cap } if cap == bound) { continue; }
++        let [src] = length.operands.as_slice() else { return None };
++        let field = defining_op(exit, src)?;
++        if field.kind != sequence.kind || !matches!(count.kind, RecordProject { .. })
++            || !matches!(field.operands.as_slice(), [id] if id == &param.id)
++            || count.operands != field.operands { return None; }
++        let module = callee.identity_namespace(&program.module);
++        let mut ids = vec![function.clone(), crate::identity::block_id(module, &callee.name, &exit.id)];
++        ids.extend(exit.operations.iter().map(|op| op.identity(module, &callee.name, &exit.id)));
++        return Some((count.kind.clone(), ids));
++    }
++    None
++}
++
 +// A branch edge is a usable premise only when cutting it makes the use
 +// unreachable. Only compare loop-invariant keys across blocks. In particular,
 +// a block parameter may change on a backedge even when its SSA name does not.
 +fn guarded_sequence_access(
++    program: &Program,
 +    body: &crate::FunctionBody,
 +    use_block: &crate::BodyBlock,
 +    operation_index: usize,
@@ -2892,7 +2955,7 @@
 +    // visits. Comparing the same SSA spelling alone is not enough there.
 +    let invariant = |id: &String| {
 +        let mut current = id;
-+        for depth in 0..=16 {
++        for _ in 0..=16 {
 +            if parameter(current) {
 +                return true;
 +            }
@@ -2906,7 +2969,7 @@
 +                }
 +                // Two calls with identical operands are still distinct.
 +                // Only compare projections rooted at the actual result.
-+                (Call { .. }, _) if depth > 0 => {
++                (Call { .. }, _) => {
 +                    return blocks.get(&body.entry).and_then(|entry| defining_op(entry, current)).is_some()
 +                        && body.blocks.iter().all(|b| match &b.terminator {
 +                            Branch { target, .. } => target != &body.entry,
@@ -2924,7 +2987,7 @@
 +        invariant(x)
 +            && (x == y
 +                || matches!((def(x),def(y)),
-+        (Some(l),Some(r)) if l.kind==r.kind && l.operands==r.operands))
++        (Some(l),Some(r)) if !matches!(l.kind, Call { .. }) && l.kind==r.kind && l.operands==r.operands))
 +    };
 +    let constant = |id: &String| match &def(id)?.kind {
 +        Constant { value, ty } if is_unsigned_u64(ty) => u64::try_from(*value).ok(),
@@ -3058,6 +3121,7 @@
 +    // dominates from entry must also dominate from each fresh binding.
 +    // A comparison from a previous iteration cannot guard a new value.
 +    let mut checked_local = false;
++    let mut length_fields = Vec::new();
 +    let mut minimum_length = 0i128;
 +    let mut guards = Vec::new();
 +    let mut evidence = Vec::new();
@@ -3078,6 +3142,14 @@
 +                    };
 +                    if strict && !reaches(Some((&b.id, truth)), true, &mut |_| false) {
 +                        checked_local = true;
++                    }
++                }
++            }
++            if !view {
++                if let Some(source) = def(sequence) {
++                    if let Some((kind, ids)) = returned_length_equality(program, body, b, condition, truth, source, bound) {
++                        length_fields.push(kind);
++                        evidence.extend(ids);
 +                    }
 +                }
 +            }
@@ -3125,7 +3197,9 @@
 +    }
 +    // A lower bound on min(limit, sequence.len) also bounds the actual length.
 +    for &(a, b, strict) in &guards {
-+        if capped(b) {
++        let equivalent = !length_fields.is_empty() && matches!((def(sequence), def(b)),
++            (Some(src), Some(count)) if count.operands == src.operands && length_fields.contains(&count.kind));
++        if capped(b) || equivalent {
 +            let lower = i128::from(constant(a).unwrap_or(0)) + i128::from(strict);
 +            minimum_length = minimum_length.max(lower);
 +        }
@@ -3287,7 +3361,7 @@
 +        ordered && in_source && fits
 +    } else {
 +        match bound {
-+            crate::SequenceBound::Exact(n) => guarded_slot() == Some(true) || guards.iter().any(|&(a, b, strict)| {
++            crate::SequenceBound::Exact(n) => checked_local || guarded_slot() == Some(true) || guards.iter().any(|&(a, b, strict)| {
 +                same(index, a)
 +                    && constant(b)
 +                        .is_some_and(|v| v < u64::from(*n) || (strict && v == u64::from(*n)))

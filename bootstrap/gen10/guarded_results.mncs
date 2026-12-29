@@ -1,0 +1,54 @@
+mncs 0.19;
+module audit.more;
+record C { argv: [byte; up_to 256], count: u64 }
+fn consistent(c: C) -> (result: bool) { return c.count == c.argv.len; }
+fn checked(c: C) -> (result: byte) {
+    if !consistent(c) { return 0; }
+    if c.count < 8 { return 0; }
+    return c.argv[7];
+}
+fn direct(c: C) -> (result: byte) {
+    if !consistent(c) { return 0; }
+    if c.argv.len < 8 { return 0; }
+    return c.argv[7];
+}
+fn forged(c: C) -> (result: byte) {
+    if c.count < 8 { return 0; }
+    return c.argv[7];
+}
+fn get(xs: [byte; up_to 3]) -> (result: [byte; up_to 3]) { return xs; }
+fn after_call(xs: [byte; up_to 3]) -> (result: byte) {
+    let parts: [byte; up_to 3] = get(xs);
+    if parts.len != 3 { return 0; }
+    return parts[2];
+}
+fn short(xs: [byte; up_to 3]) -> (result: byte) {
+    let parts: [byte; up_to 3] = get(xs);
+    if parts.len != 2 { return 0; }
+    return parts[2];
+}
+fn tiny<N: Nat>(xs: [byte; N], i: u64) -> (result: byte) {
+    if i >= xs.len { return 0; }
+    let j: u64 = i + 1;
+    if j >= xs.len { return 0; }
+    let k: u64 = j + 1;
+    if k >= xs.len { return 0; }
+    return xs[k];
+}
+fn two(xs: [byte; 2], i: u64) -> (result: byte) { return tiny<2>(xs,i); }
+fn wrong_record(c: C, other: C) -> (result: byte) {
+    if !consistent(other) { return 0; }
+    if c.count < 8 { return 0; }
+    return c.argv[7];
+}
+fn reversed(c: C) -> (result: byte) {
+    if consistent(c) { return 0; }
+    if c.count < 8 { return 0; }
+    return c.argv[7];
+}
+fn different(xs: [byte; up_to 3], ys: [byte; up_to 3]) -> (result: byte) {
+    let parts: [byte; up_to 3] = get(xs);
+    let other: [byte; up_to 3] = get(ys);
+    if parts.len != 3 { return 0; }
+    return other[2];
+}
