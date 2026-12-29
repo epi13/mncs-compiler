@@ -1,0 +1,44 @@
+mncs 0.19;
+module proofs.index_arithmetic;
+
+fn next_slot(a: [u64; up_to 8], i: u64) -> (result: u64) {
+    let value: u64 = a[i];
+    return value +% (i + 1);
+}
+fn pair(a: [u64; 8], i: u64, j: u64) -> (result: u64) {
+    let left: u64 = a[i];
+    let right: u64 = a[j];
+    return (left +% right) +% (i * j);
+}
+fn after_update(a: [u64; 8], i: u64) -> (result: u64) {
+    let b: [u64; 8] = replace(a, i, 2);
+    return b[0] +% (7 - i);
+}
+fn before(a: [u64; 8], i: u64) -> (result: u64) {
+    let x: u64 = i + 1;
+    return x +% a[i];
+}
+fn other(a: [u64; 8], i: u64, j: u64) -> (result: u64) {
+    let value: u64 = a[i];
+    return value +% (j + 1);
+}
+fn underflow(a: [u64; 8], i: u64) -> (result: u64) {
+    let value: u64 = a[i];
+    return value +% (6 - i);
+}
+fn bypass(a: [u64; 8], i: u64, flag: bool) -> (result: u64) {
+    if flag { return a[i]; }
+    return i + 1;
+}
+fn next_access(a: [u64; 8], i: u64) -> (result: u64) {
+    let value: u64 = a[i];
+    return value +% a[i + 1];
+}
+
+fn edge() -> (result: u64) { return next_slot([9], 0); }
+fn product() -> (result: u64) { return pair([0; 8], 7, 6); }
+fn changed() -> (result: u64) { return after_update([1; 8], 7); }
+fn past() -> (result: u64) { return next_access([0; 8], 7); }
+fn short() -> (result: u64) { return next_slot([], 0); }
+fn wrap() -> (result: u64) { return underflow([0; 8], 7); }
+fn skipped() -> (result: u64) { return bypass([0; 8], 18446744073709551615, false); }

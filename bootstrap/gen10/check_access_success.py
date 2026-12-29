@@ -78,3 +78,40 @@ check("access_order",
            too_far=None, add_edge=None, sub_edge=None,
            overflow="integer add overflow", underflow="integer sub overflow"))
 print("Verified 48 bounds obligations, 13 results and 21 retained traps")
+
+# A proven increment does not prove the following access. Every earlier
+# dynamic read or update used as an arithmetic premise must remain checked.
+check("index_arithmetic",
+      dict(next_slot=[None], pair=[None, None], after_update=[None],
+           before=[None], other=[None], underflow=[None], bypass=[None],
+           next_access=[None, None]),
+      dict(edge=10, product=42, changed=1, past=None, short=None,
+           wrap="integer sub overflow", skipped="integer add overflow"))
+
+
+def arithmetic(source, expected):
+    rows = run(source, "obligations")["obligations"]
+    for name, count in expected.items():
+        group = [r for r in rows if r["subject"].split("::")[1] == name]
+        row, = [r for r in group if "integer-overflow:" in r["identity"]
+                and "explicit-Wrapping" not in r["method"]]
+        if not count:
+            if row["status"] != "UNKNOWN" or not row.get("fallback"):
+                raise SystemExit(("unsafe arithmetic", row))
+            continue
+        checks = sorted((r for r in group if "sequence-index-bounds:" in r["identity"]
+                         or "sequence-replace-bounds:" in r["identity"]),
+                        key=lambda r: int(unquote(r["subject"]).split("$")[-1]))
+        premises = [r["subject"] for r in checks[:count]]
+        if (len(premises) != count or row["status"] != "PASS" or row.get("fallback")
+                or row["freshness"] != "current" or row["dependencies"][2:] != premises
+                or any(r["status"] != "UNKNOWN" or not r.get("fallback") for r in checks)):
+            raise SystemExit(("incorrect access dependencies", row, checks))
+
+
+root = Path(__file__).parent
+arithmetic(root / "index_arithmetic.mncs",
+           dict(next_slot=1, pair=2, after_update=1, next_access=1,
+                before=0, other=0, underflow=0, bypass=0))
+arithmetic(root / "library/spatial/grid.mncs", dict(grid_query=1))
+print("Verified arithmetic after successful indexing and retained grid bounds")

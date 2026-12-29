@@ -584,6 +584,15 @@ Across blocks, any successful access establishes that index zero fits.
 An access at a literal slot also covers an index whose current range
 is nonnegative and ends at or below that slot.
 
+A successful checked read or functional update also bounds its actual
+unsigned 64-bit index below the sequence capacity for subsequent checked
+addition, subtraction and multiplication in the same block. Each used
+access is an explicit proof dependency. For example, after reading
+`offsets[cell]` from 257 entries, `cell + 1` cannot overflow, but it
+can equal 257. The following access still needs a bounds check. This
+local proof examines at most 512 preceding operations in functions with
+at most 128 blocks and requires unique value names.
+
 For cross-block identity comparisons, the index and destination must be immutable function inputs
 or direct field projections of those inputs. The compiler searches from
 entry, stopping each path at a sufficient checked access. It accepts the
