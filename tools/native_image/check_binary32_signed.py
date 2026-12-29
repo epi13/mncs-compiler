@@ -65,7 +65,7 @@ def cases():
         lambda a, b: rounded(a + b) / rounded(a + b) if a >= 0 and b <= 0 else a, 3
 
 
-def check(compiler, root, baseline, products=False):
+def check(compiler, root, baseline, products=False, orders=False):
     words = [0xbf800001, 0xbf7fffff, 0xbf000000, 0x80000001, 0xff7fffff, 0x7f7fffff]
     suite = cases
     if products:
@@ -73,6 +73,10 @@ def check(compiler, root, baseline, products=False):
         # Squares straddling half the minimum subnormal and the overflow boundary.
         words += [0x19ffffff, 0x1a000000, 0x1a000001, 0x9a000000, 0x9a000001,
                   0x5f3504f2, 0x5f3504f3, 0x5f7fffff, 0x5f800000, 0xdf800000]
+    if orders:
+        from order_cases import cases as suite
+        words += [0, 0x80000000, 1, 0x007fffff, 0x00800000, 0x3f800000,
+                  0x3f800001, 0xbf800000, 0x80800000, 0x807fffff]
     vectors = list(inputs()) + [struct.pack("<II", a, b) for a, b in product(words, repeat=2)]
     rows = {}
     for key, body, evaluate, expected_guards in suite():
@@ -109,7 +113,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path)
     parser.add_argument("--baseline", action="store_true")
-    parser.add_argument("--products", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--products", action="store_true")
+    mode.add_argument("--orders", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
-        print(json.dumps(check(args.compiler.resolve(), Path(folder), args.baseline, args.products), indent=2))
+        print(json.dumps(check(args.compiler.resolve(), Path(folder), args.baseline, args.products, args.orders), indent=2))

@@ -10,7 +10,16 @@ use mncs.compiler.elf64_leaf.v1 as elf;
 
 // Linux AMD64 scalar filters. Slots are four bytes, with offsets in
 // 0..124 so the stack addressing disp8 never changes sign.
-record Code { data: [byte;4096], n: u64, live: [byte;32], ok: bool }
+// Each row describes comparisons on this path only. A zero cell means
+// unknown, 1 means <= and 2 means <. A positional copy keeps the same
+// origin as its immutable source, even across multiple block transfers.
+record Order { cells: [byte;1024], origins: [u64;32] }
+fn origin(o: Order, id: u64) -> (result: u64) {
+    if o.origins[id] == 0 { return id; }
+    return o.origins[id]-1;
+}
+record PathFacts { live: [byte;32], order: Order }
+record Code { order: Order, data: [byte;4096], n: u64, live: [byte;32], ok: bool }
 fn append(s: Code, bytes: [byte; up_to 64]) -> (result: Code) {
     if !s.ok || s.n + bytes.len > 4096 { return Code { ..s, ok: false }; }
     return Code { ..s, data: copy_span(s.data,s.n,bytes,0,bytes.len), n: s.n + bytes.len };
@@ -35,7 +44,7 @@ fn input(s: Code, v: vm.VmValue, i: u64) -> (result: Code) {
 record Inputs { rest: vm.VmValueList, code: Code }
 fn start(values: vm.VmValueList) -> (result: Code) {
     let p: image.Params = image.params(values,true);
-    let bad: Code = Code { data: [0;4096], n: 176, live: [0;32], ok: false };
+    let bad: Code = Code { order: Order { cells: [0;1024], origins: [0;32] }, data: [0;4096], n: 176, live: [0;32], ok: false };
     if !p.ok || p.n == 0 || p.n > 16 { return bad; }
     let n: byte = (p.n*4) as byte;
     // Reserve 32 words, read the complete argument vector or exit 1.
@@ -214,6 +223,24 @@ fn arithmetic(op: u64, same: bool, a: byte, b: byte) -> (result: Fact) {
     if x <= 127 && y <= 127 { return bound(select(x > y,x,y) + 1); }
     return unknown;
 }
+// For 0 <= x <= y or y <= x <= 0, the rounded quotient lies in
+// [0,1] after a successful division. A weak comparison admits 0/0.
+fn quotient(s: Code, left: u64, right: u64) -> (result: Fact) {
+    let a: byte = s.live[left];
+    let b: byte = s.live[right];
+    let x: u64 = origin(s.order,left);
+    let y: u64 = origin(s.order,right);
+    let up: byte = s.order.cells[32*x+y];
+    let down: byte = s.order.cells[32*y+x];
+    if x == y || (up != 0 && down != 0) {
+        return Fact { tag: 4, check: !nonzero(a) && !nonzero(b) };
+    }
+    if (up != 0 && nonnegative(a)) || (down != 0 && nonpositive(a)) {
+        let strict: bool = (up == 2 && nonnegative(a)) || (down == 2 && nonpositive(a));
+        return Fact { tag: 145, check: !strict && !nonzero(a) && !nonzero(b) };
+    }
+    return arithmetic(4,false,a,b);
+}
 fn guard(s: Code, needed: bool) -> (result: Code) {
     if needed { return finite(s); }
     return s;
@@ -235,7 +262,7 @@ fn instruction(s: Code, x: vm.VmInstruction) -> (result: Code) {
         // ADDSS, SUBSS, MULSS or DIVSS. Round at every SSA operation.
         let ins: [byte;4] = [88,92,89,94];
         let calc: Code = append(lhs,[243,15,ins[op-1],68,36,at,102,15,126,192]);
-        let fact: Fact = arithmetic(op,left == right,s.live[left],s.live[right]);
+        let fact: Fact = select(op == 4,quotient(s,left,right),arithmetic(op,left == right,s.live[left],s.live[right]));
         let checked: Code = guard(calc,fact.check);
         let saved: Code = append(checked,[137,68,36,dst]);
         return Code { ..saved, live: replace(s.live,x.result,fact.tag) };
@@ -274,7 +301,8 @@ fn transfer(s: Code, src: u64, dst: vm.VmValue) -> (result: Code) {
     let tag: byte = s.live[src];
     if s.live[dst.id] != 0 || !((number(tag) && scalar(dst.ty)) || (tag == 2 && dst.ty.kind == 1)) { return bad; }
     let moved: Code = append(load(s,src),[137,68,36,(dst.id*4) as byte]);
-    return Code { ..moved, live: replace(s.live,dst.id,tag) };
+    let aliases: Order = Order { ..s.order, origins: replace(s.order.origins,dst.id,origin(s.order,src)+1) };
+    return Code { ..moved, live: replace(s.live,dst.id,tag), order: aliases };
 }
 fn bind(s: Code, ids: ssa.IdList, params: vm.VmValueList) -> (result: Code) {
     let args: image.Args = image.collect(ids);
@@ -298,14 +326,14 @@ fn bind(s: Code, ids: ssa.IdList, params: vm.VmValueList) -> (result: Code) {
 }
 // Emit each path independently. A pending false edge owns the facts at
 // its branch, never the facts established while emitting the true arm.
-enum Pending { Done, Later { target: u64, args: ssa.IdList, base: u64, facts: [byte;32], tail: Pending } }
+enum Pending { Done, Later { target: u64, args: ssa.IdList, base: u64, facts: PathFacts, tail: Pending } }
 record Flow { code: Code, block: u64, args: ssa.IdList, stack: Pending, done: bool }
 fn reject_flow(f: Flow) -> (result: Flow) {
     return Flow { ..f, code: Code { ..f.code, ok: false } };
 }
 // Only a comparison defining this exact condition in this block can
 // narrow its inputs. A forwarded Boolean alone carries no provenance.
-fn refine(b: vm.VmBlock, c: u64, facts: [byte;32], truth: bool) -> (result: [byte;32]) {
+fn refine(b: vm.VmBlock, c: u64, facts: PathFacts, truth: bool) -> (result: PathFacts) {
     iterate i up_to 32 carrying rest: vm.VmInstructionList = b.instructions {
         if vm.vm_inst_list_empty(rest) { return facts; }
         let hit: bool = match rest { VINil => false, VICons { head: h, tail: t } => h.result == c && h.opcode == 28 };
@@ -316,28 +344,43 @@ fn refine(b: vm.VmBlock, c: u64, facts: [byte;32], truth: bool) -> (result: [byt
     }
     return facts;
 }
-fn refine_pair(h: vm.VmInstruction, facts: [byte;32], truth: bool) -> (result: [byte;32]) {
+fn refine_pair(h: vm.VmInstruction, facts: PathFacts, truth: bool) -> (result: PathFacts) {
     let args: image.Args = image.collect(h.inputs);
     let x: u64 = args.ids[0];
     let y: u64 = args.ids[1];
     if x >= 32 || y >= 32 || x == y { return facts; }
-    let l: byte = narrow(facts[x],facts[y],h.op_code,true,truth);
-    let r: byte = narrow(facts[y],facts[x],h.op_code,false,truth);
-    return replace(replace(facts,x,l),y,r);
+    let l: byte = narrow(facts.live[x],facts.live[y],h.op_code,true,truth);
+    let r: byte = narrow(facts.live[y],facts.live[x],h.op_code,false,truth);
+    let o: Order = facts.order;
+    let a: u64 = origin(o,x);
+    let b: u64 = origin(o,y);
+    let op: u64 = h.op_code;
+    let equal: bool = (op == 1 && truth) || (op == 2 && !truth);
+    let below: bool = (op == 3 || op == 4) == truth;
+    let strict: bool = (op == 3 || op == 5) == truth;
+    let xy: u64 = 32*a+b;
+    let yx: u64 = 32*b+a;
+    let at: u64 = select(below,xy,yx);
+    let tag: byte = select(strict,2,1) as byte;
+    let cells: [byte;1024] = select(equal,replace(replace(o.cells,xy,1),yx,1),
+        select(op > 2 && tag > o.cells[at],replace(o.cells,at,tag),o.cells));
+    return PathFacts { live: replace(replace(facts.live,x,l),y,r), order: Order { ..o, cells: cells } };
 }
 fn split(f: Flow, b: vm.VmBlock, c: u64, y: u64, a: ssa.IdList, n: u64, e: ssa.IdList) -> (result: Flow) {
     if c >= 32 { return reject_flow(f); }
     if f.code.live[c] != 2 { return reject_flow(f); }
     let j: Code = append(f.code,[131,124,36,(c*4) as byte,0,15,132,0,0,0,0]);
-    return Flow { ..f, code: Code { ..j, live: refine(b,c,j.live,true) }, block: y, args: a,
-        stack: Pending.Later { target: n, args: e, base: j.n, facts: refine(b,c,j.live,false), tail: f.stack } };
+    let prior: PathFacts = PathFacts { live: j.live, order: j.order };
+    let yes: PathFacts = refine(b,c,prior,true);
+    return Flow { ..f, code: Code { ..j, live: yes.live, order: yes.order }, block: y, args: a,
+        stack: Pending.Later { target: n, args: e, base: j.n, facts: refine(b,c,prior,false), tail: f.stack } };
 }
-fn resume(f: Flow, target: u64, args: ssa.IdList, base: u64, facts: [byte;32], tail: Pending) -> (result: Flow) {
+fn resume(f: Flow, target: u64, args: ssa.IdList, base: u64, facts: PathFacts, tail: Pending) -> (result: Flow) {
     let s: Code = f.code;
     if !s.ok || base < 187 || base > s.n { return reject_flow(f); }
     let distance: u64 = s.n - base;
     let low: [byte;4096] = replace(s.data,base-4,(distance % 256) as byte);
-    let fixed: Code = Code { ..s, data: replace(low,base-3,(distance / 256) as byte), live: facts };
+    let fixed: Code = Code { ..s, data: replace(low,base-3,(distance / 256) as byte), live: facts.live, order: facts.order };
     return Flow { ..f, code: fixed, block: target, args: args, stack: tail };
 }
 fn finish(f: Flow) -> (result: Flow) {

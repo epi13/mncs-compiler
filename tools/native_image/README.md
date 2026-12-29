@@ -1155,3 +1155,24 @@ overflow. Each square still needs its own check unless an earlier bound
 proves it finite. The tests cover both sides of the tie at 2^-150 and
 products near overflow. They compare output bytes and exit codes and
 count the static guards in each generated executable.
+
+### Ordered binary32 quotients
+
+The native constructor tracks strict and weak comparisons between
+immutable scalar values. Positional block arguments keep their original
+identity. Each pending branch preserves its own ordering facts.
+
+On a path where `0 <= a < b` or `b < a <= 0`, the quotient `a / b`
+is finite and rounds into [0, 1]. Weak ordering alone still admits
+division by zero. After a successful division, either ordering allows
+multiplication by any finite factor. A tiny quotient may round to zero,
+so dividing the result by itself still needs a check.
+
+For the [order replay](../../evidence/gen10-native/binary32-orders.json)
+build BASELINE from compiler `38094e6` and CURRENT with the same
+subnormal parent. From the compiler root run
+
+```sh
+python3 -B tools/native_image/check_binary32_signed.py "$BASELINE" --orders --baseline
+python3 -B tools/native_image/check_binary32_signed.py "$CURRENT" --orders
+```

@@ -86,3 +86,15 @@ fell from 109 to 96. The 800-run arithmetic matrix retained its prior
 digest and 220 traps. The [pinned VM comparison](../evidence/gen10-native/binary32-ranges.json)
 again disagreed on ten binary32 cases and agreed on ten binary64
 controls. CP-0043 remains open for the generic VM and GPU paths.
+
+## Branch-local quotient bounds
+
+The [ordered division replay](../evidence/gen10-native/binary32-orders.json)
+covers strict and weak comparisons in both operand orders and branch
+polarities. The Linux AMD64 constructor now tracks ordering across block
+arguments. It preserves checks for possible zero divisors and does not
+assume that a rounded quotient remains nonzero. The 27 programs produced
+18,360 matching results including 3,916 traps. Static finiteness checks
+fell from 86 to 69. The product, signed and predicate replays matched
+their previous case records. The earlier pinned VM differential remains
+unchanged and CP-0043 remains open for generic VM and GPU support.
