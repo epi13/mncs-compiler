@@ -807,3 +807,33 @@ The allocation uses physical words. Each repeated payload needs two header
 words and one data word. A normal payload needs one header word plus its
 contents. The destination must follow all captured sources so a forward
 copy cannot overwrite unread data.
+
+### Nominal index construction memory
+
+The optional row-index successor builds the same 64 collision lists in the
+same order. It carries eight row handles and freezes the directory once per
+index. The pinned checkout copied the directory for every reference inserted.
+The source fragment replaces the builder in the verified declaration module.
+The rebuild driver checks both source digests before invoking the parent.
+
+From the compiler root, use the checkout parent, the VM from its receipt and
+the three standard library modules at mncs-stdlib revision f04c01f.
+
+```sh
+python3 tools/rebuild_decimal.py --row-index --seed "$CHECKOUT_ELF" \
+  --vm "$VM" --std "$STDLIB/library/std" --work "$NEW_DIRECTORY"
+```
+
+The driver requires equal generated C and executable hashes across the first
+two builds and identical second and third receipts before writing proof.json.
+The [memory measurements](../../evidence/gen10-native/row-index-memory.json)
+cover the native compiler process only. GNU time measured one run per input
+and compiler on Linux x86-64. Each pair used identical requests and returned
+byte-identical wire data.
+
+| Input | Checkout peak KiB | Row-index peak KiB | Output bytes |
+| --- | ---: | ---: | ---: |
+| Proven native constructor | 7,079,020 | 6,157,436 | 151,595,086 |
+| Successor's own sources | 6,563,120 | 5,735,912 | 141,292,409 |
+
+Packaging, VM admission and the host C toolchain remain separate stages.

@@ -160,14 +160,38 @@ def self_inputs(seed, vm, std, checkout=False):
     return proof, sources, expected
 
 
-def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False, paged_index=False, checkout=False):
+def row_index_sources(sources):
+    """Keep the verified checkout reproducible while building its successor."""
+    parent = json.loads(gen9.CHECKOUT.read_bytes())["stages"][1]["closure"]
+    if [[label, gen9.digest(data)] for label, data in sources] != parent:
+        raise ValueError("row-index parent source drift")
+    fragment = (gen9.ROOT / "bootstrap/nominal_rows.mncs.inc").read_bytes()
+    result = []
+    for label, data in sources:
+        if label == "05_decl.mncs":
+            start = data.index(b"record NB64Build")
+            end = data.index(b"fn nominal_identity_at_ctx", start)
+            data = data[:start] + fragment + data[end:]
+            if gen9.digest(data) != "033930f27a62081b1f629dcdb23056d28f4c8c6d727ce3bf6f771d687bc6a0cd":
+                raise ValueError("row-index successor source drift")
+        result.append((label, data))
+    return result
+
+
+def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False, paged_index=False, checkout=False, row_index=False):
     base = gen9.GEN10
-    if self_rebuild or paged_index or checkout:
+    if self_rebuild or paged_index or checkout or row_index:
         proof, sources, expected = self_inputs(seed, vm, std, checkout)
         entry = expected["target"]
         base = gen9.DIVMOD
         schema = "mncs.compiler.divmod-self-rebuild/1"
-        if expected["elf_sha256"] == gen9.CHECKOUT_SHA256:
+        if row_index:
+            if expected["elf_sha256"] != gen9.CHECKOUT_SHA256:
+                raise ValueError("row-index construction requires the checkout parent")
+            sources = row_index_sources(sources)
+            base = gen9.CHECKOUT
+            schema = "mncs.compiler.row-index-rebuild/1"
+        elif expected["elf_sha256"] == gen9.CHECKOUT_SHA256:
             if paged_index:
                 raise ValueError("paged-index construction requires the divmod parent")
             base = gen9.CHECKOUT
@@ -195,11 +219,11 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False
         schema = f"mncs.compiler.{variant}-rebuild/1"
     work.mkdir(parents=True, exist_ok=False)
     stages = []
-    names = ["first", "second", "third"] if checkout else ["first", "second"]
+    names = ["first", "second", "third"] if checkout or row_index else ["first", "second"]
     for index, name in enumerate(names):
         folder = work / name
         folder.mkdir()
-        if (paged_index or checkout) and name == "first":
+        if (paged_index or checkout or row_index) and name == "first":
             result = gen9.build(sources, entry, seed, vm, folder / "compiler.json", gen10=True)
         elif self_rebuild:
             compiler = seed if name == "first" else work / "first/stage3.elf"
@@ -222,7 +246,7 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False
     for key in ("closure", "target", "c_sha256", "elf_sha256"):
         if stages[0][key] != stages[1][key]:
             raise ValueError("fixed point mismatch: " + key)
-    if checkout and stages[1] != stages[2]:
+    if (checkout or row_index) and stages[1] != stages[2]:
         raise ValueError("successor receipt mismatch")
     receipt = dict(
         schema=schema,
@@ -245,6 +269,8 @@ if __name__ == "__main__":
     variants.add_argument("--paged-index", action="store_true")
     variants.add_argument("--checkout", action="store_true",
                           help="compile current sources and compare two successive rebuilds")
+    variants.add_argument("--row-index", action="store_true",
+                          help="build the row-directory successor from the pinned checkout")
     variants.add_argument("--transport", action="store_true",
                           help="reproduce the native helper set from checked MNCS sources")
     args = vars(parser.parse_args())
