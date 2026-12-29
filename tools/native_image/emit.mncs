@@ -713,7 +713,13 @@ fn send_result(s: Code, src: u64, shape: [byte;97]) -> (result: Code) {
 }
 
 fn instruction(f: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64, result_base: u64, bound: u64) -> (result: Flow) {
-    if x.opcode == 16 || x.opcode == 19 { return Flow { ..f, code: construct(f.code,p,x,slots) }; }
+    if x.opcode == 16 || x.opcode == 19 {
+        let built: Code = construct(Code { ..f.code, used: result_base },p,x,slots);
+        // A literal placed below another live view must not lower the
+        // high-water mark for the next allocation or transfer.
+        let high: u64 = select(built.used < f.code.used,f.code.used,built.used);
+        return Flow { ..f, code: Code { ..built, used: high } };
+    }
     if x.opcode == 14 || x.opcode == 15 || x.opcode == 18 { return Flow { ..f, code: project(f.code,x,slots,bound) }; }
     if x.opcode != 13 { return Flow { ..f, code: lower(f.code,x,slots) }; }
     if x.aux <= f.owner || x.aux >= p.function_count || x.arg_count > 64
@@ -955,10 +961,19 @@ fn occupied(s: Code, t: Lifetimes, id: u64, at: u64) -> (result: u64) {
     return ((one << n)-1) << a.base;
 }
 
-fn call_destination(f: Flow, t: Lifetimes, b: bc.BlockDef, p: bc.VmProgram, j: u64, x: bc.InstrDef) -> (result: u64) {
+fn destination_width(f: Flow, x: bc.InstrDef) -> (result: u64) {
+    if x.opcode == 13 && x.aux < 8 { return f.results[x.aux][96] as u64; }
+    if x.opcode == 19 && x.result_ty.kind == 4 { return x.arg_count; }
+    return 0;
+}
+
+fn aggregate_destination(f: Flow, t: Lifetimes, b: bc.BlockDef, p: bc.VmProgram, j: u64, x: bc.InstrDef) -> (result: u64) {
     let s: Code = f.code;
-    if !t.ok || x.opcode != 13 || x.aux >= 8 || !s.ok { return s.used; }
-    let n: u64 = f.results[x.aux][96] as u64;
+    if !t.ok || !s.ok { return s.used; }
+    // A flat byte literal stores one word per operand, including one
+    // for a compact repeat. Nested rows and records may add headers
+    // and payloads, so their operand count is not a reservation size.
+    let n: u64 = destination_width(f,x);
     if n == 0 || n > 48 || s.used+n <= 48 { return s.used; }
     iterate k up_to 64 carrying params: u64 = 0 {
         next params = params | occupied_param(s,t,b,k,j+1);
@@ -1159,7 +1174,7 @@ fn block_body(initial: Flow, p: bc.VmProgram, i: u64, slots: u64, t: Lifetimes) 
         let x: bc.InstrDef = local_instruction(state.code,p.instrs[b.instr_start+j]);
         let trimmed: Code = trim_tail(state.code,t,b,p,j,x.opcode);
         let ready: Flow = Flow { ..state, code: trimmed };
-        next step = range_step(step,ready,p,x,slots,call_destination(ready,t,b,p,j,x));
+        next step = range_step(step,ready,p,x,slots,aggregate_destination(ready,t,b,p,j,x));
     }
     return terminate(step.flow,p,i,slots,step.facts);
 }

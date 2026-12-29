@@ -418,7 +418,13 @@ class SelfRebuild(unittest.TestCase):
         current = json.loads(gen9.CHECKOUT.with_name("constructor-residues.json").read_bytes())
         self.assertEqual(current["prior_replay"], report["qualification"])
         self.assertEqual(current["returns"], report["returns"])
-        for path, expected in {**report["inputs"], **current["inputs"]}.items():
+        latest = json.loads(gen9.CHECKOUT.with_name("constructor-literals.json").read_bytes())
+        self.assertEqual(set(latest["inputs"]), {
+            "tools/native_image/emit.mncs", "tools/native_image/check_returns.py",
+            "tests/fixtures/native_literal_gap.mncs", "evidence/gen10-native/constructor-residues.json",
+        })
+        self.assertEqual(latest["before"], current["inputs"]["tools/native_image/emit.mncs"])
+        for path, expected in {**report["inputs"], **current["inputs"], **latest["inputs"]}.items():
             self.assertEqual(gen9.digest((gen9.ROOT / path).read_bytes()), expected)
         linker = (gen9.ROOT / "tools/native_image/link_standalone.sh").read_text()
         self.assertIn(report["project"]["translation_unit"], linker)
@@ -433,6 +439,27 @@ class SelfRebuild(unittest.TestCase):
             for row in rows:
                 self.assertEqual(row["baseline"] - row["proven"], saved)
                 self.assertEqual((row["runs"], row["traps"]), (353, traps))
+
+    def test_literal_gap_preserves_live_snapshots_and_range_qualification(self):
+        report = json.loads(gen9.CHECKOUT.with_name("constructor-literals.json").read_bytes())
+        prior = json.loads(gen9.CHECKOUT.with_name("constructor-residues.json").read_bytes())
+        for key in ("parent", "files", "vm_source", "qualification"):
+            self.assertEqual(report[key], prior[key])
+        for key in ("closure", "emitter_closure"):
+            expected = [
+                [name, report["inputs"]["tools/native_image/emit.mncs"] if name == "29_emit.mncs" else pin]
+                for name, pin in prior[key]
+            ]
+            self.assertEqual(report[key], expected)
+        self.assertEqual(report["prior_returns"], prior["returns"])
+        self.assertEqual(report["formats"], ["standard", "compact"])
+        self.assertEqual(report["literal_gap"]["comparisons_per_execution"], 737)
+        self.assertEqual(report["literal_gap"]["short_inputs"], 16)
+        self.assertEqual(report["literal_full"]["refused"], [True, True])
+        self.assertEqual(report["literal_gap"]["elf"],
+                         "fb494a9b6783f6b820ee9a382a9ada8e462f3b9e4a664cbf12274c1b8ad747de")
+        linker = (gen9.ROOT / "tools/native_image/link_standalone.sh").read_text()
+        self.assertIn(report["project"]["translation_unit"], linker)
 
     def test_forward_range_transfer_pins_and_controls(self):
         report = json.loads(gen9.CHECKOUT.with_name("constructor-edges.json").read_bytes())

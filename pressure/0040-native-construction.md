@@ -327,3 +327,19 @@ and live projected-field cases. Four simultaneously live 16-word
 results still fail. The [receipt](../evidence/gen10-native/constructor-gaps.json)
 records the constructor and file adapter. Interior placement for other
 operations, relocation, larger frames and bootstrap independence remain open.
+
+### Reusing interior storage for flat byte literals
+
+The retry path can now place a flat byte sequence in an expired interior
+span. A literal reserves one physical word per operand. A compact repeat
+has a single operand regardless of its logical length. The live extent
+above the selected gap survives subsequent allocations. Nested rows and
+records keep their existing placement because their headers and payloads
+can exceed the operand count.
+
+In `tests/fixtures/native_literal_gap.mncs`, the first and third 16-word
+results remain live while a new literal replaces the middle result.
+Keeping the middle result live too must refuse the same allocation.
+Run `tools/native_image/check_returns.py` with the files compiler, default
+emitter and `--proven-emitter` for both standard and compact forms. This
+still uses the pinned parent to build the source constructor.

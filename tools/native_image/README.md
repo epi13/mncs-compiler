@@ -769,3 +769,23 @@ The pin is the expected image payload SHA-256 from the two-stage receipt.
 The constructor compiles and checks the image in memory before publishing a
 new ELF. Execution needs no helper on PATH. Building the constructor still
 uses a parent compiler, Python packaging, VM admission and a C toolchain.
+
+### Flat byte literals under aggregate pressure
+
+The standard and compact return gates compile `native_literal_gap.mncs`
+with the independent files compiler. The middle snapshot expires before
+a 16-byte literal is constructed. Its two neighbors survive the write.
+For an independent source replay, use the range-proving constructor from
+the range build above with a fresh destination.
+
+```sh
+env PATH='' ./exports/ranges/constructor tests/fixtures/native_literal_gap.mncs \
+    mncs:0.2:function:mncs.compiler.live.native_literal_gap::literal_gap \
+    35880900fdad5203e9db2255d24d24c8d5f125afcab606649d450aee508955f8 ./literal.elf
+echo '91da470de79cd8d0a1d1361aaf993b8772456b04e3ce91f290aed6bcf522a5a8  literal.elf' | sha256sum -c -
+```
+
+The range-proving ELF is 1831 bytes. Default lowering produces 1931
+bytes. The `literal_full` control keeps the middle snapshot live and
+must return status 4 without publishing a file even with its correct
+pin `3819d9f60ac77972d31b4ddd0f5897b834124c4b692331b4331eaa5cf43017d1`.

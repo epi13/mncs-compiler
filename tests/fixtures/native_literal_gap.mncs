@@ -1,0 +1,23 @@
+mncs 0.19;
+module mncs.compiler.live.native_literal_gap;
+
+fn fill(x: u64) -> (result: [byte;16]) {
+    return [x as byte;16];
+}
+
+fn literal_gap(a: u64, b: u64) -> (result: u64) {
+    let x: [byte;16] = fill(a);
+    let y: [byte;16] = fill(b);
+    let z: [byte;16] = fill(a ^ b);
+    let first: u64 = y[7] as u64;
+    let w: [byte;16] = [a as byte,1,2,3,4,5,6,7,8,9,10,11,12,13,14,b as byte];
+    return first *% 31 +% (x[3] as u64) *% 17 +% (z[12] as u64) *% 5 +% (w[15] as u64) +% (w[0] as u64);
+}
+
+fn literal_full(a: u64, b: u64) -> (result: u64) {
+    let x: [byte;16] = fill(a);
+    let y: [byte;16] = fill(b);
+    let z: [byte;16] = fill(a ^ b);
+    let w: [byte;16] = [a as byte,1,2,3,4,5,6,7,8,9,10,11,12,13,14,b as byte];
+    return (y[7] as u64) +% (x[3] as u64) +% (z[12] as u64) +% (w[15] as u64);
+}
