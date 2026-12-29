@@ -261,6 +261,13 @@ both signed zeros from the divisor. The original check remains independent.
 Underflow can still produce a zero quotient, and later operations must prove
 their own result fits even when both operands are finite.
 
+On one block visit, repeating a checked binary64 operation on the same SSA
+inputs can cite the first successful check. Addition and multiplication
+also allow reversed operands. Reversing subtraction preserves finiteness
+under round-to-nearest, but the result and signed zero are evaluated in
+source order. Division always requires the original operand order. The
+proof table is local to the block and never crosses a branch or loop edge.
+
 A nonnegative integer AND mask bounds the result. Existing interval arithmetic
 can propagate that bound through addition, subtraction and multiplication when
 the result fits. An index passes only when the entire interval fits the exact

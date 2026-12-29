@@ -250,12 +250,22 @@ print("Verified 19 floating selection obligations, seven results and six traps")
 
 # Reuse only an earlier successful check on the same block visit.
 reuse = source.with_name("finite_reuse.mncs")
-checks = floats(read("obligations", reuse)["obligations"])
+reuse_records = read("obligations", reuse)["obligations"]
+checks = floats(reuse_records)
+verified = subprocess.run([cli, "verify", reuse], capture_output=True, timeout=120)
+if verified.returncode != 1 or Counter(
+    (r["obligation"], r["status"]) for r in json.loads(verified.stdout)
+) != Counter((r["identity"], r["status"]) for r in reuse_records):
+    raise SystemExit("Verifier disagrees with repeated arithmetic obligations")
 expected = Counter({
     ("roots", "UNKNOWN"): 5, ("roots", "PASS"): 2,
     ("product", "UNKNOWN"): 1, ("product", "PASS"): 1,
     ("changed", "UNKNOWN"): 2, ("reversed", "UNKNOWN"): 2,
     ("branch", "UNKNOWN"): 2,
+    ("swapped_changed", "UNKNOWN"): 2,
+    ("swapped_add", "UNKNOWN"): 1, ("swapped_add", "PASS"): 1,
+    ("swapped_sub", "UNKNOWN"): 1, ("swapped_sub", "PASS"): 1,
+    ("swapped_mul", "UNKNOWN"): 1, ("swapped_mul", "PASS"): 1,
 })
 if Counter((r["subject"].split("::")[1], r["status"]) for r in checks) != expected:
     raise SystemExit(f"Unexpected repeated arithmetic checks {checks}")
@@ -273,6 +283,11 @@ with tempfile.TemporaryDirectory() as tmp:
         ("reversed", [0.0, 1.0], "div"),
         ("changed", [1e200, 1e200], "mul"),
         ("product", [1e308, 2.0], "mul"),
+        ("swapped_add", [1e308, 1e308], "add"),
+        ("swapped_sub", [1e308, -1e308], "sub"),
+        ("swapped_mul", [1e308, 2.0], "mul"),
+        ("swapped_changed", [1e308, -1e308], "sub"),
+        ("reversed", [1e-308, 1e308], "div"),
     ]:
         path.write_text(json.dumps([{"float": {"value": x}} for x in values]))
         result = subprocess.run(
@@ -283,4 +298,13 @@ with tempfile.TemporaryDirectory() as tmp:
         if (result.returncode != 1 or call["status"] != "runtime_failure"
                 or f"float {op}" not in call["failure_reason"]):
             raise SystemExit(f"Missing arithmetic trap {name} {call}")
-print("Verified 15 repeated arithmetic obligations and four retained traps")
+    # Proof symmetry must never turn into value reuse for subtraction.
+    for x, y in [(2.0, 5.0), (5.0, 2.0), (0.0, -0.0), (-0.0, 0.0)]:
+        path.write_text(json.dumps([{"float": {"value": v}} for v in (x, y)]))
+        call = json.loads(subprocess.check_output(
+            [cli, "call", reuse, "--module", "proofs.reuse",
+             "--function", "swapped_sub", "--args", path], timeout=120,
+        ))["call"]
+        if call["returned"][0]["float"]["bits"] != int.from_bytes(struct.pack(">d", y - x), "big"):
+            raise SystemExit(f"Reversed subtraction changed bits {x} {y} {call}")
+print("Verified 23 arithmetic obligations, nine retained traps and four subtraction results")
