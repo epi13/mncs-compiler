@@ -149,3 +149,31 @@ observed = Counter(
 if observed != Counter(cases.items()):
     raise SystemExit(f"Comparison mismatch {observed - Counter(cases.items())}")
 print(f"Verified {len(cases)} comparison and index combinations")
+
+# A successful call fixes one record. Checking a second call, an unrelated
+# field or too small a lower bound must not discharge the access.
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / "returned.mncs"
+    path.write_text("""mncs 0.19;
+module proof.returned;
+record R { items: [byte; up_to 32], other: [byte; up_to 32] }
+fn make(r: R) -> (result: R) { return r; }
+""" + "".join(f"""
+fn {name}(r: R, peer: R) -> (result: byte) {{
+    let b: R = make(r);
+    let a: [byte; up_to 32] = b.items;
+    if {guard} {{ return 0; }}
+    return a[1];
+}}
+""" for name, guard in [
+        ("exact", "a.len != 2"), ("lower", "b.items.len < 2"),
+        ("short", "a.len < 1"), ("field", "b.other.len != 2"),
+        ("separate", "make(peer).items.len != 2"),
+    ]))
+    result = subprocess.run([sys.argv[1], "verify", path], capture_output=True, timeout=90)
+    assert result.returncode == 1, result.stderr
+    got = Counter((r["subject"].split("::")[1], r["status"])
+                  for r in json.loads(result.stdout) if "sequence-index-bounds:" in r["obligation"])
+    assert got == Counter((name, "PASS" if name in ("exact", "lower") else "UNKNOWN")
+                          for name in ("exact", "lower", "short", "field", "separate")), got
+print("Verified returned record lengths and three independent negative controls")

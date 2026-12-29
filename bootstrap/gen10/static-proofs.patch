@@ -861,7 +861,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2743,3008 @@
+@@ -2248,3 +2743,3019 @@
          );
      }
  }
@@ -2841,7 +2841,18 @@
 +        parameter(id)
 +            || def(id).is_some_and(|op| {
 +                (matches!(op.kind, RecordProject { .. })
-+                    && matches!(op.operands.as_slice(),[base] if parameter(base)))
++                    && matches!(op.operands.as_slice(),[base] if parameter(base)
++                        // An entry call produces one immutable record per invocation.
++                        // Compare projections by that SSA result, never by callee.
++                        || (blocks.get(&body.entry).and_then(|entry| defining_op(entry, base))
++                            .is_some_and(|op| matches!(op.kind, Call { .. }))
++                            && body.blocks.iter().all(|b| match &b.terminator {
++                                Branch { target, .. } => target != &body.entry,
++                                ConditionalBranch { then_target, else_target, .. } =>
++                                    then_target != &body.entry && else_target != &body.entry,
++                                Return { .. } => true,
++                                _ => false,
++                            }))))
 +                    || (matches!(op.kind, SequenceProject { .. })
 +                        && matches!(op.operands.as_slice(), [base, slot] if parameter(base)
 +                            && (parameter(slot) || def(slot).is_some_and(|v| matches!(v.kind, Constant { .. })))))
