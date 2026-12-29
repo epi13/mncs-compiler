@@ -1100,6 +1100,47 @@ class SelfRebuild(unittest.TestCase):
             self.assertEqual((cases[key]["runs"], cases[key]["traps"]), (80, 7))
         self.assertIn("compact pair passed", report["default_regression"])
 
+    def test_native_surviving_operands(self):
+        folder = gen9.SUBNORMAL.parent
+        report = json.loads((folder / "constructor-operands.json").read_bytes())
+        prior = json.loads((folder / "constructor-intervals.json").read_bytes())
+        self.assertEqual(report["schema"], "mncs.compiler.constructor-operands/1")
+        self.assertEqual(set(report["inputs"]), {
+            "tools/native_image/emit.mncs", "tools/native_image/check_ranges.py",
+            "tests/fixtures/native_operands.mncs", "evidence/gen10-native/constructor-intervals.json",
+        })
+        for key in ("files", "returns"):
+            self.assertEqual(report[key], prior[key])
+        self.assertEqual(report["default"]["closure"], report["proven"]["closure"])
+        pins = {
+            "05_decl.mncs": "eb3a74de4848ca27c0e7e330f74c6d1828241b3c113d2874200b68f6a684b038",
+            "12_full_image.mncs": "280cf88ee4c09c33049ca226fc2ea7aa107e7490b1d7d43362c8dec313a7e23b",
+            "09_vm_emit.mncs": "438be63385a7484b911515236e14ab601fed0dd358dbae5f725790030a2679db",
+            "29_emit.mncs": report["inputs"]["tools/native_image/emit.mncs"],
+        }
+        for kind in ("default", "proven", "project"):
+            self.assertEqual(report[kind]["parent"], gen9.PROVIDER_STACK_SHA256)
+            self.assertEqual(report[kind]["target"], prior[kind]["target"])
+            self.assertEqual(report[kind]["closure"], [[label, pins.get(label, pin)]
+                                                      for label, pin in prior[kind]["closure"]])
+        linker = (gen9.ROOT / "tools/native_image/link_standalone.sh").read_text()
+        self.assertIn(report["project"]["translation_unit"], linker)
+        self.assertEqual(report["sweeps"], ["threshold comparisons 1340", *prior["sweeps"][1:]])
+        controls = dict(div_survivor=(14, 24), mod_survivor=(14, 24), div_numerator=(0, 47),
+                        div_stronger=(0, 48), sub_index=(20, 560), sub_variable=(20, 623),
+                        sub_limit=(0, 560), sub_wrap=(0, 560), sub_clamp=(0, 560), sub_floor=(14, 120),
+                        add_left=(14, 72), add_right=(14, 72), add_limit=(0, 96), add_clamp=(0, 72),
+                        add_wrap=(0, 72), double_bound=(13, 208), mul_left=(13, 294), mul_right=(13, 294),
+                        mul_limit=(0, 368), mul_zero=(0, 247), square_bound=(13, 464),
+                        square_wrap=(0, 464), square_clamp=(0, 464), div_branch=(14, 24), div_join=(0, 24))
+        for name, (saved, traps) in controls.items():
+            rows = [r for r in report["cases"] if r["name"] == name]
+            self.assertEqual([r["profile"] for r in rows], [0, 1], name)
+            for row in rows:
+                self.assertEqual((row["runs"], row["traps"]), (704, traps), name)
+                self.assertEqual(row["baseline"] - row["proven"], saved, name)
+        self.assertEqual([r for r in report["cases"] if r["name"] not in controls], prior["cases"])
+
     def test_native_successor_intervals(self):
         folder = gen9.SUBNORMAL.parent
         report = json.loads((folder / "constructor-intervals.json").read_bytes())
@@ -1191,8 +1232,9 @@ class SelfRebuild(unittest.TestCase):
             "tools/native_image/emit.mncs", "tools/native_image/check_ranges.py",
             "tests/fixtures/native_intervals.mncs", "evidence/gen10-native/constructor-captures.json",
         })
+        operands = json.loads(gen9.CHECKOUT.with_name("constructor-operands.json").read_bytes())
         for path, expected in {**report["inputs"], **current["inputs"], **latest["inputs"],
-                               **captures["inputs"], **intervals["inputs"]}.items():
+                               **captures["inputs"], **intervals["inputs"], **operands["inputs"]}.items():
             self.assertEqual(gen9.digest((gen9.ROOT / path).read_bytes()), expected)
         linker = (gen9.ROOT / "tools/native_image/link_standalone.sh").read_text()
         self.assertIn(report["project"]["translation_unit"], linker)

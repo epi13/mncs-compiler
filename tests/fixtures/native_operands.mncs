@@ -1,0 +1,133 @@
+mncs 0.19;
+module mncs.compiler.live.native_operands;
+
+fn div_survivor(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a / b;
+    return b - 1;
+}
+
+fn mod_survivor(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a % b;
+    return b - 1;
+}
+
+fn div_numerator(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a / b;
+    return a - 1;
+}
+
+fn div_stronger(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a / b;
+    return b - 2;
+}
+
+fn sub_index(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    let _first: u64 = 7 - b;
+    return data[b] as u64;
+}
+
+fn sub_variable(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    let _first: u64 = (a & 7) - b;
+    return data[b] as u64;
+}
+
+fn sub_limit(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    let _first: u64 = 8 - b;
+    return data[b] as u64;
+}
+
+fn sub_wrap(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    let _first: u64 = 7 -% b;
+    return data[b] as u64;
+}
+
+fn sub_clamp(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    let _first: u64 = 7 -| b;
+    return data[b] as u64;
+}
+
+fn sub_floor(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a - 7;
+    return a - 6;
+}
+
+fn add_left(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a + 7;
+    return a + 6;
+}
+
+fn add_right(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = 7 + a;
+    return a + 7;
+}
+
+fn add_limit(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a + 7;
+    return a + 8;
+}
+
+fn add_clamp(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a +| 7;
+    return a + 7;
+}
+
+fn add_wrap(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a +% 7;
+    return a + 7;
+}
+
+fn double_bound(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a + a;
+    return a * 2;
+}
+
+fn mul_left(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a * 7;
+    return a * 6;
+}
+
+fn mul_right(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = 7 * a;
+    return a * 7;
+}
+
+fn mul_limit(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a * 7;
+    return a * 8;
+}
+
+fn mul_zero(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a * (b & 7);
+    return a * 2;
+}
+
+fn square_bound(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a * a;
+    return a * a;
+}
+
+fn square_wrap(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a *% a;
+    return a * a;
+}
+
+fn square_clamp(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a *| a;
+    return a * a;
+}
+
+fn div_branch(a: u64, b: u64) -> (result: u64) {
+    let _first: u64 = a / b;
+    if a == 0 { return a; }
+    return b - 1;
+}
+
+fn div_join(a: u64, b: u64) -> (result: u64) {
+    if a == 0 { let _first: u64 = a / b; }
+    return b - 1;
+}

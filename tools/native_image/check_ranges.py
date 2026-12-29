@@ -26,7 +26,60 @@ INTERVALS = dict(equal=20, not_equal=20, equal_limit=0, intersection=20, exclude
                  wrapping_sub=0, checked_add=14, saturating_add=14, wrapping_add=0,
                  checked_mul=14, saturating_mul=14, wrapping_mul=0, self_sub=34)
 SAVINGS.update(INTERVALS)
+OPERANDS = dict(
+    div_survivor=14,
+    mod_survivor=14,
+    div_numerator=0,
+    div_stronger=0,
+    sub_index=20,
+    sub_variable=20,
+    sub_limit=0,
+    sub_wrap=0,
+    sub_clamp=0,
+    sub_floor=14,
+    add_left=14,
+    add_right=14,
+    add_limit=0,
+    add_clamp=0,
+    add_wrap=0,
+    double_bound=13,
+    mul_left=13,
+    mul_right=13,
+    mul_limit=0,
+    mul_zero=0,
+    square_bound=13,
+    square_wrap=0,
+    square_clamp=0,
+    div_branch=14,
+    div_join=0,
+)
+SAVINGS.update(OPERANDS)
 PINS = {
+    "div_survivor": "0eb86e61c7c804c3cc3521e198a165e7856e933bb91a83a16c7fa8f36356521c",
+    "mod_survivor": "1096e4e4b3a5bd91f16cffd7a29b2695eb6a1ab5f49a15c1b8f2256171d760c6",
+    "div_numerator": "d68d1bb3dcd831f1bf93f36068dc023283add7c61c3465c112abfd3df85ff84b",
+    "div_stronger": "fec43e9eb5548461183a28e267ee083675ddda66c2c7242162f170284299b8d3",
+    "sub_index": "65b57d9ba9256af9be1aed6d5f953ad74e97591a9b00712d6a79049f645c0a69",
+    "sub_variable": "99550640ce4d8d6c0feb8ee93486007fdcb1eedae029353ee3e102b95048568b",
+    "sub_limit": "2a131c1ea4d101df3ae2b41d2487f3928f7b033f2749b7f293e9d60fb90541a0",
+    "sub_wrap": "f248630c7ba555bd06cf767635df329e54c6c06a20063ba27efc2779b4a1ac5b",
+    "sub_clamp": "8e8f5b94d50cdd722d2b9e5e5d6cf6fe16cbcc1a90468e10d30ac104cf27c1e1",
+    "sub_floor": "5e8e4000348a2148be5c2c96d9aaf3aebbba13714aeccc6a9756fe1b1a7e2851",
+    "add_left": "1601d2db8c6dd1826221486ed3f53a7db6f1d141e5aabe441f87bcc6c5bb7fb4",
+    "add_right": "3c63cbccfac69f7b850896a274d9116b27e1543426d7458fb03c7d7060a1a7ec",
+    "add_limit": "b863b4a3dc27c15eeab1597d00ffc8bf3bf3e91b6251c6051f532dcc61135320",
+    "add_clamp": "572032dcbf6f448f90ab88c5f61cf93dae39fd09e66c706268ff3d5ace78a417",
+    "add_wrap": "179fe72b1553be46d8d33b5b11bebe2c0ebc5af89d3509cb20f25bf73221c9ea",
+    "double_bound": "f85be253458d43dda8fb213f460d427bacca50841ec48d1d784a44bde65f1f19",
+    "mul_left": "2a3f87093d2adc7e3b47fc9231f7296baeed4fffb5a55d5a99decc609838835e",
+    "mul_right": "cef1d245c4b7cd69e3486019fd6c349089182aa71da290de3692c32de559090d",
+    "mul_limit": "3ecbf8c006086115a078bd12049fd85fbcbff3f405e96a40feae5a9836295c1b",
+    "mul_zero": "7befd377d9ddcb4fcd315d70343c3547fb39aff5e16ddaa4ff7827e47dbbacea",
+    "square_bound": "f4345e3e0c1de950cc2278855262258f8b8bc66bee55bf4db4b72fa196ddf66d",
+    "square_wrap": "39584a433adb45ab86c34e019b2d955f01082b02c396006d6c793de21d6d6fe5",
+    "square_clamp": "c63703537ead0addd7de05c7fc53f06502a4583494ed68479209f43bacc8b9a4",
+    "div_branch": "204080484886dad829cbe797515ffc6c342c64247316e8f9ff527b3304fd6a87",
+    "div_join": "ee3c8e1ca10101bca0cdb9570c5cc16f1d07a137cc7ec4898525aec72f9be92e",
     "checked_add": "0bd548f04463200bf2730e26b163d845ec5b15bf52750f4a87b5e63d16026e1b",
     "checked_mul": "dd3cace8a6827a966e4e313acaa6820e14709d3d552d7707c08a141014349914",
     "checked_sub": "22c465a2582d07b0c47c91473310f37598bd16c829c5073f72808aaab459d4f5",
@@ -84,7 +137,40 @@ PINS = {
 }
 
 
+def operand_oracle(name, a, b):
+    # Use unbounded integers so the oracle never inherits machine wrapping.
+    if name.startswith(("div_", "mod_")):
+        if b == 0 and (name != "div_join" or a == 0):
+            return None
+        if name == "div_branch" and a == 0:
+            return a
+        value = (a if name == "div_numerator" else b) - (2 if name == "div_stronger" else 1)
+    elif name == "sub_floor":
+        return a - 6 if a >= 7 else None
+    elif name.startswith("sub_"):
+        left = (a & 7) if name == "sub_variable" else (8 if name == "sub_limit" else 7)
+        if name not in ("sub_clamp", "sub_wrap") and left < b:
+            return None
+        return DATA[b] if b < len(DATA) else None
+    elif name.startswith("add_"):
+        if name not in ("add_clamp", "add_wrap") and a + 7 > MASK:
+            return None
+        value = a + {"add_left": 6, "add_limit": 8}.get(name, 7)
+    elif name == "double_bound":
+        value = 2 * a
+    elif name.startswith("mul_"):
+        if a * ((b & 7) if name == "mul_zero" else 7) > MASK:
+            return None
+        value = a * {"mul_left": 6, "mul_right": 7, "mul_limit": 8, "mul_zero": 2}[name]
+    else:
+        assert name in ("square_bound", "square_wrap", "square_clamp")
+        value = a * a
+    return value if 0 <= value <= MASK else None
+
+
 def oracle(name, a, b):
+    if name in OPERANDS:
+        return operand_oracle(name, a, b)
     if name in ("equal", "not_equal"):
         return DATA[7] if a == 7 else b
     if name == "equal_limit":
@@ -192,6 +278,9 @@ def verify(exe, name):
     edges = (0, 1, 2, 3, 6, 7, 8, 15, 16, 2**32-1, 2**32, 2**33-1, 2**63, MASK-1, MASK)
     if name in INTERVALS:
         edges += (MASK // 7 - 1, MASK // 7, MASK // 7 + 1, MASK - 7, MASK - 6)
+    if name in OPERANDS:
+        edges += (MASK // 7 - 1, MASK // 7, MASK // 7 + 1, MASK - 7, MASK - 6,
+                  MASK // 2, MASK // 2 + 2, MASK // 8, MASK // 8 + 1)
     rng = random.Random(131)
     cases = [(a, b) for a in edges for b in edges]
     cases.extend((rng.getrandbits(64), rng.getrandbits(64)) for _ in range(128))
@@ -265,15 +354,18 @@ def check_thresholds(args, root, raw):
                 before = emit(args.default, root, data)
                 after = emit(args.proven, root, data)
                 product = left * factor
-                # A possibly overflowing product has upper bound MASK. Adding zero
-                # is still safe for every value that reaches the addition.
-                high = product if product <= MASK else MASK
+                # A successful product is an exact multiple of the factor.
+                # For example doubling cannot produce the odd word MASK.
+                high = min(product, MASK - MASK % factor) if factor else 0
                 saved = 13*(product <= MASK) + 14*(high + right <= MASK) + 20*(high + right < 8)
                 if not after or len(before) - len(after) != saved:
                     raise ValueError((left, factor, right, "incorrect guard count"))
                 exe.write_bytes(after)
                 exe.chmod(0o700)
-                for a, b in ((MASK, MASK), (0, 0), (1, 1), (2, 0), (MASK, 0), (0, MASK)):
+                vectors = [(MASK, MASK), (0, 0), (1, 1), (2, 0), (MASK, 0), (0, MASK)]
+                if product > MASK:
+                    vectors.extend([(MASK // factor, MASK), (MASK // factor + 1, MASK)])
+                for a, b in vectors:
                     index = (a & left) * factor + (b & right)
                     want = (0, struct.pack("<Q", DATA[index])) if index < 8 else (2, b"")
                     got = subprocess.run([exe], input=struct.pack("<QQ", a, b), capture_output=True, timeout=3)
@@ -368,6 +460,8 @@ def main():
             source = chain if name in ("chain", "tail") else ROOT / "tests/fixtures/native_ranges.mncs"
             if name in INTERVALS:
                 source = ROOT / "tests/fixtures/native_intervals.mncs"
+            if name in OPERANDS:
+                source = ROOT / "tests/fixtures/native_operands.mncs"
             if name in RESIDUES:
                 source = ROOT / "tests/fixtures/native_residues.mncs"
             if name in DIVISORS:
@@ -403,7 +497,7 @@ def main():
                     raise ValueError((name, len(before), len(after)))
                 exe = root / f"{name}-{i}"
                 if args.constructor and i == 0:
-                    if name in INTERVALS:
+                    if name in INTERVALS or name in OPERANDS:
                         wrong = subprocess.run([args.constructor.resolve(), source, target, "0" * 64, exe],
                                                env={"PATH": ""}, timeout=120)
                         if wrong.returncode != 4 or exe.exists() or exe.is_symlink():

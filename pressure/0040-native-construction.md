@@ -472,3 +472,21 @@ The final executable checked signed underflow and six provider cases
 covering valid imports, missing types and cycles at 3 and 64 modules.
 CP-0040 remains open for independence from archived Gen-9 and helper
 inputs, Python orchestration, VM admission and GCC.
+
+### Bounds on inputs after checked operations
+
+The [operand replay](../evidence/gen10-native/constructor-operands.json)
+extends the Linux AMD64 range proof to the inputs of successful checked
+arithmetic. Division and remainder retain the zero check. A subsequent
+use can rely on the nonzero divisor. The first subtraction in
+`7 - b` still traps for a larger value, but the surviving path can index
+eight elements with `b`. The emitter also bounds factors and addends
+and treats repeated operands as squares or doubles.
+
+The 25 new fixtures cover 35,200 standard and compact image executions
+with 12,722 expected traps. They include wrapping, saturation, a zero
+multiplier, branch joins and one-past-the-limit controls. The complete
+range run covers 76,978 executions and 5,980 additional comparisons.
+The standalone constructor checks the original source images. The raw
+emitter handles compact variants and resealed threshold cases. This
+proof does not remove the remaining bootstrap dependencies.

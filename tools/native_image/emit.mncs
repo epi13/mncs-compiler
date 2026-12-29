@@ -1126,13 +1126,50 @@ fn result_range(facts: [Interval;64], x: bc.InstrDef) -> (result: Interval) {
                       high: clamped_endpoint(op,a.high,select(op == 2,b.low,b.high)) };
 }
 
+// Only a successful checked operation constrains its original inputs.
+// Keep the trap on the operation itself. Record the destination last,
+// since compact instructions may recycle an operand slot.
+fn upper_limit(a: Interval, cap: u64) -> (result: Interval) {
+    if cap < a.low || cap >= a.high { return a; }
+    return Interval { ..a, high: cap };
+}
+
+fn operand_cap(op: u64, other: u64) -> (result: u64) {
+    let maximum: u64 = 18446744073709551615;
+    if op == 1 { return maximum-other; }
+    if other == 0 { return maximum; }
+    return maximum/other;
+}
+
+fn surviving_inputs(facts: [Interval;64], x: bc.InstrDef) -> (result: [Interval;64]) {
+    if x.opcode != 3 || x.intent != 1 || !scalar_type(x,3) || x.src0 >= 64 || x.src1 >= 64 { return facts; }
+    let op: u64 = x.op_code;
+    let a: Interval = facts[x.src0];
+    let b: Interval = facts[x.src1];
+    if op == 4 || op == 5 {
+        if b.low != 0 || b.high == 0 { return facts; }
+        return replace(facts,x.src1,Interval { ..b, low: 1 });
+    }
+    if op == 2 { return ordered_edge(facts,x.src1,x.src0,false); }
+    if op != 1 && op != 3 { return facts; }
+    if x.src0 == x.src1 {
+        // floor(MAX/2) and floor(sqrt(MAX)) for a doubled or squared word.
+        let cap: u64 = select(op == 1,9223372036854775807,4294967295);
+        return replace(facts,x.src0,upper_limit(a,cap));
+    }
+    let l: Interval = upper_limit(a,operand_cap(op,b.low));
+    let r: Interval = upper_limit(b,operand_cap(op,a.low));
+    return replace(replace(facts,x.src0,l),x.src1,r);
+}
+
 fn range_step(state: RangeState, ready: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64, base: u64) -> (result: RangeState) {
     let facts: [Interval;64] = state.facts;
     let on: bool = ready.code.prove_ranges;
     let bound: u64 = index_limit(on,facts,x);
     let body: Flow = instruction(ready,p,proven_instruction(on,facts,x),slots,base,bound);
     if !on || !body.code.ok || x.dst >= 64 { return RangeState { ..state, flow: body }; }
-    return RangeState { flow: body, facts: replace(facts,x.dst,result_range(facts,x)) };
+    let after: [Interval;64] = surviving_inputs(facts,x);
+    return RangeState { flow: body, facts: replace(after,x.dst,result_range(after,x)) };
 }
 
 fn index_limit(on: bool, facts: [Interval;64], x: bc.InstrDef) -> (result: u64) {

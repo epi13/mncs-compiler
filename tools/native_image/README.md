@@ -654,6 +654,16 @@ result is in [0, 7], so indexing eight bytes needs no second guard.
 Wrapping subtraction can instead produce a large index and retains the
 guard. See the [interval replay](../../evidence/gen10-native/constructor-intervals.json).
 
+A successful check also narrows the original operands. After `7 - b`
+succeeds, `b` is at most seven. After `a / b` or `a % b` succeeds, `b`
+is at least one. A sum limits each input by the maximum word minus the
+other input's minimum. A product uses division by the other minimum
+when that minimum is positive. Successful doubling and squaring bound
+the input by 2^63 - 1 and 2^32 - 1 respectively. Refinements apply only
+after the checked instruction and are replaced if its destination
+overwrites an input. Wrapping and saturation do not imply these bounds.
+See the [operand replay](../../evidence/gen10-native/constructor-operands.json).
+
 The multiplication proof divides
 the maximum word by a nonzero upper bound, handling zero separately.
 Division and remainder keep their runtime divisor checks. On the successful
