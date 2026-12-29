@@ -973,3 +973,22 @@ directory snapshots still fail the call. Existing indexed operations keep
 their contracts. Run `python3 tools/check_file_mutation.py /path/to/mncs`
 for the real-directory tests and the patched model's `fs_resource` tests
 for intent and injected barrier failures.
+
+### Native SSA digest application replay
+
+With the registered Test, Language, Stdlib and VM siblings, the Gen-9 helper
+executables and an existing frozen Cargo runner, run
+
+```sh
+python3 tools/check_native_digest.py .build/gen10/stage3.elf \
+  ../mncs-vm/target/release/mncs-vm "$DIGEST_RUNNER"
+```
+
+Set `DIGEST_RUNNER` to the executable returned by
+`tools/test_vm_test_digest_app.py`'s `build_runner()`. The native compiler
+produces the effectful application SSA. The harness derives the context and
+request identities from that artifact and checks three typed publications
+against the stored Stage-0 input and output hashes. Between successes the
+same process handles missing authority, an invalid request, failed publication
+and a one-step budget. None may publish a result. This replay still uses
+Python packaging and the archived Cargo VM. It does not qualify MNCSVM01.

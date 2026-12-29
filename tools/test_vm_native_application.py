@@ -25,9 +25,20 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from ensure_locked_stage0_probe import ensure_locked_stage0_probe
 
-LOCKED_PROBE = ensure_locked_stage0_probe(ROOT)
-os.environ["MNCS_NATIVE_APP_PROBE_BIN"] = str(LOCKED_PROBE)
-os.environ["MNCS_PROBE_BIN"] = str(LOCKED_PROBE)
+def __getattr__(name):
+    """Provision Stage-0 only for clients that actually request the probe."""
+    if name not in ('PROBE', 'LOCKED_PROBE'):
+        raise AttributeError(name)
+    probe = ensure_locked_stage0_probe(ROOT)
+    os.environ['MNCS_NATIVE_APP_PROBE_BIN'] = str(probe)
+    os.environ['MNCS_PROBE_BIN'] = str(probe)
+    globals()['LOCKED_PROBE'] = probe
+    globals().setdefault('PROBE', probe)
+    return globals()[name]
+
+
+def probe_path():
+    return sys.modules[__name__].PROBE
 
 
 def resolve_workspace_root() -> Path:
@@ -53,9 +64,6 @@ TEST_ROOT = WORKSPACE_ROOT / 'mncs-test'
 VM_ROOT = WORKSPACE_ROOT / 'mncs-vm'
 VM_BIN = Path(os.environ.get(
     'MNCS_NATIVE_APP_VM_BIN', str(ROOT / '.build/native-app-readiness/mncs-vm')))
-PROBE = Path(os.environ.get(
-    'MNCS_NATIVE_APP_PROBE_BIN',
-    str(ROOT / '.build/native-app-readiness/mncs-compiler-stage0-probe')))
 EVIDENCE = ROOT / 'evidence/native-app-readiness-gate-a.json'
 ARTIFACT_PATH = ROOT / '.build/native-app-readiness/native-test-readiness.vm.json'
 APP_MODULE = 'tests.native_readiness'
@@ -204,6 +212,7 @@ def summarize_samples(samples: list[dict], wall_seconds: float, cpu_start: float
 class Probe:
     def __init__(self, cache_dir: Path | None = None, executable: Path | None = None,
                  *, application_cache_dir: Path | None = None):
+        self.executable = executable or probe_path()
         env = os.environ.copy()
         env['MNCS_PROBE_MODULES'] = ''
         env['MNCS_PROBE_EXECUTION_MODULES'] = ''
@@ -214,7 +223,6 @@ class Probe:
         if application_cache_dir is not None:
             env['MNCS_PROBE_APPLICATION_CACHE_DIR'] = str(application_cache_dir)
         env['MNCS_PROBE_TOOLCHAIN_IDENTITY_ROOT'] = str(ROOT)
-        self.executable = executable or PROBE
         self.stderr = tempfile.TemporaryFile(mode='w+t')
         self.proc = subprocess.Popen([str(self.executable)], cwd=ROOT, env=env,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -385,8 +393,8 @@ def run_vm(artifact: dict, arguments: list[dict] | None = None) -> tuple[dict, d
 
 
 def main() -> None:
-    if not PROBE.is_file() or not VM_BIN.is_file():
-        raise SystemExit(f'missing pinned probe or VM binary: {PROBE}, {VM_BIN}')
+    if not probe_path().is_file() or not VM_BIN.is_file():
+        raise SystemExit(f'missing pinned probe or VM binary: {probe_path()}, {VM_BIN}')
     modules = {name: path.read_text() for name, path in MODULE_FILES.items()}
     module_sources = {name: source for name, source in modules.items()}
     request = {
@@ -692,7 +700,7 @@ def main() -> None:
             'revision': git('rev-parse', 'HEAD', cwd=ROOT),
             'branch': git('branch', '--show-current', cwd=ROOT),
             'stage0_revision': json.loads((ROOT / 'mncs-language.lock.json').read_text())['revision'],
-            'stage0_probe_sha256': sha(PROBE.read_bytes()),
+            'stage0_probe_sha256': sha(probe_path().read_bytes()),
             'vm_revision': git('rev-parse', 'HEAD', cwd=VM_ROOT),
             'vm_sha256': sha(VM_BIN.read_bytes()),
             'test_revision': git('rev-parse', 'HEAD', cwd=TEST_ROOT),
