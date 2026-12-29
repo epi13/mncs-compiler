@@ -1,0 +1,272 @@
+--- a/crates/mncs-model/src/process_runtime.rs
++++ b/crates/mncs-model/src/process_runtime.rs
+@@ -269,7 +269,7 @@
+     cancellation_started: Mutex<Option<Instant>>,
+     timed_out: Mutex<bool>,
+     output_exhausted: Mutex<bool>,
+-    observation_lock: Mutex<()>,
++    observation_lock: Mutex<(usize, usize)>,
+     finalized: Mutex<Option<ProcessObservation>>,
+     provider_ready: AtomicBool,
+     active_slots: Arc<AtomicUsize>,
+@@ -362,6 +362,14 @@
+         &self,
+         handle: &OwnedProcessHandle,
+     ) -> Result<ProcessObservation, ProcessRuntimeError> {
++        self.observe_view(handle, CaptureView::Snapshot)
++    }
++
++    pub(crate) fn observe_view(
++        &self,
++        handle: &OwnedProcessHandle,
++        view: CaptureView,
++    ) -> Result<ProcessObservation, ProcessRuntimeError> {
+         let managed = self.lookup(handle)?;
+         if Instant::now() >= managed.deadline && lock(&managed.finalized).is_none() {
+             *lock(&managed.timed_out) = true;
+@@ -375,7 +383,7 @@
+         {
+             let _ = systemctl(&["kill", "--kill-whom=all", "--signal=SIGKILL", &managed.unit]);
+         }
+-        observe_managed(&managed)
++        read_managed(&managed, view)
+     }
+
+     /// Send a cancellation request. This returns before claiming cancellation
+@@ -384,9 +392,17 @@
+         &self,
+         handle: &OwnedProcessHandle,
+     ) -> Result<ProcessObservation, ProcessRuntimeError> {
++        self.request_cancel_view(handle, CaptureView::Snapshot)
++    }
++
++    pub(crate) fn request_cancel_view(
++        &self,
++        handle: &OwnedProcessHandle,
++        view: CaptureView,
++    ) -> Result<ProcessObservation, ProcessRuntimeError> {
+         let managed = self.lookup(handle)?;
+         let _ = request_managed_cancel(&managed);
+-        observe_managed(&managed)
++        read_managed(&managed, view)
+     }
+
+     /// Wait for termination and reaping up to the supplied bound. If cleanup
+@@ -415,6 +431,14 @@
+         &self,
+         handle: &OwnedProcessHandle,
+     ) -> Result<ProcessObservation, ProcessRuntimeError> {
++        self.wait_view(handle, CaptureView::Snapshot)
++    }
++
++    pub(crate) fn wait_view(
++        &self,
++        handle: &OwnedProcessHandle,
++        view: CaptureView,
++    ) -> Result<ProcessObservation, ProcessRuntimeError> {
+         let managed = self.lookup(handle)?;
+         let deadline = Instant::now()
+             + managed
+@@ -422,12 +446,12 @@
+                 .saturating_duration_since(Instant::now())
+                 .saturating_add(Duration::from_secs(2));
+         loop {
+-            let observation = self.observe(handle)?;
++            let observation = self.observe_view(handle, CaptureView::Status)?;
+             if observation.cleanup_complete == Some(true)
+                 || observation.status == ProcessLifecycleStatus::Unsupported
+                 || Instant::now() >= deadline
+             {
+-                return Ok(observation);
++                return read_managed(&managed, view);
+             }
+             thread::sleep(REAP_POLL);
+         }
+@@ -708,7 +732,7 @@
+             cancellation_started: Mutex::new(None),
+             timed_out: Mutex::new(false),
+             output_exhausted: Mutex::new(false),
+-            observation_lock: Mutex::new(()),
++            observation_lock: Mutex::new((0, 0)),
+             finalized: Mutex::new(None),
+             provider_ready: AtomicBool::new(false),
+             active_slots,
+@@ -808,9 +832,45 @@
+ }
+
+ fn observe_managed(process: &ManagedProcess) -> Result<ProcessObservation, ProcessRuntimeError> {
++    read_managed(process, CaptureView::Snapshot)
++}
++
++#[derive(Clone, Copy)]
++pub(crate) enum CaptureView {
++    Snapshot,
++    Stream,
++    Status,
++}
++
++fn read_managed(
++    process: &ManagedProcess,
++    view: CaptureView,
++) -> Result<ProcessObservation, ProcessRuntimeError> {
+     // Only one observer may drain the readers and publish the terminal
+     // snapshot. Other children have their own independent observation lock.
+-    let _observer = lock(&process.observation_lock);
++    let mut cursors = lock(&process.observation_lock);
++    let mut observation = inspect_managed(process)?;
++    if matches!(view, CaptureView::Status) {
++        return Ok(observation);
++    }
++    // Keep the append-only buffers authoritative even after finalization.
++    // Internal wait polls and cumulative snapshots never consume a suffix.
++    let stdout = lock(&process.stdout);
++    let stderr = lock(&process.stderr);
++    let stream = matches!(view, CaptureView::Stream);
++    let (out, err) = if stream { *cursors } else { (0, 0) };
++    observation.stdout = stdout.bytes[out..].to_vec();
++    observation.stderr = stderr.bytes[err..].to_vec();
++    observation.stdout_truncated = stdout.exceeded;
++    observation.stderr_truncated = stderr.exceeded;
++    if stream {
++        *cursors = (stdout.bytes.len(), stderr.bytes.len());
++    }
++    Ok(observation)
++}
++
++// Called only under observation_lock. Cache metadata without duplicating output.
++fn inspect_managed(process: &ManagedProcess) -> Result<ProcessObservation, ProcessRuntimeError> {
+     if let Some(observation) = lock(&process.finalized).clone() {
+         return Ok(observation);
+     }
+@@ -981,8 +1041,8 @@
+     tree_empty: Option<bool>,
+     status: ProcessLifecycleStatus,
+ ) -> ProcessObservation {
+-    let mut stdout = lock(&process.stdout);
+-    let mut stderr = lock(&process.stderr);
++    let stdout = lock(&process.stdout);
++    let stderr = lock(&process.stderr);
+     let output_exhausted = *lock(&process.output_exhausted);
+     let deadline_exceeded = *lock(&process.timed_out);
+     let cancellation_requested = *lock(&process.cancellation_requested);
+@@ -990,8 +1050,8 @@
+     ProcessObservation {
+         status,
+         exit_code: exit.code(),
+-        stdout: std::mem::take(&mut stdout.bytes),
+-        stderr: std::mem::take(&mut stderr.bytes),
++        stdout: Vec::new(),
++        stderr: Vec::new(),
+         stdout_truncated: stdout.exceeded,
+         stderr_truncated: stderr.exceeded,
+         output_exhausted,
+@@ -1033,8 +1093,8 @@
+     ProcessObservation {
+         status,
+         exit_code: None,
+-        stdout: stdout.bytes.clone(),
+-        stderr: stderr.bytes.clone(),
++        stdout: Vec::new(),
++        stderr: Vec::new(),
+         stdout_truncated: stdout.exceeded,
+         stderr_truncated: stderr.exceeded,
+         output_exhausted,
+--- a/crates/mncs-model/src/execution.rs
++++ b/crates/mncs-model/src/execution.rs
+@@ -1455,6 +1455,21 @@
+     })
+ }
+
++pub(crate) fn capture_view(
++    program: &Program,
++    result_type: &BodyType,
++) -> crate::process_runtime::CaptureView {
++    use crate::process_runtime::CaptureView;
++    if let BodyType::Record { identity, name } = result_type {
++        if name == "ProcessStreamObservation"
++            && validate_standard_process_record_type(program, identity, name, "ProcessStreamObservation").is_ok()
++        {
++            return CaptureView::Stream;
++        }
++    }
++    CaptureView::Snapshot
++}
++
+ pub(crate) fn process_observation_value(
+     program: &Program,
+     result_type: &BodyType,
+@@ -1463,8 +1478,8 @@
+     let BodyType::Record { identity, name } = result_type else {
+         return Err("process observation result is not a nominal record type".to_owned());
+     };
+-    let paged = name == "ProcessPagedObservation";
+-    let contract = if paged { "ProcessPagedObservation" } else { "ProcessObservation" };
++    let paged = matches!(name.as_str(), "ProcessPagedObservation" | "ProcessStreamObservation");
++    let contract = if paged { name.as_str() } else { "ProcessObservation" };
+     validate_standard_process_record_type(program, identity, name, contract)?;
+     let declaration = program
+         .record_types
+@@ -1781,7 +1796,7 @@
+         ],
+         "ProcessHandle" => &["token"],
+         "ProcessStartResult" => &["handle", "has_handle", "observation"],
+-        "ProcessObservation" | "ProcessPagedObservation" => &[
++        "ProcessObservation" | "ProcessPagedObservation" | "ProcessStreamObservation" => &[
+             "cancellation_complete",
+             "cancellation_requested",
+             "cleanup_complete",
+@@ -1942,8 +1957,8 @@
+                 "observation" => standard_record("ProcessObservation"),
+                 _ => None,
+             },
+-            "ProcessObservation" | "ProcessPagedObservation" => match field {
+-                "stdout" | "stderr" if expected_name == "ProcessPagedObservation" => {
++            "ProcessObservation" | "ProcessPagedObservation" | "ProcessStreamObservation" => match field {
++                "stdout" | "stderr" if matches!(expected_name, "ProcessPagedObservation" | "ProcessStreamObservation") => {
+                     Some(BodyType::Sequence {
+                         element: Box::new(byte_view(SequenceBound::UpTo(
+                             PROCESS_CAPTURE_PAGE as u32,
+@@ -7274,10 +7289,11 @@
+                                 );
+                                 return Some(result.clone());
+                             }
++                            let view = crate::execution::capture_view(program, result_type);
+                             let observation = match operation_id.as_str() {
+-                                "process_observe" => session.process_runtime.observe(&handle),
+-                                "process_cancel" => session.process_runtime.request_cancel(&handle),
+-                                "process_reap" => session.process_runtime.wait(&handle),
++                                "process_observe" => session.process_runtime.observe_view(&handle, view),
++                                "process_cancel" => session.process_runtime.request_cancel_view(&handle, view),
++                                "process_reap" => session.process_runtime.wait_view(&handle, view),
+                                 _ => unreachable!(),
+                             }
+                             .unwrap_or_else(|_| {
+--- a/crates/mncs-model/src/ssa_execution.rs
++++ b/crates/mncs-model/src/ssa_execution.rs
+@@ -4281,10 +4281,11 @@
+                             );
+                             return true;
+                         }
++                        let view = crate::execution::capture_view(program, &output.ty);
+                         let observation = match operation.as_str() {
+-                            "process_observe" => runtime.observe(&handle),
+-                            "process_cancel" => runtime.request_cancel(&handle),
+-                            "process_reap" => runtime.wait(&handle),
++                            "process_observe" => runtime.observe_view(&handle, view),
++                            "process_cancel" => runtime.request_cancel_view(&handle, view),
++                            "process_reap" => runtime.wait_view(&handle, view),
+                             _ => unreachable!(),
+                         }
+                         .unwrap_or_else(|_| {
+--- a/crates/mncs-compiler/src/frontend.rs
++++ b/crates/mncs-compiler/src/frontend.rs
+@@ -8742,7 +8742,8 @@
+             return None;
+         };
+         let paged = operation != "process_start"
+-            && is_standard_record(&result_ty, "ProcessPagedObservation");
++            && (is_standard_record(&result_ty, "ProcessPagedObservation")
++                || is_standard_record(&result_ty, "ProcessStreamObservation"));
+         if !paged && !is_standard_record(&result_ty, expected_result) {
+             diagnostics.push(elaboration_diagnostic(
+                 "MNE287",

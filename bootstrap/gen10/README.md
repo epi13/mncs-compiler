@@ -1215,3 +1215,37 @@ raw acquisition, reads back the console cells and checks both saved modes.
 One call releases explicitly and the other traps on an invalid index.
 No interactive desktop, filesystem grant or child process grant is required
 by the MNCS entry.
+
+### Incremental process output on Linux
+
+Build the direct Gen-10 CLI with the complete `apply-unix.sh` series on a
+fresh pinned export. From the build root, with the same Compiler and Stdlib
+paths as in the paged example, run on a user systemd session
+
+```bash
+set -eu
+patches="$COMPILER/bootstrap/gen10"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+mkdir "$work/std"
+cp "$STDLIB/library/std/process.mncs" "$work/std/"
+(cd "$work" && git apply "$patches/paged-process-stdlib.patch" &&
+    git apply "$patches/stream-process-stdlib.patch")
+bash "$patches/check-rounds.sh" target/debug/mncs "$work" stream
+```
+
+In `mncs.std.process.v1`, `observe_stream`, `cancel_stream` and `reap_stream`
+each take a single `ProcessHandle` and return `ProcessStreamObservation`
+with the fields of `ProcessPagedObservation`. They use the same executable
+grant and process_run effect. Each call consumes both channels since the
+last stream call on that child, starting at offset zero. Copies of a handle
+share the cursors. Page zero starts at the new suffix, even mid-page in
+the cumulative buffer. Empty page lists can occur while running. Keep
+the bytes returned by cancellation and reap for final output and cleanup.
+Repeated terminal reads retain status and return no additional bytes.
+
+Start, flat and paged snapshots leave the cursors unchanged. The provider
+retains cumulative bytes for those callers. Reading does not replenish
+the request's capture limits (up to 4 MiB per channel). Truncation still
+applies to the entire capture. This overlay targets direct CLI execution.
+The sealed VM process ABI remains cumulative.
