@@ -1,0 +1,38 @@
+mncs 0.19;
+module audit.fields;
+record C { n: u64, m: u64, h: i64 }
+fn scaled(c: C) -> (result: u64) {
+    if c.n >= 16 { return 0; }
+    return (c.n + 1) * 4;
+}
+fn previous(c: C) -> (result: u64) {
+    if c.n == 0 || c.n > 16 { return 0; }
+    return c.n - 1;
+}
+fn square(c: C) -> (result: i64) {
+    if c.h < -100 || c.h > 100 { return 0; }
+    return c.h * c.h;
+}
+fn read(c: C, xs: [byte; 4]) -> (result: byte) {
+    if c.n >= 4 { return 0; }
+    return xs[c.n];
+}
+fn sibling(c: C) -> (result: u64) {
+    if c.n >= 16 { return 0; }
+    return c.m + 1;
+}
+fn other(c: C, d: C) -> (result: u64) {
+    if c.n >= 16 { return 0; }
+    return d.n + 1;
+}
+fn bypass(c: C) -> (result: u64) {
+    if c.n >= 16 && c.m > 0 { return 0; }
+    return c.n + 1;
+}
+fn large(c: C) -> (result: u64) {
+    if c.n >= 16 { return 0; }
+    return c.n * 18446744073709551615;
+}
+fn trap() -> (result: u64) {
+    return sibling(C { n: 0, m: 18446744073709551615, h: 0 });
+}
