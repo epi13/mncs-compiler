@@ -19,6 +19,10 @@ DECIMAL = GEN10.with_name("decimal-rebuild.json")
 DECIMAL_SEED = GEN10_SEED.with_name("decimal.elf")
 DECIMAL_SHA256 = "d97e6ff65101e961f9d52ee7ab7b0c921ed56749cfbc13eaf8d24ec68318c6d0"
 DECIMAL_RECEIPT_SHA256 = "62b75c18a45df05a4b7c2a9fd907885cd2b91dd484f51e77d09ae5973478a361"
+SUBNORMAL = GEN10.with_name("subnormal-rebuild.json")
+SUBNORMAL_SEED = GEN10_SEED.with_name("subnormal.elf")
+SUBNORMAL_SHA256 = "7f89352986aadf453185d2645db5575d3b33c19616c2d4314073d05b0955f5fc"
+SUBNORMAL_RECEIPT_SHA256 = "2ba11631397b605966d53ffd335b6b12a9ecec6b74a0c08733eb9d6d478c9cc7"
 ROW_INDEX = GEN10.with_name("row-index-rebuild.json")
 ROW_INDEX_SEED = GEN10_SEED.with_name("row-index.elf")
 ROW_INDEX_SHA256 = "b83129128d1b6003154c8118747b358238ff3bc813baeed7f6735cf7398c13d8"
@@ -125,12 +129,19 @@ def check_row_index_lineage(producer):
                   ROW_INDEX_SHA256, base=CHECKOUT)
 
 
+def check_subnormal_lineage(producer):
+    check_row_index_lineage(producer)
+    parent = dict(elf_sha256=ROW_INDEX_SHA256, entry_id=producer["entry_id"])
+    check_rebuild(parent, "subnormal", SUBNORMAL, SUBNORMAL_RECEIPT_SHA256,
+                  SUBNORMAL_SHA256, base=ROW_INDEX)
+
+
 def check_rebuild(producer, name, path, receipt_digest, binary_digest, *, base=GEN10):
     raw = path.read_bytes()
     if digest(raw) != receipt_digest:
         raise ValueError(f"{name} rebuild receipt drift")
     proof = json.loads(raw)
-    if name in ("checkout", "row-index"):
+    if name in ("checkout", "row-index", "subnormal"):
         first, second, third = proof["stages"]
         if second != third:
             raise ValueError(f"inconsistent Gen 10 {name} successors")
@@ -154,6 +165,8 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None,
     producer = receipt["builds"][2]["compiler"]
     binary = compiler.read_bytes()
     binary_digest = digest(binary)
+    if compiler.absolute() == SUBNORMAL_SEED and binary_digest != SUBNORMAL_SHA256:
+        raise ValueError("unrecognized Gen 10 subnormal compiler")
     if compiler.absolute() == ROW_INDEX_SEED and binary_digest != ROW_INDEX_SHA256:
         raise ValueError("unrecognized Gen 10 row-index compiler")
     if compiler.absolute() == CHECKOUT_SEED and binary_digest != CHECKOUT_SHA256:
@@ -166,8 +179,10 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None,
         raise ValueError("unrecognized Gen 10 integer compiler")
     if compiler.absolute() == DECIMAL_SEED and binary_digest != DECIMAL_SHA256:
         raise ValueError("unrecognized Gen 10 decimal compiler")
-    if binary_digest in (DECIMAL_SHA256, INTEGER_SHA256, DIVMOD_SHA256, PAGED_SHA256, CHECKOUT_SHA256, ROW_INDEX_SHA256):
-        if binary_digest == ROW_INDEX_SHA256:
+    if binary_digest in (DECIMAL_SHA256, INTEGER_SHA256, DIVMOD_SHA256, PAGED_SHA256, CHECKOUT_SHA256, ROW_INDEX_SHA256, SUBNORMAL_SHA256):
+        if binary_digest == SUBNORMAL_SHA256:
+            check_subnormal_lineage(producer)
+        elif binary_digest == ROW_INDEX_SHA256:
             check_row_index_lineage(producer)
         elif binary_digest == CHECKOUT_SHA256:
             check_checkout_lineage(producer)

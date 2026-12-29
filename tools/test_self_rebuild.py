@@ -23,6 +23,30 @@ class SelfRebuild(unittest.TestCase):
                 driver.subnormal_sources(invalid)
 
 
+    def test_subnormal_requires_row_index_and_matching_successors(self):
+        producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
+        gen9.check_subnormal_lineage(producer)
+        proof = json.loads(gen9.SUBNORMAL.read_bytes())
+        first, second, third = proof["stages"]
+        self.assertEqual(second, third)
+        self.assertEqual(second["compiler_sha256"], gen9.SUBNORMAL_SHA256)
+        self.assertNotEqual(first["artifact_id"], second["artifact_id"])
+        with patch.object(gen9, "SUBNORMAL", gen9.ROW_INDEX), self.assertRaisesRegex(
+            ValueError, "subnormal rebuild receipt drift"
+        ):
+            gen9.check_subnormal_lineage(producer)
+        third["artifact_id"] = first["artifact_id"]
+        tampered = json.dumps(proof).encode()
+        with patch.object(gen9, "SUBNORMAL") as receipt, patch.object(
+            gen9, "SUBNORMAL_RECEIPT_SHA256", gen9.digest(tampered)
+        ), self.assertRaisesRegex(ValueError, "inconsistent Gen 10 subnormal successors"):
+            receipt.read_bytes.return_value = tampered
+            gen9.check_subnormal_lineage(producer)
+        with patch.object(gen9, "SUBNORMAL_SEED", gen9.ROW_INDEX), self.assertRaisesRegex(
+            ValueError, "unrecognized Gen 10 subnormal compiler"
+        ):
+            gen9.build([], "", gen9.ROW_INDEX, None, None)
+
     def test_row_index_requires_checkout_and_matching_successors(self):
         producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
         gen9.check_row_index_lineage(producer)
