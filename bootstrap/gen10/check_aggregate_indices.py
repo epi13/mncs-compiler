@@ -52,16 +52,26 @@ with tempfile.TemporaryDirectory() as directory:
         else:
             values = result["returned"][0]["sequence"]["values"]
             assert [v["byte"]["value"] for v in values] == expected
-    for field in ["header", "backedge"]:
+    # A checked step of two still decreases the positive remaining count
+    # on every successful backedge. A wrapping step can instead underflow.
+    for field, wrapping, expected_status in [
+        ("header", False, "UNKNOWN"),
+        ("backedge", False, "PASS"),
+        ("backedge", True, "UNKNOWN"),
+    ]:
         changed = json.loads(raw)
         body = next(f["body"] for f in changed["functions"] if f["name"] == "interleave")
         target = body["bounded_iterations"][0][field]
         block = next(b for b in body["blocks"] if b["id"] == target)
         block["operations"][-2]["kind"]["constant"]["value"] += 1
+        if wrapping:
+            step = block["operations"][-1]["kind"]["integer"]
+            assert step["operator"] == "sub" and step["intent"] == "checked"
+            step["intent"] = "wrapping"
         program.write_text(json.dumps(changed))
         updates = [r for r in run("obligations", program)["obligations"]
                    if "sequence-replace-bounds" in r["identity"] and "::interleave::" in r["subject"]]
-        assert len(updates) == 2 and all(r["status"] == "UNKNOWN" for r in updates), updates
+        assert len(updates) == 2 and all(r["status"] == expected_status for r in updates), updates
 print("Verified exact updates, wrapping and short-buffer failures, and altered countdowns")
 
 # Exactly three increments reach u64::MAX. An extra increment, a higher
