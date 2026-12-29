@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'bootstrap/gen10/**'
+      - 'tools/check_library_priority.py'
       - 'bootstrap/artifact_admission.json'
       - 'tools/vm-artifact-codec/**'
       - '.github/workflows/gen10-backends.yml'
@@ -156,8 +157,18 @@ jobs:
           repository: epi13/mncs-environment
           ref: fa304fc07382e79d749b3c4ca0fa54d398e68d87
           path: environment
-          sparse-checkout: src/environment
+          sparse-checkout: |
+            src/environment
+            native-applications
           persist-credentials: false
+      - name: Verify library priority without the build-time library
+        run: |
+          set -eo pipefail
+          (cd bootstrap && cargo test --locked -p mncs-cli --bin mncs application_identity_library_tests) |
+            grep -F 'test application_identity_library_tests::library_cache_tracks_first_match_and_source_revision ... ok'
+          mv bootstrap/library bootstrap-library-held
+          trap 'mv bootstrap-library-held bootstrap/library' EXIT
+          python3 compiler/tools/check_library_priority.py bootstrap/target/debug/mncs environment stdlib
       - name: Check nested pressure reconciliation and structured effects
         run: |
           python3 compiler/bootstrap/gen10/check_pressure_steps.py bootstrap/target/debug/mncs \

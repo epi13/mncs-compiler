@@ -1,0 +1,46 @@
+--- a/crates/mncs-cli/src/main.rs
++++ b/crates/mncs-cli/src/main.rs
+@@ -2047,2 +2047,23 @@
+     #[test]
++    fn library_cache_tracks_first_match_and_source_revision() {
++        let fixture = TemporaryDirectory::new();
++        let first = fixture.path().join("first");
++        let second = fixture.path().join("second");
++        let source = add_sha256_source(&first);
++        add_sha256_source(&second);
++        let roots = [first.clone(), second.clone()];
++        let identity = super::library_content_identity(&roots).unwrap();
++        let reversed = [second.clone(), first.clone()];
++        assert_ne!(identity, super::library_content_identity(&reversed).unwrap());
++        assert_eq!(
++            identity,
++            super::library_content_identity(&[first.join("."), second]).unwrap()
++        );
++        fs::write(&source, "changed").unwrap();
++        assert_ne!(identity, super::library_content_identity(&roots).unwrap());
++        fs::write(&source, "fixture").unwrap();
++        assert_eq!(identity, super::library_content_identity(&roots).unwrap());
++    }
++
++    #[test]
+     fn selected_runtime_library_takes_precedence_over_build_time_library() {
+@@ -2448,3 +2469,5 @@
+ fn library_content_identity(libraries: &[PathBuf]) -> Result<String, String> {
+-    let mut entries = Vec::new();
++    // Library resolution is first-match. Preserve canonical root order
++    // while sorting each directory independently of filesystem order.
++    let mut roots = Vec::new();
+     for root in libraries {
+@@ -2452,2 +2475,3 @@
+             .map_err(|error| format!("library root {root:?} could not be resolved: {error}"))?;
++        let mut entries = Vec::new();
+         if root.is_dir() {
+@@ -2462,5 +2486,6 @@
+         }
++        entries.sort();
++        roots.push((root.as_os_str().as_encoded_bytes().to_vec(), entries));
+     }
+-    entries.sort();
+-    let bytes = serde_json::to_vec(&entries)
++    let bytes = serde_json::to_vec(&("ordered-libraries-v1", roots))
+         .map_err(|error| format!("library identity serialization failed: {error}"))?;

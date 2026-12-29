@@ -1249,3 +1249,27 @@ retains cumulative bytes for those callers. Reading does not replenish
 the request's capture limits (up to 4 MiB per channel). Truncation still
 applies to the entire capture. Direct CLI execution uses this overlay alone.
 For sealed guests use the [incremental profile](../../tools/process_runtime/README.md#sealed-incremental-output).
+
+### Application library priority
+
+The Gen-10 CLI resolves the application identity module from the first
+selected library containing `std/sha256.mncs`. Explicit libraries precede
+descriptor roots. The build-time library is a fallback. Application cache
+keys bind the ordered canonical roots and each root's sorted file contents.
+The identity session separately binds its selected source and library.
+The versioned key format causes a cold miss for prior entries.
+
+Replay [Environment admission](../../evidence/gen10-native/library-priority.json)
+with a copied CLI after moving the build checkout away from its original
+path. The checker stages the actual pressure-sync descriptor and module
+from Environment e12a20e and four modules from stdlib 6006ca2 in a
+temporary directory. The two trace entries are application then hasher.
+
+```sh
+python3 tools/check_library_priority.py "$CLI" ../mncs-environment ../mncs-stdlib
+```
+
+All six successful runs must produce the same one-source plan. Reversing
+two roots or changing the selected module's bytes must invalidate both
+entries. Restoring the source must hit both. With no selected or fallback
+hash source, admission must fail without publishing a plan.
