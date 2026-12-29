@@ -28,6 +28,14 @@ def computed(a, b):
 
 # Number of exponent tests, including all input checks.
 CASES = {
+    "lazy": (lambda a: 1. / a if a >= 1 else 1., 1, 1),
+    "fallthrough": (lambda a: 1. if 1 > a else 1. / a, 1, 1),
+    "unguarded_join": (lambda a: 1. / a, 1, 2),
+    "guarded_join": (lambda a, b: b if a < 1 else b / a, 2, 2),
+    "branch_foreign": (lambda a, b: 1. / b if a >= 1 else a, 2, 3),
+    "lazy_overflow": (lambda a: a if a > 1 else a * 2, 1, 2),
+    "branch_bool": (lambda a, b: a < b if a == 0 else a >= b, 2, 2),
+    "nested": (lambda a, b: b / a if a >= 1 and b > a else b, 2, 2),
     "equal": (operator.eq, 2, 2), "unequal": (operator.ne, 2, 2),
     "less": (operator.lt, 2, 2), "at_most": (operator.le, 2, 2),
     "greater": (operator.gt, 2, 2), "at_least": (operator.ge, 2, 2),
@@ -87,6 +95,72 @@ def check(exe, fn, arity):
     return runs, traps
 
 
+def check_diamond(root, emit, rows):
+    """Join block 1 follows blocks 2 and 3 in execution order, not ID order."""
+    def block(*words):
+        return struct.pack("<12H", *words, *([0] * (12-len(words))))
+
+    def op(code, dst, x=0, y=0, pred=0, bits=0):
+        ty = 17 if code == 28 else 3082
+        return struct.pack("<12HQ", code, dst, x, y, 0, pred, 0, 0, 0, 0, 0, ty, bits)
+
+    def lower(body):
+        pin = sha256(body).digest()
+        return pin, emit(b"MNCSFP01"+pin+body, pin)
+
+    header = struct.pack("<6H7H", 1, 5, 3, 8, 1, 0, 0, 1, 64, 0, 5, 0, 0)
+    blocks = (block(0, 1, 0, 2, 2, 2, 2, 3, 0, 2, 2, 2)
+              + block(8, 2, 2, 1, 0, 266)
+              + block(4, 2, 2, 0, 1, 0, 1, 0, 4, 2)
+              + block(6, 2, 2, 0, 1, 0, 1, 0, 6, 2)
+              + block(0, 0, 3, 0, 3))
+    code = (op(26, 1, bits=0x3ff0000000000000) + op(28, 2, 0, 1, 6)
+            + op(27, 10, 9, 8, 4))
+    for safe in (True, False):
+        # The false edge passes either one or the original unbounded divisor.
+        args = struct.pack("<8HQQQ", 0, 1, 0, 1, 4, 5, 7 if safe else 6, 7, 0, 43, 0)
+        body = header + blocks + code + args
+        pin, elf = lower(body)
+        guards = elf.count(bytes.fromhex("4889c248d1e248c1ea3581faff070000"))
+        if guards != (1 if safe else 2):
+            raise ValueError("lost or unsound merge fact")
+        name = "diamond_safe" if safe else "diamond_unknown"
+        exe = root / name
+        exe.write_bytes(elf)
+        exe.chmod(0o500)
+        runs, traps = check(exe, lambda a: 1. / (1. if safe and a < 1 else a), 1)
+        rows[name] = dict(pin=pin.hex(), elf=sha256(elf).hexdigest(),
+                          guards=guards, runs=runs, traps=traps)
+
+    # The true transfer swaps slots 0 and 1 in place. A sequential copy
+    # would lose the original divisor before reading the second input.
+    swapped = bytearray(body)
+    struct.pack_into("<H", swapped, len(header)+2*24, 0)
+    struct.pack_into("<8H", swapped, len(header)+len(blocks)+len(code), 1, 0, 0, 1, 1, 0, 7, 7)
+    pin, elf = lower(swapped)
+    if not elf:
+        raise ValueError("parallel copy rejected")
+    exe = root / "swapped"
+    exe.write_bytes(elf)
+    exe.chmod(0o500)
+    runs, traps = check(exe, lambda a: 1. / a if a >= 1. else 1., 1)
+    rows["swapped"] = dict(pin=pin.hex(), elf=sha256(elf).hexdigest(),
+                           guards=elf.count(bytes.fromhex("4889c248d1e248c1ea3581faff070000")),
+                           runs=runs, traps=traps)
+
+    # Reseal a cycle, missing input, wrong arity, wrong condition type,
+    # conflicting incoming types, duplicate instruction and failure edge.
+    start = len(header)
+    args_at = start + len(blocks) + len(code)
+    for pos, value in [(start+2*24+12, 2), (args_at, 63), (start+18, 1),
+                       (start+10, 0), (args_at+4, 2), (start+24+4, 0),
+                       (start+12, 4)]:
+        bad = bytearray(body)
+        struct.pack_into("<H", bad, pos, value)
+        if lower(bad)[1]:
+            raise ValueError(("invalid branch accepted", pos, value))
+
+
 def run(root, compiler, emitter, direct):
     def compile_case(name, source=SOURCE):
         path = root / (name + ".image")
@@ -108,6 +182,7 @@ def run(root, compiler, emitter, direct):
         return subprocess.check_output([emitter, req], timeout=30, env={"PATH": ""})
 
     rows = {}
+    check_diamond(root, emit, rows)
     for name, (fn, arity, checks) in CASES.items():
         image = compile_case(name)
         pin = sha256(image[40:]).digest()

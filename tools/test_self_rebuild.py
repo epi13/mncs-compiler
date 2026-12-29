@@ -349,9 +349,15 @@ class SelfRebuild(unittest.TestCase):
                               chain=3, ratio=2, reciprocal=2, constant=0,
                               equal=2, unequal=2, less=2, at_most=2, greater=2, at_least=2,
                               minimum=2, guarded=1, reversed=1, eager=2, foreign=3, tiny=2,
-                              invert=1, computed=3, **matrix))
-        self.assertEqual(sum(v["runs"] for v in cases.values()), 9121)
-        self.assertEqual(sum(v["traps"] for v in cases.values()), 1616)
+                              invert=1, computed=3, lazy=1, fallthrough=1, unguarded_join=2,
+                              guarded_join=2, branch_foreign=3, lazy_overflow=2, branch_bool=2,
+                              nested=2, diamond_safe=1, diamond_unknown=2, swapped=1, **matrix))
+        self.assertEqual(sum(v["runs"] for v in cases.values()), 10961)
+        self.assertEqual(sum(v["traps"] for v in cases.values()), 2010)
+        for key in ("lazy", "fallthrough", "diamond_safe", "swapped"):
+            self.assertEqual((cases[key]["runs"], cases[key]["traps"]), (80, 3))
+        for key in ("eager", "unguarded_join", "diamond_unknown"):
+            self.assertEqual((cases[key]["runs"], cases[key]["traps"]), (80, 7))
         self.assertIn("compact pair passed", report["default_regression"])
 
     def test_native_divisor_guards_and_successor_bounds(self):

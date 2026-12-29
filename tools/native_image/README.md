@@ -686,11 +686,19 @@ derives pins from freshly built test images to exercise both stages.
 and callable tag 43 for f64 or 44 for Boolean results. The loader checks the payload digest after the emitter
 checks the profile. Literal bits travel in the immediate word. These images
 cannot be executed by the ordinary VM loader. Supported functions have
-zero to sixteen f64 arguments, one f64 or Boolean result, a straight-line
-body and an empty failure block. The emitter accepts finite constants,
+zero to sixteen f64 arguments, one f64 or Boolean result, an acyclic body
+and an empty final failure block. The emitter accepts finite constants,
 addition, subtraction, multiplication, division, negation, six ordered
 comparisons and eager selection between f64 values. It requires
-unique destinations, defined operands and at most 64 physical slots.
+unique destinations within a block, defined operands and at most 64 physical slots.
+A branch transfers up to 16 arguments simultaneously through scratch slots.
+Only explicit parameters are live at the target. The emitter waits for all
+predecessors before emitting a block, even when the join has a lower block
+number. It rejects cycles, unreachable executable blocks, type conflicts and
+overlapping instruction ranges. Each edge can refine the magnitude of the
+compared operand. A join retains only facts common to all incoming edges.
+Conditional branches execute only the selected path. In contrast, both
+operands of an eager selection have already executed.
 The 4096-byte executable budget still applies.
 
 The executable reads little-endian binary64 words and returns one word.

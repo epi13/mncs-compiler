@@ -23,8 +23,9 @@ For binary64 finiteness, signed arithmetic and loop reasoning, use the
 [isolated bootstrap proof checks](../bootstrap/gen10/README.md#linux-and-freebsd-installation).
 These results describe the verified bootstrap CLI. The separate
 [AMD64 binary64 profile](../tools/native_image/README.md#checked-binary64-filters-on-linux-amd64)
-lowers straight-line f64 arithmetic, comparisons, negation and eager selection.
-It can prove division safe from the comparison guarding a selected divisor. Its [qualification receipt](../evidence/gen10-native/constructor-binary64.json)
+lowers f64 arithmetic, comparisons, negation, eager selection and acyclic
+branches. It can prove division safe on a guarded path and retains that
+proof at a join only when every predecessor establishes it. Its [qualification receipt](../evidence/gen10-native/constructor-binary64.json)
 compares source transports and executed output bits. The combined integer
 constructor and VM interpreter do not consume these images.
 

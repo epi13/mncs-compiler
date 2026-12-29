@@ -293,7 +293,7 @@ fn layout(v: vm.VmEmitResult, target: decl.SemanticIdentity, compact: bool, bina
     let blank: [byte; 4096] = [0;4096];
     let magic: [byte; up_to 8] = [77,78,67,83,select(binary64,70,86) as byte,select(binary64,80,77) as byte,48,49];
     let profile: u64 = select(binary64,float_entry(v.functions),42);
-    if binary64 && (v.function_count != 1 || profile == 0 || v.block_count != 2 || v.instruction_count > 64) { return []; }
+    if binary64 && (v.function_count != 1 || profile == 0 || v.block_count < 2 || v.instruction_count > 64) { return []; }
     let init: Image = Image { binary64: binary64, data: copy_span(blank,0,magic,0,8), ok: true, functions: v.functions,
         nf: 0, nb: 0, ni: 0, na: 0, nt: 0, block_at: blocks, inst_at: code, arg_at: args, slots: select(compact,256,64), seen: [false;64], regions: [0;64] };
     let raw: Image = write_fn(init,v.functions);

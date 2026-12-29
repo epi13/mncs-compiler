@@ -30,3 +30,40 @@ fn foreign(a: f64, b: f64) -> (result: f64) { return 1.0 / select(a >= 1.0, b, 1
 fn tiny(a: f64) -> (result: f64) { return 1.0 / select(a > 0.0, a, 1.0); }
 fn invert(a: f64) -> (result: f64) { return neg(a); }
 fn computed(a: f64, b: f64) -> (result: bool) { return a * b < 1.0; }
+
+fn lazy(a: f64) -> (result: f64) {
+    if a >= 1.0 { return 1.0 / a; }
+    return 1.0;
+}
+fn fallthrough(a: f64) -> (result: f64) {
+    if 1.0 > a { return 1.0; }
+    return 1.0 / a;
+}
+fn unguarded_join(a: f64) -> (result: f64) {
+    if a >= 1.0 { let spare: f64 = a * 0.5; }
+    return 1.0 / a;
+}
+fn guarded_join(a: f64, b: f64) -> (result: f64) {
+    if a < 1.0 { return b; }
+    if b < a { let spare: f64 = b * 0.5; }
+    return b / a;
+}
+fn branch_foreign(a: f64, b: f64) -> (result: f64) {
+    if a >= 1.0 { return 1.0 / b; }
+    return a;
+}
+fn lazy_overflow(a: f64) -> (result: f64) {
+    if a > 1.0 { return a; }
+    return a * 2.0;
+}
+fn branch_bool(a: f64, b: f64) -> (result: bool) {
+    let below: bool = a < b;
+    if a == 0.0 { return below; }
+    return a >= b;
+}
+fn nested(a: f64, b: f64) -> (result: f64) {
+    if a >= 1.0 {
+        if b > a { return b / a; }
+    }
+    return b;
+}
