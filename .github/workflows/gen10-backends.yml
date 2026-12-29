@@ -96,6 +96,8 @@ jobs:
           python3 ../compiler/bootstrap/gen10/check_bit_ranges.py target/debug/mncs
       - name: Verify guarded view spans and record projection identity
         run: python3 compiler/bootstrap/gen10/check_view_spans.py bootstrap/target/debug/mncs
+      - name: Verify bounds after successful checked sequence accesses
+        run: python3 compiler/bootstrap/gen10/check_access_success.py bootstrap/target/debug/mncs
       - name: Verify finite guards, subnormal arithmetic and square bounds
         run: python3 compiler/bootstrap/gen10/check_finite_guards.py bootstrap/target/debug/mncs
       - uses: actions/checkout@v6

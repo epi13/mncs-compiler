@@ -158,6 +158,9 @@ jobs:
       - name: Verify ordered view spans and retained narrowing failures
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_view_spans.py target/debug/mncs.exe
+      - name: Verify bounds after successful checked sequence accesses
+        working-directory: bootstrap
+        run: python ../compiler/bootstrap/gen10/check_access_success.py target/debug/mncs.exe
       - name: Verify nested countdowns and intervening branches
         working-directory: bootstrap
         run: |

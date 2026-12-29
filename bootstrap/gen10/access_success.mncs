@@ -1,0 +1,43 @@
+mncs 0.19;
+module proofs.access_success;
+
+fn repeat(a: [u64; up_to 8], i: u64) -> (result: u64) {
+    return a[i] +% a[i];
+}
+fn larger(a: [u64; up_to 4], b: [u64; 8], i: u64) -> (result: u64) {
+    return a[i] +% b[i];
+}
+fn smaller(a: [u64; 4], b: [u64; 3], i: u64) -> (result: u64) {
+    return a[i] +% b[i];
+}
+fn unrelated(a: [u64; up_to 4], b: [u64; up_to 8], i: u64) -> (result: u64) {
+    return a[i] +% b[i];
+}
+fn other_slot(a: [u64; up_to 4], i: u64, j: u64) -> (result: u64) {
+    return a[i] +% a[j];
+}
+fn update(a: [u64; 4], i: u64) -> (result: u64) {
+    let changed: [u64; 4] = replace(a, i, 42);
+    return changed[i];
+}
+fn copy(a: [u64; 4], i: u64) -> (result: u64) {
+    let changed: [u64; 4] = replace(a, i, a[i]);
+    return changed[i];
+}
+fn arms(a: [u64; up_to 4], i: u64, enabled: bool) -> (result: u64) {
+    if enabled { return a[i]; }
+    return a[i];
+}
+
+fn twice_ok() -> (result: u64) { return repeat([7,11], 1); }
+fn empty() -> (result: u64) { return repeat([], 0); }
+fn exact_ok() -> (result: u64) { return larger([1,2,3,4], [10,20,30,40,50,60,70,80], 3); }
+fn short_exact() -> (result: u64) { return smaller([1,2,3,4], [5,6,7], 3); }
+fn short_view() -> (result: u64) { return unrelated([1,2], [3], 1); }
+fn different() -> (result: u64) { return other_slot([10], 0, 1); }
+fn updated() -> (result: u64) { return update([1,2,3,4], 3); }
+fn update_edge() -> (result: u64) { return update([1,2,3,4], 4); }
+fn copied() -> (result: u64) { return copy([1,2,3,4], 3); }
+fn copy_edge() -> (result: u64) { return copy([1,2,3,4], 4); }
+fn left() -> (result: u64) { return arms([], 0, true); }
+fn right() -> (result: u64) { return arms([], 0, false); }

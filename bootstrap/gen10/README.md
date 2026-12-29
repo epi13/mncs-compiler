@@ -480,6 +480,19 @@ a different field or bypassing the guard leaves the runtime check in place.
 Run check_guarded_sequences.py with the built CLI. The fixture covers
 eight proofs, 34 controls, six exact returns and two failing reads.
 
+### Successful sequence accesses
+
+Within one basic block, a successful runtime-checked projection or
+functional update proves that the same SSA index fits the same immutable
+sequence. The proof also applies to another exact-length sequence if its
+length covers the first sequence's capacity. A larger capacity on another
+view does not establish its actual length. Each proof names the earlier
+operation in its dependencies. A different index or a sibling branch
+cannot reuse that evidence.
+
+Run `check_access_success.py` with the built CLI to compare the verifier
+and obligation records and exercise the first-access and later-access traps.
+
 ### Unsigned subtraction after comparisons
 
 For checked or trapping unsigned x - y, the compiler tracks whether x >= y

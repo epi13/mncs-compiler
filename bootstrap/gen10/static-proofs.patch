@@ -53,7 +53,7 @@
 +                            | BodyOperationKind::SequenceProject {bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }}
 +                            | BodyOperationKind::SequenceReplace {bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, ..}
 +                                if operation.operands.first().and_then(|id| body_sequence_bounds.get(id)) == Some(bound) =>
-+                                guarded_sequence_access(body, block, operation, bound, body_ranges, &body_sequence_bounds, namespace, &function.name),
++                                guarded_sequence_access(body, block, operation_index, operation, bound, body_ranges, &body_sequence_bounds, namespace, &function.name),
 +                            _ => None,
 +                        };
                          match &operation.kind {
@@ -810,7 +810,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2707,2283 @@
+@@ -2248,3 +2707,2306 @@
          );
      }
  }
@@ -2550,6 +2550,7 @@
 +fn guarded_sequence_access(
 +    body: &crate::FunctionBody,
 +    use_block: &crate::BodyBlock,
++    operation_index: usize,
 +    access: &crate::BodyOperation,
 +    bound: &crate::SequenceBound,
 +    ranges: &IntegerRanges,
@@ -2570,14 +2571,36 @@
 +            .map(|b| b.operations.len())
 +            .sum::<usize>()
 +            > 512
-+        || !view
-+            && !body
-+                .blocks
-+                .iter()
-+                .any(|b| matches!(b.terminator, ConditionalBranch { .. }))
 +        || !unique_body_names(body)
 +    {
 +        return None;
++    }
++    if !view {
++        // The earlier instruction must have succeeded on this visit to
++        // the block. A view capacity only bounds its length from above,
++        // so a different destination must have an exact length.
++        for prior in &use_block.operations[..operation_index] {
++            let prior_bound = match &prior.kind {
++                SequenceProject { bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. } }
++                | SequenceReplace { bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, .. } => bound,
++                _ => continue,
++            };
++            let [base, slot, ..] = prior.operands.as_slice() else { continue };
++            if slot != index || sequences.get(base) != Some(prior_bound) {
++                continue;
++            }
++            let same = base == sequence || (matches!(prior.kind, SequenceReplace { .. })
++                && matches!(prior.results.as_slice(), [value] if value.id == *sequence));
++            let fits = matches!((prior_bound, bound),
++                (crate::SequenceBound::Exact(n) | crate::SequenceBound::UpTo(n),
++                 crate::SequenceBound::Exact(m)) if n <= m);
++            if same || fits {
++                return Some(vec![prior.identity(namespace, function, &use_block.id)]);
++            }
++        }
++        if !body.blocks.iter().any(|b| matches!(b.terminator, ConditionalBranch { .. })) {
++            return None;
++        }
 +    }
 +    let blocks: BTreeMap<_, _> = body.blocks.iter().map(|b| (&b.id, b)).collect();
 +    if blocks.len() != body.blocks.len() {
