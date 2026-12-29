@@ -28,6 +28,15 @@ if verification.returncode != 1 or Counter(
     raise SystemExit("Expected unresolved guards and matching evidence")
 
 expected = {
+    "reread": ["UNKNOWN", "PASS"],
+    "sibling": ["UNKNOWN", "UNKNOWN"],
+    "other": ["UNKNOWN", "UNKNOWN"],
+    "slot": ["UNKNOWN", "PASS"],
+    "neighbor": ["UNKNOWN", "UNKNOWN"],
+    "dynamic_slot": ["UNKNOWN", "PASS"],
+    "dynamic_peer": ["UNKNOWN", "UNKNOWN"],
+    "scaled_field": ["UNKNOWN", "PASS", "PASS"],
+    "overflow_field": ["UNKNOWN", "UNKNOWN", "UNKNOWN"],
     "values": ["UNKNOWN"], "elements": ["PASS"], "unsafe_values": [],
     "bad_elements": ["UNKNOWN"], "pair": ["UNKNOWN"], "field": ["PASS"],
     "bad_field": ["UNKNOWN"], "literal": ["PASS"], "safe_sibling": ["PASS"],
@@ -218,3 +227,22 @@ with tempfile.TemporaryDirectory() as tmp:
     replay = next(r for r in rows if r["subject"] == caller["subject"])
     assert replay["status"] == "UNKNOWN" and replay["fallback"], replay
 print("Verified comparison fallback after changing only the callee")
+
+# The same finite input permits two half-scalings but not a doubling.
+with tempfile.TemporaryDirectory() as tmp:
+    args = Path(tmp) / "pair.json"
+    for value in (sys.float_info.max, -sys.float_info.max):
+        args.write_text(json.dumps([{"record": {"type": "Pair", "fields": {
+            "a": {"float": {"value": value}}, "b": {"float": {"value": 0.0}}
+        }}}]))
+        for name in ("scaled_field", "overflow_field"):
+            result = subprocess.run([cli, "call", str(source), "--module", "proofs.finiteguards",
+                                     "--function", name, "--args", str(args)],
+                                    capture_output=True, timeout=120)
+            call = json.loads(result.stdout)["call"]
+            if name == "scaled_field":
+                assert result.returncode == 0 and call["returned"][0]["float"]["bits"] == struct.unpack(
+                    ">Q", struct.pack(">d", value))[0], call
+            else:
+                assert "float mul" in call["failure_reason"], call
+print("Verified both binary64 extrema and retained field multiplication traps")

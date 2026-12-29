@@ -235,3 +235,19 @@ fn different_returns(x: f64, c: bool) -> (result: bool) {
     let p: Pair = maybe_pair(x, c);
     return p.a > 0.0;
 }
+
+fn reread(p: Pair) -> (result: bool) { return p.a > 0.0 && p.a < 2.0; }
+fn sibling(p: Pair) -> (result: bool) { return p.a > 0.0 && p.b < 2.0; }
+fn other(p: Pair, q: Pair) -> (result: bool) { return p.a > 0.0 && q.a < 2.0; }
+fn slot(xs: [f64; 2]) -> (result: bool) { return xs[0] > 0.0 && xs[0] < 2.0; }
+fn neighbor(xs: [f64; 2]) -> (result: bool) { return xs[0] > 0.0 && xs[1] < 2.0; }
+fn dynamic_slot(xs: [f64; 2], i: u64) -> (result: bool) { return xs[i] > 0.0 && xs[i] < 2.0; }
+fn dynamic_peer(xs: [f64; 2], i: u64, j: u64) -> (result: bool) { return xs[i] > 0.0 && xs[j] < 2.0; }
+fn scaled_field(p: Pair) -> (result: f64) {
+    let first: f64 = p.a * 0.5;
+    return first + p.a * 0.5;
+}
+fn overflow_field(p: Pair) -> (result: f64) {
+    let first: f64 = p.a * 0.5;
+    return first + p.a * 2.0;
+}
