@@ -273,7 +273,7 @@ with tempfile.TemporaryDirectory() as tmp:
         ("c.n == c.argv.len", "c.n >= c.argv.len", "checked"),
         ("if first > tail", "if i > tail", "across"),
         ("if tail > hay.len", "if first > hay.len", "across"),
-        ("if end > hay.len", "if i > hay.len", "prefix"),
+        ("if end > hay.len", "if i > hay.len", ""),  # i < len already implies i + 1 <= len
     ):
         path.write_text(slices.replace(before, after))
         reply = subprocess.run([sys.argv[1], "verify", path], capture_output=True, timeout=90)
@@ -287,3 +287,28 @@ with tempfile.TemporaryDirectory() as tmp:
         sums = [r["status"] for r in rows if "integer-overflow:" in r["obligation"]]
         assert sums == ["PASS"] * 4, sums
 print("Verified computed endpoints, conjunctive counts and weakened guards")
+
+for fixture, unknown in (
+    ("guarded_signed", [("shifted", "signed-division-overflow"),
+                        ("product", "signed-division-overflow")]),
+    ("linked_spans", [("unsafe_prefix", "view-range-valid"),
+                      ("unrelated", "sequence-index-bounds")]),
+):
+    path = Path(__file__).with_name(fixture + ".mncs")
+    reply = subprocess.run([sys.argv[1], "verify", path], capture_output=True, timeout=90)
+    assert reply.returncode == 1, reply.stderr
+    rows = json.loads(reply.stdout)
+    facts = Counter((r["subject"].split("::")[1], r["obligation"].split(":")[-2], r["status"])
+                    for r in rows)
+    assert Counter((fn, kind) for (fn, kind, status), count in facts.items()
+                   for _ in range(count) if status != "PASS") == Counter(unknown), facts
+    if fixture == "guarded_signed":
+        for fn in ("square", "product"):
+            assert facts[fn, "integer-overflow", "PASS"] == facts[fn, "divisor-nonzero", "PASS"] == 1
+        for fn in ("checked", "square"):
+            assert facts[fn, "signed-division-overflow", "PASS"] == 1
+    else:
+        for fn in ("prefix", "interior", "scanned"):
+            assert facts[fn, "view-range-valid", "PASS"] == 1
+        assert facts["nested", "sequence-index-bounds", "PASS"] >= 4
+print("Verified signed product guards, strict prefixes and repeated row paths")

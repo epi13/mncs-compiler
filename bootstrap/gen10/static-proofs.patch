@@ -861,7 +861,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2743,3178 @@
+@@ -2248,3 +2743,3264 @@
          );
      }
  }
@@ -2993,15 +2993,31 @@
 +        }
 +        false
 +    };
-+    let same = |x: &String, y: &String| {
-+        invariant(x)
-+            && (x == y
-+                || matches!((def(x),def(y)),
-+        (Some(l),Some(r)) if !matches!(l.kind, Call { .. }) && l.kind==r.kind && l.operands==r.operands))
-+    };
 +    let constant = |id: &String| match &def(id)?.kind {
 +        Constant { value, ty } if is_unsigned_u64(ty) => u64::try_from(*value).ok(),
 +        _ => None,
++    };
++    // Compare complete immutable projection paths. Equal capacities or
++    // equal call arguments alone never establish a common base.
++    let same = |x: &String, y: &String| {
++        if !invariant(x) || !invariant(y) { return false; }
++        let (mut left, mut right) = (x, y);
++        for _ in 0..=16 {
++            if left == right { return true; }
++            let (Some(l), Some(r)) = (def(left), def(right)) else { return false };
++            match (&l.kind, &r.kind, l.operands.as_slice(), r.operands.as_slice()) {
++                (RecordProject { .. }, RecordProject { .. }, [a], [b]) if l.kind == r.kind => {
++                    (left, right) = (a, b);
++                }
++                (SequenceProject { bound: u, .. }, SequenceProject { bound: v, .. },
++                 [a, i], [b, j]) if u == v && (i == j ||
++                    (constant(i).is_some() && constant(i) == constant(j))) => {
++                    (left, right) = (a, b);
++                }
++                _ => return false,
++            }
++        }
++        false
 +    };
 +    let compare = |id: &String| {
 +        let op = def(id)?;
@@ -3228,7 +3244,11 @@
 +    };
 +    // A wrapped sum can be a safe endpoint only when the guards constrain
 +    // that very result. Never infer ordering from addition itself.
-+    let stable_term = |id: &String| invariant(id) || constant(id).is_some();
++    let stable_term = |id: &String| invariant(id) || constant(id).is_some()
++        || def(id).is_some_and(|op| matches!((&op.kind, op.operands.as_slice()),
++            (Integer { operator, operand_type, .. }, [n, one])
++            if operator == "sub" && !operand_type.signed && operand_type.bits == 64
++                && invariant(n) && constant(one) == Some(1)));
 +    let endpoint = |x: &String, y: &String| {
 +        same(x, y) || (x == y && matches!(add(x), Some((l, r)) if stable_term(l) && stable_term(r)))
 +    };
@@ -3363,6 +3383,9 @@
 +            || length(end)
 +            || last(end)
 +            || within(end)
++            // A strict index bound leaves room for one more element.
++            || (invariant(sequence) && matches!(add(end), Some((i, one))
++                if constant(one) == Some(1) && below(i)))
 +            || minimum() == Some(true);
 +        let fits = match view_bound {
 +            UpTo(n) => max_end - lo <= i128::from(*n) || bound.ceiling() <= *n,
@@ -3505,6 +3528,60 @@
 +    namespace: &str,
 +    function: &str,
 +) -> Option<Vec<SemanticId>> {
++    use BodyOperationKind::Integer;
++    let Integer { operand_type: ty, operator, .. } = &operation.kind else { return None };
++    let [x, y] = operation.operands.as_slice() else { return None };
++    if ty.signed && (1..=64).contains(&ty.bits) && site.operations.len() <= 512 {
++        let (min, max) = integer_bounds(*ty);
++        let mut evidence = BTreeSet::new();
++        let mut exclude = |id: &String, interval| -> Option<()> {
++            if !body.parameters.iter().any(|p| &p.id == id) { return None; }
++            evidence.extend(replay_hazard(body, site, operation, hazard, namespace, function,
++                                          Some((id, interval)))?);
++            Some(())
++        };
++        if operator == "mul" && matches!(hazard, Hazard::ArithmeticOverflow) {
++            // Outside the symmetric safe interval either sign may overflow.
++            // Exclude each tail independently for each immutable factor.
++            let radius = max.isqrt();
++            for id in [x, y] {
++                exclude(id, (min, -radius - 1))?;
++                exclude(id, (radius + 1, max))?;
++            }
++            return Some(evidence.into_iter().collect());
++        }
++        if matches!(hazard, Hazard::Zero | Hazard::SignedOverflow) {
++            if let Some(product) = defining_op(site, y) {
++                if let (Integer { operand_type, operator, intent }, [a, b]) =
++                    (&product.kind, product.operands.as_slice())
++                {
++                    if operand_type == ty && operator == "mul"
++                        && matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping)
++                    {
++                        // A successfully checked product has ordinary integer
++                        // semantics. Only a square excludes a negative result.
++                        if matches!(hazard, Hazard::SignedOverflow) && a != b { return None; }
++                        exclude(a, (0, 0))?;
++                        exclude(b, (0, 0))?;
++                        evidence.insert(product.identity(namespace, function, &site.id));
++                        return Some(evidence.into_iter().collect());
++                    }
++                }
++            }
++        }
++    }
++    replay_hazard(body, site, operation, hazard, namespace, function, None)
++}
++
++fn replay_hazard(
++    body: &crate::FunctionBody,
++    site: &crate::BodyBlock,
++    operation: &crate::BodyOperation,
++    hazard: Hazard,
++    namespace: &str,
++    function: &str,
++    witness: Option<(&String, (i128, i128))>,
++) -> Option<Vec<SemanticId>> {
 +    use crate::BodyTerminator::*;
 +    use BodyOperationKind::*;
 +    let (
@@ -3520,7 +3597,7 @@
 +    };
 +    let parameter = |id: &String| body.parameters.iter().any(|p| p.id == *id);
 +    if !(1..=64).contains(&ty.bits)
-+        || (operator != "mul"
++        || (witness.is_none() && operator != "mul"
 +            && !matches!(hazard, Hazard::Zero) && (!parameter(y) || !parameter(x)))
 +        || body.blocks.len() > 128
 +        || body
@@ -3566,7 +3643,9 @@
 +    let mut factors = Vec::new();
 +    let mut rebindings = BTreeSet::new();
 +    let mut evidence = Vec::new();
-+    match hazard {
++    if let Some((id, interval)) = witness {
++        ranges.insert(id.clone(), interval);
++    } else { match hazard {
 +        Hazard::Zero => {
 +            if !parameter(y) {
 +                // Replay the zero case for all reads of this one immutable
@@ -3634,6 +3713,7 @@
 +            }
 +        }
 +        _ => return None,
++    }
 +    }
 +    let mut pending = vec![&body.entry];
 +    pending.extend(rebindings);
@@ -3729,6 +3809,12 @@
 +                        ) if operand_type == ty => {
 +                            if operator == "mul" && (value(a) == (0, 0) || value(b) == (0, 0)) {
 +                                facts.insert(out.id.clone(), (0, 0));
++                            } else if operator == "sub" && ty.signed {
++                                let (lo, hi) = value(a);
++                                let (l, h) = value(b);
++                                if lo == hi && l == h && (min..=max).contains(&(lo - l)) {
++                                    facts.insert(out.id.clone(), (lo - l, lo - l));
++                                }
 +                            } else if operator == "sub" && value(a) == (max, max) && !ty.signed {
 +                                complements.insert(&out.id, b);
 +                            }

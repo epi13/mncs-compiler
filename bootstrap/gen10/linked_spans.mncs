@@ -1,0 +1,54 @@
+mncs 0.19;
+module audit.linked;
+fn prefix(hay: [byte; up_to 64], i: u64) -> (result: u64) {
+    if i >= hay.len { return 0; }
+    let end: u64 = i + 1;
+    let v: [byte; up_to 64] = hay[0..end];
+    return v.len;
+}
+fn unsafe_prefix(hay: [byte; up_to 64], i: u64) -> (result: u64) {
+    if i > hay.len { return 0; }
+    let end: u64 = i + 1;
+    let v: [byte; up_to 64] = hay[0..end];
+    return v.len;
+}
+fn interior(hay: [byte; up_to 64], i: u64, last: u64) -> (result: u64) {
+    if i >= hay.len { return 0; }
+    if last > hay.len { return 0; }
+    let tail: u64 = i + last;
+    if tail >= hay.len { return 0; }
+    let first: u64 = i + 1;
+    if first > tail { return 0; }
+    let v: [byte; up_to 64] = hay[first..tail];
+    return v.len;
+}
+record Row { ids: [byte; up_to 8] }
+record Report { rows: [Row; up_to 32] }
+fn make(r: Report) -> (result: Report) { return r; }
+fn nested(r: Report) -> (result: byte) {
+    let b: Report = make(r);
+    if b.rows.len != 2 { return 0; }
+    if b.rows[0].ids.len != 2 || b.rows[1].ids.len != 2 { return 0; }
+    return b.rows[0].ids[1];
+}
+fn unrelated(r: Report) -> (result: byte) {
+    let b: Report = make(r);
+    if b.rows.len != 2 { return 0; }
+    if b.rows[1].ids.len != 2 { return 0; }
+    return b.rows[0].ids[1];
+}
+fn scanned(hay: [byte; up_to 64], i: u64, n: u64) -> (result: u64) {
+    if n == 0 { return 0; }
+    if n > hay.len { return 0; }
+    if i >= hay.len { return 0; }
+    let end: u64 = i + n;
+    if end > hay.len { return 0; }
+    let last: u64 = n - 1;
+    let tail: u64 = i + last;
+    if tail >= hay.len { return 0; }
+    if n <= 2 { return 0; }
+    let first: u64 = i + 1;
+    if first > tail { return 0; }
+    let v: [byte; up_to 64] = hay[first..tail];
+    return v.len;
+}
