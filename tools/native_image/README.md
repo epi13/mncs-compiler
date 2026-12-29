@@ -1271,3 +1271,27 @@ For a subsequent image build, pass `--transport "$existing_work/ranges/transport
 to `tools/build_full_image.py` along with the usual compiler, VM, library
 and output options. This selects a closed set of 40 executables. Missing
 or changed tools stop the build even when local seed archives exist.
+
+### Exact binary32 literals
+
+Build the Linux AMD64 constructor with `tools/build_binary32.py`, then run
+`python3 -B tools/native_image/check_binary32_literals.py "$CURRENT"`.
+The [literal replay](../../evidence/gen10-native/binary32-literals.json)
+covers typed returns and bindings such as
+
+```mncs
+fn test(a: f32) -> (result: f32) {
+    let c: f32 = 0.5;
+    return a * c;
+}
+```
+
+The constructor applies its own semantic patch after restoring the pinned
+bootstrap inputs. A required f32 context admits a finite binary64 literal
+value only when every significant bit fits binary32. Exactness refers to
+the existing parser's result. For example, a decimal already rounded to
+zero by that parser stays zero. There is no direct decimal-to-binary32
+rounding or implicit conversion of f64 variables. Unconstrained literals
+still default to f64. The native emitter stores the immediate word,
+including its sign bit, and derives sign and magnitude facts from it.
+Input checks remain mandatory even when the function returns a constant.

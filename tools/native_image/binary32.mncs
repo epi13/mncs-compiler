@@ -282,8 +282,22 @@ fn checked_pair(s: Code, op: u64, left: u64, right: u64, fact: Fact) -> (result:
     let both: [u64;128] = replace(first,base+y,first[base+y] | (one << other));
     return Code { ..checked, order: Order { ..s.order, finite_pairs: both } };
 }
+fn literal(s: Code, x: vm.VmInstruction) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    let word: u64 = x.imm_u64;
+    if !s.ok || x.result >= 32 || !scalar(x.ty) || x.from_ty.valid || x.intent != 0
+        || x.op_code != 0 || x.imm_bool || !ssa.id_list_empty(x.inputs) || word > 4294967295 { return bad; }
+    let mag: u64 = word & 2147483647;
+    if s.live[x.result] != 0 || mag >= 2139095040 { return bad; }
+    let pos: byte = select(mag == 0,3,select(mag == 1065353216,4,select(mag < 1065353216,138,137)));
+    let tag: byte = select(word >= 2147483648,opposite(pos),pos);
+    let saved: Code = append(s,[199,68,36,(4*x.result) as byte,(word & 255) as byte,
+        ((word >> 8) & 255) as byte,((word >> 16) & 255) as byte,(word >> 24) as byte]);
+    return Code { ..saved, live: replace(s.live,x.result,tag) };
+}
 fn instruction(s: Code, x: vm.VmInstruction) -> (result: Code) {
     let bad: Code = Code { ..s, ok: false };
+    if x.opcode == 26 { return literal(s,x); }
     let a: image.Args = image.collect(x.inputs);
     if !s.ok || a.n != 2 || !ssa.id_list_empty(a.rest) || x.result >= 32 || !scalar(x.from_ty)
         || x.intent != 0 || x.imm_u64 != 0 || x.imm_bool { return bad; }

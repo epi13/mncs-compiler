@@ -131,3 +131,14 @@ Division is directional. A successful division excludes both signed zeros
 as divisors, but the quotient may still round to zero. Branch siblings
 retain their own facts. CP-0043 remains open for the ten pinned VM
 binary32 discrepancies and GPU qualification.
+
+### Exact narrowing in the opt-in Linux AMD64 constructor
+
+The [literal replay](../evidence/gen10-native/binary32-literals.json)
+covers 156 executions across 13 leaves, including 50 expected traps, and
+seven refusals. A typed f32 literal must preserve the existing binary64
+parser result exactly. The checks cover signed zero, the smallest subnormal,
+the smallest normal and the largest finite value. Multiplying by 0.5 and
+dividing by 2.0 need only the input check. Division by 0.5 or negative
+zero retains the result check. General decimal rounding, the VM discrepancy
+and GPU execution remain open.

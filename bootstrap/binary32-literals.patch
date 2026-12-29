@@ -1,0 +1,25 @@
+--- a/05_decl_prove.mncs
++++ b/05_decl_prove.mncs
+@@ -2037,2 +2037,22 @@
+ fn finish_float_req(st: dcore.SemState, bits: u64, r: dcore.SemType, start: u64, end: u64) -> (result: dcore.SemState) {
++    // Narrow the established binary64 literal only when no bit is lost.
++    // A subnormal binary32 shifts its implicit leading bit into the fraction.
++    if dcore.is_f32_ty(r) {
++        let sign: u64 = (bits >> 63) << 31;
++        let mag: u64 = bits & 9223372036854775807;
++        let e: u64 = mag >> 52;
++        if mag == 0 {
++            return dcore.sem_accept_top(st, r, dcore.TOp.TInt { value: sign, ty: r, start: start, end: end });
++        }
++        if e >= 874 && e <= 1150 {
++            let sig: u64 = (mag & 4503599627370495) | 4503599627370496;
++            let base: u64 = select(e < 897, 897, e);
++            let shift: u64 = 29 + (base - e);
++            let narrowed: u64 = sig >> shift;
++            if (narrowed << shift) == sig {
++                let word: u64 = sign | (((base - 897) << 23) + narrowed);
++                return dcore.sem_accept_top(st, r, dcore.TOp.TInt { value: word, ty: r, start: start, end: end });
++            }
++        }
++    }
+     if dcore.is_f64_ty(r) {

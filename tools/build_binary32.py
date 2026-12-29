@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import build_full_image as image
+import bootstrap_sources
 import gen9
 from bootstrap_gen9 import use_transport
 import rebuild_decimal as rebuild
@@ -17,7 +18,8 @@ def closure(seed, vm, std, library):
         base = library if label.startswith("10_") else gen9.ROOT / "src/compiler"
         files.append((label + ".mncs", (base / (label[3:] + ".mncs")).read_bytes()))
     files.append(("17_binary32.mncs", (gen9.ROOT / "tools/native_image/binary32.mncs").read_bytes()))
-    return files
+    patch = gen9.ROOT / "bootstrap/binary32-literals.patch"
+    return bootstrap_sources.apply_delta(files, patch.read_bytes())
 
 
 if __name__ == "__main__":
