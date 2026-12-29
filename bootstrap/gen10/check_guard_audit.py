@@ -109,7 +109,8 @@ expected = Counter({("loop_product", "proved"): 1, ("reflected", "proved"): 4,
 for name, proved, checked in [
     ("midpoint", 2, 0), ("midpoint_bad", 0, 2), ("advance", 3, 0),
     ("advance_bad", 2, 1), ("unit_divisor", 2, 1), ("wrong_base", 1, 1),
-    ("third", 3, 0),
+    ("third", 3, 0), ("reflected_loop", 4, 0), ("unsafe_loop", 2, 2),
+    ("reduced_product", 1, 0), ("wrong_quotient", 0, 1),
 ]:
     expected[name, "proved"] = proved
     expected[name, "checked"] = checked
@@ -118,7 +119,8 @@ if checks != expected:
 with tempfile.TemporaryDirectory() as tmp:
     args = Path(tmp) / "args.json"
     args.write_text("[]")
-    for name, answer in dict(last=2**64-1, split=2**63-1, equal_trap="add", unit_trap="add",
+    for name, answer in dict(unsafe_step="sub", reflect_three=10, reduce_three=26,
+                             last=2**64-1, split=2**63-1, equal_trap="add", unit_trap="add",
                              base_trap="add", sum_trap="add", loop_ok=1024, loop_stop=0, reflected_ok=9,
                              stale_trap="mul", arm_trap="sub", bad_trap="sub").items():
         trap = isinstance(answer, str)
@@ -129,4 +131,4 @@ with tempfile.TemporaryDirectory() as tmp:
                 raise SystemExit((name, call))
         elif call["returned"][0]["integer"]["value"] != answer:
             raise SystemExit((name, call))
-print("Verified carried products and selected differences, ten retained checks and twelve executions")
+print("Verified carried products and selected differences, thirteen retained checks and fifteen executions")

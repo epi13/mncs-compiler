@@ -3271,7 +3271,7 @@
 +    }
 +    // A repeated projection is stable only for the same field of the
 +    // same immutable input. Other results (including calls) must share
-+    // their SSA identity and be defined outside any cycle.
++    // their SSA identity and be guarded after every fresh definition.
 +    let mut defs = BTreeMap::new();
 +    if operator == "mul" {
 +        for block in &body.blocks {
@@ -3292,33 +3292,6 @@
 +        a == b
 +            || matches!((field(a), field(b)), (Some(l), Some(r))
 +            if l.kind == r.kind && l.operands == r.operands)
-+    };
-+    let single_visit = |start: &String| {
-+        let mut pending = vec![start];
-+        let mut seen = BTreeSet::new();
-+        while let Some(id) = pending.pop() {
-+            if !seen.insert(id) {
-+                if id == start {
-+                    return false;
-+                }
-+                continue;
-+            }
-+            let Some(block) = blocks.get(id) else {
-+                return false;
-+            };
-+            match &block.terminator {
-+                Branch { target, .. } => pending.push(target),
-+                ConditionalBranch {
-+                    then_target,
-+                    else_target,
-+                    ..
-+                } => {
-+                    pending.extend([then_target, else_target]);
-+                }
-+                _ => {}
-+            }
-+        }
-+        true
 +    };
 +    let (min, max) = integer_bounds(*ty);
 +    let mut ranges = IntegerRanges::new();
@@ -3373,9 +3346,9 @@
 +                        }
 +                    }
 +                }
-+                if !single_visit(&owner.id) {
-+                    return None;
-+                }
++                // A quotient or call result can change on every iteration.
++                // Search from its definition just as for a carried input.
++                rebindings.insert(&owner.id);
 +                factors.push(v);
 +            }
 +        }
@@ -3607,8 +3580,35 @@
 +        }
 +        return None;
 +    }
-+    let direct = |at, a, b| {
-+        direct_unsigned_order(body, &blocks, at, operand_type, a, b, false, namespace, function)
++    let direct = |at: &crate::BodyBlock, a: &String, b: &String| {
++        let order = |lower, strict| {
++            direct_unsigned_order(body, &blocks, at, operand_type, a, lower, strict, namespace, function)
++        };
++        if let Some(proof) = order(b, false) {
++            return Some(proof);
++        }
++        // i < count implies i + 1 <= count, even at the unsigned limit.
++        // Only a successor formed on this block visit has that witness.
++        let add = defining_op(at, b)?;
++        let (Integer { operator, operand_type: ty, intent }, [left, right]) =
++            (&add.kind, add.operands.as_slice()) else { return None };
++        if operator != "add" || ty != operand_type
++            || !matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping)
++        {
++            return None;
++        }
++        for (index, unit) in [(left, right), (right, left)] {
++            let Some(one) = defining_op(at, unit) else { continue };
++            if !matches!(one.kind, Constant { value: 1, .. }) {
++                continue;
++            }
++            if let Some(mut proof) = order(index, true) {
++                proof.push(one.identity(namespace, function, &at.id));
++                proof.push(add.identity(namespace, function, &at.id));
++                return Some(proof);
++            }
++        }
++        None
 +    };
 +    if let Some(proof) = direct(use_block, x, y) {
 +        return Some(proof);

@@ -530,12 +530,14 @@ For span copies the verifier checks both offsets plus the count against
 the source length and exact destination size independently.
 
 For a product with a loop-carried factor, the overflow search starts at
-entry and at every block that binds a fresh factor. A check before the
+entry and at every block that binds a fresh factor, including the result
+of a division or call inside the loop. A check before the
 loop cannot justify later iterations. For unsigned subtraction from an
 immutable parameter, the verifier follows both arms of a selection and
 checked differences for up to 16 work items. Each difference needs its
-own ordering proof at the subtraction site. A missing premise keeps the
-runtime check.
+own ordering proof at the subtraction site. A strict guard on an index
+also bounds its same-block checked successor by the guard limit. A
+missing premise keeps the runtime check.
 
 For unsigned interval subdivision, a dominating `lo <= hi` proves that
 `lo + (hi - lo) / d` fits for a positive literal divisor. Adding one more

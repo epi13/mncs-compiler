@@ -83,3 +83,54 @@ fn equal_trap() -> (result: u64) { return advance_bad(18446744073709551615,18446
 fn unit_trap() -> (result: u64) { return unit_divisor(0,18446744073709551615); }
 fn base_trap() -> (result: u64) { return wrong_base(0,3,18446744073709551615); }
 fn sum_trap() -> (result: u64) { return midpoint_bad(1,18446744073709551615); }
+fn reflected_loop(n: u64, k: u64) -> (result: u64) {
+    if k > n { return 0; }
+    let kk: u64 = select(k > n - k, n - k, k);
+    if kk > 60 { return 0; }
+    let table: [i64; 64] = [0; 64];
+    iterate i over table carrying acc: u64 = 1 {
+        if i >= kk { return acc; }
+        let step: u64 = i + 1;
+        let numerator: u64 = n - (kk - step);
+        next acc = numerator;
+    }
+    return acc;
+}
+fn unsafe_loop(n: u64, k: u64) -> (result: u64) {
+    if k > n { return 0; }
+    let kk: u64 = select(k > n - k, n - k, k);
+    if kk > 60 { return 0; }
+    let table: [i64; 64] = [0; 64];
+    iterate i over table carrying acc: u64 = 1 {
+        if i > kk { return acc; }
+        let step: u64 = i + 1;
+        let numerator: u64 = n - (kk - step);
+        next acc = numerator;
+    }
+    return acc;
+}
+fn reduced_product(n: u64, factor: u64) -> (result: u64) {
+    if factor == 0 { return 0; }
+    iterate i up_to 3 carrying acc: u64 = n {
+        let left: u64 = acc / factor;
+        let right: u64 = n / (i + 1);
+        if right == 0 { return 0; }
+        if left > 9223372036854775807 / right { return 0; }
+        next acc = left * right;
+    }
+    return acc;
+}
+fn unsafe_step() -> (result: u64) { return unsafe_loop(0,0); }
+fn reflect_three() -> (result: u64) { return reflected_loop(10,7); }
+fn reduce_three() -> (result: u64) { return reduced_product(6,2); }
+fn wrong_quotient(n: u64, factor: u64) -> (result: u64) {
+    if factor == 0 { return 0; }
+    iterate i up_to 3 carrying acc: u64 = n {
+        let left: u64 = acc / factor;
+        let right: u64 = n / (i + 1);
+        if right == 0 { return 0; }
+        if left > 9223372036854775807 / right { return 0; }
+        next acc = left * (right +% 1);
+    }
+    return acc;
+}
