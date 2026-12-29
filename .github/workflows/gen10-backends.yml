@@ -105,6 +105,8 @@ jobs:
         run: python3 compiler/bootstrap/gen10/check_view_spans.py bootstrap/target/debug/mncs
       - name: Verify bounds after successful checked sequence accesses
         run: python3 compiler/bootstrap/gen10/check_access_success.py bootstrap/target/debug/mncs
+      - name: Verify converted project arithmetic and span guards
+        run: python3 compiler/bootstrap/gen10/check_guard_audit.py bootstrap/target/debug/mncs
       - name: Verify finite guards, subnormal arithmetic and square bounds
         run: python3 compiler/bootstrap/gen10/check_finite_guards.py bootstrap/target/debug/mncs
       - uses: actions/checkout@v6

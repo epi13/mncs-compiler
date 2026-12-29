@@ -161,6 +161,9 @@ jobs:
       - name: Verify bounds after successful checked sequence accesses
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_access_success.py target/debug/mncs.exe
+      - name: Verify converted project arithmetic and span guards
+        working-directory: bootstrap
+        run: python ../compiler/bootstrap/gen10/check_guard_audit.py target/debug/mncs.exe
       - name: Verify nested countdowns and intervening branches
         working-directory: bootstrap
         run: |

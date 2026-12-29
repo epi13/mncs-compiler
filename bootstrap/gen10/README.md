@@ -480,6 +480,36 @@ a different field or bypassing the guard leaves the runtime check in place.
 Run check_guarded_sequences.py with the built CLI. The fixture covers
 eight proofs, 34 controls, six exact returns and two failing reads.
 
+### Guards in converted applications
+
+For a division or remainder, the verifier searches for paths that reach
+the operation with a zero divisor. For signed operands it also checks the
+minimum value paired with minus one. It evaluates comparisons and Boolean
+expressions under each exceptional input separately. A zero factor makes
+an unsigned wrapping product zero, so a smaller unsigned value cannot
+exist on that path. The proof does not assume that wrapping multiplication
+preserves order.
+
+Unsigned addition uses the equivalent overflow condition `y > MAX - x`.
+An unsigned product can use a bound such as `w <= budget / channels / h`.
+On paths where these checked divisions completed, both divisors are
+positive. The bound therefore covers both `w * h` and `w * h * channels`.
+The verifier tracks up to eight factors with multiplicity, expanding only
+checked or trapping intermediate products in the same block. A guard
+missing a factor leaves the corresponding final product checked.
+
+Arithmetic path searches use immutable arguments and block-local expressions.
+Indeterminate conditions preserve both branches. The search skips bodies
+above 128 blocks or 512 operations. An immutable sequence projected from
+an argument at a literal or argument index can carry a length guard across
+blocks. For slices the exclusive end may equal the guaranteed length.
+For span copies the verifier checks both offsets plus the count against
+the source length and exact destination size independently.
+
+Run `python3 bootstrap/gen10/check_guard_audit.py CLI` to compare obligation
+and verification results and exercise the runtime guards, including
+off-by-one lengths, mismatched inputs and repeated factors.
+
 ### Successful sequence accesses
 
 Within one basic block, a successful runtime-checked projection or

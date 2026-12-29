@@ -1,0 +1,130 @@
+mncs 0.19;
+module proof.audit;
+fn guarded(a: [byte; up_to 4096]) -> (result: byte) {
+    if a.len < 26 { return 0; }
+    return a[25];
+}
+fn too_far(a: [byte; up_to 4096]) -> (result: byte) {
+    if a.len < 26 { return 0; }
+    return a[26];
+}
+fn page(pages: [[byte; up_to 4096]; up_to 64]) -> (result: byte) {
+    if pages.len == 0 { return 0; }
+    let p: [byte; up_to 4096] = pages[0];
+    if p.len < 26 { return 0; }
+    return p[25];
+}
+fn product_guard(b: u64, width: u64, count: u64) -> (result: u64) {
+    if b >= width *% count { return 0; }
+    return b / width;
+}
+fn explicit_guard(b: u64, width: u64, count: u64) -> (result: u64) {
+    if width == 0 { return 0; }
+    if b >= width *% count { return 0; }
+    return b / width;
+}
+// The Boolean guards exclude both division traps.
+fn compound(a: i64, b: i64) -> (result: i64) {
+    if b == 0 || (a == -9223372036854775808 && b == -1) { return 0; }
+    return a / b;
+}
+fn split(a: i64, b: i64) -> (result: i64) {
+    if b == 0 { return 0; }
+    if a == -9223372036854775808 && b == -1 { return 0; }
+    return a / b;
+}
+fn positive(b: i64, a: i64) -> (result: i64) {
+    if b <= 0 { return 0; }
+    return a / b;
+}
+fn bounded_add(x: u64, y: u64) -> (result: u64) {
+    if y > 18446744073709551615 - x { return 0; }
+    return x + y;
+}
+fn ordered_sub(x: u64, y: u64) -> (result: u64) {
+    if y > x { return 0; }
+    return x - y;
+}
+fn unsafe_sub(x: u64, y: u64) -> (result: u64) {
+    if x == 0 { return 0; }
+    return x - y;
+}
+fn bounded_copy(a: [byte; up_to 64]) -> (result: [byte; 8]) {
+    let z: [byte; 8] = [0; 8];
+    if a.len < 8 { return z; }
+    return copy_span(z,0,a,0,8);
+}
+fn safe_view(a: [byte; up_to 64]) -> (result: [byte; up_to 64]) {
+    if a.len < 8 { return a; }
+    return a[0..8];
+}
+fn unsafe_view(a: [byte; up_to 64]) -> (result: [byte; up_to 64]) {
+    if a.len < 7 { return a; }
+    return a[0..8];
+}
+fn checked_size(w: u64, h: u64, channels: u64, budget: u64) -> (result: u64) {
+    if h == 0 { return 0; }
+    if channels == 0 { return 0; }
+    if w > budget / channels / h { return 0; }
+    return w * h * channels;
+}
+fn unsafe_size(w: u64, h: u64, channels: u64, budget: u64) -> (result: u64) {
+    if h == 0 { return 0; }
+    if channels == 0 { return 0; }
+    if w > budget / h { return 0; }
+    return w * h * channels;
+}
+fn wrong_page(pages: [[byte; up_to 4096]; up_to 64]) -> (result: byte) {
+    if pages.len < 2 { return 0; }
+    if pages[0].len < 26 { return 0; }
+    return pages[1][25];
+}
+fn short_copy(a: [byte; up_to 64]) -> (result: [byte; 8]) {
+    let z: [byte; 8] = [0; 8];
+    if a.len < 7 { return z; }
+    return copy_span(z,0,a,0,8);
+}
+fn shifted_copy(a: [byte; up_to 64]) -> (result: [byte; 8]) {
+    let z: [byte; 8] = [0; 8];
+    if a.len < 8 { return z; }
+    return copy_span(z,0,a,1,8);
+}
+fn wrong_add(x: u64, y: u64, z: u64) -> (result: u64) {
+    if y > 18446744073709551615 - z { return 0; }
+    return x + y;
+}
+fn zero_only(a: i64, b: i64) -> (result: i64) {
+    if b == 0 { return 0; }
+    return a / b;
+}
+fn wrong_pair(a: i64, b: i64) -> (result: i64) {
+    if b == 0 || (a == -9223372036854775807 && b == -1) { return 0; }
+    return a / b;
+}
+fn loose_product(b: u64, width: u64, count: u64) -> (result: u64) {
+    if b > width *% count { return 0; }
+    return b / width;
+}
+fn repeated_factor(w: u64, h: u64, budget: u64) -> (result: u64) {
+    if h == 0 { return 0; }
+    if w > budget / h { return 0; }
+    return w * h * h;
+}
+fn signed_ok() -> (result: i64) { return compound(-12, -3); }
+fn signed_min() -> (result: i64) { return split(-9223372036854775808, -1); }
+fn sum_ok() -> (result: u64) { return bounded_add(18446744073709551614, 1); }
+fn size_ok() -> (result: u64) { return checked_size(3, 5, 4, 60); }
+fn size_over() -> (result: u64) { return checked_size(3, 5, 4, 59); }
+fn size_trap() -> (result: u64) { return unsafe_size(9223372036854775808, 1, 2, 18446744073709551615); }
+fn add_trap() -> (result: u64) { return wrong_add(18446744073709551615, 1, 0); }
+fn div_trap() -> (result: i64) { return wrong_pair(-9223372036854775808, -1); }
+fn zero_trap() -> (result: u64) { return loose_product(0, 0, 1); }
+fn copy_trap() -> (result: [byte; 8]) { return short_copy([0; 7]); }
+fn view_trap() -> (result: [byte; up_to 64]) { return unsafe_view([0; 7]); }
+fn index_trap() -> (result: byte) { return too_far([0; 26]); }
+fn sub_trap() -> (result: u64) { return unsafe_sub(1, 2); }
+fn page_ok() -> (result: u64) { return page([[42; 26]]) as u64; }
+fn view_ok() -> (result: u64) { return safe_view([42; 9]).len; }
+fn copy_ok() -> (result: u64) { return bounded_copy([42; 8])[7] as u64; }
+fn zero_width() -> (result: u64) { return product_guard(0, 0, 2); }
+fn wrapped_product() -> (result: u64) { return product_guard(0, 9223372036854775808, 2); }
