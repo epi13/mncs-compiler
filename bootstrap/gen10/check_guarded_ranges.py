@@ -340,11 +340,11 @@ reply = subprocess.run([sys.argv[1], "verify", arity], capture_output=True, time
 assert reply.returncode == 1, reply.stderr
 expected = Counter()
 for kind, safe, unsafe in (
-    ("sequence-index-bounds", "narrow explicit_min allowed last alias_choice alias_slot helper_choice helper_slot scan",
-     "count_only short_arm foreign_arm short_choice loose other_count skip_check stale"),
-    ("integer-overflow", "last helper_last scan scan skip_check skip_check stale stale", "foreign_last too_far"),
+    ("sequence-index-bounds", "narrow explicit_min allowed last alias_choice alias_slot helper_choice helper_slot scan guarded_scan negated range_choice inverted_choice alias_range",
+     "count_only short_arm foreign_arm short_choice loose other_count skip_check stale negated_limit upper_only weak_choice"),
+    ("integer-overflow", "last helper_last scan scan skip_check skip_check stale stale guarded_scan guarded_scan negated_difference", "foreign_last too_far wrong_difference"),
     ("view-range-valid", "suffix alias_suffix", "suffix_short missing"),
-    ("call-authority-closure", "helper_choice helper_last helper_slot", ""),
+    ("call-authority-closure", "helper_choice helper_last helper_slot trap_limit trap_upper trap_short trap_difference", ""),
 ):
     for status, names in (("PASS", safe), ("UNKNOWN", unsafe)):
         for name in names.split():
@@ -376,3 +376,14 @@ with tempfile.TemporaryDirectory() as folder:
         reason = json.loads(reply.stdout)["call"]["failure_reason"]
         assert f"integer {operation} overflow" in reason, reply.stdout
 print("Verified nested parameter fields and reproduced both sibling field overflows")
+
+with tempfile.TemporaryDirectory() as folder:
+    empty = Path(folder) / "args.json"
+    empty.write_text("[]")
+    for name in ("trap_limit", "trap_upper", "trap_short", "trap_difference"):
+        reply = subprocess.run([sys.argv[1], "call", arity, "--module", "audit.arity",
+                                "--function", name, "--args", empty], capture_output=True, timeout=90)
+        reason = json.loads(reply.stdout)["call"]["failure_reason"]
+        failure = "integer sub overflow" if name == "trap_difference" else "sequence index out of bounds"
+        assert reply.returncode == 1 and failure in reason, (name, reply.stdout)
+print("Verified negated guards and four retained sequence and subtraction traps")

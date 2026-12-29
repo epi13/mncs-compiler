@@ -3425,16 +3425,10 @@
 +                // A loop index must be checked on every visit. Follow
 +                // only Boolean operations defined by this branch block,
 +                // then cut its edge from entry and every fresh binding.
-+                let mut local = vec![condition];
-+                let mut visited = BTreeSet::new();
 +                let mut limits = Vec::new();
-+                while let Some(id) = local.pop() {
-+                    if !visited.insert(id) { continue; }
-+                    let Some(op) = defining_op(b, id) else { continue };
-+                    if matches!(&op.kind, BooleanOp { operator } if operator == if truth { "and" } else { "or" }) {
-+                        local.extend(&op.operands);
-+                        continue;
-+                    }
++                for (op, truth) in implied_comparisons(b, condition, truth) {
++                    let [result] = op.results.as_slice() else { continue };
++                    let id = &result.id;
 +                    if let Some((predicate, left, right)) = compare(id) {
 +                        match (predicate, truth) {
 +                            ("lt", true) | ("ge", false) if left == index => limits.push(right),
@@ -3449,17 +3443,21 @@
 +            }
 +            // Only true conjunctions and false disjunctions establish
 +            // every leaf. Bound traversal even for shared Boolean DAGs.
-+            let mut terms = vec![condition];
++            let mut terms = vec![(condition, truth)];
 +            let mut seen = BTreeSet::new();
-+            while let Some(term) = terms.pop() {
-+                if !seen.insert(term) {
-+                    continue;
-+                }
++            while let Some((term, truth)) = terms.pop() {
++                if !seen.insert((term, truth)) { continue; }
 +                if let Some(op) = def(term) {
-+                    if matches!(&op.kind,BooleanOp{operator} if operator==if truth{"and"}else{"or"})
-+                    {
-+                        terms.extend(&op.operands);
-+                        continue;
++                    match (&op.kind, op.operands.as_slice()) {
++                        (BooleanNot, [v]) => {
++                            terms.push((v, !truth));
++                            continue;
++                        }
++                        (BooleanOp { operator }, [a, b]) if operator == if truth { "and" } else { "or" } => {
++                            terms.extend([(a, truth), (b, truth)]);
++                            continue;
++                        }
++                        _ => {}
 +                    }
 +                }
 +                // In the other polarity at least one alternative holds.
@@ -3535,26 +3533,36 @@
 +    let checked_local = local_limits.into_iter().any(length);
 +    for (term, truth) in choices {
 +        let alternatives = || {
-+            let mut work = vec![term];
++            let mut work = vec![(term, truth)];
 +            let mut visited = BTreeSet::new();
 +            let mut floor = None;
-+            while let Some(id) = work.pop() {
-+                if !visited.insert(id) { continue; }
++            while let Some((id, truth)) = work.pop() {
++                if !visited.insert((id, truth)) { continue; }
 +                let op = def(id)?;
-+                if matches!(&op.kind, BooleanOp { operator } if operator == if truth { "or" } else { "and" }) {
-+                    work.extend(&op.operands);
-+                    continue;
++                match (&op.kind, op.operands.as_slice()) {
++                    (BooleanNot, [v]) => {
++                        work.push((v, !truth));
++                        continue;
++                    }
++                    (BooleanOp { operator }, [a, b]) if operator == if truth { "or" } else { "and" } => {
++                        work.extend([(a, truth), (b, truth)]);
++                        continue;
++                    }
++                    _ => {}
 +                }
 +                let (predicate, a, b) = compare(id)?;
-+                if !matches!((predicate, truth), ("eq", true) | ("ne", false)) { return None; }
-+                let n = if length(a) { constant(b)? }
-+                    else if length(b) { constant(a)? } else { return None };
-+                floor = Some(floor.map_or(n, |v: u64| v.min(n)));
++                let (n, reversed) = if length(a) { (constant(b)?, false) }
++                    else if length(b) { (constant(a)?, true) } else { return None };
++                // Each possible arm must independently justify the access.
++                // A mere upper bound contributes zero to the common floor.
++                let n = i128::from(n);
++                let lower = guarded_arm((0, i128::from(u64::MAX)), (n, n), predicate, reversed, truth).0;
++                floor = Some(floor.map_or(lower, |v: i128| v.min(lower)));
 +            }
 +            floor
 +        };
 +        if let Some(n) = alternatives() {
-+            minimum_length = minimum_length.max(i128::from(n));
++            minimum_length = minimum_length.max(n);
 +        }
 +    }
 +    for (id, lower) in count_bounds {
@@ -4469,18 +4477,10 @@
 +            ConditionalBranch { condition, then_target, else_target, .. } => {
 +                for (target, truth) in [(then_target, true), (else_target, false)] {
 +                    let mut established = ordered;
-+                    let mut terms = vec![condition];
-+                    let mut seen = BTreeSet::new();
-+                    while let Some(term) = terms.pop() {
-+                        if established || !seen.insert(term) {
-+                            continue;
-+                        }
-+                        // Never reuse a comparison from an earlier loop visit.
-+                        let Some(test) = defining_op(block, term) else { continue };
++                    for (test, truth) in implied_comparisons(block, condition, truth) {
++                        if established { break; }
 +                        evidence.insert(test.identity(namespace, function, id));
 +                        match (&test.kind, test.operands.as_slice()) {
-+                            (BooleanOp { operator }, _) if operator == if truth { "and" } else { "or" } =>
-+                                terms.extend(&test.operands),
 +                            (IntegerCompare { predicate, operand_type: ty }, [a, b]) if ty == operand_type => {
 +                                established = match (predicate.as_str(), truth) {
 +                                    ("gt", true) | ("le", false) => same(a, x) && same(b, y),

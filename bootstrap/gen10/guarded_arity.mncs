@@ -114,3 +114,61 @@ fn stale(c: C) -> (result: bool) {
     }
     return valid;
 }
+
+fn negated(c: C, i: u64) -> (result: byte) {
+    if !(i < c.argv.len) { return 0; }
+    return c.argv[i];
+}
+fn negated_limit(c: C, i: u64) -> (result: byte) {
+    if !(i <= c.argv.len) { return 0; }
+    return c.argv[i];
+}
+fn range_choice(c: C) -> (result: byte) {
+    if c.argv.len == 5 || c.argv.len > 6 { return c.argv[4]; }
+    return 0;
+}
+fn inverted_choice(c: C) -> (result: byte) {
+    let limit: u64 = 5;
+    if !(limit <= c.argv.len) && c.argv.len != 7 { return 0; }
+    return c.argv[4];
+}
+fn alias_range(c: C) -> (result: byte) {
+    if !(c.n == c.argv.len && (c.n == 5 || !(c.n < 7))) { return 0; }
+    return c.argv[4];
+}
+fn upper_only(c: C) -> (result: byte) {
+    if c.argv.len == 5 || c.argv.len < 4 { return c.argv[4]; }
+    return 0;
+}
+fn weak_choice(c: C) -> (result: byte) {
+    if c.argv.len == 7 || !(c.argv.len < 4) { return c.argv[4]; }
+    return 0;
+}
+fn negated_difference(x: u64, y: u64) -> (result: u64) {
+    if !(x >= y) { return 0; }
+    return x - y;
+}
+fn wrong_difference(x: u64, y: u64) -> (result: u64) {
+    if !(y >= x) { return 0; }
+    return x - y;
+}
+fn guarded_scan(c: C) -> (result: bool) {
+    if !(c.n == c.argv.len) { return false; }
+    iterate i up_to 16 carrying valid: bool = true {
+        if !(i < c.n && valid) { return valid; }
+        next valid = c.argv[i] != 0;
+    }
+    return valid;
+}
+fn trap_limit() -> (result: byte) {
+    return negated_limit(C { argv: [], n: 0 }, 0);
+}
+fn trap_upper() -> (result: byte) {
+    return upper_only(C { argv: [], n: 0 });
+}
+fn trap_short() -> (result: byte) {
+    return weak_choice(C { argv: [1, 2, 3, 4], n: 4 });
+}
+fn trap_difference() -> (result: u64) {
+    return wrong_difference(0, 1);
+}
