@@ -949,3 +949,35 @@ Use `--straight-only` for the earlier constructor at 8ac0fb7. The replay
 includes nested branches on both sides, an untaken divide by zero,
 proof transfer through arguments, a jump longer than 255 bytes and a
 second path that exceeds the slot budget after the first path fits.
+
+### Binary32 comparison proofs
+
+A conditional edge can narrow the operands of a comparison defined in
+that block. The constructor looks up the exact SSA condition and treats
+a forwarded Boolean without a local definition conservatively. It handles
+both operand orders and complements the comparison for the false arm.
+Input and intermediate finiteness checks rule out unordered operands.
+
+* Excluding both signed zeros proves that x / x is finite. It also proves
+  that zero divided by x is finite. A subnormal divisor still permits
+  overflow for other numerators.
+* A divisor of magnitude at least one cannot increase a finite numerator's
+  magnitude. A factor of magnitude at most one cannot increase the other
+  factor's magnitude. The upper bound x <= 1 alone permits arbitrarily
+  negative finite x. A nested nonnegative lower bound makes it sufficient.
+* Arithmetic still executes on the selected path. Comparisons cannot move
+  earlier traps past a branch. Multiplication and division can underflow,
+  so nonzero inputs alone do not establish a nonzero result.
+
+Run the [predicate replay](../../evidence/gen10-native/binary32-predicates.json)
+with the constructor from 34844b8 as PREVIOUS and the new build as CURRENT.
+
+```sh
+python3 -B tools/native_image/check_binary32_predicates.py --baseline "$PREVIOUS"
+python3 -B tools/native_image/check_binary32_predicates.py "$CURRENT"
+```
+
+Each report records emitted guard counts and a digest of input bytes,
+exit codes and output bytes per program. The baseline measures the older
+constructor while still checking every result against the numeric oracle.
+The current replay additionally enforces the expected guard count.

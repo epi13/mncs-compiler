@@ -11,6 +11,47 @@ import rebuild_decimal as driver
 
 
 class SelfRebuild(unittest.TestCase):
+    def test_binary32_predicate_proofs(self):
+        folder = gen9.SUBNORMAL.parent
+        prior = json.loads((folder / "binary32-flow.json").read_bytes())
+        report = json.loads((folder / "binary32-predicates.json").read_bytes())
+        self.assertEqual(report["schema"], "mncs.compiler.binary32-predicates/1")
+        old, new = prior["constructor"], report["constructor"]
+        self.assertEqual(old["parent"], new["parent"])
+        self.assertEqual(old["closure"][:-1], new["closure"][:-1])
+        self.assertEqual(new["closure"][-1], ["17_binary32.mncs",
+                         gen9.digest((gen9.ROOT / "tools/native_image/binary32.mncs").read_bytes())])
+        self.assertEqual(report["checker_sha256"],
+                         gen9.digest((gen9.ROOT / "tools/native_image/check_binary32_predicates.py").read_bytes()))
+        before, after = report["baseline"], report["native"]
+        self.assertEqual(before["compiler_sha256"], old["sha256"])
+        self.assertEqual(after["compiler_sha256"], new["sha256"])
+        self.assertEqual(report["regression_sha256"], gen9.digest(gen9.SUBNORMAL.with_name("binary32-flow.json").read_bytes()))
+        self.assertEqual(before["cases"].keys(), after["cases"].keys())
+        self.assertEqual(len(after["cases"]), 64)
+        for key, row in after["cases"].items():
+            base = before["cases"][key]
+            self.assertEqual(row["runs"], 424)
+            for field in ("results", "runs", "traps"):
+                self.assertEqual(row[field], base[field], key)
+            self.assertLessEqual(row["guards"], base["guards"], key)
+        for key, count in (("bounded", 3), ("tiny", 3), ("zero_over_nonzero", 2),
+                           ("one_sided", 4), ("unrelated", 3), ("both", 3),
+                           ("underflow", 4), ("stale_bool", 3), ("local_bool", 3),
+                           ("negative_zero", 3), ("negative_bound", 3), ("sibling", 3),
+                           ("sum", 3), ("reversed", 3)):
+            self.assertEqual(after["cases"][key]["guards"], count, key)
+        # Normalized predicates whose true arms exclude zero or imply b >= 1.
+        reverse = dict(eq="eq", ne="ne", lt="gt", le="ge", gt="lt", ge="le")
+        for name, flipped in reverse.items():
+            for unit, safe in enumerate(({"ne", "lt", "gt"}, {"eq", "gt", "ge"})):
+                for swap in (0, 1):
+                    safe_arm = int((flipped if swap else name) in safe)
+                    for arm in (0, 1):
+                        key = f"{name}-{unit}-{swap}-{arm}"
+                        self.assertEqual(after["cases"][key]["guards"],
+                                         2 + unit + int(arm != safe_arm), key)
+
     def test_binary32_control_flow(self):
         folder = gen9.SUBNORMAL.parent
         previous = json.loads((folder / "binary32-ranges.json").read_bytes())
@@ -21,7 +62,7 @@ class SelfRebuild(unittest.TestCase):
             self.assertEqual(before[key], after[key])
         self.assertEqual(before["closure"][:-1], after["closure"][:-1])
         self.assertEqual(after["closure"][-1], ["17_binary32.mncs",
-                         gen9.digest((gen9.ROOT / "tools/native_image/binary32.mncs").read_bytes())])
+                         "33f7b34620e502b5e19372d79d3667201899e4806b9e691e10498ef401267032"])
         self.assertEqual(report["checker_sha256"],
                          gen9.digest((gen9.ROOT / "tools/native_image/check_binary32.py").read_bytes()))
         native = report["native"]

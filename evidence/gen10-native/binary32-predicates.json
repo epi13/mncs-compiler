@@ -1,0 +1,886 @@
+{
+  "schema": "mncs.compiler.binary32-predicates/1",
+  "checker_sha256": "cd21750400ca6b8460972e767615e3ab9f6e9b72dde6d13631ff7ce2f5921972",
+  "constructor": {
+    "artifact": "sha256:7c19bb159f2c9d89c575df3259cd2e9c80091ec4d38ca4cc78317664d4a4b189",
+    "sha256": "0b708b9503af5a94ee61e22120a57ccda6245d52983b683eb6c873101a0262c9",
+    "parent": "7f89352986aadf453185d2645db5575d3b33c19616c2d4314073d05b0955f5fc",
+    "closure": [
+      [
+        "00_utf8_primitives.mncs",
+        "6f6cf43073cbd7d0e2fe22977845b38311dc3a61e2b8806607b4c4ab8c267a45"
+      ],
+      [
+        "01_utf8_scalar.mncs",
+        "43821c9e71cd5ac64d49baed55501ceacbfe4290c54bf3068f23474c4abae28c"
+      ],
+      [
+        "02_text_utf8.mncs",
+        "e1be1e5c4fc75571e82276d2343ff38ece1df20df326f63c6d821abfa19a67c3"
+      ],
+      [
+        "03_source.mncs",
+        "a616f236c1520912917aab72bf5d94499f986277c208895fb551716e3b836d52"
+      ],
+      [
+        "04_decl_lex.mncs",
+        "77336a6534dd0bb69cd0916df35dc2f0dc6f6d993a5b45c486f566e2a0eacbe4"
+      ],
+      [
+        "04_lexer.mncs",
+        "bf6ab3d8382a556260a8ac6359c5d90a5a2d7f3a166e3b9b0375c045561dd2f4"
+      ],
+      [
+        "04_parser.mncs",
+        "4c29394be5c5fed1ca257464a1fc5dd9d138006ea3aa718932b60aafb51e9745"
+      ],
+      [
+        "05_decl.mncs",
+        "7b8fc2dbd7846a00fa2c62b66fd5cb0ccde82994179d9771e81ca0a2a106656b"
+      ],
+      [
+        "05_decl_prove.mncs",
+        "1539f910e6eee1ae5438e02f176de893316ddfd05096e81f24deff5c8ab8f8bf"
+      ],
+      [
+        "05_segment.mncs",
+        "c7c9c17135bc358405504bf72d5aa2b0b9d7bc0666d48e2863c4f0ba91df28a5"
+      ],
+      [
+        "06_flow.mncs",
+        "7999e528508dd34f3d8f806bf19e4dd2ba5d44fce5d80f23a78dab2516291723"
+      ],
+      [
+        "07_ssa.mncs",
+        "759261e8eec2da500c3c3c1004561a644c206938d06b823e2abad9277471fcf6"
+      ],
+      [
+        "08_project.mncs",
+        "83ed86d60392d4ac098ce5843066d98e57b9f972b41edc967bf872743e3a0eff"
+      ],
+      [
+        "09_vm_emit.mncs",
+        "573a1ef0a739dbf08c891983e42c743a771d4030926840e2cc1840cf4b12a2be"
+      ],
+      [
+        "10_encoding.mncs",
+        "86c3cab77708b87dc2d01ff484416ebf815ef6c0c3b0776fde99745f3b8eb9c5"
+      ],
+      [
+        "10_sha256.mncs",
+        "eaca4fbc51546dbb6bd8001fbfd270c54a1db30ebf7cb9f52234bfab0a28aa43"
+      ],
+      [
+        "11_image_fields.mncs",
+        "fbf03c06a40ebfa68963dfa532e2ee51e8d4e833300540a959da72f90a3ccf72"
+      ],
+      [
+        "12_full_image.mncs",
+        "b2ce027c3784af1be312098a3eb623dd6a7c3c0940b83303fb7e8af601f79beb"
+      ],
+      [
+        "13_artifact_digest.mncs",
+        "37560a439cde95b0e7ef6c88cf54742a5b0c200b526ff20ae4b1caa5a9cd43e4"
+      ],
+      [
+        "14_project_wire.mncs",
+        "632730c534bb1de1d9553b40c9034444139b60ea240e87c15174335490a7dab0"
+      ],
+      [
+        "15_scalar_ops.mncs",
+        "acb07a22751000611cc42bcd711d01308e1d926d5e90042097588896dfb3cc55"
+      ],
+      [
+        "16_elf64_leaf.mncs",
+        "ab6e9a5323a4c0292126858090cdd93fbcbe7fac6dcf461c022d33d8c440f59f"
+      ],
+      [
+        "17_binary32.mncs",
+        "baf58a7ff95ee89253663e61091fa2387f74c0e7aa083fc2d3e97b8d18fdf15e"
+      ]
+    ],
+    "cc": "clang",
+    "raw": true,
+    "target": "mncs:0.2:function:mncs.compiler.binary32.v1::compile",
+    "translation_unit": "34e6fdd7972d057eb7105af128dfd7a7f938583ca42e9028e5d15203dca6c11c"
+  },
+  "baseline": {
+    "compiler_sha256": "d4651a6370bf0a5c6df11f6a82ae402b25dcaab4d94eaad4d9c8c80298101d6a",
+    "cases": {
+      "eq-0-0-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 130,
+        "results": "a8d8d4cfbdc5842a35dd5add43f3e4e3626e3a334a557561b3949d51388dee35"
+      },
+      "eq-0-0-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "b51e4874a2d40a2fca88d1760baabc43917258347d32bdcf564144d8de9e1a72"
+      },
+      "eq-0-1-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 130,
+        "results": "a8d8d4cfbdc5842a35dd5add43f3e4e3626e3a334a557561b3949d51388dee35"
+      },
+      "eq-0-1-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "b51e4874a2d40a2fca88d1760baabc43917258347d32bdcf564144d8de9e1a72"
+      },
+      "eq-1-0-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "34bc856ce181b5db12d0dbb0d493b71ba0608edb0b79f32973c7868cdd8915e0"
+      },
+      "eq-1-0-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 158,
+        "results": "4800d07efc6fe583aa8011602079adfd97c27edc708bbe4fd3460a04fe2d5ff0"
+      },
+      "eq-1-1-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "34bc856ce181b5db12d0dbb0d493b71ba0608edb0b79f32973c7868cdd8915e0"
+      },
+      "eq-1-1-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 158,
+        "results": "4800d07efc6fe583aa8011602079adfd97c27edc708bbe4fd3460a04fe2d5ff0"
+      },
+      "ne-0-0-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "b51e4874a2d40a2fca88d1760baabc43917258347d32bdcf564144d8de9e1a72"
+      },
+      "ne-0-0-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 130,
+        "results": "a8d8d4cfbdc5842a35dd5add43f3e4e3626e3a334a557561b3949d51388dee35"
+      },
+      "ne-0-1-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "b51e4874a2d40a2fca88d1760baabc43917258347d32bdcf564144d8de9e1a72"
+      },
+      "ne-0-1-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 130,
+        "results": "a8d8d4cfbdc5842a35dd5add43f3e4e3626e3a334a557561b3949d51388dee35"
+      },
+      "ne-1-0-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 158,
+        "results": "4800d07efc6fe583aa8011602079adfd97c27edc708bbe4fd3460a04fe2d5ff0"
+      },
+      "ne-1-0-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "34bc856ce181b5db12d0dbb0d493b71ba0608edb0b79f32973c7868cdd8915e0"
+      },
+      "ne-1-1-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 158,
+        "results": "4800d07efc6fe583aa8011602079adfd97c27edc708bbe4fd3460a04fe2d5ff0"
+      },
+      "ne-1-1-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "34bc856ce181b5db12d0dbb0d493b71ba0608edb0b79f32973c7868cdd8915e0"
+      },
+      "lt-0-0-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "b67b1e080e1d02e6308141ce9856eb25a82067e12437648e9a49233d4de326e4"
+      },
+      "lt-0-0-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 130,
+        "results": "583a4c5317c99e0742e35184aab7961b11712da4b00369bad929ed031036e408"
+      },
+      "lt-0-1-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "f976a3cb1fb5298718356bd4b281b828a0d10fee3cd8bec4b1a53bfe9da32373"
+      },
+      "lt-0-1-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 130,
+        "results": "2c90e90efe46a94ffe85eea7ee738d60214e290fe9621d6669b3802f038caaca"
+      },
+      "lt-1-0-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 158,
+        "results": "e4a15b464c5cb1bde9c679602d201c70b3362cdf7334f795ae373e0a52594422"
+      },
+      "lt-1-0-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "36e499c8b5b18598b732a3b5243e62c9a6e6babc78221916ba7cb3a8ce720636"
+      },
+      "lt-1-1-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "e6f039cb6187b3993b15633120eec15eee5b2cad8064d613c62b48bf97864745"
+      },
+      "lt-1-1-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 158,
+        "results": "0992f0279cf8ef3f3ba0c8d3e74d9605ecf85707edee463ae45a1cebe53fcb02"
+      },
+      "le-0-0-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 130,
+        "results": "2c90e90efe46a94ffe85eea7ee738d60214e290fe9621d6669b3802f038caaca"
+      },
+      "le-0-0-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "f976a3cb1fb5298718356bd4b281b828a0d10fee3cd8bec4b1a53bfe9da32373"
+      },
+      "le-0-1-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 130,
+        "results": "583a4c5317c99e0742e35184aab7961b11712da4b00369bad929ed031036e408"
+      },
+      "le-0-1-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "b67b1e080e1d02e6308141ce9856eb25a82067e12437648e9a49233d4de326e4"
+      },
+      "le-1-0-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 158,
+        "results": "0992f0279cf8ef3f3ba0c8d3e74d9605ecf85707edee463ae45a1cebe53fcb02"
+      },
+      "le-1-0-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "e6f039cb6187b3993b15633120eec15eee5b2cad8064d613c62b48bf97864745"
+      },
+      "le-1-1-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "36e499c8b5b18598b732a3b5243e62c9a6e6babc78221916ba7cb3a8ce720636"
+      },
+      "le-1-1-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 158,
+        "results": "e4a15b464c5cb1bde9c679602d201c70b3362cdf7334f795ae373e0a52594422"
+      },
+      "gt-0-0-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "f976a3cb1fb5298718356bd4b281b828a0d10fee3cd8bec4b1a53bfe9da32373"
+      },
+      "gt-0-0-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 130,
+        "results": "2c90e90efe46a94ffe85eea7ee738d60214e290fe9621d6669b3802f038caaca"
+      },
+      "gt-0-1-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "b67b1e080e1d02e6308141ce9856eb25a82067e12437648e9a49233d4de326e4"
+      },
+      "gt-0-1-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 130,
+        "results": "583a4c5317c99e0742e35184aab7961b11712da4b00369bad929ed031036e408"
+      },
+      "gt-1-0-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "e6f039cb6187b3993b15633120eec15eee5b2cad8064d613c62b48bf97864745"
+      },
+      "gt-1-0-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 158,
+        "results": "0992f0279cf8ef3f3ba0c8d3e74d9605ecf85707edee463ae45a1cebe53fcb02"
+      },
+      "gt-1-1-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 158,
+        "results": "e4a15b464c5cb1bde9c679602d201c70b3362cdf7334f795ae373e0a52594422"
+      },
+      "gt-1-1-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "36e499c8b5b18598b732a3b5243e62c9a6e6babc78221916ba7cb3a8ce720636"
+      },
+      "ge-0-0-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 130,
+        "results": "583a4c5317c99e0742e35184aab7961b11712da4b00369bad929ed031036e408"
+      },
+      "ge-0-0-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "b67b1e080e1d02e6308141ce9856eb25a82067e12437648e9a49233d4de326e4"
+      },
+      "ge-0-1-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 130,
+        "results": "2c90e90efe46a94ffe85eea7ee738d60214e290fe9621d6669b3802f038caaca"
+      },
+      "ge-0-1-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "f976a3cb1fb5298718356bd4b281b828a0d10fee3cd8bec4b1a53bfe9da32373"
+      },
+      "ge-1-0-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "36e499c8b5b18598b732a3b5243e62c9a6e6babc78221916ba7cb3a8ce720636"
+      },
+      "ge-1-0-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 158,
+        "results": "e4a15b464c5cb1bde9c679602d201c70b3362cdf7334f795ae373e0a52594422"
+      },
+      "ge-1-1-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 158,
+        "results": "0992f0279cf8ef3f3ba0c8d3e74d9605ecf85707edee463ae45a1cebe53fcb02"
+      },
+      "ge-1-1-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "e6f039cb6187b3993b15633120eec15eee5b2cad8064d613c62b48bf97864745"
+      },
+      "underflow": {
+        "guards": 5,
+        "runs": 424,
+        "traps": 190,
+        "results": "201263e54dfd6edec893fd06f94d269092ae04e0312a125034034036f148533b"
+      },
+      "negative_bound": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 158,
+        "results": "232ac61961dc9b889e42f96dc692a3ac85b5bd492781d8b742b45ee0c7541e58"
+      },
+      "negative_zero": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "893e9084bf630789289924f56817d6c2c1c98896b4953562ec5795c01cb2a566"
+      },
+      "sibling": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 158,
+        "results": "0e584db97d550549173e403ddee7c2ac853f5c983215b38f69a1dee1d73258db"
+      },
+      "local_bool": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 132,
+        "results": "4c8e98f95fceae4bb8dc823b016eaf4409d20475801ff75d14e32fb327d29efb"
+      },
+      "stale_bool": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 130,
+        "results": "c5971760b1cae9cd67c258300dd9e232db737f5f50d063c1b60597fc89f1f1e4"
+      },
+      "reversed": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 152,
+        "results": "cc40863535cb5b7cfeb208eea2c9c7439be811ebfc84fa5c82888f1e5f494317"
+      },
+      "sum": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 152,
+        "results": "c9a06f1bc09f8b45823cd275333db0778689d042749cab51eb9b6251849d5408"
+      },
+      "tiny": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 162,
+        "results": "4e9a11ea37d7e3147ff802c35c7090911b5c0369d63553ab41c4790f41c20a77"
+      },
+      "zero_over_nonzero": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 130,
+        "results": "bc86eb2ec81a436a07c62ded932ed288447c86ba04e339699daf021bce9f6338"
+      },
+      "both": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 158,
+        "results": "0e584db97d550549173e403ddee7c2ac853f5c983215b38f69a1dee1d73258db"
+      },
+      "unrelated": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 154,
+        "results": "b08c7d7948ac8e35e181009a5ee70fd08b88193f579d1e81014b188a15843b0d"
+      },
+      "one_sided": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 169,
+        "results": "40defd6154e4a934c42b706ff775138c940dad5740111232950efec3649cce88"
+      },
+      "bounded": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 152,
+        "results": "2e310588cb4f3fd3f21c1a2d2903bc7c2afdd89de80165e058b04a85d92a2f17"
+      },
+      "negated": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 158,
+        "results": "1dda442761cae62f79b3a230f93502ee35f01fe3388d2d16835b4ca359c007ee"
+      },
+      "equal": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 132,
+        "results": "a8585b9ecd515e688fb358e5e36127ceda208b9cd19238a352dd310b0989a60d"
+      }
+    }
+  },
+  "native": {
+    "compiler_sha256": "0b708b9503af5a94ee61e22120a57ccda6245d52983b683eb6c873101a0262c9",
+    "cases": {
+      "eq-0-0-0": {
+        "guards": 2,
+        "runs": 424,
+        "traps": 130,
+        "results": "a8d8d4cfbdc5842a35dd5add43f3e4e3626e3a334a557561b3949d51388dee35"
+      },
+      "eq-0-0-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "b51e4874a2d40a2fca88d1760baabc43917258347d32bdcf564144d8de9e1a72"
+      },
+      "eq-0-1-0": {
+        "guards": 2,
+        "runs": 424,
+        "traps": 130,
+        "results": "a8d8d4cfbdc5842a35dd5add43f3e4e3626e3a334a557561b3949d51388dee35"
+      },
+      "eq-0-1-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "b51e4874a2d40a2fca88d1760baabc43917258347d32bdcf564144d8de9e1a72"
+      },
+      "eq-1-0-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "34bc856ce181b5db12d0dbb0d493b71ba0608edb0b79f32973c7868cdd8915e0"
+      },
+      "eq-1-0-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "4800d07efc6fe583aa8011602079adfd97c27edc708bbe4fd3460a04fe2d5ff0"
+      },
+      "eq-1-1-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "34bc856ce181b5db12d0dbb0d493b71ba0608edb0b79f32973c7868cdd8915e0"
+      },
+      "eq-1-1-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "4800d07efc6fe583aa8011602079adfd97c27edc708bbe4fd3460a04fe2d5ff0"
+      },
+      "ne-0-0-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "b51e4874a2d40a2fca88d1760baabc43917258347d32bdcf564144d8de9e1a72"
+      },
+      "ne-0-0-1": {
+        "guards": 2,
+        "runs": 424,
+        "traps": 130,
+        "results": "a8d8d4cfbdc5842a35dd5add43f3e4e3626e3a334a557561b3949d51388dee35"
+      },
+      "ne-0-1-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "b51e4874a2d40a2fca88d1760baabc43917258347d32bdcf564144d8de9e1a72"
+      },
+      "ne-0-1-1": {
+        "guards": 2,
+        "runs": 424,
+        "traps": 130,
+        "results": "a8d8d4cfbdc5842a35dd5add43f3e4e3626e3a334a557561b3949d51388dee35"
+      },
+      "ne-1-0-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "4800d07efc6fe583aa8011602079adfd97c27edc708bbe4fd3460a04fe2d5ff0"
+      },
+      "ne-1-0-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "34bc856ce181b5db12d0dbb0d493b71ba0608edb0b79f32973c7868cdd8915e0"
+      },
+      "ne-1-1-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "4800d07efc6fe583aa8011602079adfd97c27edc708bbe4fd3460a04fe2d5ff0"
+      },
+      "ne-1-1-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "34bc856ce181b5db12d0dbb0d493b71ba0608edb0b79f32973c7868cdd8915e0"
+      },
+      "lt-0-0-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "b67b1e080e1d02e6308141ce9856eb25a82067e12437648e9a49233d4de326e4"
+      },
+      "lt-0-0-1": {
+        "guards": 2,
+        "runs": 424,
+        "traps": 130,
+        "results": "583a4c5317c99e0742e35184aab7961b11712da4b00369bad929ed031036e408"
+      },
+      "lt-0-1-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "f976a3cb1fb5298718356bd4b281b828a0d10fee3cd8bec4b1a53bfe9da32373"
+      },
+      "lt-0-1-1": {
+        "guards": 2,
+        "runs": 424,
+        "traps": 130,
+        "results": "2c90e90efe46a94ffe85eea7ee738d60214e290fe9621d6669b3802f038caaca"
+      },
+      "lt-1-0-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "e4a15b464c5cb1bde9c679602d201c70b3362cdf7334f795ae373e0a52594422"
+      },
+      "lt-1-0-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "36e499c8b5b18598b732a3b5243e62c9a6e6babc78221916ba7cb3a8ce720636"
+      },
+      "lt-1-1-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "e6f039cb6187b3993b15633120eec15eee5b2cad8064d613c62b48bf97864745"
+      },
+      "lt-1-1-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "0992f0279cf8ef3f3ba0c8d3e74d9605ecf85707edee463ae45a1cebe53fcb02"
+      },
+      "le-0-0-0": {
+        "guards": 2,
+        "runs": 424,
+        "traps": 130,
+        "results": "2c90e90efe46a94ffe85eea7ee738d60214e290fe9621d6669b3802f038caaca"
+      },
+      "le-0-0-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "f976a3cb1fb5298718356bd4b281b828a0d10fee3cd8bec4b1a53bfe9da32373"
+      },
+      "le-0-1-0": {
+        "guards": 2,
+        "runs": 424,
+        "traps": 130,
+        "results": "583a4c5317c99e0742e35184aab7961b11712da4b00369bad929ed031036e408"
+      },
+      "le-0-1-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "b67b1e080e1d02e6308141ce9856eb25a82067e12437648e9a49233d4de326e4"
+      },
+      "le-1-0-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "0992f0279cf8ef3f3ba0c8d3e74d9605ecf85707edee463ae45a1cebe53fcb02"
+      },
+      "le-1-0-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "e6f039cb6187b3993b15633120eec15eee5b2cad8064d613c62b48bf97864745"
+      },
+      "le-1-1-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "36e499c8b5b18598b732a3b5243e62c9a6e6babc78221916ba7cb3a8ce720636"
+      },
+      "le-1-1-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "e4a15b464c5cb1bde9c679602d201c70b3362cdf7334f795ae373e0a52594422"
+      },
+      "gt-0-0-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "f976a3cb1fb5298718356bd4b281b828a0d10fee3cd8bec4b1a53bfe9da32373"
+      },
+      "gt-0-0-1": {
+        "guards": 2,
+        "runs": 424,
+        "traps": 130,
+        "results": "2c90e90efe46a94ffe85eea7ee738d60214e290fe9621d6669b3802f038caaca"
+      },
+      "gt-0-1-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "b67b1e080e1d02e6308141ce9856eb25a82067e12437648e9a49233d4de326e4"
+      },
+      "gt-0-1-1": {
+        "guards": 2,
+        "runs": 424,
+        "traps": 130,
+        "results": "583a4c5317c99e0742e35184aab7961b11712da4b00369bad929ed031036e408"
+      },
+      "gt-1-0-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "e6f039cb6187b3993b15633120eec15eee5b2cad8064d613c62b48bf97864745"
+      },
+      "gt-1-0-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "0992f0279cf8ef3f3ba0c8d3e74d9605ecf85707edee463ae45a1cebe53fcb02"
+      },
+      "gt-1-1-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "e4a15b464c5cb1bde9c679602d201c70b3362cdf7334f795ae373e0a52594422"
+      },
+      "gt-1-1-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "36e499c8b5b18598b732a3b5243e62c9a6e6babc78221916ba7cb3a8ce720636"
+      },
+      "ge-0-0-0": {
+        "guards": 2,
+        "runs": 424,
+        "traps": 130,
+        "results": "583a4c5317c99e0742e35184aab7961b11712da4b00369bad929ed031036e408"
+      },
+      "ge-0-0-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "b67b1e080e1d02e6308141ce9856eb25a82067e12437648e9a49233d4de326e4"
+      },
+      "ge-0-1-0": {
+        "guards": 2,
+        "runs": 424,
+        "traps": 130,
+        "results": "2c90e90efe46a94ffe85eea7ee738d60214e290fe9621d6669b3802f038caaca"
+      },
+      "ge-0-1-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "f976a3cb1fb5298718356bd4b281b828a0d10fee3cd8bec4b1a53bfe9da32373"
+      },
+      "ge-1-0-0": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "36e499c8b5b18598b732a3b5243e62c9a6e6babc78221916ba7cb3a8ce720636"
+      },
+      "ge-1-0-1": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "e4a15b464c5cb1bde9c679602d201c70b3362cdf7334f795ae373e0a52594422"
+      },
+      "ge-1-1-0": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "0992f0279cf8ef3f3ba0c8d3e74d9605ecf85707edee463ae45a1cebe53fcb02"
+      },
+      "ge-1-1-1": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 214,
+        "results": "e6f039cb6187b3993b15633120eec15eee5b2cad8064d613c62b48bf97864745"
+      },
+      "underflow": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 190,
+        "results": "201263e54dfd6edec893fd06f94d269092ae04e0312a125034034036f148533b"
+      },
+      "negative_bound": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "232ac61961dc9b889e42f96dc692a3ac85b5bd492781d8b742b45ee0c7541e58"
+      },
+      "negative_zero": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "893e9084bf630789289924f56817d6c2c1c98896b4953562ec5795c01cb2a566"
+      },
+      "sibling": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "0e584db97d550549173e403ddee7c2ac853f5c983215b38f69a1dee1d73258db"
+      },
+      "local_bool": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 132,
+        "results": "4c8e98f95fceae4bb8dc823b016eaf4409d20475801ff75d14e32fb327d29efb"
+      },
+      "stale_bool": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 130,
+        "results": "c5971760b1cae9cd67c258300dd9e232db737f5f50d063c1b60597fc89f1f1e4"
+      },
+      "reversed": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 152,
+        "results": "cc40863535cb5b7cfeb208eea2c9c7439be811ebfc84fa5c82888f1e5f494317"
+      },
+      "sum": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 152,
+        "results": "c9a06f1bc09f8b45823cd275333db0778689d042749cab51eb9b6251849d5408"
+      },
+      "tiny": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 162,
+        "results": "4e9a11ea37d7e3147ff802c35c7090911b5c0369d63553ab41c4790f41c20a77"
+      },
+      "zero_over_nonzero": {
+        "guards": 2,
+        "runs": 424,
+        "traps": 130,
+        "results": "bc86eb2ec81a436a07c62ded932ed288447c86ba04e339699daf021bce9f6338"
+      },
+      "both": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "0e584db97d550549173e403ddee7c2ac853f5c983215b38f69a1dee1d73258db"
+      },
+      "unrelated": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 154,
+        "results": "b08c7d7948ac8e35e181009a5ee70fd08b88193f579d1e81014b188a15843b0d"
+      },
+      "one_sided": {
+        "guards": 4,
+        "runs": 424,
+        "traps": 169,
+        "results": "40defd6154e4a934c42b706ff775138c940dad5740111232950efec3649cce88"
+      },
+      "bounded": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 152,
+        "results": "2e310588cb4f3fd3f21c1a2d2903bc7c2afdd89de80165e058b04a85d92a2f17"
+      },
+      "negated": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results": "1dda442761cae62f79b3a230f93502ee35f01fe3388d2d16835b4ca359c007ee"
+      },
+      "equal": {
+        "guards": 3,
+        "runs": 424,
+        "traps": 132,
+        "results": "a8585b9ecd515e688fb358e5e36127ceda208b9cd19238a352dd310b0989a60d"
+      }
+    }
+  },
+  "regression_sha256": "4d3af13e3bd9e73b1937e9d639862c6407844bbab0f6e58390e290a9459c166b"
+}

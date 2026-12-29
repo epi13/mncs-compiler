@@ -56,7 +56,55 @@ fn start(values: vm.VmValueList) -> (result: Code) {
 // 5..131 magnitude at most 2^(tag-4). A power-of-two ceiling is
 // representable through 2^127, so nearest rounding cannot exceed it.
 fn number(tag: byte) -> (result: bool) {
-    return tag == 1 || (tag >= 3 && tag <= 131);
+    return tag == 1 || (tag >= 3 && tag <= 138);
+}
+// 132 nonzero, 133 |x| >= 1, 134 nonnegative, 135 |x| <= 1,
+// 136 positive, 137 x >= 1, 138 0 < x <= 1. Both zeros compare equal.
+fn large(t: byte) -> (result: bool) { return t == 4 || t == 133 || t == 137; }
+fn nonzero(t: byte) -> (result: bool) { return large(t) || t == 132 || t == 136 || t == 138; }
+fn small(t: byte) -> (result: bool) { return t == 3 || t == 4 || t == 135 || t == 138; }
+fn positive(t: byte) -> (result: bool) { return t == 4 || t == 136 || t == 137 || t == 138; }
+fn ceiling(t: byte) -> (result: u64) {
+    if small(t) { return 0; }
+    if t >= 5 && t <= 131 { return (t as u64) - 4; }
+    return 128;
+}
+// Normalize comparisons to the operand being narrowed. Equality can
+// copy a magnitude fact but cannot distinguish the two signed zeros.
+fn narrow(t: byte, other: byte, op: u64, left: bool, truth: bool) -> (result: byte) {
+    if t == 3 || t == 4 { return t; }
+    let equal: bool = (op == 1 && truth) || (op == 2 && !truth);
+    if equal {
+        if other == 1 { return t; }
+        return other;
+    }
+    let less: bool = (op == 3 || op == 4) == left;
+    let below: bool = less == truth;
+    let strict: bool = (op == 3 || op == 5) == truth;
+    if op <= 2 {
+        if other == 3 && !nonzero(t) {
+            if t == 134 { return 136; }
+            return 132;
+        }
+        return t;
+    }
+    if other == 3 {
+        if !below {
+            if large(t) { return 137; }
+            if strict || nonzero(t) {
+                if small(t) { return 138; }
+                return 136;
+            }
+            return 134;
+        }
+        if strict && !nonzero(t) { return 132; }
+    }
+    if other == 4 {
+        if !below { return 137; }
+        if positive(t) { return 138; }
+        if t == 134 { return 135; }
+    }
+    return t;
 }
 record Fact { tag: byte, check: bool }
 fn bound(exponent: u64) -> (result: Fact) {
@@ -69,15 +117,26 @@ fn arithmetic(op: u64, same: bool, a: byte, b: byte) -> (result: Fact) {
     if op == 4 {
         // x/x still traps for either zero. Only successful division
         // establishes the unit fact for subsequent instructions.
-        if same { return Fact { tag: 4, check: a != 4 }; }
+        if same { return Fact { tag: 4, check: !nonzero(a) }; }
         if b == 4 { return Fact { tag: a, check: false }; }
+        if a == 3 && nonzero(b) { return zero; }
+        if large(b) {
+            if small(a) { return Fact { tag: 135, check: false }; }
+            if ceiling(a) <= 127 { return bound(ceiling(a)); }
+            return Fact { tag: 1, check: false };
+        }
         return unknown;
     }
     if op == 3 {
         if a == 3 || b == 3 { return zero; }
         if a == 4 { return Fact { tag: b, check: false }; }
         if b == 4 { return Fact { tag: a, check: false }; }
-        if a >= 5 && b >= 5 { return bound((a as u64) + (b as u64) - 8); }
+        if small(a) && small(b) { return Fact { tag: 135, check: false }; }
+        if small(a) || small(b) {
+            if ceiling(a) + ceiling(b) <= 127 { return bound(ceiling(a) + ceiling(b)); }
+            return Fact { tag: 1, check: false };
+        }
+        if ceiling(a) <= 127 && ceiling(b) <= 127 { return bound(ceiling(a) + ceiling(b)); }
         return unknown;
     }
     if op == 2 && (same || (a == 4 && b == 4)) { return zero; }
@@ -85,9 +144,15 @@ fn arithmetic(op: u64, same: bool, a: byte, b: byte) -> (result: Fact) {
     if a == 3 {
         // 0 - 1 is not +1. Retain only a magnitude ceiling.
         if op == 2 && b == 4 { return bound(1); }
+        if op == 2 && b == 134 { return Fact { tag: 1, check: false }; }
+        if op == 2 && b == 136 { return Fact { tag: 132, check: false }; }
+        if op == 2 && b == 137 { return Fact { tag: 133, check: false }; }
+        if op == 2 && b == 138 { return Fact { tag: 135, check: false }; }
         return Fact { tag: b, check: false };
     }
-    if a >= 4 && b >= 4 { return bound(select(a > b,a as u64,b as u64) - 3); }
+    let x: u64 = ceiling(a);
+    let y: u64 = ceiling(b);
+    if x <= 127 && y <= 127 { return bound(select(x > y,x,y) + 1); }
     return unknown;
 }
 fn guard(s: Code, needed: bool) -> (result: Code) {
@@ -179,12 +244,34 @@ record Flow { code: Code, block: u64, args: ssa.IdList, stack: Pending, done: bo
 fn reject_flow(f: Flow) -> (result: Flow) {
     return Flow { ..f, code: Code { ..f.code, ok: false } };
 }
-fn split(f: Flow, c: u64, y: u64, a: ssa.IdList, n: u64, e: ssa.IdList) -> (result: Flow) {
+// Only a comparison defining this exact condition in this block can
+// narrow its inputs. A forwarded Boolean alone carries no provenance.
+fn refine(b: vm.VmBlock, c: u64, facts: [byte;32], truth: bool) -> (result: [byte;32]) {
+    iterate i up_to 32 carrying rest: vm.VmInstructionList = b.instructions {
+        if vm.vm_inst_list_empty(rest) { return facts; }
+        let hit: bool = match rest { VINil => false, VICons { head: h, tail: t } => h.result == c && h.opcode == 28 };
+        if hit {
+            return match rest { VINil => facts, VICons { head: h, tail: t } => refine_pair(h,facts,truth) };
+        }
+        next rest = match rest { VINil => rest, VICons { head: h, tail: t } => t };
+    }
+    return facts;
+}
+fn refine_pair(h: vm.VmInstruction, facts: [byte;32], truth: bool) -> (result: [byte;32]) {
+    let args: image.Args = image.collect(h.inputs);
+    let x: u64 = args.ids[0];
+    let y: u64 = args.ids[1];
+    if x >= 32 || y >= 32 || x == y { return facts; }
+    let l: byte = narrow(facts[x],facts[y],h.op_code,true,truth);
+    let r: byte = narrow(facts[y],facts[x],h.op_code,false,truth);
+    return replace(replace(facts,x,l),y,r);
+}
+fn split(f: Flow, b: vm.VmBlock, c: u64, y: u64, a: ssa.IdList, n: u64, e: ssa.IdList) -> (result: Flow) {
     if c >= 32 { return reject_flow(f); }
     if f.code.live[c] != 2 { return reject_flow(f); }
     let j: Code = append(f.code,[131,124,36,(c*4) as byte,0,15,132,0,0,0,0]);
-    return Flow { ..f, code: j, block: y, args: a,
-        stack: Pending.Later { target: n, args: e, base: j.n, facts: j.live, tail: f.stack } };
+    return Flow { ..f, code: Code { ..j, live: refine(b,c,j.live,true) }, block: y, args: a,
+        stack: Pending.Later { target: n, args: e, base: j.n, facts: refine(b,c,j.live,false), tail: f.stack } };
 }
 fn resume(f: Flow, target: u64, args: ssa.IdList, base: u64, facts: [byte;32], tail: Pending) -> (result: Flow) {
     let s: Code = f.code;
@@ -209,7 +296,7 @@ fn step(f: Flow, b: vm.VmBlock, ty: vm.VmType) -> (result: Flow) {
         VmReturn { value: v } => finish(Flow { ..g, code: output(s,ty,v) }),
         VmFailure => reject_flow(g),
         VmBranch { target: d, arguments: a } => Flow { ..g, block: d, args: a },
-        VmCondBranch { condition: c, then_target: y, then_arguments: a, else_target: n, else_arguments: e } => split(g,c,y,a,n,e)
+        VmCondBranch { condition: c, then_target: y, then_arguments: a, else_target: n, else_arguments: e } => split(g,b,c,y,a,n,e)
     };
 }
 fn lower(f: vm.VmFunction) -> (result: [byte; up_to 4096]) {
