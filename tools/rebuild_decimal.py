@@ -124,7 +124,10 @@ def self_inputs(seed, vm, std, checkout=False):
     """Bind the installed producer and every source before any compilation."""
     producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
     identity = gen9.digest(seed.read_bytes())
-    if identity == gen9.CHECKOUT_SHA256:
+    if identity == gen9.ROW_INDEX_SHA256:
+        gen9.check_row_index_lineage(producer)
+        proof = json.loads(gen9.ROW_INDEX.read_bytes())
+    elif identity == gen9.CHECKOUT_SHA256:
         gen9.check_checkout_lineage(producer)
         proof = json.loads(gen9.CHECKOUT.read_bytes())
     elif identity == gen9.PAGED_SHA256:
@@ -139,7 +142,7 @@ def self_inputs(seed, vm, std, checkout=False):
     expected = proof["stages"][1]
     if gen9.digest(vm.read_bytes()) != proof["vm_sha256"]:
         raise ValueError("expected pinned VM")
-    if checkout or identity == gen9.CHECKOUT_SHA256:
+    if checkout or identity in (gen9.CHECKOUT_SHA256, gen9.ROW_INDEX_SHA256):
         if checkout and identity != gen9.PAGED_SHA256:
             raise ValueError("checkout construction requires the paged-index parent")
         # Only the ordered ABI labels come from the pinned receipt. Freeze
@@ -149,6 +152,8 @@ def self_inputs(seed, vm, std, checkout=False):
                             / label[3:]).read_bytes())
                    for i, label in enumerate(labels[:-1])]
         sources.append((labels[-1], (gen9.ROOT / "bootstrap" / labels[-1]).read_bytes()))
+        if identity == gen9.ROW_INDEX_SHA256:
+            sources = row_index_sources(sources)
         if not checkout and [[k, gen9.digest(v)] for k, v in sources] != expected["closure"]:
             raise ValueError("Gen 10 checkout self-rebuild source drift")
         return proof, sources, expected
@@ -191,6 +196,11 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False
             sources = row_index_sources(sources)
             base = gen9.CHECKOUT
             schema = "mncs.compiler.row-index-rebuild/1"
+        elif expected["elf_sha256"] == gen9.ROW_INDEX_SHA256:
+            if not self_rebuild:
+                raise ValueError("row-index seed requires --self-rebuild")
+            base = gen9.ROW_INDEX
+            schema = "mncs.compiler.row-index-self-rebuild/1"
         elif expected["elf_sha256"] == gen9.CHECKOUT_SHA256:
             if paged_index:
                 raise ValueError("paged-index construction requires the divmod parent")

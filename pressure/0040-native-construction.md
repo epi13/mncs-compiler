@@ -359,3 +359,23 @@ live leaves only four words and must fail. See the
 [constructor receipt](../evidence/gen10-native/constructor-captures.json).
 The fixed 48-word frame, forward-copy restriction and need for a parent
 compiler and host toolchain remain.
+
+## Nominal index successor (Linux x86-64)
+
+The [three compiler builds](../evidence/gen10-native/row-index-rebuild.json)
+produced byte-identical C and ELF files. The second and third VM admissions
+also agree on the artifact identity and the complete producer receipt.
+The [image builder replay](../evidence/gen10-native/constructor-row-index.json)
+using the third executable emitted 95,596 instructions from 31 modules.
+Its full 151,595,086-byte output matched the checkout compiler.
+[Single-run peak RSS](../evidence/gen10-native/row-index-memory.json)
+fell from 7,079,020 to 6,157,436 KiB for the constructor and from
+6,563,120 to 5,735,912 KiB for the compiler sources.
+
+Use the [row-index rebuild instructions](../tools/native_image/README.md#nominal-index-construction-memory)
+and select the resulting third/stage3.elf explicitly. The new producer
+rebuilds its own source without a Language checkout. The initial checkout
+seed, transport tools, VM admission, C generation and GCC remain necessary.
+These results cover native SSA construction and compiler convergence.
+They do not establish independent machine-code construction for arbitrary
+input programs.

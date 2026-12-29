@@ -240,3 +240,26 @@ fn unsafe_read<N: Nat>(xs: [byte; N], i: u64) -> (result: byte) {
     assert got == Counter((name, "PASS" if name in ("safe", "read") else "UNKNOWN")
                           for name in ("safe", "bad", "wrong_input", "read", "unsafe_read")), got
 print("Verified immutable divisor projections and strict generic array bounds")
+
+source = Path(__file__).with_name("guarded_results.mncs")
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / "calls.mncs"
+    for changed in (False, True):
+        text = source.read_text()
+        if changed:
+            text = text.replace("c.count == c.argv.len", "c.count >= c.argv.len")
+        path.write_text(text)
+        reply = subprocess.run([sys.argv[1], "verify", path], capture_output=True, timeout=90)
+        assert reply.returncode == 1, reply.stderr
+        rows = [r for r in json.loads(reply.stdout) if "sequence-index-bounds:" in r["obligation"]]
+        active = {"after_call", "tiny", "direct"}
+        if not changed:
+            active.add("checked")
+        names = ["after_call", "short", "tiny", "tiny", "direct", "checked",
+                 "forged", "wrong_record", "reversed", "different"]
+        got = Counter((r["subject"].split("::")[1].split("__spec_")[0], r["status"]) for r in rows)
+        assert got == Counter((n, "PASS" if n in active else "UNKNOWN") for n in names), got
+        if not changed:
+            row = next(r for r in rows if "::checked::" in r["subject"])
+            assert any(d.endswith("::consistent") for d in row["dependencies"]), row
+print("Verified exact guards, returned views and invalidation after weakening helper equality")
