@@ -593,6 +593,17 @@ can equal 257. The following access still needs a bounds check. This
 local proof examines at most 512 preceding operations in functions with
 at most 128 blocks and requires unique value names.
 
+For arithmetic across blocks, the compiler follows predecessors back to
+the first successful check on each path. Only immutable integer parameters
+and matching field paths rooted at those parameters qualify. The proof
+uses the largest capacity among the incoming checks. For example, after
+checking an index against either four or eight slots, subtracting it from
+seven is safe, but subtracting it from three still requires a runtime
+check. A path reaching entry without a check defeats the refinement,
+including the zero-trip path around a loop. Checks after the use cannot
+justify an earlier operation through a backedge. The cross-block search
+is limited to 512 operations across at most 128 blocks.
+
 For cross-block identity comparisons, the index and destination must be immutable function inputs
 or direct field projections of those inputs. The compiler searches from
 entry, stopping each path at a sufficient checked access. It accepts the

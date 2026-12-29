@@ -264,7 +264,7 @@
 +                                    None
 +                                } else {
 +                                    ordered_unsigned_arithmetic(body, block, operation, namespace, &function.name)
-+                                        .or_else(|| indexed_arithmetic(body, block, operation_index, operation, body_ranges, &body_sequence_bounds, namespace, &function.name))
++                                        .or_else(|| indexed_arithmetic(body, block, operation_index, operation, body_ranges, &body_sequence_bounds, &parameter_fields, namespace, &function.name))
 +                                        .or_else(|| {
 +                                            let BodyOperationKind::Integer { operator, operand_type, .. } = &operation.kind else { return None };
 +                                            if operator != "sub" || operand_type.signed || operand_type.bits != 64 { return None; }
@@ -896,7 +896,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2778,3669 @@
+@@ -2248,3 +2778,3735 @@
          );
      }
  }
@@ -1678,12 +1678,13 @@
 +    op: &crate::BodyOperation,
 +    ranges: &IntegerRanges,
 +    sequences: &BTreeMap<String, crate::SequenceBound>,
++    fields: &BTreeMap<&String, &String>,
 +    namespace: &str,
 +    function: &str,
 +) -> Option<Vec<SemanticId>> {
 +    use BodyOperationKind::*;
 +    let Integer { operator, operand_type, intent } = &op.kind else { return None };
-+    if operand_type.signed || operand_type.bits != 64 || position == 0
++    if operand_type.signed || operand_type.bits != 64
 +        || !matches!(operator.as_str(), "add" | "sub" | "mul")
 +        || position > 512 || body.blocks.len() > 128
 +    {
@@ -1697,19 +1698,8 @@
 +    }
 +    let mut deps = Vec::new();
 +    for prior in &block.operations[..position] {
-+        let bound = match &prior.kind {
-+            SequenceProject { bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. } }
-+            | SequenceReplace { bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, .. } => bound,
-+            _ => continue,
-+        };
-+        let [base, index, ..] = prior.operands.as_slice() else { continue };
-+        if !op.operands.contains(index) || sequences.get(base) != Some(bound) {
-+            continue;
-+        }
-+        let cap = match bound {
-+            crate::SequenceBound::Exact(n) | crate::SequenceBound::UpTo(n) => i128::from(*n),
-+            _ => continue,
-+        };
++        let Some((index, cap)) = checked_slot(prior, sequences) else { continue };
++        if !op.operands.contains(index) { continue; }
 +        let range = inputs.entry(index.clone()).or_insert((0, i128::from(u64::MAX)));
 +        if cap == 0 || cap <= range.0 || cap > range.1 {
 +            continue;
@@ -1720,7 +1710,83 @@
 +            return unique_body_names(body).then_some(deps);
 +        }
 +    }
++    // Walk backwards from the use, stopping each path at a successful
++    // check of the same immutable operand. A route to entry without one
++    // defeats the proof. Do not scan the use block through a backedge.
++    if block.id == body.entry || body.blocks.iter().map(|b| b.operations.len()).sum::<usize>() > 512
++        || !unique_body_names(body)
++    {
++        return None;
++    }
++    let mut predecessors: BTreeMap<_, Vec<_>> = BTreeMap::new();
++    let mut ids = BTreeSet::new();
++    for b in &body.blocks {
++        if !ids.insert(&b.id) { return None; }
++        use crate::BodyTerminator::*;
++        match &b.terminator {
++            Branch { target, .. } => predecessors.entry(target).or_default().push(b),
++            ConditionalBranch { then_target, else_target, .. } => {
++                predecessors.entry(then_target).or_default().push(b);
++                predecessors.entry(else_target).or_default().push(b);
++            }
++            Return { .. } | Failure { .. } => {}
++        }
++    }
++    if !ids.contains(&body.entry) { return None; }
++    for index in &op.operands {
++        if !fields.contains_key(index) && !body.parameters.iter().any(|p| p.id == *index) {
++            continue;
++        }
++        let mut pending = predecessors.get(&block.id)?.clone();
++        let mut seen = BTreeSet::from([&block.id]);
++        let mut checks = Vec::new();
++        let mut ceiling = 0;
++        while let Some(b) = pending.pop() {
++            if !seen.insert(&b.id) { continue; }
++            let best = b.operations.iter().filter_map(|prior| {
++                let (slot, cap) = checked_slot(prior, sequences)?;
++                same_operand(fields, index, slot).then_some((cap, prior))
++            }).min_by_key(|&(cap, _)| cap);
++            if let Some((cap, prior)) = best {
++                // A join must admit the widest incoming range.
++                ceiling = ceiling.max(cap);
++                checks.push(prior.identity(namespace, function, &b.id));
++            } else if b.id == body.entry {
++                checks.clear();
++                break;
++            } else if let Some(parents) = predecessors.get(&b.id) {
++                pending.extend(parents);
++            }
++        }
++        if checks.is_empty() { continue; }
++        let range = inputs.entry(index.clone()).or_insert((0, i128::from(u64::MAX)));
++        if ceiling <= range.0 || ceiling > range.1 { continue; }
++        range.1 = ceiling - 1;
++        deps.extend(checks);
++        if range_proves_integer_operation(op, operand_type, operator, intent, &inputs) {
++            return Some(deps);
++        }
++    }
 +    None
++}
++
++fn checked_slot<'a>(
++    prior: &'a crate::BodyOperation,
++    sequences: &BTreeMap<String, crate::SequenceBound>,
++) -> Option<(&'a String, i128)> {
++    use BodyOperationKind::*;
++    let bound = match &prior.kind {
++        SequenceProject { bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. } }
++        | SequenceReplace { bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, .. } => bound,
++        _ => return None,
++    };
++    let [base, slot, ..] = prior.operands.as_slice() else { return None };
++    if sequences.get(base) != Some(bound) { return None; }
++    match bound {
++        crate::SequenceBound::Exact(n) | crate::SequenceBound::UpTo(n) if *n > 0 =>
++            Some((slot, i128::from(*n))),
++        _ => None,
++    }
 +}
 +
 +fn index_fits(bound: &crate::SequenceBound, range: Option<(i128, i128)>) -> bool {

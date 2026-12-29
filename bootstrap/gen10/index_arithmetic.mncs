@@ -42,3 +42,52 @@ fn past() -> (result: u64) { return next_access([0; 8], 7); }
 fn short() -> (result: u64) { return next_slot([], 0); }
 fn wrap() -> (result: u64) { return underflow([0; 8], 7); }
 fn skipped() -> (result: u64) { return bypass([0; 8], 18446744073709551615, false); }
+
+record Slot { index: u64, other: u64 }
+fn projected(a: [u64; up_to 4], s: Slot, stop: bool) -> (result: u64) {
+    let n: u64 = a[s.index];
+    if stop { return n; }
+    return s.index + 1;
+}
+fn sibling(a: [u64; up_to 4], s: Slot, stop: bool) -> (result: u64) {
+    let n: u64 = a[s.index];
+    if stop { return n; }
+    return s.other + 1;
+}
+fn joined(a: [u64; up_to 4], b: [u64; 8], i: u64, flag: bool) -> (result: u64) {
+    if flag { let n: u64 = a[i]; } else { let m: [u64; 8] = replace(b, i, 1); }
+    return 7 - i;
+}
+fn wider(a: [u64; up_to 4], b: [u64; 8], i: u64, flag: bool) -> (result: u64) {
+    if flag { let n: u64 = a[i]; } else { let m: u64 = b[i]; }
+    return 3 - i;
+}
+fn unchecked(a: [u64; 8], i: u64, flag: bool) -> (result: u64) {
+    if flag { let n: u64 = a[i]; } else {}
+    return i + 1;
+}
+fn no_trip(a: [u64; 8], b: [u64; up_to 4], i: u64) -> (result: u64) {
+    iterate k over b carrying sum: u64 = 0 { next sum = sum +% a[i]; }
+    return sum +% (i + 1);
+}
+fn both_indices(a: [u64; 8], i: u64, j: u64, stop: bool) -> (result: u64) {
+    let n: u64 = a[i];
+    if stop { return n; }
+    let m: u64 = a[j];
+    return (n +% m) +% (i * j);
+}
+fn left_path() -> (result: u64) { return joined([0], [0; 8], 0, true); }
+fn right_path() -> (result: u64) { return joined([], [0; 8], 7, false); }
+fn bad_width() -> (result: u64) { return wider([], [0; 8], 7, false); }
+fn bad_branch() -> (result: u64) { return unchecked([0; 8], 18446744073709551615, false); }
+fn empty_loop() -> (result: u64) { return no_trip([0; 8], [], 18446744073709551615); }
+fn fields_ok() -> (result: u64) { return projected([0], Slot { index: 0, other: 1 }, false); }
+fn fields_bad() -> (result: u64) { return sibling([0], Slot { index: 0, other: 18446744073709551615 }, false); }
+fn across() -> (result: u64) { return both_indices([0; 8], 6, 7, false); }
+fn through_loop(a: [u64; 8], b: [u64; up_to 4], i: u64) -> (result: u64) {
+    let n: u64 = a[i];
+    iterate k over b carrying sum: u64 = n { next sum = sum +% b[k]; }
+    return sum +% (i + 1);
+}
+fn loop_ok() -> (result: u64) { return through_loop([0; 8], [1,2], 7); }
+fn loop_empty() -> (result: u64) { return through_loop([0; 8], [], 7); }

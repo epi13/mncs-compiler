@@ -84,8 +84,13 @@ print("Verified 48 bounds obligations, 13 results and 21 retained traps")
 check("index_arithmetic",
       dict(next_slot=[None], pair=[None, None], after_update=[None],
            before=[None], other=[None], underflow=[None], bypass=[None],
-           next_access=[None, None]),
-      dict(edge=10, product=42, changed=1, past=None, short=None,
+           next_access=[None, None], projected=[None], sibling=[None],
+           joined=[None, None], wider=[None, None], unchecked=[None],
+           no_trip=[None], both_indices=[None, None], through_loop=[None]),
+      dict(left_path=7, right_path=0, bad_width="integer sub overflow",
+           bad_branch="integer add overflow", empty_loop="integer add overflow",
+           fields_ok=1, fields_bad="integer add overflow", across=42,
+           loop_ok=11, loop_empty=8, edge=10, product=42, changed=1, past=None, short=None,
            wrap="integer sub overflow", skipped="integer add overflow"))
 
 
@@ -94,7 +99,8 @@ def arithmetic(source, expected):
     for name, count in expected.items():
         group = [r for r in rows if r["subject"].split("::")[1] == name]
         row, = [r for r in group if "integer-overflow:" in r["identity"]
-                and "explicit-Wrapping" not in r["method"]]
+                and "explicit-Wrapping" not in r["method"]
+                and "iteration-counter-decrement" not in r["method"]]
         if not count:
             if row["status"] != "UNKNOWN" or not row.get("fallback"):
                 raise SystemExit(("unsafe arithmetic", row))
@@ -104,7 +110,7 @@ def arithmetic(source, expected):
                         key=lambda r: int(unquote(r["subject"]).split("$")[-1]))
         premises = [r["subject"] for r in checks[:count]]
         if (len(premises) != count or row["status"] != "PASS" or row.get("fallback")
-                or row["freshness"] != "current" or row["dependencies"][2:] != premises
+                or row["freshness"] != "current" or Counter(row["dependencies"][2:]) != Counter(premises)
                 or any(r["status"] != "UNKNOWN" or not r.get("fallback") for r in checks)):
             raise SystemExit(("incorrect access dependencies", row, checks))
 
@@ -112,6 +118,8 @@ def arithmetic(source, expected):
 root = Path(__file__).parent
 arithmetic(root / "index_arithmetic.mncs",
            dict(next_slot=1, pair=2, after_update=1, next_access=1,
-                before=0, other=0, underflow=0, bypass=0))
+                before=0, other=0, underflow=0, bypass=0,
+                projected=1, sibling=0, joined=2, wider=0, unchecked=0,
+                no_trip=0, both_indices=2, through_loop=1))
 arithmetic(root / "library/spatial/grid.mncs", dict(grid_query=1))
 print("Verified arithmetic after successful indexing and retained grid bounds")
