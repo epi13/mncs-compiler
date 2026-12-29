@@ -307,9 +307,30 @@ class SelfRebuild(unittest.TestCase):
                 expected.extend([[-1, False], [-2, op == "%"], [-2147483648, False]])
             self.assertEqual(rest, expected)
 
+    def test_binary64_combined_project(self):
+        staged = json.loads(gen9.CHECKOUT.with_name("constructor-binary64.json").read_bytes())
+        report = json.loads(gen9.CHECKOUT.with_name("constructor-binary64-project.json").read_bytes())
+        project = report["project"]
+        self.assertEqual(project["parent"], gen9.CHECKOUT_SHA256)
+        self.assertEqual(project["target"], "mncs:0.2:function:mncs.compiler.binary64_source.v1::construct_project")
+        self.assertEqual(project["closure"], staged["source"]["closure"] + staged["emitter"]["closure"][2:]
+                         + [["31_binary64_source.mncs", report["inputs"]["tools/native_image/binary64_source.mncs"]]])
+        self.assertIn(project["translation_unit"], (gen9.ROOT / "tools/native_image/link_standalone.sh").read_text())
+        cases = [row for key, row in staged["cases"].items()
+                 if key not in ("diamond_safe", "diamond_unknown", "swapped")]
+        self.assertEqual(len(cases), 81)
+        self.assertEqual(report["results"], dict(cases=len(cases), wrong_pins=len(cases),
+            runs=sum(row["runs"] for row in cases), traps=sum(row["traps"] for row in cases),
+            raw_parity=True, extra_rejections=7))
+
     def test_binary64_constructor_profiles_and_guards(self):
         report = json.loads(gen9.CHECKOUT.with_name("constructor-binary64.json").read_bytes())
-        for path, pin in report["inputs"].items():
+        combined = json.loads(gen9.CHECKOUT.with_name("constructor-binary64-project.json").read_bytes())
+        # Preserve the exact historical two-stage receipt, including its builder.
+        self.assertEqual(combined["inputs"]["evidence/gen10-native/constructor-binary64.json"],
+                         gen9.digest(gen9.CHECKOUT.with_name("constructor-binary64.json").read_bytes()))
+        self.assertIn("tools/build_full_image.py", combined["inputs"])
+        for path, pin in {**report["inputs"], **combined["inputs"]}.items():
             self.assertEqual(gen9.digest((gen9.ROOT / path).read_bytes()), pin)
         files = report["source"]
         default = report["default"]

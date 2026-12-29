@@ -45,10 +45,14 @@ def emitter_closure(std, vm_repo):
             for base, labels in modules for label in labels]
 
 
-def project_closure(std, vm_repo):
+def project_closure(std, vm_repo, binary64=False):
     files = closure(std, True)
     # Encoding and SHA-256 are shared by the compiler and VM.
     extras = emitter_closure(std, vm_repo)[2:]
+    if binary64:
+        base = ROOT / "tools/native_image"
+        return files + extras + [(label, (base / label[3:]).read_bytes())
+                                 for label in ("30_binary64.mncs", "31_binary64_source.mncs")]
     extras.insert(1, ("22_hex.mncs", (std / "hex.mncs").read_bytes()))
     return files + extras + [("30_source.mncs", (ROOT / "tools/native_image/source.mncs").read_bytes())]
 
@@ -74,8 +78,8 @@ def main():
     parser.add_argument("--check-project", action="store_true",
                         help="verify the full project through native SSA emission only")
     args = parser.parse_args()
-    if args.binary64 and (not (args.native_emitter or args.sources) or args.prove_ranges or args.predicate):
-        parser.error("--binary64 requires --sources or --native-emitter and excludes other profiles")
+    if args.binary64 and (not (args.native_emitter or args.sources or args.native_project) or args.prove_ranges or args.predicate):
+        parser.error("--binary64 requires --sources, --native-emitter or --native-project and excludes other profiles")
     if args.prove_ranges and (args.predicate or not (args.native_project or args.native_emitter)):
         parser.error("--prove-ranges requires a u64 native project or emitter")
     if args.predicate and not args.native_emitter:
@@ -88,7 +92,9 @@ def main():
     if (args.native_project or args.native_emitter) and not (args.raw or args.check_project):
         parser.error("native stages require --raw")
     if args.native_project:
-        target, files = PROJECT_TARGET, project_closure(args.stdlib, args.native_project)
+        target = ("mncs:0.2:function:mncs.compiler.binary64_source.v1::construct_project"
+                  if args.binary64 else PROJECT_TARGET)
+        files = project_closure(args.stdlib, args.native_project, args.binary64)
     elif args.native_emitter:
         target, files = EMITTER_TARGET, emitter_closure(args.stdlib, args.native_emitter)
         if args.binary64:

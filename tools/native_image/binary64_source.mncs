@@ -1,0 +1,13 @@
+mncs 0.19;
+module mncs.compiler.binary64_source.v1;
+use mncs.compiler.binary64.v1 as binary;
+use mncs.compiler.source_image.v1 as source;
+use mncs.compiler.project_wire.v1 as wire;
+
+// Keep the sealed image inside the constructor. The caller supplies the
+// expected payload digest independently of the source being compiled.
+fn construct_project(files: [wire.Input; up_to 64], pages: [[byte; up_to 1024]; up_to 4096],
+                     target: [byte; up_to 512], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
+    let image: [byte; up_to 4096] = source.compile_binary64(files,pages,target);
+    return binary.emit(image,pin);
+}

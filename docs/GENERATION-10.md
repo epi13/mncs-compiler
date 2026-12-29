@@ -26,7 +26,7 @@ These results describe the verified bootstrap CLI. The separate
 lowers f64 arithmetic, comparisons, negation, eager selection and acyclic
 branches. It can prove division safe on a guarded path and retains that
 proof at a join only when every predecessor establishes it. Its [qualification receipt](../evidence/gen10-native/constructor-binary64.json)
-compares source transports and executed output bits. The combined integer
+compares source transports and executed output bits. The [single-process constructor](../tools/native_image/README.md#single-process-binary64-construction) checks the same payload pins before emitting ELF. The combined integer
 constructor and VM interpreter do not consume these images.
 
 ## Test digest application replay

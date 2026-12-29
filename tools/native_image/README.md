@@ -738,3 +738,26 @@ exports/fp-files mncs:0.2:function:mncs.compiler.live.native_binary64::half \
 The reader prints the payload digest and refuses overwrite. The raw and
 direct source routes share the same MNCS code. Building the stages still
 requires the parent compiler, artifact admission and host C toolchain.
+
+### Single-process binary64 construction
+
+Build the combined profile with the same inputs as the two-stage check.
+Use a fresh directory and a reviewed export for the standalone linker.
+
+```bash
+mkdir exports/fp
+python3 -B tools/build_full_image.py --compiler "$COMPILER" --stdlib "$STD" \
+    --vm "$VM" --native-project "$VM_REPO" --cc clang --raw --binary64 \
+    --export-c exports/fp/project.c --output exports/fp/raw
+tools/native_image/link_standalone.sh exports/fp exports/fp/constructor
+python3 -B tools/native_image/check_binary64_project.py exports/fp/constructor \
+    --raw-project exports/fp/raw
+exports/fp/constructor tests/fixtures/native_binary64.mncs \
+    mncs:0.2:function:mncs.compiler.live.native_binary64::half \
+    053b795e73ac417145a7e80d06dfc1c881edb21feba7a7110b2a5fdb8028b736 exports/fp/half
+```
+
+The pin is the expected image payload SHA-256 from the two-stage receipt.
+The constructor compiles and checks the image in memory before publishing a
+new ELF. Execution needs no helper on PATH. Building the constructor still
+uses a parent compiler, Python packaging, VM admission and a C toolchain.
