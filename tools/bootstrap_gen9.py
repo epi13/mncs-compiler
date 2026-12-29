@@ -143,12 +143,14 @@ def renew_transport(seed, vm, std, work):
 
     identity = digest(seed.read_bytes())
     producer = json.loads(RECEIPT.read_bytes())["builds"][2]["compiler"]
-    if identity == gen9.CHECKOUT_SHA256:
+    if identity == gen9.ROW_INDEX_SHA256:
+        gen9.check_row_index_lineage(producer)
+    elif identity == gen9.CHECKOUT_SHA256:
         gen9.check_checkout_lineage(producer)
     elif identity == gen9.PAGED_SHA256:
         gen9.check_paged_lineage(producer)
     else:
-        raise ValueError("expected pinned checkout or paged-index producer")
+        raise ValueError("expected pinned checkout or paged-index producer or row-index successor")
     if digest(vm.read_bytes()) != json.loads(gen9.PAGED.read_bytes())["vm_sha256"]:
         raise ValueError("expected pinned VM")
     work.mkdir(parents=True, exist_ok=False)

@@ -837,3 +837,11 @@ byte-identical wire data.
 | Successor's own sources | 6,563,120 | 5,735,912 | 141,292,409 |
 
 Packaging, VM admission and the host C toolchain remain separate stages.
+
+The [three-stage receipt](../../evidence/gen10-native/row-index-rebuild.json)
+pins the new compiler. Pass `--compiler "$NEW_DIRECTORY/third/stage3.elf"`
+to gen9.py or build_full_image.py. For a direct self-rebuild, pass that
+file as `--seed` to rebuild_decimal.py with `--self-rebuild` and a fresh
+work directory. The self-rebuild reconstructs the pinned declaration
+module from the checkout and the verified fragment. Discovery still uses
+its separately qualified scanner producer.

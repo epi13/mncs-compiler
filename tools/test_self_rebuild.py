@@ -10,6 +10,31 @@ import rebuild_decimal as driver
 
 
 class SelfRebuild(unittest.TestCase):
+    def test_row_index_requires_checkout_and_matching_successors(self):
+        producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
+        gen9.check_row_index_lineage(producer)
+        proof = json.loads(gen9.ROW_INDEX.read_bytes())
+        first, second, third = proof["stages"]
+        self.assertEqual(first, json.loads(gen9.ROW_INDEX.with_name("row-index-memory.json").read_bytes())["child"])
+        self.assertEqual(second, third)
+        self.assertEqual(second["compiler_sha256"], gen9.ROW_INDEX_SHA256)
+        self.assertNotEqual(first["artifact_id"], second["artifact_id"])
+        with patch.object(gen9, "ROW_INDEX", gen9.CHECKOUT), self.assertRaisesRegex(
+            ValueError, "row-index rebuild receipt drift"
+        ):
+            gen9.check_row_index_lineage(producer)
+        third["artifact_id"] = first["artifact_id"]
+        tampered = json.dumps(proof).encode()
+        with patch.object(gen9, "ROW_INDEX") as receipt, patch.object(
+            gen9, "ROW_INDEX_RECEIPT_SHA256", gen9.digest(tampered)
+        ), self.assertRaisesRegex(ValueError, "inconsistent Gen 10 row-index successors"):
+            receipt.read_bytes.return_value = tampered
+            gen9.check_row_index_lineage(producer)
+        with patch.object(gen9, "ROW_INDEX_SEED", gen9.CHECKOUT), self.assertRaisesRegex(
+            ValueError, "unrecognized Gen 10 row-index compiler"
+        ):
+            gen9.build([], "", gen9.CHECKOUT, None, None)
+
     def test_row_index_memory_inputs(self):
         data = json.loads(gen9.CHECKOUT.with_name("row-index-memory.json").read_bytes())
         parent = json.loads(gen9.CHECKOUT.read_bytes())["stages"][1]
@@ -368,8 +393,22 @@ class SelfRebuild(unittest.TestCase):
         self.assertEqual(combined["inputs"]["evidence/gen10-native/constructor-binary64.json"],
                          gen9.digest(gen9.CHECKOUT.with_name("constructor-binary64.json").read_bytes()))
         self.assertIn("tools/build_full_image.py", combined["inputs"])
-        for path, pin in {**report["inputs"], **combined["inputs"]}.items():
+        current = json.loads(gen9.CHECKOUT.with_name("constructor-row-index.json").read_bytes())
+        for path, pin in {**report["inputs"], **combined["inputs"], **current["inputs"]}.items():
             self.assertEqual(gen9.digest((gen9.ROOT / path).read_bytes()), pin)
+        # Removing only the extra producer branch must recover the exact
+        # historical binary64 builder. Keep both versions independently pinned.
+        builder = (gen9.ROOT / "tools/build_full_image.py").read_bytes()
+        start = builder.index(b"    if gen9.digest(binary) == gen9.ROW_INDEX_SHA256:")
+        stop = builder.index(b"    elif gen9.digest(binary) == gen9.CHECKOUT_SHA256:", start)
+        prior = builder[:start] + builder[stop:].replace(b"    elif ", b"    if ", 1)
+        self.assertEqual(gen9.digest(prior), combined["inputs"]["tools/build_full_image.py"])
+        memory = json.loads(gen9.CHECKOUT.with_name("row-index-memory.json").read_bytes())
+        self.assertEqual(current["parent"], gen9.ROW_INDEX_SHA256)
+        self.assertEqual(current["closure"], memory["project_closure"])
+        self.assertEqual(current["wire_sha256"], memory["project"]["output_sha256"])
+        self.assertEqual(current["target"], memory["project_target"])
+        self.assertEqual(current["counts"]["instruction_count"], 95596)
         files = report["source"]
         default = report["default"]
         emitter = report["emitter"]
