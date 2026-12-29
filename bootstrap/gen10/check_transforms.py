@@ -7,6 +7,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from urllib.parse import unquote
 
 cli = sys.argv[1]
 source = Path(__file__).with_name("transforms.mncs")
@@ -30,6 +31,7 @@ cases = {
     "floattrap": (0, (2, 1, 0, 1), "float mul"),
 }
 expected = Counter()
+seed_checks = {}
 for f in program["functions"]:
     name = f["name"]
     n, counts, trap = cases[name]
@@ -48,11 +50,17 @@ for f in program["functions"]:
         )
         safe = not trap or (name in ("rounded", "short") and index < 3)
         # The checked product may overflow. Its finite continuation can
-        # safely divide by 32 and multiply by 1, even on later iterations.
+        # safely divide by 32 and multiply by 1. It also retains a
+        # positive lower bound at the reciprocal on normal exit.
         if name == "floattrap" and index == 0:
+            seed_checks = {
+                op["id"]: {"mul": "UNKNOWN", "div": "PASS"}[op["kind"]["float"]["operator"]]
+                for b in f["body"]["blocks"] if b["id"] == block
+                for op in b["operations"] if "float" in op["kind"]
+            }
             expected[name, block, kind, "PASS"] += 1
             count -= 1
-        if name == "floattrap" and index == 1:
+        if name == "floattrap" and index in (1, 3):
             safe = True
         expected[name, block, kind, "PASS" if safe else "UNKNOWN"] += count
 actual = Counter()
@@ -64,8 +72,13 @@ for r in read("obligations", source)["obligations"]:
     if "counted_index" in op or "iteration_decrement" in op:
         continue
     actual[name, block, kind, r["status"]] += 1
+    if name == "floattrap" and unquote(op) in seed_checks:
+        if seed_checks.pop(unquote(op)) != r["status"]:
+            raise SystemExit(f"Incorrect checked seed operation {r}")
     if bool(r.get("fallback")) != (r["status"] == "UNKNOWN"):
         raise SystemExit(f"Unexpected fallback {r}")
+if seed_checks:
+    raise SystemExit(f"Missing checked seed operations {seed_checks}")
 if actual != expected:
     raise SystemExit(f"Missing {expected - actual}, unexpected {actual - expected}")
 

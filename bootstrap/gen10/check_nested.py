@@ -81,8 +81,12 @@ def check(path, altered=False):
             pair["i"]["exit"],
             "float-finite" if floating else "sequence-index-bounds",
             "PASS"
-            if safe
-            and name in ("grow", "safe", "raised", "reduced", "stable", "scaled")
+            # A checked multiplication can trap inside either loop.
+            # Successful exits still retain a positive denominator.
+            if not altered and name in (
+                "grow", "safe", "raised", "reduced", "stable", "scaled",
+                "overflow", "burst", "last",
+            )
             else "UNKNOWN",
         ] += 1
         if name in (

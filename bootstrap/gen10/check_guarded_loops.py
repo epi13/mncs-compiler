@@ -20,7 +20,7 @@ program = json.loads(read("canonicalize", source)["json"])
 loops = {f["name"]: f["body"]["bounded_iterations"][0] for f in program["functions"]}
 expected = Counter()
 for name, it in loops.items():
-    floating = name in ("grow", "zero", "unbounded")
+    floating = name in ("grow", "zero", "unbounded", "unbounded_zero")
     kind = "float-finite" if floating else "integer-overflow"
     if name in ("safe", "short", "merged"):
         expected[
@@ -30,13 +30,15 @@ for name, it in loops.items():
         name,
         it["backedge"],
         kind,
-        "UNKNOWN" if name in ("merged", "unbounded") else "PASS",
+        "UNKNOWN" if name in ("merged", "unbounded", "unbounded_zero") else "PASS",
     ] += 1
     expected[
         name,
         it["exit"],
         "float-finite" if floating else "sequence-index-bounds",
-        "PASS" if name in ("grow", "safe", "stride") else "UNKNOWN",
+        # A successful sequence of doublings preserves the positive
+        # lower bound. The backedge itself still needs an overflow check.
+        "PASS" if name in ("grow", "safe", "stride", "unbounded") else "UNKNOWN",
     ] += 1
 actual = Counter()
 for r in read("obligations", source)["obligations"]:
@@ -63,6 +65,9 @@ with tempfile.TemporaryDirectory() as directory:
         ("grow", 2.0, 0, 2.0**-33),
         ("grow", 3.0, 0, 0.0),
         ("zero", 0.0, 0, "float div"),
+        ("unbounded", 4.0, 0, 2.0**-34),
+        ("unbounded_zero", -0.0, 0, "float div"),
+        ("unbounded_zero", 1e307, 0, "float mul"),
         ("unbounded", 1e307, 0, "float mul"),
     ]:
         args = (
@@ -106,4 +111,4 @@ with tempfile.TemporaryDirectory() as directory:
             != int.from_bytes(struct.pack(">d", answer), "big")
         ):
             raise SystemExit(f"Wrong result {name} {call}")
-print("Verified 17 guarded loop obligations, six exact results and five traps")
+print("Verified 19 guarded loop obligations, seven exact results and seven traps")
