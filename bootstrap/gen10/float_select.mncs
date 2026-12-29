@@ -1,0 +1,64 @@
+mncs 0.19;
+module proofs.floatselect;
+fn guarded(x: f64) -> (result: f64) {
+    let ok: bool = x >= 1.0;
+    iterate k up_to 4 carrying s: f64 = 1.0 {
+        next s = select(ok, x, s);
+    }
+    return 1.0 / s;
+}
+fn repeated(x: f64) -> (result: f64) {
+    iterate k up_to 4 carrying s: f64 = 1.0 {
+        next s = select(x >= 1.0, x, s);
+    }
+    return 1.0 / s;
+}
+fn inside(x: f64) -> (result: f64) {
+    let ok: bool = x >= 1.0;
+    iterate k up_to 4 carrying s: f64 = 1.0 {
+        next s = 1.0 / select(ok, x, 1.0);
+    }
+    return s;
+}
+fn zero(x: f64) -> (result: f64) {
+    let ok: bool = x >= 0.0;
+    iterate k up_to 4 carrying s: f64 = 1.0 {
+        next s = select(ok, x, s);
+    }
+    return 1.0 / s;
+}
+fn tiny(x: f64) -> (result: f64) {
+    let ok: bool = x > 0.0;
+    iterate k up_to 4 carrying s: f64 = 1.0 {
+        next s = select(ok, x, s);
+    }
+    return 1.0 / s;
+}
+fn eager(x: f64) -> (result: f64) {
+    let ok: bool = x >= 1.0;
+    iterate k up_to 4 carrying s: f64 = 1.0 {
+        next s = select(ok, x, x * 2.0);
+    }
+    return s;
+}
+fn unrelated(x: f64, y: f64) -> (result: f64) {
+    let ok: bool = x >= 1.0;
+    iterate k up_to 4 carrying s: f64 = 1.0 {
+        next s = select(ok, y, s);
+    }
+    return 1.0 / s;
+}
+fn prefix(x: f64, b: [u64; up_to 4]) -> (result: f64) {
+    let ok: bool = x >= 1.0;
+    iterate k over b carrying s: f64 = 0.0 {
+        next s = select(ok, x, 1.0);
+    }
+    return 1.0 / s;
+}
+fn underflow(x: f64) -> (result: f64) {
+    let ok: bool = x > 0.0;
+    iterate k up_to 4 carrying s: f64 = 1.0 {
+        next s = select(ok, x, s) * 0.5;
+    }
+    return 1.0 / s;
+}

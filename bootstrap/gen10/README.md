@@ -426,6 +426,14 @@ skips bodies with more than 16 bounded loops and shares 65,536 work units
 across a body. An opaque update, possible overflow or insufficient budget
 discards that replay. Ordinary dataflow and runtime checks still apply.
 
+A comparison computed in the loop preheader can guard a binary64
+`select` in the validated update block. Each replay starts with the
+original comparison facts and charges their size against the work budget.
+It cannot inherit a comparison made during a previous iteration.
+[Regression cases](float_select.mncs) cover moving the comparison out of
+the loop, signed zero, a product rounded to zero, empty traversals and
+overflow in an eagerly evaluated arm.
+
 When one countdown exits directly into the next preheader, the second
 analysis can use the exhausted integer or binary64 range, including
 arithmetic in that shared block. The compiler follows control edges

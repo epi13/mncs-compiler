@@ -115,6 +115,8 @@ jobs:
         run: python3 compiler/bootstrap/gen10/check_grid.py bootstrap/target/debug/mncs
       - name: Verify finite guards, subnormal arithmetic and square bounds
         run: python3 compiler/bootstrap/gen10/check_finite_guards.py bootstrap/target/debug/mncs
+      - name: Verify binary64 loop replay and conditional updates
+        run: python3 compiler/bootstrap/gen10/check_finite_recurrences.py bootstrap/target/debug/mncs
       - name: Verify guarded loop arithmetic and bounds
         run: python3 compiler/bootstrap/gen10/check_guarded_loops.py bootstrap/target/debug/mncs
       - uses: actions/checkout@v6

@@ -189,3 +189,61 @@ fn large() -> (result: f64) {{
     if checks != ["UNKNOWN"] * 37:
         raise SystemExit(f"Unexpected budget fallback {checks}")
 print("Verified 60 binary64 cases and bounded replay fallback")
+
+# Hoisting the comparison must preserve its relation to the original
+# operands, without suppressing the comparison or eager arithmetic traps.
+selected = source.with_name("float_select.mncs")
+bodies = json.loads(read("canonicalize", selected)["json"])["functions"]
+loops = {f["name"]: f["body"]["bounded_iterations"][0] for f in bodies}
+expected = Counter()
+for name in ("guarded", "inside", "repeated", "zero", "tiny", "eager", "unrelated", "prefix"):
+    loop = loops[name]
+    expected[name, loop["backedge" if name == "repeated" else "preheader"], "UNKNOWN"] += 1
+    expected[name, loop["backedge" if name in ("inside", "eager") else "exit"],
+             "PASS" if name in ("guarded", "inside", "repeated") else "UNKNOWN"] += 1
+for phase, status in (("preheader", "UNKNOWN"), ("backedge", "PASS"), ("exit", "UNKNOWN")):
+    expected["underflow", loops["underflow"][phase], status] += 1
+rows = read("obligations", selected)["obligations"]
+actual = Counter()
+for row in floats(rows):
+    _, name, block, _ = row["subject"].split("::")
+    actual[name, block, row["status"]] += 1
+    if bool(row.get("fallback")) != (row["status"] == "UNKNOWN"):
+        raise SystemExit(f"Incorrect selection fallback {row}")
+if actual != expected:
+    raise SystemExit(f"Missing {expected - actual}, unexpected {actual - expected}")
+verified = subprocess.run([cli, "verify", selected], capture_output=True, timeout=120)
+if verified.returncode != 1 or Counter(
+    (r["obligation"], r["status"]) for r in json.loads(verified.stdout)
+) != Counter((r["identity"], r["status"]) for r in rows):
+    raise SystemExit("Floating selection verification disagrees with obligations")
+
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / "args.json"
+    for name, values, answer in [
+        ("guarded", [2.0], 0.5), ("guarded", [-0.0], 1.0),
+        ("repeated", [2.0], 0.5), ("inside", [4.0], 0.25),
+        ("inside", [0.0], 1.0), ("zero", [-0.0], "float div"),
+        ("tiny", [5e-324], "float div"), ("eager", [1e308], "float mul"),
+        ("unrelated", [1.0, 0.0], "float div"),
+        ("underflow", [5e-324], "float div"), ("underflow", [2.0], 1.0),
+        ("prefix", [2.0], "float div"), ("prefix", [2.0, 1], 0.5),
+    ]:
+        args = [{"float": {"value": x}} for x in values]
+        if name == "prefix":
+            args[1:] = [{"sequence": {"values": [{"integer": {"value": 0}}] * (len(values)-1)}}]
+        path.write_text(json.dumps(args))
+        result = subprocess.run(
+            [cli, "call", selected, "--module", "proofs.floatselect",
+             "--function", name, "--args", path], capture_output=True, timeout=120,
+        )
+        call = json.loads(result.stdout)["call"]
+        if isinstance(answer, str):
+            if (result.returncode != 1 or call["status"] != "runtime_failure"
+                    or answer not in call["failure_reason"]):
+                raise SystemExit(f"Missing trap {name} {call}")
+        elif result.returncode or call["returned"][0]["float"]["bits"] != int.from_bytes(
+            struct.pack(">d", answer), "big"
+        ):
+            raise SystemExit(f"Wrong binary64 result {name} {call}")
+print("Verified 19 floating selection obligations, seven results and six traps")
