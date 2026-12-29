@@ -606,7 +606,7 @@ the pinned images against both contracts and executes 2322 cases.
 
 The optional `--prove-ranges` build flag selects `emit_proven` for the raw
 emitter and `construct_project_proven` for the standalone u64 constructor.
-Use the qualified checkout successor as PARENT with the build_stage
+Use the verified provider-stack successor as PARENT with the build_stage
 function above. Keep the regular files compiler for the independent
 image and digest checks.
 
@@ -631,7 +631,10 @@ can tighten either successor's bounds when both operands remain live in
 distinct slots. For example, `a < 8` permits indexing eight bytes on the
 true path. The same access after both paths rejoin still needs a check.
 The proof suite tests both outcomes and operand orders for all four
-ordering predicates, including zero and the maximum u64.
+ordering predicates, equality and inequality, including zero and the maximum u64.
+An equality edge intersects both operands' intervals. A disequality edge
+can remove a single value at an endpoint. Excluding a value in the middle
+leaves both endpoints possible.
 
 The emitter tracks
 literals, AND masks, arithmetic that fits, division and remainder on
@@ -642,7 +645,16 @@ against the actual logical length, including repeated sequences. A
 declared capacity alone cannot justify removing the bounds check.
 
 A checked sum, difference or product uses the low word directly only
-when all operand combinations fit. The multiplication proof divides
+when all operand combinations fit or a subtraction uses the same value
+twice. Even when that test fails, a checked result that reaches the next
+instruction has the same value as the saturating operation. The compiler
+therefore clamps the interval endpoints before using them downstream.
+For example, `(a & 7) - b` retains its underflow trap. On success the
+result is in [0, 7], so indexing eight bytes needs no second guard.
+Wrapping subtraction can instead produce a large index and retains the
+guard. See the [interval replay](../../evidence/gen10-native/constructor-intervals.json).
+
+The multiplication proof divides
 the maximum word by a nonzero upper bound, handling zero separately.
 Division and remainder keep their runtime divisor checks. On the successful
 path the smallest possible divisor is at least one. The remainder cannot

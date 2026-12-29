@@ -1075,6 +1075,24 @@ fn remainder_interval(a: Interval, minimum: u64, maximum: u64) -> (result: Inter
     return acc;
 }
 
+// Evaluate monotone endpoints without overflowing the proof calculation.
+// A checked instruction either traps or agrees with saturation, so this
+// enclosure also holds at its successors. Wrapping needs a separate proof.
+fn clamped_endpoint(op: u64, a: u64, b: u64) -> (result: u64) {
+    let maximum: u64 = 18446744073709551615;
+    if op == 1 {
+        if a > maximum - b { return maximum; }
+        return a + b;
+    }
+    if op == 2 {
+        if a < b { return 0; }
+        return a - b;
+    }
+    if b == 0 { return 0; }
+    if a > maximum / b { return maximum; }
+    return a * b;
+}
+
 fn result_range(facts: [Interval;64], x: bc.InstrDef) -> (result: Interval) {
     if !scalar_type(x,3) { return unknown_range(); }
     if x.opcode == 1 { return Interval { low: x.imm_u64, high: x.imm_u64 }; }
@@ -1101,10 +1119,11 @@ fn result_range(facts: [Interval;64], x: bc.InstrDef) -> (result: Interval) {
         if a.high < minimum { return a; }
         return remainder_interval(a,minimum,b.high);
     }
-    if !within_word(op,a,b) { return unknown_range(); }
-    if op == 1 { return Interval { low: a.low+b.low, high: a.high+b.high }; }
-    if op == 2 { return Interval { low: a.low-b.high, high: a.high-b.low }; }
-    return Interval { low: a.low*b.low, high: a.high*b.high };
+    if op < 1 || op > 3 { return unknown_range(); }
+    if op == 2 && x.src0 == x.src1 { return Interval { low: 0, high: 0 }; }
+    if x.intent == 2 && !within_word(op,a,b) { return unknown_range(); }
+    return Interval { low: clamped_endpoint(op,a.low,select(op == 2,b.high,b.low)),
+                      high: clamped_endpoint(op,a.high,select(op == 2,b.low,b.high)) };
 }
 
 fn range_step(state: RangeState, ready: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64, base: u64) -> (result: RangeState) {
@@ -1123,6 +1142,7 @@ fn index_limit(on: bool, facts: [Interval;64], x: bc.InstrDef) -> (result: u64) 
 
 fn proven_instruction(on: bool, facts: [Interval;64], x: bc.InstrDef) -> (result: bc.InstrDef) {
     if !on || x.opcode != 3 || x.intent != 1 || x.src0 >= 64 || x.src1 >= 64 { return x; }
+    if x.op_code == 2 && x.src0 == x.src1 { return bc.InstrDef { ..x, intent: 2 }; }
     if !within_word(x.op_code,facts[x.src0],facts[x.src1]) { return x; }
     // The low word is exact on the proven interval. Preserve checked
     // semantics everywhere else, including division and remainder.
@@ -1174,16 +1194,39 @@ fn ordered_edge(facts: [Interval;64], left: u64, right: u64, strict: bool) -> (r
     return replace(replace(facts,left,x),right,y);
 }
 
+// A disequality removes a singleton only at an endpoint. A hole in
+// the middle cannot be represented by a single interval.
+fn exclude_endpoint(a: Interval, b: Interval) -> (result: Interval) {
+    if a.low >= a.high || b.low != b.high { return a; }
+    if a.low == b.low { return Interval { ..a, low: a.low + 1 }; }
+    if a.high == b.low { return Interval { ..a, high: a.high - 1 }; }
+    return a;
+}
+
+fn equality_edge(facts: [Interval;64], left: u64, right: u64, equal: bool) -> (result: [Interval;64]) {
+    let a: Interval = facts[left];
+    let b: Interval = facts[right];
+    if !equal {
+        return replace(replace(facts,left,exclude_endpoint(a,b)),right,exclude_endpoint(b,a));
+    }
+    let low: u64 = select(a.low > b.low,a.low,b.low);
+    let high: u64 = select(a.high < b.high,a.high,b.high);
+    if low > high { return facts; }
+    let both: Interval = Interval { low: low, high: high };
+    return replace(replace(facts,left,both),right,both);
+}
+
 fn branch_ranges(f: Flow, p: bc.VmProgram, b: bc.BlockDef, facts: [Interval;64], yes: bool) -> (result: [Interval;64]) {
     if !f.code.prove_ranges || b.instr_count == 0 { return facts; }
     // Only use the final unsigned comparison. Earlier inputs may have
     // been overwritten when compact register allocation recycled slots.
     let x: bc.InstrDef = p.instrs[b.instr_start+b.instr_count-1];
-    if x.opcode != 4 || x.dst != b.term_cond || x.op_code < 3 || x.op_code > 6 { return facts; }
+    if x.opcode != 4 || x.dst != b.term_cond || x.op_code < 1 || x.op_code > 6 { return facts; }
     let a: u64 = local_slot(f.code,x.src0);
     let c: u64 = local_slot(f.code,x.src1);
     let dst: u64 = local_slot(f.code,x.dst);
     if a >= 64 || c >= 64 || a == c || a == dst || c == dst { return facts; }
+    if x.op_code <= 2 { return equality_edge(facts,a,c,(x.op_code == 1) == yes); }
     let forward: bool = (x.op_code <= 4) == yes;
     let strict: bool = (x.op_code == 3 || x.op_code == 5) == yes;
     return ordered_edge(facts,select(forward,a,c),select(forward,c,a),strict);

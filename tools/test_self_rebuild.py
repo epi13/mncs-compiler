@@ -978,6 +978,43 @@ class SelfRebuild(unittest.TestCase):
             self.assertEqual((cases[key]["runs"], cases[key]["traps"]), (80, 7))
         self.assertIn("compact pair passed", report["default_regression"])
 
+    def test_native_successor_intervals(self):
+        folder = gen9.SUBNORMAL.parent
+        report = json.loads((folder / "constructor-intervals.json").read_bytes())
+        self.assertEqual(report["schema"], "mncs.compiler.constructor-intervals/1")
+        captures = json.loads((folder / "constructor-captures.json").read_bytes())
+        self.assertEqual(report["files"], captures["files"])
+        self.assertEqual(report["default"]["closure"], report["proven"]["closure"])
+        for kind, key in (("project", "closure"), ("proven", "emitter_closure")):
+            stage = report[kind]
+            self.assertEqual(stage["parent"], gen9.PROVIDER_STACK_SHA256)
+            self.assertEqual(stage["closure"], [[label, report["inputs"]["tools/native_image/emit.mncs"]
+                                               if label == "29_emit.mncs" else pin]
+                                              for label, pin in captures[key]])
+        linker = (gen9.ROOT / "tools/native_image/link_standalone.sh").read_text()
+        self.assertIn(report["project"]["translation_unit"], linker)
+        self.assertEqual(report["sweeps"], ["threshold comparisons 1260", "branch comparisons 1296",
+                                            "branch comparisons 1296", "divisor comparisons 756",
+                                            "residue comparisons 1292"])
+        controls = dict(equal=(20, 0), not_equal=(20, 0), equal_limit=(0, 20),
+                        intersection=(20, 0), exclude_low=(14, 0), exclude_high=(14, 0),
+                        hole=(0, 20), joined_eq=(0, 408), checked_sub=(20, 462),
+                        saturating_sub=(20, 0), wrapping_sub=(0, 428), checked_add=(14, 60),
+                        saturating_add=(14, 0), wrapping_add=(0, 60), checked_mul=(14, 242),
+                        saturating_mul=(14, 0), wrapping_mul=(0, 20), self_sub=(34, 0))
+        for name, (saved, traps) in controls.items():
+            rows = [r for r in report["cases"] if r["name"] == name]
+            self.assertEqual([r["profile"] for r in rows], [0] if name == "exclude_high" else [0, 1])
+            for row in rows:
+                self.assertEqual((row["runs"], row["traps"]), (528, traps), name)
+                self.assertEqual(row["baseline"] - row["proven"], saved, name)
+        prior = json.loads((folder / "constructor-residues.json").read_bytes())["cases"]
+        # Only the second check changes. The checked subtraction can still fail.
+        for row in prior:
+            if row["name"] in ("under", "unknown_arm"):
+                row["proven"] -= 20
+        self.assertEqual([r for r in report["cases"] if r["name"] not in controls], prior)
+
     def test_native_remainder_quotient_budget(self):
         report = json.loads(gen9.CHECKOUT.with_name("constructor-residues.json").read_bytes())
         prior = json.loads(gen9.CHECKOUT.with_name("constructor-divisors.json").read_bytes())
@@ -1027,7 +1064,13 @@ class SelfRebuild(unittest.TestCase):
             "tests/fixtures/native_capture_gap.mncs", "evidence/gen10-native/constructor-literals.json",
         })
         self.assertEqual(captures["before"], latest["inputs"]["tools/native_image/emit.mncs"])
-        for path, expected in {**report["inputs"], **current["inputs"], **latest["inputs"], **captures["inputs"]}.items():
+        intervals = json.loads(gen9.CHECKOUT.with_name("constructor-intervals.json").read_bytes())
+        self.assertEqual(set(intervals["inputs"]), {
+            "tools/native_image/emit.mncs", "tools/native_image/check_ranges.py",
+            "tests/fixtures/native_intervals.mncs", "evidence/gen10-native/constructor-captures.json",
+        })
+        for path, expected in {**report["inputs"], **current["inputs"], **latest["inputs"],
+                               **captures["inputs"], **intervals["inputs"]}.items():
             self.assertEqual(gen9.digest((gen9.ROOT / path).read_bytes()), expected)
         linker = (gen9.ROOT / "tools/native_image/link_standalone.sh").read_text()
         self.assertIn(report["project"]["translation_unit"], linker)

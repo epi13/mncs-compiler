@@ -435,3 +435,22 @@ matched complete output bytes on both inputs and on six transitive
 nominal lookup cases in 3- and 64-module projects. The measurements
 exclude the bootstrap and C lowering processes. In particular, this
 does not reduce the archived Gen 9 compiler's peak during a cold build.
+
+### Unsigned intervals in the standalone constructor
+
+The [interval replay](../evidence/gen10-native/constructor-intervals.json)
+uses the provider-stack compiler for both emitters and the standalone
+Linux AMD64 constructor. With `--prove-ranges`, equality edges intersect
+the two operand ranges. An inequality edge can exclude a known endpoint.
+Checked arithmetic preserves bounds for instructions reached after the
+trap check. Saturating arithmetic clamps the result. A potentially
+wrapping result stays unknown unless an identity proves it exactly.
+
+The staged and standalone [range checks](../tools/native_image/README.md#proving-unsigned-ranges-during-native-construction)
+produced matching summaries for 41,778 fixture executions plus 5,900
+additional comparisons. The 18 new source fixtures contributed 18,480
+executions with 3,440 expected traps across regular and compact images.
+Each also refused a wrong digest without publishing an executable.
+The standalone route reproduced the staged ELF bytes for the original
+image of every fixture. Compact variants and threshold sweeps use the
+raw emitter. Bootstrap archive and host tool dependencies remain open.

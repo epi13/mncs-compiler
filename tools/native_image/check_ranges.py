@@ -11,7 +11,7 @@ from check_returns import compact_image, MASK, ROOT
 
 DATA = (2, 3, 5, 7, 11, 13, 17, 19)
 # Expected bytes saved. Zero means the original trap sequence must remain.
-SAVINGS = dict(affine=47, boundary=27, joined=34, unknown_arm=0, unchecked_input=0,
+SAVINGS = dict(affine=47, boundary=27, joined=34, unknown_arm=20, unchecked_input=0,
                product=13, overflow=0, remainder=20, quotient=20, zero_divisor=20,
                wrapped=0, opaque_call=14, short_data=0, zero_factor=47, across=20,
                guarded=20, reversed=20, inclusive=0, floor_guard=14, rejoined=0)
@@ -19,9 +19,32 @@ EDGES = ('guarded', 'reversed', 'inclusive', 'floor_guard', 'rejoined')
 DIVISORS = dict(self_div=20, self_mod=20, limited_div=20, limited_mod=20,
                 edge_div=0, edge_mod=0, preserved=48)
 SAVINGS.update(DIVISORS)
-RESIDUES = dict(offset=62, short=42, under=28, buckets=34, small=14, maximum=20, wide=0)
+RESIDUES = dict(offset=62, short=42, under=48, buckets=34, small=14, maximum=20, wide=0)
 SAVINGS.update(RESIDUES)
+INTERVALS = dict(equal=20, not_equal=20, equal_limit=0, intersection=20, exclude_low=14,
+                 exclude_high=14, hole=0, joined_eq=0, checked_sub=20, saturating_sub=20,
+                 wrapping_sub=0, checked_add=14, saturating_add=14, wrapping_add=0,
+                 checked_mul=14, saturating_mul=14, wrapping_mul=0, self_sub=34)
+SAVINGS.update(INTERVALS)
 PINS = {
+    "checked_add": "0bd548f04463200bf2730e26b163d845ec5b15bf52750f4a87b5e63d16026e1b",
+    "checked_mul": "dd3cace8a6827a966e4e313acaa6820e14709d3d552d7707c08a141014349914",
+    "checked_sub": "22c465a2582d07b0c47c91473310f37598bd16c829c5073f72808aaab459d4f5",
+    "equal": "84d5444af817c0b26cc423c976207fa9ce1d8827a998cd7e476aee342290b3ee",
+    "equal_limit": "c3fb95fe07f91ecd58674a6b865fecd9beb780699b09c211b0af56a8926ac33a",
+    "exclude_high": "954ef6146809add714b34e3d0e113e8c51f24897cc46fad2e57ced26a6e94f62",
+    "exclude_low": "84f1237be72a1094ae53ab141f892b3927696a9bcdc572ec398e23ba53fdeeba",
+    "hole": "c54b1d89532d2124e66ae85374d119a163af539beb6cb8be0a32efe74fa666d4",
+    "intersection": "bcc7c2ec8d131f832ce6221fe179994bb79486622fbfb9872dcb567fbc2ad886",
+    "joined_eq": "50ad8fd7e9f689ee08da69bd1b186bb216ccf6ecb48130a405d91473ba972ab2",
+    "not_equal": "9bd28edef1c20f628d627b17550ace50e65fb0a0b949537210333ead5fd4f705",
+    "saturating_add": "4ada3a6780b9aa3e4aee1a66111845ed81f4f953d4de705f237f636fe074ff2a",
+    "saturating_mul": "b3f28d8124407cd4b2d97ae38905b3b92261e21b6d7baa1700bd39c6640d105b",
+    "saturating_sub": "229e35a78a8d953354f94e9a73d9d150affc94270c0105dfa3ab2cc1462d508b",
+    "self_sub": "45efd317a0c15966896e2c49e0c75e3fc931e6fb62492c6639adf5c526c2d115",
+    "wrapping_add": "9758d9a08f7f61911630697c50dfa02145181e0a9980c1223d4219778051df86",
+    "wrapping_mul": "863583b7616a83734af0b0414de21a26a5fbc8036a3826f49038fa570d88a7bf",
+    "wrapping_sub": "a6e3c0ce6c787c91b65bdc7307dd4f877069cbf29c7b6f0b8cff4ada880d21b9",
     "buckets": "c0a0be0e3366d7d499ad96e7ea5db7efea18444e4fe8e7bc8849730f31158827",
     "maximum": "c02d31c783310a57af47ea488ddbe8eb264c0426343b59f794d43f1b776848c0",
     "offset": "81af80e5af5c0242e597a8cf63df6ae250026b01931d7939c88dbac9e1d62efc",
@@ -62,6 +85,43 @@ PINS = {
 
 
 def oracle(name, a, b):
+    if name in ("equal", "not_equal"):
+        return DATA[7] if a == 7 else b
+    if name == "equal_limit":
+        return None if a == 8 else b
+    if name == "intersection":
+        return DATA[a] if a == (b & 7) else b
+    if name == "exclude_low":
+        return a - 1 if a else b
+    if name == "exclude_high":
+        return a + 1 if a != MASK else b
+    if name == "hole":
+        return b if a == 1 else (a - 1 if a else None)
+    if name == "joined_eq":
+        return DATA[a] if a < 8 else None
+    if name == "self_sub":
+        return DATA[0]
+    if name in INTERVALS:
+        mode, op = name.split("_")
+
+        def word(value):
+            if mode == "saturating":
+                return max(0, min(value, MASK))
+            if mode == "wrapping":
+                return value & MASK
+            return value if 0 <= value <= MASK else None
+
+        if op == "sub":
+            index = word((a & 7) - b)
+            return DATA[index] if index is not None and index < 8 else None
+        if op == "add":
+            value = word(a + 7)
+        else:
+            # The wrapping fixture saturates its first addition.
+            value = word(a + 1) if mode == "checked" else min(a + 1, MASK)
+            if value is not None:
+                value = word(value * 7)
+        return value - 7 if value is not None and value >= 7 else None
     if name in RESIDUES:
         if name in ("offset", "short", "under"):
             index = ((a & 1) + 17) % ((b & 1) + 7) - (2 if name == "under" else 1)
@@ -130,6 +190,8 @@ def oracle(name, a, b):
 
 def verify(exe, name):
     edges = (0, 1, 2, 3, 6, 7, 8, 15, 16, 2**32-1, 2**32, 2**33-1, 2**63, MASK-1, MASK)
+    if name in INTERVALS:
+        edges += (MASK // 7 - 1, MASK // 7, MASK // 7 + 1, MASK - 7, MASK - 6)
     rng = random.Random(131)
     cases = [(a, b) for a in edges for b in edges]
     cases.extend((rng.getrandbits(64), rng.getrandbits(64)) for _ in range(128))
@@ -151,14 +213,14 @@ def emit(tool, root, image):
 
 
 def check_branches(args, root, raw, index_on_true):
-    """Exercise both outcomes, operand orders and all four unsigned predicates."""
+    """Exercise both outcomes, operand orders and all six unsigned predicates."""
     import operator
     start = 52 + 14 + 5 * 24
     compare = start + 10 * 32
     assert struct.unpack_from("<4H", raw, compare) == (4, 12, 0, 11)
     exe = root / "branch"
     cases = 0
-    for code, predicate in enumerate((operator.lt, operator.le, operator.gt, operator.ge), 3):
+    for code, predicate in enumerate((operator.eq, operator.ne, operator.lt, operator.le, operator.gt, operator.ge), 1):
         for swapped in (False, True):
             for limit in (0, 1, 7, 8, 9, MASK - 1, MASK):
                 data = bytearray(raw)
@@ -203,7 +265,7 @@ def check_thresholds(args, root, raw):
                 before = emit(args.default, root, data)
                 after = emit(args.proven, root, data)
                 product = left * factor
-                # A failed product proof discards that range. Adding zero
+                # A possibly overflowing product has upper bound MASK. Adding zero
                 # is still safe for every value that reaches the addition.
                 high = product if product <= MASK else MASK
                 saved = 13*(product <= MASK) + 14*(high + right <= MASK) + 20*(high + right < 8)
@@ -304,6 +366,8 @@ def main():
             if name == "tail":
                 chain.write_text(chain.read_text().replace("return v125 + v0;", "return v125 + b;"))
             source = chain if name in ("chain", "tail") else ROOT / "tests/fixtures/native_ranges.mncs"
+            if name in INTERVALS:
+                source = ROOT / "tests/fixtures/native_intervals.mncs"
             if name in RESIDUES:
                 source = ROOT / "tests/fixtures/native_residues.mncs"
             if name in DIVISORS:
@@ -326,7 +390,7 @@ def main():
             if name == "affine":
                 check_thresholds(args, root, raw)
             # Compact immediates are 16 bits. The long chain is already compact.
-            images = [raw] if name in ("product", "overflow", "chain", "tail", "maximum", "wide") else [raw, compact_image(raw)]
+            images = [raw] if name in ("product", "overflow", "chain", "tail", "maximum", "wide", "exclude_high") else [raw, compact_image(raw)]
             for i, image in enumerate(images):
                 before = emit(args.default, root, image)
                 after = emit(args.proven, root, image)
@@ -339,6 +403,11 @@ def main():
                     raise ValueError((name, len(before), len(after)))
                 exe = root / f"{name}-{i}"
                 if args.constructor and i == 0:
+                    if name in INTERVALS:
+                        wrong = subprocess.run([args.constructor.resolve(), source, target, "0" * 64, exe],
+                                               env={"PATH": ""}, timeout=120)
+                        if wrong.returncode != 4 or exe.exists() or exe.is_symlink():
+                            raise ValueError((name, "wrong digest accepted or output published"))
                     subprocess.run([args.constructor.resolve(), source, target, PINS[name], exe],
                                    env={"PATH": ""}, check=True, timeout=120)
                     if exe.read_bytes() != after:
