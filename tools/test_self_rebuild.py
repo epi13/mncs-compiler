@@ -381,12 +381,44 @@ class SelfRebuild(unittest.TestCase):
             self.assertEqual((cases[key]["runs"], cases[key]["traps"]), (80, 7))
         self.assertIn("compact pair passed", report["default_regression"])
 
+    def test_native_remainder_quotient_budget(self):
+        report = json.loads(gen9.CHECKOUT.with_name("constructor-residues.json").read_bytes())
+        prior = json.loads(gen9.CHECKOUT.with_name("constructor-divisors.json").read_bytes())
+        for key in ("parent", "files", "vm_source"):
+            self.assertEqual(report[key], prior[key])
+        linker = (gen9.ROOT / "tools/native_image/link_standalone.sh").read_text()
+        self.assertIn(report["project"]["translation_unit"], linker)
+        source = json.loads(gen9.CHECKOUT.with_name("constructor-binary64.json").read_bytes())["source"]["closure"]
+        edges = json.loads(gen9.CHECKOUT.with_name("constructor-edges.json").read_bytes())
+        for key in ("closure", "emitter_closure"):
+            expected = edges[key]
+            if key == "closure":
+                expected[:len(source)] = source
+            self.assertEqual(report[key], [[name, report["inputs"]["tools/native_image/emit.mncs"]]
+                                           if name == "29_emit.mncs" else [name, pin]
+                                           for name, pin in expected])
+        self.assertEqual(report["residue_comparisons"], 323 * 4)
+        self.assertEqual(report["additional_comparisons"], prior["additional_comparisons"] + 323 * 4)
+        controls = dict(offset=(62, 0), short=(42, 84), under=(28, 84), buckets=(34, 0),
+                        small=(14, 79), maximum=(20, 0), wide=(0, 90))
+        self.assertEqual([r for r in report["cases"] if r["name"] not in controls], prior["cases"])
+        for name, (saved, traps) in controls.items():
+            rows = [r for r in report["cases"] if r["name"] == name]
+            profiles = [0] if name in ("maximum", "wide") else [0, 1]
+            self.assertEqual([r["profile"] for r in rows], profiles)
+            for row in rows:
+                self.assertEqual(row["baseline"] - row["proven"], saved)
+                self.assertEqual((row["runs"], row["traps"]), (353, traps))
+
     def test_native_divisor_guards_and_successor_bounds(self):
         report = json.loads(gen9.CHECKOUT.with_name("constructor-divisors.json").read_bytes())
         prior = json.loads(gen9.CHECKOUT.with_name("constructor-edges.json").read_bytes())
         for field in ("parent", "files", "vm_source"):
             self.assertEqual(report[field], prior[field])
-        for path, expected in report["inputs"].items():
+        current = json.loads(gen9.CHECKOUT.with_name("constructor-residues.json").read_bytes())
+        self.assertEqual(current["prior_replay"], report["qualification"])
+        self.assertEqual(current["returns"], report["returns"])
+        for path, expected in {**report["inputs"], **current["inputs"]}.items():
             self.assertEqual(gen9.digest((gen9.ROOT / path).read_bytes()), expected)
         linker = (gen9.ROOT / "tools/native_image/link_standalone.sh").read_text()
         self.assertIn(report["project"]["translation_unit"], linker)

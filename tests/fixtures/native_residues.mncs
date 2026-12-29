@@ -1,0 +1,35 @@
+mncs 0.19;
+module mncs.compiler.live.native_residues;
+
+fn offset(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;4] = [2,3,5,7];
+    return data[(((a & 1) + 17) % ((b & 1) + 7)) - 1] as u64;
+}
+fn short(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;3] = [2,3,5];
+    return data[(((a & 1) + 17) % ((b & 1) + 7)) - 1] as u64;
+}
+fn under(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;4] = [2,3,5,7];
+    return data[(((a & 1) + 17) % ((b & 1) + 7)) - 2] as u64;
+}
+fn buckets(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;6] = [2,3,5,7,11,13];
+    let n: u64 = 21;
+    return data[n % ((b & 3) + 6)] as u64;
+}
+fn small(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;5] = [2,3,5,7,11];
+    let n: u64 = 21;
+    return data[n % ((b & 3) + 6)] as u64;
+}
+fn maximum(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;1] = [2];
+    let n: u64 = 18446744073709551615;
+    return data[n % 1] as u64;
+}
+fn wide(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;4] = [2,3,5,7];
+    let n: u64 = 18446744073709551615;
+    return data[n % (b & 7)] as u64;
+}

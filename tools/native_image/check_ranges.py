@@ -19,7 +19,16 @@ EDGES = ('guarded', 'reversed', 'inclusive', 'floor_guard', 'rejoined')
 DIVISORS = dict(self_div=20, self_mod=20, limited_div=20, limited_mod=20,
                 edge_div=0, edge_mod=0, preserved=48)
 SAVINGS.update(DIVISORS)
+RESIDUES = dict(offset=62, short=42, under=28, buckets=34, small=14, maximum=20, wide=0)
+SAVINGS.update(RESIDUES)
 PINS = {
+    "buckets": "c0a0be0e3366d7d499ad96e7ea5db7efea18444e4fe8e7bc8849730f31158827",
+    "maximum": "c02d31c783310a57af47ea488ddbe8eb264c0426343b59f794d43f1b776848c0",
+    "offset": "81af80e5af5c0242e597a8cf63df6ae250026b01931d7939c88dbac9e1d62efc",
+    "short": "401b732ad6b1d1d8b781ce9d2a1ae17c3958668a98be97706c62f49f868fb781",
+    "small": "92ba85c8988d971bff1725ec335cc2650a3908c429e1ba2c5b408bc079271d08",
+    "under": "4f5cc15ea48b4ae8170fa90832ea9ca92885404f71256464126bba89f46f01f1",
+    "wide": "28bfd23174c6461eb790d8edcd5bed8dc598faa83e4ad5bcba3270ef769e28a3",
     "self_div": "acf6086ab7ef0843f1aee2b824b36e726fa197324aa346fd0ac371a812f834e6",
     "self_mod": "b1e07030dab815b14e2ab234e9d34cfef1bc0ab7dc64981cdff96c3e10898b2d",
     "limited_div": "2fcb66b82cddd7c314a51ce95d05f3fe9360443eac617c055b0c0b66f173253d",
@@ -53,6 +62,20 @@ PINS = {
 
 
 def oracle(name, a, b):
+    if name in RESIDUES:
+        if name in ("offset", "short", "under"):
+            index = ((a & 1) + 17) % ((b & 1) + 7) - (2 if name == "under" else 1)
+            size = 3 if name == "short" else 4
+        elif name in ("buckets", "small"):
+            index = 21 % ((b & 3) + 6)
+            size = 5 if name == "small" else 6
+        elif name == "maximum":
+            return DATA[0]
+        else:
+            if not (b & 7):
+                return None
+            index, size = MASK % (b & 7), 4
+        return DATA[index] if 0 <= index < size else None
     if name == "preserved":
         return DATA[a & 3]
     if name in DIVISORS:
@@ -229,6 +252,39 @@ def check_divisors(args, root, raw):
     print("divisor comparisons", count, flush=True)
 
 
+def check_residues(args, root, raw):
+    """Cross the 16-quotient budget and exercise every concrete divisor."""
+    at = 52 + 14 + 2 * 24 + 7 * 32 + 24
+    if struct.unpack_from("<Q", raw, at)[0] != 21:
+        raise ValueError("unexpected residue fixture layout")
+    exe = root / "residue-sweep"
+    count = 0
+    for dividend in [*range(321), MASK - 1, MASK]:
+        image = bytearray(raw)
+        struct.pack_into("<Q", image, at, dividend)
+        image[8:40] = sha256(image[40:]).digest()
+        before = emit(args.default, root, image)
+        after = emit(args.proven, root, image)
+        saved = len(before) - len(after)
+        if not after or saved not in (14, 34):
+            raise ValueError((dividend, saved))
+        if saved == 34 and any(dividend % d >= 6 for d in range(6, 10)):
+            raise ValueError((dividend, "unsafe index proof"))
+        if dividend // 6 - dividend // 9 >= 16 and saved != 14:
+            raise ValueError((dividend, "missing budget fallback"))
+        exe.write_bytes(after)
+        exe.chmod(0o700)
+        for b in range(4):
+            index = dividend % (b + 6)
+            want = (0, struct.pack("<Q", DATA[index])) if index < 6 else (2, b"")
+            result = subprocess.run([exe], input=struct.pack("<QQ", 0, b),
+                                    capture_output=True, timeout=3)
+            if (result.returncode, result.stdout) != want:
+                raise ValueError((dividend, b, result, want))
+            count += 1
+    print("residue comparisons", count, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     for key in ("files", "default", "proven"):
@@ -248,6 +304,8 @@ def main():
             if name == "tail":
                 chain.write_text(chain.read_text().replace("return v125 + v0;", "return v125 + b;"))
             source = chain if name in ("chain", "tail") else ROOT / "tests/fixtures/native_ranges.mncs"
+            if name in RESIDUES:
+                source = ROOT / "tests/fixtures/native_residues.mncs"
             if name in DIVISORS:
                 source = ROOT / "tests/fixtures/native_divisors.mncs"
             if name in EDGES:
@@ -261,12 +319,14 @@ def main():
                 raise ValueError((name, "wrong image"))
             if name in ("guarded", "reversed"):
                 check_branches(args, root, raw, name == "guarded")
+            if name == "buckets":
+                check_residues(args, root, raw)
             if name == "limited_mod":
                 check_divisors(args, root, raw)
             if name == "affine":
                 check_thresholds(args, root, raw)
             # Compact immediates are 16 bits. The long chain is already compact.
-            images = [raw] if name in ("product", "overflow", "chain", "tail") else [raw, compact_image(raw)]
+            images = [raw] if name in ("product", "overflow", "chain", "tail", "maximum", "wide") else [raw, compact_image(raw)]
             for i, image in enumerate(images):
                 before = emit(args.default, root, image)
                 after = emit(args.proven, root, image)

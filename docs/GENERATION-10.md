@@ -17,7 +17,9 @@ Function entries and loop headers discard incoming bounds.
 The [division and remainder receipt](../evidence/gen10-native/constructor-divisors.json)
 covers index proofs after checked division, including unsigned
 boundary inputs and retained zero-divisor traps.
-It does not depend on the bootstrap obligation reporter.
+The [native remainder replay](../evidence/gen10-native/constructor-residues.json)
+checks quotient-dependent lower and upper bounds against executable results
+and traps. The native emitter computes these facts directly in MNCS.
 
 For binary64 finiteness, signed arithmetic and loop reasoning, use the
 [isolated bootstrap proof checks](../bootstrap/gen10/README.md#linux-and-freebsd-installation).

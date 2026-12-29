@@ -648,6 +648,14 @@ Division and remainder keep their runtime divisor checks. On the successful
 path the smallest possible divisor is at least one. The remainder cannot
 exceed the dividend and is strictly below the divisor. If the dividend is
 already smaller than every possible nonzero divisor, both its bounds survive.
+When the possible quotients span at most 16 values, the native emitter
+restricts the divisor for each quotient before combining remainder bounds.
+For example, dividends in [17, 18] and divisors in [7, 8] give remainders
+in [1, 4]. Subtracting one and indexing four bytes then need no checks.
+With three bytes the index guard stays. Subtracting two instead retains
+the underflow check. A wider quotient range uses the conservative bound
+above. The sweep checks all four divisors from 6 through 9 for dividends
+0 through 320 and the two largest u64 values, including the fallback.
 Using one physical operand twice gives a quotient of one or remainder of zero
 only after the zero check succeeds. Each proof
 affects only the instruction being lowered. The source image, admission
