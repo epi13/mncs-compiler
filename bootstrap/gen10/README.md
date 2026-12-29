@@ -1408,11 +1408,12 @@ no initializer function or additional runtime storage.
 
 Run `python3 check_module_constants.py /path/to/mncs` for scope, canonical
 equivalence, bounds and rejection tests. Run
-`python3 check_rights_constants.py /path/to/mncs /path/to/mncs-rights-provenance`
-with Rights revision `1aaad6651c055f8378eecd2d48ef3795b91fe522`. The latter
-translates nine gate codes in a temporary profile 0.19 copy, compares its
-canonical form with the inline policy and checks both original golden
-corpora on five backends. The Rights source stays unchanged.
+`python3 check_rights_constants.py CLI RIGHTS BASELINE` with Rights
+`989033b` and the independent `1aaad66` checkout. This compares the published
+Gen-10 policy against its literal form after canonicalization. It also checks
+all 72 gate, evaluation and severity cases on five backends against the original
+corpora, including every pair for combination and enforcement. The pinned
+Gen 8 policy remains separate.
 
 ### Finite match defaults (Service SVC-P-007 and Rights LF-2)
 
@@ -1427,9 +1428,9 @@ checks explicit variants, payload fields, exhaustiveness and result types.
 A declared underscore variant always takes precedence, including in older
 profiles. Integer and boolean match rules are unchanged.
 
-Run `python3 check_finite_default.py CLI SERVICE BASELINE RIGHTS` with
+Run `python3 check_finite_default.py CLI SERVICE BASELINE` with
 the Gen-10 executable, Service `ca3360e`, the explicit-arm Service baseline
-`0b79baf` and Rights `1aaad66`. The test executes the published Service
+`0b79baf`. The test executes the published Service
 lifecycle module with appended probes for all nine phases and fourteen
 decisions. The baseline supplies the independent verdicts and original
-lifecycle corpus. The two Rights corpora still use a temporary translation.
+lifecycle corpus.

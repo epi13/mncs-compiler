@@ -109,11 +109,18 @@ jobs:
         with:
           repository: epi13/mncs-rights-provenance
           ref: 1aaad6651c055f8378eecd2d48ef3795b91fe522
+          path: rights-baseline
+          sparse-checkout: language/corpora
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-rights-provenance
+          ref: 989033b3296037e269b7e95fff03f4b94af57895
           path: rights
           sparse-checkout: language
           persist-credentials: false
-      - name: Verify named Rights policy codes against both golden corpora
-        run: python3 compiler/bootstrap/gen10/check_rights_constants.py bootstrap/target/debug/mncs rights
+      - name: Verify published Rights constants and defaults against three independent corpora
+        run: python3 compiler/bootstrap/gen10/check_rights_constants.py bootstrap/target/debug/mncs rights rights-baseline
       - uses: actions/checkout@v6
         with:
           repository: epi13/mncs-service
@@ -130,8 +137,8 @@ jobs:
           path: service
           sparse-checkout: src/svc
           persist-credentials: false
-      - name: Check finite defaults across all Service phases and Rights severity levels
-        run: python3 compiler/bootstrap/gen10/check_finite_default.py bootstrap/target/debug/mncs service service-baseline rights
+      - name: Check finite defaults across all Service phases
+        run: python3 compiler/bootstrap/gen10/check_finite_default.py bootstrap/target/debug/mncs service service-baseline
       - name: Check unsigned decoder arithmetic and bounds on all five backends
         run: python3 compiler/bootstrap/gen10/check_decoder_backends.py bootstrap/target/debug/mncs
       - name: Check bitwise interval enclosure and bytecode traps

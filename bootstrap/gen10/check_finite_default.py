@@ -6,8 +6,8 @@ import subprocess
 import sys
 import tempfile
 
-if len(sys.argv) not in (2, 4, 5):
-    raise SystemExit("usage: check_finite_default.py CLI [SERVICE BASELINE [RIGHTS]]")
+if len(sys.argv) not in (2, 4):
+    raise SystemExit("usage: check_finite_default.py CLI [SERVICE BASELINE]")
 cli = sys.argv[1]
 fixture = Path(__file__).with_name("finite_default.mncs")
 backends = ("mncs-research-bytecode", "mncs-c11", "mncs-llvm-ir",
@@ -125,30 +125,3 @@ with tempfile.TemporaryDirectory() as tmp:
         path = root / "lifecycle.mncs"
         path.write_text(reduced)
         exercise(root, path, cases, expected)
-
-    if len(sys.argv) > 4:
-        language = Path(sys.argv[4]) / "language"
-        policy = (language / "rights_policy.mncs").read_text().replace("mncs 0.6;", "mncs 0.19;")
-        # Exercise defaults inside nested matches on a second real consumer.
-        for common, exception in (("Review", "Blocking"), ("Finding", "None")):
-            variants = ["None", "Finding", "Review", "Blocking"]
-            branches = [v for v in variants if v != exception]
-            expanded = "\n".join(f"      Severity.{v} => Severity.{common}," for v in branches)
-            if policy.count(expanded) != 1:
-                raise SystemExit(f"Expected one repeated {common} verdict")
-            if exception == "Blocking":
-                expanded += "\n      Severity.Blocking => Severity.Blocking,"
-                replacement = "      Severity.Blocking => Severity.Blocking,\n      _ => Severity.Review,"
-            else:
-                replacement = "      _ => Severity.Finding,"
-            if expanded not in policy:
-                raise SystemExit("Unexpected severity table")
-            policy = policy.replace(expanded, replacement)
-        for name in ("gate-severities", "policy-evaluation"):
-            path = root / (name + ".mncs")
-            path.write_text(policy)
-            cases = json.loads((language / "corpora" / (name + "-corpus.json")).read_bytes())["cases"]
-            expected = {c["id"]: ("returned", c["expected"]) for c in cases}
-            if len(expected) != 20:
-                raise SystemExit("Unexpected Rights golden count")
-            exercise(root, path, cases, expected)
