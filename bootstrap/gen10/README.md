@@ -487,8 +487,16 @@ functional update proves that the same SSA index fits the same immutable
 sequence. The proof also applies to another exact-length sequence if its
 length covers the first sequence's capacity. A larger capacity on another
 view does not establish its actual length. Each proof names the earlier
-operation in its dependencies. A different index or a sibling branch
-cannot reuse that evidence.
+operation in its dependencies. A different index cannot reuse that evidence.
+
+Across blocks, the index and destination must be immutable function inputs
+or direct field projections of those inputs. The compiler searches from
+entry, stopping each path at a sufficient checked access. It accepts the
+proof only if no path can reach the use without such a check. At a join
+both branches can supply separate premises. A check on just one arm or
+inside a possibly empty loop cannot justify an access after it. The search
+tests for arrival before scanning the use block, so an access cannot
+justify itself through a backedge.
 
 Run `check_access_success.py` with the built CLI to compare the verifier
 and obligation records and exercise the first-access and later-access traps.

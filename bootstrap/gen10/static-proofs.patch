@@ -810,7 +810,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2707,2306 @@
+@@ -2248,3 +2707,2339 @@
          );
      }
  }
@@ -2684,7 +2684,7 @@
 +        }
 +        None
 +    };
-+    let reaches = |cut: Option<(&String, bool)>| {
++    let reaches = |cut: Option<(&String, bool)>, checked: &mut dyn FnMut(&crate::BodyBlock) -> bool| {
 +        let mut pending = vec![&body.entry];
 +        let mut seen = BTreeSet::new();
 +        while let Some(id) = pending.pop() {
@@ -2695,6 +2695,9 @@
 +                return true;
 +            }
 +            let Some(b) = blocks.get(id) else { return true };
++            if checked(b) {
++                continue;
++            }
 +            match &b.terminator {
 +                Branch { target, .. } => pending.push(target),
 +                ConditionalBranch {
@@ -2714,8 +2717,38 @@
 +        }
 +        false
 +    };
-+    if (!view && !invariant(sequence)) || !reaches(None) {
++    if (!view && !invariant(sequence)) || !reaches(None, &mut |_| false) {
 +        return None;
++    }
++    // Cut a path only after an earlier access has succeeded. The search
++    // tests the use block before applying the cut, so its own instructions
++    // (including a previous loop visit) cannot establish this premise.
++    if !view && invariant(index) {
++        let mut checks = Vec::new();
++        let bypass = reaches(None, &mut |block| {
++            for prior in &block.operations {
++                let source_bound = match &prior.kind {
++                    SequenceProject { bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. } }
++                    | SequenceReplace { bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, .. } => bound,
++                    _ => continue,
++                };
++                let [base, slot, ..] = prior.operands.as_slice() else { continue };
++                if !same(index, slot) || sequences.get(base) != Some(source_bound) {
++                    continue;
++                }
++                let fits = matches!((source_bound, bound),
++                    (crate::SequenceBound::Exact(n) | crate::SequenceBound::UpTo(n),
++                     crate::SequenceBound::Exact(m)) if n <= m);
++                if fits || same(sequence, base) {
++                    checks.push(prior.identity(namespace, function, &block.id));
++                    return true;
++                }
++            }
++            false
++        });
++        if !bypass && !checks.is_empty() {
++            return Some(checks);
++        }
 +    }
 +    let mut minimum_length = 0i128;
 +    let mut guards = Vec::new();
@@ -2725,7 +2758,7 @@
 +            continue;
 +        };
 +        for truth in [true, false] {
-+            if reaches(Some((&b.id, truth))) {
++            if reaches(Some((&b.id, truth)), &mut |_| false) {
 +                continue;
 +            }
 +            // Only true conjunctions and false disjunctions establish

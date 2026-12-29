@@ -1,0 +1,59 @@
+mncs 0.19;
+module proofs.access_paths;
+
+record Cursor { data: [u64; up_to 8], slot: u64, other: u64 }
+
+fn repeated(c: Cursor, stop: bool) -> (result: u64) {
+    let value: u64 = c.data[c.slot];
+    if stop { return value; }
+    return c.data[c.slot];
+}
+fn different(c: Cursor, stop: bool) -> (result: u64) {
+    let value: u64 = c.data[c.slot];
+    if stop { return value; }
+    return c.data[c.other];
+}
+fn diamond(a: [u64; up_to 4], i: u64, flag: bool) -> (result: u64) {
+    if flag { let left: u64 = a[i]; } else { let right: u64 = a[i]; }
+    return a[i];
+}
+fn bypass(a: [u64; up_to 4], i: u64, flag: bool) -> (result: u64) {
+    if flag { let left: u64 = a[i]; } else {}
+    return a[i];
+}
+fn exact(a: [u64; up_to 4], b: [u64; 4], i: u64, stop: bool) -> (result: u64) {
+    let value: u64 = a[i];
+    if stop { return value; }
+    return b[i];
+}
+fn foreign(a: [u64; up_to 4], b: [u64; up_to 8], i: u64, stop: bool) -> (result: u64) {
+    let value: u64 = a[i];
+    if stop { return value; }
+    return b[i];
+}
+fn skipped(a: [u64; up_to 4], b: [u64; up_to 4], i: u64) -> (result: u64) {
+    iterate k over b carrying sum: u64 = 0 {
+        next sum = sum +% a[i];
+    }
+    return sum +% a[i];
+}
+fn fixed(a: [u64; up_to 4], b: [u64; up_to 4], i: u64) -> (result: u64) {
+    let first: u64 = a[i];
+    iterate k over b carrying sum: u64 = first {
+        next sum = sum +% a[i];
+    }
+    return sum;
+}
+
+fn field_ok() -> (result: u64) { return repeated(Cursor { data: [3,7], slot: 1, other: 2 }, false); }
+fn field_edge() -> (result: u64) { return different(Cursor { data: [3,7], slot: 1, other: 2 }, false); }
+fn left_ok() -> (result: u64) { return diamond([11], 0, true); }
+fn right_ok() -> (result: u64) { return diamond([13], 0, false); }
+fn left_edge() -> (result: u64) { return diamond([], 0, true); }
+fn right_edge() -> (result: u64) { return diamond([], 0, false); }
+fn open_path() -> (result: u64) { return bypass([], 0, false); }
+fn exact_ok() -> (result: u64) { return exact([5,6,7,8], [0,1,2,3], 3, false); }
+fn foreign_edge() -> (result: u64) { return foreign([3], [], 0, false); }
+fn zero_trips() -> (result: u64) { return skipped([], [], 0); }
+fn three_trips() -> (result: u64) { return fixed([2,5], [1,2,3], 1); }
+fn first_edge() -> (result: u64) { return fixed([], [], 0); }
