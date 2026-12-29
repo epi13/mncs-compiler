@@ -75,7 +75,7 @@ with tempfile.TemporaryDirectory() as tmp:
     cases = ["live", "denied", "unknown", "budget", "cancel"]
     if stream:
         cases.extend(["mixed", "paired", "separate", "frame"])
-        cases = ["four", "overflow", "fields"] + cases
+        cases = ["stale", "rotate", "four", "overflow", "fields"] + cases
         build(root / "four-writers", "four.c")
     for case in cases:
         target = root / "progress"
@@ -108,10 +108,21 @@ with tempfile.TemporaryDirectory() as tmp:
                 text = text.replace("        let x:", "        let snap: proc.ProcessPagedObservation = proc.observe_pages(a.handle);\n        let x:")
                 text = text.replace("        if x.stdout[0].len != 1152 { return 3; }\n", "")
         module = "mncs.vm.live.paged_rounds"
-        if case in ("four", "overflow"):
+        if case in ("four", "overflow", "rotate", "stale"):
             target = root / "four-writers"
             module = "mncs.compiler.live.four"
             text = Path(__file__).with_name("four.mncs").read_text()
+            if case in ("rotate", "stale"):
+                module = "mncs.compiler.live.rotate"
+                text = Path(__file__).with_name("rotate.mncs").read_text()
+            if case == "stale":
+                text = text.split("        next n")[0] + """        let replacement: proc.ProcessStartResult = proc.start(rotating);
+        let stale: proc.ProcessStreamObservation = proc.observe_stream(d.handle);
+        next n = n;
+    }
+    return n;
+}
+"""
             if case == "overflow":
                 text = text.replace("    iterate i", "    let fifth: proc.ProcessStartResult = proc.start(gate);\n    iterate i")
         image = work / "guest.bin"
@@ -182,6 +193,25 @@ with tempfile.TemporaryDirectory() as tmp:
         trace = [e["provenance"] for e in events]
         print(case, raw[8:40].hex(), values, len(events), flush=True)
         assert all(e["target"] == str(target) for e in events)
+        if case in ("rotate", "stale"):
+            assert sum("start:status=Running:has_handle=true" in e for e in trace) == 5
+            assert sum("process_reap:" in e and "cleanup=Some(true)" in e for e in trace) == 5
+            assert "process_reap:status=Exited" in trace[10] and "start:status=Running" in trace[11]
+            assert (work / "done-d0").read_bytes() == b"\x01"
+            if case == "stale":
+                assert values == [7, 21] and len(trace) == 20, trace
+                assert sum("process_cancel:" in e for e in trace) == 4
+                assert sum("process_observe:" in e for e in trace) == 4
+                assert not (work / "done-d1").exists()
+                assert not list(work.glob("reply-?1"))
+            else:
+                assert values == [0, 22, 1723] and len(trace) == 22
+                assert sum("process_observe:status=Running" in e for e in trace) == 8
+                assert sum("process:exit=Some(0)" in e for e in trace) == 4
+                for letter in ("a", "b", "c", "d1"):
+                    assert (work / f"done-{letter}").read_bytes() == b"\x01"
+                assert len(list(work.glob("reply-*"))) == 8
+            continue
         if case in ("four", "overflow"):
             assert sum("start:status=Running:has_handle=true" in e for e in trace) == 4
             assert sum("process_reap:" in e and "cleanup=Some(true)" in e for e in trace) == 4

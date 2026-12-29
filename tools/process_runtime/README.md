@@ -251,3 +251,18 @@ the guest before they can finish. The guest reaps them in reverse order.
 The overflow case requests a fifth child with zero capture limits.
 The VM charges the attempt, refuses it before dispatch and cancels and
 reaps all four live children.
+
+### Reusing a live slot
+
+The same `--stream` check runs [rotate.mncs](rotate.mncs). Three writers
+stay owned while a fourth writes a 1152-byte stderr challenge and exits
+with code 17 after the guest replies. Its replacement uses the same
+request, writes a different stderr challenge and exits with code 23.
+The guest reads each peer's stdout and the fourth slot's stderr. It
+requires both exit codes to be present to produce 1723. Three continuing
+writers and two successive writers reserve 9216 bytes in total.
+
+The `stale` variant starts the replacement and then asks for another read
+through the retired handle. The VM charges the request and stops before
+provider dispatch. Four cancellations and four more completed reaps
+must follow. The test checks that no second-round replies were sent.

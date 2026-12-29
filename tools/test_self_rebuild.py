@@ -13,6 +13,27 @@ import rebuild_decimal as driver
 
 
 class ColdConstruction(unittest.TestCase):
+    def test_rotating_writer_receipt(self):
+        evidence = gen9.SUBNORMAL.parent
+        prior = json.loads((evidence / "four-writers.json").read_bytes())
+        replay = json.loads((evidence / "rotating-writers.json").read_bytes())
+        for key in ("vm_revision", "files_sha256", "cli_sha256", "process_module_sha256"):
+            self.assertEqual(replay[key], prior[key])
+        for path, pin in replay["inputs"].items():
+            self.assertEqual(gen9.digest((gen9.ROOT / path).read_bytes()), pin)
+        cases = replay["stream"]
+        self.assertEqual(set(cases), set(prior["stream"]) | {"stale", "rotate"})
+        for name, case in prior["stream"].items():
+            for key in ("vm_result", "provider_events", "payload_sha256"):
+                self.assertEqual(cases[name][key], case[key])
+        for name, outcome, dispatched, count in (
+            ("rotate", [0, 22, 1723], 22, 127), ("stale", [7, 21], 20, 116)
+        ):
+            self.assertEqual(cases[name]["vm_result"], outcome)
+            self.assertEqual(cases[name]["provider_events"], dispatched)
+            self.assertEqual(cases[name]["instructions"], count)
+        self.assertNotEqual(cases["rotate"]["payload_sha256"], cases["stale"]["payload_sha256"])
+
     def test_cold_range_refuses_changed_renewal_receipt(self):
         import build_cold_ranges as cold
 

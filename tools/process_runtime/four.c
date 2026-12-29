@@ -23,16 +23,24 @@ int main(void) {
         }
         return 0;
     }
+    int rotating = tag == 'e';
+    // A replacement starts only after the first generation was reaped.
+    int first = rotating && access("done-d0", F_OK) == 0;
+    if (rotating) tag = 'd';
     if (tag < 'a' || tag > 'd') return 6;
     int id = tag - 'a';
     ready[6] = reply[6] = tag;
-    for (round = 0; round < 2; ++round) {
+    for (round = first; round < (rotating ? first + 1 : 2); ++round) {
         ready[7] = reply[7] = '0' + round;
         if (getrandom(data, sizeof data, 0) != sizeof data) return 8;
         value = (data[1151] & 248) | (round << 2) | id;
         data[1151] = value;
-        if (write(1, data, sizeof data) != sizeof data || publish(ready, 1)
+        if (write(rotating ? 2 : 1, data, sizeof data) != sizeof data || publish(ready, 1)
             || await_byte(reply, value)) return 9;
+    }
+    if (rotating) {
+        if (publish(first ? "done-d1" : "done-d0", 1)) return 10;
+        return first ? 23 : 17;
     }
     char done[] = "done-a";
     done[5] = tag;

@@ -215,3 +215,16 @@ guest to 120 instructions. The previous serializer refused this source.
 The test uses the patched Linux provider, a sealed compiler profile and
 a 12288-cell VM pool. It does not establish unrestricted capture,
 portable readiness, or general C11 HostCalls. CP-0019 remains open.
+
+## Replacing a writer during live capture
+
+The [slot reuse replay](../evidence/gen10-native/rotating-writers.json)
+exercises five child generations with at most four active. Three writers
+continue on stdout while a fourth exits with code 17. Its replacement
+starts at stderr offset zero and exits with code 23. The guest returns
+1723 after all five reaps. The stale-handle control charges 21 effects
+but dispatches only 20, including cleanup of all four remaining children.
+
+This qualifies generation isolation on the sealed Linux stream profile.
+The VM still retains capture reservations after reap. CP-0019 remains
+open for general C11 HostCalls and portable readiness.
