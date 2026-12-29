@@ -259,6 +259,30 @@ class SelfRebuild(unittest.TestCase):
         for name in ("boundary", "short_data", "overflow", "zero_divisor", "opaque_call"):
             self.assertGreater(cases[name]["traps"], 0)
 
+    def test_digest_dual_replay_receipt(self):
+        import hashlib
+        report = json.loads(gen9.CHECKOUT.with_name("checkout-test-digest.json").read_bytes())
+        tools = gen9.ROOT / "tools"
+        self.assertEqual(report["driver_sha256"], hashlib.sha256(
+            (tools / "test_vm_test_digest_app.py").read_bytes()).hexdigest())
+        self.assertEqual(report["producer"]["vm_runner_source_sha256"], hashlib.sha256(
+            (tools / "native_app_vm_runner.rs").read_bytes()).hexdigest())
+        self.assertEqual(set(report["sources"]), {
+            "mncs.test.digest", "mncs.test.assertions", "mncs.test.suite",
+            "mncs.std.application.v1", "mncs.core.sequences.v1"})
+        self.assertEqual(report["calls"], 7)
+        self.assertEqual(sum(chunk["bytes"] for chunk in report["chunks"]),
+                         report["application"]["artifact_bytes"])
+        self.assertEqual([case["case_index"] for case in report["cases"]], [0, 1, 2])
+        for case in report["cases"]:
+            self.assertEqual(case["output_sha256"], case["stage0_output_sha256"])
+            self.assertEqual(case["effect_operations"], ["structured_read", "structured_write"])
+            self.assertEqual(case["effect_outcomes"], ["completed", "completed"])
+        cli = report["native_cli_replay"]
+        self.assertEqual(len(set(cli["output_sha256"])), 3)
+        self.assertEqual((cli["missing_grant_exit"], cli["occupied_destination_exit"],
+                          cli["invalid_request_exit"]), (2, 3, 4))
+
     def test_checkout_narrow_divmod_traps_and_signed_remainders(self):
         import hashlib
         report = json.loads(gen9.CHECKOUT.with_name("checkout-narrow-divmod.json").read_bytes())

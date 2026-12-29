@@ -493,6 +493,100 @@ def reject_artifact_identity(binary: Path, capability: str,
         return {'rejected': True, 'diagnostic': 'IdentityMismatch'}
 
 
+def structured_value(wire, field=None):
+    """Decode only the public digest schema. Empty text and empty rows differ."""
+    if 'record' in wire:
+        return {name: structured_value(value, name)
+                for name, value in wire['record']['fields']}
+    if 'sequence' in wire:
+        items = wire['sequence']['values']
+        if field in ('tests', 'failures'):
+            return [structured_value(item) for item in items]
+        return bytes(item['byte']['value'] for item in items).decode('utf-8')
+    if 'finite' in wire and not wire['finite'].get('payload'):
+        return wire['finite']['variant_identity'].split('::')[-1]
+    if 'integer' in wire:
+        return wire['integer']['value']
+    if 'boolean' in wire:
+        return wire['boolean']['value']
+    raise ValueError('unsupported structured digest value')
+
+
+def native_replay(cli, root, modules, arguments, expected):
+    """Run Test's descriptor against precisely the snapshot sent to Stage-0."""
+    cli = Path(cli).resolve(strict=True)
+    cli_digest = sha(cli.read_bytes())
+    descriptor = (TEST_ROOT / 'native-applications/test-digest.json').read_bytes()
+    app = json.loads(descriptor)
+    if app.get('environment_keys') != [] or not app.get('interface_identity'):
+        raise ValueError('digest replay requires a pinned interface without environment inputs')
+    if (app['module'], app['entry_function'], app['required_capabilities']) != (
+            ENTRY_MODULE, APP_FUNCTION, ['test_artifact']):
+        raise ValueError('unexpected native digest entry or authority')
+    with tempfile.TemporaryDirectory(prefix='digest-native-') as directory:
+        base = Path(directory)
+        work = base / 'session'
+        work.mkdir()
+        # Retain the interface pin but expose only the verified import closure.
+        app['source'] = 'digest.mncs'
+        app['libraries'] = ['library']
+        (base / 'digest.mncs').write_text(root, encoding='utf-8')
+        for name, text in modules.items():
+            path = MODULE_PATHS[name]
+            relative = (path.relative_to(TEST_ROOT / 'native') if path.is_relative_to(TEST_ROOT)
+                        else path.relative_to(STDLIB_ROOT / 'library'))
+            target = base / 'library' / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding='utf-8')
+        manifest = base / 'app.json'
+        manifest.write_text(json.dumps(app), encoding='utf-8')
+        cmd = [str(cli), 'run-app', str(manifest), '--cache-dir', str(base / 'cache')]
+
+        def run(request, code, grant=True):
+            source = work / 'request.json'
+            output = work / 'result.json'
+            source.write_text(json.dumps(request), encoding='utf-8')
+            flags = ['--grant-structured', 'test_artifact'] if grant else []
+            proc = subprocess.run([*cmd, *flags, '--', source.name, output.name], cwd=work,
+                                  capture_output=True, timeout=90)
+            if proc.returncode != code or (not grant and b'test_artifact' not in proc.stderr):
+                raise AssertionError((code, proc.returncode, proc.stderr[-512:]))
+            if code == 3:
+                if (output.is_symlink() or not output.is_dir() or any(output.iterdir())
+                        or b'directory' not in proc.stderr):
+                    raise AssertionError('native digest failed to preserve occupied destination')
+                output.rmdir()
+                return None
+            if code:
+                if os.path.lexists(output):
+                    raise AssertionError('refused native digest published output')
+                return None
+            result = json.loads(output.read_bytes())
+            output.unlink()
+            return result
+
+        digests = []
+        for argument, oracle in zip(arguments, expected, strict=True):
+            actual = run(structured_value(argument), 0)
+            # Canonical JSON also distinguishes a Boolean from an integer.
+            encoded = json.dumps(actual, sort_keys=True, separators=(',', ':'))
+            if encoded != json.dumps(structured_value(oracle), sort_keys=True, separators=(',', ':')):
+                raise AssertionError(f'native digest differs at case {len(digests)}')
+            digests.append(sha(encoded.encode()))
+        invalid = structured_value(arguments[0])
+        run(invalid, 2, grant=False)
+        (work / 'result.json').mkdir()
+        run(invalid, 3)
+        invalid['result']['run_id'] = ''
+        run(invalid, 4)
+        if sha(cli.read_bytes()) != cli_digest:
+            raise AssertionError('native CLI changed during replay')
+        return {'cli_sha256': cli_digest, 'descriptor_sha256': sha(descriptor),
+                'staged_descriptor_sha256': sha(manifest.read_bytes()),
+                'output_sha256': digests, 'missing_grant_exit': 2,
+                'occupied_destination_exit': 3, 'invalid_request_exit': 4}
+
+
 def main() -> None:
     global current_interface
     if EVIDENCE_PATH.exists():
@@ -836,13 +930,13 @@ def main() -> None:
         raise AssertionError('step-limited application call was not recorded as interrupted')
 
     sources = [
-        {'module': name, 'path': str(path), 'sha256': sha(path.read_bytes())}
+        {'module': name, 'path': str(path), 'sha256': sha(modules[name].encode('utf-8'))}
         for name, path in sorted(MODULE_PATHS.items())
     ]
     sources.append({
         'module': ENTRY_MODULE,
         'path': str(ROOT_SOURCE_PATH),
-        'sha256': sha(ROOT_SOURCE_PATH.read_bytes()),
+        'sha256': sha(root.encode('utf-8')),
     })
     producer = {
         'compiler_revision': git(ROOT, 'rev-parse', 'HEAD'),
@@ -1038,6 +1132,9 @@ def main() -> None:
             'The digest application itself does not execute through Forge; Environment publication here stores verifier outputs, not a Forge application-execution receipt.',
         ],
     }
+    cli = os.environ.get('MNCS_TEST_DIGEST_APP_NATIVE_CLI')
+    if cli:
+        evidence['native_cli_replay'] = native_replay(cli, root, modules, arguments, expected_wires)
     EVIDENCE_PATH.write_text(json.dumps(evidence, indent=2, sort_keys=True) + '\n',
                              encoding='utf-8')
     environment_artifacts = publish_environment_artifacts()
@@ -1051,6 +1148,7 @@ def main() -> None:
         'interface_identity': current_interface.get('identity'),
         'build_metrics': build_metrics,
         'case_count': len(success_cases),
+        'native_cli_replay': evidence.get('native_cli_replay'),
         'retained_session_batch_metrics': batch_metrics,
         'negative_outcomes': [
             no_cap_document.get('outcome'),

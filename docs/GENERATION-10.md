@@ -21,6 +21,31 @@ For binary64 finiteness, signed arithmetic and loop reasoning, use the
 These results describe the verified bootstrap CLI. The direct AMD64
 constructor still has no floating-point lowering.
 
+## Test digest application replay
+
+The [Linux receipt](../evidence/gen10-native/checkout-test-digest.json) covers
+the three nested Test requests, an independent Stage-0 oracle and seven calls
+in a retained reference VM session. The VM runner builds offline from pinned
+Git archives. A live Cargo workspace in the VM checkout is unnecessary.
+The pinned commits and Cargo dependencies must be locally available.
+
+Run the declared differential executor with the optional CLI comparison
+from a compiler checkout beside Test, Stdlib, Language and VM.
+
+```sh
+MNCS_TEST_DIGEST_APP_NATIVE_CLI="$(command -v mncs-gen10)" \
+  python3 tools/test_vm_test_digest_app.py
+```
+
+The CLI comparison stages Test's pinned application descriptor with just
+the five source files used for the oracle. It checks public JSON against
+the typed oracle result, including empty failure lists. It also checks
+missing authority, an occupied destination and an invalid request. Set
+`MNCS_ENV_SESSION_ARTIFACT_DIR` to a fresh existing directory to capture
+the report and bounded VM artifact chunks. Without the CLI variable the
+existing reference executor runs alone. Neither path verifies execution
+of this application by the pure MNCS VM.
+
 ## Current compiler and helper reconstruction
 
 The paged-index parent can compile the current checkout without Git history.
