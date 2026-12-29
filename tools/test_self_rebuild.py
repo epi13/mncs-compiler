@@ -13,6 +13,77 @@ import rebuild_decimal as driver
 
 
 class ColdConstruction(unittest.TestCase):
+    def test_provider_stack_lineage_and_memory(self):
+        producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
+        gen9.check_provider_stack_lineage(producer)
+        proof = json.loads(gen9.PROVIDER_STACK.read_bytes())
+        parent = json.loads(gen9.SUBNORMAL.read_bytes())["stages"][1]
+        first, second, third = proof["stages"]
+        self.assertEqual(second, third)
+        self.assertEqual(first["compiler_sha256"], parent["elf_sha256"])
+        sources = bootstrap_gen10.inputs()[3]
+        child = driver.provider_stack_sources(sources)
+        bootstrap_sources.pin(child, first["closure"], "provider stack")
+        self.assertEqual([label for label, raw in child if raw != dict(sources)[label]],
+                         ["08_project.mncs"])
+        with self.assertRaisesRegex(ValueError, "parent source drift"):
+            driver.provider_stack_sources(child)
+        report = json.loads(gen9.PROVIDER_STACK.with_name("provider-stack-memory.json").read_bytes())
+        self.assertEqual(report["parent"], parent["elf_sha256"])
+        self.assertEqual(report["child"], third["elf_sha256"])
+        self.assertEqual(report["compiler"]["closure"], parent["closure"])
+        previous = json.loads(gen9.SUBNORMAL.with_name("row-index-memory.json").read_bytes())
+        self.assertEqual(report["project"]["closure"], previous["project_closure"])
+        self.assertEqual(report["project"]["output_sha256"], previous["project"]["output_sha256"])
+        for mode, instructions in (("compiler", 86168), ("project", 95596)):
+            row = report[mode]
+            self.assertEqual((row["error"], row["instructions"]), (0, instructions))
+            self.assertTrue(0 < row["child_peak_kib"] < row["parent_peak_kib"])
+        for case in ("ok", "cycle", "missing"):
+            small, full = (report["cases"][f"{n}-{case}"] for n in (3, 64))
+            self.assertEqual(small["output_sha256"], full["output_sha256"])
+            self.assertNotEqual(small["input_sha256"], full["input_sha256"])
+            for row in (small, full):
+                self.assertEqual((row["error"], row["instructions"]),
+                                 (0, 7) if case == "ok" else (1, 0))
+
+    def test_provider_stack_rejects_drift(self):
+        producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
+        proof = json.loads(gen9.PROVIDER_STACK.read_bytes())
+        proof["stages"][2]["artifact_id"] = "changed"
+        raw = json.dumps(proof).encode()
+        with patch.object(gen9, "PROVIDER_STACK") as receipt, patch.object(
+                gen9, "PROVIDER_STACK_RECEIPT_SHA256", gen9.digest(raw)):
+            receipt.read_bytes.return_value = raw
+            with self.assertRaisesRegex(ValueError, "successors"):
+                gen9.check_provider_stack_lineage(producer)
+        with patch.object(gen9, "PROVIDER_STACK_SEED", gen9.SUBNORMAL), self.assertRaisesRegex(
+                ValueError, "unrecognized Gen 10 provider stack"):
+            gen9.build([], "", gen9.SUBNORMAL, None, None)
+
+    def test_recovery_needs_no_external_commands(self):
+        with patch.object(subprocess, "run", side_effect=AssertionError("external command")):
+            self.test_historical_sources_without_repository_history()
+            current = bootstrap_gen10.inputs()[3]
+            child = driver.binary32_sources(current)
+            self.assertEqual(len(child), 15)
+
+    def test_exact_delta_ranges_and_bytes(self):
+        sources = [("a", b"one\ntwo\n"), ("b", b"\xff\n")]
+        header = b"--- a/a\n+++ b/a\n"
+        patch_bytes = header + b"@@ -0,0 +1 @@\n+zero\n@@ -2 +2,0 @@\n-two\n"
+        self.assertEqual(bootstrap_sources.apply_delta(sources, patch_bytes),
+                         [("a", b"zero\none\n"), sources[1]])
+        for bad in (patch_bytes.replace(b"b/a", b"b/b"),
+                    patch_bytes.replace(b"+2,0", b"+3,0"),
+                    patch_bytes.replace(b"-two", b"-one"),
+                    patch_bytes.replace(b"-2 ", b"-2,2 "),
+                    patch_bytes.replace(b"-2 ", b"-0 "),
+                    patch_bytes + patch_bytes,
+                    header + b"@@ -1 +1 @@\n one\n@@ -1 +1 @@\n one\n"):
+            with self.subTest(delta=bad), self.assertRaises(ValueError):
+                bootstrap_sources.apply_delta(sources, bad)
+
     def test_cold_receipts(self):
         vm, old, parent, current, expected = bootstrap_gen10.inputs()
         proof = json.loads(gen9.SUBNORMAL.with_name("cold-construction.json").read_bytes())
@@ -747,8 +818,16 @@ class SelfRebuild(unittest.TestCase):
         self.assertIn("tools/build_full_image.py", combined["inputs"])
         current = json.loads(gen9.CHECKOUT.with_name("constructor-row-index.json").read_bytes())
         successor = json.loads(gen9.CHECKOUT.with_name("binary64-magnitude.json").read_bytes())
+        def magnitude_input(path):
+            data = (gen9.ROOT / path).read_bytes()
+            if path == "tools/build_full_image.py":
+                start = data.index(b"    if gen9.digest(binary) == gen9.PROVIDER_STACK_SHA256:")
+                end = data.index(b"    elif gen9.digest(binary) == gen9.SUBNORMAL_SHA256:", start)
+                data = data[:start] + data[end:].replace(b"    elif ", b"    if ", 1)
+            return data
+
         for path, pin in successor["inputs"].items():
-            self.assertEqual(gen9.digest((gen9.ROOT / path).read_bytes()), pin, path)
+            self.assertEqual(gen9.digest(magnitude_input(path)), pin, path)
         # Recover all historical source bytes before checking the original
         # pins. This also works from a shallow checkout without parent commits.
         with tempfile.TemporaryDirectory() as tmp:
@@ -756,7 +835,7 @@ class SelfRebuild(unittest.TestCase):
             pins = {**report["inputs"], **combined["inputs"], **current["inputs"]}
             for path in pins:
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
-                (root / path).write_bytes((gen9.ROOT / path).read_bytes())
+                (root / path).write_bytes(magnitude_input(path))
             subprocess.run(["git", "apply", "--unidiff-zero",
                             gen9.CHECKOUT.with_name("binary64-parent.patch")], cwd=root, check=True)
             for path, pin in pins.items():

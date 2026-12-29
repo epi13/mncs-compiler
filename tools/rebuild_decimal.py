@@ -4,7 +4,6 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
-import tempfile
 
 import gen9
 import bootstrap_sources
@@ -112,7 +111,10 @@ def self_inputs(seed, vm, std, checkout=False):
     """Bind the installed producer and every source before any compilation."""
     producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
     identity = gen9.digest(seed.read_bytes())
-    if identity == gen9.SUBNORMAL_SHA256:
+    if identity == gen9.PROVIDER_STACK_SHA256:
+        gen9.check_provider_stack_lineage(producer)
+        proof = json.loads(gen9.PROVIDER_STACK.read_bytes())
+    elif identity == gen9.SUBNORMAL_SHA256:
         gen9.check_subnormal_lineage(producer)
         proof = json.loads(gen9.SUBNORMAL.read_bytes())
     elif identity == gen9.ROW_INDEX_SHA256:
@@ -133,7 +135,7 @@ def self_inputs(seed, vm, std, checkout=False):
     expected = proof["stages"][1]
     if gen9.digest(vm.read_bytes()) != proof["vm_sha256"]:
         raise ValueError("expected pinned VM")
-    if checkout or identity in (gen9.CHECKOUT_SHA256, gen9.ROW_INDEX_SHA256, gen9.SUBNORMAL_SHA256):
+    if checkout or identity in (gen9.CHECKOUT_SHA256, gen9.ROW_INDEX_SHA256, gen9.SUBNORMAL_SHA256, gen9.PROVIDER_STACK_SHA256):
         if checkout and identity != gen9.PAGED_SHA256:
             raise ValueError("checkout construction requires the paged-index parent")
         # Only the ordered ABI labels come from the pinned receipt. Freeze
@@ -143,10 +145,12 @@ def self_inputs(seed, vm, std, checkout=False):
                             / label[3:]).read_bytes())
                    for i, label in enumerate(labels[:-1])]
         sources.append((labels[-1], (gen9.ROOT / "bootstrap" / labels[-1]).read_bytes()))
-        if identity in (gen9.ROW_INDEX_SHA256, gen9.SUBNORMAL_SHA256):
+        if identity in (gen9.ROW_INDEX_SHA256, gen9.SUBNORMAL_SHA256, gen9.PROVIDER_STACK_SHA256):
             sources = row_index_sources(sources)
-        if identity == gen9.SUBNORMAL_SHA256:
+        if identity in (gen9.SUBNORMAL_SHA256, gen9.PROVIDER_STACK_SHA256):
             sources = subnormal_sources(sources)
+        if identity == gen9.PROVIDER_STACK_SHA256:
+            sources = provider_stack_sources(sources)
         if not checkout and [[k, gen9.digest(v)] for k, v in sources] != expected["closure"]:
             raise ValueError("Gen 10 checkout self-rebuild source drift")
         return proof, sources, expected
@@ -193,23 +197,33 @@ def binary32_sources(sources):
     parent = json.loads(gen9.SUBNORMAL.read_bytes())["stages"][1]["closure"]
     if [[name, gen9.digest(data)] for name, data in sources] != parent:
         raise ValueError("binary32 parent source drift")
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        for name, data in sources:
-            (root / name).write_bytes(data)
-        subprocess.run(["git", "apply", gen9.ROOT / "bootstrap/binary32.patch"],
-                       cwd=root, check=True)
-        return [(name, (root / name).read_bytes()) for name, _ in sources]
+    proof = json.loads(gen9.SUBNORMAL.with_name("binary32-rebuild.json").read_bytes())
+    return bootstrap_sources.restore(sources, "binary32", proof["stages"][0]["closure"])
 
 
-def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False, paged_index=False, checkout=False, row_index=False, subnormal=False, binary32=False):
+def provider_stack_sources(sources):
+    """Only indices below 64 enter the 128-slot provider search stack."""
+    parent = json.loads(gen9.SUBNORMAL.read_bytes())["stages"][1]["closure"]
+    bootstrap_sources.pin(sources, parent, "provider stack parent")
+    expected = [[name, "0922f6cba31dcb0914c898ce375fc44b4e7294f4af78cfac9c2bd36fa4f435b0" if name == "08_project.mncs" else digest]
+                for name, digest in parent]
+    return bootstrap_sources.restore(sources, "provider-stack", expected)
+
+
+def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False, paged_index=False, checkout=False, row_index=False, subnormal=False, binary32=False, provider_stack=False):
     base = gen9.GEN10
-    if self_rebuild or paged_index or checkout or row_index or subnormal or binary32:
+    if self_rebuild or paged_index or checkout or row_index or subnormal or binary32 or provider_stack:
         proof, sources, expected = self_inputs(seed, vm, std, checkout)
         entry = expected["target"]
         base = gen9.DIVMOD
         schema = "mncs.compiler.divmod-self-rebuild/1"
-        if binary32:
+        if provider_stack:
+            if expected["elf_sha256"] != gen9.SUBNORMAL_SHA256:
+                raise ValueError("provider stack construction requires the subnormal parent")
+            sources = provider_stack_sources(sources)
+            base = gen9.SUBNORMAL
+            schema = "mncs.compiler.provider-stack-rebuild/1"
+        elif binary32:
             if expected["elf_sha256"] != gen9.SUBNORMAL_SHA256:
                 raise ValueError("binary32 construction requires the subnormal parent")
             sources = binary32_sources(sources)
@@ -227,6 +241,11 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False
             sources = row_index_sources(sources)
             base = gen9.CHECKOUT
             schema = "mncs.compiler.row-index-rebuild/1"
+        elif expected["elf_sha256"] == gen9.PROVIDER_STACK_SHA256:
+            if not self_rebuild:
+                raise ValueError("provider stack seed requires --self-rebuild")
+            base = gen9.PROVIDER_STACK
+            schema = "mncs.compiler.provider-stack-self-rebuild/1"
         elif expected["elf_sha256"] == gen9.SUBNORMAL_SHA256:
             if not self_rebuild:
                 raise ValueError("subnormal seed requires --self-rebuild")
@@ -265,11 +284,11 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False
         schema = f"mncs.compiler.{variant}-rebuild/1"
     work.mkdir(parents=True, exist_ok=False)
     stages = []
-    names = ["first", "second", "third"] if checkout or row_index or subnormal or binary32 else ["first", "second"]
+    names = ["first", "second", "third"] if checkout or row_index or subnormal or binary32 or provider_stack else ["first", "second"]
     for index, name in enumerate(names):
         folder = work / name
         folder.mkdir()
-        if (paged_index or checkout or row_index or subnormal or binary32) and name == "first":
+        if (paged_index or checkout or row_index or subnormal or binary32 or provider_stack) and name == "first":
             result = gen9.build(sources, entry, seed, vm, folder / "compiler.json", gen10=True)
         elif self_rebuild:
             compiler = seed if name == "first" else work / "first/stage3.elf"
@@ -292,7 +311,7 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False
     for key in ("closure", "target", "c_sha256", "elf_sha256"):
         if stages[0][key] != stages[1][key]:
             raise ValueError("fixed point mismatch: " + key)
-    if (checkout or row_index or subnormal or binary32) and stages[1] != stages[2]:
+    if (checkout or row_index or subnormal or binary32 or provider_stack) and stages[1] != stages[2]:
         raise ValueError("successor receipt mismatch")
     receipt = dict(
         schema=schema,
@@ -321,6 +340,8 @@ if __name__ == "__main__":
                           help="build the row-directory successor from the pinned checkout")
     variants.add_argument("--subnormal", action="store_true",
                           help="build the binary64 underflow successor from the row-index parent")
+    variants.add_argument("--provider-stack", action="store_true",
+                          help="build the byte-index provider stack from the subnormal parent")
     variants.add_argument("--binary32", action="store_true",
                           help="build the typed binary32 successor from the subnormal parent")
     variants.add_argument("--transport", action="store_true",

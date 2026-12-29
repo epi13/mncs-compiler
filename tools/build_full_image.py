@@ -112,7 +112,11 @@ def main():
     parent = json.loads((ROOT / "evidence/gen10-native/session-20261227.json").read_bytes())
     expected = parent["self_rebuild"]["sha256"]["candidate.elf"]
     binary = args.compiler.read_bytes()
-    if gen9.digest(binary) == gen9.SUBNORMAL_SHA256:
+    if gen9.digest(binary) == gen9.PROVIDER_STACK_SHA256:
+        producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
+        gen9.check_provider_stack_lineage(producer)
+        expected = gen9.PROVIDER_STACK_SHA256
+    elif gen9.digest(binary) == gen9.SUBNORMAL_SHA256:
         producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
         gen9.check_subnormal_lineage(producer)
         expected = gen9.SUBNORMAL_SHA256

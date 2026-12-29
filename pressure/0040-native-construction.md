@@ -410,4 +410,28 @@ artifacts. The self-build matches the existing subnormal producer receipt.
 
 CP-0040 remains open. The isolated input includes 28 VM archives (one
 compiler and 27 helpers) and three compressed C projections. Python,
-Git patch application, VM admission and GCC remain host dependencies.
+VM admission and GCC remain host dependencies.
+
+### Git-free replay and compact provider lookup
+
+The full archived replay reproduced the cold construction receipt with
+Git absent from PATH. Source deltas now run in memory with exact offsets,
+context, patch hashes and ordered source digests. This removes the Git
+dependency from construction. The historical binary64 evidence test still
+uses Git to recover its older image builder.
+
+A [binary64 successor](../tools/native_image/README.md#compact-provider-lookup)
+narrows checked provider indices to bytes. Its 128-slot stack now copies
+128 bytes per push instead of 1,024. The [three-stage rebuild](../evidence/gen10-native/provider-stack-rebuild.json)
+preserves the original parent and pins the successor separately.
+
+| Input | Parent peak KiB | Child peak KiB | Instructions |
+| --- | ---: | ---: | ---: |
+| Compiler sources | 5,736,520 | 4,731,788 | 86,168 |
+| Project constructor | 6,157,512 | 5,115,020 | 95,596 |
+
+The [single-run comparisons](../evidence/gen10-native/provider-stack-memory.json)
+matched complete output bytes on both inputs and on six transitive
+nominal lookup cases in 3- and 64-module projects. The measurements
+exclude the bootstrap and C lowering processes. In particular, this
+does not reduce the archived Gen 9 compiler's peak during a cold build.

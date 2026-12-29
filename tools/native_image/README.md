@@ -1032,7 +1032,7 @@ sha256sum "$out/replay/full/self/stage3.elf"
 ```
 
 The script copies the construction inputs to a fresh directory without
-Git history, installed compiler binaries, a helper cache or sibling
+Git, installed compiler binaries, a helper cache or sibling
 repositories. It runs `python3 -B -s tools/bootstrap_gen10.py --vm "$VM"
 --work NEW_DIRECTORY`, compares the proof with the checked-in receipt,
 compares both final C files and executables, then checks signed binary64
@@ -1049,7 +1049,38 @@ The final receipt must also match the original self-build's admitted
 artifact identity. The resulting compiler is `full/self/stage3.elf`.
 
 Historical source replay for the original Gen 10 and Gen 9 additionally
-uses `bootstrap/original.patch` and `bootstrap/gen9.patch`. Git applies
-these verified patches in temporary directories without fetching commits.
-The cold build still uses Python, Git, the archived Gen 9 compiler and
+uses `bootstrap/original.patch` and `bootstrap/gen9.patch`. The compiler driver
+applies pinned deltas to byte buffers in memory. It checks both line offsets,
+exact context and the resulting ordered source digests without invoking Git.
+The cold build still uses Python, the archived Gen 9 compiler and
 helper inputs, the pinned VM and GCC.
+
+## Compact provider lookup
+
+The optional binary64 successor stores module indices in bytes. All three
+provider searches share a 128-entry stack. Both push sites reject indices
+outside 0 through 63 before narrowing them. Popping widens the slot to
+`u64`. Stack capacity, visitation and lookup order are unchanged.
+
+Use the binary64 compiler from the cold replay above as `PARENT`. The VM
+binary and GCC must match the subnormal receipt. The memory comparison
+also takes the standard library directory and VM source checkout used for
+the project constructor.
+
+```sh
+out=$(mktemp -d)
+python3 -B tools/rebuild_decimal.py --provider-stack --seed "$PARENT" \
+  --vm "$VM" --work "$out/stack"
+cmp "$out/stack/proof.json" evidence/gen10-native/provider-stack-rebuild.json
+child="$out/stack/third/stage3.elf"
+python3 -B tools/check_provider_stack.py --parent "$PARENT" --child "$child" \
+  --std "$STD" --vm-repo "$VM_REPO" > "$out/memory.json"
+python3 -B tools/build_full_image.py --compiler "$child" --stdlib "$STD" \
+  --native-project "$VM_REPO" --prove-ranges --check-project --output "$out/project.json"
+```
+
+The comparison runs each compiler on the same inputs and checks all
+output bytes, including errors. Peak RSS is measured per process with GNU
+time and varies across runs. The last command checks native SSA only.
+This successor can also serve as a seed for `--self-rebuild`. Binary32
+construction still uses the original subnormal parent.

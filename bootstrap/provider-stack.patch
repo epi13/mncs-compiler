@@ -1,0 +1,56 @@
+--- a/08_project.mncs
++++ b/08_project.mncs
+@@ -1217,3 +1217,3 @@
+ record NominalProviderSearchState {
+-    stack: [u64; 128],
++    stack: [byte; 128],
+     sp: u64,
+@@ -1231,3 +1231,3 @@
+     if provider_index >= 64 { return decl.NominalTypeIdentityList.NINil; }
+-    let empty_stack: [u64; 128] = [0; 128];
++    let empty_stack: [byte; 128] = [0 as byte; 128];
+     let empty_visited: [bool; 64] = [false; 64];
+@@ -1252,3 +1252,3 @@
+     let next_sp: u64 = st.sp - 1;
+-    let idx: u64 = st.stack[next_sp];
++    let idx: u64 = st.stack[next_sp] as u64;
+     if idx >= 64 { return NominalProviderSearchState { ..st, sp: next_sp }; }
+@@ -1545,3 +1545,3 @@
+ record TransitiveTargetIdSearch {
+-    stack: [u64; 128],
++    stack: [byte; 128],
+     sp: u64,
+@@ -1556,3 +1556,3 @@
+     if target_index >= 64 { return decl.invalid_semantic_identity(); }
+-    let empty_stack: [u64; 128] = [0; 128];
++    let empty_stack: [byte; 128] = [0 as byte; 128];
+     let empty_visited: [bool; 64] = [false; 64];
+@@ -1577,3 +1577,3 @@
+     let next_sp: u64 = st.sp - 1;
+-    let idx: u64 = st.stack[next_sp];
++    let idx: u64 = st.stack[next_sp] as u64;
+     if idx >= 64 { return TransitiveTargetIdSearch { ..st, sp: next_sp }; }
+@@ -2012,4 +2012,4 @@
+ record ProviderDeclaringMatch { found: bool, declaring_source_index: u64 }
+-record ProviderSearchState { stack: [u64; 128], sp: u64, visited: [bool; 64], found: bool, declaring_source_index: u64 }
+-record PushUsesWalk { rest: decl.UseList, stack: [u64; 128], sp: u64, visited: [bool; 64] }
++record ProviderSearchState { stack: [byte; 128], sp: u64, visited: [bool; 64], found: bool, declaring_source_index: u64 }
++record PushUsesWalk { rest: decl.UseList, stack: [byte; 128], sp: u64, visited: [bool; 64] }
+ record BareUseSearchWalk { rest: decl.UseList, found: bool, conflict: bool, declaring_source_index: u64 }
+@@ -2392,4 +2392,4 @@
+     if provider_index >= 64 { return ProviderDeclaringMatch { found: false, declaring_source_index: 0 }; }
+-    let empty_stack: [u64; 128] = [0; 128];
+-    let seed_stack: [u64; 128] = replace(empty_stack, 0, provider_index);
++    let empty_stack: [byte; 128] = [0 as byte; 128];
++    let seed_stack: [byte; 128] = replace(empty_stack, 0, provider_index as byte);
+     let empty_visited: [bool; 64] = [false; 64];
+@@ -2410,3 +2410,3 @@
+     let next_sp: u64 = st.sp - 1;
+-    let idx: u64 = st.stack[next_sp];
++    let idx: u64 = st.stack[next_sp] as u64;
+     if idx >= 64 { return ProviderSearchState { ..st, sp: next_sp }; }
+@@ -2453,3 +2453,3 @@
+     }
+-    return PushUsesWalk { rest: rest, stack: replace(u.stack, u.sp, target.index), sp: u.sp + 1, visited: u.visited };
++    return PushUsesWalk { rest: rest, stack: replace(u.stack, u.sp, target.index as byte), sp: u.sp + 1, visited: u.visited };
+ }
