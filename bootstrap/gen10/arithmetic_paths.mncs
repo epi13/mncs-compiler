@@ -47,3 +47,39 @@ fn stale_trap() -> (result: u64) { return stale(1,4294967296); }
 fn reflected_ok() -> (result: u64) { return reflected(10,7,2); }
 fn bad_trap() -> (result: u64) { return bad_reflected(10,7,4); }
 fn arm_trap() -> (result: u64) { return wrong_arm(10,1,11,0); }
+fn midpoint(lo: u64, hi: u64) -> (result: u64) {
+    if lo >= hi { return 0; }
+    return lo + (hi - lo) / 2;
+}
+fn midpoint_bad(lo: u64, hi: u64) -> (result: u64) {
+    if lo >= hi { return 0; }
+    return lo + (hi + lo) / 2;
+}
+fn advance(lo: u64, hi: u64) -> (result: u64) {
+    if lo >= hi { return 0; }
+    let mid: u64 = lo + (hi - lo) / 2;
+    return mid + 1;
+}
+fn advance_bad(lo: u64, hi: u64) -> (result: u64) {
+    if lo > hi { return 0; }
+    let mid: u64 = lo + (hi - lo) / 2;
+    return mid + 1;
+}
+fn unit_divisor(lo: u64, hi: u64) -> (result: u64) {
+    if lo >= hi { return 0; }
+    return lo + (hi - lo) / 1 + 1;
+}
+fn wrong_base(lo: u64, hi: u64, other: u64) -> (result: u64) {
+    if lo >= hi { return 0; }
+    return other + (hi - lo) / 3;
+}
+fn third(lo: u64, hi: u64) -> (result: u64) {
+    if hi <= lo { return 0; }
+    return 1 + ((hi - lo) / 3 + lo);
+}
+fn last() -> (result: u64) { return advance(18446744073709551614,18446744073709551615); }
+fn split() -> (result: u64) { return midpoint(0,18446744073709551615); }
+fn equal_trap() -> (result: u64) { return advance_bad(18446744073709551615,18446744073709551615); }
+fn unit_trap() -> (result: u64) { return unit_divisor(0,18446744073709551615); }
+fn base_trap() -> (result: u64) { return wrong_base(0,3,18446744073709551615); }
+fn sum_trap() -> (result: u64) { return midpoint_bad(1,18446744073709551615); }

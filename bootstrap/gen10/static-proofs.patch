@@ -253,7 +253,7 @@
 +                                let order = if bounded_counter_step || total_by_semantics || range_discharged {
 +                                    None
 +                                } else {
-+                                    ordered_subtraction(body, block, operation, namespace, &function.name)
++                                    ordered_unsigned_arithmetic(body, block, operation, namespace, &function.name)
 +                                        .or_else(|| excludes_hazard(body, block, operation, Hazard::ArithmeticOverflow, namespace, &function.name))
 +                                };
                                  let discharged = bounded_counter_step
@@ -856,7 +856,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2739,2819 @@
+@@ -2248,3 +2739,2868 @@
          );
      }
  }
@@ -3539,7 +3539,7 @@
 +
 +// For unsigned x-y, x >= y rules out underflow even when the two
 +// independent intervals overlap. Track both possible states at joins.
-+fn ordered_subtraction(
++fn ordered_unsigned_arithmetic(
 +    body: &crate::FunctionBody,
 +    use_block: &crate::BodyBlock,
 +    op: &crate::BodyOperation,
@@ -3550,7 +3550,7 @@
 +    let (Integer { operator, operand_type, intent }, [x, y]) = (&op.kind, op.operands.as_slice()) else {
 +        return None;
 +    };
-+    if operator != "sub" || operand_type.signed
++    if (operator != "sub" && operator != "add") || operand_type.signed
 +        || !matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping)
 +        || body.blocks.len() > 128
 +        || body.blocks.iter().map(|b| b.operations.len()).sum::<usize>() > 512
@@ -3562,8 +3562,53 @@
 +    if blocks.len() != body.blocks.len() {
 +        return None;
 +    }
++    if operator == "add" {
++        // lo + floor((hi - lo) / d) <= hi for d >= 1. The inequality
++        // is strict for a positive span and d >= 2, leaving room for one.
++        // Keep every intermediate on this visit of the consumer block.
++        let pair = |id: &String, expected: &str| {
++            let op = defining_op(use_block, id)?;
++            match (&op.kind, op.operands.as_slice()) {
++                (Integer { operator, operand_type: ty, intent }, [a, b])
++                    if operator == expected && ty == operand_type
++                        && matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping) =>
++                    Some((a, b)),
++                _ => None,
++            }
++        };
++        let literal = |id: &String| match &defining_op(use_block, id)?.kind {
++            Constant { value, .. } => Some(*value),
++            _ => None,
++        };
++        for (left, right) in [(x, y), (y, x)] {
++            let advance = literal(right) == Some(1);
++            let (a, b) = if advance {
++                let Some(sum) = pair(left, "add") else { continue };
++                sum
++            } else {
++                (left, right)
++            };
++            for (lo, part) in [(a, b), (b, a)] {
++                let Some((span, divisor)) = pair(part, "div") else { continue };
++                let Some((hi, base)) = pair(span, "sub") else { continue };
++                if base != lo || !literal(divisor).is_some_and(|d| d >= if advance { 2 } else { 1 }) {
++                    continue;
++                }
++                let Some(mut evidence) = direct_unsigned_order(
++                    body, &blocks, use_block, operand_type, hi, lo, advance, namespace, function,
++                ) else { continue };
++                for id in [left, right, part, span, divisor] {
++                    if let Some(def) = defining_op(use_block, id) {
++                        evidence.push(def.identity(namespace, function, &use_block.id));
++                    }
++                }
++                return Some(evidence);
++            }
++        }
++        return None;
++    }
 +    let direct = |at, a, b| {
-+        direct_unsigned_order(body, &blocks, at, operand_type, a, b, namespace, function)
++        direct_unsigned_order(body, &blocks, at, operand_type, a, b, false, namespace, function)
 +    };
 +    if let Some(proof) = direct(use_block, x, y) {
 +        return Some(proof);
@@ -3613,6 +3658,7 @@
 +    operand_type: &crate::IntegerType,
 +    x: &String,
 +    y: &String,
++    strict: bool,
 +    namespace: &str,
 +    function: &str,
 +) -> Option<Vec<SemanticId>> {
@@ -3659,8 +3705,11 @@
 +                                terms.extend(&test.operands),
 +                            (IntegerCompare { predicate, operand_type: ty }, [a, b]) if ty == operand_type => {
 +                                established = match (predicate.as_str(), truth) {
-+                                    ("ge" | "gt", true) | ("lt" | "le", false) => a == x && b == y,
-+                                    ("le" | "lt", true) | ("gt" | "ge", false) => a == y && b == x,
++                                    ("gt", true) | ("le", false) => a == x && b == y,
++                                    ("lt", true) | ("ge", false) => a == y && b == x,
++                                    _ if strict => false,
++                                    ("ge", true) | ("lt", false) => a == x && b == y,
++                                    ("le", true) | ("gt", false) => a == y && b == x,
 +                                    ("eq", true) | ("ne", false) => (a == x && b == y) || (a == y && b == x),
 +                                    _ => false,
 +                                };

@@ -97,7 +97,8 @@ for row in rows:
         if not row.get("fallback"):
             raise SystemExit(row)
         checks[name, "checked"] += 1
-    elif row["method"] in ("language-guarded-unsigned-product", "language-ordered-unsigned-subtraction"):
+    elif row["method"] in ("language-guarded-unsigned-product", "language-ordered-unsigned-subtraction",
+                          "language-guarded-unsigned-addition"):
         if row["status"] != "PASS" or row["freshness"] != "current" or not row["dependencies"]:
             raise SystemExit(row)
         checks[name, "proved"] += 1
@@ -105,12 +106,20 @@ expected = Counter({("loop_product", "proved"): 1, ("reflected", "proved"): 4,
                     ("bad_reflected", "proved"): 2, ("wrong_arm", "proved"): 3,
                     ("loop_bad", "checked"): 1, ("stale", "checked"): 1,
                     ("wrong_arm", "checked"): 1, ("bad_reflected", "checked"): 2})
+for name, proved, checked in [
+    ("midpoint", 2, 0), ("midpoint_bad", 0, 2), ("advance", 3, 0),
+    ("advance_bad", 2, 1), ("unit_divisor", 2, 1), ("wrong_base", 1, 1),
+    ("third", 3, 0),
+]:
+    expected[name, "proved"] = proved
+    expected[name, "checked"] = checked
 if checks != expected:
     raise SystemExit((checks, expected))
 with tempfile.TemporaryDirectory() as tmp:
     args = Path(tmp) / "args.json"
     args.write_text("[]")
-    for name, answer in dict(loop_ok=1024, loop_stop=0, reflected_ok=9,
+    for name, answer in dict(last=2**64-1, split=2**63-1, equal_trap="add", unit_trap="add",
+                             base_trap="add", sum_trap="add", loop_ok=1024, loop_stop=0, reflected_ok=9,
                              stale_trap="mul", arm_trap="sub", bad_trap="sub").items():
         trap = isinstance(answer, str)
         call = run("call", "--module", "proof.paths", "--function", name,
@@ -120,4 +129,4 @@ with tempfile.TemporaryDirectory() as tmp:
                 raise SystemExit((name, call))
         elif call["returned"][0]["integer"]["value"] != answer:
             raise SystemExit((name, call))
-print("Verified carried products and selected differences, five retained checks and six executions")
+print("Verified carried products and selected differences, ten retained checks and twelve executions")

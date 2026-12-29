@@ -537,6 +537,12 @@ checked differences for up to 16 work items. Each difference needs its
 own ordering proof at the subtraction site. A missing premise keeps the
 runtime check.
 
+For unsigned interval subdivision, a dominating `lo <= hi` proves that
+`lo + (hi - lo) / d` fits for a positive literal divisor. Adding one more
+requires both `lo < hi` and `d >= 2`. The calculation must use the same
+lower endpoint and checked operations in one block. This arithmetic
+proof establishes no relationship to a particular sequence length.
+
 Run `python3 bootstrap/gen10/check_guard_audit.py CLI` to compare obligation
 and verification results and exercise the runtime guards, including
 off-by-one lengths, mismatched inputs and repeated factors.
