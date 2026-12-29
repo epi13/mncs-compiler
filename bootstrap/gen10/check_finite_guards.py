@@ -28,6 +28,12 @@ if verification.returncode != 1 or Counter(
     raise SystemExit("Expected unresolved guards and matching evidence")
 
 expected = {
+    "field_square": ["UNKNOWN", "PASS", "PASS"],
+    "field_sibling": ["UNKNOWN", "PASS", "UNKNOWN"],
+    "field_bypass": ["UNKNOWN", "UNKNOWN"],
+    "field_ratio": ["UNKNOWN", "PASS"],
+    "field_tiny": ["UNKNOWN", "UNKNOWN"],
+    "field_ratio_other": ["UNKNOWN", "UNKNOWN"],
     "second_value": [], "composed_ratio": ["PASS"],
     "composed_zero": ["UNKNOWN"], "composed_unknown": ["UNKNOWN"],
     "relay": [], "relay_again": [], "nested_ratio": ["PASS"],
@@ -327,3 +333,37 @@ with tempfile.TemporaryDirectory() as tmp:
             assert result.returncode == 0 and call["returned"][0]["float"]["bits"] == int.from_bytes(
                 struct.pack(">d", answer), "big"), call
 print("Verified argument order with three exact quotients and a zero-divisor trap")
+
+# The first comparison still checks finiteness. A nonzero subnormal
+# can overflow a reciprocal, even though division by zero is excluded.
+def window(a, b=0.0):
+    def pair(x):
+        return {"record": {"type": "Pair", "fields": {
+            "a": {"float": {"value": x}}, "b": {"float": {"value": 0.0}}
+        }}}
+    return {"record": {"type": "Window", "fields": {"left": pair(a), "right": pair(b)}}}
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    args = Path(tmp) / "window.json"
+    for name, values, answer in [
+        ("field_square", [window(-2.0)], 4.0),
+        ("field_square", [window(2.0)], 4.0),
+        ("field_square", [window(sys.float_info.max)], 0.0),
+        ("field_ratio", [window(2.0)], 0.5),
+        ("field_tiny", [window(-0.0)], 0.0),
+        ("field_tiny", [window(5e-324)], "float div"),
+        ("field_sibling", [window(1.0, sys.float_info.max)], "float mul"),
+        ("field_ratio_other", [window(2.0), window(0.0)], "float div"),
+        ("field_bypass", [window(sys.float_info.max), {"boolean": {"value": True}}], "float mul"),
+    ]:
+        args.write_text(json.dumps(values))
+        reply = subprocess.run([cli, "call", str(source), "--module", "proofs.finiteguards",
+                                "--function", name, "--args", str(args)], capture_output=True, timeout=120)
+        call = json.loads(reply.stdout)["call"]
+        if isinstance(answer, str):
+            assert reply.returncode == 1 and answer in call["failure_reason"], call
+        else:
+            bits = struct.unpack(">Q", struct.pack(">d", answer))[0]
+            assert reply.returncode == 0 and call["returned"][0]["float"]["bits"] == bits, call
+print("Verified nested field bounds, five exact binary64 results and four retained traps")

@@ -22,7 +22,7 @@
                  }
 +                let unique_loop_values = !body.bounded_iterations.is_empty() && unique_body_names(body);
 +                let mut paths = integer_entries(body, &body_ranges, false);
-+                let integer_fields = immutable_fields(body);
++                let parameter_fields = immutable_fields(body);
 +                let counted = if unique_loop_values {
 +                    counted_limits(body, &body_ranges, &paths)
 +                } else {
@@ -38,14 +38,14 @@
 +                    let body_ranges = if local.is_empty() {
 +                        body_ranges
 +                    } else {
-+                        local_projected_ranges(block, body_ranges, &mut local, &integer_fields);
++                        local_projected_ranges(block, body_ranges, &mut local, &parameter_fields);
 +                        &local
 +                    };
 +                    let mut guards = FloatGuards::new();
 +                    let mut floats = entries.remove(&block.id).unwrap_or_default();
                      for (operation_index, operation) in block.operations.iter().enumerate() {
 +                        let repeated = repeated_float_inputs(
-+                            body, block, operation_index, operation, &mut floats, namespace, &function.name,
++                            body, block, operation_index, operation, &mut floats, &parameter_fields, namespace, &function.name,
 +                        );
 +                        let inputs = finite_return_inputs(
 +                            self, body, block, operation, &floats, namespace, &function.name,
@@ -895,7 +895,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2777,3552 @@
+@@ -2248,3 +2777,3592 @@
          );
      }
  }
@@ -1264,6 +1264,7 @@
 +    position: usize,
 +    operation: &crate::BodyOperation,
 +    facts: &mut FloatFacts,
++    fields: &BTreeMap<&String, &String>,
 +    namespace: &str,
 +    name: &str,
 +) -> Vec<SemanticId> {
@@ -1284,6 +1285,45 @@
 +        if facts.contains_key(id) { continue; }
 +        let Some(current) = defining_op(block, id) else { continue };
 +        if !matches!(current.kind, RecordProject { .. } | SequenceProject { .. }) { continue; }
++        // Incoming facts hold on every reaching path. Intersect only
++        // reads of this immutable parameter path. Keep the two sides of
++        // a nonzero guard separate, including around subnormal values.
++        if let Some(path) = fields.get(id) {
++            let mut known: Option<FloatSet> = None;
++            for (key, &value) in facts.iter() {
++                if fields.get(key) != Some(path) { continue; }
++                known = Some(match known {
++                    None => value,
++                    Some(previous) => {
++                        let mut both = FloatSet::default();
++                        for (a, b) in previous.0.into_iter().flatten() {
++                            for (c, d) in value.0.into_iter().flatten() {
++                                let range = (a.max(c), b.min(d));
++                                if range.0 <= range.1 { both.include(range); }
++                            }
++                        }
++                        both
++                    }
++                });
++            }
++            if let Some(value) = known.filter(|v| v.0.iter().any(Option::is_some)) {
++                if unique_body_names(body) {
++                    for b in &body.blocks {
++                        for op in &b.operations {
++                            if let [out] = op.results.as_slice() {
++                                if fields.get(&out.id) == Some(path)
++                                    && (&out.id == id || facts.contains_key(&out.id))
++                                {
++                                    evidence.push(op.identity(namespace, name, &b.id));
++                                }
++                            }
++                        }
++                    }
++                    facts.insert(id.clone(), value);
++                    continue;
++                }
++            }
++        }
 +        for other in prior {
 +            let [v] = other.results.as_slice() else { continue };
 +            let Some(value) = facts.get(&v.id).copied() else { continue };

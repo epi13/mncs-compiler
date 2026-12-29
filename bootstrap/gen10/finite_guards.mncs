@@ -305,3 +305,33 @@ fn composed_zero(c: bool) -> (result: f64) {
 fn composed_unknown(x: f64, c: bool) -> (result: f64) {
     return 1.0 / second_value(relay(c), passthrough(x));
 }
+
+record Window { left: Pair, right: Pair }
+fn field_square(w: Window) -> (result: f64) {
+    if w.left.a < -2.0 { return 0.0; }
+    if w.left.a > 2.0 { return 0.0; }
+    return w.left.a * w.left.a;
+}
+fn field_sibling(w: Window) -> (result: f64) {
+    if w.left.a < -2.0 { return 0.0; }
+    if w.left.a > 2.0 { return 0.0; }
+    return w.right.a * w.right.a;
+}
+fn field_bypass(w: Window, skip: bool) -> (result: f64) {
+    if !skip {
+        if w.left.a > 2.0 { return 0.0; }
+    }
+    return w.left.a * 2.0;
+}
+fn field_ratio(w: Window) -> (result: f64) {
+    if w.left.a < 1.0 { return 0.0; }
+    return 1.0 / w.left.a;
+}
+fn field_tiny(w: Window) -> (result: f64) {
+    if w.left.a == 0.0 { return 0.0; }
+    return 1.0 / w.left.a;
+}
+fn field_ratio_other(w: Window, v: Window) -> (result: f64) {
+    if w.left.a < 1.0 { return 0.0; }
+    return 1.0 / v.left.a;
+}
