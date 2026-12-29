@@ -640,6 +640,12 @@ by either. For example, masking an integer in [8, 15] with 11 gives
 [8, 11]. Subtracting 8 then proves an index into four elements. Three
 elements still require a bounds check.
 
+A completed binary64 comparison establishes finiteness for both inputs
+on its normal successor, independent of the boolean result. Successful
+negation, sine and cosine establish finite input and output. These facts
+preserve narrower known intervals. They imply neither a nonzero divisor
+nor an overflow bound. The first operation keeps its own obligation.
+
 The finite guard gate checks both signed zeros and the nearest nonzero
 binary64 values. A successful comparison excluding zero splits the value
 range by sign. This permits self-division while keeping ordinary reciprocal

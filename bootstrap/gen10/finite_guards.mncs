@@ -100,3 +100,24 @@ fn still_rounds(x: f64) -> (result: f64) {
     let q: f64 = x / 2.0;
     return q / q;
 }
+fn compared(x: f64) -> (result: f64) {
+    return select(0.0 < x, x - x, x * 0.5);
+}
+fn both_compared(x: f64, y: f64) -> (result: bool) {
+    let first: bool = x < y;
+    return select(first, y > x, x == y);
+}
+fn compared_zero(x: f64) -> (result: f64) {
+    return select(x != 0.0, x / x, 1.0);
+}
+fn compared_overflow(x: f64) -> (result: f64) {
+    return select(x <= 1.0, x * 2.0, 0.0);
+}
+fn after_intrinsic(x: f64) -> (result: f64) {
+    let v: f64 = sin(x);
+    return (v - v) + (x - x);
+}
+fn intrinsic_zero(x: f64) -> (result: f64) {
+    let v: f64 = sin(x);
+    return v / v;
+}

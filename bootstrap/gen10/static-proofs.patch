@@ -784,7 +784,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2681,2258 @@
+@@ -2248,3 +2681,2271 @@
          );
      }
  }
@@ -861,7 +861,7 @@
 +            .blocks
 +            .iter()
 +            .flat_map(|b| &b.operations)
-+            .any(|op| matches!(op.kind, BodyOperationKind::FloatConstant { .. } | BodyOperationKind::FloatCompare { .. }))
++            .any(|op| matches!(op.kind, BodyOperationKind::FloatConstant { .. } | BodyOperationKind::FloatCompare { .. } | BodyOperationKind::FloatIntrinsic { .. } | BodyOperationKind::Float { .. }))
 +    {
 +        return BTreeMap::new();
 +    }
@@ -1153,6 +1153,15 @@
 +        }
 +        successor.get_or_insert(finite);
 +    }
++    if let (BodyOperationKind::FloatIntrinsic { function }, [input]) =
++        (&op.kind, op.operands.as_slice())
++    {
++        if matches!(function.as_str(), "neg" | "sin" | "cos") {
++            let finite = FloatSet::single((-f64::MAX, f64::MAX));
++            facts.entry(input.clone()).or_insert(finite);
++            successor.get_or_insert(finite);
++        }
++    }
 +    for result in &op.results {
 +        guards.retain(|key, (a, b, _)| *key != result.id && *a != result.id && *b != result.id);
 +        facts.remove(&result.id);
@@ -1164,6 +1173,10 @@
 +        (&op.kind, op.operands.as_slice(), op.results.as_slice())
 +    {
 +        if result.id != *a && result.id != *b {
++            // Successful comparison checked both operands regardless of truth.
++            let finite = FloatSet::single((-f64::MAX, f64::MAX));
++            facts.entry(a.clone()).or_insert(finite);
++            facts.entry(b.clone()).or_insert(finite);
 +            // Bound invalidation scans even for large straight-line bodies.
 +            if guards.len() == 64 {
 +                guards.clear();
