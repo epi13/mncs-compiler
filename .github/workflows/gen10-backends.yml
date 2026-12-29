@@ -34,6 +34,9 @@ jobs:
       - name: Apply the Unix distribution patches
         working-directory: bootstrap
         run: bash ../compiler/bootstrap/gen10/apply-unix.sh
+      - name: Verify native SSA arithmetic and dependency invalidation
+        working-directory: bootstrap
+        run: bash ../compiler/bootstrap/gen10/check_verified_reuse.sh
       - name: Verify native call file isolation
         working-directory: bootstrap
         run: |

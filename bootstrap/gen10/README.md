@@ -1115,3 +1115,15 @@ screen contents and VT sequences such as cursor visibility.
 Run `python3 bootstrap/gen10/check_terminal.py /path/to/mncs /path/to/mncs-stdlib`
 on Linux. Run the Windows console test alone because it attaches a new
 console to the test process.
+
+### Verified SSA and dependency invalidation
+
+From a patched Language export run
+`bash /path/to/mncs-compiler/bootstrap/gen10/check_verified_reuse.sh`.
+The C11 suite executes checked and wrapping scalar arithmetic and rejects
+unsupported arithmetic and malformed verifier evidence (CP-0018). The
+model suite checks reuse against body, profile, declaration witness,
+callee interface, implementation, effect and capability changes (CP-0027).
+The gate requires named tests to pass even if Cargo accepts an empty
+filter. These tests do not measure application build latency or parse
+reuse after trivia edits.
