@@ -34,6 +34,8 @@ jobs:
         working-directory: tools
         run: |
           python3 -m unittest -v test_self_rebuild \
+            test_gen9_transport.NativeTransport.test_comparison_declarations_require_direct_bindings \
+            test_gen9_transport.NativeTransport.test_rejection_context_is_bounded_and_single_source \
             test_gen9_transport.NativeTransport.test_divmod_lineage_and_wrong_named_binary \
             test_gen9_transport.NativeTransport.test_integer_successor_is_distinct_from_decimal \
             test_gen9_transport.NativeTransport.test_decimal_lineage_and_tampering

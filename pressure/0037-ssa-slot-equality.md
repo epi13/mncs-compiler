@@ -1,6 +1,6 @@
 # CP-0037 Diagnostics for equality of SSA slot lists
 
-Open compiler diagnostics finding. The [SSA registrar tests](../tests/c11_register_tests.mncs)
+Single-source CLI diagnostic coverage. The [SSA registrar tests](../tests/c11_register_tests.mncs)
 initially compared two bounded lists of unsigned 64-bit slots directly.
 The pinned Gen 10 compiler rejected both the tests and the isolated
 [comparison](repro/ssa-slot-equality.mncs) with
@@ -36,6 +36,24 @@ The opt-in excerpt can contain private source. It includes up to two prior
 lines plus the current line prefix (512 bytes total) and up to 256 bytes
 of the span. The CLI omits it for multiple sources, invalid offsets or
 a span slice that cannot decode as UTF-8. The default message is unchanged.
-This is partial diagnostic coverage. The emitter still lacks typed operand
-details and a source identity for multi-file errors. The excerpt makes no
-inference about types, rejection cause or supported operators.
+
+For this example the JSON includes a comparison object.
+
+```json
+{
+  "operator": "==",
+  "operands": [
+    {"name": "a", "declared_type": "[u64; up_to 512]"},
+    {"name": "b", "declared_type": "[u64; up_to 512]"}
+  ]
+}
+```
+
+The CLI reads explicit declarations from the same bounded excerpt. It
+recognizes equality and inequality between named parameters returned
+directly as the first statement of a function with a named Boolean result.
+It omits the object for truncated expressions, intervening bindings,
+missing annotations and unsupported declaration syntax. This evidence
+does not establish the cause of rejection or add sequence equality.
+The native emitter still lacks general expression types and a source
+identity for multi-file errors.

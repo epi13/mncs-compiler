@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -224,6 +225,34 @@ def _compile_snapshot(sources, target, binary, vm, output, entry, producer_ident
                     **({"test_binding": binding} if binding else {}))
 
 
+def direct_comparison(preceding, span):
+    """Extract explicit parameter annotations, never infer expression types."""
+    name = r"[A-Za-z_][A-Za-z_0-9]*"
+    comparison = re.fullmatch(rf"({name})\s*(==|!=)\s*({name})", span)
+    if not comparison:
+        return None
+    # Only the first statement can refer directly to parameters without
+    # tracking local bindings. Stay within the already disclosed excerpt.
+    header = re.search(
+        rf"(?m)^[ \t]*fn\s+{name}\s*\(([^()]*)\)\s*->\s*"
+        rf"\(\s*{name}\s*:\s*bool\s*\)\s*\{{\s*return\s+\Z", preceding)
+    if not header:
+        return None
+    types = {}
+    for parameter in header[1].split(","):
+        declaration = re.fullmatch(
+            rf"\s*({name})\s*:\s*({name}|\[\s*{name}\s*;\s*(?:up_to\s+)?[0-9]+\s*\])\s*",
+            parameter)
+        if not declaration or declaration[1] in types:
+            return None
+        types[declaration[1]] = declaration[2]
+    left, operator, right = comparison.groups()
+    if left not in types or right not in types:
+        return None
+    return dict(operator=operator, operands=[
+        dict(name=operand, declared_type=types[operand]) for operand in (left, right)])
+
+
 def rejection_context(sources, detail):
     """Display bounded source evidence only when the span has one possible owner."""
     if len(sources) != 1 or not isinstance(detail, dict):
@@ -236,11 +265,16 @@ def rejection_context(sources, detail):
     # Include at most two preceding lines (often a parameter declaration).
     before = source[max(0, start - 512):start].rsplit(b"\n", 3)[-3:]
     try:
-        return dict(line=source.count(b"\n", 0, start) + 1,
-                    byte_column=start - line_start + 1,
-                    preceding=b"\n".join(before).decode(errors="replace"),
-                    span=source[start:min(end, start + 256)].decode(),
-                    truncated=end - start > 256)
+        context = dict(line=source.count(b"\n", 0, start) + 1,
+                       byte_column=start - line_start + 1,
+                       preceding=b"\n".join(before).decode(errors="replace"),
+                       span=source[start:min(end, start + 256)].decode(),
+                       truncated=end - start > 256)
+        if not context["truncated"]:
+            comparison = direct_comparison(context["preceding"], context["span"])
+            if comparison:
+                context["comparison"] = comparison
+        return context
     except UnicodeDecodeError:
         return None
 

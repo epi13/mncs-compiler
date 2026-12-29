@@ -40,6 +40,26 @@ class NativeTransport(unittest.TestCase):
                     self.assertEqual((context["line"], context["byte_column"], context["span"]),
                                      (5, 12, "a == b"))
                     self.assertEqual(context["preceding"].count("[u64; up_to 512]"), 2)
+                    self.assertEqual(context["comparison"]["operator"], "==")
+                    self.assertEqual(context["comparison"]["operands"], [
+                        dict(name=name, declared_type="[u64; up_to 512]") for name in ("a", "b")])
+
+    def test_comparison_declarations_require_direct_bindings(self):
+        before = "fn f(x: u32, y: [byte; 8]) -> (ok: bool) { return "
+        self.assertEqual(gen9.direct_comparison(before, "y != x"), dict(
+            operator="!=", operands=[dict(name="y", declared_type="[byte; 8]"),
+                                     dict(name="x", declared_type="u32")]))
+        for prefix, span in ((before, "x == z"), (before, "x == y[0]"),
+                             (before.replace("y:", "x:"), "x == x"),
+                             (before.replace("return", "let x: byte = 0; return"), "x == y"),
+                             ("// " + before, "x == y"), (before, "x == y == x")):
+            self.assertIsNone(gen9.direct_comparison(prefix, span))
+        for prefix, span in ((before, "x" + " " * 251 + "== y + 1"),
+                             (before + " " * 512, "x == y")):
+            source = (prefix + span).encode()
+            context = gen9.rejection_context([("x", source)],
+                                             dict(source_start=len(prefix), source_end=len(source)))
+            self.assertNotIn("comparison", context)
 
     def test_rejection_context_is_bounded_and_single_source(self):
         source = "hidden\nfirst\nsecond\nπ == x".encode()
