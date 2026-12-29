@@ -1,0 +1,63 @@
+diff --git b/tests/fixtures/native_binary64.mncs a/tests/fixtures/native_binary64.mncs
+index 377683c..7be22fc 100644
+--- b/tests/fixtures/native_binary64.mncs
++++ a/tests/fixtures/native_binary64.mncs
+@@ -70,10 +69,0 @@ fn nested(a: f64, b: f64) -> (result: f64) {
+-
+-fn unit_scale(a: f64, b: f64) -> (result: f64) { return (a / a) * b; }
+-fn unit_divisor(a: f64, b: f64) -> (result: f64) { return b / (a / a); }
+-fn large_product(a: f64) -> (result: f64) {
+-    if a >= 1.0 { return 1.0 / (a * a); }
+-    return a;
+-}
+-fn large_quotient(a: f64, b: f64) -> (result: f64) { return b / (2.0 / (a / a)); }
+-fn unit_product(a: f64, b: f64) -> (result: f64) { return b / ((a / a) * 1.0); }
+-fn unrelated_ratio(a: f64, b: f64) -> (result: f64) { return 1.0 / (a / b); }
+diff --git b/tools/build_full_image.py a/tools/build_full_image.py
+index 990de5f..0e5c737 100644
+--- b/tools/build_full_image.py
++++ a/tools/build_full_image.py
+@@ -115,5 +115 @@ def main():
+-    if gen9.digest(binary) == gen9.SUBNORMAL_SHA256:
+-        producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
+-        gen9.check_subnormal_lineage(producer)
+-        expected = gen9.SUBNORMAL_SHA256
+-    elif gen9.digest(binary) == gen9.ROW_INDEX_SHA256:
++    if gen9.digest(binary) == gen9.ROW_INDEX_SHA256:
+diff --git b/tools/native_image/binary64.mncs a/tools/native_image/binary64.mncs
+index e577d70..3ddb960 100644
+--- b/tools/native_image/binary64.mncs
++++ a/tools/native_image/binary64.mncs
+@@ -121,5 +121 @@ fn operation(s: native.Code, x: bc.InstrDef, p: bc.VmProgram, begin: u64, at: u6
+-    // These facts apply only after this operation succeeds. In particular
+-    // x/x still checks both signed zeros and a large product can overflow.
+-    let unit: bool = op == 4 && x.src0 == x.src1;
+-    let large: bool = (op == 3 && a >= 3 && b >= 3) || (op == 4 && a >= 3 && small(b));
+-    let tag: byte = select(unit || (bounded && large),4,select(large,3,select(bounded,2,1))) as byte;
++    let tag: byte = select(bounded,2,1) as byte;
+diff --git b/tools/native_image/check_binary64.py a/tools/native_image/check_binary64.py
+index 9df5947..01aa398 100644
+--- b/tools/native_image/check_binary64.py
++++ a/tools/native_image/check_binary64.py
+@@ -29,5 +28,0 @@ def computed(a, b):
+-def checked_inverse(x):
+-    # The intermediate result traps before an inverse could hide overflow.
+-    return 1. / x if math.isfinite(x) else math.nan
+-
+-
+@@ -36,6 +30,0 @@ CASES = {
+-    "unit_scale": (lambda a, b: (a / a) * b, 2, 3),
+-    "unit_divisor": (lambda a, b: b / (a / a), 2, 3),
+-    "large_product": (lambda a: checked_inverse(a * a) if a >= 1 else a, 1, 2),
+-    "large_quotient": (lambda a, b: b / (2. / (a / a)), 2, 3),
+-    "unit_product": (lambda a, b: b / ((a / a) * 1.), 2, 3),
+-    "unrelated_ratio": (lambda a, b: checked_inverse(a / b), 2, 4),
+diff --git b/tools/native_image/check_binary64_project.py a/tools/native_image/check_binary64_project.py
+index 0afb545..521e33e 100644
+--- b/tools/native_image/check_binary64_project.py
++++ a/tools/native_image/check_binary64_project.py
+@@ -53,4 +52,0 @@ def qualify(root, constructor, raw):
+-    additions = json.loads((ROOT / "evidence/gen10-native/binary64-magnitude.json").read_bytes())["cases"]
+-    if cases.keys() & additions.keys():
+-        raise ValueError("successor overwrote a historical case")
+-    cases.update(additions)

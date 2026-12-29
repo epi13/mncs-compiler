@@ -67,3 +67,13 @@ fn nested(a: f64, b: f64) -> (result: f64) {
     }
     return b;
 }
+
+fn unit_scale(a: f64, b: f64) -> (result: f64) { return (a / a) * b; }
+fn unit_divisor(a: f64, b: f64) -> (result: f64) { return b / (a / a); }
+fn large_product(a: f64) -> (result: f64) {
+    if a >= 1.0 { return 1.0 / (a * a); }
+    return a;
+}
+fn large_quotient(a: f64, b: f64) -> (result: f64) { return b / (2.0 / (a / a)); }
+fn unit_product(a: f64, b: f64) -> (result: f64) { return b / ((a / a) * 1.0); }
+fn unrelated_ratio(a: f64, b: f64) -> (result: f64) { return 1.0 / (a / b); }

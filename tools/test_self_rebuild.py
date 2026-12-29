@@ -1,6 +1,7 @@
 """Negative controls for the Gen-10 fixed point. No installed compiler required."""
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -431,11 +432,24 @@ class SelfRebuild(unittest.TestCase):
                          gen9.digest(gen9.CHECKOUT.with_name("constructor-binary64.json").read_bytes()))
         self.assertIn("tools/build_full_image.py", combined["inputs"])
         current = json.loads(gen9.CHECKOUT.with_name("constructor-row-index.json").read_bytes())
-        for path, pin in {**report["inputs"], **combined["inputs"], **current["inputs"]}.items():
-            self.assertEqual(gen9.digest((gen9.ROOT / path).read_bytes()), pin)
-        # Removing only the extra producer branch must recover the exact
-        # historical binary64 builder. Keep both versions independently pinned.
-        builder = (gen9.ROOT / "tools/build_full_image.py").read_bytes()
+        successor = json.loads(gen9.CHECKOUT.with_name("binary64-magnitude.json").read_bytes())
+        for path, pin in successor["inputs"].items():
+            self.assertEqual(gen9.digest((gen9.ROOT / path).read_bytes()), pin, path)
+        # Recover all historical source bytes before checking the original
+        # pins. This also works from a shallow checkout without parent commits.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pins = {**report["inputs"], **combined["inputs"], **current["inputs"]}
+            for path in pins:
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_bytes((gen9.ROOT / path).read_bytes())
+            subprocess.run(["git", "apply", "--unidiff-zero",
+                            gen9.CHECKOUT.with_name("binary64-parent.patch")], cwd=root, check=True)
+            for path, pin in pins.items():
+                self.assertEqual(gen9.digest((root / path).read_bytes()), pin, path)
+            builder = (root / "tools/build_full_image.py").read_bytes()
+            old_emitter = (root / "tools/native_image/binary64.mncs").read_bytes()
+        # Remove the row-index producer branch for the earlier combined build.
         start = builder.index(b"    if gen9.digest(binary) == gen9.ROW_INDEX_SHA256:")
         stop = builder.index(b"    elif gen9.digest(binary) == gen9.CHECKOUT_SHA256:", start)
         prior = builder[:start] + builder[stop:].replace(b"    elif ", b"    if ", 1)
@@ -465,8 +479,37 @@ class SelfRebuild(unittest.TestCase):
             pin, = [v for k, v in files["closure"] if k[3:] == path.name]
             self.assertEqual(gen9.digest(path.read_bytes()), pin)
         self.assertEqual(emitter["closure"][-1], ["30_binary64.mncs",
-                         gen9.digest((gen9.ROOT / "tools/native_image/binary64.mncs").read_bytes())])
+                         gen9.digest(old_emitter)])
+        child = successor["emitter"]
+        self.assertEqual(child["parent"], gen9.SUBNORMAL_SHA256)
+        self.assertEqual(successor["checkout"]["parent"], gen9.CHECKOUT_SHA256)
+        self.assertEqual(child["sha256"], successor["checkout"]["sha256"])
+        self.assertEqual(child["closure"], successor["checkout"]["closure"])
+        self.assertEqual(child["closure"][-1], ["30_binary64.mncs",
+                         successor["inputs"]["tools/native_image/binary64.mncs"]])
+        self.assertEqual({k: v["guards"] for k, v in successor["cases"].items()},
+                         dict(unit_scale=3, unit_divisor=3, large_product=2, large_quotient=3,
+                              unit_product=3, unrelated_ratio=4))
         cases = report["cases"]
+        self.assertFalse(cases.keys() & successor["cases"].keys())
+        rows = dict(list(cases.items())[:3])
+        rows.update(successor["cases"])
+        rows.update(cases)
+        self.assertEqual(gen9.digest((json.dumps(rows, indent=2) + "\n").encode()),
+                         successor["direct_and_raw"])
+        self.assertEqual(sum(v["runs"] for v in rows.values()), 12641)
+        self.assertEqual(sum(v["traps"] for v in rows.values()), 2675)
+        project = successor["project"]
+        self.assertEqual(project["parent"], child["parent"])
+        self.assertEqual(project["target"], combined["project"]["target"])
+        self.assertIn(project["translation_unit"], (gen9.ROOT / "tools/native_image/link_standalone.sh").read_text())
+        self.assertEqual(project["closure"][-len(child["closure"])+1:-1], child["closure"][2:])
+        self.assertEqual(project["closure"][-1], ["31_binary64_source.mncs",
+                         successor["inputs"]["tools/native_image/binary64_source.mncs"]])
+        replay = [v for k, v in rows.items() if k not in ("diamond_safe", "diamond_unknown", "swapped")]
+        self.assertEqual(successor["results"], dict(cases=len(replay), wrong_pins=len(replay),
+            runs=sum(v["runs"] for v in replay), traps=sum(v["traps"] for v in replay),
+            raw_parity=True, extra_rejections=7))
         matrix = {}
         for predicate in range(6):
             for reverse in (0, 1):

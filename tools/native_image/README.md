@@ -722,6 +722,15 @@ two magnitudes at most one, multiplication by a magnitude at most one, and
 division by a magnitude at least one. Zero and subnormal inputs remain
 possible in the small-magnitude class. No reassociation or fusion is used.
 
+A successful self-division produces exactly one. A successful product of
+two magnitudes at least one retains that lower bound, as does dividing
+such a magnitude by a magnitude at most one. These facts are available
+to later instructions only. The division still checks both signed zeros,
+and an overflowing intermediate product still traps before its reciprocal.
+The [magnitude replay](../../evidence/gen10-native/binary64-magnitude.json)
+records six additional cases and identical emitter binaries from the
+checkout and subnormal producers.
+
 A comparison against a constant of magnitude at least one can establish
 that bound for the selected divisor. For example,
 `1.0 / select(a >= 1.0, a, 1.0)` needs only the input check. Both arms

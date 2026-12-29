@@ -118,7 +118,11 @@ fn operation(s: native.Code, x: bc.InstrDef, p: bc.VmProgram, begin: u64, at: u6
         || (op == 3 && (small(a) || small(b))) || (op == 4 && b >= 3);
     let bounded: bool = (op == 2 && x.src0 == x.src1) || (op == 3 && small(a) && small(b))
         || (op == 4 && small(a) && b >= 3);
-    let tag: byte = select(bounded,2,1) as byte;
+    // These facts apply only after this operation succeeds. In particular
+    // x/x still checks both signed zeros and a large product can overflow.
+    let unit: bool = op == 4 && x.src0 == x.src1;
+    let large: bool = (op == 3 && a >= 3 && b >= 3) || (op == 4 && a >= 3 && small(b));
+    let tag: byte = select(unit || (bounded && large),4,select(large,3,select(bounded,2,1))) as byte;
     if safe { return native.save_scalar(body,x.dst,tag); }
     return native.save_scalar(finite(body),x.dst,tag);
 }

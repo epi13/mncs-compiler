@@ -50,6 +50,10 @@ def request(source, name, pin):
 
 def qualify(root, constructor, raw):
     cases = json.loads((ROOT / "evidence/gen10-native/constructor-binary64.json").read_bytes())["cases"]
+    additions = json.loads((ROOT / "evidence/gen10-native/binary64-magnitude.json").read_bytes())["cases"]
+    if cases.keys() & additions.keys():
+        raise ValueError("successor overwrote a historical case")
+    cases.update(additions)
     seen = set()
     runs = traps = 0
 

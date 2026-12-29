@@ -26,8 +26,19 @@ def computed(a, b):
     return value < 1 if math.isfinite(value) else math.nan
 
 
+def checked_inverse(x):
+    # The intermediate result traps before an inverse could hide overflow.
+    return 1. / x if math.isfinite(x) else math.nan
+
+
 # Number of exponent tests, including all input checks.
 CASES = {
+    "unit_scale": (lambda a, b: (a / a) * b, 2, 3),
+    "unit_divisor": (lambda a, b: b / (a / a), 2, 3),
+    "large_product": (lambda a: checked_inverse(a * a) if a >= 1 else a, 1, 2),
+    "large_quotient": (lambda a, b: b / (2. / (a / a)), 2, 3),
+    "unit_product": (lambda a, b: b / ((a / a) * 1.), 2, 3),
+    "unrelated_ratio": (lambda a, b: checked_inverse(a / b), 2, 4),
     "lazy": (lambda a: 1. / a if a >= 1 else 1., 1, 1),
     "fallthrough": (lambda a: 1. if 1 > a else 1. / a, 1, 1),
     "unguarded_join": (lambda a: 1. / a, 1, 2),
