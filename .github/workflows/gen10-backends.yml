@@ -111,6 +111,8 @@ jobs:
         run: python3 compiler/bootstrap/gen10/check_access_success.py bootstrap/target/debug/mncs
       - name: Verify converted project arithmetic and span guards
         run: python3 compiler/bootstrap/gen10/check_guard_audit.py bootstrap/target/debug/mncs
+      - name: Compare bounded grid lookup with all-pairs neighborhoods
+        run: python3 compiler/bootstrap/gen10/check_grid.py bootstrap/target/debug/mncs
       - name: Verify finite guards, subnormal arithmetic and square bounds
         run: python3 compiler/bootstrap/gen10/check_finite_guards.py bootstrap/target/debug/mncs
       - name: Verify guarded loop arithmetic and bounds

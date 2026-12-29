@@ -1,0 +1,33 @@
+mncs 0.19;
+module mncs.spatial.grid;
+
+// Row-major 16 by 16 cells. Input position is the stable lane identifier.
+record Grid { offsets: [u64; 257], lanes: [u64; 1024] }
+record Scatter { cursors: [u64; 257], lanes: [u64; 1024] }
+
+fn build(cells: [u64; up_to 1024]) -> (result: Grid) {
+    iterate i over cells carrying counts: [u64; 257] = [0; 257] {
+        let cell: u64 = cells[i];
+        // A cell outside 0..255 must trap, including u64::MAX.
+        let end: u64 = cell + 1;
+        next counts = replace(counts, end, counts[end] + 1);
+    }
+    iterate j up_to 256 carrying offsets: [u64; 257] = counts {
+        next offsets = replace(offsets, j + 1, offsets[j] + offsets[j + 1]);
+    }
+    iterate k over cells carrying state: Scatter = Scatter { cursors: offsets, lanes: [0; 1024] } {
+        let key: u64 = cells[k];
+        let slot: u64 = state.cursors[key];
+        next state = Scatter {
+            cursors: replace(state.cursors, key, slot + 1),
+            lanes: replace(state.lanes, slot, k)
+        };
+    }
+    return Grid { offsets: offsets, lanes: state.lanes };
+}
+
+fn grid_query(grid: Grid, cell: u64) -> (result: [u64; up_to 1024]) {
+    let first: u64 = grid.offsets[cell];
+    let last: u64 = grid.offsets[cell + 1];
+    return grid.lanes[first..last];
+}

@@ -1,0 +1,36 @@
+mncs 0.19;
+module pressure.spatial;
+use mncs.spatial.grid as grid;
+
+// On the integer lattice, squared distance < 2 includes only the same
+// cell and its four orthogonal neighbors. Exclude this lane exactly once.
+fn population(g: grid.Grid, cell: u64, include: bool) -> (result: u64) {
+    if include { return grid.grid_query(g, cell).len; }
+    return 0;
+}
+
+fn count_lane(g: grid.Grid, cell: u64) -> (result: u64) {
+    let same: u64 = grid.grid_query(g, cell).len - 1;
+    let west: u64 = population(g, cell -% 1, (cell & 15) != 0);
+    let east: u64 = population(g, cell +% 1, (cell & 15) != 15);
+    let north: u64 = population(g, cell -% 16, cell >= 16);
+    let south: u64 = population(g, cell +% 16, cell < 240);
+    return same + west + east + north + south;
+}
+
+fn probe_counts() -> (result: u64) {
+    let g: grid.Grid = grid.build([0, 1, 85, 153]);
+    return ((count_lane(g, 0) * 31) + count_lane(g, 1)) * 31 + count_lane(g, 153);
+}
+
+fn neighbors(cells: [u64; up_to 1024]) -> (result: [u64; up_to 1024]) {
+    let g: grid.Grid = grid.build(cells);
+    iterate i over cells carrying counts: [u64; 1024] = [0; 1024] {
+        next counts = replace(counts, i, count_lane(g, cells[i]));
+    }
+    return counts[0..cells.len];
+}
+
+fn query(cells: [u64; up_to 1024], cell: u64) -> (result: [u64; up_to 1024]) {
+    return grid.grid_query(grid.build(cells), cell);
+}

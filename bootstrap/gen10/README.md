@@ -1273,3 +1273,38 @@ All six successful runs must produce the same one-source plan. Reversing
 two roots or changing the selected module's bytes must invalidate both
 entries. Restoring the source must hit both. With no selected or fallback
 hash source, admission must fail without publishing a plan.
+
+## Bounded spatial queries
+
+For Engine ENG-PRESSURE-0015, use `--library bootstrap/gen10/library` and
+`use mncs.spatial.grid as grid;`. The [module](library/spatial/grid.mncs)
+has no host dependencies or grants.
+
+- `build(cells: [u64; up_to 1024]) -> (result: Grid)` takes one cell ID
+  per lane. For the 16 by 16 lattice use `16 * y + x` after checking each
+  coordinate is in 0..15. An invalid coordinate pair can alias a valid ID.
+- `grid_query(grid: Grid, cell: u64) -> (result: [u64; up_to 1024])`
+  returns original lane indices in increasing order, including all lanes
+  at coincident positions. Empty cells return an empty view. Cell IDs
+  above 255 trap in both functions. Only query grids returned by build.
+
+Build counts into shifted offsets, computes a prefix sum, then scatters
+in input order using separate cursors. Each lane appears exactly once.
+Rebuild after moving or reordering lanes. A query reads two offsets and
+slices the packed lanes. This describes logical operations. Backend costs
+for copying immutable arrays or materializing slices may differ.
+
+[The consumer](grid_probe.mncs) counts neighbors at squared distance
+less than two using the center and four orthogonal cells. This equivalence
+requires integer coordinates. The four-lane example from mncs-engine
+67c65ba returns 992. Run the independent all-pairs comparison with
+
+```sh
+python3 bootstrap/gen10/check_grid.py /path/to/mncs
+```
+
+On research bytecode, 1,024 evenly distributed lanes yielded 18,432
+directed neighbors excluding self, versus 1,047,552 possible ordered
+pairs. All lanes in one cell yielded all 1,047,552 neighbors. These
+are result counts, not timing measurements. The module does not change
+Engine's production simulation or supply a general unbounded map.
