@@ -51,10 +51,17 @@ git apply ../compiler/bootstrap/gen10/owned-admission.patch
 ../compiler/bootstrap/gen10/check-linux.sh ../mncs-stdlib/library
 ```
 
-The script runs both live provider regressions and uses the rebuilt
+The script runs three live provider regressions and uses the rebuilt
 debug CLI for the MNCS probe. Only /usr/bin/printf is granted to MNCS.
 The probe requires Exited, containment, exact bytes, a successful exit
 code, launcher reap and cleanup. Installed runners require a rebuild.
+
+Concurrent observers serialize finalization per child. The final status
+includes bytes drained after exit, so an 8192-byte limit accepts exactly
+8192 bytes and reports OutputExhausted for 8193. Both waiters and a later
+observer must see the same retained prefix and truncation flag. The final
+observation takes ownership of the drained buffers. Starting another child
+skips copying retained terminal output during registry maintenance.
 
 The Linux service first runs /usr/bin/cat on a fresh 0600 FIFO under
 the operator's private /run/user/UID directory. The provider waits for

@@ -1,6 +1,37 @@
 --- a/crates/mncs-model/src/process_runtime.rs
 +++ b/crates/mncs-model/src/process_runtime.rs
-@@ -515,6 +515,60 @@
+@@ -269,6 +269,7 @@
+     cancellation_started: Mutex<Option<Instant>>,
+     timed_out: Mutex<bool>,
+     output_exhausted: Mutex<bool>,
++    observation_lock: Mutex<()>,
+     finalized: Mutex<Option<ProcessObservation>>,
+     provider_ready: AtomicBool,
+     active_slots: Arc<AtomicUsize>,
+@@ -366,7 +367,8 @@
+             *lock(&managed.timed_out) = true;
+             let _ = request_managed_cancel(&managed);
+         }
+-        if *lock(&managed.cancellation_requested)
++        let cancelling = *lock(&managed.cancellation_requested);
++        if cancelling
+             && lock(&managed.cancellation_started)
+                 .is_some_and(|started| started.elapsed() >= TERMINATE_GRACE)
+             && lock(&managed.finalized).is_none()
+@@ -461,7 +463,11 @@
+         // established. Unknown cleanup state is never silently discarded.
+         let snapshot = lock(&self.executions).values().cloned().collect::<Vec<_>>();
+         for process in snapshot {
+-            let _ = observe_managed(&process);
++            // Cached terminal captures can span megabytes. Slot accounting
++            // only needs to advance executions still awaiting cleanup.
++            if lock(&process.finalized).is_none() {
++                let _ = observe_managed(&process);
++            }
+         }
+         let mut executions = lock(&self.executions);
+         while self.registry_slots.load(Ordering::Acquire) >= MAX_RETAINED_EXECUTIONS {
+@@ -515,6 +521,60 @@
      }
  }
 
@@ -61,7 +92,7 @@
  fn start_systemd_process(
      unit: &str,
      request: &OwnedProcessRequest,
-@@ -538,15 +592,21 @@
+@@ -538,15 +598,21 @@
                  "the explicit-environment launcher is unavailable".to_owned(),
              )
          })?;
@@ -83,7 +114,13 @@
                  &format!(
                      "--working-directory={}",
                      request
-@@ -647,20 +707,24 @@
+@@ -642,25 +708,30 @@
+             cancellation_started: Mutex::new(None),
+             timed_out: Mutex::new(false),
+             output_exhausted: Mutex::new(false),
++            observation_lock: Mutex::new(()),
+             finalized: Mutex::new(None),
+             provider_ready: AtomicBool::new(false),
              active_slots,
              slot_released: AtomicBool::new(false),
          };
@@ -111,7 +148,17 @@
                  return Ok(managed);
              }
              thread::sleep(REAP_POLL);
-@@ -746,13 +810,6 @@
+@@ -737,6 +808,9 @@
+ }
+
+ fn observe_managed(process: &ManagedProcess) -> Result<ProcessObservation, ProcessRuntimeError> {
++    // Only one observer may drain the readers and publish the terminal
++    // snapshot. Other children have their own independent observation lock.
++    let _observer = lock(&process.observation_lock);
+     if let Some(observation) = lock(&process.finalized).clone() {
+         return Ok(observation);
+     }
+@@ -746,13 +820,6 @@
              *lock(&process.cgroup) = Some(path);
          }
      }
@@ -125,7 +172,55 @@
      let cgroup = lock(&process.cgroup).clone();
      let mut raw = cgroup.as_deref().map(read_cgroup_observations);
      // systemd retains the unit's peak value after it removes the transient
-@@ -1181,6 +1238,80 @@
+@@ -851,6 +918,14 @@
+     };
+     if terminal {
+         if let Some(status) = exit_status {
++            process.reader_stop.store(true, Ordering::Release);
++            join_reader(&process.stdout_reader);
++            join_reader(&process.stderr_reader);
++            join_reader(&process.stdin_writer);
++            // The final read can cross the limit after try_wait. Include
++            // both drained streams in the status and the retained evidence.
++            let output_exhausted = lock(&process.stdout).exceeded || lock(&process.stderr).exceeded;
++            *lock(&process.output_exhausted) = output_exhausted;
+             let terminal_status = if !provider_ready {
+                 ProcessLifecycleStatus::Unknown
+             } else if output_exhausted {
+@@ -864,10 +939,6 @@
+             } else {
+                 ProcessLifecycleStatus::Exited
+             };
+-            process.reader_stop.store(true, Ordering::Release);
+-            join_reader(&process.stdout_reader);
+-            join_reader(&process.stderr_reader);
+-            join_reader(&process.stdin_writer);
+             let observation = make_observation(
+                 process,
+                 status,
+@@ -910,8 +981,8 @@
+     tree_empty: Option<bool>,
+     status: ProcessLifecycleStatus,
+ ) -> ProcessObservation {
+-    let stdout = lock(&process.stdout);
+-    let stderr = lock(&process.stderr);
++    let mut stdout = lock(&process.stdout);
++    let mut stderr = lock(&process.stderr);
+     let output_exhausted = *lock(&process.output_exhausted);
+     let deadline_exceeded = *lock(&process.timed_out);
+     let cancellation_requested = *lock(&process.cancellation_requested);
+@@ -919,8 +990,8 @@
+     ProcessObservation {
+         status,
+         exit_code: exit.code(),
+-        stdout: stdout.bytes.clone(),
+-        stderr: stderr.bytes.clone(),
++        stdout: std::mem::take(&mut stdout.bytes),
++        stderr: std::mem::take(&mut stderr.bytes),
+         stdout_truncated: stdout.exceeded,
+         stderr_truncated: stderr.exceeded,
+         output_exhausted,
+@@ -1181,6 +1252,113 @@
          }
      }
 
@@ -200,6 +295,39 @@
 +            assert!(result.stderr.is_empty());
 +            assert!(result.containment_supported && result.launcher_reaped);
 +            assert_eq!(result.cleanup_complete, Some(true));
++        }
++    }
++
++    #[cfg(target_os = "linux")]
++    #[test]
++    #[ignore = "requires live user systemd and cgroup v2"]
++    fn concurrent_reaps_retain_one_drained_capture() {
++        let runtime = ProcessRuntime::new();
++        for overflow in [false, true] {
++            let mut job = request("/usr/bin/cat", &[], 10000);
++            job.process.stdin = vec![0x5a; 8192 + usize::from(overflow)];
++            job.process.stdout_limit = 8192;
++            let (handle, _) = runtime.start(job).unwrap();
++            let result = thread::scope(|scope| {
++                let a = scope.spawn(|| runtime.wait(&handle).unwrap());
++                let b = runtime.wait(&handle).unwrap();
++                assert_eq!(a.join().unwrap(), b);
++                b
++            });
++            let expected = if overflow {
++                ProcessLifecycleStatus::OutputExhausted
++            } else {
++                ProcessLifecycleStatus::Exited
++            };
++            assert_eq!(result.status, expected);
++            assert_eq!(result.output_exhausted, overflow);
++            assert_eq!(result.stdout_truncated, overflow);
++            assert_eq!(result.stdout, vec![0x5a; 8192]);
++            assert_eq!(result.cleanup_complete, Some(true));
++            assert_eq!(runtime.observe(&handle).unwrap(), result);
++            let managed = runtime.lookup(&handle).unwrap();
++            assert_eq!(lock(&managed.stdout).bytes.capacity(), 0);
++            assert_eq!(lock(&managed.stderr).bytes.capacity(), 0);
 +        }
 +    }
 +
