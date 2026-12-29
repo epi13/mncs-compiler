@@ -1,0 +1,176 @@
+mncs 0.19;
+
+// A and B are byte planes. Each checked SSA instruction is a triple:
+// 1 add, 2 multiply, 3 literal. Registers 0,1 are the two inputs.
+// A zero opcode is never valid. The last destination is the export.
+module mncs.compiler.gpu_map.v1;
+
+fn evaluate(code: [byte; up_to 24], a: u64, b: u64) -> (result: u64) {
+    if code.len == 0 || code.len % 3 != 0 { return 16777216; }
+    let init: [u64; 10] = [a,b,0,0,0,0,0,0,0,0];
+    iterate i up_to 8 carrying regs: [u64; 10] = init {
+        let pos: u64 = i * 3;
+        let base: u64 = select(pos < code.len, pos, 0);
+        let kind: u64 = code[base] as u64;
+        let x: u64 = code[base + 1] as u64;
+        let y: u64 = code[base + 2] as u64;
+        let valid: bool = (kind == 3 && y == 0) || ((kind == 1 || kind == 2) && x < i + 2 && y < i + 2);
+        let left: u64 = regs[select(x < i + 2, x, 0)];
+        let right: u64 = regs[select(y < i + 2, y, 0)];
+        let value: u64 = select(kind == 3, x, select(kind == 1, left + right, left * right));
+        let failed: bool = regs[i + 1] >= 16777216 || !valid || value >= 16777216;
+        next regs = replace(regs, i + 2, select(failed, 16777216, value));
+    }
+    return regs[1 + code.len / 3];
+}
+
+// All operations are monotone over unsigned operands. Bound every
+// intermediate on the entire input domain before lowering to u32 / highp.
+fn valid_code(code: [byte; up_to 24]) -> (result: bool) {
+    return evaluate(code, 255, 255) < 16777216;
+}
+
+fn cpu(code: [byte; up_to 24], packet: [byte; up_to 4096]) -> (result: [byte; up_to 1024]) {
+    if !valid_code(code) || packet.len == 0 { return []; }
+    let n: u64 = packet[0] as u64;
+    let count: u64 = n * n;
+    if n == 0 || n > 32 || packet.len != 1 + 2 * count { return []; }
+    let a: [byte; up_to 4096] = packet[1..1 + count];
+    iterate i over a carrying out: [byte; 1024] = [0; 1024] {
+        let value: u64 = evaluate(code, a[i] as u64, packet[1 + count + i] as u64);
+        let clamped: u64 = select(value > 255, 255, value);
+        next out = replace(out, i, clamped as byte);
+    }
+    return out[0..count];
+}
+
+fn op(words: u64, opcode: u64) -> (result: u64) {
+    return words * 65536 + opcode;
+}
+
+fn literal(code: [byte; up_to 24], i: u64) -> (result: u64) {
+    if i * 3 >= code.len { return 0; }
+    return code[i * 3 + 1] as u64;
+}
+
+// Each instruction has the same five-word shape. Pad unused slots with
+// add-zero operations, then clamp only the exported value at the byte ABI.
+fn instruction(code: [byte; up_to 24], i: u64) -> (result: [u64; 5]) {
+    let pos: u64 = i * 3;
+    if pos >= code.len { return [op(5,128),3,42+i,12,12]; }
+    if code[pos] == 3 { return [op(5,128),3,42+i,60+i,12]; }
+    let opcode: u64 = select(code[pos] == 1, 128, 132);
+    return [op(5,opcode),3,42+i,40+(code[pos+1] as u64),40+(code[pos+2] as u64)];
+}
+
+fn lower(code: [byte; up_to 24]) -> (result: [u64; up_to 512]) {
+    if !valid_code(code) { return []; }
+    let exported: u64 = 41 + code.len / 3;
+    let slot0: [u64; 5] = instruction(code, 0);
+    let slot1: [u64; 5] = instruction(code, 1);
+    let slot2: [u64; 5] = instruction(code, 2);
+    let slot3: [u64; 5] = instruction(code, 3);
+    let slot4: [u64; 5] = instruction(code, 4);
+    let slot5: [u64; 5] = instruction(code, 5);
+    let slot6: [u64; 5] = instruction(code, 6);
+    let slot7: [u64; 5] = instruction(code, 7);
+    return [
+        119734787,65536,0,96,0,
+        op(2,17),1, // Shader
+        op(3,14),0,1, // Logical GLSL450
+        op(6,15),5,20,1852399981,0,10, // GLCompute main
+        op(6,16),20,17,1,1,1,
+        op(4,71),10,11,28, // GlobalInvocationId
+        op(4,71),6,6,4, // ArrayStride
+        op(5,72),7,0,35,0,
+        op(3,71),7,3, // BufferBlock
+        op(4,71),11,34,0,
+        op(4,71),11,33,0,
+        op(2,19),1, op(3,33),2,1,
+        op(4,21),3,32,0, op(4,23),4,3,3,
+        op(4,32),5,1,4, op(3,29),6,3,
+        op(3,30),7,6, op(4,32),8,2,7,
+        op(4,32),9,2,3,
+        op(4,59),5,10,1, op(4,59),8,11,2,
+        op(4,43),3,12,0, op(4,43),3,13,1,
+        op(4,43),3,14,255, op(2,20),15,
+        op(4,43),3,60,literal(code,0),
+        op(4,43),3,61,literal(code,1),
+        op(4,43),3,62,literal(code,2),
+        op(4,43),3,63,literal(code,3),
+        op(4,43),3,64,literal(code,4),
+        op(4,43),3,65,literal(code,5),
+        op(4,43),3,66,literal(code,6),
+        op(4,43),3,67,literal(code,7),
+        op(5,54),1,20,0,2, op(2,248),21,
+        op(4,61),4,22,10, op(5,81),3,23,22,0, // cell
+        op(6,65),9,24,11,12,12, op(4,61),3,25,24, // n
+        op(5,132),3,26,25,25, // n*n
+        op(5,128),3,27,23,13, op(5,128),3,28,27,26,
+        op(5,128),3,29,28,26, // destination offset
+        op(6,65),9,30,11,12,27, op(4,61),3,40,30,
+        op(6,65),9,31,11,12,28, op(4,61),3,41,31,
+        slot0[0],slot0[1],slot0[2],slot0[3],slot0[4],
+        slot1[0],slot1[1],slot1[2],slot1[3],slot1[4],
+        slot2[0],slot2[1],slot2[2],slot2[3],slot2[4],
+        slot3[0],slot3[1],slot3[2],slot3[3],slot3[4],
+        slot4[0],slot4[1],slot4[2],slot4[3],slot4[4],
+        slot5[0],slot5[1],slot5[2],slot5[3],slot5[4],
+        slot6[0],slot6[1],slot6[2],slot6[3],slot6[4],
+        slot7[0],slot7[1],slot7[2],slot7[3],slot7[4],
+        op(5,172),15,50,exported,14, op(6,169),3,51,50,14,exported,
+        op(6,65),9,54,11,12,29, op(3,62),54,51,
+        op(1,253), op(1,56)
+    ];
+}
+
+// Emit the same register program for the VC4 fragment stage. Each line
+// has 13 ASCII bytes: "float c=a+b; " or "float c=123.;".
+fn statement(code: [byte; up_to 24], i: u64) -> (result: [byte; 13]) {
+    let offset: u64 = i * 3;
+    let name: byte = (99 + i) as byte;
+    let x: u64 = code[offset + 1] as u64;
+    let y: u64 = code[offset + 2] as u64;
+    if code[offset] == 3 {
+        return [102,108,111,97,116,32,name,61,(48+x/100) as byte,(48+x/10%10) as byte,(48+x%10) as byte,46,59];
+    }
+    let symbol: u64 = select(code[offset] == 1, 43, 42);
+    return [102,108,111,97,116,32,name,61,(97+x) as byte,symbol as byte,(97+y) as byte,59,32];
+}
+
+fn gles(code: [byte; up_to 24]) -> (result: [byte; up_to 128]) {
+    if !valid_code(code) { return []; }
+    let n: u64 = code.len / 3;
+    iterate i up_to 8 carrying output: [byte; 128] = [32; 128] {
+        let line: [byte; 13] = statement(code, select(i < n, i, 0));
+        iterate j up_to 13 carrying partial: [byte; 128] = output {
+            next partial = replace(partial, i * 13 + j, line[j]);
+        }
+        next output = partial;
+    }
+    let end: u64 = n * 13;
+    let p: [byte; 128] = replace(output, end, 115);
+    let q: [byte; 128] = replace(p, end+1, 61);
+    let r: [byte; 128] = replace(q, end+2, (98+n) as byte);
+    let done: [byte; 128] = replace(r, end+3, 59);
+    return done[0..end+4];
+}
+
+// Fixed five-byte projection of each checked instruction. Keep actual
+// operator spelling until this boundary. "lit" carries the unsigned byte.
+fn select_ops(rows: [byte; up_to 40]) -> (result: [byte; up_to 24]) {
+    if rows.len == 0 || rows.len % 5 != 0 { return []; }
+    iterate i up_to 8 carrying out: [byte; 24] = [0; 24] {
+        let p: u64 = select(i * 5 < rows.len, i * 5, 0);
+        let add: bool = rows[p] == 97 && rows[p+1] == 100 && rows[p+2] == 100;
+        let mul: bool = rows[p] == 109 && rows[p+1] == 117 && rows[p+2] == 108;
+        let lit: bool = rows[p] == 108 && rows[p+1] == 105 && rows[p+2] == 116;
+        let tag: u64 = select(add, 1, select(mul, 2, select(lit, 3, 0)));
+        let a: [byte; 24] = replace(out, i*3, tag as byte);
+        let b: [byte; 24] = replace(a, i*3+1, rows[p+3]);
+        next out = replace(b, i*3+2, rows[p+4]);
+    }
+    let code: [byte; up_to 24] = out[0..rows.len/5*3];
+    if !valid_code(code) { return []; }
+    return code;
+}

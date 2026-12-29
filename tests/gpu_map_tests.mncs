@@ -1,0 +1,21 @@
+mncs 0.19;
+module mncs.compiler.tests.gpu_map;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.gpu_map.v1 as gpu;
+
+test map_rejects_unrepresentable_programs() -> (result: TestResult) {
+    let sub: [byte; up_to 24] = gpu.select_ops([115,117,98,0,1]);
+    return from_assertion(equals_bool(true, sub.len == 0 && !gpu.valid_code([])
+        && !gpu.valid_code([1,0,2]) && !gpu.valid_code([3,1,1])
+        && !gpu.valid_code([2,0,0,2,2,2]), 12501));
+}
+
+test map_emits_two_backends() -> (result: TestResult) {
+    let code: [byte; up_to 24] = gpu.select_ops([97,100,100,0,1,108,105,116,3,0,109,117,108,2,3]);
+    let words: [u64; up_to 512] = gpu.lower(code);
+    let text: [byte; up_to 128] = gpu.gles(code);
+    let value: [byte; up_to 1024] = gpu.cpu(code,[1,40,60]);
+    return from_assertion(equals_bool(true, words[0] == 119734787 && text.len == 43
+        && gpu.evaluate(code, 1, 4) == 15 && value[0] == 255, 12502));
+}
