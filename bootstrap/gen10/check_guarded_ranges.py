@@ -321,3 +321,20 @@ reads = Counter((r["subject"].split("::")[1], r["status"]) for r in json.loads(r
 assert reads == Counter([(name, "PASS") for name in ("combined", "reversed", "separate")] +
                         [(name, "UNKNOWN") for name in ("either", "wrong_field", "wrong_base", "too_short")]), reads
 print("Verified compound argument guards and four independent negative controls")
+
+arity = Path(__file__).with_name("guarded_arity.mncs")
+reply = subprocess.run([sys.argv[1], "verify", arity], capture_output=True, timeout=90)
+assert reply.returncode == 1, reply.stderr
+expected = Counter()
+for kind, safe, unsafe in (
+    ("sequence-index-bounds", "narrow explicit_min allowed last", "count_only short_arm foreign_arm"),
+    ("integer-overflow", "last", "foreign_last too_far"),
+    ("view-range-valid", "suffix", "suffix_short"),
+):
+    for status, names in (("PASS", safe), ("UNKNOWN", unsafe)):
+        for name in names.split():
+            expected[name, kind, status] += 1
+got = Counter((r["subject"].split("::")[1], r["obligation"].split(":")[-2], r["status"])
+              for r in json.loads(reply.stdout))
+assert got == expected, (got - expected, expected - got)
+print("Verified alternative arities, suffixes and checked length subtraction")

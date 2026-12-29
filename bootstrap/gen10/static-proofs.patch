@@ -250,7 +250,7 @@
                                      });
                                  let total_by_semantics = matches!(
                                      intent,
-@@ -634,13 +726,19 @@
+@@ -634,13 +726,27 @@
                                          operand_type,
                                          operator,
                                          op_intent,
@@ -263,6 +263,14 @@
 +                                    None
 +                                } else {
 +                                    ordered_unsigned_arithmetic(body, block, operation, namespace, &function.name)
++                                        .or_else(|| {
++                                            let BodyOperationKind::Integer { operator, operand_type, .. } = &operation.kind else { return None };
++                                            if operator != "sub" || operand_type.signed || operand_type.bits != 64 { return None; }
++                                            let length = defining_op(block, operation.operands.first()?)?;
++                                            let BodyOperationKind::SequenceLength { bound } = &length.kind else { return None };
++                                            guarded_sequence_access(self, body, block, operation_index, operation, bound,
++                                                body_ranges, &body_sequence_bounds, namespace, &function.name)
++                                        })
 +                                        .or_else(|| excludes_hazard(body, block, operation, Hazard::ArithmeticOverflow, namespace, &function.name))
 +                                };
                                  let discharged = bounded_counter_step
@@ -272,7 +280,7 @@
                                  let requirement = requirement_id("integer-overflow", &subject);
                                  obligations.push(ObligationRecord {
                                      schema_version: OBLIGATION_SCHEMA_VERSION.to_owned(),
-@@ -656,6 +754,14 @@
+@@ -656,6 +762,14 @@
                                          "language-bounded-iteration-counter-decrement".to_owned()
                                      } else if total_by_semantics {
                                          format!("language-explicit-{intent:?}-semantics")
@@ -287,7 +295,7 @@
                                      } else if range_discharged {
                                          "language-range-arithmetic-sound".to_owned()
                                      } else {
-@@ -668,7 +774,8 @@
+@@ -668,7 +782,8 @@
                                              assumption_id(namespace, assumption)
                                          })
                                          .collect(),
@@ -297,7 +305,7 @@
                                      freshness: if discharged {
                                          EvidenceFreshness::Current
                                      } else {
-@@ -1264,18 +1371,171 @@
+@@ -1264,18 +1379,171 @@
  ///   the precise interval when it fits the destination, else the full
  ///   destination — execution past a checked operation implies no trap fired,
  ///   so the destination bound always holds downstream;
@@ -478,7 +486,7 @@
      let mut ranges: BTreeMap<String, (i128, i128)> = BTreeMap::new();
      let mut pinned: BTreeSet<String> = BTreeSet::new();
      let mut def_counts: BTreeMap<String, usize> = BTreeMap::new();
-@@ -1290,7 +1550,10 @@
+@@ -1290,7 +1558,10 @@
          for parameter in &block.parameters {
              pinned.insert(parameter.id.clone());
              if let Some(bounds) = scalar_value_bounds(&parameter.ty) {
@@ -490,7 +498,7 @@
              }
          }
      }
-@@ -1315,9 +1578,62 @@
+@@ -1315,9 +1586,62 @@
              }
          }
      }
@@ -554,7 +562,7 @@
                  crate::body::BodyOperationKind::Constant { value, ty } => {
                      for result in &operation.results {
                          if pinned.contains(&result.id) {
-@@ -1352,13 +1668,55 @@
+@@ -1352,13 +1676,55 @@
                          }
                      }
                  }
@@ -612,7 +620,7 @@
                          operator,
                          operation
                              .operands
-@@ -1392,10 +1750,33 @@
+@@ -1392,10 +1758,33 @@
              }
          }
      }
@@ -648,7 +656,7 @@
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1788,80 @@
+@@ -1407,6 +1796,80 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
@@ -729,7 +737,7 @@
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -1443,7 +1898,7 @@
+@@ -1443,7 +1906,7 @@
          return false;
      }
      let dest = integer_bounds(*operand_type);
@@ -738,7 +746,7 @@
          operator,
          operation
              .operands
-@@ -1482,12 +1937,8 @@
+@@ -1482,12 +1945,8 @@
  /// Push the explicit checked-division obligations for one scalar `div`/`mod`
  /// operation (ENG-PRESSURE-0008):
  ///
@@ -753,7 +761,7 @@
  ///
  /// Both obligations carry canonical digest-bound identities through the
  /// existing constructors, record the same function assumptions as every
-@@ -1506,6 +1957,7 @@
+@@ -1506,6 +1965,7 @@
      operation: &crate::BodyOperation,
      operand_type: &crate::IntegerType,
      body_constants: &BTreeMap<String, (i128, crate::IntegerType)>,
@@ -761,7 +769,7 @@
  ) {
      let assumptions: Vec<SemanticId> = function
          .assumptions
-@@ -1522,7 +1974,15 @@
+@@ -1522,7 +1982,15 @@
          .first()
          .and_then(|operand| body_constants.get(operand))
          .copied();
@@ -778,7 +786,7 @@
      push_single_obligation(
          obligations,
          function_identity,
-@@ -1530,7 +1990,11 @@
+@@ -1530,7 +1998,11 @@
          subject,
          "divisor-nonzero",
          divisor_nonzero,
@@ -791,7 +799,7 @@
          "runtime-checked-division",
          Some("retain the zero-divisor runtime guard"),
      );
-@@ -1538,7 +2002,7 @@
+@@ -1538,7 +2010,7 @@
          // Signed minimum for this width; only `MIN / -1` (and, by the same
          // conservative rule, `MIN % -1`) can overflow.
          let minimum = -(1_i128 << (operand_type.bits.saturating_sub(1)));
@@ -800,7 +808,7 @@
              && divisor.is_some_and(|(value, _)| {
                  value != -1 || dividend.is_some_and(|(dividend, _)| dividend != minimum)
              });
-@@ -1548,8 +2012,12 @@
+@@ -1548,8 +2020,12 @@
              &assumptions,
              subject,
              "signed-division-overflow",
@@ -815,7 +823,7 @@
              "runtime-checked-signed-division",
              Some("retain the signed-division-overflow runtime guard"),
          );
-@@ -2148,7 +2616,38 @@
+@@ -2148,7 +2624,38 @@
      }
 
      #[test]
@@ -854,7 +862,7 @@
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
              .body
-@@ -2171,8 +2670,8 @@
+@@ -2171,8 +2678,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -865,7 +873,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2747,3397 @@
+@@ -2248,3 +2755,3438 @@
          );
      }
  }
@@ -2971,7 +2979,17 @@
 +    let [sequence, index, ..] = args else {
 +        return None;
 +    };
-+    let view = copy || matches!(access.kind, ViewConstruct { .. });
++    // A checked length subtraction consumes the same lower bound as a
++    // suffix slice. Do not apply the prior-index shortcuts to subtraction.
++    let subtract = matches!(access.kind, Integer { .. });
++    let sequence = if subtract {
++        let length = defining_op(use_block, sequence)?;
++        let [source] = length.operands.as_slice() else { return None };
++        if !matches!(&length.kind, SequenceLength { bound: b } if b == bound)
++            || sequences.get(source) != Some(bound) { return None; }
++        source
++    } else { sequence };
++    let view = subtract || copy || matches!(access.kind, ViewConstruct { .. });
 +    // Exact array coercion emits adjacent constant endpoints. Check those
 +    // operands directly without building a control graph or walking all
 +    // element definitions. The caller has matched the source SSA bound.
@@ -3306,6 +3324,35 @@
 +                        continue;
 +                    }
 +                }
++                // In the other polarity at least one alternative holds.
++                // Every leaf must pin this same length. Take the weakest
++                // bound and abandon the inference on any unrelated leaf.
++                if invariant(sequence) && def(term).is_some_and(|op|
++                    matches!(&op.kind, BooleanOp { operator } if operator == if truth { "or" } else { "and" }))
++                {
++                    let alternatives = || {
++                        let mut work = vec![term];
++                        let mut visited = BTreeSet::new();
++                        let mut floor = None;
++                        while let Some(id) = work.pop() {
++                            if !visited.insert(id) { continue; }
++                            let op = def(id)?;
++                            if matches!(&op.kind, BooleanOp { operator } if operator == if truth { "or" } else { "and" }) {
++                                work.extend(&op.operands);
++                                continue;
++                            }
++                            let (predicate, a, b) = compare(id)?;
++                            if !matches!((predicate, truth), ("eq", true) | ("ne", false)) { return None; }
++                            let n = if length(a) { constant(b)? }
++                                else if length(b) { constant(a)? } else { return None };
++                            floor = Some(floor.map_or(n, |v: u64| v.min(n)));
++                        }
++                        floor
++                    };
++                    if let Some(n) = alternatives() {
++                        minimum_length = minimum_length.max(i128::from(n));
++                    }
++                }
 +                if !view {
 +                    if let Some(source) = def(sequence) {
 +                        if let Some((kind, ids)) = returned_length_equality(program, body, b, term, truth, source, bound) {
@@ -3438,7 +3485,9 @@
 +        }
 +        None
 +    };
-+    let proved = if let SequenceCopy { dst_bound: crate::SequenceBound::Exact(cap), .. } = &access.kind {
++    let proved = if subtract {
++        invariant(sequence) && constant(index).is_some_and(|n| i128::from(n) <= minimum_length)
++    } else if let SequenceCopy { dst_bound: crate::SequenceBound::Exact(cap), .. } = &access.kind {
 +        let [dst, offset, _, start, count] = access.operands.as_slice() else { return None };
 +        let upper = |v: &String| {
 +            let &(lo, hi) = ranges.get(v)?;
@@ -3482,7 +3531,7 @@
 +        };
 +        let ordered = hi <= min_end
 +            || start == end
-+            || (length(end) && within(start))
++            || (length(end) && (within(start) || (invariant(sequence) && hi <= minimum_length)))
 +            || guards
 +                .iter()
 +                .any(|&(a, b, _)| endpoint(start, a) && endpoint(end, b));

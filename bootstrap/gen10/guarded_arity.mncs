@@ -1,0 +1,49 @@
+mncs 0.19;
+module audit.arity;
+record C { argv: [byte; up_to 16], n: u64 }
+fn narrow(c: C) -> (result: byte) {
+    if c.n != c.argv.len || (c.argv.len != 5 && c.argv.len != 7) { return 0; }
+    return c.argv[4];
+}
+fn explicit_min(c: C) -> (result: byte) {
+    if c.n != c.argv.len || c.argv.len < 5 || (c.argv.len != 5 && c.argv.len != 7) { return 0; }
+    return c.argv[4];
+}
+fn suffix(c: C) -> (result: u64) {
+    if c.n != c.argv.len || c.argv.len < 3 { return 0; }
+    let v: [byte; up_to 16] = c.argv[2..c.argv.len];
+    return v.len;
+}
+fn suffix_short(c: C) -> (result: u64) {
+    if c.argv.len < 1 { return 0; }
+    let v: [byte; up_to 16] = c.argv[2..c.argv.len];
+    return v.len;
+}
+fn count_only(c: C) -> (result: byte) {
+    if c.n != 5 { return 0; }
+    return c.argv[4];
+}
+fn last(c: C) -> (result: byte) {
+    if c.argv.len == 0 { return 0; }
+    return c.argv[c.argv.len - 1];
+}
+fn allowed(c: C) -> (result: byte) {
+    if c.argv.len == 9 || c.argv.len == 7 || c.argv.len == 5 { return c.argv[4]; }
+    return 0;
+}
+fn short_arm(c: C) -> (result: byte) {
+    if c.argv.len == 7 || c.argv.len == 4 { return c.argv[4]; }
+    return 0;
+}
+fn foreign_arm(c: C, d: C) -> (result: byte) {
+    if c.argv.len == 7 || d.argv.len == 5 { return c.argv[4]; }
+    return 0;
+}
+fn foreign_last(c: C, d: C) -> (result: u64) {
+    if d.argv.len == 0 { return 0; }
+    return c.argv.len - 1;
+}
+fn too_far(c: C) -> (result: u64) {
+    if c.argv.len == 0 { return 0; }
+    return c.argv.len - 2;
+}
