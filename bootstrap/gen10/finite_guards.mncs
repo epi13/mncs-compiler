@@ -294,3 +294,14 @@ fn nested_other(c: bool, x: f64) -> (result: f64) {
     let p: Pair = nested_pair(c, x);
     return 1.0 / p.b;
 }
+
+fn second_value(a: f64, b: f64) -> (result: f64) { return b; }
+fn composed_ratio(c: bool) -> (result: f64) {
+    return 1.0 / second_value(zero_return(c), relay(c));
+}
+fn composed_zero(c: bool) -> (result: f64) {
+    return 1.0 / second_value(relay(c), zero_return(c));
+}
+fn composed_unknown(x: f64, c: bool) -> (result: f64) {
+    return 1.0 / second_value(relay(c), passthrough(x));
+}

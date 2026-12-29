@@ -865,7 +865,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2747,3383 @@
+@@ -2248,3 +2747,3397 @@
          );
      }
  }
@@ -1373,6 +1373,25 @@
 +    let module = callee.identity_namespace(&program.module);
 +    proof.insert(function.clone());
 +    if target.parameters.len() != origin.operands.len() { return None; }
++    // Resolve call-valued arguments once per invocation, before forking
++    // return paths. A fact belongs to this call site and this actual only.
++    let mut arguments = FloatFacts::new();
++    for (param, actual) in target.parameters.iter().zip(&origin.operands) {
++        if let Some(value) = facts.get(actual) {
++            arguments.insert(param.id.clone(), *value);
++        } else if depth < 5 && *remaining > 0
++            && matches!(&param.ty, crate::BodyType::Float(ty) if ty.bits == 64)
++        {
++            let Some(source) = defining_op(block, actual) else { continue };
++            if !matches!(source.kind, Call { .. }) { continue; }
++            *remaining -= 1;
++            if let Some(value) = float_call_range(
++                program, block, source, source, facts, proof, depth + 1, remaining,
++            ) {
++                arguments.insert(param.id.clone(), value);
++            }
++        }
++    }
 +    let mut returned = false;
 +    let mut range = FloatSet::default();
 +    for exit in &target.blocks {
@@ -1381,12 +1400,7 @@
 +        // Replay each return block independently. Only immutable
 +        // parameters inherit caller facts. Unknown incoming block
 +        // arguments stay unknown until a successful local check.
-+        let mut local = FloatFacts::new();
-+        for (param, actual) in target.parameters.iter().zip(&origin.operands) {
-+            if let Some(value) = facts.get(actual) {
-+                local.insert(param.id.clone(), *value);
-+            }
-+        }
++        let mut local = arguments.clone();
 +        let mut guards = FloatGuards::new();
 +        for step in &exit.operations {
 +            update_float_facts(step, &mut local, &mut guards);

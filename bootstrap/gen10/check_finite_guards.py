@@ -28,6 +28,8 @@ if verification.returncode != 1 or Counter(
     raise SystemExit("Expected unresolved guards and matching evidence")
 
 expected = {
+    "second_value": [], "composed_ratio": ["PASS"],
+    "composed_zero": ["UNKNOWN"], "composed_unknown": ["UNKNOWN"],
     "relay": [], "relay_again": [], "nested_ratio": ["PASS"],
     "relay_zero": [], "nested_zero": ["UNKNOWN"],
     "partial_relay": [], "nested_partial": ["UNKNOWN"],
@@ -260,6 +262,9 @@ with tempfile.TemporaryDirectory() as tmp:
 print("Verified both binary64 extrema and retained field multiplication traps")
 
 # Retain the caller and one valid return while adding a reachable zero.
+composed = next(r for r in records if "::composed_ratio::" in r["subject"] and "float-finite:" in r["identity"])
+for helper in ("second_value", "relay", "bounded_return"):
+    assert any(d.endswith("::" + helper) and ":function:" in d for d in composed["dependencies"]), composed
 nested = next(r for r in records if "::nested_ratio::" in r["subject"] and "float-finite:" in r["identity"])
 for helper in ("relay_again", "relay", "bounded_return"):
     assert any(d.endswith("::" + helper) and ":function:" in d for d in nested["dependencies"]), nested
@@ -271,6 +276,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert source.read_text().count(original) == 1
     changed.write_text(source.read_text().replace(original, "if c { return 0.0; }"))
     rows = json.loads(subprocess.check_output([cli, "obligations", changed], timeout=120))["obligations"]
+    indirect = next(r for r in rows if r["subject"] == composed["subject"])
+    assert indirect["status"] == "UNKNOWN" and indirect["fallback"], indirect
     downstream = next(r for r in rows if r["subject"] == nested["subject"])
     assert downstream["status"] == "UNKNOWN" and downstream["fallback"], downstream
     replay = next(r for r in rows if r["subject"] == ratio["subject"])
@@ -299,3 +306,24 @@ with tempfile.TemporaryDirectory() as tmp:
     got = {r["subject"].split("::")[1]: r["status"] for r in rows if "float-finite:" in r["identity"]}
     assert got == {"ratio5": "PASS", "ratio6": "UNKNOWN", "read16": "PASS", "read17": "UNKNOWN"}, got
 print("Verified nested float replay depth and shared expansion limits")
+
+# The two calls differ only in argument order. The first argument may
+# itself be zero without making the selected second argument unsafe.
+with tempfile.TemporaryDirectory() as tmp:
+    args = Path(tmp) / "choose.json"
+    for name, choose, answer in (
+        ("composed_ratio", True, -0.5),
+        ("composed_ratio", False, 0.25),
+        ("composed_zero", True, None),
+        ("composed_zero", False, 0.25),
+    ):
+        args.write_text(json.dumps([{"boolean": {"value": choose}}]))
+        result = subprocess.run([cli, "call", str(source), "--module", "proofs.finiteguards",
+                                 "--function", name, "--args", str(args)], capture_output=True, timeout=120)
+        call = json.loads(result.stdout)["call"]
+        if answer is None:
+            assert "float div" in call["failure_reason"], call
+        else:
+            assert result.returncode == 0 and call["returned"][0]["float"]["bits"] == int.from_bytes(
+                struct.pack(">d", answer), "big"), call
+print("Verified argument order with three exact quotients and a zero-divisor trap")
