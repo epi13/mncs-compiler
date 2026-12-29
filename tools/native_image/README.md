@@ -981,3 +981,39 @@ Each report records emitted guard counts and a digest of input bytes,
 exit codes and output bytes per program. The baseline measures the older
 constructor while still checking every result against the numeric oracle.
 The current replay additionally enforces the expected guard count.
+
+## Rebuilding with a smaller installed transport
+
+On Linux AMD64, use the verified subnormal stage3 ELF and its pinned VM.
+The [bootstrap library](../../bootstrap/stdlib/README.md) supplies all
+seven MNCS library inputs by default. Explicit library paths remain
+available. Renewal checks every source against its original receipt.
+
+The new installed path starts with 17 verified executables in
+`.build/gen9`. The exact names are in `SOURCE_PARENTS` in
+`tools/bootstrap_gen9.py`. It compiles and admits 11 C11 helpers from
+MNCS, using the existing checked projection catalogues to break the
+initial dependency cycle. It then rebuilds all 40 executables through
+normal lowering. The temporary helpers stay private to the run. Missing
+or modified parent executables, unexpected requests for unbuilt helpers
+and output digest mismatches abort renewal. Use fresh output directories.
+
+```sh
+python3 -B tools/rebuild_decimal.py --source-transport --seed "$SEED" --vm "$VM" --work "$OUT/helpers"
+python3 -B tools/rebuild_decimal.py --self-rebuild --transport-dir "$OUT/helpers" --seed "$SEED" --vm "$VM" --work "$OUT/compiler"
+python3 -B tools/build_binary32.py --transport-dir "$OUT/helpers" --seed "$SEED" --vm "$VM" --output "$OUT/constructor"
+```
+
+The explicit transport directory must contain all 40 verified executables.
+Selection is scoped to the build. It bypasses archive materialization and
+does not install files into the checkout. The constructor still uses Clang.
+The compiler and transport builds still use Python, VM admission and GCC.
+
+For a replay from a clean checkout with archives, run
+`tools/check_transport_renewal.sh "$SEED" "$VM" "$OUT/replay"`.
+It first creates the verified executables from 25 VM archives and three
+C archives, then compares the 28-helper and 17-helper installations with
+that baseline. Each runs in a separate source directory. Both installed
+runs omit the archives. The smaller installation uses additional projection
+catalogues and pays for 11 extra compilations. This reduces the executable
+seed count. It does not eliminate the cold bootstrap dependency cycle.

@@ -11,6 +11,70 @@ import rebuild_decimal as driver
 
 
 class SelfRebuild(unittest.TestCase):
+    def test_bootstrap_library_covers_all_pinned_inputs(self):
+        import bootstrap_gen9 as bootstrap
+
+        library = gen9.ROOT / "bootstrap/stdlib"
+        required = {}
+        for row in json.loads(gen9.SUBNORMAL.read_bytes())["stages"][1]["closure"][:3]:
+            required[row[0][3:]] = row[1]
+        for name in gen9.TRANSPORT_TOOLS:
+            proof = json.loads(gen9.RECEIPT.with_name(name + ".json").read_bytes())
+            sources = bootstrap.tool_sources(proof, library)
+            self.assertEqual([[k, gen9.digest(data)] for k, data in sources], proof["closure"])
+            for label, digest in proof["closure"]:
+                path = label[3:]
+                if not (gen9.ROOT / "src/compiler" / path).exists():
+                    self.assertEqual(required.setdefault(path, digest), digest)
+        self.assertEqual(len(required), 7)
+        self.assertEqual(required, {p.name: gen9.digest(p.read_bytes()) for p in library.glob("*.mncs")})
+
+    def test_source_transport_is_closed_and_scoped(self):
+        import bootstrap_gen9 as bootstrap
+
+        self.assertEqual(len(set(bootstrap.SOURCE_PARENTS)), 17)
+        self.assertEqual(len(set(bootstrap.SOURCE_EMITTERS)), 11)
+        self.assertTrue(set(bootstrap.SOURCE_PARENTS).isdisjoint(bootstrap.SOURCE_EMITTERS))
+        self.assertTrue(set(bootstrap.SOURCE_PARENTS + bootstrap.SOURCE_EMITTERS) <= set(gen9.TRANSPORT_TOOLS))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            bootstrap, "emit_seed", side_effect=AssertionError("archive fallback")
+        ):
+            directory = Path(tmp)
+            first = directory / (gen9.TRANSPORT_TOOLS[0] + ".elf")
+            with self.assertRaisesRegex(ValueError, "missing or stale"):
+                with bootstrap.use_transport(directory):
+                    self.fail("empty transport accepted")
+            first.write_bytes(b"stale")
+            with self.assertRaisesRegex(ValueError, "missing or stale"):
+                with bootstrap.use_transport(directory):
+                    self.fail("stale transport accepted")
+            with patch.object(bootstrap, "TRANSPORT_TOOLS", ("project_input",)):
+                path = directory / "project_input.elf"
+                path.write_bytes(b"fixture")
+                digest = json.loads(gen9.RECEIPT.with_name("project_input.json").read_bytes())["elf_sha256"]
+                real = gen9.digest
+                with patch.object(bootstrap, "digest", side_effect=lambda b: digest if b == b"fixture" else real(b)):
+                    with self.assertRaisesRegex(ValueError, "unbuilt helper"):
+                        with bootstrap.use_transport(directory):
+                            del bootstrap._renewed.get()["project_input"]
+                            bootstrap.run_tool("project_input", b"")
+                    self.assertIsNone(bootstrap._renewed.get())
+                    with self.assertRaisesRegex(ValueError, "renewed project_input digest mismatch"):
+                        with bootstrap.use_transport(directory):
+                            path.write_bytes(b"changed")
+                            bootstrap.run_tool("project_input", b"")
+                    self.assertIsNone(bootstrap._renewed.get())
+
+    def test_source_transport_renewal(self):
+        proof = json.loads(gen9.SUBNORMAL.with_name("subnormal-transport.json").read_bytes())
+        self.assertEqual(set(proof), set(gen9.TRANSPORT_TOOLS))
+        for name, result in proof.items():
+            with self.subTest(name=name):
+                reference = json.loads(gen9.RECEIPT.with_name(name + ".json").read_bytes())
+                self.assertEqual(result["compiler_sha256"], gen9.SUBNORMAL_SHA256)
+                for field in ("target", "closure", "c_sha256", "elf_sha256"):
+                    self.assertEqual(result[field], reference[field])
+
     def test_binary32_predicate_proofs(self):
         folder = gen9.SUBNORMAL.parent
         prior = json.loads((folder / "binary32-flow.json").read_bytes())

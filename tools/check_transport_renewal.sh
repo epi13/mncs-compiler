@@ -1,28 +1,36 @@
 #!/usr/bin/env bash
-# Qualify both bootstrap boundaries without touching the installed transport.
+# Qualify three bootstrap boundaries without touching the installed transport.
 set -euo pipefail
-if [[ $# != 4 ]]; then
-    echo "usage: $0 CHECKOUT_ELF VM STD NEW_WORK_DIRECTORY" >&2
+if [[ $# != 3 && $# != 4 ]]; then
+    echo "usage: $0 CHECKOUT_OR_SUBNORMAL_ELF VM [STD] NEW_WORK_DIRECTORY" >&2
     exit 2
 fi
 seed=$(realpath "$1")
 vm=$(realpath "$2")
-std=$(realpath "$3")
-mkdir "$4"
-work=$(realpath "$4")
+std=()
+if [[ $# == 4 ]]; then
+    std=(--std "$(realpath "$3")")
+fi
+case $(sha256sum "$seed" | cut -d' ' -f1) in
+    c4c797ec0d32fdd62114f13703a100c4503f4b2d47be540ab8f8a0aa4a603d7d)
+        expected=499fc5ad335d9e6e522833e479cef9047d2a29b1cf98b67a9e2ac1151a32e85d ;;
+    7f89352986aadf453185d2645db5575d3b33c19616c2d4314073d05b0955f5fc)
+        expected=cf6484dfcdad1f0538d0ceea6b8e9b3a3b936129b5e31ebd01dfd922adce0300 ;;
+    *) echo "unqualified renewal replay seed" >&2; exit 2 ;;
+esac
+mkdir "${!#}"
+work=$(realpath "${!#}")
 cd "$(dirname "$0")/.."
-helpers=(
-    artifact_compact artifact_dag artifact_decode artifact_digest artifact_identity
-    artifact_instruction artifact_json artifact_layout artifact_order artifact_provenance
-    artifact_schema artifact_symbol artifact_type artifact_walk c11_body c11_codec_visit
-    c11_constant c11_declaration c11_driver c11_frame c11_integer c11_register
-    c11_render c11_rule c11_scalar c11_schedule c11_transfer project_input
-)
-for mode in cold installed; do
+mapfile -t parents < <(PYTHONPATH=tools python3 -B -s -c 'import bootstrap_gen9 as b; print(*b.SOURCE_PARENTS, sep="\n")')
+mapfile -t emitters < <(PYTHONPATH=tools python3 -B -s -c 'import bootstrap_gen9 as b; print(*b.SOURCE_EMITTERS, sep="\n")')
+[[ ${#parents[@]} == 17 && ${#emitters[@]} == 11 ]]
+for mode in cold installed source; do
     root="$work/$mode"
     mkdir "$root"
-    cp --parents tools/*.py src/compiler/*.mncs \
+    cp --parents tools/*.py src/compiler/*.mncs bootstrap/stdlib/*.mncs \
         evidence/gen{9-native-20261225,10-native}/*.json "$root/"
+    variant=--transport
+    helpers=("${parents[@]}" "${emitters[@]}")
     if [[ $mode == cold ]]; then
         cp --parents bootstrap/*.json "$root/"
         for name in "${helpers[@]}"; do
@@ -33,7 +41,13 @@ for mode in cold installed; do
             esac
         done
     else
-        cp --parents bootstrap/{c11_backend_policy,c11_bind,c11_flow,c11_runtime,scalar_ops}.json "$root/"
+        if [[ $mode == source ]]; then
+            variant=--source-transport
+            helpers=("${parents[@]}")
+            cp --parents bootstrap/*.json "$root/"
+        else
+            cp --parents bootstrap/{c11_backend_policy,c11_bind,c11_flow,c11_runtime,scalar_ops}.json "$root/"
+        fi
         mkdir -p "$root/.build/gen9"
         for name in "${helpers[@]}"; do
             cp "$work/cold-tools/$name.elf" "$root/.build/gen9/"
@@ -41,13 +55,15 @@ for mode in cold installed; do
     fi
     (
         cd "$root"
-        env -u PYTHONPATH python3 -B -s tools/rebuild_decimal.py --transport \
-            --seed "$seed" --vm "$vm" --std "$std" --work "$work/$mode-tools"
+        env -u PYTHONPATH python3 -B -s tools/rebuild_decimal.py "$variant" \
+            --seed "$seed" --vm "$vm" "${std[@]}" --work "$work/$mode-tools"
     )
-    echo "499fc5ad335d9e6e522833e479cef9047d2a29b1cf98b67a9e2ac1151a32e85d  $work/$mode-tools/proof.json" | sha256sum -c -
-    test "$(find "$root/.build/gen9" -name '*.elf' | wc -l)" -eq 28
-done
-cmp "$work/cold-tools/proof.json" "$work/installed-tools/proof.json"
-for exe in "$work"/cold-tools/*.elf; do
-    cmp "$exe" "$work/installed-tools/${exe##*/}"
+    echo "$expected  $work/$mode-tools/proof.json" | sha256sum -c -
+    test "$(find "$root/.build/gen9" -name '*.elf' | wc -l)" -eq "${#helpers[@]}"
+    if [[ $mode != cold ]]; then
+        cmp "$work/cold-tools/proof.json" "$work/$mode-tools/proof.json"
+        for exe in "$work"/cold-tools/*.elf; do
+            cmp "$exe" "$work/$mode-tools/${exe##*/}"
+        done
+    fi
 done

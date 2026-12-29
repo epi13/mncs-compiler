@@ -1,0 +1,312 @@
+mncs 0.14;
+
+// mncs.std.sha256 — SHA-256 as pure bounded MNCS (index PRESS-006).
+//
+// The downstream dual-hash workaround exists because canonical content
+// hashing needed grant-gated experiment calls with per-call compile
+// cost. This module removes the semantic need: SHA-256 compression,
+// multi-block update, and padding/finalization are total bounded
+// functions over u32 arithmetic (rotr/shr/xor/add live in the language
+// since the PRESS-004 bitwise resolution), so every backend realizes
+// them with no grant, no capability, and no new trusted primitive. A
+// hash is pure computation; authority was never semantically necessary,
+// and none is taken.
+//
+// Streaming design: `DigestState` carries the running hash, the total
+// length, and at most 63 buffered bytes. `update` absorbs one
+// ≤64-byte view (compressing at most one block: buffered + chunk holds
+// at most 127 bytes), and `finalize` appends 0x80, zeros, and the
+// 64-bit big-endian bit length across one or two blocks. Different
+// chunkings of one input converge to one digest by construction: only
+// the byte sequence and total length participate in meaning.
+//
+// Bounds: one `compress` is 64 schedule words plus 64 rounds (all
+// straight-line folds, ~10k steps); `update` costs at most one
+// compress; `finalize` at most two. No operation allocates.
+module mncs.std.sha256.v1;
+
+use mncs.std.encoding.v1 as encoding;
+
+// --- Bitwise primitives (u32) ---
+
+fn rotr(x: u32, n: u64) -> (result: u32) {
+    return (x >> n) | (x << (32 - n));
+}
+
+fn not32(x: u32) -> (result: u32) {
+    return x ^ 4294967295;
+}
+
+fn ch(e: u32, f: u32, g: u32) -> (result: u32) {
+    return (e & f) ^ (not32(e) & g);
+}
+
+fn maj(a: u32, b: u32, c: u32) -> (result: u32) {
+    return (a & b) ^ (a & c) ^ (b & c);
+}
+
+fn big_sigma0(a: u32) -> (result: u32) {
+    return rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+}
+
+fn big_sigma1(e: u32) -> (result: u32) {
+    return rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+}
+
+fn small_sigma0(w: u32) -> (result: u32) {
+    return rotr(w, 7) ^ rotr(w, 18) ^ (w >> 3);
+}
+
+fn small_sigma1(w: u32) -> (result: u32) {
+    return rotr(w, 17) ^ rotr(w, 19) ^ (w >> 10);
+}
+
+// Four big-endian bytes at `at` form one word. Indices clamp into the
+// block so the projection is total; callers only invoke it with
+// `at + 3 < 64`.
+fn word_at(block: [byte; 64], at: u64) -> (result: u32) {
+    let base: u64 = select(at <= 60, at, 0);
+    return encoding.decode_u32([block[base], block[base +% 1], block[base +% 2], block[base +% 3]]);
+}
+
+// --- Message schedule: W[t] for t in 0..64, folded over the round
+// constant domain (which conveniently also counts 0..64). ---
+
+fn schedule(block: [byte; 64], k: [u32; 64]) -> (result: [u32; 64]) {
+    let seed: [u32; 64] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    iterate t over k carrying w: [u32; 64] = seed {
+        let early: bool = t < 16;
+        let fresh: u32 = word_at(block, t *% 4);
+        let extended: u32 = small_sigma1(w[select(t >= 2, t -% 2, 0)]) +% w[select(t >= 7, t -% 7, 0)] +% small_sigma0(w[select(t >= 15, t -% 15, 0)]) +% w[select(t >= 16, t -% 16, 0)];
+        next w = replace(w, t, select(early, fresh, extended));
+    }
+    return w;
+}
+
+// --- Compression: 64 rounds over eight working words. ---
+
+record State { a: u32, b: u32, c: u32, d: u32, e: u32, f: u32, g: u32, h: u32 }
+
+fn rounds(st: State, w: [u32; 64], k: [u32; 64]) -> (result: State) {
+    iterate t over k carrying s: State = st {
+        let t1: u32 = s.h +% big_sigma1(s.e) +% ch(s.e, s.f, s.g) +% k[t] +% w[t];
+        let t2: u32 = big_sigma0(s.a) +% maj(s.a, s.b, s.c);
+        next s = State {
+            a: t1 +% t2,
+            b: s.a,
+            c: s.b,
+            d: s.c,
+            e: s.d +% t1,
+            f: s.e,
+            g: s.f,
+            h: s.g
+        };
+    }
+    return s;
+}
+
+fn compress(h: [u32; 8], block: [byte; 64], k: [u32; 64]) -> (result: [u32; 8]) {
+    let w: [u32; 64] = schedule(block, k);
+    let init: State = State { a: h[0], b: h[1], c: h[2], d: h[3], e: h[4], f: h[5], g: h[6], h: h[7] };
+    let done: State = rounds(init, w, k);
+    return [h[0] +% done.a, h[1] +% done.b, h[2] +% done.c, h[3] +% done.d, h[4] +% done.e, h[5] +% done.f, h[6] +% done.g, h[7] +% done.h];
+}
+
+// --- Streaming digest state. ---
+
+record DigestState { h: [u32; 8], total: u64, buf: [byte; 64], buffered: u64 }
+
+fn init() -> (result: DigestState) {
+    let empty: [byte; 64] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    return DigestState {
+        h: [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225],
+        total: 0,
+        buf: empty,
+        buffered: 0
+    };
+}
+
+// Absorb one view. Buffered bytes plus the chunk hold at most 127
+// bytes, so at most one block compresses; the rest (at most 63 bytes)
+// carries forward. Trailing storage past `buffered` is always zero.
+fn update(st: DigestState, chunk: [byte; up_to 64], chunk_length: u64, k: [u32; 64]) -> (result: DigestState) {
+    let clen: u64 = select(chunk_length <= chunk.len, chunk_length, chunk.len);
+    let combined: u64 = st.buffered +% clen;
+    let full: bool = combined >= 64;
+    let seed_block: [byte; 64] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    iterate j over seed_block carrying block0: [byte; 64] = seed_block {
+        let from_buf: bool = j < st.buffered;
+        let bi: u64 = select(from_buf, j, j -% st.buffered);
+        // Views are runtime-length exact: clamp the chunk projection
+        // into its runtime length. Positions past the combined length
+        // are discarded by the outer select, so the clamp value is
+        // never observed.
+        let ci: u64 = select(bi < chunk.len, bi, 0);
+        next block0 = replace(block0, j, select(from_buf, st.buf[bi], chunk[ci]));
+    }
+    let consumed: u64 = select(full, 64, 0);
+    let carried: u64 = combined -% consumed;
+    let seed_buf: [byte; 64] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    iterate m over seed_buf carrying kept: [byte; 64] = seed_buf {
+        let si: u64 = consumed +% m;
+        let take: bool = si < combined;
+        let from_old: bool = si < st.buffered;
+        let ri: u64 = select(from_old, si, si -% st.buffered);
+        // Same runtime-length clamp as above: `take` discards anything
+        // past the combined length, so the clamp is never observed.
+        let ci: u64 = select(ri < chunk.len && ri < 64, ri, 0);
+        let oi: u64 = select(ri < 64, ri, 0);
+        let byte: byte = select(from_old, st.buf[oi], chunk[ci]);
+        next kept = replace(kept, m, select(take, byte, 0));
+    }
+    let total: u64 = st.total +% clen;
+    if full {
+        let h1: [u32; 8] = compress(st.h, block0, k);
+        return DigestState { h: h1, total: total, buf: kept, buffered: carried };
+    }
+    return DigestState { h: st.h, total: total, buf: kept, buffered: carried };
+}
+
+// Length bytes: the 64-bit big-endian bit length, byte `li` of 0..8.
+fn length_byte(total: u64, li: u64) -> (result: byte) {
+    let powers: [u64; 8] = [72057594037927936, 281474976710656, 1099511627776, 4294967296, 16777216, 65536, 256, 1];
+    let bits: u64 = total *% 8;
+    return ((bits / powers[select(li < 8, li, 0)]) % 256) as byte;
+}
+
+// Pad and finish: 0x80, zeros, and the bit length across one block
+// (buffered <= 55) or two. Returns the 32 digest bytes big-endian.
+fn finalize(st: DigestState, k: [u32; 64]) -> (result: [byte; 32]) {
+    let one_block: bool = st.buffered <= 55;
+    let seed_stage: [byte; 128] = [0; 128];
+    iterate j over seed_stage carrying stage: [byte; 128] = seed_stage {
+        let in_message: bool = j < st.buffered;
+        let is_pad: bool = j == st.buffered;
+        let base: byte = select(in_message, st.buf[select(in_message, j, 0)], select(is_pad, 128, 0));
+        // Length positions: 56..64 of a single block, else 120..128.
+        let li: u64 = select(one_block, select(j >= 56 && j < 64, j -% 56, 8), select(j >= 120, j -% 120, 8));
+        next stage = replace(stage, j, select(li < 8, length_byte(st.total, li), base));
+    }
+    let blank: [byte; 64] = [0; 64];
+    let first: [byte; 64] = copy_span(blank, 0, stage, 0, 64);
+    let h1: [u32; 8] = compress(st.h, first, k);
+    if one_block {
+        return state_to_bytes(h1);
+    }
+    let second: [byte; 64] = copy_span(blank, 0, stage, 64, 64);
+    let h2: [u32; 8] = compress(h1, second, k);
+    return state_to_bytes(h2);
+}
+
+// SHA-256's round constants are part of the standard algorithm, not caller
+// policy. Keep the canonical table in MNCS so consumers do not reproduce it
+// in their host adapters.
+fn standard_round_constants() -> (result: [u32; 64]) {
+    return [
+        1116352408, 1899447441, 3049323471, 3921009573,
+        961987163, 1508970993, 2453635748, 2870763221,
+        3624381080, 310598401, 607225278, 1426881987,
+        1925078388, 2162078206, 2614888103, 3248222580,
+        3835390401, 4022224774, 264347078, 604807628,
+        770255983, 1249150122, 1555081692, 1996064986,
+        2554220882, 2821834349, 2952996808, 3210313671,
+        3336571891, 3584528711, 113926993, 338241895,
+        666307205, 773529912, 1294757372, 1396182291,
+        1695183700, 1986661051, 2177026350, 2456956037,
+        2730485921, 2820302411, 3259730800, 3345764771,
+        3516065817, 3600352804, 4094571909, 275423344,
+        430227734, 506948616, 659060556, 883997877,
+        958139571, 1322822218, 1537002063, 1747873779,
+        1955562222, 2024104815, 2227730452, 2361852424,
+        2428436474, 2756734187, 3204031479, 3329325298
+    ];
+}
+
+// Standard SHA-256 entry points keep the algorithm constants inside MNCS.
+fn update_standard(st: DigestState, chunk: [byte; up_to 64], chunk_length: u64) -> (result: DigestState) {
+    return update(st, chunk, chunk_length, standard_round_constants());
+}
+
+fn finalize_standard(st: DigestState) -> (result: [byte; 32]) {
+    return finalize(st, standard_round_constants());
+}
+
+// Materialize one block while keeping the partial tail's runtime length
+// separate. Storage after the input is zero-filled; update_standard consumes
+// only chunk_length bytes and applies SHA-256 padding during finalization.
+fn block_bytes(data: [byte; up_to 1024], block_start: u64) -> (result: [byte; 64]) {
+    let zero_block: [byte; 64] = [0; 64];
+    iterate offset over zero_block carrying bytes: [byte; 64] = zero_block {
+        let position: u64 = block_start +% offset;
+        let safe_position: u64 = select(position < data.len, position, 0);
+        let value: byte = data[safe_position];
+        next bytes = replace(bytes, offset, select(position < data.len, value, 0));
+    }
+    return bytes;
+}
+
+// Absorb a bounded view containing at most sixteen blocks. Repeated calls
+// with consecutive input views preserve the ordinary SHA-256 stream state,
+// allowing host adapters to hash arbitrarily sized files without owning the
+// digest algorithm.
+fn update_blocks_standard(st: DigestState, data: [byte; up_to 1024]) -> (result: DigestState) {
+    if data.len == 0 {
+        return st;
+    }
+    let block_indices: [u64; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    let block_count: u64 = (data.len +% 63) / 64;
+    iterate block over block_indices carrying state: DigestState = st {
+        let block_start: u64 = block *% 64;
+        let remaining: u64 = data.len -% block_start;
+        let active: bool = block < block_count;
+        let active_length: u64 = select(remaining < 64, remaining, 64);
+        let chunk_length: u64 = select(active, active_length, 0);
+        let chunk: [byte; 64] = block_bytes(data, block_start);
+        next state = update_standard(state, chunk, chunk_length);
+    }
+    return state;
+}
+
+// One-shot SHA-256 for a bounded input. The 1024-byte view uses the same
+// streaming state API consumed by file-oriented host adapters.
+fn digest_standard(data: [byte; up_to 1024]) -> (result: [byte; 32]) {
+    let state: DigestState = update_blocks_standard(init(), data);
+    return finalize_standard(state);
+}
+
+// Eight words to 32 big-endian bytes.
+fn state_to_bytes(h: [u32; 8]) -> (result: [byte; 32]) {
+    let seed: [byte; 32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    iterate i over seed carrying acc: [byte; 32] = seed {
+        let word: u32 = h[i / 4];
+        let quad: [byte; 4] = encoding.encode_u32(word);
+        next acc = replace(acc, i, quad[i % 4]);
+    }
+    return acc;
+}
+
+// --- Executable entry points ---
+
+// SHA-256("abc") through init/update/finalize.
+fn candidate_sha256_abc(chunk: [byte; up_to 64], chunk_length: u64, k: [u32; 64]) -> (result: [byte; 32]) {
+    let s0: DigestState = init();
+    let s1: DigestState = update(s0, chunk, chunk_length, k);
+    return finalize(s1, k);
+}
+
+// The standard-constant SHA-256("abc") entry point used by production consumers.
+fn candidate_sha256_abc_standard(chunk: [byte; up_to 64], chunk_length: u64) -> (result: [byte; 32]) {
+    let s0: DigestState = init();
+    let s1: DigestState = update_standard(s0, chunk, chunk_length);
+    return finalize_standard(s1);
+}
+
+// SHA-256 over three chunks (64 + 64 + remainder): the multi-block
+// acceptance shape for inputs past the old 64-byte wall.
+fn candidate_sha256_blocks(a: [byte; up_to 64], la: u64, b: [byte; up_to 64], lb: u64, c: [byte; up_to 64], lc: u64, k: [u32; 64]) -> (result: [byte; 32]) {
+    let s0: DigestState = init();
+    let s1: DigestState = update(s0, a, la, k);
+    let s2: DigestState = update(s1, b, lb, k);
+    let s3: DigestState = update(s2, c, lc, k);
+    return finalize(s3, k);
+}

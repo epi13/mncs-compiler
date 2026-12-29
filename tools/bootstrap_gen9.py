@@ -1,4 +1,5 @@
 """Materialize the exact qualified native compiler without a Rust compiler checkout."""
+from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import lru_cache
 import gzip
@@ -48,6 +49,8 @@ def run_tool(name, payload):
     if not proof["closure"]:
         raise ValueError(f"empty {name} closure")
     renewed = _renewed.get()
+    if isinstance(renewed, _SourceTransport) and name not in renewed:
+        raise ValueError(f"source renewal requested unbuilt helper: {name}")
     if renewed is not None and name in renewed:
         destination = renewed[name]
         if digest(destination.read_bytes()) != proof["elf_sha256"]:
@@ -137,29 +140,92 @@ def tool_sources(proof, std):
     return sources
 
 
-def renew_transport(seed, vm, std, work):
+SOURCE_PARENTS = (
+    "artifact_compact", "artifact_dag", "artifact_decode", "artifact_digest",
+    "artifact_identity", "artifact_instruction", "artifact_json", "artifact_layout",
+    "artifact_order", "artifact_provenance", "artifact_schema", "artifact_symbol",
+    "artifact_type", "artifact_walk", "c11_codec_visit", "c11_render", "project_input",
+)
+
+
+class _SourceTransport(dict):
+    """Closed helper set. Never materialize missing tools from archives."""
+
+    def __init__(self, root, names=SOURCE_PARENTS):
+        super().__init__()
+        for name in names:
+            path = root / (name + ".elf")
+            proof = json.loads(RECEIPT.with_name(name + ".json").read_bytes())
+            if not path.is_file() or digest(path.read_bytes()) != proof["elf_sha256"]:
+                raise ValueError(f"missing or stale source transport parent: {name}")
+            self[name] = path
+
+
+@contextmanager
+def use_transport(directory):
+    """Use only the 40 verified helper executables for this build."""
+    if directory is None:
+        yield
+        return
+    token = _renewed.set(_SourceTransport(directory.resolve(), TRANSPORT_TOOLS))
+    try:
+        yield
+    finally:
+        _renewed.reset(token)
+
+
+def renew_transport(seed, vm, std, work, *, source_transport=False):
     """Rebuild all approved tools using the running generation as transport."""
     import gen9
 
     identity = digest(seed.read_bytes())
     producer = json.loads(RECEIPT.read_bytes())["builds"][2]["compiler"]
-    if identity == gen9.ROW_INDEX_SHA256:
+    if identity == gen9.SUBNORMAL_SHA256:
+        gen9.check_subnormal_lineage(producer)
+    elif identity == gen9.ROW_INDEX_SHA256:
         gen9.check_row_index_lineage(producer)
     elif identity == gen9.CHECKOUT_SHA256:
         gen9.check_checkout_lineage(producer)
     elif identity == gen9.PAGED_SHA256:
         gen9.check_paged_lineage(producer)
     else:
-        raise ValueError("expected pinned checkout or paged-index producer or row-index successor")
+        raise ValueError("expected pinned checkout or paged-index producer or row-index or subnormal successor")
     if digest(vm.read_bytes()) != json.loads(gen9.PAGED.read_bytes())["vm_sha256"]:
         raise ValueError("expected pinned VM")
+    renewed = _SourceTransport(ROOT / ".build/gen9") if source_transport else {}
     work.mkdir(parents=True, exist_ok=False)
-    renewed = {}
     token = _renewed.set(renewed)
     try:
-        _renew_tools(seed, vm, std, work, renewed)
+        if source_transport:
+            with tempfile.TemporaryDirectory(dir=work) as tmp:
+                _prime_emitters(seed, vm, std, Path(tmp), renewed)
+                _renew_tools(seed, vm, std, work, renewed)
+        else:
+            _renew_tools(seed, vm, std, work, renewed)
     finally:
         _renewed.reset(token)
+
+
+# These helpers can be compiled and admitted before their C11 backends
+# exist. Use only the existing cold projections for this temporary pass.
+# Normal renewal then recompiles every helper without those projections.
+SOURCE_EMITTERS = ("c11_schedule", "c11_integer", "c11_scalar", "c11_rule",
+                   "c11_constant", "c11_transfer", "c11_frame", "c11_declaration",
+                   "c11_register", "c11_driver", "c11_body")
+
+
+def _prime_emitters(seed, vm, std, folder, renewed):
+    import gen9
+
+    for name in SOURCE_EMITTERS:
+        proof = json.loads(RECEIPT.with_name(name + ".json").read_bytes())
+        artifact = folder / (name + ".json")
+        gen9.build(tool_sources(proof, std), proof["target"], seed, vm, artifact, gen10=True)
+        destination = folder / (name + ".elf")
+        render_seed(destination, name, proof, proof["target"], name,
+                    artifact.read_bytes(), projections=True)
+        renewed[name] = destination
+        print("primed", name, proof["elf_sha256"], flush=True)
 
 
 def _renew_tools(seed, vm, std, work, renewed):

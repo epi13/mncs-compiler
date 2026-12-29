@@ -379,3 +379,20 @@ seed, transport tools, VM admission, C generation and GCC remain necessary.
 These results cover native SSA construction and compiler convergence.
 They do not establish independent machine-code construction for arbitrary
 input programs.
+
+## Subnormal producer and transport renewal
+
+The [subnormal renewal](../evidence/gen10-native/subnormal-transport.json)
+reproduced all 40 helper executables and the same proof bytes from a cold
+archive set, a 28-helper installation and a 17-helper installation. The
+last path uses the existing projection catalogues to construct 11 temporary
+C11 helpers from MNCS. It then rebuilds all 40 through ordinary lowering.
+The 17 executables and JSON catalogues total 1,617,461 bytes versus
+1,777,609 bytes for the previous installed path. These totals exclude the
+compiler, source files, receipts and host toolchain.
+
+[Replay instructions](../tools/native_image/README.md#rebuilding-with-a-smaller-installed-transport)
+use the compiler-owned snapshot of seven pinned standard library modules.
+No sibling library checkout is needed for the replay. This narrows the
+installed seed requirement. A cold start still needs the original archives,
+a verified compiler seed, VM admission, Python and GCC. CP-0040 remains open.

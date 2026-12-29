@@ -1,0 +1,68 @@
+mncs 0.14;
+
+// Transactional byte appends sized for ApplicationExit stdout or stderr.
+module mncs.std.byte_writer.v1;
+
+use mncs.std.json_emit.v1 as json;
+
+record ByteWriter { bytes: [byte; 1024], len: u64, ok: bool }
+
+fn open() -> (result: ByteWriter) {
+    return ByteWriter { bytes: [0; 1024], len: 0, ok: true };
+}
+
+fn remaining(w: ByteWriter) -> (result: u64) {
+    if !w.ok || w.len > 1024 {
+        return 0;
+    }
+    return 1024 - w.len;
+}
+
+fn put(w: ByteWriter, b: byte) -> (result: ByteWriter) {
+    if remaining(w) == 0 {
+        return ByteWriter { ..w, ok: false };
+    }
+    return ByteWriter { ..w, bytes: replace(w.bytes, w.len, b), len: w.len + 1 };
+}
+
+// Reject the entire append on invalid input or insufficient capacity.
+fn append_span(w: ByteWriter, src: [byte; up_to 1024], start: u64, end: u64) -> (result: ByteWriter) {
+    if !w.ok || w.len > 1024 || start > end || end > src.len {
+        return ByteWriter { ..w, ok: false };
+    }
+    let size: u64 = end - start;
+    if size > remaining(w) {
+        return ByteWriter { ..w, ok: false };
+    }
+    return ByteWriter { ..w, bytes: copy_span(w.bytes, w.len, src, start, size), len: w.len + size };
+}
+
+fn append(w: ByteWriter, src: [byte; up_to 1024]) -> (result: ByteWriter) {
+    return append_span(w, src, 0, src.len);
+}
+
+fn append_digits(w: ByteWriter, digits: Writer) -> (result: ByteWriter) {
+    if !digits.ok || digits.len > 64 || digits.len > remaining(w) || w.len > 1024 || !w.ok {
+        return ByteWriter { ..w, ok: false };
+    }
+    return ByteWriter { ..w, bytes: copy_span(w.bytes, w.len, digits.buf, 0, digits.len), len: w.len + digits.len };
+}
+
+fn put_u64(w: ByteWriter, value: u64) -> (result: ByteWriter) {
+    let digits: Writer = json.put_u64(json.open(), value);
+    return append_digits(w, digits);
+}
+
+fn put_i64(w: ByteWriter, value: i64) -> (result: ByteWriter) {
+    let digits: Writer = json.int_value(json.open(), value);
+    return append_digits(w, digits);
+}
+
+// Check ok separately to distinguish failure from successful empty output.
+fn finish(w: ByteWriter) -> (result: [byte; up_to 1024]) {
+    if !w.ok || w.len > 1024 {
+        return [];
+    }
+    let data: [byte; 1024] = w.bytes;
+    return data[0..w.len];
+}

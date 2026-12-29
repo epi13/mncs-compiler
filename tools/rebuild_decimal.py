@@ -319,8 +319,10 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for key in ("seed", "vm", "std", "work"):
+    for key in ("seed", "vm", "work"):
         parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument("--std", type=Path, default=gen9.ROOT / "bootstrap/stdlib",
+                        help="override the pinned bootstrap library (exact source bytes required)")
     variants = parser.add_mutually_exclusive_group()
     variants.add_argument("--integer", action="store_true")
     variants.add_argument("--divmod", action="store_true")
@@ -336,9 +338,19 @@ if __name__ == "__main__":
                           help="build the typed binary32 successor from the subnormal parent")
     variants.add_argument("--transport", action="store_true",
                           help="reproduce the native helper set from checked MNCS sources")
+    variants.add_argument("--source-transport", action="store_true",
+                          help="construct the initial C11 helpers from source before full renewal")
+    parser.add_argument("--transport-dir", type=Path,
+                        help="use only the complete set of verified helper executables in this directory")
     args = vars(parser.parse_args())
-    if args.pop("transport"):
+    directory = args.pop("transport_dir")
+    prime = args.pop("source_transport")
+    if args.pop("transport") or prime:
+        if directory is not None:
+            parser.error("--transport-dir consumes an existing renewal and cannot produce one")
         from bootstrap_gen9 import renew_transport
-        renew_transport(args["seed"], args["vm"], args["std"], args["work"])
+        renew_transport(args["seed"], args["vm"], args["std"], args["work"], source_transport=prime)
     else:
-        rebuild(**args)
+        from bootstrap_gen9 import use_transport
+        with use_transport(directory):
+            rebuild(**args)
