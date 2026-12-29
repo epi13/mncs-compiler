@@ -244,3 +244,31 @@ On Linux x86_64 with the a2e138f probe and Language 6a3f6907e4ac,
 cold admission took 542.0 seconds and cached admission took 79.6 seconds.
 All three results agreed with the reference interpreter on both runs.
 The historical overflow did not reproduce on this pin.
+
+## Whole-closure admission and backend aliases
+
+The Stage-0 probe checks every loaded Cranelift session even when
+`MNCS_PROBE_EXECUTION_MODULES` is absent. Both `cranelift` and
+`mncs-cranelift` enforce this rule. A missing requested module, a worker
+that fell back to one-shot execution, or a session constructor error
+terminates admission with exit 2 and a module-specific JSON diagnostic
+before the first reply. The probe cannot change upstream JIT relocation
+limits or suppress a worker's own panic diagnostic.
+
+Run the following with the release probe and a fresh cache. The first
+two controls request a nonexistent module and queue a valid call that
+must never execute. The implicit run checks all five loaded Source,
+Lexer and text-library sessions. The final two runs exercise the full
+Project and SSA modules and verify the backend artifact hit counters.
+
+```sh
+export MNCS_PROBE_CACHE_DIR="$(mktemp -d)"
+for mode in missing missing-canonical implicit dual-cold dual-warm; do
+    python3 tools/check_dual_cranelift.py "$PROBE" ../mncs-stdlib/library "$mode" || exit 1
+done
+```
+
+The implicit and dual cases use different module sets. The missing-module
+controls admit Source only. The [Linux replay](../evidence/gen10-native/cranelift-retention.json)
+records the pinned workload. The degraded-worker condition is covered
+by a unit test with a simulated retention map.

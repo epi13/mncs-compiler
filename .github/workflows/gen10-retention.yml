@@ -1,0 +1,52 @@
+name: Gen-10 Cranelift retention
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/stage0-probe/**'
+      - 'tools/check_dual_cranelift.py'
+      - 'tools/probe_paths.py'
+      - 'mncs-language.lock.json'
+      - '.github/workflows/gen10-retention.yml'
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: compiler
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-language
+          ref: 6a3f6907e4acd4a98afd4a9421548a978ff266e6
+          path: language
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-stdlib
+          ref: 6006ca2dd34b58bb40a0d4ee2b78bc23cc71addc
+          path: stdlib
+          sparse-checkout: library
+          persist-credentials: false
+      - name: Build and test the pinned Stage-0 probe
+        working-directory: compiler
+        run: |
+          set -eo pipefail
+          mkdir .bootstrap
+          git -C ../language rev-parse HEAD > .bootstrap/revision
+          test "$(cat .bootstrap/revision)" = "$(jq -r .revision mncs-language.lock.json)"
+          git -C ../language archive HEAD | tar -xC .bootstrap
+          cargo test --locked --release --manifest-path tools/stage0-probe/Cargo.toml
+          cargo build --locked --release --manifest-path tools/stage0-probe/Cargo.toml
+      - name: Require named admission failures and implicit worker retention
+        working-directory: compiler
+        run: |
+          for mode in missing missing-canonical implicit; do
+            python3 tools/check_dual_cranelift.py tools/stage0-probe/target/release/mncs-compiler-stage0-probe ../stdlib/library "$mode"
+          done

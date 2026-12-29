@@ -1586,13 +1586,13 @@ fn decode_execution_request(mut input: Value) -> ExecutionRequest {
     request
 }
 
-// Explicit Cranelift selections require retained workers. A one-shot
-// fallback must not be counted as successful admission for these probes.
+// Every admitted Cranelift artifact requires a retained worker, even
+// when the caller selected the whole closure by omitting a module list.
 fn check_cranelift_retention(
-    requested: &[String],
+    requested: Option<&[String]>,
     retained: &BTreeMap<String, bool>,
 ) -> Result<(), Value> {
-    for module in requested {
+    for module in requested.unwrap_or_default().iter().chain(retained.keys()) {
         let reason = match retained.get(module) {
             Some(true) => continue,
             Some(false) => "one_shot_fallback",
@@ -1613,15 +1613,43 @@ fn check_cranelift_retention(
 fn cranelift_selection_requires_each_requested_worker() {
     let names = ["project".to_owned(), "ssa".to_owned()];
     let mut workers = BTreeMap::from([(names[0].clone(), true)]);
-    let missing = check_cranelift_retention(&names, &workers).unwrap_err();
+    let missing = check_cranelift_retention(Some(&names), &workers).unwrap_err();
     assert_eq!(missing["module"], "ssa");
     assert_eq!(missing["reason"], "module_not_loaded");
     workers.insert(names[1].clone(), false);
-    let fallback = check_cranelift_retention(&names, &workers).unwrap_err();
+    let fallback = check_cranelift_retention(Some(&names), &workers).unwrap_err();
     assert_eq!(fallback["module"], "ssa");
     assert_eq!(fallback["reason"], "one_shot_fallback");
     workers.insert(names[1].clone(), true);
-    check_cranelift_retention(&names, &workers).unwrap();
+    check_cranelift_retention(Some(&names), &workers).unwrap();
+}
+
+#[test]
+fn implicit_cranelift_selection_rejects_a_degraded_worker() {
+    let workers = BTreeMap::from([("project".to_owned(), true), ("ssa".to_owned(), false)]);
+    let expected = json!({
+        "schema_version": "mncs.compiler.probe-admission/1",
+        "status": "error",
+        "backend": "cranelift",
+        "module": "ssa",
+        "reason": "one_shot_fallback",
+    });
+    assert_eq!(
+        check_cranelift_retention(None, &workers),
+        Err(expected.clone())
+    );
+    let selected = ["project".to_owned()];
+    assert_eq!(
+        check_cranelift_retention(Some(&selected), &workers),
+        Err(expected)
+    );
+    assert!(check_cranelift_retention(None, &BTreeMap::from([("ssa".to_owned(), true)])).is_ok());
+}
+
+fn reject_admission(error: Value) -> ! {
+    trace_event(error.clone());
+    eprintln!("{error}");
+    std::process::exit(2);
 }
 
 fn main() {
@@ -2412,7 +2440,16 @@ fn main() {
             }));
             let started = Instant::now();
             let session = OwnedExecutionSession::new_admitted(artifact)
-                .unwrap_or_else(|error| panic!("backend session for {name}: {error}"));
+                .unwrap_or_else(|error| {
+                    reject_admission(json!({
+                        "schema_version": "mncs.compiler.probe-admission/1",
+                        "status": "error",
+                        "backend": backend_name,
+                        "module": name,
+                        "reason": "session_error",
+                        "detail": error,
+                    }))
+                });
             trace_phase(
                 "retained_session_admission",
                 started,
@@ -2431,13 +2468,14 @@ fn main() {
         .iter()
         .map(|(name, session)| (name.clone(), session.reused()))
         .collect();
-    if backend_name.as_deref() == Some("cranelift") {
-        if let Some(requested) = execution_modules.as_deref() {
-            if let Err(error) = check_cranelift_retention(requested, &retained_by_module) {
-                trace_event(error.clone());
-                eprintln!("{error}");
-                std::process::exit(2);
-            }
+    if matches!(
+        backend_name.as_deref(),
+        Some("cranelift" | mncs_codegen::CRANELIFT_BACKEND_NAME)
+    ) {
+        if let Err(error) =
+            check_cranelift_retention(execution_modules.as_deref(), &retained_by_module)
+        {
+            reject_admission(error);
         }
     }
     let execution_status = json!({

@@ -1,0 +1,78 @@
+{
+  "schema": "mncs.compiler.cranelift-retention/1",
+  "platform": "Linux x86_64",
+  "language": "6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+  "stdlib": "6006ca2dd34b58bb40a0d4ee2b78bc23cc71addc",
+  "probe_sha256": "fb3a25b6c440e1382067f7f83be991edb28a7b00b7f1602c19257a27b4202495",
+  "sources": {
+    "tools/stage0-probe/src/main.rs": "796f49d3eb58e483515b54b03ae15d3d77ea3631a0f8edeaa8607d575e7841b9",
+    "tools/check_dual_cranelift.py": "397298df6fce506440f7a2216a106d72d91b13a17a4f7837c82aec7925b20131",
+    "src/compiler/project.mncs": "6ddecb1c887434e4637007312633dc3a28b0e54dd21577a2b61ad90dcfab27e3",
+    "src/compiler/ssa.mncs": "d91f1ec0bbc532ff82dc6ab2ddd6cdbb85b1b644373c0684550bebe88fe9338e"
+  },
+  "profile": "release opt-level 1",
+  "unit_tests": 61,
+  "dual": {
+    "artifacts": {
+      "mncs.compiler.project.v1": "mncs:compiler:backend-artifact:6da07ad4369e0b67b3d623ae40ac33701da5be6f811385c05cb99acfb276710e",
+      "mncs.compiler.ssa.v1": "mncs:compiler:backend-artifact:a890f10ec0bff4f4d55874e526d4df0bda43c3ca0d1d7f7fab40861752488afa"
+    },
+    "calls": 4,
+    "status": {
+      "backend": "cranelift",
+      "compact_encoding_supported": true,
+      "modules": 2,
+      "retained_by_module": {
+        "mncs.compiler.project.v1": true,
+        "mncs.compiler.ssa.v1": true
+      },
+      "retained_sessions": 2
+    }
+  },
+  "backend_cache_hits": [
+    0,
+    2
+  ],
+  "cache_misses": [
+    2,
+    0
+  ],
+  "implicit": {
+    "artifacts": {
+      "mncs.compiler.lexer.v1": "mncs:compiler:backend-artifact:ef47aec7584b0765988b6ec99eb897b149beb87da4e4fe5d84cb999a975f3dda",
+      "mncs.compiler.source.v1": "mncs:compiler:backend-artifact:65153153146ebf967621dce8b5a0750a7c44559fdbb5fdbb73c4e63c04b24b41"
+    },
+    "calls": 4,
+    "status": {
+      "backend": "cranelift",
+      "compact_encoding_supported": true,
+      "modules": 5,
+      "retained_by_module": {
+        "mncs.compiler.lexer.v1": true,
+        "mncs.compiler.source.v1": true,
+        "mncs.std.text_utf8.v1": true,
+        "mncs.std.utf8_primitives.v1": true,
+        "mncs.std.utf8_scalar.v1": true
+      },
+      "retained_sessions": 5
+    }
+  },
+  "missing": {
+    "cranelift": {
+      "backend": "cranelift",
+      "module": "mncs.compiler.absent.v1",
+      "reason": "module_not_loaded",
+      "schema_version": "mncs.compiler.probe-admission/1",
+      "status": "error"
+    },
+    "mncs-cranelift": {
+      "backend": "cranelift",
+      "module": "mncs.compiler.absent.v1",
+      "reason": "module_not_loaded",
+      "schema_version": "mncs.compiler.probe-admission/1",
+      "status": "error"
+    }
+  },
+  "fallback": "simulated retention map only",
+  "relocation_overflow": "not reproduced on this workload"
+}
