@@ -1,0 +1,9 @@
+--- a/crates/mncs-model/src/fs_resource.rs
++++ b/crates/mncs-model/src/fs_resource.rs
+@@ -1121,3 +1121,5 @@
+-                open_nofollow(&resolved, false, false)
++                // Windows FlushFileBuffers requires GENERIC_WRITE. Open the
++                // existing file without creating, truncating or appending.
++                open_nofollow(&resolved, cfg!(windows), false)
+                     .and_then(|file| file.sync_all())
+                     .map_err(|error| {
