@@ -165,7 +165,7 @@ MNCS test with the pinned test and standard libraries before publishing
 bin\mncs-gen10.exe and updating this user's PATH and MNCS library roots.
 It leaves other developer checkouts alone. Reopen the shell and restart
 long-running workers to pick up the installation. The compiler snapshot is
-`d4e700e`. Use `--library "$env:MNCS_GEN10_LIBRARY"` for the terminal module.
+`707a89f`. Use `--library "$env:MNCS_GEN10_LIBRARY"` for the terminal module.
 The optional `-PrepareOnly` switch fetches and patches the pinned sources
 under the build directory without compiling, publishing or setting user
 variables. Repeating preparation restores the managed source paths from
@@ -1368,9 +1368,8 @@ of a view source. Both concrete and symbolic view destinations remain
 invalid. Runtime windows still check the actual source length.
 
 Use the Unix patch series or apply this patch to the pinned bootstrap
-before building the CLI. The independently pinned Windows installer
-requires a separate revision and tree refresh. The Windows publication
-workflow builds with the patch.
+before building the CLI. The Windows installer pins the same span patch as the Windows
+publication workflow and checks the generic fixture before installation.
 
 With mncs-numerics at `1ac49c1d0ff200e6bc9ce732973537a4bb6af72f`, run
 
