@@ -157,13 +157,18 @@ Build files stay under %LOCALAPPDATA%\MNCS-Gen10. The installer runs an
 MNCS test with the pinned test and standard libraries before publishing
 bin\mncs-gen10.exe and updating this user's PATH and MNCS library roots.
 It leaves other developer checkouts alone. Reopen the shell and restart
-long-running workers to pick up the installation.
+long-running workers to pick up the installation. The compiler snapshot is
+`0cb8363`. Use `--library "$env:MNCS_GEN10_LIBRARY"` for the terminal module.
+The optional `-PrepareOnly` switch fetches and patches the pinned sources
+under the build directory without compiling, publishing or setting user
+variables. Repeating preparation restores the managed source paths from
+their pins and preserves Cargo build output.
 
 Verify from a new PowerShell session with the following commands.
 
 ```powershell
 Get-Command mncs-gen10
-mncs-gen10 test "$env:LOCALAPPDATA\MNCS-Gen10\build-652de54\gen10-path.mncs" --library "$env:MNCS_TEST_ROOT\native" --library "$env:MNCS_LIBRARY_PATH" --format json
+mncs-gen10 test "$env:LOCALAPPDATA\MNCS-Gen10\build-0cb8363\gen10-path.mncs" --library "$env:MNCS_TEST_ROOT\native" --library "$env:MNCS_LIBRARY_PATH" --format json
 ```
 
 ### Static proofs

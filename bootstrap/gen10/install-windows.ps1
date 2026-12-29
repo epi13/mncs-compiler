@@ -1,9 +1,11 @@
 # Provision the verified Windows bootstrap independently of a developer checkout.
+param([switch]$PrepareOnly)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $env:GIT_TERMINAL_PROMPT='0'
 $root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$work=Join-Path $root 'build-70917ed'
+$compilerRevision='0cb8363d3af9c0e2315e179fcd82206a6aea6221'
+$work=Join-Path $root ("build-" + $compilerRevision.Substring(0,7))
 New-Item -ItemType Directory -Force $work | Out-Null
 function Invoke-Checked([string]$Program,[string[]]$Arguments) {
     & $Program @Arguments
@@ -16,27 +18,36 @@ function Get-Snapshot($Name,$Revision,[string[]]$Paths) {
     }
     Invoke-Checked git @('-C',$dir,'-c','credential.helper=','fetch','-q','--depth=1',"https://github.com/epi13/$Name.git",$Revision)
     if ((git -C $dir rev-parse FETCH_HEAD) -ne $Revision) { throw "Unexpected revision for $Name" }
-    Invoke-Checked git (@('-C',$dir,'-c','core.autocrlf=false','checkout',$Revision,'--')+$Paths)
+    # Remove tracked patch additions absent from the pin on repeat builds.
+    # Restrict checkout to the managed paths, leaving Cargo's target intact.
+    Invoke-Checked git (@('-C',$dir,'-c','core.autocrlf=false','checkout','--no-overlay',$Revision,'--')+$Paths)
 }
 Get-Snapshot mncs-language f06513c35583ab74258b360ca4a903d9b487f14f @('Cargo.toml','Cargo.lock','crates','library')
-Get-Snapshot mncs-compiler 70917ed2a472e4fa5b8c697532c4f73ebc26cefb @('bootstrap/gen10')
+Get-Snapshot mncs-compiler $compilerRevision @('bootstrap/gen10')
 Get-Snapshot mncs-stdlib 90eaa0c5a94355ab7f3ecaf46c0f93c79d62e4b0 @('library')
 Get-Snapshot mncs-test 312bb983067d60b160424fe5397e9a53b917dad5 @('native','native-applications','schemas','mncs-test.toml')
 Push-Location "$work\mncs-language"
 try {
-    foreach ($patch in 'windows-publication','owned-admission','paged-observation','application-stdin','static-proofs','native-call-files','native-cache-lock','inventory-closure','test-receipt') {
+    foreach ($patch in 'windows-publication','owned-admission','paged-observation','application-stdin','static-proofs','native-call-files','native-cache-lock','inventory-closure','test-receipt','iteration-steps','literal-range','terminal') {
         Invoke-Checked git @('-c','core.autocrlf=false','apply','--index',"$work\mncs-compiler\bootstrap\gen10\$patch.patch")
+    }
+    # The sparse Language index contains Cargo.toml, Cargo.lock, crates and library.
+    $tree=Invoke-Checked git @('write-tree')
+    if ($tree -ne 'b3d4ed51dd04b7643e7122326d13b57b93372d04') {
+        throw "Unexpected patched Language tree: $tree"
+    }
+    if ($PrepareOnly) {
+        Write-Output $work
+        return
     }
     Invoke-Checked cargo @('build','--locked','-p','mncs-cli','--release','-j','4')
 } finally { Pop-Location }
-$ErrorActionPreference='Stop'
-$root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$work=Join-Path $root 'build-70917ed'
 $bin=Join-Path $root 'bin'
 $cli=Join-Path $bin 'mncs-gen10.exe'
 $build=Join-Path $work 'mncs-language\target\release\mncs.exe'
 if (!(Test-Path $build -PathType Leaf)) {throw 'Build is missing'}
 $vars=@{
+    MNCS_GEN10_LIBRARY="$work\mncs-compiler\bootstrap\gen10\library"
     MNCS_LIBRARY_PATH="$root\mncs-stdlib\library"
     MNCS_STDLIB_ROOT="$root\mncs-stdlib"
     MNCS_TEST_ROOT="$root\mncs-test"
@@ -49,6 +60,12 @@ foreach($name in 'mncs-stdlib','mncs-test') {
 foreach ($key in $vars.Keys) {
     [Environment]::SetEnvironmentVariable($key,$vars[$key],'Process')
 }
+# Verify the installed provider module with its real consumer before publication.
+$stdlibPath=$env:MNCS_LIBRARY_PATH
+try {
+    $env:MNCS_LIBRARY_PATH="$env:MNCS_GEN10_LIBRARY;$stdlibPath"
+    Invoke-Checked $build @('canonicalize', "$work\mncs-compiler\bootstrap\gen10\terminal_probe.mncs") | Out-Null
+} finally { $env:MNCS_LIBRARY_PATH=$stdlibPath }
 $fixture=Join-Path $work 'gen10-path.mncs'
 @'
 mncs 0.19;
@@ -88,7 +105,9 @@ $userPath=[Environment]::GetEnvironmentVariable('Path','User')
 if (($userPath -split ';') -notcontains $bin) {
     [Environment]::SetEnvironmentVariable('Path',"$bin;$userPath",'User')
 }
-$env:Path="$bin;$env:Path"
+if (($env:Path -split ';') -notcontains $bin) {
+    $env:Path="$bin;$env:Path"
+}
 Get-Command mncs-gen10 | Select-Object -ExpandProperty Source
 Get-FileHash $cli | Select-Object -ExpandProperty Hash
 Write-Output "Gen-10 $($result.classification) $($result.execution.backend)"

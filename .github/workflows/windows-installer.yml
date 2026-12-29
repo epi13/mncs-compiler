@@ -1,0 +1,42 @@
+name: Windows installer preparation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'bootstrap/gen10/install-windows.ps1'
+      - '.github/workflows/windows-installer.yml'
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare twice with Windows PowerShell and compare pinned source trees
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'Gen10 repeat'
+          $installer=Resolve-Path 'bootstrap/gen10/install-windows.ps1'
+          $first=& $installer.Path -PrepareOnly
+          $target=Join-Path $first 'mncs-language\target'
+          New-Item -ItemType Directory -Force $target | Out-Null
+          $marker=Join-Path $target 'keep.txt'
+          Set-Content -Path $marker -Value 'keep'
+          $second=& $installer.Path -PrepareOnly
+          if ($first -ne $second -or (Get-Content $marker) -ne 'keep') {
+              throw 'Repeat preparation lost build output or changed the installation root'
+          }
+          foreach ($file in 'mncs-language\crates\mncs-model\src\terminal.rs',
+                            'mncs-compiler\bootstrap\gen10\library\runtime\terminal.mncs',
+                            'mncs-stdlib\library\std\process.mncs', 'mncs-test\mncs-test.toml') {
+              if (!(Test-Path (Join-Path $second $file) -PathType Leaf)) {
+                  throw "Missing prepared source: $file"
+              }
+          }
+          if (Test-Path "$env:LOCALAPPDATA\MNCS-Gen10\bin") {
+              throw 'Preparation published a binary'
+          }
