@@ -65,7 +65,7 @@ def cases():
         lambda a, b: rounded(a + b) / rounded(a + b) if a >= 0 and b <= 0 else a, 3
 
 
-def check(compiler, root, baseline, products=False, orders=False):
+def check(compiler, root, baseline, products=False, orders=False, differences=False):
     words = [0xbf800001, 0xbf7fffff, 0xbf000000, 0x80000001, 0xff7fffff, 0x7f7fffff]
     suite = cases
     if products:
@@ -77,6 +77,10 @@ def check(compiler, root, baseline, products=False, orders=False):
         from order_cases import cases as suite
         words += [0, 0x80000000, 1, 0x007fffff, 0x00800000, 0x3f800000,
                   0x3f800001, 0xbf800000, 0x80800000, 0x807fffff]
+    if differences:
+        from difference_cases import cases as suite
+        words += [0, 0x80000000, 1, 2, 0x007fffff, 0x00800000, 0x00800001,
+                  0x80000002, 0x807fffff, 0x80800000, 0x80800001, 0x7f7ffffe, 0xff7ffffe]
     vectors = list(inputs()) + [struct.pack("<II", a, b) for a, b in product(words, repeat=2)]
     rows = {}
     for key, body, evaluate, expected_guards in suite():
@@ -116,6 +120,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--products", action="store_true")
     mode.add_argument("--orders", action="store_true")
+    mode.add_argument("--differences", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
-        print(json.dumps(check(args.compiler.resolve(), Path(folder), args.baseline, args.products, args.orders), indent=2))
+        print(json.dumps(check(args.compiler.resolve(), Path(folder), args.baseline, args.products, args.orders, args.differences), indent=2))

@@ -98,3 +98,19 @@ assume that a rounded quotient remains nonzero. The 27 programs produced
 fell from 86 to 69. The product, signed and predicate replays matched
 their previous case records. The earlier pinned VM differential remains
 unchanged and CP-0043 remains open for generic VM and GPU support.
+
+## Ordered binary32 subtraction
+
+The [native replay](../evidence/gen10-native/binary32-differences.json)
+covers 28 programs and 21,980 executions. Results and 4,355 traps matched
+the previous constructor. Static finiteness checks fell from 111 to 95.
+
+On the Linux AMD64 path with gradual underflow, distinct finite binary32
+values differ by at least the minimum subnormal. A strict comparison
+therefore establishes a nonzero difference after subtraction succeeds.
+The subtraction still checks for overflow. A weak comparison provides
+only a sign, since equality admits either signed zero. Squaring a tiny
+difference can round to zero, and dividing by it can overflow.
+
+The pinned VM still disagrees on the ten binary32 probes. All ten
+binary64 controls agree. CP-0043 remains open for the VM and GPU paths.

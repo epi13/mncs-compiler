@@ -241,6 +241,22 @@ fn quotient(s: Code, left: u64, right: u64) -> (result: Fact) {
     }
     return arithmetic(4,false,a,b);
 }
+// Every finite binary32 value is an integer multiple of 2^-149.
+// Unlike products or quotients, a strict difference cannot round to
+// zero. Opposite extremes can still overflow, so retain the first check.
+fn difference(s: Code, left: u64, right: u64, prior: Fact) -> (result: Fact) {
+    let x: u64 = origin(s.order,left);
+    let y: u64 = origin(s.order,right);
+    let up: byte = s.order.cells[32*x+y];
+    let down: byte = s.order.cells[32*y+x];
+    if x == y || (up != 0 && down != 0) { return Fact { tag: 3, check: false }; }
+    if up == 0 && down == 0 { return prior; }
+    let strict: bool = up == 2 || down == 2;
+    // Keep a tighter power-of-two ceiling when the tag cannot encode both.
+    if prior.tag >= 5 && prior.tag <= 131 { return prior; }
+    let op: u64 = select(strict,3,4);
+    return Fact { tag: narrow(prior.tag,3,op,up != 0,true), check: prior.check };
+}
 fn guard(s: Code, needed: bool) -> (result: Code) {
     if needed { return finite(s); }
     return s;
@@ -262,7 +278,8 @@ fn instruction(s: Code, x: vm.VmInstruction) -> (result: Code) {
         // ADDSS, SUBSS, MULSS or DIVSS. Round at every SSA operation.
         let ins: [byte;4] = [88,92,89,94];
         let calc: Code = append(lhs,[243,15,ins[op-1],68,36,at,102,15,126,192]);
-        let fact: Fact = select(op == 4,quotient(s,left,right),arithmetic(op,left == right,s.live[left],s.live[right]));
+        let prior: Fact = arithmetic(op,left == right,s.live[left],s.live[right]);
+        let fact: Fact = select(op == 4,quotient(s,left,right),select(op == 2,difference(s,left,right,prior),prior));
         let checked: Code = guard(calc,fact.check);
         let saved: Code = append(checked,[137,68,36,dst]);
         return Code { ..saved, live: replace(s.live,x.result,fact.tag) };

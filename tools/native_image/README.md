@@ -1187,6 +1187,24 @@ python3 -B tools/native_image/check_binary32_signed.py "$BASELINE" --orders --ba
 python3 -B tools/native_image/check_binary32_signed.py "$CURRENT" --orders
 ```
 
+### Ordered binary32 differences
+
+Use the same subnormal parent to build BASELINE from compiler `2bbcb0b`
+and CURRENT from this checkout. Compare the [difference replay](../../evidence/gen10-native/binary32-differences.json)
+with the earlier order proofs.
+
+```sh
+python3 -B tools/native_image/check_binary32_signed.py "$BASELINE" --differences --baseline
+python3 -B tools/native_image/check_binary32_signed.py "$CURRENT" --differences
+```
+
+Each program receives 785 vectors, including adjacent subnormal and
+normal pairs, both zeros and opposite finite extremes. A successful
+strict subtraction can prove a later self-division safe. Keep the
+overflow check for the difference itself and the check for an arbitrary
+numerator divided by a tiny difference. This proof assumes gradual
+underflow on the standalone Linux AMD64 path.
+
 ### Rebuild the range constructor in isolation
 
 On Linux AMD64, from the compiler repository root, set VM to the
