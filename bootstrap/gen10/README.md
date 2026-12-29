@@ -1413,3 +1413,22 @@ with Rights revision `1aaad6651c055f8378eecd2d48ef3795b91fe522`. The latter
 translates nine gate codes in a temporary profile 0.19 copy, compares its
 canonical form with the inline policy and checks both original golden
 corpora on five backends. The Rights source stays unchanged.
+
+### Finite match defaults (Service SVC-P-007 and Rights LF-2)
+
+Gen-10 profile 0.19 permits one final bare underscore arm when the finite
+type has no variant named `_`. For example, `match phase { Ready => true,
+_ => false }` checks the explicit variant and sends all remaining cases to
+one shared block. The default may ignore heterogeneous payloads. It cannot
+bind their fields. Only the selected expression executes.
+
+The compiler rejects a non-final or redundant default (MNE139). It still
+checks explicit variants, payload fields, exhaustiveness and result types.
+A declared underscore variant always takes precedence, including in older
+profiles. Integer and boolean match rules are unchanged.
+
+Run `python3 check_finite_default.py /path/to/mncs /path/to/mncs-service /path/to/mncs-rights-provenance`
+with Service `0b79baf` and Rights `1aaad66`. The test translates repeated
+verdicts in temporary copies. It checks all nine phases against fourteen
+explicit lifecycle decisions, the original lifecycle corpus and both Rights
+policy corpora. The source repositories retain their explicit arms.

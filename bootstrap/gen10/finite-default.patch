@@ -1,0 +1,129 @@
+--- a/crates/mncs-syntax/src/source.rs
++++ b/crates/mncs-syntax/src/source.rs
+@@ -1100,6 +1100,9 @@
+     /// Set by the `{ .. }` wildcard: the payload is carried but not observed.
+     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+     pub ignore_payload: bool,
++    /// Distinguish an empty payload pattern from a bare default.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub empty_payload_pattern: bool,
+     pub value: AstExpr,
+     pub span: SourceSpan,
+ }
+@@ -4704,6 +4707,7 @@
+                     type_name: None,
+                     variant: head,
+                     bindings: Vec::new(),
++                    empty_payload_pattern: false,
+                     ignore_payload: false,
+                     value: arm_value,
+                     span,
+@@ -4734,12 +4738,9 @@
+             };
+             // NOTE (CP-0010): a bare `_` stays a `Variant` pattern here.
+             // Whether it means "variant literally named `_`" or "default
+-            // arm" is scrutinee-relative and decided at elaboration: finite
+-            // and bool subjects keep the historical variant meaning (a type
+-            // may declare a variant named `_`), while integer subjects read
+-            // a bare `_` (no qualifier, no payload) as the default arm.
+-            // Deciding in the parser would silently reinterpret existing
+-            // finite matches.
++            // arm" depends on the subject. In profile 0.19 a finite type
++            // without a literal underscore variant permits a bare final
++            // default. Existing underscore variants always keep their meaning.
+             let is_bool_pattern = first.text == "true" || first.text == "false";
+             // Qualified pattern `Type.VARIANT` (Profile 0.6) or the bare
+             // variant name accepted by every profile. Boolean patterns
+@@ -4783,10 +4784,14 @@
+             // bindings.
+             let mut bindings = Vec::new();
+             let mut ignore_payload = false;
++            let mut empty_payload_pattern = false;
+             if !is_bool_pattern
+                 && self.current_kind() == Some(TokenKind::LeftBrace)
+                 && profile_at_least(&self.profile, SOURCE_PROFILE_VERSION_0_6)
+             {
++                empty_payload_pattern = variant.text == "_"
++                    && profile_at_least(&self.profile, SOURCE_PROFILE_VERSION_0_19)
++                    && self.peek_kind(1) == Some(TokenKind::RightBrace);
+                 self.cursor += 1;
+                 if self.current_kind() == Some(TokenKind::DotDot) {
+                     self.cursor += 1;
+@@ -4829,6 +4834,7 @@
+                 variant,
+                 bindings,
+                 ignore_payload,
++                empty_payload_pattern,
+                 value: arm_value,
+                 span,
+             });
+--- a/crates/mncs-compiler/src/frontend.rs
++++ b/crates/mncs-compiler/src/frontend.rs
+@@ -10169,7 +10169,27 @@
+                 let diagnostic_count = diagnostics.len();
+                 let mut seen = BTreeSet::new();
+                 let mut resolved_arms = Vec::new();
+-                for arm in arms {
++                // A declared underscore is always a real variant, even in
++                // profile 0.19. Never silently reinterpret a legacy pattern.
++                let allow_default = self.profile_at_least(mncs_syntax::SOURCE_PROFILE_VERSION_0_19)
++                    && !finite_type.variants.iter().any(|v| v.name == "_");
++                let mut default = None;
++                for (position, arm) in arms.iter().enumerate() {
++                    if allow_default && arm.variant.text == "_" && arm.type_name.is_none()
++                        && arm.bindings.is_empty() && !arm.ignore_payload && !arm.empty_payload_pattern
++                        && matches!(arm.pattern, AstMatchPattern::Variant)
++                    {
++                        if position + 1 != arms.len() || seen.len() == finite_type.variants.len() {
++                            diagnostics.push(elaboration_diagnostic(
++                                "MNE139",
++                                "finite default must be last and cover at least one remaining variant",
++                                arm.variant.span,
++                            ));
++                        } else {
++                            default = Some(&arm.value);
++                        }
++                        continue;
++                    }
+                     // Scalar patterns need an integer subject (CP-0010);
+                     // they never name a variant of a finite type.
+                     if !matches!(arm.pattern, AstMatchPattern::Variant) {
+@@ -10342,7 +10362,7 @@
+                         ));
+                         continue;
+                     }
+-                    resolved_arms.push((variant.clone(), &arm.value, bindings));
++                    resolved_arms.push((Some(variant.clone()), &arm.value, bindings));
+                 }
+                 let missing = finite_type
+                     .variants
+@@ -10350,7 +10370,12 @@
+                     .filter(|variant| !seen.contains(&variant.identity))
+                     .map(|variant| variant.name.clone())
+                     .collect::<Vec<_>>();
+-                if !missing.is_empty() {
++                if let Some(value) = default {
++                    // The final dispatch edge is unconditional. Emit its
++                    // expression once, without inventing a discriminant or
++                    // projecting fields from a possibly different variant.
++                    resolved_arms.push((None, value, Vec::new()));
++                } else if !missing.is_empty() {
+                     diagnostics.push(elaboration_diagnostic(
+                         "MNE140",
+                         format!(
+@@ -10384,6 +10409,7 @@
+                             arguments: Vec::new(),
+                         };
+                     } else {
++                        let variant = variant.as_ref().expect("only the last arm can be a default");
+                         let condition = self.new_value("match");
+                         self.push_operation(BodyOperation {
+                             id: condition.clone(),
+@@ -10426,6 +10452,7 @@
+                     // Bind each payload field to its pattern name via an
+                     // explicit payload projection inside this arm's block.
+                     for (field_name, binding_name, expected_field) in bindings {
++                        let variant = variant.as_ref().expect("only explicit variants bind payloads");
+                         let projected = self.new_value(binding_name.text.as_str());
+                         self.push_operation(BodyOperation {
+                             id: projected.clone(),

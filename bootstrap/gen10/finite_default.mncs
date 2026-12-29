@@ -1,0 +1,29 @@
+mncs 0.19;
+module proofs.defaults;
+enum Phase { Ready, Failed, Waiting }
+enum Packet { Data { value: u64 }, Error { code: u64 }, Empty }
+enum Legacy { _, Other }
+fn choose(p: Phase) -> (result: u64) {
+    return match p { Phase.Ready => 7, _ => 3 };
+}
+fn inspect(p: Packet) -> (result: u64) {
+    return match p { Data { value } => value, _ => 9 };
+}
+fn legacy(p: Legacy) -> (result: u64) {
+    return match p { _ => 1, Other => 2 };
+}
+fn lazy(p: Phase, d: u64) -> (result: u64) {
+    return match p { Ready => 11, _ => 1 / d };
+}
+fn default_only(p: Phase) -> (result: u64) {
+    return match p { _ => 13 };
+}
+fn ready() -> (result: u64) { return lazy(Phase.Ready, 0); }
+fn fail_case() -> (result: u64) { return lazy(Phase.Failed, 0); }
+fn waiting() -> (result: u64) { return choose(Phase.Waiting); }
+fn data() -> (result: u64) { return inspect(Packet.Data { value: 5 }); }
+fn error_packet() -> (result: u64) { return inspect(Packet.Error { code: 6 }); }
+fn empty_packet() -> (result: u64) { return inspect(Packet.Empty); }
+fn other() -> (result: u64) { return legacy(Legacy.Other); }
+fn underscore() -> (result: u64) { return legacy(Legacy._); }
+fn only() -> (result: u64) { return default_only(Phase.Failed); }

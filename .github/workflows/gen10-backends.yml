@@ -114,6 +114,17 @@ jobs:
           persist-credentials: false
       - name: Verify named Rights policy codes against both golden corpora
         run: python3 compiler/bootstrap/gen10/check_rights_constants.py bootstrap/target/debug/mncs rights
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-service
+          ref: 0b79baf31826cfa5a8c9b3c80e5991c717203d72
+          path: service
+          sparse-checkout: |
+            src/svc
+            tests/corpora
+          persist-credentials: false
+      - name: Check finite defaults across all Service phases and Rights severity levels
+        run: python3 compiler/bootstrap/gen10/check_finite_default.py bootstrap/target/debug/mncs service rights
       - name: Check unsigned decoder arithmetic and bounds on all five backends
         run: python3 compiler/bootstrap/gen10/check_decoder_backends.py bootstrap/target/debug/mncs
       - name: Check bitwise interval enclosure and bytecode traps
