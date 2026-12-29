@@ -28,6 +28,29 @@ class LivePressures(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify(plan, inv, auth, 0)
 
+    def test_session_projection(self):
+        import json
+        from hashlib import sha256
+        from check_session_projection import BYTECODE, COMPILED, HERE
+
+        evidence = HERE.parent / "evidence/gen10-native"
+        report = json.loads((evidence / "session-projection.json").read_bytes())
+        admission = json.loads((evidence / "library-priority.json").read_bytes())
+        self.assertEqual(report["cli_sha256"], admission["cli_sha256"])
+        for path in ("structured_effects.mncs", "session_projection.mncs"):
+            self.assertEqual(report["inputs"][path], sha256((HERE / path).read_bytes()).hexdigest())
+        for path in ("std/encoding.mncs", "std/hex.mncs", "std/sha256.mncs"):
+            self.assertEqual(report["inputs"][path], admission["inputs"][path])
+        self.assertEqual(report["snapshot_bytes"], 563)
+        self.assertEqual(report["resumed_generation"], 3)
+        self.assertEqual(report["missing_grant"], "unsupported")
+        self.assertIs(report["changed_record_accepted"], False)
+        self.assertEqual(set(report["targets"]), {BYTECODE, *COMPILED})
+        self.assertTrue(report["targets"][BYTECODE]["emitted"])
+        for backend in COMPILED:
+            self.assertEqual(report["targets"][backend],
+                             dict(emitted=False, unsupported=["read", "write", "digest"]))
+
     def test_profile_capacity(self):
         import copy
         from hashlib import sha256

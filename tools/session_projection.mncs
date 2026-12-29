@@ -1,0 +1,32 @@
+mncs 0.19;
+module proof.session;
+use mncs.environment.session.v1 as env;
+
+record Snapshot {
+    state: env.EnvironmentSession,
+    digest: [byte; up_to 64]
+}
+
+fn publish() -> (result: u64)
+    capability snapshot
+    effect structured_write authorized_by snapshot
+    effect structured_digest authorized_by snapshot
+{
+    let start: env.EnvironmentSession = env.session_enter([97], [98], [99], 2);
+    let allocated: env.EnvironmentSession = env.scratch_allocate(start, [100], 4096);
+    let saved: env.EnvironmentSession = env.session_checkpoint(allocated);
+    let value: Snapshot = Snapshot { state: saved, digest: structured_digest(saved) };
+    return structured_write([115,46,106,115,111,110], [115,47,49], value);
+}
+
+fn reopen() -> (result: bool)
+    capability snapshot
+    effect structured_read authorized_by snapshot
+    effect structured_digest authorized_by snapshot
+{
+    let saved: Snapshot = structured_read([115,46,106,115,111,110], [115,47,49]);
+    let digest: [byte; up_to 64] = structured_digest(saved.state);
+    let resumed: env.EnvironmentSession = env.session_continue(saved.state, [99]);
+    return digest == saved.digest && resumed.last_transition_ok && resumed.lifecycle == 0 && resumed.generation == 3
+        && resumed.scratch.active && resumed.scratch.bytes_reserved == 4096;
+}

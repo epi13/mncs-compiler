@@ -1050,3 +1050,26 @@ portable Wasm, C11, LLVM IR and Cranelift. Profile 0.18 rejects a
 The requested higher literal limit remains open. These are CLI backend
 results. The standalone source constructor and Rights Provenance consumer
 have separate qualification requirements.
+
+### Environment session projection and structured backend coverage
+
+Replay the [session receipt](../evidence/gen10-native/session-projection.json)
+against Environment e12a20e and stdlib 6006ca2.
+
+```sh
+python3 tools/check_session_projection.py "$MNCS" ../mncs-environment ../mncs-stdlib
+```
+
+The Profile 0.19 fixture uses Environment's own session type and lifecycle
+functions. It checkpoints an active scratch allocation, publishes a typed
+snapshot and resumes in a fresh process. The checker compares the record
+digest with independently serialized JSON, denies a read without the
+snapshot grant, and changes the repository count to test digest mismatch.
+The snapshot is a compiler fixture, separate from installed session storage.
+
+The Profile 0.18 fixture probes read, write and digest individually in the
+same module. A successful compile process can report unresolved obligations
+without producing a backend artifact. Bytecode emitted an artifact. C11,
+Cranelift, LLVM IR and portable Wasm explicitly refused all three host calls.
+The Environment projection evidence does not establish compiled backend
+agreement or Rights Provenance migration.
