@@ -1,0 +1,21 @@
+mncs 0.19;
+module mncs.compiler.tests.gpu_fold;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.gpu_fold.v1 as gpu;
+
+test typed_fold_lowering() -> (result: TestResult) {
+    let code: [byte; up_to 3] = gpu.select_ops([103,116,109,117,108,97,100,100]);
+    let bad: [byte; up_to 3] = gpu.select_ops([]);
+    let words: [u64; up_to 768] = gpu.lower(code);
+    let es: [byte; up_to 32] = gpu.gles(code);
+    return from_assertion(equals_bool(true, words[0] == 119734787 && code[0] == 186
+        && code[1] == 133 && code[2] == 129 && bad.len == 0 && es.len == 27, 12510));
+}
+
+test gather_and_scatter() -> (result: TestResult) {
+    let out: [byte; up_to 128] = gpu.cpu([186,133,129],[2,1,0,144,136,0,0,120,132,1,1,1,0]);
+    return from_assertion(equals_bool(true, out.len == 8 && out[2] == 128 && out[3] == 190 && out[7] == 63
+        && gpu.groups([2,1,0,144,136,0,0,120,132,1,1,0,0]) == 0
+        && gpu.groups([1,1,0,144,136,0,1,0]) == 0 && gpu.groups([]) == 0, 12511));
+}

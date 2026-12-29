@@ -1,0 +1,194 @@
+mncs 0.19;
+module mncs.compiler.gpu_fold.v1;
+
+// Checked scalar subset. Retain the selected SSA spellings up to the
+// instruction selection boundary. The operands are ordered (a,b).
+fn arithmetic(x: byte, y: byte, z: byte) -> (result: u64) {
+    if x == 97 && y == 100 && z == 100 { return 129; }
+    if x == 115 && y == 117 && z == 98 { return 131; }
+    if x == 109 && y == 117 && z == 108 { return 133; }
+    return 0;
+}
+
+fn select_ops(row: [byte; up_to 8]) -> (result: [byte; up_to 3]) {
+    if row.len != 8 { return []; }
+    if row[1] != 116 || (row[0] != 103 && row[0] != 108) { return []; }
+    let pred: u64 = select(row[0] == 103, 186, 184);
+    let yes: u64 = arithmetic(row[2],row[3],row[4]);
+    let no: u64 = arithmetic(row[5],row[6],row[7]);
+    if yes == 0 || no == 0 { return []; }
+    return [pred as byte,yes as byte,no as byte];
+}
+
+fn valid(opcode: byte) -> (result: bool) {
+    return opcode == 129 || opcode == 131 || opcode == 133;
+}
+
+fn admitted(code: [byte; up_to 3]) -> (result: bool) {
+    if code.len != 3 { return false; }
+    return (code[0] == 184 || code[0] == 186) && valid(code[1]) && valid(code[2]);
+}
+
+// Header [count,width,reducer], count rows of [A,B,indexA,indexB],
+// followed by one unique output address per group.
+fn groups(p: [byte; up_to 256]) -> (result: u64) {
+    if p.len < 3 { return 0; }
+    let n: u64 = p[0] as u64;
+    let w: u64 = p[1] as u64;
+    if n == 0 || n > 32 || w == 0 || p[2] > 2 { return 0; }
+    if n % w != 0 || p.len != 3 + 4*n + n/w { return 0; }
+    let rows: [byte; up_to 256] = p[0..n];
+    iterate i over rows carrying ok: bool = true {
+        next ok = ok && (p[5+4*i] as u64) < n && (p[6+4*i] as u64) < n;
+    }
+    let dst: [byte; up_to 256] = p[3+4*n..p.len];
+    let one: u64 = 1;
+    iterate j over dst carrying seen: u64 = 0 {
+        let d: u64 = dst[j] as u64;
+        next seen = seen | (one << select(d < 32, d, 32));
+    }
+    return select(ok && seen == (one << (n/w)) - 1, n/w, 0);
+}
+
+fn calc(opcode: byte, a: f64, b: f64) -> (result: f64) {
+    if opcode == 129 { return a + b; }
+    if opcode == 131 { return a - b; }
+    return a * b;
+}
+
+fn reduce(p: [byte; up_to 256], code: [byte; up_to 3], g: u64) -> (result: f64) {
+    let width: u64 = p[1] as u64;
+    let lanes: [byte; up_to 256] = p[0..width];
+    iterate k over lanes carrying acc: f64 = ((0 as u64) as f64) {
+        let pos: u64 = 3 + 4*(g*width+k);
+        let x: u64 = p[3+4*(p[pos+2] as u64)] as u64;
+        let y: u64 = p[4+4*(p[pos+3] as u64)] as u64;
+        let a: f64 = ((x as f64) - ((128 as u64) as f64)) / ((16 as u64) as f64);
+        let b: f64 = ((y as f64) - ((128 as u64) as f64)) / ((16 as u64) as f64);
+        let take: bool = select(code[0] == 186, a > b, a < b);
+        let v: f64 = calc(select(take,code[1],code[2]), a, b);
+        let keep: bool = select(p[2] == 1, acc < v, acc > v);
+        next acc = select(p[2] == 0, acc+v, select(k != 0 && keep, acc, v));
+    }
+    return acc;
+}
+
+// All values are multiples of 2^-8. The largest magnitude is 2048.
+// Normalize the integer significand exactly and canonicalize signed zero.
+fn binary32(value: f64) -> (result: u64) {
+    if value == ((0 as u64) as f64) { return 0; }
+    let mag: f64 = select(value < ((0 as u64) as f64), ((0 as u64) as f64) - value, value);
+    let scaled: u64 = (mag * ((256 as u64) as f64)) as u64;
+    iterate j up_to 20 carrying bit: u64 = 0 {
+        next bit = select((scaled >> j) != 0, j, bit);
+    }
+    let sign: u64 = select(value < ((0 as u64) as f64), 2147483648, 0);
+    return sign + ((118 + bit) << 23) + (scaled << (23-bit));
+}
+
+fn cpu(code: [byte; up_to 3], p: [byte; up_to 256]) -> (result: [byte; up_to 128]) {
+    let count: u64 = groups(p);
+    if count == 0 || !admitted(code) { return []; }
+    let dst: [byte; up_to 256] = p[p.len-count..p.len];
+    iterate g over dst carrying out: [byte; 128] = [0; 128] {
+        let value: u64 = binary32(reduce(p,code,g));
+        let i: u64 = (dst[g] as u64)*4;
+        let a: [byte; 128] = replace(out,i,(value % 256) as byte);
+        let b: [byte; 128] = replace(a,i+1,((value >> 8) % 256) as byte);
+        let c: [byte; 128] = replace(b,i+2,((value >> 16) % 256) as byte);
+        next out = replace(c,i+3,(value >> 24) as byte);
+    }
+    return out[0..4*count];
+}
+
+fn op(words: u64, opcode: u64) -> (result: u64) {
+    return words * 65536 + opcode;
+}
+
+// Vulkan 1.0. One invocation per group, one u32 per input byte, one
+// IEEE binary32 output word per destination. The buffer is nonaliasing.
+fn lower(code: [byte; up_to 3]) -> (result: [u64; up_to 768]) {
+    if !admitted(code) { return []; }
+    return [
+        119734787,65536,0,128,0,
+        op(2,17),1, // Shader
+        op(3,14),0,1, // Logical GLSL450
+        op(6,15),5,20,1852399981,0,10, // GLCompute main
+        op(6,16),20,17,1,1,1,
+        op(4,71),10,11,28, // GlobalInvocationId
+        op(4,71),6,6,4, // ArrayStride
+        op(5,72),7,0,35,0,
+        op(3,71),7,3, // BufferBlock
+        op(4,71),11,34,0,
+        op(4,71),11,33,0,
+        op(2,19),1, op(3,33),2,1,
+        op(4,21),3,32,0, op(4,23),4,3,3,
+        op(4,32),5,1,4, op(3,29),6,3,
+        op(3,30),7,6, op(4,32),8,2,7,
+        op(4,32),9,2,3,
+        op(4,59),5,10,1, op(4,59),8,11,2,
+        op(4,43),3,12,0, op(4,43),3,13,1,
+        op(4,43),3,14,255, op(2,20),15,
+        op(4,43),3,16,2, op(4,43),3,17,3, op(4,43),3,18,4,
+        op(3,22),19,32, // f32
+        op(4,43),19,100,0, op(4,43),19,101,1124073472, // 0 and 128
+        op(4,43),19,102,1031798784, // 1/16
+        op(5,54),1,20,0,2, op(2,248),21,
+        op(4,61),4,22,10, op(5,81),3,23,22,0, // group
+        op(6,65),9,24,11,12,12, op(4,61),3,25,24, // count
+        op(6,65),9,26,11,12,13, op(4,61),3,27,26, // width
+        op(6,65),9,28,11,12,16, op(4,61),3,29,28, // reducer
+        op(5,132),3,30,23,27, op(5,134),3,31,25,27,
+        op(2,249),32, op(2,248),32,
+        op(7,245),3,33,12,21,80,79, // lane
+        op(7,245),19,34,100,21,78,79, // accumulator
+        op(5,176),15,35,33,27,
+        op(4,246),81,79,0, op(4,250),35,36,81,
+        op(2,248),36,
+        op(5,128),3,37,30,33, op(5,132),3,38,37,18,
+        op(5,128),3,39,38,17, op(5,128),3,40,39,16,
+        op(5,128),3,41,40,13,
+        op(6,65),9,42,11,12,40, op(4,61),3,43,42,
+        op(6,65),9,44,11,12,41, op(4,61),3,45,44,
+        op(5,132),3,46,43,18, op(5,128),3,47,46,17,
+        op(5,132),3,48,45,18, op(5,128),3,49,48,18,
+        op(6,65),9,50,11,12,47, op(4,61),3,51,50,
+        op(6,65),9,52,11,12,49, op(4,61),3,53,52,
+        op(4,112),19,54,51, op(4,112),19,55,53,
+        op(5,131),19,56,54,101, op(5,131),19,57,55,101,
+        op(5,133),19,58,56,102, op(5,133),19,59,57,102,
+        op(5,code[0] as u64),15,60,58,59,
+        op(3,247),65,0, op(4,250),60,61,63,
+        op(2,248),61, op(5,code[1] as u64),19,62,58,59, op(2,249),65,
+        op(2,248),63, op(5,code[2] as u64),19,64,58,59, op(2,249),65,
+        op(2,248),65, op(7,245),19,66,62,61,64,63,
+        op(5,129),19,67,34,66, // sum
+        op(5,184),15,68,34,66, op(5,186),15,69,34,66,
+        op(5,170),15,70,29,13, op(5,170),15,71,29,12,
+        op(5,170),15,72,33,12,
+        op(6,169),15,73,70,68,69, op(6,169),19,74,73,34,66,
+        op(6,169),19,75,72,66,74, op(6,169),19,78,71,67,75,
+        op(2,249),79, op(2,248),79, op(5,128),3,80,33,13, op(2,249),32,
+        op(2,248),81,
+        op(5,132),3,82,25,18, op(5,128),3,83,82,17,
+        op(5,128),3,84,83,23, op(6,65),9,85,11,12,84, op(4,61),3,86,85,
+        op(5,128),3,87,83,31, op(5,128),3,88,87,86,
+        op(5,180),15,89,34,100, op(6,169),19,90,89,100,34,
+        op(4,124),3,91,90, op(6,65),9,92,11,12,88, op(3,62),92,91,
+        op(1,253), op(1,56)
+    ];
+}
+
+fn symbol(opcode: byte) -> (result: byte) {
+    if opcode == 129 { return 43; }
+    if opcode == 131 { return 45; }
+    return 42;
+}
+
+// if(a>b){v=a*b;}else{v=a+b;}
+fn gles(code: [byte; up_to 3]) -> (result: [byte; up_to 32]) {
+    if !admitted(code) { return []; }
+    let test_op: u64 = select(code[0] == 186, 62, 60);
+    return [105,102,40,97,test_op as byte,98,41,123,118,61,97,symbol(code[1]),98,59,125,
+        101,108,115,101,123,118,61,97,symbol(code[2]),98,59,125];
+}
