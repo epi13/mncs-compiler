@@ -27,6 +27,8 @@ def closure(std, sources=False):
     if sources:
         for name in ("13_artifact_digest.mncs", "14_project_wire.mncs", "15_source_image.mncs"):
             files.append((name, (src / name[3:]).read_bytes()))
+        from bootstrap_sources import apply_delta
+        files = apply_delta(files, (ROOT / "bootstrap/gen10/stream-intent.patch").read_bytes())
     return files
 
 

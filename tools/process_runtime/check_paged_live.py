@@ -8,13 +8,25 @@ import tempfile
 
 from check import build, process_rows, seq
 
+stream = sys.argv[-1] == "--stream"
+if stream:
+    sys.argv.pop()
+profile = Path(__file__).resolve().parents[2] / "profiles/stream"
 compiler, vm, library, cli = [Path(x).resolve(strict=True) for x in sys.argv[1:]]
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     target = root / "progress"
     build(target, "progress.c", "-DROUND_BYTES=1152")
     source = vm / "tests/live/paged_rounds.mncs"
-    for case in ("live", "denied", "unknown", "budget", "cancel"):
+    driver = vm / "tests/live/paged.mncs"
+    if stream:
+        adapted = root / "driver.mncs"
+        adapted.write_text(driver.read_text().replace("mncs.vm.paged_host.v1", "mncs.compiler.stream_host.v1"))
+        driver = adapted
+    cases = ["live", "denied", "unknown", "budget", "cancel"]
+    if stream:
+        cases.append("mixed")
+    for case in cases:
         work = root / case
         work.mkdir(mode=0o700)
         guest = root / "guest.mncs"
@@ -31,6 +43,14 @@ with tempfile.TemporaryDirectory() as tmp:
     return 1;
 }
 """
+        if stream:
+            text = text.replace("ProcessPagedObservation", "ProcessStreamObservation").replace("_pages(", "_stream(")
+            text = text.replace("[page][pos]", "[0][1151]").replace(
+                "        let page: u64 = (end-1)/4096;\n        let pos: u64 = (end-1)%4096;",
+                "        if x.stdout[0].len != 1152 { return 3; }")
+            if case == "mixed":
+                text = text.replace("        let x:", "        let snap: proc.ProcessPagedObservation = proc.observe_pages(a.handle);\n        let x:")
+                text = text.replace("        if x.stdout[0].len != 1152 { return 3; }\n", "")
         guest.write_text(text)
         image = work / "guest.bin"
         subprocess.run([compiler, "mncs:0.2:function:mncs.vm.live.paged_rounds::collect", image,
@@ -39,18 +59,23 @@ with tempfile.TemporaryDirectory() as tmp:
         image.unlink()
         starts = process_rows(raw, 33)
         assert starts and all(raw[i] == 0 for i in starts)
-        if case not in ("budget", "cancel"):
+        if stream and case in ("live", "denied", "unknown"):
+            assert raw[8:40].hex() == "c0b5ee3139377f489af1e68fd254bd131194112212c972c7a638093d297db0a6"
+        if not stream and case not in ("budget", "cancel"):
             assert raw[8:40].hex() == "3c5105695aa8a801e7633bdb6cd5dd067f44e892f20eea2accae34dbc1029ad4"
         for op in (35 if case == "cancel" else 34, 36):
             slots = process_rows(raw, op)
-            assert slots and all(raw[i] == 9 for i in slots)
+            if case == "mixed" and op == 34:
+                assert [raw[i] for i in slots] == [9, 10]
+            else:
+                assert slots and all(raw[i] == (10 if stream else 9) for i in slots)
         if case == "unknown":
-            raw[starts[0]] = 9
+            raw[starts[0]] = 10 if stream else 9
             raw[8:40] = sha256(raw[40:]).digest()
         args = root / "args"
         args.write_text(json.dumps([seq(raw), seq(raw[8:40]), seq(bytes(target)),
                                     seq(bytes(work)), {"boolean": {"value": case != "denied"}}]))
-        cmd = [cli, "call", vm / "tests/live/paged.mncs", "--library", vm / "src",
+        cmd = [cli, "call", driver, *(["--library", profile] if stream else []), "--library", vm / "src",
                "--library", vm / "profiles/paged", "--library", library,
                "--module", "mncs.vm.live.paged", "--function", "progress", "--args", args,
                "--step-budget", "100000000", "--grant-process", f"process_capability={target}"]
@@ -63,9 +88,10 @@ with tempfile.TemporaryDirectory() as tmp:
         trace = [e["provenance"] for e in events]
         print(case, raw[8:40].hex(), values, len(events), flush=True)
         assert all(e["target"] == str(target) for e in events)
-        if case == "live":
-            assert values == [0, 20, 4608]
-            assert sum("process_observe:status=Running" in e for e in trace) == 8
+        if case in ("live", "mixed"):
+            extra = 4 if case == "mixed" else 0
+            assert values == [0, 20 + extra, 4608]
+            assert sum("process_observe:status=Running" in e for e in trace) == 8 + extra
             assert len(list(work.glob("reply-*"))) == 8
         elif case == "cancel":
             assert values == [0, 6, 1]

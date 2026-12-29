@@ -1247,5 +1247,5 @@ Repeated terminal reads retain status and return no additional bytes.
 Start, flat and paged snapshots leave the cursors unchanged. The provider
 retains cumulative bytes for those callers. Reading does not replenish
 the request's capture limits (up to 4 MiB per channel). Truncation still
-applies to the entire capture. This overlay targets direct CLI execution.
-The sealed VM process ABI remains cumulative.
+applies to the entire capture. Direct CLI execution uses this overlay alone.
+For sealed guests use the [incremental profile](../../tools/process_runtime/README.md#sealed-incremental-output).

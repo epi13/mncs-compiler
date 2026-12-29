@@ -856,6 +856,17 @@ class SelfRebuild(unittest.TestCase):
             runs=sum(row["runs"] for row in cases), traps=sum(row["traps"] for row in cases),
             raw_parity=True, extra_rejections=7))
 
+    def test_stream_image_closure(self):
+        import build_full_image
+        std = gen9.ROOT / "bootstrap/stdlib"
+        original = dict(build_full_image.closure(std))
+        stream = dict(build_full_image.closure(std, True))
+        pins = {
+            "05_decl.mncs": "eb3a74de4848ca27c0e7e330f74c6d1828241b3c113d2874200b68f6a684b038",
+            "09_vm_emit.mncs": "ae35beb607cacc57cc2d358380b55b81b88620766af8b90bf9c2ad1a3832ade2",
+        }
+        self.assertEqual({k: gen9.digest(stream[k]) for k in original if original[k] != stream[k]}, pins)
+
     def test_binary64_constructor_profiles_and_guards(self):
         report = json.loads(gen9.CHECKOUT.with_name("constructor-binary64.json").read_bytes())
         combined = json.loads(gen9.CHECKOUT.with_name("constructor-binary64-project.json").read_bytes())
@@ -868,6 +879,11 @@ class SelfRebuild(unittest.TestCase):
         def magnitude_input(path):
             data = (gen9.ROOT / path).read_bytes()
             if path == "tools/build_full_image.py":
+                # The historical builder predates the stream result overlay.
+                overlay = (b'        from bootstrap_sources import apply_delta\n'
+                           b'        files = apply_delta(files, (ROOT / "bootstrap/gen10/stream-intent.patch").read_bytes())\n')
+                self.assertEqual(data.count(overlay), 1)
+                data = data.replace(overlay, b"")
                 start = data.index(b"    if gen9.digest(binary) == gen9.PROVIDER_STACK_SHA256:")
                 end = data.index(b"    elif gen9.digest(binary) == gen9.SUBNORMAL_SHA256:", start)
                 data = data[:start] + data[end:].replace(b"    elif ", b"    if ", 1)

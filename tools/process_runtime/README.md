@@ -209,3 +209,36 @@ system call and exits 126 if descriptor isolation fails. It never unlocks
 the parent's shared open file description. Build the worker again when
 upgrading an installed leased application. The parent application keeps
 its own descriptor until exit.
+
+### Sealed incremental output
+
+The Gen-10 source-image build applies `bootstrap/gen10/stream-intent.patch`
+to the declaration checker and serializer in memory. This keeps historical
+bootstrap inputs reproducible. The resulting closure hashes cover the
+changed modules. Rebuild FILES as described in docs/NATIVE-CONSUMERS.md
+with `--sources --raw --export-c DIR/full.c`. Compile the adapter with
+`clang -std=c11 -O1 -DMNCS_PROFILE_DISPATCH -IDIR tools/source_files.c -o files -lm`. Use the Linux CLI built with apply-unix.sh and a
+disposable library containing the standard process module with both
+paged-process-stdlib.patch and stream-process-stdlib.patch applied, plus
+the modules from bootstrap/stdlib. Run from the compiler root
+
+```sh
+python3 -B tools/process_runtime/check_paged_live.py "$FILES" "$VM_REPO" "$OVERLAY_LIBRARY" "$PATCHED_CLI" --stream
+```
+
+Add both `profiles/stream` from Compiler and `profiles/paged` from VM to
+the VM host's library roots. Call `mncs.compiler.stream_host.v1::run` with
+the same arguments as paged_host.run. Intent 10 selects incremental
+observation, cancellation and reap (operations 34 through 36). Start
+retains intent zero. The profile delegates other instructions to the
+paged host. Only the authorized lifecycle operation can consume bytes.
+The executable grant, image digest, effect budget, handle generation and
+cleanup checks remain in force.
+
+Each child has two stream offsets. The VM also tracks how much of its
+reservation has been populated by any layout. A snapshot can run ahead
+of the stream offsets. On the next stream read, the existing paged host
+checks the overlap and appends only unseen bytes. Reusing a child slot
+starts fresh offsets. Reap retires the guest handle. Reservations and
+existing page descriptors stay live for the rest of the run, so the
+12288-cell VM pool still bounds combined capture and guest state.

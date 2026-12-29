@@ -1,0 +1,123 @@
+mncs 0.19;
+module mncs.compiler.stream_host.v1;
+use mncs.vm.types.v1 as types;
+use mncs.vm.engine.v1 as engine;
+use mncs.vm.authority.v1 as cap;
+use mncs.vm.loader.v1 as loader;
+use mncs.vm.bytecode.v1 as bc;
+use mncs.vm.paged_host.v1 as paged;
+use mncs.vm.process_values.v1 as values;
+use mncs.vm.process_host.v1 as host;
+use mncs.std.process.v1 as proc;
+
+// Snapshot high-water marks include start and flat reads. Stream positions
+// advance only when this guest consumes a suffix for the same generation.
+record Position { generation: u64, out: u64, err: u64 }
+record Session { owner: host.Owner, positions: [Position;4] }
+
+fn suffix(c: values.Capture, offset: u64) -> (result: values.Capture) {
+    return values.Capture { base: c.base+offset, limit: c.limit-offset, seen: c.seen-offset };
+}
+
+fn layout(r: proc.ProcessStreamObservation) -> (result: proc.ProcessPagedObservation) {
+    return proc.ProcessPagedObservation {
+        status: r.status,
+        exit_code: r.exit_code,
+        has_exit_code: r.has_exit_code,
+        success: r.success,
+        stdout: r.stdout,
+        stderr: r.stderr,
+        stdout_truncated: r.stdout_truncated,
+        stderr_truncated: r.stderr_truncated,
+        output_exhausted: r.output_exhausted,
+        deadline_exceeded: r.deadline_exceeded,
+        cancellation_requested: r.cancellation_requested,
+        cancellation_complete: r.cancellation_complete,
+        memory_high_events: r.memory_high_events,
+        has_memory_high_events: r.has_memory_high_events,
+        memory_max_events: r.memory_max_events,
+        has_memory_max_events: r.has_memory_max_events,
+        oom_events: r.oom_events,
+        has_oom_events: r.has_oom_events,
+        oom_kill_events: r.oom_kill_events,
+        has_oom_kill_events: r.has_oom_kill_events,
+        process_limit_events: r.process_limit_events,
+        has_process_limit_events: r.has_process_limit_events,
+        memory_peak_bytes: r.memory_peak_bytes,
+        has_memory_peak_bytes: r.has_memory_peak_bytes,
+        swap_peak_bytes: r.swap_peak_bytes,
+        has_swap_peak_bytes: r.has_swap_peak_bytes,
+        process_peak: r.process_peak,
+        has_process_peak: r.has_process_peak,
+        containment_supported: r.containment_supported,
+        tree_empty: r.tree_empty,
+        has_tree_empty: r.has_tree_empty,
+        launcher_reaped: r.launcher_reaped,
+        cleanup_complete: r.cleanup_complete,
+        has_cleanup_result: r.has_cleanup_result,
+        observation_complete: r.observation_complete,
+        duration_ms: r.duration_ms
+    };
+}
+
+fn report(s: Session, slot: u64, inst: bc.InstrDef, r: proc.ProcessStreamObservation) -> (result: Session) {
+    let c: host.Child = s.owner.children[slot];
+    let last: Position = s.positions[slot];
+    let out: u64 = select(last.generation == c.generation,last.out,0);
+    let err: u64 = select(last.generation == c.generation,last.err,0);
+    if out > c.stdout.seen || err > c.stderr.seen || c.stdout.seen > c.stdout.limit || c.stderr.seen > c.stderr.limit {
+        return Session { ..s, owner: host.refuse(s.owner,inst,true) };
+    }
+    // Reuse paged validation and commit on a view of the original reservation.
+    let window: host.Child = host.Child { ..c, stdout: suffix(c.stdout,out), stderr: suffix(c.stderr,err) };
+    let done: host.Owner = paged.report(host.save(s.owner,slot,window),slot,inst,layout(r));
+    let after: host.Child = done.children[slot];
+    let pos: Position = Position { generation: c.generation, out: out+after.stdout.seen, err: err+after.stderr.seen };
+    let restored: host.Child = host.Child { ..after, stdout: values.Capture { ..c.stdout, seen: pos.out },
+        stderr: values.Capture { ..c.stderr, seen: pos.err } };
+    return Session { owner: host.save(done,slot,restored), positions: replace(s.positions,slot,pos) };
+}
+
+fn step(p: bc.VmProgram, s: Session, b: host.Binding, program: [byte; up_to 1024],
+        cwd: [byte; up_to 1024]) -> (result: Session)
+    capability process_capability
+    effect process_run authorized_by process_capability
+{
+    let o: host.Owner = s.owner;
+    let f: engine.VmFrame = o.vm.frames[o.vm.frame_depth-1];
+    let block: bc.BlockDef = p.blocks[f.block_index];
+    if f.ip >= block.instr_count { return Session { ..s, owner: paged.step(p,o,b,program,cwd) }; }
+    let inst: bc.InstrDef = p.instrs[block.instr_start+f.ip];
+    let op: u64 = inst.aux2;
+    if inst.opcode != 31 || inst.intent != 10 || op < 34 || op > 36 {
+        return Session { ..s, owner: paged.step(p,o,b,program,cwd) };
+    }
+    let paid: host.Owner = host.authorize(p,o,bc.InstrDef { ..inst, intent: 0 },b);
+    let current: Session = Session { ..s, owner: paid };
+    if paid.vm.halted { return current; }
+    let arg: types.VmValue = host.argument(p,paid.vm,inst);
+    let slot: u64 = host.find(paid.children,arg.scalar);
+    if arg.kind != 9 || arg.scalar == 0 || slot == 4 { return Session { ..s, owner: host.refuse(paid,inst,true) }; }
+    let c: host.Child = paid.children[slot];
+    if op == 34 { return report(current,slot,inst,proc.observe_stream(c.handle)); }
+    if op == 35 { return report(current,slot,inst,proc.cancel_stream(c.handle)); }
+    return report(current,slot,inst,proc.reap_stream(c.handle));
+}
+
+fn run(image: [byte; up_to 4096], binding: host.Binding, caps: cap.CapabilityEnv,
+       program: [byte; up_to 1024], arg: [byte; up_to 1024], cwd: [byte; up_to 1024],
+       deadline: u64, limits: types.ResourceEnvelope) -> (result: engine.VmState)
+    capability process_capability
+    effect process_run authorized_by process_capability
+{
+    let dec: loader.DecodeResult = loader.decode_bytecode(image);
+    let p: bc.VmProgram = dec.program;
+    let start: host.Owner = host.own(host.initialize(dec,binding,caps,program,arg,cwd,deadline,limits));
+    let zero: Position = Position { generation: 0, out: 0, err: 0 };
+    iterate i up_to 1024 carrying s: Session = Session { owner: start, positions: [zero;4] } {
+        if s.owner.vm.halted || s.owner.vm.frame_depth == 0 { return host.cleanup(s.owner); }
+        next s = step(p,s,binding,program,cwd);
+    }
+    if s.owner.vm.halted { return host.cleanup(s.owner); }
+    return host.cleanup(host.halt(s.owner,types.outcome_budget_exhausted(0)));
+}
