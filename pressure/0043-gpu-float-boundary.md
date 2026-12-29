@@ -38,3 +38,16 @@ The binary64 control passed. The candidate remains outside default selection.
 Follow the [replay steps](../tools/native_image/README.md#experimental-binary32-source-filters)
 to check both paths. Literals, general control flow in the native filter,
 VM agreement and hardware execution remain unqualified.
+
+## Conditional scalar execution
+
+The opt-in Linux AMD64 constructor now supports nested conditional paths
+with positional f32 and Boolean block arguments. The [control-flow replay](../evidence/gen10-native/binary32-flow.json)
+passed 3,816 branch executions and reproduced the earlier straight-line
+programs byte for byte. It rejects loops and paths exceeding the slot or
+image budget. This qualifies a bounded subset of control flow only.
+
+The [width differential](../evidence/gen10-native/binary32-ranges.json)
+found disagreements on all ten selected f32 operations, including signed
+zero equality and negative ordering. The same ten f64 controls passed.
+The generic VM and driver portions of CP-0043 remain open.

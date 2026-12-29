@@ -82,7 +82,89 @@ def matrix(compile_source, root):
     return dict(runs=runs, traps=traps, guards=guards, results_sha256=digest.hexdigest())
 
 
-def check(compiler, root, baseline=False, runtime=None):
+def branches(compile_source, root):
+    # Seven arguments plus the branch and three blocks of parameters
+    # occupy IDs 0..28. Three additions reach slot 31, four exceed it.
+    params = ", ".join(f"x{i}: f32" for i in range(7))
+    for n in (3, 4):
+        expression = "x2" + " + x3" * n
+        source = (f"fn test({params}) -> (result: f32) {{ "
+                  f"if x0 < x1 {{ return x6; }} return {expression}; }}")
+        code = compile_source(source)
+        if n == 4:
+            if code:
+                raise ValueError("late branch overflow leaked a partial executable")
+            continue
+        path = root / "last_branch_slot"
+        path.write_bytes(code)
+        path.chmod(0o500)
+        for first, expected in [(0., 7.), (2., 15.)]:
+            data = struct.pack("<7f", first, 1., 3., 4., 5., 6., 7.)
+            if subprocess.check_output([path], input=data, timeout=3) != struct.pack("<f", expected):
+                raise ValueError("positional branch transfer at slot limit")
+    cases = [
+        ("minimum", "if a < b { return a; } return b;", lambda a, b: a if a < b else b),
+        ("ordered_div", "if a < b { return a / b; } return a;", lambda a, b: a / b if a < b else a),
+        ("guarded", "let z: f32 = a - a; if b == z { return a; } return a / b;",
+         lambda a, b: a if b == 0 else a / b),
+        ("nested", "if a < b { if a == a - a { return b; } return b / a; } return a * b;",
+         lambda a, b: (b if a == 0 else b / a) if a < b else a * b),
+        ("pass_unit", "let u: f32 = a / a; if a >= b { return b / u; } return u * b;",
+         lambda a, b: b / (a / a) if a >= b else (a / a) * b),
+        ("boolean", "if a == b { return a <= b; } return a > b;", lambda a, b: a >= b),
+        ("pass_bool", "let c: bool = a != b; if a < b { return c; } return a == b;",
+         lambda a, b: a != b if a < b else a == b),
+        ("both_sides", "if a < b { if a == a - a { return b; } return a / b; } "
+         "if b == b - b { return a; } return b / a;",
+         lambda a, b: (b if a == 0 else a / b) if a < b else (a if b == 0 else b / a)),
+        ("wide", "if a > b { return a + b + b + b + b + b + b + b + b; } return b;",
+         lambda a, b: repeated(a, b) if a > b else b),
+    ]
+
+    def repeated(a, b):
+        for _ in range(8):
+            a = rounded(a + b)
+        return a
+
+    rows = {}
+    for key, body, fn in cases:
+        boolean = key in ("boolean", "pass_bool")
+        result = "bool" if boolean else "f32"
+        source = f"fn test(a: f32, b: f32) -> (result: {result}) {{ {body} }}"
+        code = compile_source(source)
+        if not code.startswith(b"\x7fELF") or code != compile_source(source):
+            raise ValueError((key, "missing or unstable branch executable"))
+        guards = code[176:].count(GUARD)
+        if key == "pass_unit" and guards != 3:
+            raise ValueError(("lost unit proof at branch", guards))
+        if key == "wide":
+            jump = code.index(b"\x0f\x84", 176)
+            if struct.unpack_from("<i", code, jump + 2)[0] <= 255:
+                raise ValueError("test did not exercise a multi-byte jump displacement")
+        path = root / key
+        path.write_bytes(code)
+        path.chmod(0o500)
+        traps = 0
+        digest = sha256()
+        for count, data in enumerate(inputs(), 1):
+            a, b = struct.unpack("<ff", data)
+            expected = (2, b"")
+            if math.isfinite(a) and math.isfinite(b):
+                try:
+                    expected = (0, struct.pack("<I" if boolean else "<f", fn(a, b)))
+                except (OverflowError, ZeroDivisionError):
+                    pass
+            run = subprocess.run([path], input=data, capture_output=True, timeout=3)
+            if (run.returncode, run.stdout) != expected:
+                raise ValueError((key, data.hex(), expected, run.returncode, run.stdout))
+            traps += run.returncode == 2
+            digest.update(data + bytes([run.returncode]) + run.stdout)
+        rows[key] = dict(source=source, elf=sha256(code).hexdigest(), guards=guards,
+                         runs=count, traps=traps, results_sha256=digest.hexdigest())
+    return rows
+
+
+def check(compiler, root, baseline=False, runtime=None, flow=True):
     def compile_source(source, target="test"):
         path = root / "request"
         path.write_bytes(request(source, target))
@@ -189,12 +271,13 @@ def check(compiler, root, baseline=False, runtime=None):
         "fn test(a: f32, b: f64) -> (result: f32) { return a + b; }",
         "fn test(a: f64) -> (result: f32) { return a as f32; }",
         "fn test(a: f32) -> (result: f32) { return a + 0.1; }",
-        "fn test(a: f32, b: f32) -> (result: f32) { if a < b { return a; } return b; }",
+        "fn test(a: f32, b: f32) -> (result: f32) { if a < b { return a; } return a + 1; }",
     ]:
         if compile_source(source):
             raise ValueError(("unsupported source emitted", source))
     return dict(compiler_sha256=sha256(compiler.read_bytes()).hexdigest(), cases=rows, refused=5,
-                matrix=matrix(compile_source, root))
+                matrix=matrix(compile_source, root),
+                branches=branches(compile_source, root) if flow else {})
 
 
 if __name__ == "__main__":
@@ -203,7 +286,9 @@ if __name__ == "__main__":
     parser.add_argument("--baseline", action="store_true",
                         help="require the original constructor's check after every arithmetic operation")
     parser.add_argument("--differential", type=Path, help="report from tools/check_binary32.py --vm")
+    parser.add_argument("--straight-only", action="store_true",
+                        help="replay a historical constructor without control flow")
     args = parser.parse_args()
     runtime = json.loads(args.differential.read_bytes())["runtime"] if args.differential else None
     with tempfile.TemporaryDirectory() as folder:
-        print(json.dumps(check(args.compiler.resolve(), Path(folder), args.baseline, runtime), indent=2))
+        print(json.dumps(check(args.compiler.resolve(), Path(folder), args.baseline, runtime, not (args.baseline or args.straight_only)), indent=2))

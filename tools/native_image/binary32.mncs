@@ -125,34 +125,107 @@ fn instruction(s: Code, x: vm.VmInstruction) -> (result: Code) {
     return bad;
 }
 record Walk { rest: vm.VmInstructionList, code: Code }
-fn emit(f: vm.VmFunction, b: vm.VmBlock) -> (result: [byte; up_to 4096]) {
-    if f.block_count != 2 || f.instruction_count > 32 || b.id != 0 || b.is_error_path
-        || !vm.vm_value_list_empty(b.parameters) || !vm.vm_bounded_iter_list_empty(f.bounded_iterations) { return []; }
-    let id: u64 = match b.terminator {
-        VmReturn { value: v } => v, VmFailure => 32,
-        VmBranch { target: d, arguments: a } => 32,
-        VmCondBranch { condition: c, then_target: y, then_arguments: a, else_target: n, else_arguments: e } => 32
-    };
-    if id >= 32 { return []; }
-    iterate i up_to 32 carrying w: Walk = Walk { rest: b.instructions, code: start(f.inputs) } {
-        if !w.code.ok { return []; }
+fn instructions(s: Code, b: vm.VmBlock) -> (result: Code) {
+    iterate i up_to 32 carrying w: Walk = Walk { rest: b.instructions, code: s } {
+        if !w.code.ok || vm.vm_inst_list_empty(w.rest) { return w.code; }
         next w = match w.rest {
             VINil => w,
             VICons { head: h, tail: t } => Walk { rest: t, code: instruction(w.code,h) }
         };
     }
-    if !vm.vm_inst_list_empty(w.rest) || !w.code.ok { return []; }
-    let tag: byte = w.code.live[id];
-    if !((number(tag) && scalar(f.result_type)) || (tag == 2 && f.result_type.kind == 1)) { return []; }
-    // Write one four-byte result. Failed writes exit 1.
-    let out: Code = append(w.code,[184,1,0,0,0,191,1,0,0,0,72,141,116,36,(id*4) as byte,
+    return Code { ..w.code, ok: w.code.ok && vm.vm_inst_list_empty(w.rest) };
+}
+fn output(s: Code, ty: vm.VmType, id: u64) -> (result: Code) {
+    if id >= 32 { return Code { ..s, ok: false }; }
+    let tag: byte = s.live[id];
+    if !((number(tag) && scalar(ty)) || (tag == 2 && ty.kind == 1)) { return Code { ..s, ok: false }; }
+    return append(s,[184,1,0,0,0,191,1,0,0,0,72,141,116,36,(id*4) as byte,
         186,4,0,0,0,15,5,49,255,72,131,248,4,64,15,149,199,184,60,0,0,0,15,5]);
-    if !out.ok { return []; }
-    let bytes: [byte;4096] = copy_span(out.data,0,elf.linux_header(out.n),0,176);
-    return bytes[0..out.n];
+}
+// Only fresh destinations are accepted. Positional copies cannot then
+// clobber a later source, even when parameter IDs are descending.
+fn transfer(s: Code, src: u64, dst: vm.VmValue) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    if src >= 32 || dst.id >= 32 { return bad; }
+    let tag: byte = s.live[src];
+    if s.live[dst.id] != 0 || !((number(tag) && scalar(dst.ty)) || (tag == 2 && dst.ty.kind == 1)) { return bad; }
+    let moved: Code = append(load(s,src),[137,68,36,(dst.id*4) as byte]);
+    return Code { ..moved, live: replace(s.live,dst.id,tag) };
+}
+fn bind(s: Code, ids: ssa.IdList, params: vm.VmValueList) -> (result: Code) {
+    let args: image.Args = image.collect(ids);
+    let bad: Code = Code { ..s, ok: false };
+    if !ssa.id_list_empty(args.rest) { return bad; }
+    iterate i up_to 16 carrying st: Inputs = Inputs { rest: params, code: s } {
+        if i >= args.n {
+            if !vm.vm_value_list_empty(st.rest) { return bad; }
+            return st.code;
+        }
+        let src: u64 = args.ids[i];
+        if src >= 32 { return bad; }
+        if s.live[src] == 0 { return bad; }
+        next st = match st.rest {
+            VVNil => Inputs { ..st, code: bad },
+            VVCons { head: h, tail: t } => Inputs { rest: t, code: transfer(st.code,src,h) }
+        };
+    }
+    if !vm.vm_value_list_empty(st.rest) { return bad; }
+    return st.code;
+}
+// Emit each path independently. A pending false edge owns the facts at
+// its branch, never the facts established while emitting the true arm.
+enum Pending { Done, Later { target: u64, args: ssa.IdList, base: u64, facts: [byte;32], tail: Pending } }
+record Flow { code: Code, block: u64, args: ssa.IdList, stack: Pending, done: bool }
+fn reject_flow(f: Flow) -> (result: Flow) {
+    return Flow { ..f, code: Code { ..f.code, ok: false } };
+}
+fn split(f: Flow, c: u64, y: u64, a: ssa.IdList, n: u64, e: ssa.IdList) -> (result: Flow) {
+    if c >= 32 { return reject_flow(f); }
+    if f.code.live[c] != 2 { return reject_flow(f); }
+    let j: Code = append(f.code,[131,124,36,(c*4) as byte,0,15,132,0,0,0,0]);
+    return Flow { ..f, code: j, block: y, args: a,
+        stack: Pending.Later { target: n, args: e, base: j.n, facts: j.live, tail: f.stack } };
+}
+fn resume(f: Flow, target: u64, args: ssa.IdList, base: u64, facts: [byte;32], tail: Pending) -> (result: Flow) {
+    let s: Code = f.code;
+    if !s.ok || base < 187 || base > s.n { return reject_flow(f); }
+    let distance: u64 = s.n - base;
+    let low: [byte;4096] = replace(s.data,base-4,(distance % 256) as byte);
+    let fixed: Code = Code { ..s, data: replace(low,base-3,(distance / 256) as byte), live: facts };
+    return Flow { ..f, code: fixed, block: target, args: args, stack: tail };
+}
+fn finish(f: Flow) -> (result: Flow) {
+    return match f.stack {
+        Done => Flow { ..f, done: true },
+        Later { target: t, args: a, base: b, facts: l, tail: k } => resume(f,t,a,b,l,k)
+    };
+}
+fn step(f: Flow, b: vm.VmBlock, ty: vm.VmType) -> (result: Flow) {
+    if b.is_error_path { return reject_flow(f); }
+    let s: Code = instructions(bind(f.code,f.args,b.parameters),b);
+    if !s.ok { return reject_flow(f); }
+    let g: Flow = Flow { ..f, code: s };
+    return match b.terminator {
+        VmReturn { value: v } => finish(Flow { ..g, code: output(s,ty,v) }),
+        VmFailure => reject_flow(g),
+        VmBranch { target: d, arguments: a } => Flow { ..g, block: d, args: a },
+        VmCondBranch { condition: c, then_target: y, then_arguments: a, else_target: n, else_arguments: e } => split(g,c,y,a,n,e)
+    };
 }
 fn lower(f: vm.VmFunction) -> (result: [byte; up_to 4096]) {
-    return match f.blocks { VBNil => [], VBCons { head: b, tail: t } => emit(f,b) };
+    if f.instruction_count > 32 || !vm.vm_bounded_iter_list_empty(f.bounded_iterations) { return []; }
+    let first: Flow = Flow { code: start(f.inputs), block: 0, args: ssa.IdList.INil, stack: Pending.Done, done: false };
+    iterate i up_to 64 carrying w: Flow = first {
+        if !w.code.ok { return []; }
+        if w.done {
+            let bytes: [byte;4096] = copy_span(w.code.data,0,elf.linux_header(w.code.n),0,176);
+            return bytes[0..w.code.n];
+        }
+        let hit: vm.VmBlkLookup = vm.find_vm_block_by_id(f.blocks,w.block);
+        if !hit.found { return []; }
+        next w = step(w,hit.blk,f.result_type);
+    }
+    return [];
 }
 fn compile(inputs: [wire.Input; up_to 64], pages: [[byte; up_to 1024]; up_to 4096],
            name: [byte; up_to 512]) -> (result: [byte; up_to 4096]) {

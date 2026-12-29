@@ -878,9 +878,9 @@ the VM and a C compiler.
 
 The constructor reads one request file (see `request` in
 `check_binary32.py` beside this document) and writes a Linux AMD64 ELF to
-stdout, or zero bytes on unsupported source. It compiles one straight-line
-function with 1–16 f32 parameters, at most 32 SSA slots, arithmetic and
-comparisons. No f32 literals, mixed widths, conversions or control flow.
+stdout, or zero bytes on unsupported source. It compiles one function with 1–16 f32 parameters, at most 32 SSA
+slots, arithmetic, comparisons and bounded conditional paths. No f32
+literals, mixed widths, conversions or loops.
 The resulting program reads one vector of little-endian binary32 words in
 a single read and writes one little-endian binary32 or Boolean word.
 Short reads or failed writes exit 1. Nonfinite inputs, even unused ones,
@@ -927,3 +927,25 @@ ten binary64 controls agree. The historical VM source at 062e3df uses
 `src/value.rs` discards the argument width. This explains the pattern
 but does not identify the exact source revision of the installed binary.
 Use the VM digest in the replay to distinguish builds.
+
+### Binary32 conditional paths
+
+The constructor emits a conditional jump around the true arm. Each
+pending false arm retains the branch's live slots and their bounds. A
+return writes its result and exits. Only then does construction patch
+the false jump and resume with the saved facts. No untaken arithmetic
+executes. Edge arguments bind positionally to fresh SSA parameters,
+including Boolean values. Repeated source arguments are allowed.
+A transfer that would overwrite a live slot fails before publication.
+
+The constructor accepts at most 63 block visits, 16 arguments per edge
+and a 4,096-byte output including the ELF header. Duplicated paths count
+toward these limits. Missing destinations, exhausted budgets, unsupported
+instructions and invalid slot references yield no executable. Initial
+input checks remain unconditional.
+
+The default native checker covers the [branch replay](../../evidence/gen10-native/binary32-flow.json).
+Use `--straight-only` for the earlier constructor at 8ac0fb7. The replay
+includes nested branches on both sides, an untaken divide by zero,
+proof transfer through arguments, a jump longer than 255 bytes and a
+second path that exceeds the slot budget after the first path fits.

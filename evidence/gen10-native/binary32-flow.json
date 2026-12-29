@@ -1,0 +1,385 @@
+{
+  "schema": "mncs.compiler.binary32-flow/1",
+  "checker_sha256": "2d6bf16ead8808ac6a2c77dc15f08cb609334a5df1f7297cca8abcb49b1617a9",
+  "constructor": {
+    "artifact": "sha256:33e04113930c884554b8cc409bfa3e8889c00e857e08846181ee34b741dfc183",
+    "sha256": "d4651a6370bf0a5c6df11f6a82ae402b25dcaab4d94eaad4d9c8c80298101d6a",
+    "parent": "7f89352986aadf453185d2645db5575d3b33c19616c2d4314073d05b0955f5fc",
+    "closure": [
+      [
+        "00_utf8_primitives.mncs",
+        "6f6cf43073cbd7d0e2fe22977845b38311dc3a61e2b8806607b4c4ab8c267a45"
+      ],
+      [
+        "01_utf8_scalar.mncs",
+        "43821c9e71cd5ac64d49baed55501ceacbfe4290c54bf3068f23474c4abae28c"
+      ],
+      [
+        "02_text_utf8.mncs",
+        "e1be1e5c4fc75571e82276d2343ff38ece1df20df326f63c6d821abfa19a67c3"
+      ],
+      [
+        "03_source.mncs",
+        "a616f236c1520912917aab72bf5d94499f986277c208895fb551716e3b836d52"
+      ],
+      [
+        "04_decl_lex.mncs",
+        "77336a6534dd0bb69cd0916df35dc2f0dc6f6d993a5b45c486f566e2a0eacbe4"
+      ],
+      [
+        "04_lexer.mncs",
+        "bf6ab3d8382a556260a8ac6359c5d90a5a2d7f3a166e3b9b0375c045561dd2f4"
+      ],
+      [
+        "04_parser.mncs",
+        "4c29394be5c5fed1ca257464a1fc5dd9d138006ea3aa718932b60aafb51e9745"
+      ],
+      [
+        "05_decl.mncs",
+        "7b8fc2dbd7846a00fa2c62b66fd5cb0ccde82994179d9771e81ca0a2a106656b"
+      ],
+      [
+        "05_decl_prove.mncs",
+        "1539f910e6eee1ae5438e02f176de893316ddfd05096e81f24deff5c8ab8f8bf"
+      ],
+      [
+        "05_segment.mncs",
+        "c7c9c17135bc358405504bf72d5aa2b0b9d7bc0666d48e2863c4f0ba91df28a5"
+      ],
+      [
+        "06_flow.mncs",
+        "7999e528508dd34f3d8f806bf19e4dd2ba5d44fce5d80f23a78dab2516291723"
+      ],
+      [
+        "07_ssa.mncs",
+        "759261e8eec2da500c3c3c1004561a644c206938d06b823e2abad9277471fcf6"
+      ],
+      [
+        "08_project.mncs",
+        "83ed86d60392d4ac098ce5843066d98e57b9f972b41edc967bf872743e3a0eff"
+      ],
+      [
+        "09_vm_emit.mncs",
+        "573a1ef0a739dbf08c891983e42c743a771d4030926840e2cc1840cf4b12a2be"
+      ],
+      [
+        "10_encoding.mncs",
+        "86c3cab77708b87dc2d01ff484416ebf815ef6c0c3b0776fde99745f3b8eb9c5"
+      ],
+      [
+        "10_sha256.mncs",
+        "eaca4fbc51546dbb6bd8001fbfd270c54a1db30ebf7cb9f52234bfab0a28aa43"
+      ],
+      [
+        "11_image_fields.mncs",
+        "fbf03c06a40ebfa68963dfa532e2ee51e8d4e833300540a959da72f90a3ccf72"
+      ],
+      [
+        "12_full_image.mncs",
+        "b2ce027c3784af1be312098a3eb623dd6a7c3c0940b83303fb7e8af601f79beb"
+      ],
+      [
+        "13_artifact_digest.mncs",
+        "37560a439cde95b0e7ef6c88cf54742a5b0c200b526ff20ae4b1caa5a9cd43e4"
+      ],
+      [
+        "14_project_wire.mncs",
+        "632730c534bb1de1d9553b40c9034444139b60ea240e87c15174335490a7dab0"
+      ],
+      [
+        "15_scalar_ops.mncs",
+        "acb07a22751000611cc42bcd711d01308e1d926d5e90042097588896dfb3cc55"
+      ],
+      [
+        "16_elf64_leaf.mncs",
+        "ab6e9a5323a4c0292126858090cdd93fbcbe7fac6dcf461c022d33d8c440f59f"
+      ],
+      [
+        "17_binary32.mncs",
+        "33f7b34620e502b5e19372d79d3667201899e4806b9e691e10498ef401267032"
+      ]
+    ],
+    "cc": "clang",
+    "raw": true,
+    "target": "mncs:0.2:function:mncs.compiler.binary32.v1::compile",
+    "translation_unit": "d2770fd008354c5bbd3798f634bbefa05d98d8d356129b1eba86e35aab65f781"
+  },
+  "native": {
+    "compiler_sha256": "d4651a6370bf0a5c6df11f6a82ae402b25dcaab4d94eaad4d9c8c80298101d6a",
+    "cases": {
+      "add": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return a + b; }",
+        "elf": "49d9287baee10cbb5f95d9966ecb152c37b1cc11875ab2013f6b6ef8a2460b0a",
+        "runs": 424,
+        "traps": 132,
+        "guards": 3,
+        "differential_word": 1266679808
+      },
+      "sub": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return a - b; }",
+        "elf": "cd1707ae10fa26dd76896cd456a6830cd39b73a8a50fd229f32942e135962a91",
+        "runs": 424,
+        "traps": 132,
+        "guards": 3,
+        "differential_word": 3212836864
+      },
+      "mul": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return a * b; }",
+        "elf": "aadc27bd098036da25dbaf70f13685790e3e4b6476cffc9268af18d3d9b0b60e",
+        "runs": 424,
+        "traps": 162,
+        "guards": 3,
+        "differential_word": 1077936128
+      },
+      "div": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return a / b; }",
+        "elf": "9d6cc3f6afa3b70d413188a7d16aac5525a11c5de0b403a05f9c73e8fffdadd5",
+        "runs": 424,
+        "traps": 190,
+        "guards": 3,
+        "differential_word": 1069547520
+      },
+      "eq": {
+        "source": "fn test(a: f32, b: f32) -> (result: bool) { return a == b; }",
+        "elf": "f2d283ff79a9740cfb5aa39beba570075df1f49d90d8052932e5e631e421a654",
+        "runs": 424,
+        "traps": 130,
+        "guards": 2,
+        "differential_word": 1
+      },
+      "ne": {
+        "source": "fn test(a: f32, b: f32) -> (result: bool) { return a != b; }",
+        "elf": "28a85057dbb45f8aabc9fad4a7a10f1c92d0a3a4ae038b22d8587b0f6039df02",
+        "runs": 424,
+        "traps": 130,
+        "guards": 2,
+        "differential_word": 0
+      },
+      "lt": {
+        "source": "fn test(a: f32, b: f32) -> (result: bool) { return a < b; }",
+        "elf": "f3e295e269ad3b05a609f75241a7bd529d3f06bf938b72d7cca8bd857081e49d",
+        "runs": 424,
+        "traps": 130,
+        "guards": 2,
+        "differential_word": 1
+      },
+      "le": {
+        "source": "fn test(a: f32, b: f32) -> (result: bool) { return a <= b; }",
+        "elf": "cc99cdacfc8acad7e4294cb2db48e2f739b1c640ebf31d7db19287c8a4b5dc80",
+        "runs": 424,
+        "traps": 130,
+        "guards": 2,
+        "differential_word": 0
+      },
+      "gt": {
+        "source": "fn test(a: f32, b: f32) -> (result: bool) { return a > b; }",
+        "elf": "24d9b4af8502f16f81b3902ae259e5b45b1611bd4f98768f00ef6d1c1e913bf3",
+        "runs": 424,
+        "traps": 130,
+        "guards": 2,
+        "differential_word": 1
+      },
+      "ge": {
+        "source": "fn test(a: f32, b: f32) -> (result: bool) { return a >= b; }",
+        "elf": "74e934732fdef3a9859b52e9b2ea0406d3011be74b67fe2dd98e9ae714d4b7e2",
+        "runs": 424,
+        "traps": 130,
+        "guards": 2,
+        "differential_word": 0
+      },
+      "step": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return (a + b) - a; }",
+        "elf": "feed6c145d0c6febbb00b0009b0731bb780b25c8fff5fdbe09ab91614baecab4",
+        "runs": 424,
+        "traps": 132,
+        "guards": 4
+      },
+      "ratio": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return (a / b) * b; }",
+        "elf": "a69f5e2c85144debaddd1def8869fc4982ae7c397a0dc551557f8f2725122561",
+        "runs": 424,
+        "traps": 190,
+        "guards": 4
+      },
+      "unused": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return a; }",
+        "elf": "51ec23baa991d79ddc45adf19ae40329979255d86d8e00506d868afdbaf3d6c5",
+        "runs": 424,
+        "traps": 130,
+        "guards": 2
+      },
+      "cancel": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return a - a; }",
+        "elf": "ebc7f974acb39776639db0ede81651b204203e2f32762bc43afdbee021306f2e",
+        "runs": 424,
+        "traps": 130,
+        "guards": 2
+      },
+      "zero_product": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return (a - a) * b; }",
+        "elf": "f45478df8ebe677bc88cf6882313271eaa9629cdbb1c272a1b431164d838ce1d",
+        "runs": 424,
+        "traps": 130,
+        "guards": 2
+      },
+      "unit_scale": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return (a / a) * b; }",
+        "elf": "09aaf9cec516dec09cf96634238e0a86ac4557dea7298d72c1b17891c82a90af",
+        "runs": 424,
+        "traps": 158,
+        "guards": 3
+      },
+      "unit_divisor": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return b / (a / a); }",
+        "elf": "5993780b6ed611297067f548c83a393e0a778951ab517d0b5151438c8ed76461",
+        "runs": 424,
+        "traps": 158,
+        "guards": 3
+      },
+      "unit_sum": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return (a / a) + (b / b); }",
+        "elf": "7cc3685190317b7b635afc6b5a3563b2e6e02011d61509878ff59b914dc42eb2",
+        "runs": 424,
+        "traps": 182,
+        "guards": 4
+      },
+      "zero_sum": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return (a - a) + b; }",
+        "elf": "a8d93d3a3f3ab1df30f8c670f7b0881b925a3a9df7d84b704a7ea3ddfa75bd96",
+        "runs": 424,
+        "traps": 130,
+        "guards": 2
+      },
+      "unit_diff": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return (a / a) - (b / b); }",
+        "elf": "58b2ca43c40e4b7118af09bcfcb4941539fb38d345ee3cad971e03c93b083a0e",
+        "runs": 424,
+        "traps": 182,
+        "guards": 4
+      },
+      "negative": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return ((a - a) - (b / b)) - (b / b); }",
+        "elf": "a41115f57b480cab266f7b596f8f666e4810cd18162f4bb16b432d6243b91e0d",
+        "runs": 424,
+        "traps": 158,
+        "guards": 4
+      },
+      "zero_divisor": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return (a - a) / (b - b); }",
+        "elf": "40ab96acee2a31336146710d496ed49cf80259712c160f4f1d50978dc66fec3a",
+        "runs": 424,
+        "traps": 424,
+        "guards": 3
+      },
+      "prior_overflow": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return (a + b) * (a - a); }",
+        "elf": "0319bff3a04e570f9dcc78029b423e8d6bdcccafec95b960b4e464d911612061",
+        "runs": 424,
+        "traps": 132,
+        "guards": 3
+      },
+      "prior_division": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { return (a / b) - (a / b); }",
+        "elf": "3a26e4460853655af04edec38d636f70faf026744d862baad8dcd4d834e5c5ec",
+        "runs": 424,
+        "traps": 190,
+        "guards": 5
+      },
+      "power127": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { let one: f32 = a / a; let x0: f32 = one + one; let x1: f32 = x0 * x0; let x2: f32 = x1 * x1; let x3: f32 = x2 * x2; let x4: f32 = x3 * x3; let x5: f32 = x4 * x4; let x6: f32 = x5 * x5; return x0 * x1 * x2 * x3 * x4 * x5 * x6; }",
+        "elf": "add68a3b97b4d897a760d5cf49c3641d686e0d288f7a92b88d3f2ca7005dbdfd",
+        "runs": 424,
+        "traps": 158,
+        "guards": 3
+      },
+      "power128": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { let one: f32 = a / a; let x0: f32 = one + one; let x1: f32 = x0 * x0; let x2: f32 = x1 * x1; let x3: f32 = x2 * x2; let x4: f32 = x3 * x3; let x5: f32 = x4 * x4; let x6: f32 = x5 * x5; return x0 * x1 * x2 * x3 * x4 * x5 * x6 * x0; }",
+        "elf": "a5d02a11fc662cfab8d6857da6f200e98651470b88784209434f44a33387fdf9",
+        "runs": 424,
+        "traps": 424,
+        "guards": 4
+      }
+    },
+    "refused": 5,
+    "matrix": {
+      "runs": 800,
+      "traps": 220,
+      "guards": 398,
+      "results_sha256": "f5b8b4b8564efeba588373a636dca42c96bd4d163af65644c32963ae5c9edf8f"
+    },
+    "branches": {
+      "minimum": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { if a < b { return a; } return b; }",
+        "elf": "767cf9bd61057ab47e55f25c3f86a6b0ffe79474eeafa2e7e72b931844664fa7",
+        "guards": 2,
+        "runs": 424,
+        "traps": 130,
+        "results_sha256": "322dc765fd36bfe992029456a4fe97c3d7abcc1e4d5491a6d773733a9508e388"
+      },
+      "ordered_div": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { if a < b { return a / b; } return a; }",
+        "elf": "447131c328c333fe19d727704fb211934c5e111127ea9f9a10fa81542a60187b",
+        "guards": 3,
+        "runs": 424,
+        "traps": 149,
+        "results_sha256": "82280f31d1fc26ab12422a16f430466f350b6e5a09e6c03570da1dcfaf4397ca"
+      },
+      "guarded": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { let z: f32 = a - a; if b == z { return a; } return a / b; }",
+        "elf": "fd898e0b876938c3a8516df0ac893313ddef743275755bf0376f3bb945df44c9",
+        "guards": 3,
+        "runs": 424,
+        "traps": 162,
+        "results_sha256": "4e9a11ea37d7e3147ff802c35c7090911b5c0369d63553ab41c4790f41c20a77"
+      },
+      "nested": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { if a < b { if a == a - a { return b; } return b / a; } return a * b; }",
+        "elf": "18432a6bce6656fa74a2aeeeea6c3b199cf1091d37f500644dc20e5e8bce680c",
+        "guards": 4,
+        "runs": 424,
+        "traps": 170,
+        "results_sha256": "d46b3998cd4158af2135a209a0966954a3a59f6cb8a3d097cd35775f00853b94"
+      },
+      "pass_unit": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { let u: f32 = a / a; if a >= b { return b / u; } return u * b; }",
+        "elf": "9d5386cc4bee2d5523693c751e729505249b05f1e07326c4e42028681640c67d",
+        "guards": 3,
+        "runs": 424,
+        "traps": 158,
+        "results_sha256": "32d40a373ccbdd8b212291983fa9f00630b917cad53ca9c5f5655d10a7695036"
+      },
+      "boolean": {
+        "source": "fn test(a: f32, b: f32) -> (result: bool) { if a == b { return a <= b; } return a > b; }",
+        "elf": "202100fdbcc450ea155f269d0b6a768204481c9ca4cf41b9db9d4730e7fc5b60",
+        "guards": 2,
+        "runs": 424,
+        "traps": 130,
+        "results_sha256": "97e676ecafae5460734bc460cd2429bda1753502e76d5d9fd259e33b60d2862a"
+      },
+      "pass_bool": {
+        "source": "fn test(a: f32, b: f32) -> (result: bool) { let c: bool = a != b; if a < b { return c; } return a == b; }",
+        "elf": "6ae89993284552094c5b7fba423464bc26d56046ca87e86a14205be79f35b31e",
+        "guards": 2,
+        "runs": 424,
+        "traps": 130,
+        "results_sha256": "c26270606c603f77dd3a504bb3b82ab2a7fef373d5fbe20cbbf58eb0073098b4"
+      },
+      "both_sides": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { if a < b { if a == a - a { return b; } return a / b; } if b == b - b { return a; } return b / a; }",
+        "elf": "7d73ad7feaba77ebad72736a9121073c61169fcff8359f10ae653b72ec16553d",
+        "guards": 4,
+        "runs": 424,
+        "traps": 168,
+        "results_sha256": "521a94c375f2566155d41deb4b6ce3f0310557ee7ee7db34f34fac984a8a33b3"
+      },
+      "wide": {
+        "source": "fn test(a: f32, b: f32) -> (result: f32) { if a > b { return a + b + b + b + b + b + b + b + b; } return b; }",
+        "elf": "bb4107c71ff3d0e2b6ddef90f3df5e1377f5e079a27d2beb0065a1d3c9935d76",
+        "guards": 10,
+        "runs": 424,
+        "traps": 143,
+        "results_sha256": "f4c85cbbc007ab45c119a57785b94d1d30bcb904f62005ea0d0cb4e9701d835c"
+      }
+    }
+  }
+}
