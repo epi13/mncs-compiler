@@ -1,0 +1,16 @@
+mncs 0.19;
+module proofs.file_sync;
+
+fn save() -> (result: u64)
+    capability fs_root
+    effect fs_write authorized_by fs_root
+{
+    let tmp: [byte; up_to 64] = [119,114,105,116,101,46,116,109,112];
+    let target: [byte; up_to 64] = [110,111,116,101,46,116,120,116];
+    let data: [byte; up_to 64] = [72,101,108,108,111,32,119,111,114,108,100];
+    let staged: u64 = fs_create_file(tmp,data);
+    let first: u64 = fs_sync_at(staged);
+    let published: u64 = fs_rename_at(staged,target);
+    let second: u64 = fs_sync_at(published);
+    return first + second;
+}
