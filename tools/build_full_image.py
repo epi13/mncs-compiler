@@ -67,7 +67,7 @@ def main():
                       help="build the scalar image-to-ELF stage")
     mode.add_argument("--native-project", type=Path, metavar="VM_REPO",
                       help="build the combined MNCS project-to-ELF constructor")
-    parser.add_argument("--prove-ranges", action="store_true", help="prove block-local unsigned arithmetic and index bounds")
+    parser.add_argument("--prove-ranges", action="store_true", help="prove unsigned arithmetic and index bounds across forward branches")
     parser.add_argument("--predicate", action="store_true",
                         help="require a Boolean entry result for the native emitter")
     parser.add_argument("--check-project", action="store_true",

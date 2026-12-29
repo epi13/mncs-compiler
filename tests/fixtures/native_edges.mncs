@@ -1,0 +1,30 @@
+mncs 0.19;
+module mncs.compiler.live.native_edges;
+fn guarded(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    if a < 8 { return data[a] as u64; }
+    return b;
+}
+
+fn reversed(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    if a > 7 { return b; }
+    return data[a] as u64;
+}
+
+fn inclusive(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    if a <= 8 { return data[a] as u64; }
+    return b;
+}
+
+fn floor_guard(a: u64, b: u64) -> (result: u64) {
+    if a >= 7 { return a - 7; }
+    return b;
+}
+
+fn rejoined(a: u64, b: u64) -> (result: u64) {
+    let data: [byte;8] = [2,3,5,7,11,13,17,19];
+    if a < 8 { let spare: u64 = b & 7; }
+    return data[a] as u64;
+}

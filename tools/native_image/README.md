@@ -623,10 +623,20 @@ python3 -B tools/native_image/check_returns.py exports/files exports/default \
     --proven-emitter exports/ranges/emitter
 ```
 
-The emitter starts each block with unknown u64 intervals. It tracks
+The emitter starts function entries and loop headers with unknown u64
+intervals. Forward transfers carry bounds by argument position. At a
+join, each parameter takes the smallest interval covering every incoming
+argument. A final unsigned comparison that produces the branch condition
+can tighten either successor's bounds when both operands remain live in
+distinct slots. For example, `a < 8` permits indexing eight bytes on the
+true path. The same access after both paths rejoin still needs a check.
+The proof suite tests both outcomes and operand orders for all four
+ordering predicates, including zero and the maximum u64.
+
+The emitter tracks
 literals, AND masks, arithmetic that fits, division and remainder by
 positive ranges, and both arms of a select. Each physical destination
-replaces its old fact. Block transfers, calls and unsupported operations
+replaces its old fact. Calls and unsupported operations
 supply no result bound. The emitter checks the largest possible index
 against the actual logical length, including repeated sequences. A
 declared capacity alone cannot justify removing the bounds check.

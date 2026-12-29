@@ -15,6 +15,8 @@ cp -- "$exports/project.c" "$work/"
 cd "$work"
 digest=$(sha256sum <project.c)
 case "${digest%% *}" in
+    9f94105a93156eca339a91af2fb4a466f30a1e9fc76dfd02a3b075456b51b7af) ;;
+    649dfe9daacb151349e673cef38a9cce6a5888a38bc8783657c16ca20b53f4d7) ;;
     c095d609fbd6e34a318eae63b353362b1b6955cc05668988fee1e822e481d188) ;;
     68cf5335c90de87805f83d21e116e0377944cd319e10b8fd4ff03df8dbd09a81) ;;
     375eb341c3a0e8f490ba1854d794b58ddb9e17f55662037419837129d503a8c7) ;;

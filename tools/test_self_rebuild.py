@@ -259,6 +259,30 @@ class SelfRebuild(unittest.TestCase):
         for name in ("boundary", "short_data", "overflow", "zero_divisor", "opaque_call"):
             self.assertGreater(cases[name]["traps"], 0)
 
+    def test_forward_range_transfer_pins_and_controls(self):
+        report = json.loads(gen9.CHECKOUT.with_name("constructor-edges.json").read_bytes())
+        prior = json.loads(gen9.CHECKOUT.with_name("constructor-ranges.json").read_bytes())
+        for field in ("parent", "files", "vm_source"):
+            self.assertEqual(report[field], prior[field])
+        for key in ("closure", "emitter_closure"):
+            changed = [a[0] for a, b in zip(report[key], prior[key], strict=True) if a != b]
+            self.assertEqual(changed, ["29_emit.mncs"])
+        self.assertEqual(report["closure"][29], report["emitter_closure"][-1])
+        linker = (gen9.ROOT / "tools/native_image/link_standalone.sh").read_text()
+        for mode in ("default", "proven"):
+            self.assertIn(report[mode]["project"]["translation_unit"], linker)
+            for stage in ("project", "emitter"):
+                self.assertEqual(report[mode][stage]["target"], prior[mode][stage]["target"])
+        self.assertEqual(report["branch_comparisons"], 1728)
+        for name, saved in dict(guarded=20, reversed=20, floor_guard=14,
+                                across=20, inclusive=0, rejoined=0).items():
+            rows = [c for c in report["cases"] if c["name"] == name]
+            self.assertCountEqual([c["profile"] for c in rows], ["wide", "compact"])
+            for c in rows:
+                self.assertEqual(c["baseline_bytes"] - c["proven_bytes"], saved)
+                if saved == 0 or name == "across":
+                    self.assertGreater(c["traps"], 0)
+
     def test_renewal_matches_all_pinned_transport_outputs(self):
         renewal = json.loads(gen9.CHECKOUT.with_name("transport-renewal.json").read_bytes())
         self.assertEqual(set(renewal), set(gen9.TRANSPORT_TOOLS))

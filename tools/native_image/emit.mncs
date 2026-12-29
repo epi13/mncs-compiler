@@ -450,7 +450,7 @@ fn emit_scalar(image: [byte; up_to 4096], pin: [byte;32], kind: byte, prove_rang
     let reachable: [bool;64] = [false;64];
     let blank: [byte;97] = [0;97];
     let root: [byte;97] = replace(blank,0,kind);
-    let init: Flow = Flow { results: replace([blank;8],0,root), pending: 0, shapes: [[0;97];64], code: budget(prologue,p), labels: [0;64], reached: replace(reachable,0,true),
+    let init: Flow = Flow { incoming: [[unknown_range();16];64], results: replace([blank;8],0,root), pending: 0, shapes: [[0;97];64], code: budget(prologue,p), labels: [0;64], reached: replace(reachable,0,true),
         patches: [0;128], targets: [0;128], count: 0, next_inst: 0, owner: 0 };
     // A call carries a result kind but no field layout. On first use of
     // an aggregate result, run its body with the actual argument shape,
@@ -499,6 +499,7 @@ fn probe(init: Flow, done: Flow, p: bc.VmProgram) -> (result: Flow) {
 }
 
 record Flow {
+    incoming: [[Interval;16];64],
     results: [[byte;97];8], pending: u64,
     shapes: [[byte;97];64],
     code: Code, labels: [u64;64], reached: [bool;64],
@@ -1046,19 +1047,79 @@ fn proven_instruction(on: bool, facts: [Interval;64], x: bc.InstrDef) -> (result
     return bc.InstrDef { ..x, intent: 2 };
 }
 
+// Forward predecessors are emitted in order. Merge corresponding arguments
+// by position, before the target assigns its own physical slots.
+fn edge_ranges(f: Flow, p: bc.VmProgram, target: u64, at: u64, count: u64,
+               facts: [Interval;64]) -> (result: [Interval;16]) {
+    let old: [Interval;16] = f.incoming[target];
+    if !f.code.prove_ranges { return old; }
+    iterate k up_to 16 carrying merged: [Interval;16] = old {
+        if k >= count { return merged; }
+        let src: u64 = local_slot(f.code,p.arg_slots[at+k]);
+        if src >= 64 { return [unknown_range();16]; }
+        let a: Interval = old[k];
+        let b: Interval = facts[src];
+        let hull: Interval = Interval { low: select(a.low < b.low,a.low,b.low),
+                                       high: select(a.high > b.high,a.high,b.high) };
+        next merged = replace(merged,k,select(f.reached[target],hull,b));
+    }
+    return merged;
+}
+
+fn entry_ranges(f: Flow, p: bc.VmProgram, i: u64) -> (result: [Interval;64]) {
+    let empty: [Interval;64] = [unknown_range();64];
+    // A later back edge may carry any value. Calls likewise have no
+    // single dominating argument tuple shared by all invocations.
+    if !f.code.prove_ranges || i == p.functions[f.owner].entry_block { return empty; }
+    if p.iter_count != 0 && p.iters[0].header_block == i { return empty; }
+    let b: bc.BlockDef = p.blocks[i];
+    let dst: u64 = select(f.code.compact,0,b.param_slot_start);
+    if b.param_count > 16 || dst+b.param_count > 64 { return empty; }
+    return copy_span(empty,dst,f.incoming[i],0,b.param_count);
+}
+
+// On a strict edge x < y, x cannot exceed y.high-1 and y cannot
+// be below x.low+1. A contradictory edge supplies no extra evidence.
+fn ordered_edge(facts: [Interval;64], left: u64, right: u64, strict: bool) -> (result: [Interval;64]) {
+    let a: Interval = facts[left];
+    let b: Interval = facts[right];
+    if a.low > b.high || (strict && a.low == b.high) { return facts; }
+    let delta: u64 = select(strict,1,0);
+    let hi: u64 = b.high-delta;
+    let lo: u64 = a.low+delta;
+    let x: Interval = Interval { ..a, high: select(a.high < hi,a.high,hi) };
+    let y: Interval = Interval { ..b, low: select(b.low > lo,b.low,lo) };
+    return replace(replace(facts,left,x),right,y);
+}
+
+fn branch_ranges(f: Flow, p: bc.VmProgram, b: bc.BlockDef, facts: [Interval;64], yes: bool) -> (result: [Interval;64]) {
+    if !f.code.prove_ranges || b.instr_count == 0 { return facts; }
+    // Only use the final unsigned comparison. Earlier inputs may have
+    // been overwritten when compact register allocation recycled slots.
+    let x: bc.InstrDef = p.instrs[b.instr_start+b.instr_count-1];
+    if x.opcode != 4 || x.dst != b.term_cond || x.op_code < 3 || x.op_code > 6 { return facts; }
+    let a: u64 = local_slot(f.code,x.src0);
+    let c: u64 = local_slot(f.code,x.src1);
+    let dst: u64 = local_slot(f.code,x.dst);
+    if a >= 64 || c >= 64 || a == c || a == dst || c == dst { return facts; }
+    let forward: bool = (x.op_code <= 4) == yes;
+    let strict: bool = (x.op_code == 3 || x.op_code == 5) == yes;
+    return ordered_edge(facts,select(forward,a,c),select(forward,c,a),strict);
+}
+
 fn block_body(initial: Flow, p: bc.VmProgram, i: u64, slots: u64, t: Lifetimes) -> (result: Flow) {
     let b: bc.BlockDef = p.blocks[i];
-    let start: RangeState = RangeState { flow: initial, facts: [unknown_range();64] };
+    let start: RangeState = RangeState { flow: initial, facts: entry_ranges(initial,p,i) };
     iterate j up_to 128 carrying step: RangeState = start {
         let state: Flow = step.flow;
         if !state.code.ok { return state; }
-        if j >= b.instr_count { return terminate(state,p,i,slots); }
+        if j >= b.instr_count { return terminate(state,p,i,slots,step.facts); }
         let x: bc.InstrDef = local_instruction(state.code,p.instrs[b.instr_start+j]);
         let trimmed: Code = trim_tail(state.code,t,b,p,j,x.opcode);
         let ready: Flow = Flow { ..state, code: trimmed };
         next step = range_step(step,ready,p,x,slots,call_destination(ready,t,b,p,j,x));
     }
-    return terminate(step.flow,p,i,slots);
+    return terminate(step.flow,p,i,slots,step.facts);
 }
 
 fn block_params(s: Code, shape: [byte;97], i: u64, b: bc.BlockDef) -> (result: Code) {
@@ -1066,12 +1127,12 @@ fn block_params(s: Code, shape: [byte;97], i: u64, b: bc.BlockDef) -> (result: C
     return bind_params(s,shape,b.param_slot_start,b.param_count);
 }
 
-fn terminate(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
+fn terminate(f: Flow, p: bc.VmProgram, i: u64, slots: u64, facts: [Interval;64]) -> (result: Flow) {
     let wire: bc.BlockDef = p.blocks[i];
     let b: bc.BlockDef = bc.BlockDef { ..wire, term_cond: local_slot(f.code,wire.term_cond) };
     if !f.code.ok { return reject(f); }
     if b.term_kind == 1 {
-        return edge(f,p,i,b.term_target0,b.term_arg_start,b.term_arg_count,slots);
+        return edge(f,p,i,b.term_target0,b.term_arg_start,b.term_arg_count,slots,facts);
     }
     if b.term_cond >= slots { return reject(f); }
     if b.term_kind == 0 && b.term_has_value {
@@ -1083,13 +1144,13 @@ fn terminate(f: Flow, p: bc.VmProgram, i: u64, slots: u64) -> (result: Flow) {
     // test rax,rax, jz over the true transfer and its unconditional jump.
     let test: Code = append(slot(f.code,139,132,b.term_cond),[72,133,192,15,132,0,0,0,0]);
     if !test.ok { return reject(f); }
-    let yes: Flow = edge(Flow { ..f, code: test },p,i,b.term_target0,b.term_arg_start,b.term_arg_count,slots);
+    let yes: Flow = edge(Flow { ..f, code: test },p,i,b.term_target0,b.term_arg_start,b.term_arg_count,slots,branch_ranges(f,p,wire,facts,true));
     if !yes.code.ok { return reject(f); }
     let patched: Code = fix(yes.code,test.n-4,yes.code.n);
-    return edge(Flow { ..yes, code: patched },p,i,b.term_target1,b.term_else_arg_start,b.term_else_arg_count,slots);
+    return edge(Flow { ..yes, code: patched },p,i,b.term_target1,b.term_else_arg_start,b.term_else_arg_count,slots,branch_ranges(f,p,wire,facts,false));
 }
 
-fn edge(f: Flow, p: bc.VmProgram, i: u64, target: u64, at: u64, count: u64, slots: u64) -> (result: Flow) {
+fn edge(f: Flow, p: bc.VmProgram, i: u64, target: u64, at: u64, count: u64, slots: u64, facts: [Interval;64]) -> (result: Flow) {
     let g: bc.FunctionDef = p.functions[f.owner];
     if target < g.block_start || target >= g.block_start+g.block_count { return reject(f); }
     if target <= i && (p.iter_count != 1 || p.iters[0].header_block != target || !f.reached[target]) { return reject(f); }
@@ -1103,7 +1164,8 @@ fn edge(f: Flow, p: bc.VmProgram, i: u64, target: u64, at: u64, count: u64, slot
     let restored: Code = receive(staged.code,staged.shape[96] as u64,false);
     let jump: Code = append(restored,[233,0,0,0,0]);
     if !jump.ok { return reject(f); }
-    return Flow { ..f, shapes: replace(f.shapes,target,staged.shape), code: jump, reached: replace(f.reached,target,true),
+    let ranges: [Interval;16] = edge_ranges(f,p,target,at,count,facts);
+    return Flow { ..f, incoming: replace(f.incoming,target,ranges), shapes: replace(f.shapes,target,staged.shape), code: jump, reached: replace(f.reached,target,true),
         patches: replace(f.patches,f.count,jump.n-4), targets: replace(f.targets,f.count,target), count: f.count+1 };
 }
 

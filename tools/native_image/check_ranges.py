@@ -13,8 +13,15 @@ DATA = (2, 3, 5, 7, 11, 13, 17, 19)
 # Expected bytes saved. Zero means the original trap sequence must remain.
 SAVINGS = dict(affine=47, boundary=27, joined=34, unknown_arm=0, unchecked_input=0,
                product=13, overflow=0, remainder=20, quotient=20, zero_divisor=0,
-               wrapped=0, opaque_call=14, short_data=0, zero_factor=47, across=0)
+               wrapped=0, opaque_call=14, short_data=0, zero_factor=47, across=20,
+               guarded=20, reversed=20, inclusive=0, floor_guard=14, rejoined=0)
+EDGES = ('guarded', 'reversed', 'inclusive', 'floor_guard', 'rejoined')
 PINS = {
+    "guarded": "477b6590675f0c9a7b2a411a3218471f1ce1e14351a2ce3d48dfaa75d9713a68",
+    "reversed": "22899ee146f329f21d7e6bef5369fd38dace73cb53241b580598e4668dcc778c",
+    "inclusive": "72ae42cf8017729d69ea00f45bcd48ec5602ffa0627dffc63edeaa881790ecb7",
+    "floor_guard": "18d51163b8efbc8c0cb2ca4d2eb8b88d14fad71640bedcb4c410522a5909813e",
+    "rejoined": "ce079f5f4b6c7b116687bcb377de1b0a7ede0ca6f615252fa9665b9526170fb4",
     "tail": "f2eb6508b16742d87f868dc953fe242b4550264bee0fc7dc38836184065475d1",
     "short_data": "2a4ea5716046355481dbf3a29ae9937d49f7e9f09c221948ad1961ec3274f604",
     "zero_factor": "7f4c64603b2da134cc94d6dc8ae3eff36c68fd412e1e8ff71de06397d58e583e",
@@ -45,6 +52,12 @@ def oracle(name, a, b):
         return (DATA[a & 7] + b) & MASK if (a & 7) < 4 else None
     if name == "zero_factor":
         return DATA[b & 7]
+    if name == "floor_guard":
+        return a - 7 if a >= 7 else b
+    if name in EDGES:
+        if name != "rejoined" and a >= (9 if name == "inclusive" else 8):
+            return b
+        return DATA[a] if a < 8 else None
     if name == "across":
         index = (a & 7) if (a & 7) < b else a
         return DATA[index] if index < 8 else None
@@ -93,6 +106,41 @@ def emit(tool, root, image):
     request = root / "request"
     request.write_bytes(struct.pack("<Q", len(image)) + image + struct.pack("<Q", 32) + image[8:40])
     return subprocess.check_output([tool.resolve(), request], timeout=20)
+
+
+def check_branches(args, root, raw, index_on_true):
+    """Exercise both outcomes, operand orders and all four unsigned predicates."""
+    import operator
+    start = 52 + 14 + 5 * 24
+    compare = start + 10 * 32
+    assert struct.unpack_from("<4H", raw, compare) == (4, 12, 0, 11)
+    exe = root / "branch"
+    cases = 0
+    for code, predicate in enumerate((operator.lt, operator.le, operator.gt, operator.ge), 3):
+        for swapped in (False, True):
+            for limit in (0, 1, 7, 8, 9, MASK - 1, MASK):
+                data = bytearray(raw)
+                struct.pack_into("<Q", data, compare - 8, limit)
+                struct.pack_into("<H", data, compare + 10, code)
+                if swapped:
+                    struct.pack_into("<2H", data, compare + 4, 11, 0)
+                data[8:40] = sha256(data[40:]).digest()
+                for image in ([data, compact_image(data)] if limit < 65536 else [data]):
+                    after = emit(args.proven, root, image)
+                    if not after:
+                        raise ValueError("branch image refused")
+                    exe.write_bytes(after)
+                    exe.chmod(0o700)
+                    for a in (0, 1, 6, 7, 8, 9, 2**63, MASK - 1, MASK):
+                        yes = predicate(limit, a) if swapped else predicate(a, limit)
+                        value = (DATA[a] if a < 8 else None) if yes == index_on_true else 42
+                        want = (2, b"") if value is None else (0, struct.pack("<Q", value))
+                        run = subprocess.run([exe], input=struct.pack("<QQ", a, 42),
+                                             capture_output=True, timeout=3)
+                        if (run.returncode, run.stdout) != want:
+                            raise ValueError((code, swapped, limit, a, index_on_true, run, want))
+                        cases += 1
+    print("branch comparisons", cases, flush=True)
 
 
 def check_thresholds(args, root, raw):
@@ -150,6 +198,8 @@ def main():
             if name == "tail":
                 chain.write_text(chain.read_text().replace("return v125 + v0;", "return v125 + b;"))
             source = chain if name in ("chain", "tail") else ROOT / "tests/fixtures/native_ranges.mncs"
+            if name in EDGES:
+                source = ROOT / "tests/fixtures/native_edges.mncs"
             target = f"mncs:0.2:function:mncs.compiler.live.{source.stem}::{'chain' if name == 'tail' else name}"
             path = root / (name + ".bin")
             subprocess.run([args.files.resolve(), target, path, source], check=True,
@@ -157,6 +207,8 @@ def main():
             raw = path.read_bytes()
             if raw[8:40].hex() != PINS[name] or sha256(raw[40:]).hexdigest() != PINS[name]:
                 raise ValueError((name, "wrong image"))
+            if name in ("guarded", "reversed"):
+                check_branches(args, root, raw, name == "guarded")
             if name == "affine":
                 check_thresholds(args, root, raw)
             # Compact immediates are 16 bits. The long chain is already compact.
