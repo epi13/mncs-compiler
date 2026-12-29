@@ -1,0 +1,664 @@
+--- a/crates/mncs-cli/src/main.rs
++++ b/crates/mncs-cli/src/main.rs
+@@ -748,4 +748,6 @@
+ #[derive(Debug, Clone, Deserialize)]
+ struct NativeApplicationDescriptor {
++    #[serde(default)]
++    terminal: Option<String>,
+     schema_version: String,
+     application_identity: String,
+@@ -779,4 +781,5 @@
+     launcher: Option<launcher::Launcher>,
+     descriptor_path: Option<PathBuf>,
++    terminal: bool,
+     application_arguments: Vec<String>,
+     libraries: Vec<PathBuf>,
+@@ -1012,4 +1015,14 @@
+                 }
+             }
++            "--grant-terminal" => {
++                let value = match next(&mut index, "--grant-terminal") {
++                    Ok(value) => value,
++                    Err(code) => return code,
++                };
++                if options.terminal || value != "terminal" {
++                    return native_application_usage("--grant-terminal requires terminal exactly once");
++                }
++                options.terminal = true;
++            }
+             "--grant-structured" => {
+                 let value = match next(&mut index, "--grant-structured") {
+@@ -1119,4 +1132,5 @@
+
+ fn native_application_usage(message: &str) -> ExitCode {
++    eprintln!("foreground console option: --grant-terminal terminal");
+     eprintln!("error: {message}");
+     eprintln!(
+@@ -1410,4 +1424,20 @@
+         Err(code) => return code,
+     };
++    if options.terminal || descriptor.terminal.is_some() {
++        if !options.terminal || descriptor.terminal.as_deref() != Some("foreground")
++            || descriptor.profile != "0.19" || options.launcher.is_some()
++            || !descriptor.required_capabilities.iter().any(|c| c == "terminal")
++            || options.structured_grants.iter().chain(&options.time_grants).any(|c| c == "terminal")
++            || options.read_grants.iter().chain(&options.page_grants).chain(&options.digest_grants)
++                .any(|(c, _)| c == "terminal")
++            || options.fs_grants.iter().any(|(c, _)| c == "terminal")
++            || options.process_grants.iter().any(|(c, _)| c == "terminal")
++            || !options.provider_grants.is_empty() || !options.admitted_providers.is_empty()
++            || !std::io::IsTerminal::is_terminal(&std::io::stdin())
++            || !std::io::IsTerminal::is_terminal(&std::io::stdout())
++        {
++            return native_application_usage("foreground terminal requires matching explicit grant and console");
++        }
++    }
+     let granted_capabilities = options
+         .read_grants
+@@ -1423,4 +1453,5 @@
+                 .map(|(capability, _)| capability.as_str()),
+         )
++        .chain(options.terminal.then_some("terminal"))
+         .chain(options.structured_grants.iter().map(String::as_str))
+         .chain(
+@@ -1660,4 +1691,19 @@
+             }),
+     );
++    let mut terminal_scope = if options.terminal {
++        if call_options.grants.iter().any(|g| g.capability == "terminal") {
++            return native_application_usage("terminal capability already granted");
++        }
++        let scope = match mncs_model::terminal::Scope::enter() {
++            Ok(scope) => scope,
++            Err(e) => { eprintln!("terminal unavailable: {e}"); return ExitCode::from(3); }
++        };
++        call_options.grants.push(EmbedGrant {
++            capability: "terminal".to_owned(),
++            locator: mncs_model::terminal::LOCATOR.to_owned(),
++            bytes: Vec::new(),
++        });
++        Some(scope)
++    } else { None };
+     let typed_execution_started = Instant::now();
+     let output = match if provider_registry.admitted_count() > 0 {
+@@ -1683,4 +1729,10 @@
+         }
+     };
++    if let Some(mut scope) = terminal_scope.take() {
++        if let Err(e) = scope.finish() {
++            eprintln!("terminal restoration failed: {e}");
++            return ExitCode::from(3);
++        }
++    }
+     trace_application_timing("native-app-typed-execution", &typed_execution_started);
+     if output.status != "returned" {
+--- a/crates/mncs-model/src/structured.rs
++++ b/crates/mncs-model/src/structured.rs
+@@ -89,4 +89,10 @@
+     schema: &[u8],
+ ) -> Result<(ExecutionValue, StructuredEffect), StructuredFail> {
++    if grant.locator == crate::terminal::LOCATOR || schema == b"mncs.terminal/1" {
++        check_terminal(grant, schema)?;
++        let event = crate::terminal::read(path);
++        let result = decode_typed_value(program, expected, &event, 0, false, None)?;
++        return Ok((result, terminal_effect("terminal_read")));
++    }
+     structured_read_value_with_policy(program, expected, grant, path, schema, None, None)
+ }
+@@ -708,4 +714,25 @@
+     realize: bool,
+ ) -> Result<(ExecutionValue, StructuredEffect), StructuredFail> {
++    if grant.locator == crate::terminal::LOCATOR || schema == b"mncs.terminal/1" {
++        check_terminal(grant, schema)?;
++        let ExecutionValue::Record { fields, .. } = value else {
++            return Err(StructuredFail::invalid("expected terminal output record"));
++        };
++        let Some((name, ExecutionValue::Sequence { values })) = fields.first() else {
++            return Err(StructuredFail::invalid("expected terminal byte payload"));
++        };
++        if fields.len() != 1 || name != "bytes" || values.len() > 1024 {
++            return Err(StructuredFail::invalid("invalid terminal output"));
++        }
++        let bytes: Vec<u8> = values.iter().map(|v| match v {
++            ExecutionValue::Byte { value } => u8::try_from(*value).ok(),
++            _ => None,
++        }).collect::<Option<_>>().ok_or_else(|| StructuredFail::invalid("expected bytes"))?;
++        let ok = realize && crate::terminal::write(path, &bytes);
++        return Ok((ExecutionValue::Integer {
++            value: i128::from(ok),
++            ty: crate::IntegerType { bits: 64, signed: false },
++        }, terminal_effect("terminal_write")));
++    }
+     let schema = schema_label(schema)?;
+     let artifact_path = resolve_artifact_path(grant, path, true)?;
+@@ -812,4 +839,17 @@
+ }
+
++fn check_terminal(grant: &HostGrant, schema: &[u8]) -> Result<(), StructuredFail> {
++    if grant.capability != "terminal" || grant.locator != crate::terminal::LOCATOR
++        || schema != b"mncs.terminal/1" {
++        return Err(StructuredFail::invalid("explicit terminal grant required"));
++    }
++    Ok(())
++}
++
++fn terminal_effect(kind: &str) -> StructuredEffect {
++    StructuredEffect { kind: kind.to_owned(), target: "foreground".to_owned(),
++        provenance: "mncs.terminal/1".to_owned() }
++}
++
+ fn schema_label(schema: &[u8]) -> Result<String, StructuredFail> {
+     if schema.is_empty() || schema.len() > STRUCTURED_SCHEMA_MAX_BYTES {
+@@ -833,5 +873,5 @@
+     write: bool,
+ ) -> Result<ArtifactPath, StructuredFail> {
+-    if grant.locator.is_empty() {
++    if grant.locator.is_empty() || grant.locator == crate::terminal::LOCATOR {
+         return Err(StructuredFail::invalid(
+             "structured artifact effect requires a non-empty granted root locator",
+--- a/crates/mncs-model/src/lib.rs
++++ b/crates/mncs-model/src/lib.rs
+@@ -37,4 +37,5 @@
+ mod ssa_execution;
+ pub mod structured;
++pub mod terminal;
+ mod termination;
+ mod translation;
+--- /dev/null
++++ b/crates/mncs-model/src/terminal.rs
+@@ -0,0 +1,479 @@
++//! Exclusive foreground terminal lease for a single CLI invocation.
++use serde_json::{json, Value};
++use std::io::{self, IsTerminal, Write};
++use std::sync::Mutex;
++use std::time::{Duration, Instant};
++
++pub const LOCATOR: &str = "\0mncs:foreground-terminal";
++static SESSION: Mutex<Option<Session>> = Mutex::new(None);
++struct Session {
++    device: Option<platform::Device>,
++    size: (u16, u16),
++}
++pub struct Scope(());
++fn lock() -> std::sync::MutexGuard<'static, Option<Session>> {
++    SESSION.lock().unwrap_or_else(|e| e.into_inner())
++}
++impl Scope {
++    pub fn enter() -> io::Result<Self> {
++        if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
++            return Err(io::Error::other(
++                "foreground terminal requires console stdin and stdout",
++            ));
++        }
++        let mut slot = lock();
++        if slot.is_some() {
++            return Err(io::Error::other("terminal already leased"));
++        }
++        *slot = Some(Session {
++            device: None,
++            size: (0, 0),
++        });
++        Ok(Self(()))
++    }
++    pub fn finish(&mut self) -> io::Result<()> {
++        if let Some(s) = lock().as_mut() {
++            s.release()?;
++        }
++        Ok(())
++    }
++}
++impl Drop for Scope {
++    fn drop(&mut self) {
++        lock().take();
++    }
++}
++impl Session {
++    fn release(&mut self) -> io::Result<()> {
++        if let Some(dev) = self.device.as_mut() {
++            let flushed = io::stdout().flush();
++            dev.restore()?;
++            self.device = None;
++            flushed?;
++        }
++        Ok(())
++    }
++    fn event(&mut self, path: &[u8], data: &mut [u8; 1024]) -> io::Result<(u64, usize)> {
++        if path == b"A" && self.device.is_none() {
++            let dev = platform::Device::acquire()?;
++            self.size = dev.size()?;
++            self.device = Some(dev);
++            return Ok((0, 0));
++        }
++        let dev = self
++            .device
++            .as_mut()
++            .ok_or_else(|| io::Error::other("terminal inactive"))?;
++        if path == b"D" {
++            self.size = dev.size()?;
++            return Ok((0, 0));
++        }
++        let [b'R', hi, lo] = path else {
++            return Ok((4, 0));
++        };
++        let ms = u16::from_be_bytes([*hi, *lo]);
++        if ms > 60000 {
++            return Ok((4, 0));
++        }
++        let deadline = Instant::now() + Duration::from_millis(ms.into());
++        loop {
++            #[cfg(target_os = "linux")]
++            if dev.hung_up() {
++                return Ok((3, 0));
++            }
++            let size = dev.size()?;
++            if size != self.size {
++                self.size = size;
++                return Ok((2, 0));
++            }
++            let left = deadline.saturating_duration_since(Instant::now());
++            let wait = left.as_millis().min(25) as i32;
++            match dev.read(data, wait) {
++                Ok(Some(0)) => return Ok((3, 0)),
++                Ok(Some(n)) => return Ok((0, n)),
++                Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
++                _ if Instant::now() >= deadline => return Ok((1, 0)),
++                _ => {}
++            }
++        }
++    }
++}
++pub(crate) fn read(path: &[u8]) -> Value {
++    let mut buf = [0u8; 1024];
++    let mut slot = lock();
++    let (status, len, (columns, rows)) = if let Some(s) = slot.as_mut() {
++        let (status, len) = s.event(path, &mut buf).unwrap_or((4, 0));
++        (status, len, s.size)
++    } else {
++        (4, 0, (0, 0))
++    };
++    json!({"status":status,"columns":columns,"rows":rows,"bytes":&buf[..len]})
++}
++pub(crate) fn write(path: &[u8], bytes: &[u8]) -> bool {
++    let mut slot = lock();
++    let Some(s) = slot.as_mut() else { return false };
++    if path == b"X" && bytes.is_empty() {
++        return s.release().is_ok();
++    }
++    let Some(dev) = s.device.as_mut() else {
++        return false;
++    };
++    if dev.size().is_err() {
++        return false;
++    }
++    match path {
++        b"W" if bytes.len() <= 1024 => io::stdout().write_all(bytes).is_ok(),
++        b"F" if bytes.is_empty() => io::stdout().flush().is_ok(),
++        _ => false,
++    }
++}
++
++#[cfg(target_os = "linux")]
++mod platform {
++    use std::io;
++    pub struct Device {
++        saved: libc::termios,
++        active: bool,
++    }
++    fn foreground() -> io::Result<()> {
++        // Only the caller's foreground process group on one shared tty.
++        unsafe {
++            let mut a: libc::stat = std::mem::zeroed();
++            let mut b: libc::stat = std::mem::zeroed();
++            if libc::fstat(0, &mut a) != 0
++                || libc::fstat(1, &mut b) != 0
++                || a.st_rdev != b.st_rdev
++                || libc::tcgetpgrp(0) != libc::getpgrp()
++            {
++                return Err(io::Error::other("not the foreground terminal"));
++            }
++        }
++        Ok(())
++    }
++    impl Device {
++        pub fn hung_up(&self) -> bool {
++            let mut fd = libc::pollfd {
++                fd: 0,
++                events: libc::POLLIN,
++                revents: 0,
++            };
++            unsafe {
++                libc::poll(&mut fd, 1, 0) > 0
++                    && fd.revents & libc::POLLHUP != 0
++                    && fd.revents & libc::POLLIN == 0
++            }
++        }
++        pub fn acquire() -> io::Result<Self> {
++            foreground()?;
++            unsafe {
++                let mut saved = std::mem::zeroed();
++                if libc::tcgetattr(0, &mut saved) != 0 {
++                    return Err(io::Error::last_os_error());
++                }
++                let mut raw = saved;
++                libc::cfmakeraw(&mut raw);
++                raw.c_cc[libc::VMIN] = 1;
++                raw.c_cc[libc::VTIME] = 0;
++                if libc::tcsetattr(0, libc::TCSANOW, &raw) != 0 {
++                    return Err(io::Error::last_os_error());
++                }
++                Ok(Self {
++                    saved,
++                    active: true,
++                })
++            }
++        }
++        pub fn restore(&mut self) -> io::Result<()> {
++            while self.active {
++                if unsafe { libc::tcsetattr(0, libc::TCSANOW, &self.saved) } == 0 {
++                    self.active = false;
++                    break;
++                }
++                let e = io::Error::last_os_error();
++                if e.kind() != io::ErrorKind::Interrupted {
++                    return Err(e);
++                }
++            }
++            Ok(())
++        }
++        pub fn size(&self) -> io::Result<(u16, u16)> {
++            foreground()?;
++            unsafe {
++                let mut ws: libc::winsize = std::mem::zeroed();
++                if libc::ioctl(0, libc::TIOCGWINSZ, &mut ws) != 0 {
++                    return Err(io::Error::last_os_error());
++                }
++                Ok((ws.ws_col, ws.ws_row))
++            }
++        }
++        pub fn read(&mut self, data: &mut [u8], ms: i32) -> io::Result<Option<usize>> {
++            let mut fd = libc::pollfd {
++                fd: 0,
++                events: libc::POLLIN,
++                revents: 0,
++            };
++            unsafe {
++                match libc::poll(&mut fd, 1, ms) {
++                    -1 => return Err(io::Error::last_os_error()),
++                    0 => return Ok(None),
++                    _ => {}
++                }
++                if fd.revents & libc::POLLIN == 0 {
++                    if fd.revents & libc::POLLHUP != 0 {
++                        return Ok(Some(0));
++                    }
++                    return Err(io::Error::other("terminal unavailable"));
++                }
++                let n = libc::read(0, data.as_mut_ptr().cast(), data.len());
++                if n < 0 {
++                    return Err(io::Error::last_os_error());
++                }
++                Ok(Some(n as usize))
++            }
++        }
++    }
++    impl Drop for Device {
++        fn drop(&mut self) {
++            let _ = self.restore();
++        }
++    }
++}
++#[cfg(windows)]
++mod platform {
++    use std::io;
++    use windows_sys::Win32::{
++        Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
++        System::{Console::*, Threading::WaitForSingleObject},
++    };
++    fn ok(v: i32) -> io::Result<()> {
++        if v == 0 {
++            Err(io::Error::last_os_error())
++        } else {
++            Ok(())
++        }
++    }
++    fn mode(h: HANDLE) -> io::Result<u32> {
++        let mut m = 0;
++        unsafe { ok(GetConsoleMode(h, &mut m))? };
++        Ok(m)
++    }
++    pub struct Device {
++        input: isize,
++        output: isize,
++        old_in: u32,
++        old_out: u32,
++        active: bool,
++        high: Option<u16>,
++        packet: Vec<u8>,
++        repeats: u16,
++    }
++    impl Device {
++        pub fn acquire() -> io::Result<Self> {
++            unsafe {
++                Self::open(
++                    GetStdHandle(STD_INPUT_HANDLE),
++                    GetStdHandle(STD_OUTPUT_HANDLE),
++                )
++            }
++        }
++        fn open(i: HANDLE, o: HANDLE) -> io::Result<Self> {
++            let old_in = mode(i)?;
++            let old_out = mode(o)?;
++            let mut dev = Self {
++                input: i as isize,
++                output: o as isize,
++                old_in,
++                old_out,
++                active: false,
++                high: None,
++                packet: Vec::new(),
++                repeats: 0,
++            };
++            dev.size()?;
++            unsafe {
++                ok(SetConsoleMode(
++                    o,
++                    old_out | ENABLE_VIRTUAL_TERMINAL_PROCESSING | ENABLE_PROCESSED_OUTPUT,
++                ))?;
++                dev.active = true;
++                ok(SetConsoleMode(
++                    i,
++                    (old_in
++                        & !(ENABLE_LINE_INPUT
++                            | ENABLE_ECHO_INPUT
++                            | ENABLE_PROCESSED_INPUT
++                            | ENABLE_MOUSE_INPUT
++                            | ENABLE_QUICK_EDIT_MODE
++                            | ENABLE_VIRTUAL_TERMINAL_INPUT))
++                        | ENABLE_WINDOW_INPUT
++                        | ENABLE_EXTENDED_FLAGS,
++                ))?;
++            }
++            Ok(dev)
++        }
++        pub fn restore(&mut self) -> io::Result<()> {
++            if self.active {
++                unsafe {
++                    let input = ok(SetConsoleMode(self.input as HANDLE, self.old_in));
++                    let output = ok(SetConsoleMode(self.output as HANDLE, self.old_out));
++                    input.and(output)?;
++                    self.active = false;
++                }
++            }
++            Ok(())
++        }
++        pub fn size(&self) -> io::Result<(u16, u16)> {
++            let mut info = CONSOLE_SCREEN_BUFFER_INFO::default();
++            unsafe {
++                ok(GetConsoleScreenBufferInfo(self.output as HANDLE, &mut info))?;
++            }
++            let r = info.srWindow;
++            Ok(((r.Right - r.Left) as u16 + 1, (r.Bottom - r.Top) as u16 + 1))
++        }
++        fn key(&mut self, k: KEY_EVENT_RECORD) {
++            if k.bKeyDown == 0 {
++                return;
++            }
++            let c = unsafe { k.uChar.UnicodeChar };
++            if (0xd800..=0xdbff).contains(&c) {
++                self.high = Some(c);
++                return;
++            }
++            self.packet.clear();
++            if c == 0 {
++                let seq: &[u8] = match k.wVirtualKeyCode {
++                    0x25 => b"\x1b[D",
++                    0x26 => b"\x1b[A",
++                    0x27 => b"\x1b[C",
++                    0x28 => b"\x1b[B",
++                    0x24 => b"\x1b[H",
++                    0x23 => b"\x1b[F",
++                    0x21 => b"\x1b[5~",
++                    0x22 => b"\x1b[6~",
++                    0x2d => b"\x1b[2~",
++                    0x2e => b"\x1b[3~",
++                    _ => return,
++                };
++                self.packet.extend_from_slice(seq);
++            } else {
++                if k.dwControlKeyState & LEFT_ALT_PRESSED != 0
++                    && k.dwControlKeyState & RIGHT_ALT_PRESSED == 0
++                {
++                    self.packet.push(27);
++                }
++                for ch in char::decode_utf16(self.high.take().into_iter().chain([c])) {
++                    self.packet.extend_from_slice(
++                        ch.unwrap_or(char::REPLACEMENT_CHARACTER)
++                            .encode_utf8(&mut [0; 4])
++                            .as_bytes(),
++                    );
++                }
++            }
++            self.repeats = k.wRepeatCount.max(1);
++        }
++        pub fn read(&mut self, data: &mut [u8], ms: i32) -> io::Result<Option<usize>> {
++            if self.repeats == 0 {
++                unsafe {
++                    let i = self.input as HANDLE;
++                    match WaitForSingleObject(i, ms as u32) {
++                        WAIT_TIMEOUT => return Ok(None),
++                        WAIT_OBJECT_0 => {}
++                        _ => return Err(io::Error::last_os_error()),
++                    }
++                    let mut rec = INPUT_RECORD::default();
++                    let mut count = 0;
++                    ok(ReadConsoleInputW(i, &mut rec, 1, &mut count))?;
++                    if count == 0 {
++                        return Ok(Some(0));
++                    }
++                    if rec.EventType as u32 == KEY_EVENT {
++                        self.key(rec.Event.KeyEvent)
++                    }
++                }
++            }
++            if self.repeats == 0 {
++                return Ok(None);
++            }
++            self.repeats -= 1;
++            data[..self.packet.len()].copy_from_slice(&self.packet);
++            Ok(Some(self.packet.len()))
++        }
++    }
++    impl Drop for Device {
++        fn drop(&mut self) {
++            let _ = self.restore();
++        }
++    }
++    #[cfg(test)]
++    #[test]
++    #[ignore = "requires a dedicated test process with a private console"]
++    fn console_modes_and_packets() {
++        use std::{fs::OpenOptions, os::windows::io::AsRawHandle};
++        unsafe {
++            FreeConsole();
++            ok(AllocConsole()).unwrap();
++        }
++        let open = |path: &str| {
++            OpenOptions::new()
++                .read(true)
++                .write(true)
++                .open(path)
++                .unwrap()
++        };
++        let input = open("CONIN$");
++        let output = open("CONOUT$");
++        let (i, o) = (input.as_raw_handle(), output.as_raw_handle());
++        let before = (mode(i).unwrap(), mode(o).unwrap());
++        {
++            let mut dev = Device::open(i, o).unwrap();
++            assert_eq!(
++                mode(i).unwrap() & (ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT),
++                0
++            );
++            let mut key = KEY_EVENT_RECORD::default();
++            key.bKeyDown = 1;
++            key.wRepeatCount = 1;
++            let mut data = [0; 1024];
++            for (vk, c) in [(0x26, 0), (0, 0xd83d), (0, 0xde00)] {
++                key.wVirtualKeyCode = vk;
++                key.uChar.UnicodeChar = c;
++                let mut r = INPUT_RECORD::default();
++                r.EventType = KEY_EVENT as u16;
++                r.Event.KeyEvent = key;
++                let mut n = 0;
++                unsafe { ok(WriteConsoleInputW(i, &r, 1, &mut n)).unwrap() };
++                assert_eq!(n, 1);
++            }
++            for expected in [b"\x1b[A".as_slice(), "😀".as_bytes()] {
++                let mut got = None;
++                for _ in 0..20 {
++                    got = dev.read(&mut data, 50).unwrap();
++                    if got.is_some() {
++                        break;
++                    }
++                }
++                assert_eq!(&data[..got.unwrap()], expected);
++            }
++        }
++        assert_eq!((mode(i).unwrap(), mode(o).unwrap()), before);
++    }
++}
++#[cfg(not(any(target_os = "linux", windows)))]
++mod platform {
++    use std::io;
++    pub struct Device;
++    impl Device {
++        pub fn acquire() -> io::Result<Self> {
++            Err(io::Error::other("unsupported terminal"))
++        }
++        pub fn restore(&mut self) -> io::Result<()> {
++            Ok(())
++        }
++        pub fn size(&self) -> io::Result<(u16, u16)> {
++            Err(io::Error::other("unsupported terminal"))
++        }
++        pub fn read(&mut self, _: &mut [u8], _: i32) -> io::Result<Option<usize>> {
++            Err(io::Error::other("unsupported terminal"))
++        }
++    }
++}
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -568,4 +568,5 @@
+  "thiserror",
+  "toml_edit",
++ "windows-sys 0.61.2",
+ ]
+
+--- a/crates/mncs-model/Cargo.toml
++++ b/crates/mncs-model/Cargo.toml
+@@ -23,2 +23,5 @@
+ [target.'cfg(unix)'.dependencies]
+ libc.workspace = true
++
++[target.'cfg(windows)'.dependencies]
++windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading"] }

@@ -837,7 +837,7 @@ The remaining twelve unknowns are exact iteration costs and machine intent.
 ### Inspect traversal costs before execution
 
 Build the full Unix patch set with `apply-unix.sh` or follow the Windows
-workflow through `literal-range.patch`. From the compiler checkout run
+workflow through `terminal.patch`. From the compiler checkout run
 
 ```bash
 mncs iteration-steps ../mncs-web/src/web/router.mncs
@@ -1074,3 +1074,36 @@ explicit connection lifetimes and streaming backpressure.
 
 Run `python3 bootstrap/gen10/check_tcp_exchange.py /path/to/mncs /path/to/mncs-web /path/to/mncs-stdlib`
 to test real loopback traffic and refusal controls.
+
+### Foreground terminal (Profile 0.19)
+
+Add `"terminal":"foreground"` and include `"terminal"` in
+`required_capabilities`. Supply the compiler's `bootstrap/gen10/library`
+alongside the standard library, import `mncs.runtime.terminal.v1` and run
+`mncs run-app apps/live.json --library /path/to/bootstrap/gen10/library --grant-terminal terminal`.
+A filesystem grant can coexist under a separate capability. The terminal
+requires console stdin and stdout, no launcher or admitted providers, and a
+single input reader. Redirected streams and ordinary structured grants cannot
+activate it. Linux requires the same controlling tty and foreground process
+group. Windows uses the attached console input and screen buffer, without
+checking desktop keyboard focus.
+
+Declare `capability terminal` and the effects `structured_read authorized_by
+terminal` and `structured_write authorized_by terminal`. See
+[the probe](terminal_probe.mncs) and [module](library/runtime/terminal.mncs).
+`acquire()` enters raw mode. It, `dimensions()` and `read(timeout_ms: u64)`
+return `Event { status: u64, columns: u64, rows: u64, bytes: [byte; up_to 1024] }`.
+Statuses are 0 success, 1 timeout, 2 resize, 3 EOF and 4 error. Timeouts
+range from 0 to 60000 ms. Retain incomplete UTF-8 and VT sequences between
+reads. Windows translates Unicode key events and arrows, Home/End, Page
+Up/Down, Insert and Delete. Unsupported non-text keys are skipped.
+`write(data: [byte; up_to 1024])`, `flush()` and `release()` return u64
+1 on success or 0 on failure. Send complete UTF-8 chunks to Windows.
+Release explicitly before returning. Scope cleanup also attempts restoration
+on return, guest traps and panic unwind. Forced termination, a disconnected
+device or OS restoration failure can prevent cleanup. Applications own
+screen contents and VT sequences such as cursor visibility.
+
+Run `python3 bootstrap/gen10/check_terminal.py /path/to/mncs /path/to/mncs-stdlib`
+on Linux. Run the Windows console test alone because it attaches a new
+console to the test process.

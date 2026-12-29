@@ -1,0 +1,54 @@
+mncs 0.19;
+module mncs.runtime.terminal.v1;
+
+record Event { status: u64, columns: u64, rows: u64, bytes: [byte; up_to 1024] }
+record Output { bytes: [byte; up_to 1024] }
+
+fn acquire() -> (result: Event)
+    capability terminal
+    effect structured_read authorized_by terminal
+{
+    return structured_read([65], [109,110,99,115,46,116,101,114,109,105,110,97,108,47,49]);
+}
+
+fn read(timeout_ms: u64) -> (result: Event)
+    capability terminal
+    effect structured_read authorized_by terminal
+{
+    if timeout_ms > 60000 {
+        return Event { status: 4, columns: 0, rows: 0, bytes: [] };
+    }
+    let request: [byte; 3] = [82, (timeout_ms / 256) as byte, (timeout_ms % 256) as byte];
+    return structured_read(request, [109,110,99,115,46,116,101,114,109,105,110,97,108,47,49]);
+}
+
+fn dimensions() -> (result: Event)
+    capability terminal
+    effect structured_read authorized_by terminal
+{
+    return structured_read([68], [109,110,99,115,46,116,101,114,109,105,110,97,108,47,49]);
+}
+
+fn write(data: [byte; up_to 1024]) -> (result: u64)
+    capability terminal
+    effect structured_write authorized_by terminal
+{
+    let packet: Output = Output { bytes: data };
+    return structured_write([87], [109,110,99,115,46,116,101,114,109,105,110,97,108,47,49], packet);
+}
+
+fn flush() -> (result: u64)
+    capability terminal
+    effect structured_write authorized_by terminal
+{
+    let packet: Output = Output { bytes: [] };
+    return structured_write([70], [109,110,99,115,46,116,101,114,109,105,110,97,108,47,49], packet);
+}
+
+fn release() -> (result: u64)
+    capability terminal
+    effect structured_write authorized_by terminal
+{
+    let packet: Output = Output { bytes: [] };
+    return structured_write([88], [109,110,99,115,46,116,101,114,109,105,110,97,108,47,49], packet);
+}

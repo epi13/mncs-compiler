@@ -132,6 +132,8 @@ jobs:
           path: media
           sparse-checkout: src/media
           persist-credentials: false
+      - name: Verify foreground terminal effects on a controlling PTY
+        run: python3 compiler/bootstrap/gen10/check_terminal.py bootstrap/target/debug/mncs stdlib
       - name: Verify projected dimensions and computed channel budgets
         run: python3 compiler/bootstrap/gen10/check_media_budget.py bootstrap/target/debug/mncs media stdlib
       - uses: actions/checkout@v6

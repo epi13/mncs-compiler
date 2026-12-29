@@ -1,0 +1,34 @@
+mncs 0.19;
+module proof.terminal;
+use mncs.std.application.v1 as app;
+use mncs.runtime.terminal.v1 as term;
+
+fn run(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability terminal
+    effect structured_read authorized_by terminal
+    effect structured_write authorized_by terminal
+{
+    let start: term.Event = term.acquire();
+    if start.status != 0 { return app.failure([65], 10); }
+    let size: term.Event = term.dimensions();
+    if size.status != 0 || size.columns != 80 || size.rows != 24 { return app.failure([68], 11); }
+    let invalid: term.Event = term.read(60001);
+    if invalid.status != 4 { return app.failure([84], 22); }
+    let wait: term.Event = term.read(10);
+    if wait.status != 1 { return app.failure([84], 12); }
+    if term.write([82,69,65,68,89]) != 1 { return app.failure([87], 13); }
+    if term.flush() != 1 { return app.failure([70], 14); }
+    let resize: term.Event = term.read(5000);
+    if resize.status != 2 || resize.columns != 91 || resize.rows != 27 { return app.failure([82], 15); }
+    if term.write([83,69,78,68]) != 1 { return app.failure([87], 16); }
+    if term.flush() != 1 { return app.failure([70], 17); }
+    let packet: term.Event = term.read(5000);
+    if packet.status != 0 { return app.failure([73], 18); }
+    if term.write(packet.bytes) != 1 { return app.failure([87], 19); }
+    if ctx.argv.len > 0 {
+        let missing: [byte; up_to 1] = [];
+        return app.failure([missing[ctx.argv.len]], 20);
+    }
+    if term.release() != 1 { return app.failure([88], 21); }
+    return app.success([79,75]);
+}
