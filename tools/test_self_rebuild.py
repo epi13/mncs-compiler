@@ -10,6 +10,44 @@ import rebuild_decimal as driver
 
 
 class SelfRebuild(unittest.TestCase):
+    def test_row_index_memory_inputs(self):
+        data = json.loads(gen9.CHECKOUT.with_name("row-index-memory.json").read_bytes())
+        parent = json.loads(gen9.CHECKOUT.read_bytes())["stages"][1]
+        child = data["child"]
+        self.assertEqual(child["compiler_sha256"], parent["elf_sha256"])
+        self.assertEqual(child["target"], parent["target"])
+        self.assertEqual(data["fragment_sha256"],
+                         gen9.digest((gen9.ROOT / "bootstrap/nominal_rows.mncs.inc").read_bytes()))
+        changed = [a[0] for a, b in zip(child["closure"], parent["closure"], strict=True) if a != b]
+        self.assertEqual(changed, ["05_decl.mncs"])
+        project = json.loads(gen9.CHECKOUT.with_name("constructor-captures.json").read_bytes())
+        self.assertEqual(data["project_closure"], project["closure"])
+        self.assertEqual(data["project_target"], project["project"]["target"])
+        for key in ("compiler", "project"):
+            self.assertLess(data[key]["child_peak_kib"], data[key]["parent_peak_kib"])
+            self.assertGreater(data[key]["bytes"], 0)
+
+    def test_row_index_source_pins(self):
+        name = "05_decl.mncs"
+        data = (gen9.ROOT / "src/compiler/decl.mncs").read_bytes()
+        proof = json.loads(gen9.CHECKOUT.read_bytes())
+        self.assertEqual(dict(proof["stages"][1]["closure"])[name], gen9.digest(data))
+        # Isolate the replaced module without requiring a stdlib checkout.
+        with patch.object(gen9, "CHECKOUT") as receipt:
+            receipt.read_bytes.return_value = json.dumps(
+                {"stages": [None, {"closure": [[name, gen9.digest(data)]]}]}
+            ).encode()
+            updated = driver.row_index_sources([(name, data)])
+            self.assertEqual(updated[0][0], name)
+            self.assertEqual(updated[0][1].count(b"record NB64Rows {"), 1)
+            self.assertEqual(updated[0][1].count(b"fn build_nb64("), 1)
+            with self.assertRaisesRegex(ValueError, "parent source drift"):
+                driver.row_index_sources(updated)
+            with patch.object(gen9, "ROOT") as root:
+                (root / "bootstrap/nominal_rows.mncs.inc").read_bytes.return_value = b""
+                with self.assertRaisesRegex(ValueError, "successor source drift"):
+                    driver.row_index_sources([(name, data)])
+
     def test_checkout_reads_live_modules_without_history(self):
         seed, vm = Mock(), Mock()
         proof = json.loads(gen9.PAGED.read_bytes())
