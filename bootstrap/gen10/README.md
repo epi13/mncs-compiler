@@ -467,6 +467,16 @@ work units per body and uses the same phase order as binary64 replay.
 An unsupported or overflowing intermediate cannot supply a later operand.
 A failed replay contributes no partial proof.
 
+Integer replay also follows `select` updates. When a comparison in the
+same block determines the outcome, only the selected range feeds the
+next iteration. Otherwise the analysis joins both possible results,
+narrowing compared operands on their respective arms. Both arms still
+execute and retain their own arithmetic checks. The
+[selection cases](select_recurrences.mncs) include a four-state counter
+whose fixed 17-step result is one. A variable-length traversal of up to
+17 steps can also end at two or three, so indexing two entries still
+needs a runtime check.
+
 Repeated uses of one SSA value preserve their correlation. Subtracting
 a value from itself gives zero. Division by itself gives one and remainder
 gives zero only when the range excludes zero.

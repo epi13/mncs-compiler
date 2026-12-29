@@ -112,3 +112,66 @@ with tempfile.TemporaryDirectory() as directory:
         ):
             raise SystemExit(f"Wrong result {name} {call}")
 print("Verified 19 guarded loop obligations, seven exact results and seven traps")
+
+# Selection refines the carried result only. In particular, the eager
+# addition in the discarded arm must still fail on the first trip.
+selected = source.with_name("select_recurrences.mncs")
+expected = Counter()
+for name in ("cycle", "short", "bounded", "prefix", "choose", "choose_short"):
+    expected[name, "integer-overflow", "PASS"] = 2 if name.startswith("choose") else 1
+    status = "PASS" if name in ("cycle", "bounded", "choose") else "UNKNOWN"
+    expected[name, "sequence-index-bounds", status] = 1
+expected["eager", "integer-overflow", "UNKNOWN"] = 1
+actual = Counter()
+rows = read("obligations", selected)["obligations"]
+for row in rows:
+    kind = row["identity"].split(":")[4]
+    if kind not in ("integer-overflow", "sequence-index-bounds"):
+        continue
+    _, name, block, op = row["subject"].split("::")
+    if any(tag in op for tag in ("counted_index", "iteration_decrement", "iteration_index")):
+        continue
+    actual[name, kind, row["status"]] += 1
+    if bool(row.get("fallback")) != (row["status"] == "UNKNOWN"):
+        raise SystemExit(f"Wrong fallback for {name}")
+if actual != expected:
+    raise SystemExit(f"Missing {expected - actual}, unexpected {actual - expected}")
+verified = subprocess.run([cli, "verify", selected], capture_output=True, timeout=120)
+if verified.returncode != 1 or Counter(
+    (r["obligation"], r["status"]) for r in json.loads(verified.stdout)
+) != Counter((r["identity"], r["status"]) for r in rows):
+    raise SystemExit("Selection verification disagrees with obligations")
+
+
+def sequence(n):
+    return {"sequence": {"values": [{"integer": {"value": i}} for i in range(n)]}}
+
+
+cases = [
+    ("cycle", [sequence(2)], 1),
+    ("short", [sequence(1)], "sequence index"),
+    ("eager", [], "integer add overflow"),
+    ("choose", [sequence(9), {"boolean": {"value": True}}], 4),
+    ("choose", [sequence(9), {"boolean": {"value": False}}], 8),
+    ("choose_short", [sequence(8), {"boolean": {"value": False}}], "sequence index"),
+]
+for x in (0, 1, 2, 2**64 - 1):
+    cases.append(("bounded", [sequence(8), {"integer": {"value": x}}], min(7, 24*x)))
+for n in range(18):
+    cases.append(("prefix", [sequence(2), sequence(n)], n % 4 if n % 4 < 2 else "sequence index"))
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / "args.json"
+    for name, args, answer in cases:
+        path.write_text(json.dumps(args))
+        result = subprocess.run(
+            [cli, "call", selected, "--module", "proofs.select_recurrences",
+             "--function", name, "--args", path], capture_output=True, timeout=120,
+        )
+        call = json.loads(result.stdout)["call"]
+        if isinstance(answer, str):
+            if (result.returncode != 1 or call["status"] != "runtime_failure"
+                    or answer not in call["failure_reason"]):
+                raise SystemExit(f"Missing trap {name} {call}")
+        elif result.returncode or call["returned"][0]["integer"]["value"] != answer:
+            raise SystemExit(f"Unexpected {name} result {call}")
+print(f"Verified {sum(actual.values())} selection obligations and {len(cases)} calls")

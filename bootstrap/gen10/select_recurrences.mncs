@@ -1,0 +1,46 @@
+mncs 0.19;
+module proofs.select_recurrences;
+
+fn cycle(a: [u64; 2]) -> (result: u64) {
+    iterate k up_to 17 carrying s: u64 = 0 {
+        next s = select(s == 3, 0, s + 1);
+    }
+    return a[s];
+}
+fn short(a: [u64; 1]) -> (result: u64) {
+    iterate k up_to 17 carrying s: u64 = 0 {
+        next s = select(s == 3, 0, s + 1);
+    }
+    return a[s];
+}
+fn bounded(a: [u64; 8], x: u64) -> (result: u64) {
+    iterate k up_to 24 carrying s: u64 = 0 {
+        let candidate: u64 = s + select(x > 2, 2, x);
+        next s = select(candidate > 7, 7, candidate);
+    }
+    return a[s];
+}
+fn prefix(a: [u64; 2], b: [u64; up_to 17]) -> (result: u64) {
+    iterate k over b carrying s: u64 = 0 {
+        next s = select(s == 3, 0, s + 1);
+    }
+    return a[s];
+}
+fn eager() -> (result: u64) {
+    iterate k up_to 3 carrying s: u64 = 18446744073709551615 {
+        next s = select(s == 18446744073709551615, 0, s + 1);
+    }
+    return s;
+}
+fn choose(a: [u64; 9], flag: bool) -> (result: u64) {
+    iterate k up_to 4 carrying s: u64 = 0 {
+        next s = select(flag, s + 1, s + 2);
+    }
+    return a[s];
+}
+fn choose_short(a: [u64; 8], flag: bool) -> (result: u64) {
+    iterate k up_to 4 carrying s: u64 = 0 {
+        next s = select(flag, s + 1, s + 2);
+    }
+    return a[s];
+}

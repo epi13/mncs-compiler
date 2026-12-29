@@ -564,7 +564,7 @@
                  crate::body::BodyOperationKind::Constant { value, ty } => {
                      for result in &operation.results {
                          if pinned.contains(&result.id) {
-@@ -1352,13 +1678,55 @@
+@@ -1352,13 +1678,27 @@
                          }
                      }
                  }
@@ -573,35 +573,7 @@
 +                        .operands
 +                        .first()
 +                        .and_then(|id| comparisons.get(id));
-+                    let arm = |i: usize| {
-+                        let id = operation.operands.get(i)?;
-+                        let value = *ranges.get(id)?;
-+                        let Some(&(lhs, rhs, predicate)) = guard else {
-+                            return Some(value);
-+                        };
-+                        let other = if id == lhs {
-+                            rhs
-+                        } else if id == rhs {
-+                            lhs
-+                        } else {
-+                            return Some(value);
-+                        };
-+                        Some(guarded_arm(
-+                            value,
-+                            *ranges.get(other)?,
-+                            predicate,
-+                            id == rhs,
-+                            i == 1,
-+                        ))
-+                    };
-+                    let known = guard.and_then(|&(lhs, rhs, predicate)| {
-+                        determined_comparison(*ranges.get(lhs)?, *ranges.get(rhs)?, predicate)
-+                    });
-+                    let joined = match known {
-+                        Some(true) => arm(1),
-+                        Some(false) => arm(2),
-+                        None => arm(1).zip(arm(2)).map(|(a, b)| (a.0.min(b.0), a.1.max(b.1))),
-+                    };
++                    let joined = select_interval(operation, guard, |id| ranges.get(id).copied());
 +                    for result in &operation.results {
 +                        if !pinned.contains(&result.id) {
 +                            if let Some(dest) = scalar_value_bounds(&result.ty) {
@@ -622,7 +594,7 @@
                          operator,
                          operation
                              .operands
-@@ -1392,10 +1760,54 @@
+@@ -1392,10 +1732,54 @@
              }
          }
      }
@@ -679,7 +651,7 @@
  /// an operand range is unknown. Saturating `i128` arithmetic only widens,
  /// so a `Some` interval that still fits the destination is exact enough to
  /// discharge on.
-@@ -1407,6 +1819,80 @@
+@@ -1407,6 +1791,80 @@
      let (alo, ahi) = lhs?;
      let (blo, bhi) = rhs?;
      match operator {
@@ -760,7 +732,7 @@
          "add" => Some((alo.saturating_add(blo), ahi.saturating_add(bhi))),
          "sub" => Some((alo.saturating_sub(bhi), ahi.saturating_sub(blo))),
          "mul" => {
-@@ -1443,7 +1929,7 @@
+@@ -1443,7 +1901,7 @@
          return false;
      }
      let dest = integer_bounds(*operand_type);
@@ -769,7 +741,7 @@
          operator,
          operation
              .operands
-@@ -1482,12 +1968,8 @@
+@@ -1482,12 +1940,8 @@
  /// Push the explicit checked-division obligations for one scalar `div`/`mod`
  /// operation (ENG-PRESSURE-0008):
  ///
@@ -784,7 +756,7 @@
  ///
  /// Both obligations carry canonical digest-bound identities through the
  /// existing constructors, record the same function assumptions as every
-@@ -1506,6 +1988,7 @@
+@@ -1506,6 +1960,7 @@
      operation: &crate::BodyOperation,
      operand_type: &crate::IntegerType,
      body_constants: &BTreeMap<String, (i128, crate::IntegerType)>,
@@ -792,7 +764,7 @@
  ) {
      let assumptions: Vec<SemanticId> = function
          .assumptions
-@@ -1522,7 +2005,15 @@
+@@ -1522,7 +1977,15 @@
          .first()
          .and_then(|operand| body_constants.get(operand))
          .copied();
@@ -809,7 +781,7 @@
      push_single_obligation(
          obligations,
          function_identity,
-@@ -1530,7 +2021,11 @@
+@@ -1530,7 +1993,11 @@
          subject,
          "divisor-nonzero",
          divisor_nonzero,
@@ -822,7 +794,7 @@
          "runtime-checked-division",
          Some("retain the zero-divisor runtime guard"),
      );
-@@ -1538,7 +2033,7 @@
+@@ -1538,7 +2005,7 @@
          // Signed minimum for this width; only `MIN / -1` (and, by the same
          // conservative rule, `MIN % -1`) can overflow.
          let minimum = -(1_i128 << (operand_type.bits.saturating_sub(1)));
@@ -831,7 +803,7 @@
              && divisor.is_some_and(|(value, _)| {
                  value != -1 || dividend.is_some_and(|(dividend, _)| dividend != minimum)
              });
-@@ -1548,8 +2043,12 @@
+@@ -1548,8 +2015,12 @@
              &assumptions,
              subject,
              "signed-division-overflow",
@@ -846,7 +818,7 @@
              "runtime-checked-signed-division",
              Some("retain the signed-division-overflow runtime guard"),
          );
-@@ -2148,7 +2647,38 @@
+@@ -2148,7 +2619,38 @@
      }
 
      #[test]
@@ -885,7 +857,7 @@
          let mut mismatched_length = clamped_projection_program(4, "seq", "lt", 0);
          let operations = &mut mismatched_length.functions[0]
              .body
-@@ -2171,8 +2701,8 @@
+@@ -2171,8 +2673,8 @@
          for program in [
              clamped_projection_program(0, "seq", "lt", 0),
              clamped_projection_program(1, "seq", "lt", 1),
@@ -896,7 +868,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2778,3744 @@
+@@ -2248,3 +2750,3790 @@
          );
      }
  }
@@ -2539,6 +2511,42 @@
 +    })
 +}
 +
++fn select_interval(
++    operation: &crate::BodyOperation,
++    guard: Option<&(&String, &String, &str)>,
++    lookup: impl Fn(&String) -> Option<(i128, i128)>,
++) -> Option<(i128, i128)> {
++    let arm = |i: usize| {
++        let id = operation.operands.get(i)?;
++        let value = lookup(id)?;
++        let Some(&(lhs, rhs, predicate)) = guard else {
++            return Some(value);
++        };
++        let other = if id == lhs {
++            rhs
++        } else if id == rhs {
++            lhs
++        } else {
++            return Some(value);
++        };
++        Some(guarded_arm(
++            value,
++            lookup(other)?,
++            predicate,
++            id == rhs,
++            i == 1,
++        ))
++    };
++    let known = guard.and_then(|&(lhs, rhs, predicate)| {
++        determined_comparison(lookup(lhs)?, lookup(rhs)?, predicate)
++    });
++    match known {
++        Some(true) => arm(1),
++        Some(false) => arm(2),
++        None => arm(1).zip(arm(2)).map(|(a, b)| (a.0.min(b.0), a.1.max(b.1))),
++    }
++}
++
 +// For non-additive updates evaluate the actual operations in order.
 +// A failed operation has no usable result, even if a later mask or
 +// remainder would otherwise bring it back into range.
@@ -2560,6 +2568,7 @@
 +    let apply = |block: &crate::BodyBlock, input: &str, value, output: &str| {
 +        *budget = budget.checked_sub(block.operations.len().checked_add(1)?)?;
 +        let mut facts = BTreeMap::from([(input.to_owned(), value)]);
++        let mut comparisons = BTreeMap::new();
 +        for op in &block.operations {
 +            let [result] = op.results.as_slice() else {
 +                continue;
@@ -2573,6 +2582,15 @@
 +            };
 +            let interval = match (&op.kind, op.operands.as_slice()) {
 +                (BodyOperationKind::Constant { value, .. }, _) => Some((*value, *value)),
++                (BodyOperationKind::IntegerCompare { predicate, .. }, [a, b]) => {
++                    comparisons.insert(&result.id, (a, b, predicate.as_str()));
++                    None
++                }
++                (BodyOperationKind::Select { .. }, [condition, _, _]) => {
++                    // Only the selected result is refined. Both eager arms
++                    // keep their own independent arithmetic obligations.
++                    select_interval(op, comparisons.get(condition), lookup)
++                }
 +                (BodyOperationKind::Integer { operator, .. }, [a, b]) => {
 +                    operand_interval(op, operator, lookup(a), lookup(b))
 +                }
