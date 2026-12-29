@@ -28,6 +28,10 @@ if verification.returncode != 1 or Counter(
     raise SystemExit("Expected unresolved guards and matching evidence")
 
 expected = {
+    "relay": [], "relay_again": [], "nested_ratio": ["PASS"],
+    "relay_zero": [], "nested_zero": ["UNKNOWN"],
+    "partial_relay": [], "nested_partial": ["UNKNOWN"],
+    "nested_pair": [], "nested_field": ["PASS"], "nested_other": ["UNKNOWN"],
     "half_return": ["PASS"], "double_return": ["UNKNOWN"],
     "bounded_return": [], "split_ratio": ["PASS"],
     "zero_return": [], "zero_ratio": ["UNKNOWN"],
@@ -256,6 +260,9 @@ with tempfile.TemporaryDirectory() as tmp:
 print("Verified both binary64 extrema and retained field multiplication traps")
 
 # Retain the caller and one valid return while adding a reachable zero.
+nested = next(r for r in records if "::nested_ratio::" in r["subject"] and "float-finite:" in r["identity"])
+for helper in ("relay_again", "relay", "bounded_return"):
+    assert any(d.endswith("::" + helper) and ":function:" in d for d in nested["dependencies"]), nested
 ratio = next(r for r in records if "::split_ratio::" in r["subject"] and "float-finite:" in r["identity"])
 assert any(d.endswith("::bounded_return") and ":function:" in d for d in ratio["dependencies"])
 with tempfile.TemporaryDirectory() as tmp:
@@ -264,6 +271,31 @@ with tempfile.TemporaryDirectory() as tmp:
     assert source.read_text().count(original) == 1
     changed.write_text(source.read_text().replace(original, "if c { return 0.0; }"))
     rows = json.loads(subprocess.check_output([cli, "obligations", changed], timeout=120))["obligations"]
+    downstream = next(r for r in rows if r["subject"] == nested["subject"])
+    assert downstream["status"] == "UNKNOWN" and downstream["fallback"], downstream
     replay = next(r for r in rows if r["subject"] == ratio["subject"])
     assert replay["status"] == "UNKNOWN" and replay["fallback"], replay
 print("Verified caller division fallback after introducing a zero return")
+
+# Truncating the call tree must leave a runtime check. Test the last
+# admitted depth, the next depth and a wide caller with a shared budget.
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / "depth.mncs"
+    lines = ["mncs 0.19;", "module proofs.depth;",
+             "fn leaf() -> (result: f64) { return 2.0; }"]
+    previous = "leaf"
+    for level in range(1, 7):
+        lines.append(f"fn hop{level}() -> (result: f64) {{ return {previous}(); }}")
+        previous = f"hop{level}"
+    for level in (5, 6):
+        lines.append(f"fn ratio{level}() -> (result: f64) {{ return 1.0 / hop{level}(); }}")
+    for width in (16, 17):
+        lines.append(f"fn wide{width}() -> (result: f64) {{")
+        lines.extend(f"let v{i}: f64 = leaf();" for i in range(width))
+        lines.append(f"return v{width - 1}; }}")
+        lines.append(f"fn read{width}() -> (result: f64) {{ return 1.0 / wide{width}(); }}")
+    path.write_text("\n".join(lines))
+    rows = json.loads(subprocess.check_output([cli, "obligations", path], timeout=120))["obligations"]
+    got = {r["subject"].split("::")[1]: r["status"] for r in rows if "float-finite:" in r["identity"]}
+    assert got == {"ratio5": "PASS", "ratio6": "UNKNOWN", "read16": "PASS", "read17": "UNKNOWN"}, got
+print("Verified nested float replay depth and shared expansion limits")

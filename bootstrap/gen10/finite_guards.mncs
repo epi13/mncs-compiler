@@ -275,3 +275,22 @@ fn scaled_slot(x: f64) -> (result: f64) {
     let a: [f64; 2] = values(x);
     return a[0] * 0.5;
 }
+
+fn relay(c: bool) -> (result: f64) { return bounded_return(c); }
+fn relay_again(c: bool) -> (result: f64) { return relay(c); }
+fn nested_ratio(c: bool) -> (result: f64) { return 1.0 / relay_again(c); }
+fn relay_zero(c: bool) -> (result: f64) { return zero_return(c); }
+fn nested_zero(c: bool) -> (result: f64) { return 1.0 / relay_zero(c); }
+fn partial_relay(x: f64, c: bool) -> (result: f64) { return partial_result(x, c); }
+fn nested_partial(x: f64, c: bool) -> (result: bool) { return partial_relay(x, c) > 0.0; }
+fn nested_pair(c: bool, x: f64) -> (result: Pair) {
+    return Pair { a: relay(c), b: x };
+}
+fn nested_field(c: bool, x: f64) -> (result: f64) {
+    let p: Pair = nested_pair(c, x);
+    return 1.0 / p.a;
+}
+fn nested_other(c: bool, x: f64) -> (result: f64) {
+    let p: Pair = nested_pair(c, x);
+    return 1.0 / p.b;
+}

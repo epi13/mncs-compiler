@@ -865,7 +865,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2747,3350 @@
+@@ -2248,3 +2747,3383 @@
          );
      }
  }
@@ -1299,6 +1299,7 @@
 +    // Keep interprocedural ranges local to this obligation. A later
 +    // consumer cannot inherit a dependency on another function silently.
 +    let mut trial = FloatFacts::new();
++    let mut remaining = 16;
 +    for operand in &consumer.operands {
 +        if let Some(value) = facts.get(operand) {
 +            trial.insert(operand.clone(), *value);
@@ -1326,56 +1327,10 @@
 +                }
 +                trial.insert(operand.clone(), range);
 +            }
-+            (Call { function, function_name, generic_args, instantiation, specialization, .. }, _) => {
-+                if !generic_args.is_empty() || instantiation.is_some() || specialization.is_some() {
-+                    return None;
-+                }
-+                let mut candidates = program.functions.iter().filter(|f| {
-+                    f.name == function_name.rsplit('.').next().unwrap_or("")
-+                        && function_id(f.identity_namespace(&program.module), &f.name) == *function
-+                });
-+                let callee = candidates.next()?;
-+                let target = callee.body.as_ref()?;
-+                if candidates.next().is_some() || target.blocks.len() > 128
-+                    || target.blocks.iter().map(|b| b.operations.len()).sum::<usize>() > 512
-+                    || !unique_body_names(target)
-+                {
-+                    return None;
-+                }
-+                let module = callee.identity_namespace(&program.module);
-+                proof.insert(function.clone());
-+                if target.parameters.len() != origin.operands.len() { return None; }
-+                let mut returned = false;
-+                let mut range = FloatSet::default();
-+                for exit in &target.blocks {
-+                    let crate::BodyTerminator::Return { values } = &exit.terminator else { continue };
-+                    let [id] = values.as_slice() else { return None };
-+                    // Replay each return block independently. Only immutable
-+                    // parameters inherit caller facts. Unknown incoming block
-+                    // arguments stay unknown until a successful local check.
-+                    let mut local = FloatFacts::new();
-+                    for (param, actual) in target.parameters.iter().zip(&origin.operands) {
-+                        if let Some(value) = facts.get(actual) {
-+                            local.insert(param.id.clone(), *value);
-+                        }
-+                    }
-+                    let mut guards = FloatGuards::new();
-+                    for step in &exit.operations {
-+                        update_float_facts(step, &mut local, &mut guards);
-+                        proof.insert(step.identity(module, &callee.name, &exit.id));
-+                    }
-+                    let inputs = if matches!(op.kind, Call { .. }) {
-+                        values.as_slice()
-+                    } else {
-+                        projected_float_inputs(block, op, defining_op(exit, id)?)?
-+                    };
-+                    for input in inputs {
-+                        range = range.join(*local.get(input)?);
-+                    }
-+                    proof.insert(crate::identity::block_id(module, &callee.name, &exit.id));
-+                    returned = true;
-+                }
-+                if !returned { return None; }
++            (Call { .. }, _) => {
++                // Share one expansion budget across both operands and all
++                // returns, including failed attempts and recursive calls.
++                let range = float_call_range(program, block, op, origin, facts, &mut proof, 0, &mut remaining)?;
 +                trial.insert(operand.clone(), range);
 +            }
 +            _ => return None,
@@ -1385,6 +1340,84 @@
 +    // a sum or a division. Apply the ordinary overflow and zero tests.
 +    update_float_facts(consumer, &mut trial, &mut FloatGuards::new())
 +        .then(|| proof.into_iter().collect())
++}
++
++fn float_call_range(
++    program: &Program,
++    block: &crate::BodyBlock,
++    op: &crate::BodyOperation,
++    origin: &crate::BodyOperation,
++    facts: &FloatFacts,
++    proof: &mut BTreeSet<SemanticId>,
++    depth: usize,
++    remaining: &mut usize,
++) -> Option<FloatSet> {
++    use BodyOperationKind::*;
++    let Call { function, function_name, generic_args, instantiation, specialization, .. } =
++        &origin.kind else { return None };
++    if !generic_args.is_empty() || instantiation.is_some() || specialization.is_some() {
++        return None;
++    }
++    let mut candidates = program.functions.iter().filter(|f| {
++        f.name == function_name.rsplit('.').next().unwrap_or("")
++            && function_id(f.identity_namespace(&program.module), &f.name) == *function
++    });
++    let callee = candidates.next()?;
++    let target = callee.body.as_ref()?;
++    if candidates.next().is_some() || target.blocks.len() > 128
++        || target.blocks.iter().map(|b| b.operations.len()).sum::<usize>() > 512
++        || !unique_body_names(target)
++    {
++        return None;
++    }
++    let module = callee.identity_namespace(&program.module);
++    proof.insert(function.clone());
++    if target.parameters.len() != origin.operands.len() { return None; }
++    let mut returned = false;
++    let mut range = FloatSet::default();
++    for exit in &target.blocks {
++        let crate::BodyTerminator::Return { values } = &exit.terminator else { continue };
++        let [id] = values.as_slice() else { return None };
++        // Replay each return block independently. Only immutable
++        // parameters inherit caller facts. Unknown incoming block
++        // arguments stay unknown until a successful local check.
++        let mut local = FloatFacts::new();
++        for (param, actual) in target.parameters.iter().zip(&origin.operands) {
++            if let Some(value) = facts.get(actual) {
++                local.insert(param.id.clone(), *value);
++            }
++        }
++        let mut guards = FloatGuards::new();
++        for step in &exit.operations {
++            update_float_facts(step, &mut local, &mut guards);
++            // A normal call can supply a range to a later expression or
++            // directly to the return. Never assume a call itself succeeds.
++            if let (Call { .. }, [result]) = (&step.kind, step.results.as_slice()) {
++                if matches!(&result.ty, crate::BodyType::Float(ty) if ty.bits == 64)
++                    && depth < 5 && *remaining > 0
++                {
++                    *remaining -= 1;
++                    if let Some(value) = float_call_range(
++                        program, exit, step, step, &local, proof, depth + 1, remaining,
++                    ) {
++                        local.insert(result.id.clone(), value);
++                    }
++                }
++            }
++            proof.insert(step.identity(module, &callee.name, &exit.id));
++        }
++        let inputs = if matches!(op.kind, Call { .. }) {
++            values.as_slice()
++        } else {
++            projected_float_inputs(block, op, defining_op(exit, id)?)?
++        };
++        for input in inputs {
++            range = range.join(*local.get(input)?);
++        }
++        proof.insert(crate::identity::block_id(module, &callee.name, &exit.id));
++        returned = true;
++    }
++    returned.then_some(range)
 +}
 +
 +fn update_float_facts<'a>(
