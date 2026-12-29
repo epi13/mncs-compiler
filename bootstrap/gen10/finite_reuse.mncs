@@ -1,0 +1,24 @@
+mncs 0.16;
+module proofs.reuse;
+
+fn roots(q: f64, a: f64, c: f64) -> (result: f64) {
+    let lo: f64 = q / a - c / q;
+    let hi: f64 = q / a + c / q;
+    return hi - lo;
+}
+fn reversed(x: f64, y: f64) -> (result: f64) {
+    let first: f64 = x / y;
+    return y / x;
+}
+fn changed(x: f64, y: f64) -> (result: f64) {
+    let first: f64 = x + y;
+    return x * y;
+}
+fn branch(x: f64, y: f64, flag: bool) -> (result: f64) {
+    if flag { return x / y; }
+    return x / y;
+}
+fn product(x: f64, y: f64) -> (result: f64) {
+    let first: f64 = x * y;
+    return x * y;
+}

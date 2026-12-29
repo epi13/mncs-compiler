@@ -247,3 +247,40 @@ with tempfile.TemporaryDirectory() as directory:
         ):
             raise SystemExit(f"Wrong binary64 result {name} {call}")
 print("Verified 19 floating selection obligations, seven results and six traps")
+
+# Reuse only an earlier successful check on the same block visit.
+reuse = source.with_name("finite_reuse.mncs")
+checks = floats(read("obligations", reuse)["obligations"])
+expected = Counter({
+    ("roots", "UNKNOWN"): 5, ("roots", "PASS"): 2,
+    ("product", "UNKNOWN"): 1, ("product", "PASS"): 1,
+    ("changed", "UNKNOWN"): 2, ("reversed", "UNKNOWN"): 2,
+    ("branch", "UNKNOWN"): 2,
+})
+if Counter((r["subject"].split("::")[1], r["status"]) for r in checks) != expected:
+    raise SystemExit(f"Unexpected repeated arithmetic checks {checks}")
+for record in checks:
+    if record["status"] != "PASS":
+        continue
+    prior = [r for r in checks if r["status"] == "UNKNOWN"
+             and r["subject"] in record["dependencies"]]
+    if len(prior) != 1 or record.get("fallback") or record["freshness"] != "current":
+        raise SystemExit(f"Missing first arithmetic check {record}")
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / "args.json"
+    for name, values, op in [
+        ("roots", [2.0, -0.0, 1.0], "div"),
+        ("reversed", [0.0, 1.0], "div"),
+        ("changed", [1e200, 1e200], "mul"),
+        ("product", [1e308, 2.0], "mul"),
+    ]:
+        path.write_text(json.dumps([{"float": {"value": x}} for x in values]))
+        result = subprocess.run(
+            [cli, "call", reuse, "--module", "proofs.reuse",
+             "--function", name, "--args", path], capture_output=True, timeout=120,
+        )
+        call = json.loads(result.stdout)["call"]
+        if (result.returncode != 1 or call["status"] != "runtime_failure"
+                or f"float {op}" not in call["failure_reason"]):
+            raise SystemExit(f"Missing arithmetic trap {name} {call}")
+print("Verified 15 repeated arithmetic obligations and four retained traps")
