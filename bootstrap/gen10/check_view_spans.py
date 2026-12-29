@@ -148,3 +148,29 @@ fn too_long() -> (result: u64) { return dynamic(629); }
         else:
             assert result.returncode == 0 and call["returned"][0]["integer"]["value"] == {"exact628": 628, "repeat1024": 1024}[name]
 print("Verified eight exact coercions, dynamic fallback, two lengths and an overlong trap")
+
+# The full view uses the model ceiling. Only the subsequent narrow can
+# reject a valid exact array with N > 1024.
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / "window.mncs"
+    path.write_text("""mncs 0.19;
+module audit.window;
+fn count<N: Nat>(xs: [byte; up_to N]) -> (result: u64) { return xs.len; }
+fn same<N: Nat>(xs: [byte; N]) -> (result: u64) {
+    return count<N>(xs[0..xs.len]);
+}
+fn narrower<N: Nat>(xs: [byte; N]) -> (result: u64) {
+    return count<1024>(xs[0..xs.len]);
+}
+fn bad<N: Nat>(xs: [byte; N], n: u64) -> (result: u64) {
+    return count<N>(xs[0..n]);
+}
+""")
+    result = subprocess.run([cli, "verify", str(path)], capture_output=True, timeout=120)
+    assert result.returncode == 1, result.stderr
+    spans = Counter((r["subject"].split("::")[1],
+                     "narrow" if "%24narrow%24" in r["subject"] else "view", r["status"])
+                    for r in json.loads(result.stdout) if "view-range-valid:" in r["obligation"])
+    assert spans == Counter([("same", "view", "PASS"), ("narrower", "view", "PASS"),
+                             ("narrower", "narrow", "UNKNOWN"), ("bad", "view", "UNKNOWN")]), spans
+print("Verified full generic views independently of narrowing and unchecked endpoints")

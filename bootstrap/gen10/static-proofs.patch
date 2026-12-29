@@ -3207,7 +3207,7 @@
 +            || within(end)
 +            || minimum() == Some(true);
 +        let fits = match view_bound {
-+            UpTo(n) => max_end - lo <= i128::from(*n) || matches!(bound,Exact(m)|UpTo(m) if m<=n),
++            UpTo(n) => max_end - lo <= i128::from(*n) || bound.ceiling() <= *n,
 +            UpToParam(name) => bound.generic_param_name() == Some(name.as_str()),
 +            _ => false,
 +        };
