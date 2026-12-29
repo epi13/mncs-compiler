@@ -183,14 +183,32 @@ def row_index_sources(sources):
     return result
 
 
-def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False, paged_index=False, checkout=False, row_index=False):
+def subnormal_sources(sources):
+    """Preserve the historical lexer bytes for all earlier seed replays."""
+    anchor = b"        if shift_i >= 64 {"
+    fragment = (gen9.ROOT / "bootstrap/subnormal.mncs.inc").read_bytes()
+    if sum(raw.count(anchor) for name, raw in sources if name.endswith("decl_lex.mncs")) != 1:
+        raise ValueError("expected one binary64 underflow boundary")
+    if any(fragment in raw for name, raw in sources if name.endswith("decl_lex.mncs")):
+        raise ValueError("subnormal fragment already applied")
+    return [(name, raw.replace(anchor, fragment + anchor)
+             if name.endswith("decl_lex.mncs") else raw) for name, raw in sources]
+
+
+def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False, paged_index=False, checkout=False, row_index=False, subnormal=False):
     base = gen9.GEN10
-    if self_rebuild or paged_index or checkout or row_index:
+    if self_rebuild or paged_index or checkout or row_index or subnormal:
         proof, sources, expected = self_inputs(seed, vm, std, checkout)
         entry = expected["target"]
         base = gen9.DIVMOD
         schema = "mncs.compiler.divmod-self-rebuild/1"
-        if row_index:
+        if subnormal:
+            if expected["elf_sha256"] != gen9.ROW_INDEX_SHA256:
+                raise ValueError("subnormal construction requires the row-index parent")
+            sources = subnormal_sources(sources)
+            base = gen9.ROW_INDEX
+            schema = "mncs.compiler.subnormal-rebuild/1"
+        elif row_index:
             if expected["elf_sha256"] != gen9.CHECKOUT_SHA256:
                 raise ValueError("row-index construction requires the checkout parent")
             sources = row_index_sources(sources)
@@ -229,11 +247,11 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False
         schema = f"mncs.compiler.{variant}-rebuild/1"
     work.mkdir(parents=True, exist_ok=False)
     stages = []
-    names = ["first", "second", "third"] if checkout or row_index else ["first", "second"]
+    names = ["first", "second", "third"] if checkout or row_index or subnormal else ["first", "second"]
     for index, name in enumerate(names):
         folder = work / name
         folder.mkdir()
-        if (paged_index or checkout or row_index) and name == "first":
+        if (paged_index or checkout or row_index or subnormal) and name == "first":
             result = gen9.build(sources, entry, seed, vm, folder / "compiler.json", gen10=True)
         elif self_rebuild:
             compiler = seed if name == "first" else work / "first/stage3.elf"
@@ -256,7 +274,7 @@ def rebuild(seed, vm, std, work, integer=False, divmod=False, self_rebuild=False
     for key in ("closure", "target", "c_sha256", "elf_sha256"):
         if stages[0][key] != stages[1][key]:
             raise ValueError("fixed point mismatch: " + key)
-    if (checkout or row_index) and stages[1] != stages[2]:
+    if (checkout or row_index or subnormal) and stages[1] != stages[2]:
         raise ValueError("successor receipt mismatch")
     receipt = dict(
         schema=schema,
@@ -281,6 +299,8 @@ if __name__ == "__main__":
                           help="compile current sources and compare two successive rebuilds")
     variants.add_argument("--row-index", action="store_true",
                           help="build the row-directory successor from the pinned checkout")
+    variants.add_argument("--subnormal", action="store_true",
+                          help="build the binary64 underflow successor from the row-index parent")
     variants.add_argument("--transport", action="store_true",
                           help="reproduce the native helper set from checked MNCS sources")
     args = vars(parser.parse_args())

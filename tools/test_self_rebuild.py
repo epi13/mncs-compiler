@@ -10,6 +10,19 @@ import rebuild_decimal as driver
 
 
 class SelfRebuild(unittest.TestCase):
+    def test_subnormal_successor_preserves_parent(self):
+        lexer = (gen9.ROOT / "src/compiler/decl_lex.mncs").read_bytes()
+        parent = [("04_decl_lex.mncs", lexer), ("other", lexer)]
+        child = driver.subnormal_sources(parent)
+        self.assertEqual(child[1], parent[1])
+        fragment = (gen9.ROOT / "bootstrap/subnormal.mncs.inc").read_bytes()
+        self.assertEqual(child[0][1].count(fragment), 1)
+        self.assertEqual(child[0][1].replace(fragment, b""), parent[0][1])
+        for invalid in ([], parent + parent, child):
+            with self.assertRaises(ValueError):
+                driver.subnormal_sources(invalid)
+
+
     def test_row_index_requires_checkout_and_matching_successors(self):
         producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
         gen9.check_row_index_lineage(producer)
