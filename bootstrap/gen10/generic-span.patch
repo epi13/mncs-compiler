@@ -1,0 +1,60 @@
+--- a/crates/mncs-model/src/body.rs
++++ b/crates/mncs-model/src/body.rs
+@@ -2523,7 +2523,7 @@
+             src_bound,
+             evidence,
+         } => {
+-            if !matches!(dst_bound, SequenceBound::Exact(_)) {
++            if !matches!(dst_bound, SequenceBound::Exact(_) | SequenceBound::Param(_)) {
+                 errors.push(body_diagnostic(
+                     "MNB142",
+                     format!("{path}.kind.dst_bound"),
+--- a/crates/mncs-model/src/generics.rs
++++ b/crates/mncs-model/src/generics.rs
+@@ -672,6 +672,26 @@
+                         value_param_map,
+                     );
+                 }
++                BodyOperationKind::SequenceCopy {
++                    element_type,
++                    dst_bound,
++                    src_bound,
++                    ..
++                } => {
++                    **element_type = substitute_body_type(
++                        (**element_type).clone(),
++                        type_map,
++                        value_concrete,
++                        value_param_map,
++                    );
++                    for bound in [dst_bound, src_bound] {
++                        *bound = substitute_sequence_bound(
++                            bound.clone(),
++                            value_concrete,
++                            value_param_map,
++                        );
++                    }
++                }
+                 BodyOperationKind::SequenceReplace {
+                     element_type,
+                     bound,
+@@ -857,6 +877,19 @@
+             match &op.kind {
+                 BodyOperationKind::Call { generic_args, .. } => {
+                     if generic_args.iter().any(|a| !a.is_concrete()) {
++                        return true;
++                    }
++                }
++                BodyOperationKind::SequenceCopy {
++                    element_type,
++                    dst_bound,
++                    src_bound,
++                    ..
++                } => {
++                    if element_type.contains_generic_parameter()
++                        || dst_bound.is_generic()
++                        || src_bound.is_generic()
++                    {
+                         return true;
+                     }
+                 }

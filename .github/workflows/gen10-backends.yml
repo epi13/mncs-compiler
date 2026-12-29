@@ -94,6 +94,15 @@ jobs:
         run: |
           python3 compiler/bootstrap/gen10/check_finite_wire.py bootstrap/target/debug/mncs \
             doc/native/mncs/doc/region.mncs bootstrap/examples/source/profile06-payload-sums.mncs
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-numerics
+          ref: 1ac49c1d0ff200e6bc9ce732973537a4bb6af72f
+          path: numerics
+          sparse-checkout: repros/P-015-generic-span-copy
+          persist-credentials: false
+      - name: Verify generic span specialization and Numerics P-015 on five backends
+        run: python3 compiler/bootstrap/gen10/check_generic_span.py bootstrap/target/debug/mncs numerics
       - name: Check unsigned decoder arithmetic and bounds on all five backends
         run: python3 compiler/bootstrap/gen10/check_decoder_backends.py bootstrap/target/debug/mncs
       - name: Check bitwise interval enclosure and bytecode traps

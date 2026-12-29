@@ -1357,3 +1357,28 @@ directed neighbors excluding self, versus 1,047,552 possible ordered
 pairs. All lanes in one cell yielded all 1,047,552 neighbors. These
 are result counts, not timing measurements. The module does not change
 Engine's production simulation or supply a general unbounded map.
+
+## Generic span copies
+
+Numerics P-015 uses two chained `copy_span` operations to rotate an
+exact-length array. The Gen-10 [specialization patch](generic-span.patch)
+accepts exact symbolic destinations such as `[f64; N]`. It substitutes
+the element type and each bound independently, including the capacity
+of a view source. Both concrete and symbolic view destinations remain
+invalid. Runtime windows still check the actual source length.
+
+Use the Unix patch series or apply this patch to the pinned bootstrap
+before building the CLI. The independently pinned Windows installer
+requires a separate revision and tree refresh. The Windows publication
+workflow builds with the patch.
+
+With mncs-numerics at `1ac49c1d0ff200e6bc9ce732973537a4bb6af72f`, run
+
+```sh
+python3 bootstrap/gen10/check_generic_span.py /path/to/mncs /path/to/mncs-numerics
+```
+
+The checker compares the original corpus with each backend's typed
+binary64 result. It also tests overlapping copies in both directions,
+a generic element type, unequal capacities, empty windows, offsets near
+the unsigned limit, dynamic length failures and both view refusals.

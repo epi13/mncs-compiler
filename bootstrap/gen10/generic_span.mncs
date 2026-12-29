@@ -1,0 +1,18 @@
+mncs 0.19;
+module proofs.span;
+
+fn transfer<N: Nat, M: Nat>(dst: [u64; N], src: [u64; up_to M], d: u64, s: u64, n: u64) -> (result: [u64; N]) {
+    return copy_span(dst, d, src, s, n);
+}
+
+fn overlap<N: Nat>(a: [u64; N]) -> (result: [u64; N]) {
+    return copy_span(a, 1, a, 0, a.len - 1);
+}
+
+fn typed<T, N: Nat>(values: [T; N]) -> (result: [T; N]) {
+    return copy_span(values, 0, values, 1, values.len - 1);
+}
+
+fn left(values: [u64; 4]) -> (result: [u64; 4]) {
+    return typed<u64, 4>(values);
+}
