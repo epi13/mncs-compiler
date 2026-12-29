@@ -1315,3 +1315,21 @@ A zero or subnormal literal supplies no positive normal lower bound.
 Tiny product ceilings round outward to the minimum normal. Addition and
 subtraction with one magnitude strictly below 2^103 cannot reach the
 overflow midpoint under round-to-nearest. Equality still needs a check.
+
+### Branch-local binary32 intervals
+
+Replay the [interval results](../../evidence/gen10-native/binary32-intervals.json)
+with the constructor from 5037c8d and the current constructor.
+
+```sh
+python3 -B tools/native_image/check_binary32_intervals.py "$BASELINE" --baseline
+python3 -B tools/native_image/check_binary32_intervals.py "$CURRENT"
+```
+
+For a finite input, `a <= 4.0` still allows a large negative number.
+The compiler needs a lower bound as well before it can safely square
+the value. It combines comparison facts by immutable operand origin on
+each branch. Equality supplies both sides. A comparison that puts a
+divisor farther from zero than a known positive or negative constant
+also supplies a lower bound on its magnitude. Each sibling starts with
+its own snapshot of the facts established before the split.

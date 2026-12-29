@@ -423,7 +423,7 @@ class SelfRebuild(unittest.TestCase):
 
         with patch.object(gen9, "digest", side_effect=digest):
             files = build_binary32.closure(seed, vm, library, library)
-        baseline = json.loads(gen9.SUBNORMAL.with_name("binary32-powers.json").read_bytes())
+        baseline = json.loads(gen9.SUBNORMAL.with_name("binary32-intervals.json").read_bytes())
         self.assertEqual([[k, original(v)] for k, v in files], baseline["constructor"]["closure"])
 
     def test_bootstrap_library_covers_all_pinned_inputs(self):
@@ -490,27 +490,39 @@ class SelfRebuild(unittest.TestCase):
                 for field in ("target", "closure", "c_sha256", "elf_sha256"):
                     self.assertEqual(result[field], reference[field])
 
-    def test_binary32_power_bounds(self):
+    def check_magnitude_replay(self, name, parent, runs, traps, after, before_count):
         folder = gen9.SUBNORMAL.parent
-        prior = (folder / "binary32-literals.json").read_bytes()
+        prior = (folder / f"binary32-{parent}.json").read_bytes()
         old = json.loads(prior)
-        report = json.loads((folder / "binary32-powers.json").read_bytes())
-        self.assertEqual(report["schema"], "mncs.compiler.binary32-powers/1")
+        report = json.loads((folder / f"binary32-{name}.json").read_bytes())
+        self.assertEqual(report["schema"], f"mncs.compiler.binary32-{name}/1")
         self.assertEqual(report["prior_sha256"], gen9.digest(prior))
         self.assertEqual(report["regression"], old["regression"])
         self.assertEqual(report["constructor"]["closure"][:-1], old["constructor"]["closure"][:-1])
-        checker = gen9.ROOT / "tools/native_image/check_binary32_powers.py"
+        checker = gen9.ROOT / f"tools/native_image/check_binary32_{name}.py"
         self.assertEqual(report["checker"], gen9.digest(checker.read_bytes()))
-        for key, build, guards in (("native", report, 18), ("baseline", old, 24)):
+        for key, build, guards in (("native", report, after), ("baseline", old, before_count)):
             self.assertEqual(report[key]["compiler_sha256"], build["constructor"]["sha256"])
             rows = report[key]["cases"]
             self.assertEqual(len(rows), 12)
             self.assertEqual([sum(row[k] for row in rows.values())
-                              for k in ("runs", "traps", "guards")], [168, 60, guards])
+                              for k in ("runs", "traps", "guards")], [runs, traps, guards])
         for name, row in report["native"]["cases"].items():
             before = report["baseline"]["cases"][name]
             self.assertEqual(row, dict(before, guards=before["expected_guards"]))
             self.assertLessEqual(row["guards"], before["guards"])
+        return report
+
+    def test_binary32_interval_bounds(self):
+        report = self.check_magnitude_replay("intervals", "powers", 3888, 1674, 30, 38)
+        rows = report["native"]["cases"]
+        for name in ("one-sided", "opposite", "siblings", "unequal", "weak", "zero"):
+            self.assertEqual(rows[name]["guards"], 3)
+        for name in ("closed", "reverse", "swapped", "early", "positive", "negative"):
+            self.assertEqual(rows[name]["guards"], 2)
+
+    def test_binary32_power_bounds(self):
+        report = self.check_magnitude_replay("powers", "literals", 168, 60, 18, 24)
         for op in ("add", "sub"):
             self.assertEqual(report["native"]["cases"]["tie-" + op]["traps"], 4)
             self.assertEqual(report["native"]["cases"]["small-" + op]["traps"], 3)

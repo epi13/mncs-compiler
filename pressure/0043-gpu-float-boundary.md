@@ -151,3 +151,11 @@ checks fell from 24 to 18 with identical results across 168 executions,
 including 60 traps. The tests distinguish an increment below the overflow
 midpoint from a tie, exercise rounded intermediate products and retain
 checks on zero and subnormal divisors. The VM and GPU gaps remain open.
+
+### Branch-local magnitude proofs
+
+The [interval replay](../evidence/gen10-native/binary32-intervals.json)
+covers 12 Linux AMD64 filters. All 3,888 executions matched the prior
+constructor, including 1,674 traps. Static guards fell from 38 to 30.
+One-sided square bounds, branch siblings, small divisors and possible
+division by zero retained checks. VM and GPU qualification remain open.

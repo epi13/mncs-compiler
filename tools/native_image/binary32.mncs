@@ -295,7 +295,7 @@ fn magnitude(s: Code, id: u64) -> (result: u64) {
 fn propagate(s: Code, op: u64, left: u64, right: u64, dst: u64, fact: Fact) -> (result: Code) {
     let x: u64 = origin(s.order,left);
     let y: u64 = origin(s.order,right);
-    if s.order.powers[x] == 0 && s.order.powers[y] == 0 {
+    if s.order.powers[x] == 0 && s.order.powers[y] == 0 && s.order.floors[y] == 0 {
         return checked_pair(s,op,left,right,fact);
     }
     let a: u64 = magnitude(s,left);
@@ -431,6 +431,34 @@ fn refine(b: vm.VmBlock, c: u64, facts: PathFacts, truth: bool) -> (result: Path
     }
     return facts;
 }
+// A one-sided comparison limits only one sign. Combine both sides
+// by immutable origin before using a magnitude bound on this edge.
+record Sides { low: u64, high: u64 }
+fn tighter(a: u64, b: u64) -> (result: u64) {
+    if a == 0 || (b != 0 && b < a) { return b; }
+    return a;
+}
+fn interval(o: Order, id: u64, tag: byte, other: u64, peer: byte) -> (result: Order) {
+    let initial: u64 = o.powers[id];
+    let lo: u64 = select(nonnegative(tag),1,initial);
+    let hi: u64 = select(nonpositive(tag),1,initial);
+    iterate i up_to 32 carrying sides: Sides = Sides { low: lo, high: hi } {
+        let p: u64 = o.powers[i];
+        let lower: u64 = select(o.cells[32*i+id] != 0,p,0);
+        let upper: u64 = select(o.cells[32*id+i] != 0,p,0);
+        next sides = Sides { low: tighter(sides.low,lower), high: tighter(sides.high,upper) };
+    }
+    let closed: bool = sides.low != 0 && sides.high != 0;
+    let limit: u64 = select(sides.low > sides.high,sides.low,sides.high);
+    let power: u64 = select(closed && (initial != 0 || limit > 1 || o.powers[other] != 0),limit,initial);
+    // A lower bound on |peer| transfers only in the outward direction.
+    let xy: bool = o.cells[32*id+other] != 0;
+    let yx: bool = o.cells[32*other+id] != 0;
+    let away: bool = (xy && yx) || (xy && negative(peer)) || (yx && positive(peer));
+    let improve: bool = away && o.floors[other] > o.floors[id];
+    let floor: u64 = select(improve,o.floors[other],o.floors[id]);
+    return Order { ..o, powers: replace(o.powers,id,power), floors: replace(o.floors,id,floor) };
+}
 fn refine_pair(h: vm.VmInstruction, facts: PathFacts, truth: bool) -> (result: PathFacts) {
     let args: image.Args = image.collect(h.inputs);
     let x: u64 = args.ids[0];
@@ -451,7 +479,9 @@ fn refine_pair(h: vm.VmInstruction, facts: PathFacts, truth: bool) -> (result: P
     let tag: byte = select(strict,2,1) as byte;
     let cells: [byte;1024] = select(equal,replace(replace(o.cells,xy,1),yx,1),
         select(op > 2 && tag > o.cells[at],replace(o.cells,at,tag),o.cells));
-    return PathFacts { live: replace(replace(facts.live,x,l),y,r), order: Order { ..o, cells: cells } };
+    let first: Order = interval(Order { ..o, cells: cells },a,l,b,r);
+    let second: Order = interval(first,b,r,a,l);
+    return PathFacts { live: replace(replace(facts.live,x,l),y,r), order: second };
 }
 fn split(f: Flow, b: vm.VmBlock, c: u64, y: u64, a: ssa.IdList, n: u64, e: ssa.IdList) -> (result: Flow) {
     if c >= 32 { return reject_flow(f); }
