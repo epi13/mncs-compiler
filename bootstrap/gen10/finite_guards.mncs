@@ -161,3 +161,37 @@ fn product_zero(x: f64) -> (result: f64) {
     let v: f64 = select(x >= 0.0, x, 1.0);
     return 1.0 / (v * 2.0);
 }
+fn input(x: f64) -> (result: bool) { return x > 0.0; }
+fn checked(x: f64, y: f64) -> (result: bool) {
+    let z: f64 = x + y;
+    return z > 0.0;
+}
+fn constants() -> (result: bool) {
+    let a: [f64; 2] = [1.0, 2.0];
+    return a[0] < a[1];
+}
+fn fixed(x: f64) -> (result: f64) { return x + 0.0; }
+fn caller(x: f64) -> (result: bool) { return fixed(x) > 0.0; }
+fn passthrough(x: f64) -> (result: f64) { return x; }
+fn bad(x: f64) -> (result: bool) { return passthrough(x) > 0.0; }
+fn mixed_input(x: f64, k: u64) -> (result: bool) {
+    let a: [f64; 2] = [1.0, x];
+    return a[k] > 0.0;
+}
+fn partial_result(x: f64, choose: bool) -> (result: f64) {
+    if choose { return x; }
+    return x + 0.0;
+}
+fn partial_caller(x: f64, choose: bool) -> (result: bool) {
+    return partial_result(x, choose) > 0.0;
+}
+fn all_checked(x: f64, choose: bool) -> (result: f64) {
+    if choose { return 1.0; }
+    return x * x;
+}
+fn all_caller(x: f64, choose: bool) -> (result: bool) {
+    return all_checked(x, choose) > 0.0;
+}
+fn unchecked_peer(x: f64, y: f64) -> (result: bool) {
+    return fixed(x) > y;
+}

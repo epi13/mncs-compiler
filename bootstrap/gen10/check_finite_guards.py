@@ -28,6 +28,11 @@ if verification.returncode != 1 or Counter(
     raise SystemExit("Expected unresolved guards and matching evidence")
 
 expected = {
+    "input": ["UNKNOWN"], "checked": ["UNKNOWN", "PASS"],
+    "constants": ["PASS"], "fixed": ["UNKNOWN"], "caller": ["PASS"],
+    "passthrough": [], "bad": ["UNKNOWN"], "mixed_input": ["UNKNOWN"],
+    "partial_result": ["UNKNOWN"], "partial_caller": ["UNKNOWN"],
+    "all_checked": ["UNKNOWN"], "all_caller": ["PASS"], "unchecked_peer": ["UNKNOWN"],
     "positive_product": ["UNKNOWN", "UNKNOWN", "PASS"],
     "negative_quotient": ["UNKNOWN", "UNKNOWN", "PASS"],
     "product_tiny": ["UNKNOWN", "UNKNOWN", "UNKNOWN"],
@@ -195,3 +200,17 @@ with tempfile.TemporaryDirectory() as directory:
         else:
             results += 1
 print(f"Verified {obligations} ordered float obligations, {results} binary64 results and {traps} traps")
+
+# Keep the caller expression identical while removing the checked producer.
+caller = next(r for r in records if "::caller::" in r["subject"] and "float-finite:" in r["identity"])
+assert any(d.endswith("::fixed") and ":function:" in d for d in caller["dependencies"]), caller
+assert any("::fixed::" in d and ":operation:" in d for d in caller["dependencies"]), caller
+with tempfile.TemporaryDirectory() as tmp:
+    changed = Path(tmp) / "changed.mncs"
+    original = "fn fixed(x: f64) -> (result: f64) { return x + 0.0; }"
+    assert source.read_text().count(original) == 1
+    changed.write_text(source.read_text().replace(original, original.replace("x + 0.0", "x")))
+    rows = json.loads(subprocess.check_output([cli, "obligations", changed], timeout=120))["obligations"]
+    replay = next(r for r in rows if r["subject"] == caller["subject"])
+    assert replay["status"] == "UNKNOWN" and replay["fallback"], replay
+print("Verified comparison fallback after changing only the callee")
