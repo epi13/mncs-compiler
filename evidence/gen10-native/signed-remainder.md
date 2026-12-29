@@ -33,3 +33,21 @@ and the runtime in `src/compiler/c11_runtime.mncs` explicitly guard
 the exceptional pair. The wrapping implementation returns zero for
 that pair. This experiment exercises the native compiler's generated
 C11 program. VM admission alone does not establish execution parity.
+
+## VM execution comparison
+
+Running the same artifact with the local release CLI (SHA-256
+`94dddf6d10d20c743722994479959485e0bfeea64bf5c6d3988ba5802f102233`)
+returned signed 64-bit values 1, 0, no value (program failure), and −2
+respectively. The second row therefore disagrees with generated C11.
+Use `mncs-vm run --artifact "$ARTIFACT" --callable bprobe.minmod::min_mod_neg1 --args "$ARGS"`
+with the following second-row argument file.
+
+```json
+[{"integer":{"type":{"bits":64,"signed":true},"value":-9223372036854775808}},{"integer":{"type":{"bits":64,"signed":true},"value":-1}}]
+```
+
+Separately, the MNCS scalar implementation in mncs-vm at
+`ca2666682315892c5f38ec2b9f04093af2e60111`, file `src/vm/scalar.mncs`,
+returns program failure 114 for this pair under operation 5. This is a
+source observation. The release CLI result above is the measured behavior.

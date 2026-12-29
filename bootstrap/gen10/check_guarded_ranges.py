@@ -312,3 +312,12 @@ for fixture, unknown in (
             assert facts[fn, "view-range-valid", "PASS"] == 1
         assert facts["nested", "sequence-index-bounds", "PASS"] >= 4
 print("Verified signed product guards, strict prefixes and repeated row paths")
+
+args = Path(__file__).with_name("guarded_arguments.mncs")
+reply = subprocess.run([sys.argv[1], "verify", args], capture_output=True, timeout=90)
+assert reply.returncode == 1, reply.stderr
+reads = Counter((r["subject"].split("::")[1], r["status"]) for r in json.loads(reply.stdout)
+                if "sequence-index-bounds:" in r["obligation"])
+assert reads == Counter([(name, "PASS") for name in ("combined", "reversed", "separate")] +
+                        [(name, "UNKNOWN") for name in ("either", "wrong_field", "wrong_base", "too_short")]), reads
+print("Verified compound argument guards and four independent negative controls")

@@ -861,7 +861,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2743,3264 @@
+@@ -2248,3 +2743,3282 @@
          );
      }
  }
@@ -3148,6 +3148,7 @@
 +    // A comparison from a previous iteration cannot guard a new value.
 +    let mut checked_local = false;
 +    let mut length_fields = Vec::new();
++    let mut count_bounds = Vec::new();
 +    let mut minimum_length = 0i128;
 +    let mut guards = Vec::new();
 +    let mut evidence = Vec::new();
@@ -3171,14 +3172,6 @@
 +                    }
 +                }
 +            }
-+            if !view {
-+                if let Some(source) = def(sequence) {
-+                    if let Some((kind, ids)) = returned_length_equality(program, body, b, condition, truth, source, bound) {
-+                        length_fields.push(kind);
-+                        evidence.extend(ids);
-+                    }
-+                }
-+            }
 +            // Only true conjunctions and false disjunctions establish
 +            // every leaf. Bound traversal even for shared Boolean DAGs.
 +            let mut terms = vec![condition];
@@ -3194,7 +3187,27 @@
 +                        continue;
 +                    }
 +                }
++                if !view {
++                    if let Some(source) = def(sequence) {
++                        if let Some((kind, ids)) = returned_length_equality(program, body, b, term, truth, source, bound) {
++                            length_fields.push(kind);
++                            evidence.extend(ids);
++                        }
++                    }
++                }
 +                if let Some((p, a, b)) = compare(term) {
++                    // The count check can precede the helper in either
++                    // the Boolean DAG or the control-flow graph. Join them
++                    // only after collecting all dominating premises.
++                    for (field, literal) in [(a, b), (b, a)] {
++                        if let Some(n) = constant(literal) {
++                            match (p, truth) {
++                                ("eq", true) | ("ne", false) => count_bounds.push((field, i128::from(n))),
++                                ("eq", false) | ("ne", true) if n == 0 => count_bounds.push((field, 1)),
++                                _ => {}
++                            }
++                        }
++                    }
 +                    // Only a dominating edge fixes the length. A failed
 +                    // equality excludes one value, which gives a lower
 +                    // bound only when the excluded length is zero.
@@ -3221,11 +3234,16 @@
 +            }
 +        }
 +    }
++    let equivalent = |b: &String| !length_fields.is_empty() && matches!((def(sequence), def(b)),
++            (Some(src), Some(count)) if count.operands == src.operands && length_fields.contains(&count.kind));
++    for (id, lower) in count_bounds {
++        if equivalent(id) {
++            minimum_length = minimum_length.max(lower);
++        }
++    }
 +    // A lower bound on min(limit, sequence.len) also bounds the actual length.
 +    for &(a, b, strict) in &guards {
-+        let equivalent = !length_fields.is_empty() && matches!((def(sequence), def(b)),
-+            (Some(src), Some(count)) if count.operands == src.operands && length_fields.contains(&count.kind));
-+        if capped(b) || equivalent {
++        if capped(b) || equivalent(b) {
 +            let lower = i128::from(constant(a).unwrap_or(0)) + i128::from(strict);
 +            minimum_length = minimum_length.max(lower);
 +        }

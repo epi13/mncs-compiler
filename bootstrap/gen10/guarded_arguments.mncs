@@ -1,0 +1,34 @@
+mncs 0.19;
+module audit.arguments;
+record Args { n: u64, argv: [byte; up_to 16], m: u64, env: [byte; up_to 16] }
+fn bounded(c: Args) -> (result: bool) { return c.n == c.argv.len && c.m == c.env.len; }
+fn combined(c: Args) -> (result: byte) {
+    if !bounded(c) || c.n != 2 { return 0; }
+    return c.argv[1];
+}
+fn reversed(c: Args) -> (result: byte) {
+    let two: u64 = 2;
+    if two == c.m && bounded(c) { return c.env[1]; }
+    return 0;
+}
+fn separate(c: Args) -> (result: byte) {
+    if c.n == 0 { return 0; }
+    if !bounded(c) { return 0; }
+    return c.argv[0];
+}
+fn either(c: Args) -> (result: byte) {
+    if bounded(c) || c.n == 2 { return c.argv[1]; }
+    return 0;
+}
+fn wrong_field(c: Args) -> (result: byte) {
+    if !bounded(c) || c.m != 2 { return 0; }
+    return c.argv[1];
+}
+fn wrong_base(c: Args, d: Args) -> (result: byte) {
+    if !bounded(c) || d.n != 2 { return 0; }
+    return c.argv[1];
+}
+fn too_short(c: Args) -> (result: byte) {
+    if !bounded(c) || c.n != 1 { return 0; }
+    return c.argv[1];
+}
