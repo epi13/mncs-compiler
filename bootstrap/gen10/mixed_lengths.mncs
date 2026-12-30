@@ -1,0 +1,45 @@
+mncs 0.19;
+module proofs.mixed;
+fn spare<N: Nat>(xs: [u64; N], ys: [u64; up_to N]) -> (result: u64) {
+    return xs.len - ys.len;
+}
+fn tail<N: Nat>(xs: [u64; N], ys: [u64; up_to N]) -> (result: u64) {
+    if ys.len == 0 { return 0; }
+    return xs[ys.len - 1];
+}
+fn at<N: Nat>(xs: [u64; N], ys: [u64; up_to N], i: u64) -> (result: u64) {
+    if i >= ys.len { return 0; }
+    return xs[i];
+}
+fn ratio<N: Nat>(xs: [u64; N], ys: [u64; up_to N]) -> (result: f64) {
+    if ys.len == 0 { return 0.0; }
+    return 1.0 / (xs.len as f64);
+}
+
+fn bounded<N: Nat>(xs: [u64; N], ys: [u64; up_to N]) -> (result: u64) {
+    if xs.len > 8 { return 0; }
+    return 8 - ys.len;
+}
+
+fn reverse<N: Nat>(xs: [u64; N], ys: [u64; up_to N]) -> (result: u64) {
+    return ys.len - xs.len;
+}
+
+fn wrong_guard<N: Nat>(xs: [u64; N], ys: [u64; up_to N]) -> (result: u64) {
+    if xs.len == 0 { return 0; }
+    return xs[ys.len -% 1];
+}
+
+fn wrong_floor<N: Nat>(xs: [u64; N], ys: [u64; up_to N]) -> (result: f64) {
+    if xs.len == 0 { return 0.0; }
+    return 1.0 / (ys.len as f64);
+}
+
+fn wrong_ceiling<N: Nat>(xs: [u64; N], ys: [u64; up_to N]) -> (result: u64) {
+    if ys.len > 8 { return 0; }
+    return 8 - xs.len;
+}
+
+fn other<N: Nat, M: Nat>(xs: [u64; N], ys: [u64; up_to M]) -> (result: u64) {
+    return xs.len - ys.len;
+}

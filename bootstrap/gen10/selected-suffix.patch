@@ -1,6 +1,23 @@
 --- a/crates/mncs-model/src/obligations.rs
 +++ b/crates/mncs-model/src/obligations.rs
-@@ -349,6 +349,19 @@
+@@ -294,6 +294,7 @@
+                     && *unique.get_or_insert_with(|| unique_body_names(body));
+                 let mut paths = integer_entries(body, &body_ranges, false);
+                 let parameter_fields = immutable_fields(body);
++                let dimensions = dimension_reads(body);
+                 let counted = if unique_loop_values {
+                     counted_limits(body, &body_ranges, &paths)
+                 } else {
+@@ -310,7 +311,7 @@
+                     let body_ranges = if local.is_empty() {
+                         body_ranges
+                     } else {
+-                        local_projected_ranges(block, body_ranges, &mut local, &parameter_fields);
++                        local_projected_ranges(block, body_ranges, &mut local, &parameter_fields, &dimensions);
+                         &local
+                     };
+                     let mut guards = step_guards.remove(&block.id).unwrap_or_default();
+@@ -349,6 +350,19 @@
                          };
                          let finite = update_float_facts(operation, &mut floats, &mut guards)
                              || inputs.is_some() || prior.is_some();
@@ -20,7 +37,7 @@
                          refine_difference(operation, &mut floats, orders.get(&block.id));
                          if matches!(operation.kind,
                              BodyOperationKind::VectorConstruct { .. } | BodyOperationKind::VectorSplat { .. }
-@@ -1666,7 +1679,7 @@
+@@ -1666,7 +1680,7 @@
          let interval = match bound {
              crate::SequenceBound::Exact(n) => (i128::from(*n), i128::from(*n)),
              crate::SequenceBound::UpTo(n) => (0, i128::from(*n)),
@@ -29,7 +46,7 @@
          };
          ranges.insert(result.id.clone(), interval);
      }
-@@ -3619,9 +3632,7 @@
+@@ -3619,9 +3633,7 @@
      use BodyOperationKind::*;
      let Call { function, function_name, generic_args, instantiation, specialization, .. } =
          &origin.kind else { return None };
@@ -40,7 +57,7 @@
      let mut candidates = program.functions.iter().filter(|f| {
          f.name == function_name.rsplit('.').next().unwrap_or("")
              && function_id(f.identity_namespace(&program.module), &f.name) == *function
-@@ -3637,6 +3648,30 @@
+@@ -3637,6 +3649,30 @@
      let module = callee.identity_namespace(&program.module);
      proof.insert(function.clone());
      if target.parameters.len() != origin.operands.len() { return None; }
@@ -71,7 +88,7 @@
      // Resolve call-valued arguments once per invocation, before forking
      // return paths. A fact belongs to this call site and this actual only.
      let mut arguments = FloatFacts::new();
-@@ -4266,8 +4301,23 @@
+@@ -4266,8 +4302,23 @@
      }
      let mut deps = Vec::new();
      for prior in &block.operations[..position] {
@@ -96,7 +113,101 @@
          let range = inputs.entry(index.clone()).or_insert((0, i128::from(u64::MAX)));
          if cap == 0 || cap <= range.0 || cap > range.1 {
              continue;
-@@ -5956,6 +6006,122 @@
+@@ -5727,6 +5778,7 @@
+     let headers: BTreeSet<_> = body.bounded_iterations.iter().map(|it| &it.header).collect();
+     let mut entries = BTreeMap::from([(body.entry.clone(), IntegerRanges::new())]);
+     let integer_fields = immutable_fields(body);
++    let dimensions = dimension_reads(body);
+     let mut work = std::collections::VecDeque::from([&body.entry]);
+     let mut budget = body.blocks.len().saturating_mul(16);
+     while let Some(id) = work.pop_front() {
+@@ -5742,7 +5794,7 @@
+         };
+         let mut facts = entries[id].clone();
+         if !facts.is_empty() {
+-            local_projected_ranges(block, base, &mut facts, &integer_fields);
++            local_projected_ranges(block, base, &mut facts, &integer_fields, &dimensions);
+             facts.retain(|key, r| base.get(key) != Some(r));
+         }
+         let mut send = |target: &'a String, args: &[String], guard: Option<(&String, bool)>| {
+@@ -5820,7 +5872,24 @@
+ }
+
+ fn local_integer_ranges(block: &crate::BodyBlock, base: &IntegerRanges, facts: &mut IntegerRanges) {
+-    local_projected_ranges(block, base, facts, &BTreeMap::new());
++    local_projected_ranges(block, base, facts, &BTreeMap::new(), &BTreeMap::new());
++}
++
++// The live length of [T; up_to N] is at most the length of [U; N].
++// Only argument reads are stable across every visit. Keep this directed
++// relation separate from equality of repeated observations.
++fn dimension_reads(body: &crate::FunctionBody) -> BTreeMap<&String, &crate::SequenceBound> {
++    let parameters: BTreeMap<_, _> = body.parameters.iter().filter_map(|p| match &p.ty {
++        crate::BodyType::Sequence { bound, .. } if bound.generic_param_name().is_some() =>
++            Some((&p.id, bound)),
++        _ => None,
++    }).collect();
++    if parameters.is_empty() { return BTreeMap::new(); }
++    body.blocks.iter().flat_map(|b| &b.operations).filter_map(|op| {
++        let (BodyOperationKind::SequenceLength { bound }, [base], [out]) =
++            (&op.kind, op.operands.as_slice(), op.results.as_slice()) else { return None };
++        (parameters.get(base) == Some(&bound) && is_unsigned_u64(&out.ty)).then_some((&out.id, bound))
++    }).collect()
+ }
+
+ fn local_projected_ranges(
+@@ -5828,6 +5897,7 @@
+     base: &IntegerRanges,
+     facts: &mut IntegerRanges,
+     fields: &BTreeMap<&String, &String>,
++    dimensions: &BTreeMap<&String, &crate::SequenceBound>,
+ ) {
+     // Re-evaluate only this block. Do not substitute conditional facts at
+     // definitions that executed before the guard or in a sibling branch.
+@@ -5841,15 +5911,41 @@
+     // Keep sibling fields, separate records and carried values distinct.
+     if !fields.is_empty() && !facts.is_empty() {
+         let key = |id: &String| fields.get(id).copied();
++        use crate::SequenceBound::{Param, UpToParam};
++        let mut floors = BTreeMap::new();
++        let mut ceilings = BTreeMap::new();
+         let mut known = BTreeMap::new();
+         for (id, &(lo, hi)) in facts.iter() {
++            match dimensions.get(id) {
++                Some(UpToParam(n)) => {
++                    let floor = floors.entry(n).or_insert(lo);
++                    *floor = (*floor).max(lo);
++                }
++                Some(Param(n)) => {
++                    let ceiling = ceilings.entry(n).or_insert(hi);
++                    *ceiling = (*ceiling).min(hi);
++                }
++                _ => {}
++            }
+             if let Some(k) = key(id) {
+                 let r = known.entry(k).or_insert((lo, hi));
+                 *r = (r.0.max(lo), r.1.min(hi));
+             }
+         }
+         for result in block.operations.iter().flat_map(|op| &op.results) {
+-            if let Some(&(lo, hi)) = key(&result.id).and_then(|k| known.get(&k)) {
++            let prior = key(&result.id).and_then(|k| known.get(&k)).copied();
++            let refined = match dimensions.get(&result.id) {
++                Some(Param(n)) if floors.contains_key(n) => {
++                    let (lo, hi) = prior.unwrap_or((0, i128::from(u64::MAX)));
++                    Some((lo.max(floors[n]), hi))
++                }
++                Some(UpToParam(n)) if ceilings.contains_key(n) => {
++                    let (lo, hi) = prior.unwrap_or((0, i128::from(u64::MAX)));
++                    Some((lo, hi.min(ceilings[n])))
++                }
++                _ => prior,
++            };
++            if let Some((lo, hi)) = refined {
+                 if lo <= hi && scalar_value_bounds(&result.ty).is_some() {
+                     facts.insert(result.id.clone(), (lo, hi));
+                 }
+@@ -5956,6 +6052,122 @@
      None
  }
 
@@ -203,7 +314,7 @@
 +        let (Integer { operator, operand_type, intent }, [limit, used]) =
 +            (&op.kind, op.operands.as_slice()) else { return None };
 +        let mut facts = paths.remove(&block.id).unwrap_or_default();
-+        local_projected_ranges(block, &base, &mut facts, &fields);
++        local_projected_ranges(block, &base, &mut facts, &fields, &BTreeMap::new());
 +        let field = defining_op(block, used)?;
 +        if operator != "sub" || operand_type.bits != 64 || operand_type.signed
 +            || !matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping)
@@ -219,7 +330,7 @@
  // A branch edge is a usable premise only when cutting it makes the use
  // unreachable. Only compare loop-invariant keys across blocks. In particular,
  // a block parameter may change on a backedge even when its SSA name does not.
-@@ -6035,6 +6201,28 @@
+@@ -6035,6 +6247,28 @@
          }
      }
      let def = |id: &String| defs.get(id).copied();
@@ -248,7 +359,7 @@
      // Only the current index uses facts from the use site. A literal
      // earlier slot is stable even across loop visits. Any successful
      // unsigned access establishes a lower bound of one on length.
-@@ -6281,7 +6469,9 @@
+@@ -6281,12 +6515,20 @@
                  // Re-reading a field of the same immutable parameter can
                  // produce a fresh SSA name. Never equate unrelated records
                  // or different fields merely because their capacities agree.
@@ -258,17 +369,29 @@
 +                        && sequences.get(src) == Some(bound) && parameter(src) && parameter(sequence)))
          })
      };
++    let shorter_view = |id: &String| {
++        let crate::SequenceBound::Param(n) = bound else { return false };
++        parameter(sequence) && def(id).is_some_and(|op| matches!((&op.kind, op.operands.as_slice()),
++            (SequenceLength { bound: b @ crate::SequenceBound::UpToParam(m) }, [src])
++                if m == n && parameter(src) && sequences.get(src) == Some(b)))
++    };
      // Recognize min(candidate, sequence.len), including repeated length reads.
-@@ -6511,7 +6701,7 @@
+     let capped = |id: &String| {
+-        if length(id) {
++        if length(id) || shorter_view(id) {
+             return true;
+         }
+         let Some(op) = def(id) else { return false };
+@@ -6511,7 +6753,7 @@
                      ([base], [argument]) if same(base, argument)));
      // The length equality may occur after the arity test in the DAG.
      let length = |id: &String| length(id) || equivalent(id);
 -    let checked_local = local_limits.into_iter().any(length);
-+    let mut checked_local = local_limits.into_iter().any(length);
++    let mut checked_local = local_limits.into_iter().any(|v| length(v) || shorter_view(v));
      for (term, truth) in choices {
          let alternatives = || {
              let mut work = vec![(term, truth)];
-@@ -6546,7 +6736,23 @@
+@@ -6546,7 +6788,23 @@
              minimum_length = minimum_length.max(n);
          }
      }
@@ -293,7 +416,23 @@
          if equivalent(id) {
              minimum_length = minimum_length.max(lower);
          }
-@@ -6682,19 +6888,140 @@
+@@ -6563,11 +6821,13 @@
+         0 <= lo && lo <= hi && hi < minimum_length
+     });
+     let last = |id: &String| {
+-        invariant(sequence) && nonempty && def(id).is_some_and(|op| {
++        invariant(sequence) && def(id).is_some_and(|op| {
+             matches!((&op.kind, op.operands.as_slice()),
+                 (Integer { operator, operand_type, .. }, [n, one])
+                 if operator == "sub" && operand_type.bits == 64 && !operand_type.signed
+-                    && length(n) && constant(one) == Some(1))
++                    && constant(one) == Some(1)
++                    && ((length(n) && nonempty)
++                        || (shorter_view(n) && ranges.get(n).is_some_and(|&(lo, _)| lo > 0))))
+         })
+     };
+     // A wrapped sum can be a safe endpoint only when the guards constrain
+@@ -6682,19 +6942,140 @@
              };
              fits(a, b) || fits(b, a)
          };
@@ -437,7 +576,7 @@
                  || upper(offset)?.checked_add(count_max)? <= i128::from(*cap))
              && (fits_source || upper(start)?.checked_add(count_max)? <= source_limit)
      } else if let ViewConstruct { view_bound, .. } = &access.kind {
-@@ -6808,23 +7135,24 @@
+@@ -6808,23 +7189,24 @@
                      return None;
                  };
                  // Require the comparison and addition on this same loop visit.
@@ -477,7 +616,7 @@
                      })
              }
              _ => false,
-@@ -7283,13 +7611,37 @@
+@@ -7283,13 +7665,37 @@
              }
          }
      }
@@ -515,11 +654,16 @@
              if let (BodyOperationKind::VectorExtract { lanes, element_type, .. }, [base, slot], [out]) =
                  (&op.kind, op.operands.as_slice(), op.results.as_slice())
              {
-@@ -7353,6 +7705,19 @@
+@@ -7353,6 +7759,24 @@
          return None;
      }
      let fields = immutable_fields(body);
-+    if operator == "sub" && same_operand(&fields, x, y) {
++    let ordered_lengths = || {
++        let reads = dimension_reads(body);
++        matches!((reads.get(x), reads.get(y)),
++            (Some(crate::SequenceBound::Param(a)), Some(crate::SequenceBound::UpToParam(b))) if a == b)
++    };
++    if operator == "sub" && (same_operand(&fields, x, y) || ordered_lengths()) {
 +        let mut ids = Vec::new();
 +        for b in &body.blocks {
 +            for v in &b.operations {
@@ -535,7 +679,7 @@
      if operator == "add" {
          // lo + floor((hi - lo) / d) <= hi for d >= 1. The inequality
          // is strict for a positive span and d >= 2, leaving room for one.
-@@ -7431,6 +7796,19 @@
+@@ -7431,6 +7855,19 @@
      if let Some(proof) = direct(use_block, x, y) {
          return Some(proof);
      }
@@ -555,7 +699,7 @@
      // An immutable ceiling survives loop visits. Check each relation at
      // the definition consuming it, never using a later edge retroactively.
      if !body.parameters.iter().any(|p| &p.id == x) {
-@@ -7495,7 +7873,7 @@
+@@ -7495,7 +7932,7 @@
          let block = *blocks.get(id)?;
          evidence.insert(crate::identity::block_id(namespace, function, id));
          for op in &block.operations {

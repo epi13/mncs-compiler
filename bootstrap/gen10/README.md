@@ -2290,3 +2290,18 @@ Run `python3 bootstrap/gen10/check_empty_reductions.py CLI NUMERICS`
 with the pinned Numerics checkout to verify that explicit zero dimensions
 retain the division check in `mean` and the index checks in `min`, `max`
 and `linf`. All four calls must trap on each backend.
+
+### Generic views paired with exact arrays
+
+For immutable inputs `xs: [T; N]` and `ys: [U; up_to N]`, the compiler
+uses `ys.len <= xs.len`. A lower bound on the view transfers to the
+exact length. An upper bound on the exact length transfers to the view.
+These facts prove spare-capacity subtraction, indexing the exact array
+under the view's limit, and division by the exact length after checking
+the view is nonempty. A last-element read at `ys.len - 1` still needs
+a nonempty view, even when the exact array is known to be nonempty.
+
+Run `python3 bootstrap/gen10/check_mixed_lengths.py CLI` to compare
+obligations with verifier decisions and execute 326 cases per backend.
+The controls cover unequal dimensions, reversed inequalities, empty
+views, wrapping subtraction and out-of-bounds traps.
