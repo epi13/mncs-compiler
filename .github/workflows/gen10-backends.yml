@@ -242,6 +242,12 @@ jobs:
           path: store-views
           sparse-checkout: src/store
           persist-credentials: false
+      - name: Verify independent JIT arena access and failure attribution
+        working-directory: bootstrap
+        run: |
+          set -eo pipefail
+          cargo test --locked -p mncs-codegen --lib jit_arenas_overlap_and_isolate_failures |
+            grep -F "test result: ok. 1 passed; 0 failed; 0 ignored;"
       - name: Verify digest grant revocation and concurrent retained sessions
         working-directory: bootstrap
         run: |

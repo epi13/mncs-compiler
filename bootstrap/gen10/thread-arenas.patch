@@ -1,0 +1,736 @@
+--- a/crates/mncs-codegen/src/cranelift_backend.rs
++++ b/crates/mncs-codegen/src/cranelift_backend.rs
+@@ -1793,7 +1793,6 @@
+             return execution_failure(result, ExecutionStatus::InvalidRequest, reason);
+         }
+     };
+-    let _arena_guard = JIT_REQUEST.lock().expect("JIT request lock");
+     if let Some(image) = &arena_image {
+         // Install the canonical argument arena before the call.
+         with_jit_arena(|arena| {
+@@ -1836,14 +1835,14 @@
+     }
+     match outcome.0 {
+         Ok((status, value)) => {
+-            if JIT_OOB.load(std::sync::atomic::Ordering::Relaxed) {
++            if JIT_OOB.get() {
+                 // A host slot access escaped the installed arena image.
+                 // Allocation-cap exhaustion is a bounded resource failure
+                 // with the attributed request/arena detail; anything else
+                 // (wild address) fails closed as a runtime failure instead
+                 // of decoding possibly-zeroed cells (WEB-P-012).
+                 let diagnosis = take_jit_diagnosis();
+-                if JIT_EXHAUSTED.load(std::sync::atomic::Ordering::Relaxed) {
++                if JIT_EXHAUSTED.get() {
+                     return execution_failure(
+                         result,
+                         ExecutionStatus::BudgetExhausted,
+@@ -5511,8 +5510,6 @@
+     }
+ }
+
+-// Hold through argument installation, execution and result decoding.
+-static JIT_REQUEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+ struct DigestHost {
+     sites: std::sync::Arc<Vec<String>>,
+     policy: mncs_model::EffectExecutionPolicy,
+@@ -5554,8 +5551,7 @@
+ }
+
+ extern "C" fn host_digest(id: u64, view: u64) -> u64 {
+-    use std::sync::atomic::Ordering::Relaxed;
+-    if JIT_OOB.load(Relaxed) {
++    if JIT_OOB.get() {
+         return 0;
+     }
+     DIGEST_HOST.with_borrow_mut(|slot| {
+@@ -5583,11 +5579,11 @@
+             )
+         });
+         let Some(data) = data else {
+-            JIT_OOB.store(true, Relaxed);
++            JIT_OOB.set(true);
+             return 0;
+         };
+         let dest = host_cell_alloc(256);
+-        if dest == u64::MAX || JIT_OOB.load(Relaxed) {
++        if dest == u64::MAX || JIT_OOB.get() {
+             return 0;
+         }
+         let reply = crate::native_digest::authorize(
+@@ -5620,44 +5616,27 @@
+     })
+ }
+
+-/// Process-global canonical arena backing the JIT cell libcalls. The image
+-/// is installed before each call and read back afterwards, mirroring the
+-/// call-file protocol used by the AOT and C realizations.
+-static JIT_ARENA: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
++// JIT trampolines and all their cell imports execute synchronously on the
++// calling thread. Keep its arena, diagnostics and profiling state together.
++// Compiled modules may cross threads, so site and graph IDs remain global.
++thread_local! {
++    static JIT_ARENA: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
++    static JIT_OOB: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++    static JIT_EXHAUSTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++    static JIT_DIAG: std::cell::Cell<Option<String>> = const { std::cell::Cell::new(None) };
++    static JIT_ARENA_PEAK_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
++    static JIT_ARENA_ALLOCATED_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
++    static JIT_ARENA_RESET_COUNT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
++    static JIT_ARENA_RECLAIMED_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
++    static JIT_ARENA_TELEMETRY_ENABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++    static JIT_ARENA_SITE_PROFILE_ENABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++    static JIT_ARENA_SITE_SPANS: std::cell::RefCell<Vec<JitArenaAllocationSpan>> = const { std::cell::RefCell::new(Vec::new()) };
++}
+
+ fn with_jit_arena<T>(operation: impl FnOnce(&mut Vec<u8>) -> T) -> T {
+-    let mut arena = JIT_ARENA.lock().expect("JIT arena mutex");
+-    operation(&mut arena)
+-}
+-
+-/// Set by any JIT host slot access outside the installed arena image.
+-/// Loads/stores beyond the image cannot trap through the `u64` host-call
+-/// boundary, so without this flag an exhausted arena would silently compute
+-/// with dropped writes and zero reads instead of failing closed. The
+-/// execute path checks the flag after every JIT call and reports
+-/// `RuntimeFailure` while it is set; it is cleared on each arena install.
+-static JIT_OOB: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+-
+-/// Set by `host_cell_alloc` when the request does not fit the canonical
+-/// arena cap, distinguishing bounded exhaustion (BudgetExhausted with the
+-/// attributed request/arena detail) from wild accesses. Cleared on each
+-/// arena install alongside [`JIT_OOB`].
+-static JIT_EXHAUSTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+-
+-/// Logical arena counters used by the bounded-loop regression and optional
+-/// per-call diagnostics. They are updated only in tests or when the
+-/// telemetry environment flag is enabled.
+-static JIT_ARENA_PEAK_BYTES: std::sync::atomic::AtomicUsize =
+-    std::sync::atomic::AtomicUsize::new(0);
+-static JIT_ARENA_ALLOCATED_BYTES: std::sync::atomic::AtomicU64 =
+-    std::sync::atomic::AtomicU64::new(0);
+-static JIT_ARENA_RESET_COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+-static JIT_ARENA_RECLAIMED_BYTES: std::sync::atomic::AtomicU64 =
+-    std::sync::atomic::AtomicU64::new(0);
+-static JIT_ARENA_TELEMETRY_ENABLED: std::sync::atomic::AtomicBool =
+-    std::sync::atomic::AtomicBool::new(false);
+-static JIT_ARENA_SITE_PROFILE_ENABLED: std::sync::atomic::AtomicBool =
+-    std::sync::atomic::AtomicBool::new(false);
++    JIT_ARENA.with_borrow_mut(operation)
++}
++
+ static JIT_ARENA_NEXT_SITE_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+ static JIT_ARENA_SITE_LABELS: std::sync::OnceLock<
+     std::sync::Mutex<std::collections::BTreeMap<u32, String>>,
+@@ -5668,15 +5647,11 @@
+     end: usize,
+     site: u32,
+ }
+-static JIT_ARENA_SITE_SPANS: std::sync::Mutex<Vec<JitArenaAllocationSpan>> =
+-    std::sync::Mutex::new(Vec::new());
+ static JIT_ARENA_NEXT_GRAPH_SHAPE_ID: std::sync::atomic::AtomicU32 =
+     std::sync::atomic::AtomicU32::new(1);
+ static JIT_ARENA_GRAPH_SHAPES: std::sync::OnceLock<
+     std::sync::Mutex<BTreeMap<u32, std::sync::Arc<crate::lower::CellGraphShape>>>,
+ > = std::sync::OnceLock::new();
+-#[cfg(test)]
+-static JIT_CELL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+ fn register_jit_arena_site(label: String) -> u32 {
+     let site = JIT_ARENA_NEXT_SITE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+@@ -5697,10 +5672,10 @@
+ }
+
+ fn record_jit_arena_site_allocation(start: usize, end: usize, site: u32) {
+-    if !JIT_ARENA_SITE_PROFILE_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
++    if !JIT_ARENA_SITE_PROFILE_ENABLED.get() {
+         return;
+     }
+-    if let Ok(mut spans) = JIT_ARENA_SITE_SPANS.lock() {
++    JIT_ARENA_SITE_SPANS.with_borrow_mut(|spans| {
+         if let Some(last) = spans.last_mut() {
+             if last.site == site && last.end == start {
+                 last.end = end;
+@@ -5708,11 +5683,11 @@
+             }
+         }
+         spans.push(JitArenaAllocationSpan { start, end, site });
+-    }
++    });
+ }
+
+ fn reset_jit_arena_site_profile(mark: usize) {
+-    if let Ok(mut spans) = JIT_ARENA_SITE_SPANS.lock() {
++    JIT_ARENA_SITE_SPANS.with_borrow_mut(|spans| {
+         while let Some(last) = spans.last_mut() {
+             if last.end <= mark {
+                 break;
+@@ -5724,16 +5699,16 @@
+                 break;
+             }
+         }
+-    }
++    });
+ }
+
+ fn jit_arena_site_profile_report() -> String {
+     let mut live: std::collections::BTreeMap<u32, u64> = BTreeMap::new();
+-    if let Ok(spans) = JIT_ARENA_SITE_SPANS.lock() {
++    JIT_ARENA_SITE_SPANS.with_borrow(|spans| {
+         for span in spans.iter() {
+             *live.entry(span.site).or_default() += (span.end - span.start) as u64;
+         }
+-    }
++    });
+     let labels = JIT_ARENA_SITE_LABELS
+         .get_or_init(|| std::sync::Mutex::new(BTreeMap::new()))
+         .lock()
+@@ -5756,35 +5731,23 @@
+     format!("live_site_bytes={top}")
+ }
+
+-/// Attributed failure detail recorded by the JIT host calls (WEB-P-012):
+-/// the failed request size and arena state, so exhaustion reports bytes
+-/// instead of internals. Cleared on each arena install; drained once per
+-/// failed call by the execute path.
+-static JIT_DIAG: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+-
+ fn record_jit_diagnosis(message: String) {
+-    if let Ok(mut slot) = JIT_DIAG.lock() {
+-        *slot = Some(message);
+-    }
+-}
+-
++    JIT_DIAG.set(Some(message));
++}
+ fn take_jit_diagnosis() -> Option<String> {
+-    JIT_DIAG.lock().ok().and_then(|mut slot| slot.take())
+-}
+-
++    JIT_DIAG.take()
++}
+ fn clear_jit_failure_state() {
+-    JIT_OOB.store(false, std::sync::atomic::Ordering::Relaxed);
+-    JIT_EXHAUSTED.store(false, std::sync::atomic::Ordering::Relaxed);
+-    if let Ok(mut slot) = JIT_DIAG.lock() {
+-        *slot = None;
+-    }
++    JIT_OOB.set(false);
++    JIT_EXHAUSTED.set(false);
++    JIT_DIAG.set(None);
+ }
+
+ fn host_cell_alloc_for_site(bytes: u64, site: u32) -> u64 {
+     let allocated = with_jit_arena(|arena| {
+         let base = (arena.len() as u64 + 7) & !7u64;
+         let Some(end) = base.checked_add(bytes) else {
+-            JIT_EXHAUSTED.store(true, std::sync::atomic::Ordering::Relaxed);
++            JIT_EXHAUSTED.set(true);
+             record_jit_diagnosis(format!(
+                 "MNCS_RSRC_EXHAUSTED cranelift JIT canonical arena exhausted: requested {bytes} byte(s), {} of {} byte(s) used; ineligible loops and unsupported call-result shapes may retain bump-only allocations",
+                 arena.len(),
+@@ -5793,7 +5756,7 @@
+             return u64::MAX;
+         };
+         if end > CRANELIFT_ARENA_BYTES {
+-            JIT_EXHAUSTED.store(true, std::sync::atomic::Ordering::Relaxed);
++            JIT_EXHAUSTED.set(true);
+             record_jit_diagnosis(format!(
+                 "MNCS_RSRC_EXHAUSTED cranelift JIT canonical arena exhausted: requested {bytes} byte(s), {} of {} byte(s) used; ineligible loops and unsupported call-result shapes may retain bump-only allocations",
+                 arena.len(),
+@@ -5802,9 +5765,9 @@
+             return u64::MAX;
+         }
+         arena.resize(end as usize, 0);
+-        if cfg!(test) || JIT_ARENA_TELEMETRY_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+-            JIT_ARENA_ALLOCATED_BYTES.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
+-            JIT_ARENA_PEAK_BYTES.fetch_max(end as usize, std::sync::atomic::Ordering::Relaxed);
++        if cfg!(test) || JIT_ARENA_TELEMETRY_ENABLED.get() {
++            JIT_ARENA_ALLOCATED_BYTES.set(JIT_ARENA_ALLOCATED_BYTES.get().wrapping_add(bytes));
++            JIT_ARENA_PEAK_BYTES.set(JIT_ARENA_PEAK_BYTES.get().max(end as usize));
+         }
+         base
+     });
+@@ -6093,13 +6056,19 @@
+             spans.push((start, end));
+         }
+         let reclaimed = old_len.saturating_sub(mark);
+-        if cfg!(test) || JIT_ARENA_TELEMETRY_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+-            JIT_ARENA_RESET_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+-            JIT_ARENA_RECLAIMED_BYTES
+-                .fetch_add(reclaimed as u64, std::sync::atomic::Ordering::Relaxed);
+-            JIT_ARENA_ALLOCATED_BYTES
+-                .fetch_add(snapshot_bytes as u64, std::sync::atomic::Ordering::Relaxed);
+-            JIT_ARENA_PEAK_BYTES.fetch_max(final_cursor, std::sync::atomic::Ordering::Relaxed);
++        if cfg!(test) || JIT_ARENA_TELEMETRY_ENABLED.get() {
++            JIT_ARENA_RESET_COUNT.set(JIT_ARENA_RESET_COUNT.get().wrapping_add(1));
++            JIT_ARENA_RECLAIMED_BYTES.set(
++                JIT_ARENA_RECLAIMED_BYTES
++                    .get()
++                    .wrapping_add(reclaimed as u64),
++            );
++            JIT_ARENA_ALLOCATED_BYTES.set(
++                JIT_ARENA_ALLOCATED_BYTES
++                    .get()
++                    .wrapping_add(snapshot_bytes as u64),
++            );
++            JIT_ARENA_PEAK_BYTES.set(JIT_ARENA_PEAK_BYTES.get().max(final_cursor));
+         }
+         Some((new_root, reclaimed, spans))
+     });
+@@ -6132,8 +6101,8 @@
+ /// allocation-cap exhaustion keeps its better diagnosis: the first
+ /// attributed cause wins.
+ fn flag_slot_oob(arena_len: usize, at: u64, width: usize) {
+-    JIT_OOB.store(true, std::sync::atomic::Ordering::Relaxed);
+-    if !JIT_EXHAUSTED.load(std::sync::atomic::Ordering::Relaxed) {
++    JIT_OOB.set(true);
++    if !JIT_EXHAUSTED.get() {
+         record_jit_diagnosis(format!(
+             "cranelift JIT cell access outside the canonical arena: {width}-byte access at offset {at}, image length {arena_len} byte(s)"
+         ));
+@@ -6151,12 +6120,14 @@
+     let mark = usize::try_from(mark).ok();
+     let reset = with_jit_arena(|arena| match mark {
+         Some(mark) if mark <= arena.len() => {
+-            if cfg!(test) || JIT_ARENA_TELEMETRY_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+-            {
++            if cfg!(test) || JIT_ARENA_TELEMETRY_ENABLED.get() {
+                 let reclaimed = arena.len() - mark;
+-                JIT_ARENA_RESET_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+-                JIT_ARENA_RECLAIMED_BYTES
+-                    .fetch_add(reclaimed as u64, std::sync::atomic::Ordering::Relaxed);
++                JIT_ARENA_RESET_COUNT.set(JIT_ARENA_RESET_COUNT.get().wrapping_add(1));
++                JIT_ARENA_RECLAIMED_BYTES.set(
++                    JIT_ARENA_RECLAIMED_BYTES
++                        .get()
++                        .wrapping_add(reclaimed as u64),
++                );
+             }
+             arena.truncate(mark);
+             true
+@@ -6166,7 +6137,7 @@
+             false
+         }
+     });
+-    if reset && JIT_ARENA_SITE_PROFILE_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
++    if reset && JIT_ARENA_SITE_PROFILE_ENABLED.get() {
+         reset_jit_arena_site_profile(mark.expect("valid reset mark"));
+     }
+ }
+@@ -6536,20 +6507,20 @@
+         let arena_telemetry = std::env::var_os("MNCS_CRANELIFT_ARENA_TELEMETRY").is_some();
+         let arena_site_profile = std::env::var_os("MNCS_CRANELIFT_ARENA_SITE_PROFILE").is_some();
+         if arena_telemetry {
+-            JIT_ARENA_PEAK_BYTES.store(0, std::sync::atomic::Ordering::Relaxed);
+-            JIT_ARENA_ALLOCATED_BYTES.store(0, std::sync::atomic::Ordering::Relaxed);
+-            JIT_ARENA_RESET_COUNT.store(0, std::sync::atomic::Ordering::Relaxed);
+-            JIT_ARENA_RECLAIMED_BYTES.store(0, std::sync::atomic::Ordering::Relaxed);
+-            JIT_ARENA_TELEMETRY_ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
++            JIT_ARENA_PEAK_BYTES.set(0);
++            JIT_ARENA_ALLOCATED_BYTES.set(0);
++            JIT_ARENA_RESET_COUNT.set(0);
++            JIT_ARENA_RECLAIMED_BYTES.set(0);
++            JIT_ARENA_TELEMETRY_ENABLED.set(true);
+             with_jit_arena(|arena| {
+-                JIT_ARENA_PEAK_BYTES.fetch_max(arena.len(), std::sync::atomic::Ordering::Relaxed);
++                JIT_ARENA_PEAK_BYTES.set(JIT_ARENA_PEAK_BYTES.get().max(arena.len()));
+             });
+         }
+         if arena_site_profile {
+-            if let Ok(mut spans) = JIT_ARENA_SITE_SPANS.lock() {
++            JIT_ARENA_SITE_SPANS.with_borrow_mut(|spans| {
+                 spans.clear();
+-            }
+-            JIT_ARENA_SITE_PROFILE_ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
++            });
++            JIT_ARENA_SITE_PROFILE_ENABLED.set(true);
+         }
+         // Module symbols follow the native-symbol rule (`fn main` is
+         // defined as `mncs_main`); the request carries the MNCS name.
+@@ -6660,19 +6631,17 @@
+         }
+         if arena_telemetry {
+             let final_bytes = with_jit_arena(|arena| arena.len());
+-            let peak_bytes = JIT_ARENA_PEAK_BYTES.load(std::sync::atomic::Ordering::Relaxed);
+-            let allocated_bytes =
+-                JIT_ARENA_ALLOCATED_BYTES.load(std::sync::atomic::Ordering::Relaxed);
+-            let reclaimed_bytes =
+-                JIT_ARENA_RECLAIMED_BYTES.load(std::sync::atomic::Ordering::Relaxed);
+-            let resets = JIT_ARENA_RESET_COUNT.load(std::sync::atomic::Ordering::Relaxed);
+-            JIT_ARENA_TELEMETRY_ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
++            let peak_bytes = JIT_ARENA_PEAK_BYTES.get();
++            let allocated_bytes = JIT_ARENA_ALLOCATED_BYTES.get();
++            let reclaimed_bytes = JIT_ARENA_RECLAIMED_BYTES.get();
++            let resets = JIT_ARENA_RESET_COUNT.get();
++            JIT_ARENA_TELEMETRY_ENABLED.set(false);
+             eprintln!(
+                 "MNCS_CRANELIFT_ARENA_TELEMETRY export={symbol} peak_live_bytes={peak_bytes} allocated_bytes={allocated_bytes} reclaimed_bytes={reclaimed_bytes} resets={resets} final_bytes={final_bytes} arena_cap_bytes={CRANELIFT_ARENA_BYTES}"
+             );
+         }
+         if arena_site_profile {
+-            JIT_ARENA_SITE_PROFILE_ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
++            JIT_ARENA_SITE_PROFILE_ENABLED.set(false);
+             eprintln!(
+                 "MNCS_CRANELIFT_ARENA_SITE_PROFILE export={symbol} {}",
+                 jit_arena_site_profile_report()
+@@ -6871,7 +6840,6 @@
+                 return execution_failure(result, ExecutionStatus::InvalidRequest, reason);
+             }
+         };
+-        let _arena_guard = JIT_REQUEST.lock().expect("JIT request lock");
+         if let Some(image) = &arena_image {
+             with_jit_arena(|arena| {
+                 arena.clear();
+@@ -6912,9 +6880,9 @@
+                 // Same attribution as the one-shot path (WEB-P-012):
+                 // exhaustion reports bytes with BudgetExhausted, wild
+                 // accesses fail closed, and no observation goes unattributed.
+-                if JIT_OOB.load(std::sync::atomic::Ordering::Relaxed) {
++                if JIT_OOB.get() {
+                     let diagnosis = take_jit_diagnosis();
+-                    if JIT_EXHAUSTED.load(std::sync::atomic::Ordering::Relaxed) {
++                    if JIT_EXHAUSTED.get() {
+                         return execution_failure(
+                             result,
+                             ExecutionStatus::BudgetExhausted,
+@@ -6992,6 +6960,53 @@
+ }
+
+ #[cfg(test)]
++#[test]
++fn jit_arenas_overlap_and_isolate_failures() {
++    use std::sync::mpsc;
++    use std::time::Duration;
++    clear_jit_failure_state();
++    JIT_ARENA_ALLOCATED_BYTES.set(0);
++    JIT_ARENA_SITE_PROFILE_ENABLED.set(true);
++    JIT_ARENA_SITE_SPANS.with_borrow_mut(Vec::clear);
++    with_jit_arena(Vec::clear);
++    assert_eq!(host_cell_alloc_for_site(8, 11), 0);
++    let (send, receive) = mpsc::channel();
++    let worker = with_jit_arena(|arena| {
++        arena[0] = 123;
++        let worker = std::thread::spawn(move || {
++            JIT_ARENA_SITE_PROFILE_ENABLED.set(true);
++            assert_eq!(host_cell_alloc_for_site(16, 22), 0);
++            assert_eq!(host_cell_alloc(u64::MAX), u64::MAX);
++            assert!(JIT_EXHAUSTED.get());
++            assert!(
++                take_jit_diagnosis()
++                    .unwrap()
++                    .contains("MNCS_RSRC_EXHAUSTED")
++            );
++            assert_eq!(JIT_ARENA_ALLOCATED_BYTES.get(), 16);
++            JIT_ARENA_SITE_SPANS.with_borrow(|spans| assert_eq!(spans[0].site, 22));
++            send.send(()).unwrap();
++        });
++        // The worker must finish its arena operations before this borrow ends.
++        receive
++            .recv_timeout(Duration::from_secs(10))
++            .expect("overlapping JIT arenas");
++        assert_eq!(arena[0], 123);
++        assert_eq!(arena.len(), 8);
++        worker
++    });
++    worker.join().unwrap();
++    assert!(!JIT_EXHAUSTED.get());
++    assert!(take_jit_diagnosis().is_none());
++    assert_eq!(JIT_ARENA_ALLOCATED_BYTES.get(), 8);
++    JIT_ARENA_SITE_SPANS.with_borrow(|spans| {
++        assert_eq!(spans.len(), 1);
++        assert_eq!(spans[0].site, 11);
++    });
++    JIT_ARENA_SITE_PROFILE_ENABLED.set(false);
++}
++
++#[cfg(test)]
+ mod slot_range_tests {
+     use super::slot_range;
+
+@@ -7112,7 +7127,6 @@
+
+     #[test]
+     fn jit_call_regions_reclaim_temporaries_and_rebase_nested_results() {
+-        let _guard = JIT_CELL_TEST_LOCK.lock().expect("JIT test lock");
+         let integer = ScalarTy::Int(IntegerType {
+             bits: 64,
+             signed: false,
+@@ -7243,8 +7257,8 @@
+         assert_eq!(status, ExecutionStatus::Returned);
+         assert_eq!(returned, 42);
+         assert_eq!(with_jit_arena(|arena| arena.len()), 16);
+-        assert!(!JIT_OOB.load(std::sync::atomic::Ordering::Relaxed));
+-        assert!(!JIT_EXHAUSTED.load(std::sync::atomic::Ordering::Relaxed));
++        assert!(!JIT_OOB.get());
++        assert!(!JIT_EXHAUSTED.get());
+
+         if let Some(linker) = crate::native::probe_clang().or_else(crate::native::probe_gcc) {
+             let object = aot_object_bytes_with_call_regions(&scalar, &copy_shapes, true)
+@@ -7268,7 +7282,6 @@
+
+     #[test]
+     fn jit_call_regions_preserve_cell_results_passed_to_later_calls() {
+-        let _guard = JIT_CELL_TEST_LOCK.lock().expect("JIT test lock");
+         let integer = ScalarTy::Int(IntegerType {
+             bits: 64,
+             signed: false,
+@@ -7361,13 +7374,12 @@
+         assert_eq!(status, ExecutionStatus::Returned);
+         assert_eq!(returned, 42);
+         assert_eq!(with_jit_arena(|arena| arena.len()), 8);
+-        assert!(!JIT_OOB.load(std::sync::atomic::Ordering::Relaxed));
+-        assert!(!JIT_EXHAUSTED.load(std::sync::atomic::Ordering::Relaxed));
++        assert!(!JIT_OOB.get());
++        assert!(!JIT_EXHAUSTED.get());
+     }
+
+     #[test]
+     fn jit_call_regions_reclaim_dead_unsupported_cell_results() {
+-        let _guard = JIT_CELL_TEST_LOCK.lock().expect("JIT test lock");
+         let integer = ScalarTy::Int(IntegerType {
+             bits: 64,
+             signed: false,
+@@ -7425,10 +7437,10 @@
+             promise_decisions: Vec::new(),
+         };
+
+-        JIT_ARENA_PEAK_BYTES.store(0, std::sync::atomic::Ordering::Relaxed);
+-        JIT_ARENA_ALLOCATED_BYTES.store(0, std::sync::atomic::Ordering::Relaxed);
+-        JIT_ARENA_RESET_COUNT.store(0, std::sync::atomic::Ordering::Relaxed);
+-        JIT_ARENA_RECLAIMED_BYTES.store(0, std::sync::atomic::Ordering::Relaxed);
++        JIT_ARENA_PEAK_BYTES.set(0);
++        JIT_ARENA_ALLOCATED_BYTES.set(0);
++        JIT_ARENA_RESET_COUNT.set(0);
++        JIT_ARENA_RECLAIMED_BYTES.set(0);
+         clear_jit_failure_state();
+         with_jit_arena(|arena| arena.clear());
+
+@@ -7439,23 +7451,13 @@
+         assert_eq!(status, ExecutionStatus::Returned);
+         assert_eq!(returned, 7);
+         assert_eq!(with_jit_arena(|arena| arena.len()), 0);
+-        assert_eq!(
+-            JIT_ARENA_ALLOCATED_BYTES.load(std::sync::atomic::Ordering::Relaxed),
+-            64
+-        );
+-        assert_eq!(
+-            JIT_ARENA_RECLAIMED_BYTES.load(std::sync::atomic::Ordering::Relaxed),
+-            64
+-        );
+-        assert_eq!(
+-            JIT_ARENA_RESET_COUNT.load(std::sync::atomic::Ordering::Relaxed),
+-            1
+-        );
++        assert_eq!(JIT_ARENA_ALLOCATED_BYTES.get(), 64);
++        assert_eq!(JIT_ARENA_RECLAIMED_BYTES.get(), 64);
++        assert_eq!(JIT_ARENA_RESET_COUNT.get(), 1);
+     }
+
+     #[test]
+     fn jit_call_regions_preserve_live_unsupported_cell_results() {
+-        let _guard = JIT_CELL_TEST_LOCK.lock().expect("JIT test lock");
+         let integer = ScalarTy::Int(IntegerType {
+             bits: 64,
+             signed: false,
+@@ -7519,13 +7521,12 @@
+         assert_eq!(status, ExecutionStatus::Returned);
+         assert_eq!(returned, 42);
+         assert_eq!(with_jit_arena(|arena| arena.len()), 8);
+-        assert!(!JIT_OOB.load(std::sync::atomic::Ordering::Relaxed));
+-        assert!(!JIT_EXHAUSTED.load(std::sync::atomic::Ordering::Relaxed));
++        assert!(!JIT_OOB.get());
++        assert!(!JIT_EXHAUSTED.get());
+     }
+
+     #[test]
+     fn jit_call_regions_reclaim_opaque_results_borrowed_from_the_caller() {
+-        let _guard = JIT_CELL_TEST_LOCK.lock().expect("JIT test lock");
+         let integer = ScalarTy::Int(IntegerType {
+             bits: 64,
+             signed: false,
+@@ -7584,10 +7585,10 @@
+             promise_decisions: Vec::new(),
+         };
+
+-        JIT_ARENA_PEAK_BYTES.store(0, std::sync::atomic::Ordering::Relaxed);
+-        JIT_ARENA_ALLOCATED_BYTES.store(0, std::sync::atomic::Ordering::Relaxed);
+-        JIT_ARENA_RESET_COUNT.store(0, std::sync::atomic::Ordering::Relaxed);
+-        JIT_ARENA_RECLAIMED_BYTES.store(0, std::sync::atomic::Ordering::Relaxed);
++        JIT_ARENA_PEAK_BYTES.set(0);
++        JIT_ARENA_ALLOCATED_BYTES.set(0);
++        JIT_ARENA_RESET_COUNT.set(0);
++        JIT_ARENA_RECLAIMED_BYTES.set(0);
+         clear_jit_failure_state();
+         with_jit_arena(|arena| arena.clear());
+         let mut session = JitSession::new(&scalar, &BTreeMap::new()).expect("build JIT");
+@@ -7597,29 +7598,19 @@
+         assert_eq!(status, ExecutionStatus::Returned);
+         assert_eq!(returned, 42);
+         assert_eq!(with_jit_arena(|arena| arena.len()), 8);
+-        assert_eq!(
+-            JIT_ARENA_ALLOCATED_BYTES.load(std::sync::atomic::Ordering::Relaxed),
+-            72
+-        );
+-        assert_eq!(
+-            JIT_ARENA_RECLAIMED_BYTES.load(std::sync::atomic::Ordering::Relaxed),
+-            64
+-        );
+-        assert_eq!(
+-            JIT_ARENA_RESET_COUNT.load(std::sync::atomic::Ordering::Relaxed),
+-            1
+-        );
+-        assert!(!JIT_OOB.load(std::sync::atomic::Ordering::Relaxed));
+-        assert!(!JIT_EXHAUSTED.load(std::sync::atomic::Ordering::Relaxed));
++        assert_eq!(JIT_ARENA_ALLOCATED_BYTES.get(), 72);
++        assert_eq!(JIT_ARENA_RECLAIMED_BYTES.get(), 64);
++        assert_eq!(JIT_ARENA_RESET_COUNT.get(), 1);
++        assert!(!JIT_OOB.get());
++        assert!(!JIT_EXHAUSTED.get());
+     }
+
+     #[test]
+     fn recursive_call_region_clone_reclaims_unreachable_cells_and_shares_caller_tail() {
+-        let _guard = JIT_CELL_TEST_LOCK.lock().expect("JIT test lock");
+-        JIT_ARENA_ALLOCATED_BYTES.store(0, std::sync::atomic::Ordering::Relaxed);
+-        JIT_ARENA_RESET_COUNT.store(0, std::sync::atomic::Ordering::Relaxed);
+-        JIT_ARENA_RECLAIMED_BYTES.store(0, std::sync::atomic::Ordering::Relaxed);
+-        JIT_ARENA_SITE_PROFILE_ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
++        JIT_ARENA_ALLOCATED_BYTES.set(0);
++        JIT_ARENA_RESET_COUNT.set(0);
++        JIT_ARENA_RECLAIMED_BYTES.set(0);
++        JIT_ARENA_SITE_PROFILE_ENABLED.set(false);
+         clear_jit_failure_state();
+
+         let shape = crate::lower::CellGraphShape {
+@@ -7658,24 +7649,14 @@
+         assert_eq!(host_slot_load64(24), 32);
+         assert_eq!(host_slot_load64(32), 456);
+         assert_eq!(host_slot_load64(40), 0);
+-        assert_eq!(
+-            JIT_ARENA_ALLOCATED_BYTES.load(std::sync::atomic::Ordering::Relaxed),
+-            32
+-        );
+-        assert_eq!(
+-            JIT_ARENA_RECLAIMED_BYTES.load(std::sync::atomic::Ordering::Relaxed),
+-            48
+-        );
+-        assert_eq!(
+-            JIT_ARENA_RESET_COUNT.load(std::sync::atomic::Ordering::Relaxed),
+-            1
+-        );
++        assert_eq!(JIT_ARENA_ALLOCATED_BYTES.get(), 32);
++        assert_eq!(JIT_ARENA_RECLAIMED_BYTES.get(), 48);
++        assert_eq!(JIT_ARENA_RESET_COUNT.get(), 1);
+     }
+
+     #[test]
+     fn recursive_call_region_clone_preserves_finite_and_lane_graphs() {
+-        let _guard = JIT_CELL_TEST_LOCK.lock().expect("JIT test lock");
+-        JIT_ARENA_SITE_PROFILE_ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
++        JIT_ARENA_SITE_PROFILE_ENABLED.set(false);
+         clear_jit_failure_state();
+
+         let shape = crate::lower::CellGraphShape {
+@@ -7794,13 +7775,12 @@
+         assert_ne!(second, 144);
+         assert_eq!(host_slot_load64(first as u64), 42);
+         assert_eq!(host_slot_load64(second as u64), 84);
+-        assert!(!JIT_OOB.load(std::sync::atomic::Ordering::Relaxed));
+-        assert!(!JIT_EXHAUSTED.load(std::sync::atomic::Ordering::Relaxed));
++        assert!(!JIT_OOB.get());
++        assert!(!JIT_EXHAUSTED.get());
+     }
+
+     #[test]
+     fn jit_recursive_call_copy_resolves_colliding_nominal_names_by_identity() {
+-        let _guard = JIT_CELL_TEST_LOCK.lock().expect("JIT test lock");
+         let target_identity = id("test.Node");
+         let program = mncs_model::Program {
+             schema_version: mncs_model::SUPPORTED_SCHEMA_VERSION.to_owned(),
+@@ -7946,8 +7926,8 @@
+         assert_eq!(returned, 16);
+         assert_eq!(with_jit_arena(|arena| arena.len()), 24);
+         assert_eq!(host_slot_load32(16), 0);
+-        assert!(!JIT_OOB.load(std::sync::atomic::Ordering::Relaxed));
+-        assert!(!JIT_EXHAUSTED.load(std::sync::atomic::Ordering::Relaxed));
++        assert!(!JIT_OOB.get());
++        assert!(!JIT_EXHAUSTED.get());
+     }
+ }
+
+@@ -8280,17 +8260,16 @@
+     }
+
+     fn reset_arena_metrics() {
+-        JIT_ARENA_PEAK_BYTES.store(0, std::sync::atomic::Ordering::Relaxed);
+-        JIT_ARENA_ALLOCATED_BYTES.store(0, std::sync::atomic::Ordering::Relaxed);
+-        JIT_ARENA_RESET_COUNT.store(0, std::sync::atomic::Ordering::Relaxed);
+-        JIT_ARENA_RECLAIMED_BYTES.store(0, std::sync::atomic::Ordering::Relaxed);
++        JIT_ARENA_PEAK_BYTES.set(0);
++        JIT_ARENA_ALLOCATED_BYTES.set(0);
++        JIT_ARENA_RESET_COUNT.set(0);
++        JIT_ARENA_RECLAIMED_BYTES.set(0);
+         clear_jit_failure_state();
+         with_jit_arena(|arena| arena.clear());
+     }
+
+     #[test]
+     fn jit_bounded_loop_reclaims_carried_cells_and_preserves_result() {
+-        let _guard = JIT_CELL_TEST_LOCK.lock().expect("JIT test lock");
+         let (scalar, shapes) = loop_module();
+         let function = &scalar.functions[0];
+         let plan = plan_scalar_loop_regions(function, &shapes);
+@@ -8309,13 +8288,13 @@
+             .expect("execute bounded-loop regression");
+         assert_eq!(status, ExecutionStatus::Returned);
+         assert_eq!(returned, 1_024);
+-        assert!(!JIT_OOB.load(std::sync::atomic::Ordering::Relaxed));
+-        assert!(!JIT_EXHAUSTED.load(std::sync::atomic::Ordering::Relaxed));
+-
+-        let peak = JIT_ARENA_PEAK_BYTES.load(std::sync::atomic::Ordering::Relaxed);
+-        let allocated = JIT_ARENA_ALLOCATED_BYTES.load(std::sync::atomic::Ordering::Relaxed);
+-        let resets = JIT_ARENA_RESET_COUNT.load(std::sync::atomic::Ordering::Relaxed);
+-        let reclaimed = JIT_ARENA_RECLAIMED_BYTES.load(std::sync::atomic::Ordering::Relaxed);
++        assert!(!JIT_OOB.get());
++        assert!(!JIT_EXHAUSTED.get());
++
++        let peak = JIT_ARENA_PEAK_BYTES.get();
++        let allocated = JIT_ARENA_ALLOCATED_BYTES.get();
++        let resets = JIT_ARENA_RESET_COUNT.get();
++        let reclaimed = JIT_ARENA_RECLAIMED_BYTES.get();
+         assert_eq!(resets, 1_024);
+         assert!(peak <= 24 * 1_024, "peak arena usage was {peak} bytes");
+         assert!(allocated >= 16 * 1024 * 1024, "allocated {allocated} bytes");
+@@ -8331,7 +8310,6 @@
+
+     #[test]
+     fn jit_reuses_unique_sequence_replace_cells_inside_bounded_loops() {
+-        let _guard = JIT_CELL_TEST_LOCK.lock().expect("JIT test lock");
+         let scalar = sequence_replace_loop_module();
+         let function = &scalar.functions[0];
+         let reusable = scalar_sequence_replace_reuse_sources(function);
+@@ -8353,9 +8331,8 @@
+             .call("mncs_sequence_replace_reuse_regression", &[], 0)
+             .expect("execute copy-per-update baseline");
+         let baseline_elapsed = baseline_started.elapsed();
+-        let baseline_peak = JIT_ARENA_PEAK_BYTES.load(std::sync::atomic::Ordering::Relaxed);
+-        let baseline_allocated =
+-            JIT_ARENA_ALLOCATED_BYTES.load(std::sync::atomic::Ordering::Relaxed);
++        let baseline_peak = JIT_ARENA_PEAK_BYTES.get();
++        let baseline_allocated = JIT_ARENA_ALLOCATED_BYTES.get();
+         assert_eq!(baseline_status, ExecutionStatus::Returned);
+         assert_eq!(baseline_value, 7);
+
+@@ -8373,9 +8350,8 @@
+             .call("mncs_sequence_replace_reuse_regression", &[], 0)
+             .expect("execute owned-cell reuse path");
+         let optimized_elapsed = optimized_started.elapsed();
+-        let optimized_peak = JIT_ARENA_PEAK_BYTES.load(std::sync::atomic::Ordering::Relaxed);
+-        let optimized_allocated =
+-            JIT_ARENA_ALLOCATED_BYTES.load(std::sync::atomic::Ordering::Relaxed);
++        let optimized_peak = JIT_ARENA_PEAK_BYTES.get();
++        let optimized_allocated = JIT_ARENA_ALLOCATED_BYTES.get();
+         assert_eq!(optimized_status, ExecutionStatus::Returned);
+         assert_eq!(optimized_value, baseline_value);
+         assert_eq!(optimized_allocated, 32 * 8);

@@ -1716,8 +1716,12 @@ cargo test --locked -p mncs-codegen --test digest_session
 The [JIT patch](jit-digest.patch) binds each call site to the compiled
 module's capability and operation identity. One-shot and retained calls
 install fresh thread-local authority and drain effects on success or
-failure. The JIT serializes access to its process-wide arena from argument
-installation through result decoding. It reads at most 64 byte slots and
+failure. The [JIT arena patch](thread-arenas.patch) gives each executing
+thread a separate arena, failure state, diagnostic and allocation profile.
+Independent sessions can execute concurrently. Each thread may retain its
+peak arena capacity until it exits. Site labels and graph definitions remain
+shared so compiled identifiers have the same meaning across threads.
+The provider reads at most 64 byte slots and
 allocates 32 result slots. The grant checks and SHA-256 provider are shared
 with C11 and LLVM.
 
