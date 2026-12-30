@@ -871,6 +871,17 @@ but can round to zero even for nonzero inputs. Its reciprocal therefore
 still needs a check. These rules require the same SSA operand on both
 sides for the correlated cases.
 
+A successful scale also limits the magnitude of its input. For example,
+after `x * 4.0` succeeds, `x * 2.0` is finite. For products the compiler
+uses the smallest possible factor magnitude. For division it uses the
+largest divisor magnitude. Squaring and doubling use the same input on
+both sides. A bounded search over nonnegative binary64 bit patterns finds
+the last finite result using the actual rounded operation. This leaves
+the original overflow check in place. A possible zero multiplier gives
+no tighter input bound. The argument reader uses round-trip JSON number
+parsing so the decimal for half the largest finite binary64 stays distinct
+from the next larger number, whose double overflows.
+
 When only some endpoint calculations overflow, the normal successor
 retains the finite portion of the result range. For example, if `v >= 1.0`,
 `v * 2.0` still needs an overflow check, but every successful product lies

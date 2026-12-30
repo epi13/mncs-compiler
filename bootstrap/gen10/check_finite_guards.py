@@ -28,6 +28,10 @@ if verification.returncode != 1 or Counter(
     raise SystemExit("Expected unresolved guards and matching evidence")
 
 expected = {
+    **{f"prior_{name}": ["UNKNOWN", "PASS"]
+       for name in ("scale", "reverse", "divide", "square", "sum", "choice")},
+    **{f"prior_{name}": ["UNKNOWN", "UNKNOWN"]
+       for name in ("larger", "zero", "other", "mixed")},
     "cosine_identity": ["UNKNOWN", "PASS", "PASS"],
     "sine_identity": ["UNKNOWN", "PASS", "PASS", "PASS", "PASS", "PASS"],
     "sine_trap": ["UNKNOWN", "PASS", "UNKNOWN"],
@@ -140,6 +144,24 @@ with tempfile.TemporaryDirectory() as directory:
     args = Path(directory) / "args.json"
     results = traps = 0
     for name, value, answer in [
+        # These neighboring values must stay distinct through the typed
+        # JSON argument path. Doubling only the second one overflows.
+        ("passthrough", sys.float_info.max / 2, sys.float_info.max / 2),
+        ("passthrough", 2.0 ** 1023, 2.0 ** 1023),
+        ("passthrough", -sys.float_info.max / 2, -sys.float_info.max / 2),
+        ("prior_scale", sys.float_info.max / 4, sys.float_info.max / 2),
+        ("prior_scale", -0.0, -0.0),
+        ("prior_scale", 2.0 ** 1022, None),
+        ("prior_reverse", -5e-324, -1.5e-323),
+        ("prior_reverse", sys.float_info.max, None),
+        ("prior_divide", -sys.float_info.max / 4, -sys.float_info.max),
+        ("prior_divide", -(2.0 ** 1022), None),
+        ("prior_square", -5e-324, -1e-323),
+        ("prior_square", 2.0 ** 512, None),
+        ("prior_sum", sys.float_info.max / 2, sys.float_info.max),
+        ("prior_sum", 2.0 ** 1023, None),
+        ("prior_larger", sys.float_info.max / 2, None),
+        ("prior_zero", sys.float_info.max, None),
         ("positive_product", 2.0, 0.25),
         ("cosine_identity", -0.0, 1.0),
         ("sine_identity", 1.0e308, 1.0),
@@ -228,10 +250,17 @@ with tempfile.TemporaryDirectory() as directory:
         call = json.loads(result.stdout)["call"]
         if answer is None:
             traps += 1
+            operation = "float div"
+            if name == "prior_sum":
+                operation = "float add"
+            elif name in ("prior_scale", "prior_reverse", "prior_square", "prior_larger",
+                          "prior_zero", "double_return", "positive_product", "square_overflow",
+                          "still_overflows", "compared_overflow", "checked_square", "checked_scale_overflow"):
+                operation = "float mul"
             if (
                 result.returncode != 1
                 or call["status"] != "runtime_failure"
-                or ("float mul" if name in ("double_return", "positive_product", "square_overflow", "still_overflows", "compared_overflow", "checked_square", "checked_scale_overflow") else "float div") not in call["failure_reason"]
+                or operation not in call["failure_reason"]
             ):
                 raise SystemExit(f"Missing {name} trap {call}")
         elif result.returncode or call["returned"][0]["float"][
@@ -424,3 +453,32 @@ with tempfile.TemporaryDirectory() as tmp:
             else:
                 assert result["float"]["bits"] == struct.unpack(">Q", struct.pack(">d", answer))[0], result
 print("Verified compound numeric guards, five exact results and four retained traps")
+
+# A weaker initial scale can leave inputs that overflow the second.
+# Check both sides of each power-of-two threshold, including division.
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / "scale_limits.mncs"
+    functions, expected = [], {}
+    for exponent in (1, 2, 8, 32):
+        for operator in ("mul", "div"):
+            for shift in (-1, 0, 1):
+                name = f"{operator}_{exponent}_{shift + 1}"
+                first = (f"x * {2.0 ** exponent}" if operator == "mul"
+                         else f"x / {2.0 ** -exponent:.32f}")
+                second = 2.0 ** (exponent + shift)
+                functions.append(f"""
+fn {name}(x: f64) -> (result: f64) {{
+    let checked: f64 = {first};
+    return x * {second};
+}}
+""")
+                expected[name] = Counter(["UNKNOWN", "PASS" if shift <= 0 else "UNKNOWN"])
+    path.write_text("mncs 0.19;\nmodule proofs.scale_limits;\n" + "".join(functions))
+    rows = json.loads(subprocess.check_output([cli, "obligations", path], timeout=120))["obligations"]
+    for row in rows:
+        if "float-finite:" in row["identity"]:
+            name = row["subject"].split("::")[1]
+            assert bool(row.get("fallback")) == (row["status"] == "UNKNOWN"), row
+            expected[name][row["status"]] -= 1
+    assert all(not any(counts.values()) for counts in expected.values()), expected
+print("Verified 24 neighboring multiplication and division scale cases")

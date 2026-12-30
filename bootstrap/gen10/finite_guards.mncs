@@ -348,3 +348,46 @@ fn sine_trap(x: f64) -> (result: f64) {
 fn mixed_cosine(x: f64) -> (result: f64) {
     return 1.0 / cos(select(x > 0.0, x, 0.0));
 }
+
+fn prior_scale(x: f64) -> (result: f64) {
+    let checked: f64 = x * 4.0;
+    return x * 2.0;
+}
+fn prior_reverse(x: f64) -> (result: f64) {
+    let checked: f64 = -3.0 * x;
+    return x * 3.0;
+}
+fn prior_divide(x: f64) -> (result: f64) {
+    let checked: f64 = x / 0.25;
+    return x * 4.0;
+}
+fn prior_square(x: f64) -> (result: f64) {
+    let checked: f64 = x * x;
+    return x + x;
+}
+fn prior_sum(x: f64) -> (result: f64) {
+    let checked: f64 = x + x;
+    return 2.0 * x;
+}
+fn prior_larger(x: f64) -> (result: f64) {
+    let checked: f64 = x * 2.0;
+    return x * 3.0;
+}
+fn prior_zero(x: f64) -> (result: f64) {
+    let checked: f64 = x * 0.0;
+    return x * 2.0;
+}
+fn prior_other(x: f64, y: f64) -> (result: f64) {
+    let checked: f64 = x * 4.0;
+    return y * 2.0;
+}
+fn prior_choice(x: f64, flag: bool) -> (result: f64) {
+    let factor: f64 = select(flag, -4.0, 2.0);
+    let checked: f64 = x * factor;
+    return x * 2.0;
+}
+fn prior_mixed(x: f64, flag: bool) -> (result: f64) {
+    let factor: f64 = select(flag, 0.0, 2.0);
+    let checked: f64 = x * factor;
+    return x * 2.0;
+}

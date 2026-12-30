@@ -978,7 +978,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2859,4002 @@
+@@ -2248,3 +2859,4079 @@
          );
      }
  }
@@ -1615,6 +1615,45 @@
 +    returned.then_some(range)
 +}
 +
++// On the normal successor of a checked scale, the input magnitude
++// cannot exceed the last binary64 value that survives the weakest
++// possible scale. Search ordered positive bit patterns to account for
++// rounding at overflow, including non-power-of-two and subnormal scales.
++fn surviving_scale(input: FloatSet, operator: &str, scale: FloatSet, square: bool) -> FloatSet {
++    let factor = match operator {
++        "mul" if square => 0.0, // The candidate itself is the other factor.
++        "mul" => scale.0.into_iter().flatten().map(|(lo, hi)| {
++            if lo <= 0.0 && hi >= 0.0 { 0.0 } else { lo.abs().min(hi.abs()) }
++        }).fold(f64::MAX, f64::min),
++        "div" => scale.0.into_iter().flatten()
++            .map(|(lo, hi)| lo.abs().max(hi.abs())).fold(0.0, f64::max),
++        _ => return input,
++    };
++    if !square && (factor == 0.0 || binary64(operator, f64::MAX, factor).is_some()) {
++        return input;
++    }
++    let (mut good, mut bad) = (0, f64::MAX.to_bits());
++    while bad - good > 1 {
++        let mid = good + (bad - good) / 2;
++        let x = f64::from_bits(mid);
++        if binary64(operator, x, if square { x } else { factor }).is_some() {
++            good = mid;
++        } else {
++            bad = mid;
++        }
++    }
++    let limit = f64::from_bits(good);
++    let mut result = FloatSet::default();
++    for (lo, hi) in input.0.into_iter().flatten() {
++        let (lo, hi) = (lo.max(-limit), hi.min(limit));
++        if lo <= hi {
++            result.include((lo, hi));
++        }
++    }
++    // Do not manufacture an empty fact when no normal return is possible.
++    if result == FloatSet::default() { input } else { result }
++}
++
 +fn update_float_facts<'a>(
 +    op: &'a crate::BodyOperation,
 +    facts: &mut FloatFacts,
@@ -1687,6 +1726,22 @@
 +            // Neither signed zero can survive a checked division.
 +            if let Some(nonzero) = float_arm(*rhs, FloatSet::single((0.0, 0.0)), "ne", false, true) {
 +                *rhs = nonzero;
++            }
++        }
++        if !proved {
++            let (left, right) = (facts[a], facts[b]);
++            match operator.as_str() {
++                "mul" if a == b => *facts.get_mut(a).unwrap() = surviving_scale(left, "mul", right, true),
++                "mul" => {
++                    *facts.get_mut(a).unwrap() = surviving_scale(left, "mul", right, false);
++                    *facts.get_mut(b).unwrap() = surviving_scale(right, "mul", left, false);
++                }
++                "div" if a != b => *facts.get_mut(a).unwrap() = surviving_scale(left, "div", right, false),
++                "add" if a == b => {
++                    let two = FloatSet::single((2.0, 2.0));
++                    *facts.get_mut(a).unwrap() = surviving_scale(left, "mul", two, false);
++                }
++                _ => {}
 +            }
 +        }
 +        // Re-evaluate only for downstream uses, after both input checks
@@ -2085,6 +2140,28 @@
 +        let rounded = tiny.arithmetic("mul", FloatSet::single((0.5, 0.5))).unwrap();
 +        assert_eq!(one.arithmetic("div", choices.join(rounded)), None);
 +        assert_eq!(one.arithmetic("div", choices.join(tiny)), None);
++    }
++
++    #[test]
++    fn successful_scale_edges() {
++        let all = FloatSet::single((-f64::MAX, f64::MAX));
++        for (op, factor, square) in [
++            ("mul", 2.0, false), ("mul", -3.0, false), ("mul", f64::MAX, false),
++            ("div", 0.3, false), ("div", -f64::from_bits(1), false), ("mul", 0.0, true),
++        ] {
++            let scale = FloatSet::single((factor, factor));
++            let result = surviving_scale(all, op, scale, square);
++            let (lo, hi) = result.0[1].unwrap();
++            assert_eq!(lo, -hi);
++            for sign in [-1.0, 1.0] {
++                let edge = hi * sign;
++                let beyond = f64::from_bits(hi.to_bits() + 1) * sign;
++                assert!(binary64(op, edge, if square { edge } else { factor }).is_some());
++                assert!(binary64(op, beyond, if square { beyond } else { factor }).is_none());
++            }
++        }
++        assert_eq!(surviving_scale(all, "mul", FloatSet::single((-3., 3.)), false), all);
++        assert_eq!(surviving_scale(all, "div", FloatSet::single((0.1, 1.)), false), all);
 +    }
 +
 +    #[test]
@@ -5021,3 +5098,13 @@
              }
              AstStmt::BoundedIteration { .. } => {
                  self.elaborate_bounded_iteration(statement, env, diagnostics);
+--- a/crates/mncs-model/Cargo.toml
++++ b/crates/mncs-model/Cargo.toml
+@@ -10,6 +10,6 @@
+ [dependencies]
+ serde.workspace = true
+-serde_json.workspace = true
++serde_json = { workspace = true, features = ["float_roundtrip"] }
+ toml_edit.workspace = true
+ thiserror.workspace = true
+ sha2.workspace = true
