@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $env:GIT_TERMINAL_PROMPT='0'
 $root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$compilerRevision='4b1a61dd363eb2ddc595777090051a711def6dfc'
+$compilerRevision='6bb7d7e02cb5f3a9f2ff4d4f6031670104a5f6e1'
 $work=Join-Path $root ("build-" + $compilerRevision.Substring(0,7))
 New-Item -ItemType Directory -Force $work | Out-Null
 function Invoke-Checked([string]$Program,[string[]]$Arguments) {
@@ -28,12 +28,12 @@ Get-Snapshot mncs-stdlib 90eaa0c5a94355ab7f3ecaf46c0f93c79d62e4b0 @('library')
 Get-Snapshot mncs-test 312bb983067d60b160424fe5397e9a53b917dad5 @('native','native-applications','schemas','mncs-test.toml')
 Push-Location "$work\mncs-language"
 try {
-    foreach ($patch in 'windows-publication','owned-admission','paged-observation','application-stdin','static-proofs','native-call-files','native-cache-lock','inventory-closure','test-receipt','iteration-steps','literal-range','terminal','windows-file-sync','ordered-libraries','generic-span','module-constants','finite-default') {
+    foreach ($patch in 'windows-publication','owned-admission','paged-observation','application-stdin','static-proofs','native-call-files','native-cache-lock','inventory-closure','test-receipt','iteration-steps','literal-range','terminal','windows-file-sync','ordered-libraries','generic-span','prefix-view','module-constants','finite-default') {
         Invoke-Checked git @('-c','core.autocrlf=false','apply','--index',"$work\mncs-compiler\bootstrap\gen10\$patch.patch")
     }
     # The sparse Language index contains Cargo.toml, Cargo.lock, crates and library.
     $tree=Invoke-Checked git @('write-tree')
-    if ($tree -ne 'a24eee21fa226419d214fea9b7bb94c4ee2df5f3') {
+    if ($tree -ne 'e2e1f4630441490693978033bffbce0097a0b124') {
         throw "Unexpected patched Language tree: $tree"
     }
     if ($PrepareOnly) {
