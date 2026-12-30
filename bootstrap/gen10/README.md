@@ -644,6 +644,13 @@ an array of length 32. A length of 31 or a view with capacity 32 still
 requires a check. Grid offsets can use several earlier reads. Each proof
 records the checked accesses and the arithmetic that narrowed the offset.
 
+A successful read at a variable slot also supplies a minimum length for
+that same view within the block. For example, if `b[7 + (j & 3)]` succeeds,
+then `b` contains at least eight elements. A successful read of `a[i]`
+with capacity four now justifies `b[i * 2 + 1]`. Both reads are proof
+dependencies. A weaker later read does not discard the stronger minimum,
+and an unrelated view of the same capacity gains no length guarantee.
+
 For arithmetic across blocks, the compiler follows predecessors back to
 a successful check on each path. At a block parameter it follows the
 argument supplied by each incoming edge. This tracks the seed and each

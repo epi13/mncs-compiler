@@ -978,7 +978,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2859,3967 @@
+@@ -2248,3 +2859,3990 @@
          );
      }
  }
@@ -3597,6 +3597,7 @@
 +        Some(dependencies)
 +    };
 +    if !view {
++        let mut witness: Option<(i128, &crate::BodyOperation)> = None;
 +        // The earlier instruction must have succeeded on this visit to
 +        // the block. A view capacity only bounds its length from above,
 +        // so a different destination must have an exact length.
@@ -3612,6 +3613,15 @@
 +            }
 +            let same = base == sequence || (matches!(prior.kind, SequenceReplace { .. })
 +                && matches!(prior.results.as_slice(), [value] if value.id == *sequence));
++            if same && matches!(bound, crate::SequenceBound::UpTo(_)) {
++                // A slot in [lo, hi] establishes length >= lo + 1, even
++                // when the actual slot varies between block visits.
++                let floor = ranges.get(slot).filter(|&&(lo, hi)| 0 <= lo && lo <= hi)
++                    .map_or(0, |&(lo, _)| lo);
++                if witness.is_none_or(|(best, _)| floor > best) {
++                    witness = Some((floor, prior));
++                }
++            }
 +            let fits = matches!((prior_bound, bound),
 +                (crate::SequenceBound::Exact(n) | crate::SequenceBound::UpTo(n),
 +                 crate::SequenceBound::Exact(m)) if n <= m);
@@ -3627,16 +3637,29 @@
 +                return Some(dependencies);
 +            }
 +        }
-+        // A different exact array can hold a scaled or otherwise derived
-+        // offset. A view capacity never establishes its current length.
-+        if matches!(bound, crate::SequenceBound::Exact(_))
-+            && !index_fits(bound, ranges.get(index).copied())
-+        {
-+            if let Some(proof) = derived_index_evidence(
++        // Exact arrays supply their own length. For a view, use only a
++        // lower bound witnessed by a successful access on this visit.
++        // Neither a capacity nor a check on a sibling view suffices.
++        let covers = |range: Option<(i128, i128)>| match bound {
++            crate::SequenceBound::Exact(_) => index_fits(bound, range),
++            crate::SequenceBound::UpTo(_) => witness.is_some_and(|(floor, _)|
++                range.is_some_and(|(lo, hi)| 0 <= lo && lo <= hi && hi <= floor)),
++            _ => false,
++        };
++        let current = ranges.get(index).copied();
++        if covers(current) {
++            if let Some((_, prior)) = witness {
++                return Some(vec![prior.identity(namespace, function, &use_block.id)]);
++            }
++        } else if witness.is_some() || matches!(bound, crate::SequenceBound::Exact(_)) {
++            if let Some(mut proof) = derived_index_evidence(
 +                use_block, operation_index, std::slice::from_ref(index), ranges,
 +                sequences, namespace, function,
-+                |facts| index_fits(bound, facts.get(index).copied()),
++                |facts| covers(facts.get(index).copied()),
 +            ) {
++                if let Some((_, prior)) = witness {
++                    proof.push(prior.identity(namespace, function, &use_block.id));
++                }
 +                return Some(proof);
 +            }
 +        }

@@ -298,3 +298,41 @@ fn {name}(a: [u64; up_to {cap}], b: {target}, i: u64) -> (result: {target if wri
 
 derived_access_limits()
 print("Verified ten exact read/update lengths and ten one-short controls")
+
+# The later b[1] check is weaker than the variable-length witness and
+# must not replace it in the proof of the scaled access.
+check("view_witness",
+      dict(floor=[None, [0]], short=[None, None], sibling=[None, None],
+           lookup=[None, None, [1], [0, 1]], under=[None, None, None],
+           skipped=[None, None], wrapped=[None, None]),
+      dict(ok=4, scaled=11, missing=None, edge=None, foreign=None, tiny=None,
+           bypass=None, wrap=None))
+print("Verified 17 view obligations, two results and six retained traps")
+
+
+def view_limits():
+    # Enumerate all actual lengths and all possible masked operands.
+    # The first access must succeed before it can justify the second.
+    functions = []
+    expected = {}
+    for floor in range(8):
+        for mask in range(8):
+            name = f"window_{floor}_{mask}"
+            safe = all((j & mask) < length for length in range(12)
+                       for i in range(4) if floor + (i & 3) < length
+                       for j in range(8))
+            expected[name] = [None, [0] if safe else None]
+            functions.append(f"""
+fn {name}(a: [u64; up_to 11], i: u64, j: u64) -> (result: u64) {{
+    let x: u64 = a[{floor} + (i & 3)];
+    return x +% a[j & {mask}];
+}}
+""")
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "view_limits.mncs"
+        path.write_text("mncs 0.19;\nmodule proofs.view_limits;\n" + "".join(functions))
+        check("view_limits", expected, {}, source=path)
+
+
+view_limits()
+print("Verified 64 view range pairs against every possible length and masked operand")

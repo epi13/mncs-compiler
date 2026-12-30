@@ -1,0 +1,42 @@
+mncs 0.19;
+module proofs.view_witness;
+
+fn floor(a: [u64; up_to 16], i: u64, j: u64) -> (result: u64) {
+    let x: u64 = a[7 + (i & 3)];
+    return x +% a[j & 7];
+}
+fn short(a: [u64; up_to 16], i: u64, j: u64) -> (result: u64) {
+    let x: u64 = a[6 + (i & 3)];
+    return x +% a[j & 7];
+}
+fn sibling(a: [u64; up_to 16], b: [u64; up_to 16], i: u64, j: u64) -> (result: u64) {
+    let x: u64 = a[7 + (i & 3)];
+    return x +% b[j & 7];
+}
+fn lookup(a: [u64; up_to 4], b: [u64; up_to 16], i: u64, j: u64) -> (result: u64) {
+    let x: u64 = a[i];
+    let y: u64 = b[7 + (j & 3)];
+    let z: u64 = b[1];
+    return x +% y +% z +% b[i * 2 + 1];
+}
+fn under(a: [u64; up_to 4], b: [u64; up_to 16], i: u64, j: u64) -> (result: u64) {
+    let x: u64 = a[i];
+    let y: u64 = b[6 + (j & 3)];
+    return x +% y +% b[i * 2 + 1];
+}
+fn skipped(a: [u64; up_to 16], i: u64, j: u64, flag: bool) -> (result: u64) {
+    if flag { return a[7 + (i & 3)]; }
+    return a[j & 7];
+}
+fn wrapped(a: [u64; up_to 16], i: u64, j: u64) -> (result: u64) {
+    let x: u64 = a[i +% 7];
+    return x +% a[j & 7];
+}
+fn ok() -> (result: u64) { return floor([2; 8], 0, 7); }
+fn scaled() -> (result: u64) { return lookup([2; 4], [3; 8], 3, 0); }
+fn missing() -> (result: u64) { return floor([2; 8], 1, 7); }
+fn edge() -> (result: u64) { return short([2; 7], 0, 7); }
+fn foreign() -> (result: u64) { return sibling([2; 8], [], 0, 7); }
+fn tiny() -> (result: u64) { return under([2; 4], [3; 7], 3, 0); }
+fn bypass() -> (result: u64) { return skipped([], 0, 7, false); }
+fn wrap() -> (result: u64) { return wrapped([2], 18446744073709551609, 7); }
