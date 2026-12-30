@@ -7,3 +7,16 @@ test bounds() -> (result: TestResult) {
     let a:elf.Image=elf.header();
     return from_assertion(equals_bool(true,a.valid && a.pc==176 && !elf.ptr(a,0,100).valid && !elf.call(a,999).valid && !elf.branch(a,177,0).valid && !elf.put(a,2049,0,1).valid && !elf.blob(a,2047,[1,2]).valid,9201));
 }
+
+test relocations() -> (result: TestResult) {
+    let obj:elf.Image=elf.object(1,1);
+    let named:elf.Image=elf.symbol(obj,1,34,[65],0);
+    let linked:elf.Image=elf.invoke(named,0,1);
+    return from_assertion(equals_bool(true,linked.valid && linked.pc==180 &&
+        linked.bytes[16]==1 && linked.bytes[179]==148 && linked.bytes[648]==27 &&
+        linked.bytes[649]==1 && linked.bytes[652]==1 &&
+        !elf.invoke(named,1,1).valid && !elf.invoke(named,0,2).valid &&
+        !elf.symbol(obj,2,38,[66],0).valid && !elf.object(16,0).valid &&
+        !elf.move_reg(obj,31,0).valid && !elf.directory(elf.header(),1280,512,1120).valid &&
+        !elf.hostname(elf.header(),2040,9,1120).valid,9212));
+}

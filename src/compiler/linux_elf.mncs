@@ -48,7 +48,7 @@ fn ptr(r:Image,reg:u64,at:u64) -> (result:Image) {
     return imm(r,reg,4194304+at);
 }
 fn call(r:Image,number:u64) -> (result:Image) {
-    if number!=24 && number!=39 && number!=40 && number!=48 && number!=56 && number!=57 && number!=81 && number!=94 && number!=101 && number!=142 && number!=172 && number!=221 {return Image{..r,valid:false};}
+    if number!=34 && number!=36 && number!=161 && number!=175 && number!=24 && number!=39 && number!=40 && number!=48 && number!=56 && number!=57 && number!=81 && number!=94 && number!=101 && number!=142 && number!=172 && number!=221 {return Image{..r,valid:false};}
     return word(imm(r,8,number),3556769793);
 }
 fn branch(r:Image,at:u64,kind:u64) -> (result:Image) {
@@ -124,4 +124,100 @@ fn exit_status(r:Image,status:u64) -> (result:Image) {
 fn address(r:Image,at:u64,target:u64) -> (result:Image) {
     if at<1280 || at%8!=0 || target<1280 || target>=2048 {return Image{..r,valid:false};}
     return put(r,at,4194304+target,8);
+}
+
+// Post-switch setup. File creation accepts EEXIST only on the trusted
+// devtmpfs and freshly mounted volatile paths supplied by the image.
+fn root_only(r:Image,refusal:u64) -> (result:Image) {
+    return branch(call(r,175),refusal,1);
+}
+fn created(r:Image,failure:u64) -> (result:Image) {
+    let ok:Image=branch(r,r.pc+12,0);
+    return branch(word(ok,2969584671),failure,3);
+}
+fn directory(r:Image,path:u64,mode:u64,failure:u64) -> (result:Image) {
+    if mode>511 {return Image{..r,valid:false};}
+    let args:Image=imm(ptr(word(r,2457865312),1,path),2,mode);
+    return created(call(args,34),failure);
+}
+fn link_at(r:Image,target:u64,path:u64,failure:u64) -> (result:Image) {
+    let args:Image=ptr(word(ptr(r,0,target),2457865313),2,path);
+    return created(call(args,36),failure);
+}
+fn hostname(r:Image,name:u64,length:u64,failure:u64) -> (result:Image) {
+    if length==0 || length>64 || name>2048 {return Image{..r,valid:false};}
+    if length>2048-name {return Image{..r,valid:false};}
+    return branch(call(imm(ptr(r,0,name),1,length),161),failure,1);
+}
+fn volatile_mount(r:Image,fs:u64,path:u64,options:u64,failure:u64) -> (result:Image) {
+    let args:Image=ptr(ptr(ptr(r,0,fs),1,path),2,fs);
+    return branch(call(ptr(imm(args,3,0),4,options),40),failure,1);
+}
+
+// Bounded ELF64 relocatable object. Section 1 is executable code, 2 is
+// RELA, 3 shares section/symbol strings, 4 contains global symbols.
+fn section(r:Image,id:u64,name:u64,kind:u64,flags:u64,off:u64,size:u64,link:u64,info:u64,align:u64,entry:u64) -> (result:Image) {
+    if id<1 || id>4 || off>1728 || size>1728 {return Image{..r,valid:false};}
+    if off+size>1728 {return Image{..r,valid:false};}
+    let p:u64=1728+64*id;
+    let a:Image=put(put(put(r,p,name,4),p+4,kind,4),p+8,flags,8);
+    let b:Image=put(put(a,p+24,off,8),p+32,size,8);
+    let c:Image=put(put(b,p+40,link,4),p+44,info,4);
+    return put(put(c,p+48,align,8),p+56,entry,8);
+}
+fn string_at(r:Image,at:u64,data:[byte;up_to 64]) -> (result:Image) {
+    if at>=320 || data.len==0 {return Image{..r,valid:false};}
+    if at+data.len>=320 {return Image{..r,valid:false};}
+    iterate i over data carrying s:Image=r {
+        next s=put(s,1024+at+i,data[i] as u64,1);
+    }
+    return put(s,1024+at+data.len,0,1);
+}
+fn object(symbols:u64,calls:u64) -> (result:Image) {
+    let r:Image=Image{bytes:[0;2048],pc:176,valid:true};
+    if symbols>15 || calls>16 {return Image{..r,valid:false};}
+    let a:Image=put(put(r,0,1179403647,4),4,65794,4);
+    let b:Image=put(put(put(a,16,1,2),18,183,2),20,1,4);
+    let c:Image=put(put(b,40,1728,8),52,64,2);
+    let d:Image=put(put(put(c,58,64,2),60,5,2),62,3,2);
+    let e:Image=section(d,1,1,1,6,176,464,0,0,4,0);
+    let f:Image=section(e,2,7,4,64,640,calls*24,4,1,8,24);
+    let g:Image=section(f,3,18,3,0,1024,320,0,0,1,0);
+    let h:Image=section(g,4,26,2,0,1344,(symbols+1)*24,3,1,8,24);
+    return string_at(h,1,[46,116,101,120,116,0,46,114,101,108,97,46,116,101,120,116,0,46,115,116,114,116,97,98,0,46,115,121,109,116,97,98]);
+}
+fn table_size(r:Image,section_id:u64) -> (result:u64) {
+    if section_id<1 || section_id>4 {return 0;}
+    let at:u64=1760+section_id*64;
+    return (r.bytes[at] as u64)+256*(r.bytes[at+1] as u64);
+}
+fn symbol(r:Image,id:u64,at:u64,name:[byte;up_to 64],code:u64) -> (result:Image) {
+    if id==0 || id>15 || at<34 || code>=640 || code%4!=0 || (code!=0 && code<176) {return Image{..r,valid:false};}
+    if (id+1)*24>table_size(r,4) {return Image{..r,valid:false};}
+    let p:u64=1344+id*24;
+    let s:Image=put(put(string_at(r,at,name),p,at,4),p+4,18,1);
+    if code==0 {return s;}
+    return put(put(s,p+6,1,2),p+8,code-176,8);
+}
+fn invoke(r:Image,slot:u64,id:u64) -> (result:Image) {
+    if slot>=16 || id==0 || id>15 || r.pc<176 || r.pc>=640 || r.pc%4!=0 {return Image{..r,valid:false};}
+    if (slot+1)*24>table_size(r,2) || (id+1)*24>table_size(r,4) {return Image{..r,valid:false};}
+    let p:u64=640+24*slot;
+    let a:Image=put(put(r,p,r.pc-176,8),p+8,(id<<32)+283,8);
+    return word(a,2483027968);
+}
+fn move_reg(r:Image,dest:u64,src:u64) -> (result:Image) {
+    if dest>30 || src>30 {return Image{..r,valid:false};}
+    return word(r,2852127712+(src<<16)+dest);
+}
+fn enter_frame(r:Image) -> (result:Image) {
+    return word(word(r,2847822835),2835446773);
+}
+fn leave_frame(r:Image) -> (result:Image) {
+    return word(word(word(r,2839641077),2831307763),3596551104);
+}
+// AAPCS64 leaves the upper half of a returned C int unspecified.
+fn int_error(r:Image,at:u64) -> (result:Image) {
+    if at<176 || at>=640 || at%4!=0 || r.pc<176 || r.pc>=640 {return Image{..r,valid:false};}
+    return word(r,889192448+((((at+2097152-r.pc)/4)&524287)<<5));
 }
