@@ -304,13 +304,21 @@ class InstructionEncodingTests(unittest.TestCase):
         ty = dict(kind=4, bits=8, bound_kind=1, bound_value=4096, valid=True)
         inst = dict(opcode=19, op_code=1, imm_u64=4096, ty=ty)
         operands = ["v"]
-        for code, count in ((1, 256), (1, 4097), (0, 4096)):
-            with self.assertRaises(ValueError):
+        for code, count, error, reason in (
+            (1, 16, ValueError, "invalid compact sequence operand run"),
+            (1, 256, AssertionError, "length outside result bound"),
+            (1, 4097, ValueError, "invalid compact sequence operand run"),
+            (0, 4096, ValueError, "sequence operand count mismatch"),
+        ):
+            with self.subTest(code=code, count=count), self.assertRaisesRegex(error, reason):
                 nva._vm_inst_kind(dict(inst, op_code=code, imm_u64=count), operands=operands)
             self.assertEqual(operands, ["v"])
-        result = nva._vm_inst_kind(inst, operands=operands)
-        self.assertEqual(result["SequenceConstruct"]["length"], 4096)
-        self.assertEqual(operands, ["v"] * 4096)
+        for count in (17, 256, 4096):
+            operands = ["v"]
+            exact = dict(inst, imm_u64=count, ty=dict(ty, bound_value=count))
+            result = nva._vm_inst_kind(exact, operands=operands)
+            self.assertEqual(result["SequenceConstruct"]["length"], count)
+            self.assertEqual(operands, ["v"] * count)
 
     def test_cache_binds_both_conversion_slots_per_artifact(self):
         ref = {"$v": "VIIndex", "$p": {"index": 1}}
