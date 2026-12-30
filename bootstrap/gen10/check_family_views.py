@@ -33,7 +33,7 @@ def execute(source, tests, *, crypto=False):
     corpus.write_text(json.dumps(dict(schema_version="0.2", name=source.stem, cases=cases)))
     backends = ("mncs-research-bytecode", "mncs-c11", "mncs-llvm-ir",
                     "mncs-cranelift", "mncs-portable-wasm-mvp")
-    for backend in (backends[0], backends[-1]) if crypto else backends:
+    for backend in tuple(b for b in backends if not crypto or b != "mncs-cranelift"):
         report = json.loads(subprocess.check_output([
             cli, "experiment", "run", source, "--backend", backend, "--corpus", corpus,
             *(["--grant-crypto", "store_chunk"] if crypto else []),
@@ -157,7 +157,7 @@ with tempfile.TemporaryDirectory() as tmp:
         dict(id=key, request=granted[key][0], expected_status="returned", expected=granted[key][1])
         for key in keys
     ])))
-    for backend in ("mncs-research-bytecode", "mncs-portable-wasm-mvp"):
+    for backend in ("mncs-research-bytecode", "mncs-c11", "mncs-llvm-ir", "mncs-portable-wasm-mvp"):
         result = subprocess.run([
             cli, "experiment", "run", source, "--backend", "mncs-research-bytecode",
             "--corpus", denied, "--output-dir", root / backend / "denied",
@@ -178,7 +178,7 @@ with tempfile.TemporaryDirectory() as tmp:
         dict(id=key, request=granted[key][0], expected_status="returned", expected=granted[key][1])
         for key in keys
     ])))
-    for backend in ("mncs-c11", "mncs-llvm-ir", "mncs-cranelift"):
+    for backend in ("mncs-cranelift",):
         proc = subprocess.run([
             cli, "experiment", "run", source, "--backend", backend, "--corpus", mixed,
             "--grant-crypto", "store_chunk", "--output-dir", root / backend / "mixed",

@@ -1682,17 +1682,41 @@ functions and an independent encoding for zero-filled and high-byte inputs.
 
 The [digest and verification functions](store_tail_digest.mncs.inc) join
 that fixture and the generic padding predicate in one module. With
-`--grant-crypto store_chunk`, research bytecode and portable WASM each passed 160 cases across
+`--grant-crypto store_chunk`, research bytecode, C11, LLVM IR and portable WASM
+each passed 160 cases across
 all five operations, including Store's original width-specific counterparts.
 The checker binds Store's digest comparison locally and checks SHA-256
 against Python hashlib. A modified tag, version, reserved byte or length
 must fail even with a matching digest. A changed payload must fail with
 the old digest. Both ungranted calls were refused.
 
-C11, LLVM IR and Cranelift executed the padding predicate
-in the mixed module but reported digest and verification as unsupported.
-The gate accepts future support only with exact results. Digest imports for those three backends and retirement of Store's dispatch
-table remain open.
+Cranelift executed the padding predicate in the mixed module but reported
+digest and verification as unsupported. Cranelift binding and retirement
+of Store's dispatch table remain open.
+
+### C11 and LLVM process digest calls
+
+The [process backend patch](process-digest.patch) lowers a digest call to
+`mncs_host_sha256_v1`. The module passes the call site, capability, byte
+descriptor and arena capacity. A linked C driver checks the live range and
+reserves space for 32 canonical result slots. It sends at most 64 operand
+bytes and 8192 metadata bytes as hex over the private child pipes. The
+parent checks the request's effect policy and matching grant before using
+the existing Rust SHA-256 provider. The reply contains only 64 hex digits.
+The child resumes execution with a fresh byte view. The driver and module
+participate in the executable cache key. Authority and effect history are
+local to each invocation, including calls on a retained executable.
+
+Missing authority returns Unsupported. A mismatched grant or oversized
+operand returns InvalidRequest. The parent reaps the child on rejection
+and preserves earlier successful effects. The implementation covers the
+Gen-10 process runner. Standalone C11 or LLVM consumers must supply the
+import themselves.
+
+Run `python3 bootstrap/gen10/check_wasm_digest.py /path/to/mncs --native`
+on a host with the C11 and LLVM toolchains to include both process backends.
+The suite checks changing grants on identical inputs, a rejected second
+digest after a successful first effect, and a subsequent successful retry.
 
 ### Portable WASM digest import
 

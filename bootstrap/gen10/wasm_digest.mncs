@@ -31,3 +31,19 @@ fn twice(bytes: [byte; 65]) -> (result: [byte; up_to 64])
     let first: [byte; up_to 64] = sha256_digest(part);
     return sha256_digest(first);
 }
+
+fn second(bytes: [byte; up_to 65]) -> (result: [byte; up_to 64])
+    capability review
+    effect sha256_digest authorized_by review
+{
+    return sha256_digest(bytes);
+}
+
+fn partial(bytes: [byte; up_to 65]) -> (result: [byte; up_to 64])
+    capability audit
+    effect sha256_digest authorized_by audit
+{
+    let prefix: [byte; up_to 64] = bytes[0..1];
+    let first: [byte; up_to 64] = sha256_digest(prefix);
+    return sha256_digest(bytes);
+}

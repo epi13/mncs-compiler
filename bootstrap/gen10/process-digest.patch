@@ -1,0 +1,608 @@
+--- a/crates/mncs-codegen/src/lib.rs
++++ b/crates/mncs-codegen/src/lib.rs
+@@ -12,6 +12,7 @@
+ mod lower;
+ mod matrix;
+ mod native;
++mod native_digest;
+ mod promises;
+ mod scalar;
+ mod support;
+--- a/crates/mncs-codegen/src/scalar.rs
++++ b/crates/mncs-codegen/src/scalar.rs
+@@ -55,6 +55,12 @@
+
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub enum ScalarInst {
++    Digest {
++        dest: ScalarValue,
++        source: SemanticId,
++        exact: Option<u32>,
++        site: String,
++    },
+     Const {
+         dest: ScalarValue,
+         value: i128,
+@@ -330,6 +336,19 @@
+ }
+
+ pub fn lower_to_scalar(program: &Program, ssa: &SsaModule, names: &[String]) -> ScalarModule {
++    lower_selected(program, ssa, names, false)
++}
++
++pub(crate) fn lower_process(program: &Program, ssa: &SsaModule, names: &[String]) -> ScalarModule {
++    lower_selected(program, ssa, names, true)
++}
++
++fn lower_selected(
++    program: &Program,
++    ssa: &SsaModule,
++    names: &[String],
++    digest: bool,
++) -> ScalarModule {
+     let mut features = Vec::new();
+     let mut promise_decisions = Vec::new();
+     let layout = CompositeLayout::from_program(program);
+@@ -367,7 +386,7 @@
+             .get(index)
+             .map(|name| crate::support::c_symbol(name))
+             .unwrap_or_else(|| crate::support::export_name(&function.semantic_identity.0));
+-        match lower_function(ssa, function, name, &callees, &layout) {
++        match lower_function(ssa, function, name, &callees, &layout, digest) {
+             Ok(lowered_fn) => {
+                 lowered.push((function.semantic_identity.clone(), lowered_fn));
+             }
+@@ -479,7 +498,8 @@
+             block.insts.iter().any(|inst| {
+                 matches!(
+                     inst,
+-                    ScalarInst::CellAlloc { .. }
++                    ScalarInst::Digest { .. }
++                        | ScalarInst::CellAlloc { .. }
+                         | ScalarInst::CellStoreDiscriminant { .. }
+                         | ScalarInst::CellStore { .. }
+                         | ScalarInst::CellLoad { .. }
+@@ -494,6 +514,7 @@
+     export_name: String,
+     callees: &BTreeMap<SemanticId, String>,
+     layout: &CompositeLayout,
++    digest: bool,
+ ) -> Result<ScalarFunction, String> {
+     if function.outputs.len() != 1 {
+         return Err("this realization requires exactly one result".to_owned());
+@@ -515,6 +536,62 @@
+             .collect::<Result<Vec<_>, _>>()?;
+         let mut insts = Vec::new();
+         for instruction in &block.instructions {
++            if let SsaInstructionKind::HostCall {
++                capability,
++                operation,
++            } = &instruction.kind
++            {
++                if digest && operation == "sha256_digest" && !capability.is_empty() {
++                    use mncs_model::SequenceBound;
++                    let ([input], [output]) = (
++                        instruction.inputs.as_slice(),
++                        instruction.outputs.as_slice(),
++                    ) else {
++                        return Err("digest requires one operand and result".into());
++                    };
++                    let src = function
++                        .inputs
++                        .iter()
++                        .chain(function.blocks.iter().flat_map(|b| {
++                            b.parameters
++                                .iter()
++                                .chain(b.instructions.iter().flat_map(|i| &i.outputs))
++                        }))
++                        .find(|v| &v.identity == input)
++                        .ok_or("missing digest operand")?;
++                    let BodyType::Sequence { element, bound } = &src.ty else {
++                        return Err("invalid digest input".into());
++                    };
++                    if **element != BodyType::Byte
++                        || !matches!(&output.ty,
++                        BodyType::Sequence { element, bound: SequenceBound::UpTo(64) } if **element == BodyType::Byte)
++                    {
++                        return Err("invalid digest contract".into());
++                    }
++                    let exact = match bound {
++                        SequenceBound::Exact(n) => Some(*n),
++                        SequenceBound::UpTo(_) => None,
++                        _ => return Err("unspecialized digest operand".into()),
++                    };
++                    let id = instruction
++                        .semantic_identity
++                        .as_ref()
++                        .unwrap_or(&instruction.identity);
++                    let bytes = serde_json::to_vec(&(capability, id.as_str()))
++                        .map_err(|e| e.to_string())?;
++                    if bytes.len() > 8192 {
++                        return Err("digest metadata exceeds the native protocol limit".into());
++                    }
++                    let site = bytes.iter().map(|b| format!("{b:02x}")).collect();
++                    insts.push(ScalarInst::Digest {
++                        dest: scalar_value(output, layout)?,
++                        source: input.clone(),
++                        exact,
++                        site,
++                    });
++                    continue;
++                }
++            }
+             insts.push(lower_instruction(
+                 module,
+                 instruction,
+--- a/crates/mncs-codegen/src/native.rs
++++ b/crates/mncs-codegen/src/native.rs
+@@ -141,12 +141,13 @@
+     flags: &[&str],
+     args: &[String],
+     call_file: Option<&[u8]>,
++    host: crate::native_digest::Host<'_>,
+ ) -> Result<(crate::support::NativeRunView, String), NativeError> {
+     let executable = NativeExecutable::compile_or_reuse(sources, compiler, flags)?;
+     if executable.was_compiled() {
+         mncs_model::record_counter("backend_compile");
+     }
+-    let run = executable.run(args, call_file)?;
++    let run = executable.run(args, call_file, host)?;
+     Ok((
+         crate::support::NativeRunView {
+             status: run.status,
+@@ -164,6 +165,7 @@
+ pub(crate) struct NativeExecutable {
+     exe: PathBuf,
+     compiled: bool,
++    digest_calls: bool,
+ }
+
+ static TEMP_EXECUTABLE_COUNTER: AtomicU64 = AtomicU64::new(0);
+@@ -195,6 +197,14 @@
+         compiler: &ToolchainIdentity,
+         flags: &[&str],
+     ) -> Result<Self, NativeError> {
++        let digest_calls = sources
++            .iter()
++            .any(|(_, source)| source.contains("mncs_host_sha256_v1("));
++        let mut units = sources.to_vec();
++        if digest_calls {
++            units.push(("digest.c", crate::native_digest::DRIVER));
++        }
++        let sources = units.as_slice();
+         let source_material = sources
+             .iter()
+             .map(|(name, body)| (*name, *body))
+@@ -302,7 +312,11 @@
+                 publish_cache_marker(&ready, &exe, &digest)?;
+             }
+         }
+-        Ok(Self { exe, compiled })
++        Ok(Self {
++            exe,
++            compiled,
++            digest_calls,
++        })
+     }
+
+     pub(crate) fn was_compiled(&self) -> bool {
+@@ -313,8 +327,14 @@
+         &self,
+         args: &[String],
+         call_file: Option<&[u8]>,
++        host: crate::native_digest::Host<'_>,
+     ) -> Result<NativeRun, NativeError> {
+-        run_executable_full(&self.exe, args, call_file)
++        run_executable_full(
++            &self.exe,
++            args,
++            call_file,
++            self.digest_calls.then_some(host),
++        )
+     }
+ }
+
+@@ -463,6 +483,7 @@
+     exe: &Path,
+     args: &[String],
+     call_file: Option<&[u8]>,
++    host: Option<crate::native_digest::Host<'_>>,
+ ) -> Result<NativeRun, NativeError> {
+     let mut run_command = Command::new(exe);
+     let input = call_file
+@@ -475,10 +496,14 @@
+     if let Some(file) = &input {
+         run_command.env("MNCS_CALL_FILE", &file.0);
+     }
+-    let output = run_command
+-        .args(args)
+-        .output()
+-        .map_err(|error| NativeError::ExecutionFailed(error.to_string()))?;
++    run_command.args(args);
++    let output = if let Some(host) = host {
++        crate::native_digest::run(&mut run_command, host)?
++    } else {
++        run_command
++            .output()
++            .map_err(|error| NativeError::ExecutionFailed(error.to_string()))?
++    };
+     let stdout = String::from_utf8_lossy(&output.stdout);
+     let line = stdout
+         .lines()
+@@ -669,7 +694,7 @@
+     if compiled_new {
+         mncs_model::record_counter("backend_compile");
+     }
+-    match run_executable_full(&exe, args, call_file) {
++    match run_executable_full(&exe, args, call_file, None) {
+         Ok(run) => Ok(crate::support::NativeRunView {
+             status: run.status,
+             value: run.value,
+diff --git a/crates/mncs-codegen/src/native_digest.rs b/crates/mncs-codegen/src/native_digest.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/mncs-codegen/src/native_digest.rs
+@@ -0,0 +1,125 @@
++//! Request-scoped digest imports for native process backends.
++//! The executable carries only the capability and operation identity.
++//! The parent decides authority on each executed call, including cache hits.
++use crate::native::NativeError;
++use mncs_model::{EffectExecutionPolicy, ExecutionEffectEvent, ExecutionRequest, SemanticId};
++use std::io::{BufRead, BufReader, Read, Write};
++use std::process::{Command, Output, Stdio};
++
++pub(crate) type Host<'a> = (&'a ExecutionRequest, &'a mut Vec<ExecutionEffectEvent>);
++
++pub(crate) const DRIVER: &str = r#"
++#include <stdio.h>
++#include <stdint.h>
++#include <string.h>
++extern unsigned char mncs_arena[];
++extern uint64_t mncs_bump;
++uint64_t mncs_host_sha256_v1(const char *site, uint64_t view, uint64_t capacity) {
++    uint64_t base = (uint32_t)view, n = view >> 32;
++    if (mncs_bump > capacity || base > mncs_bump || n > (mncs_bump - base) / 8) return 0;
++    uint64_t dest = (mncs_bump + 7u) & ~(uint64_t)7u;
++    if (dest > capacity || capacity - dest < 256) return 0;
++    printf("MNCS-DIGEST %s ", site);
++    if (n > 64) putchar('!');
++    else for (uint64_t i = 0; i < n; ++i) {
++        uint32_t byte;
++        memcpy(&byte, mncs_arena + base + i * 8, sizeof byte);
++        printf("%02x", (unsigned)(byte & 255u));
++    }
++    putchar('\n');
++    if (fflush(stdout) != 0) return 0;
++    char hex[65];
++    if (!fgets(hex, sizeof hex, stdin) || strlen(hex) != 64) return 0;
++    for (unsigned i = 0; i < 32; ++i) {
++        unsigned byte;
++        if (sscanf(hex + 2*i, "%2x", &byte) != 1) return 0;
++        uint64_t word = byte;
++        memcpy(mncs_arena + dest + i*8, &word, sizeof word);
++    }
++    mncs_bump = dest + 256;
++    return (UINT64_C(32) << 32) | dest;
++}
++"#;
++
++fn answer(line: &str, host: &mut Host<'_>) -> Result<String, NativeError> {
++    let invalid = || NativeError::InvalidOutput("invalid native digest request".into());
++    let (metadata, data) = line.split_once(' ').ok_or_else(invalid)?;
++    if !line.is_ascii() || metadata.len() > 16384 {
++        return Err(invalid());
++    }
++    let decode = |s: &str| crate::support::hex_decode_bytes(s).map_err(|_| invalid());
++    let (capability, operation): (String, String) =
++        serde_json::from_slice(&decode(metadata)?).map_err(|_| invalid())?;
++    let (request, events) = host;
++    if !matches!(
++        request.policy.effects,
++        EffectExecutionPolicy::Realize | EffectExecutionPolicy::Record
++    ) {
++        return Err(NativeError::UnsupportedTarget(
++            "digest requires a matching grant".into(),
++        ));
++    }
++    let grant = request
++        .host_grants
++        .iter()
++        .find(|g| g.capability == capability)
++        .ok_or_else(|| NativeError::InvalidOutput("no matching digest capability grant".into()))?;
++    if capability.is_empty()
++        || operation.is_empty()
++        || grant.bytes.len() > mncs_model::HOST_GRANT_MAX_BYTES
++        || data.len() > 128
++        || data == "!"
++    {
++        return Err(invalid());
++    }
++    let output = crate::support::sha256_hex(&decode(data)?);
++    events.push(ExecutionEffectEvent {
++        operation: SemanticId(operation),
++        kind: "sha256_digest".into(),
++        target: "sha256_digest".into(),
++        capability,
++        provenance: Some("crypto:sha256".into()),
++    });
++    Ok(output)
++}
++
++pub(crate) fn run(command: &mut Command, mut host: Host<'_>) -> Result<Output, NativeError> {
++    let io = |e: std::io::Error| NativeError::ExecutionFailed(e.to_string());
++    let mut child = command
++        .stdin(Stdio::piped())
++        .stdout(Stdio::piped())
++        .stderr(Stdio::null())
++        .spawn()
++        .map_err(io)?;
++    let result = (|| {
++        let mut reader = BufReader::new(child.stdout.take().unwrap());
++        let mut input = child.stdin.take().unwrap();
++        let mut stdout = Vec::new();
++        while reader.fill_buf().map_err(io)?.first() == Some(&b'M') {
++            let mut line = String::new();
++            reader
++                .by_ref()
++                .take(16540)
++                .read_line(&mut line)
++                .map_err(io)?;
++            let body = line
++                .strip_suffix('\n')
++                .and_then(|s| s.strip_prefix("MNCS-DIGEST "))
++                .ok_or_else(|| NativeError::InvalidOutput("invalid digest framing".into()))?;
++            let reply = answer(body.trim_end_matches('\r'), &mut host)?;
++            input.write_all(reply.as_bytes()).map_err(io)?;
++        }
++        drop(input);
++        reader.read_to_end(&mut stdout).map_err(io)?;
++        Ok(stdout)
++    })();
++    if result.is_err() {
++        let _ = child.kill();
++    }
++    let status = child.wait().map_err(io)?;
++    Ok(Output {
++        status,
++        stdout: result?,
++        stderr: Vec::new(),
++    })
++}
+--- a/crates/mncs-codegen/src/support.rs
++++ b/crates/mncs-codegen/src/support.rs
+@@ -2255,7 +2255,7 @@
+     }
+ }
+
+-fn hex_decode_bytes(hex: &str) -> Result<Vec<u8>, String> {
++pub(crate) fn hex_decode_bytes(hex: &str) -> Result<Vec<u8>, String> {
+     if hex.len() % 2 != 0 {
+         return Err("arena hex has odd length".to_owned());
+     }
+@@ -2409,7 +2409,8 @@
+         | ScalarInst::CellStore { .. }
+         | ScalarInst::CellLoad { .. }
+         | ScalarInst::SequenceReplace { .. }
+-        | ScalarInst::SequenceCopy { .. } => true,
++        | ScalarInst::SequenceCopy { .. }
++        | ScalarInst::Digest { .. } => true,
+         // Sequence projection lowers to canonical slot loads
+         // (`mncs_slot_load32/64`) on every native backend, so a module that
+         // only indexes into sequences or views still needs the cell helpers
+--- a/crates/mncs-codegen/src/c11.rs
++++ b/crates/mncs-codegen/src/c11.rs
+@@ -22,7 +22,7 @@
+     NativeExecutable, ToolchainIdentity,
+ };
+ use crate::scalar::{
+-    c_type, lower_to_scalar, ScalarFunction, ScalarInst, ScalarModule, ScalarTerm, ScalarTy,
++    c_type, lower_process, ScalarFunction, ScalarInst, ScalarModule, ScalarTerm, ScalarTy,
+ };
+ use crate::support::{
+     artifact_ref, empty_execution, execution_failure, function_names, function_value_contracts,
+@@ -192,7 +192,7 @@
+             .executables
+             .get(&cache_key)
+             .expect("C11 executable inserted above");
+-        match executable.run(&argv, call_blob.as_deref()) {
++        match executable.run(&argv, call_blob.as_deref(), (request, &mut result.effects)) {
+             Ok(run) => {
+                 // WEB-P-012: attribute non-returned observations; never a
+                 // silent null reason.
+@@ -445,7 +445,7 @@
+         )]);
+     }
+     let names = function_names(program, ssa);
+-    let scalar = lower_to_scalar(program, ssa, &names);
++    let scalar = lower_process(program, ssa, &names);
+     // Per-entrypoint admission (P1-B02 partial realization): refused
+     // functions no longer poison admitted ones. The artifact realizes the
+     // admitted subset (`exports`) and records every refusal in its
+@@ -528,6 +528,15 @@
+     let mut out = String::from(
+         "/* MNCS C11 realization 0.2. Not MNCS semantics. No C undefined behavior for integers. */\n#include <stdint.h>\n#include <stdbool.h>\n#include <string.h>\n#include <math.h>\n\n",
+     );
++    if module
++        .functions
++        .iter()
++        .flat_map(|f| &f.blocks)
++        .flat_map(|b| &b.insts)
++        .any(|i| matches!(i, ScalarInst::Digest { .. }))
++    {
++        out.push_str("extern uint64_t mncs_host_sha256_v1(const char *, uint64_t, uint64_t);\n");
++    }
+     if crate::support::scalar_module_needs_arena_symbols(module) {
+         // Shared canonical capacity; the driver declares the same
+         // `NATIVE_ARENA_BYTES`, so module and driver always agree.
+@@ -1734,6 +1743,21 @@
+                 emit_inst(out, nested, names);
+             }
+         }
++        ScalarInst::Digest {
++            dest,
++            source,
++            exact,
++            site,
++        } => {
++            let src = names.value(source);
++            let dst = names.value(&dest.id);
++            let high = u64::from(exact.unwrap_or(0)) << 32;
++            let _ = writeln!(out, "      {dst} = mncs_host_sha256_v1(\"{site}\", (uint64_t){src} | {high}ULL, MNCS_ARENA_BYTES);");
++            let _ = writeln!(
++                out,
++                "      if (!{dst}) {{ *mncs_status = 1; *mncs_value = 0; return; }}"
++            );
++        }
+         ScalarInst::Call { dest, callee, args } => {
+             let list = args
+                 .iter()
+@@ -1796,6 +1820,7 @@
+         | ScalarInst::ViewConstruct { dest, .. }
+         | ScalarInst::ViewNarrow { dest, .. }
+         | ScalarInst::BoundCheck { dest, .. }
++        | ScalarInst::Digest { dest, .. }
+         | ScalarInst::Call { dest, .. } => Some(dest),
+         // Cell stores produce no value; sequences declare through members.
+         ScalarInst::CellStoreDiscriminant { .. } | ScalarInst::CellStore { .. } => None,
+@@ -2017,6 +2042,7 @@
+         &["-std=c11", "-O0", "-Wall"],
+         &argv,
+         call_blob.as_deref(),
++        (request, &mut result.effects),
+     ) {
+         Ok((run, _)) => {
+             // A non-returned native observation carries the driver's
+--- a/crates/mncs-codegen/src/llvm.rs
++++ b/crates/mncs-codegen/src/llvm.rs
+@@ -19,7 +19,7 @@
+     probe_clang, probe_llc, NativeExecutable, ToolchainIdentity,
+ };
+ use crate::scalar::{
+-    abi_bits, llvm_type, lower_to_scalar, ScalarBlock, ScalarFunction, ScalarInst, ScalarModule,
++    abi_bits, llvm_type, lower_process, ScalarBlock, ScalarFunction, ScalarInst, ScalarModule,
+     ScalarTerm, ScalarTy, ScalarValue,
+ };
+ use crate::support::NATIVE_ARENA_BYTES as NATIVE_ARENA_LEN;
+@@ -200,7 +200,7 @@
+             .executables
+             .get(&cache_key)
+             .expect("LLVM executable inserted above");
+-        match executable.run(&args, call_blob.as_deref()) {
++        match executable.run(&args, call_blob.as_deref(), (request, &mut result.effects)) {
+             Ok(run) => {
+                 // WEB-P-012: attribute non-returned observations; never a
+                 // silent null reason.
+@@ -474,7 +474,7 @@
+         )]);
+     }
+     let names = function_names(program, ssa);
+-    let scalar = lower_to_scalar(program, ssa, &names);
++    let scalar = lower_process(program, ssa, &names);
+     // Per-entrypoint admission (P1-B02 partial realization): the artifact
+     // realizes the admitted subset and records refusals in `unsupported`.
+     // Whole-program refusal survives only when nothing is realizable.
+@@ -583,6 +583,27 @@
+     let _ = writeln!(out, "target datalayout = \"{layout}\"");
+     let _ = writeln!(out, "target triple = \"{triple}\"");
+     out.push('\n');
++    let sites: std::collections::BTreeSet<_> = module
++        .functions
++        .iter()
++        .flat_map(|f| &f.blocks)
++        .flat_map(|b| &b.insts)
++        .filter_map(|i| match i {
++            ScalarInst::Digest { site, .. } => Some(site),
++            _ => None,
++        })
++        .collect();
++    if !sites.is_empty() {
++        out.push_str("declare i64 @mncs_host_sha256_v1(ptr, i64, i64)\n");
++        for site in sites {
++            let id = crate::support::sha256_hex(site.as_bytes());
++            let len = site.len() + 1;
++            let _ = writeln!(
++                out,
++                "@digest_{id} = private constant [{len} x i8] c\"{site}\\00\""
++            );
++        }
++    }
+     if crate::support::scalar_module_needs_arena_symbols(module) {
+         // Canonical composite cell arena (MNCS cell layout v0.1): 8-byte
+         // aligned cells; slot access is plain i32/i64 load/store at 8-byte
+@@ -2059,6 +2080,24 @@
+             );
+             store_dest(out, names, dest, &tmp);
+         }
++        ScalarInst::Digest {
++            dest,
++            source,
++            exact,
++            site,
++        } => {
++            let src = load_value(out, names, source, "sha", split);
++            let id = crate::support::sha256_hex(site.as_bytes());
++            *split += 1;
++            let tmp = format!("digest{split}");
++            let high = u64::from(exact.unwrap_or(0)) << 32;
++            let _ = writeln!(out, "  %{tmp}_view = or i64 %{src}, {high}");
++            let _ = writeln!(out, "  %{tmp} = call i64 @mncs_host_sha256_v1(ptr @digest_{id}, i64 %{tmp}_view, i64 {NATIVE_ARENA_LEN})");
++            let _ = writeln!(out, "  %{tmp}_bad = icmp eq i64 %{tmp}, 0");
++            let _ = writeln!(out, "  br i1 %{tmp}_bad, label %mncs_fail, label %{tmp}_ok");
++            let _ = writeln!(out, "{tmp}_ok:");
++            store_dest(out, names, dest, &tmp);
++        }
+         ScalarInst::Call { dest, callee, args } => {
+             let mut loaded = Vec::new();
+             for arg in args {
+@@ -2390,6 +2429,7 @@
+         | ScalarInst::SequenceProject { dest, .. }
+         | ScalarInst::SequenceLength { dest, .. }
+         | ScalarInst::ViewConstruct { dest, .. }
++        | ScalarInst::Digest { dest, .. }
+         | ScalarInst::Call { dest, .. } => Some(dest),
+         ScalarInst::CellStoreDiscriminant { .. } | ScalarInst::CellStore { .. } => None,
+         ScalarInst::Sequence(_) => None,
+@@ -2667,6 +2707,7 @@
+         &["-Wno-override-module", "-O0", "-no-pie"],
+         &args,
+         call_blob.as_deref(),
++        (request, &mut result.effects),
+     ) {
+         Ok((run, _toolchain)) => {
+             // WEB-P-012: attribute non-returned observations; never a
+--- a/crates/mncs-codegen/src/cranelift_backend.rs
++++ b/crates/mncs-codegen/src/cranelift_backend.rs
+@@ -1471,6 +1471,7 @@
+                 names.value(src)
+             );
+         }
++        ScalarInst::Digest { .. } => unreachable!("digest is not admitted by CLIF lowering"),
+         ScalarInst::Call { dest, callee, args } => {
+             let list = args
+                 .iter()
+@@ -1665,6 +1666,7 @@
+         | ScalarInst::SequenceProject { dest, .. }
+         | ScalarInst::SequenceLength { dest, .. }
+         | ScalarInst::ViewConstruct { dest, .. }
++        | ScalarInst::Digest { dest, .. }
+         | ScalarInst::Call { dest, .. } => Some(dest),
+         ScalarInst::CellStoreDiscriminant { .. } | ScalarInst::CellStore { .. } => None,
+         ScalarInst::Sequence(_) => None,
+@@ -3323,6 +3325,7 @@
+         uses.insert(value.clone());
+     };
+     match inst {
++        ScalarInst::Digest { source, .. } => add(source),
+         ScalarInst::Const { .. }
+         | ScalarInst::FloatConst { .. }
+         | ScalarInst::FiniteConstruct { .. }
+@@ -4983,6 +4986,9 @@
+                             builder.seal_block(cont);
+                             values.insert(dest.id.clone(), idx_v);
+                         }
++                        ScalarInst::Digest { .. } => {
++                            return Err("digest requires native process binding".into())
++                        }
+                         ScalarInst::Call { dest, callee, args } => {
+                             let callee_id = declared[callee];
+                             let callee_ref = module.declare_func_in_func(callee_id, builder.func);
