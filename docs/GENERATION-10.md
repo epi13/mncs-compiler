@@ -104,7 +104,7 @@ bash tools/check_cold_construction.sh --paged-index "$vm" "$work/cold"
 seed=$work/cold/full/self/stage3.elf
 ```
 
-The script stages the Gen-9 compiler and 26 helper archives in a fresh tree.
+The script stages the Gen-9 compiler and 25 helper archives in a fresh tree.
 Gen 9 builds the schema, layout and instruction helpers from MNCS source,
 in that order, before compiling divmod. Their archives are excluded. The
 build uses the pinned catalogues and replays the 13 schema, 7 layout and
@@ -115,6 +115,13 @@ The extension is pinned to the type helper source and only loaded for cold
 construction. An unknown request stops the build. Divmod compiles the type
 helper from source and the build replays all 2,174 responses through that
 executable before producing paged-index. The type archive is excluded.
+Divmod also builds the specialization helper from source. Before that
+helper exists, only four exact Nat argument tuples are accepted, `(64,)`,
+`(1024,)`, `(1024, 1024)` and `(4096, 1024)`. The build checks the suffix,
+canonical bytes and decimal spellings for each tuple by calling the new
+executable directly before paged-index compilation. The temporary answers
+never enter the normal specialization cache.
+
 All 30 helper executables stay in `full/helpers` under the work directory.
 
 It reconstructs divmod, overlays the nominal table and two SSA readers,

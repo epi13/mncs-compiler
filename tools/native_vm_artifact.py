@@ -211,8 +211,21 @@ def _body_type(vm_ty, record_names=None, finite_names=None, rec_by_index=None, f
     return _bind(_shape(vm_ty), None, vm_ty, record_names, finite_names, rec_by_index, fin_by_index)
 
 
-@lru_cache(maxsize=1024)
+_bootstrap_specializations = ContextVar("bootstrap_specializations", default=None)
+
+
 def _specialization(values):
+    rows = _bootstrap_specializations.get()
+    if rows is None:
+        return _live_specialization(values)
+    try:
+        return rows[values]
+    except KeyError:
+        raise ValueError("unrecognized bootstrap specialization") from None
+
+
+@lru_cache(maxsize=1024)
+def _live_specialization(values):
     # A tuple is shared by declarations and call sites. Cache immutable
     # results only, so a caller cannot change another artifact's spellings.
     from bootstrap_gen9 import run_tool

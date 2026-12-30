@@ -904,6 +904,46 @@ class SelfRebuild(unittest.TestCase):
                                                  "artifact_type", "artifact_instruction")])
         self.assertFalse(artifact._snapshot_hash.get())
 
+    def test_cold_specializations_ignore_cached_live_answers(self):
+        import bootstrap_gen9 as bootstrap
+        import native_vm_artifact as artifact
+
+        self.assertNotIn("specialization", bootstrap.COLD_PARENTS)
+        rows = bootstrap_gen10.COLD_SPECIALIZATIONS
+        self.assertEqual(set(rows), {(64,), (1024,), (1024, 1024), (4096, 1024)})
+        artifact._live_specialization.cache_clear()
+        self.addCleanup(artifact._live_specialization.cache_clear)
+        wrong = dict(suffix=list(b"wrong"), canonical=[], spellings=[])
+        with patch.object(bootstrap, "run_tool", return_value=wrong) as run:
+            self.assertEqual(artifact._specialization((65,))[0], "wrong")
+            token = artifact._bootstrap_specializations.set(rows)
+            try:
+                for values, expected in rows.items():
+                    self.assertEqual(artifact._specialization(values), expected)
+                for missing in ((65,), (1024, 4096), (64, 64)):
+                    with self.assertRaisesRegex(ValueError, "unrecognized bootstrap specialization"):
+                        artifact._specialization(missing)
+            finally:
+                artifact._bootstrap_specializations.reset(token)
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual(artifact._specialization((64,))[0], "wrong")
+
+    def test_cold_specialization_replay_rejects_stale_executable_output(self):
+        import bootstrap_gen9 as bootstrap
+        import native_vm_artifact as artifact
+
+        artifact._live_specialization.cache_clear()
+        self.addCleanup(artifact._live_specialization.cache_clear)
+        suffix, canonical, spellings = bootstrap_gen10.COLD_SPECIALIZATIONS[(64,)]
+        row = dict(suffix=list(suffix.encode()), canonical=list(canonical.encode()),
+                   spellings=[list(s.encode()) for s in spellings])
+        with patch.object(bootstrap, "run_tool", return_value=row) as run:
+            self.assertEqual(artifact._specialization((64,))[0], suffix)
+            row["spellings"] = []
+            with self.assertRaisesRegex(ValueError, "rebuilt specialization helper disagrees"):
+                bootstrap_gen10.verify_specializations()
+            self.assertEqual(run.call_count, 2)
+
     def test_cold_type_extension_is_separate_and_pinned(self):
         import bootstrap_gen9 as bootstrap
         import rebuild_artifact_tables as recovery
@@ -938,7 +978,7 @@ class SelfRebuild(unittest.TestCase):
         import bootstrap_gen9 as bootstrap
         import native_vm_artifact as artifact
 
-        self.assertEqual(len(set(bootstrap.COLD_PARENTS)), 26)
+        self.assertEqual(len(set(bootstrap.COLD_PARENTS)), 25)
         self.assertTrue(set(bootstrap.COLD_PARENTS).isdisjoint(bootstrap.COLD_SOURCE))
         renewed = bootstrap._SourceTransport(Path("."), ())
         seen = []

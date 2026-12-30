@@ -109,7 +109,27 @@ def paged_inputs():
     return proof["vm_sha256"], old, parent, current, proof["stages"]
 
 
+# Exact outputs of the admitted specialization helper for divmod's Nat tuples.
+# No other requests are accepted until the helper is rebuilt.
+COLD_SPECIALIZATIONS = {
+    (64,): ("__spec_4dd6cbd1", "value:64", ("64",)),
+    (1024,): ("__spec_62591ec4", "value:1024", ("1024",)),
+    (1024, 1024): ("__spec_3c0ffe82", "value:1024|value:1024", ("1024", "1024")),
+    (4096, 1024): ("__spec_4425f19e", "value:4096|value:1024", ("4096", "1024")),
+}
+
+
+def verify_specializations():
+    from native_vm_artifact import _live_specialization
+
+    for values, expected in COLD_SPECIALIZATIONS.items():
+        if _live_specialization.__wrapped__(values) != expected:
+            raise ValueError("rebuilt specialization helper disagrees with divmod")
+
+
 def build_paged(vm, work):
+    from native_vm_artifact import _bootstrap_specializations
+
     vm_digest, old, parent, current, (bridge_stage, self_stage) = paged_inputs()
     helpers = work / "helpers"
     token = bootstrap_gen9._archive_root.set(helpers)
@@ -123,20 +143,27 @@ def build_paged(vm, work):
     renewed = bootstrap_gen9._SourceTransport(helpers, bootstrap_gen9.COLD_PARENTS)
     token = bootstrap_gen9._renewed.set(renewed)
     try:
-        bootstrap_gen9._prime_source(seed, vm, gen9.ROOT / "bootstrap/stdlib",
-                                     helpers, renewed, cold=True)
-        from native_vm_artifact import _bootstrap_plans
-
-        # Instructions are live now. Only the type helper needs divmod.
-        types = bootstrap_gen9._plan_bootstrap(cold=True)["artifact_type"]
-        plan_token = _bootstrap_plans.set(dict(artifact_type=types, artifact_instruction=None))
+        spec_token = _bootstrap_specializations.set(COLD_SPECIALIZATIONS)
         try:
-            first = stage(work / "divmod", seed, vm, old, parent)
-            bootstrap_gen9._prime_helper("artifact_type", work / "divmod/stage3.elf", vm,
+            bootstrap_gen9._prime_source(seed, vm, gen9.ROOT / "bootstrap/stdlib",
+                                         helpers, renewed, cold=True)
+            from native_vm_artifact import _bootstrap_plans
+
+            # Use live instructions while divmod builds the type helper.
+            types = bootstrap_gen9._plan_bootstrap(cold=True)["artifact_type"]
+            plan_token = _bootstrap_plans.set(dict(artifact_type=types, artifact_instruction=None))
+            try:
+                first = stage(work / "divmod", seed, vm, old, parent)
+                bootstrap_gen9._prime_helper("artifact_type", work / "divmod/stage3.elf", vm,
+                                             gen9.ROOT / "bootstrap/stdlib", helpers, renewed, gen10=True)
+            finally:
+                _bootstrap_plans.reset(plan_token)
+            bootstrap_gen9._verify_plans({"artifact_type": types})
+            bootstrap_gen9._prime_helper("specialization", work / "divmod/stage3.elf", vm,
                                          gen9.ROOT / "bootstrap/stdlib", helpers, renewed, gen10=True)
         finally:
-            _bootstrap_plans.reset(plan_token)
-        bootstrap_gen9._verify_plans({"artifact_type": types})
+            _bootstrap_specializations.reset(spec_token)
+        verify_specializations()
         second = stage(work / "paged-index", work / "divmod/stage3.elf", vm, current, bridge_stage)
         third = stage(work / "self", work / "paged-index/stage3.elf", vm, current, self_stage)
     finally:
