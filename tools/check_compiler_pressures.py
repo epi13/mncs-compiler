@@ -3,13 +3,11 @@ import argparse
 from collections import Counter, defaultdict
 from datetime import datetime
 import hashlib
-import io
 import json
 from pathlib import Path
 import re
-import tarfile
 
-from check_live_pressures import git, run
+from check_live_pressures import git, records, revision, run
 
 REPO = "mncs-compiler"
 # These links are independent of the numbered compiler report aliases.
@@ -29,21 +27,6 @@ LINKS = (
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
-
-
-def revision(repo, ref="HEAD"):
-    return git(repo, "rev-parse", "--verify", ref + "^{commit}").decode().strip()
-
-
-def records(repo, rev, directory):
-    data = git(repo, "archive", rev, "pressures/" + directory)
-    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
-        for member in tar:
-            if member.isfile() and member.name.endswith(".json"):
-                row = json.load(tar.extractfile(member))
-                if row["id"] != Path(member.name).stem:
-                    raise ValueError(member.name)
-                yield row
 
 
 def head(rows):

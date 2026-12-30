@@ -182,3 +182,22 @@ class LivePressures(unittest.TestCase):
             registry.clear()
             with self.assertRaisesRegex(ValueError, "missing Commons alias"):
                 replay()
+
+    def test_commons_snapshot_is_pinned_and_checks_ids(self):
+        import tempfile
+        from pathlib import Path
+        from check_live_pressures import git, records, revision
+
+        with tempfile.TemporaryDirectory() as root:
+            git(root, "init", "-q")
+            path = Path(root, "pressures/records/p.json")
+            path.parent.mkdir(parents=True)
+            for name in ("p", "wrong"):
+                path.write_text('{"id":"' + name + '"}')
+                git(root, "add", "pressures")
+                git(root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                    "commit", "--no-gpg-sign", "-qm", name)
+            prior = revision(root, "HEAD~1")
+            self.assertEqual(list(records(root, prior, "records")), [{"id": "p"}])
+            with self.assertRaisesRegex(ValueError, "p.json"):
+                list(records(root, revision(root), "records"))

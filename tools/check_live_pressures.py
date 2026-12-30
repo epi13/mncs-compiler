@@ -2,11 +2,13 @@
 import argparse
 import copy
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 
 PROVIDER = "mncs_env/pressures.py"
@@ -16,6 +18,21 @@ OWNER = re.compile(r"(?<![\w-])mncs-(compiler|language)(?![\w-])", re.I)
 
 def git(repo, *args):
     return subprocess.check_output(["git", "-C", repo, *args])
+
+
+def revision(repo, ref="HEAD"):
+    return git(repo, "rev-parse", "--verify", ref + "^{commit}").decode().strip()
+
+
+def records(repo, rev, directory):
+    data = git(repo, "archive", rev, "pressures/" + directory)
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        for member in tar:
+            if member.isfile() and member.name.endswith(".json"):
+                row = json.load(tar.extractfile(member))
+                if row["id"] != Path(member.name).stem:
+                    raise ValueError(member.name)
+                yield row
 
 
 def digest(row):
@@ -64,26 +81,14 @@ def inputs(commons, revision, rows, provider, installed):
     visible = read("pressures/views/by-repository.json")["repositories"][ENV]
     heads = []
     evidence = set()
-    paths = git(commons, "ls-tree", "-r", "--name-only", revision, "pressures/observations").decode()
-    for path in paths.splitlines():
-        if not path.endswith(".json"):
-            continue
-        obs = read(path)
+    for obs in records(commons, revision, "observations"):
         if obs["repository"] != ENV or obs.get("sourceRef") != dict(
                 repository=ENV, path=PROVIDER, revision=ref):
             continue
-        if Path(path).stem != obs["id"]:
-            raise ValueError("invalid Commons observation identity")
         for item in obs["evidence"]:
             if item.get("kind") == "historical-report":
                 evidence.add((obs["pressureId"], item["id"], item["ref"]))
-    paths = git(commons, "ls-tree", "-r", "--name-only", revision, "pressures/records").decode()
-    for path in paths.splitlines():
-        if not path.endswith(".json"):
-            continue
-        record = read(path)
-        if Path(path).stem != record["id"]:
-            raise ValueError("invalid Commons record identity")
+    for record in records(commons, revision, "records"):
         for alias in record["legacyIds"]:
             repo, _, key = alias.partition(":")
             if repo != ENV or key not in reviewed:
@@ -141,17 +146,18 @@ def main():
     parser.add_argument("environment", type=Path)
     parser.add_argument("commons", type=Path)
     parser.add_argument("--controls", action="store_true")
+    parser.add_argument("--commons-ref", default="HEAD")
     args = parser.parse_args()
     executable = Path(shutil.which("mncs-env")).resolve()
     provider = executable.parents[1]
     installed = git(provider, "rev-parse", "HEAD").decode().strip()
-    revision = git(args.commons, "rev-parse", "HEAD").decode().strip()
+    rev = revision(args.commons, args.commons_ref)
     rows = json.loads(subprocess.check_output([executable, "pressures"], timeout=60))
-    inv, auth, report = inputs(args.commons, revision, rows, provider, installed)
+    inv, auth, report = inputs(args.commons, rev, rows, provider, installed)
     app = args.environment.resolve() / "native-applications/pressure-sync.json"
     cli = args.cli.resolve()
     codes = run(cli, app, inv, auth)
-    report.update(commons=revision, planner_sha256=hashlib.sha256(
+    report.update(commons=rev, planner_sha256=hashlib.sha256(
         (app.parent.parent / "src/environment/pressure_sync.mncs").read_bytes()).hexdigest(),
         cli_sha256=hashlib.sha256(cli.read_bytes()).hexdigest(),
         mappings={s["identity"]: [o["pressure"] for o in auth["observations"]

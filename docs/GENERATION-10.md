@@ -1272,12 +1272,15 @@ machine-local reports, use a Git-backed operational installation of
 Run from the compiler checkout with Environment and Stdlib as siblings.
 
 ```bash
-python3 -B tools/check_live_pressures.py "$CLI" ../mncs-environment ../MNCS-Commons --controls
+python3 -B tools/check_live_pressures.py "$CLI" ../mncs-environment ../MNCS-Commons --commons-ref origin/main --controls
 ```
 
 This read-only bootstrap check selects compiler and language owners, including
-shared owners. It hashes each complete report locally and joins Commons HEAD
-aliases to historical observations and reviewed evidence. The installed
+shared owners. It hashes each complete report locally and joins Commons
+aliases to historical observations and reviewed evidence. Both pressure
+checks resolve `--commons-ref` once and read records and observations from
+that commit. Fetch Commons before using `origin/main`. The default is the
+local `HEAD`. The installed
 provider can use the reviewed source revision only when the provider bytes
 are identical. The receipt keeps both revisions. The adapter passes digests
 and identities to Environment's MNCS planner in a temporary directory.
@@ -1302,7 +1305,7 @@ remote and the Environment and stdlib revisions in
 python3 -B tools/check_compiler_pressures.py "$CLI" . ../mncs-environment ../MNCS-Commons --commons-ref origin/main
 ```
 
-For the recorded run use `--compiler-ref dbb6e2b --commons-ref a833ca9b`.
+For the recorded run use `--compiler-ref e22c167 --commons-ref a833ca9b`.
 The native Environment planner compares each source and pressure separately.
 The audit verifies historical blob hashes and retains the reviewed revision
 when bytes match. It reads committed sources and publishes nothing. Exit 5
