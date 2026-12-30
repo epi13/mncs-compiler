@@ -36,16 +36,14 @@ fn bytes(data: &[u8]) -> ExecutionValue {
     }
 }
 
-fn exercise(session: &BackendExecutionSession<'_>, salt: u8, mask: u8) {
-    use ExecutionStatus::*;
-    let data = [salt, 0, 255];
+fn paired_request(data: &[u8], mask: u8) -> (ExecutionRequest, Vec<HostGrant>) {
     let request = ExecutionRequest {
         schema_version: mncs_model::EXECUTION_REQUEST_SCHEMA_VERSION.into(),
         target: ExecutionTarget {
             module: "proof.wasm_digest".into(),
             function: "paired".into(),
         },
-        arguments: vec![bytes(&data)],
+        arguments: vec![bytes(data)],
         type_arguments: vec![],
         step_budget: 8192,
         policy: ExecutionPolicy::default(),
@@ -62,6 +60,13 @@ fn exercise(session: &BackendExecutionSession<'_>, salt: u8, mask: u8) {
             bytes: vec![],
         })
         .collect();
+    (request, grants)
+}
+
+fn exercise(session: &BackendExecutionSession<'_>, salt: u8, mask: u8) {
+    use ExecutionStatus::*;
+    let data = [salt, 0, 255];
+    let (request, grants) = paired_request(&data, mask);
     let observed = session.execute(&request.with_host_grants_observed(&grants));
     let result = session.execute(&request.with_host_grants(&grants));
     assert_eq!(observed.status, result.status);
@@ -151,4 +156,108 @@ fn concurrent_jit_sessions_isolate_arenas_and_authority() {
             });
         }
     });
+}
+
+// Fixed-work scaling probe. Timing is informational, correctness is mandatory.
+#[test]
+#[ignore = "run explicitly with --release --ignored --nocapture"]
+fn retained_jit_throughput() {
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+    const CALLS: usize = 16384;
+    let artifact = artifact("mncs-cranelift");
+    let cases: Vec<_> = (0..=255u8)
+        .map(|salt| {
+            let data = [salt, 0, 255];
+            let (request, grants) = paired_request(&data, 3);
+            (
+                request.with_host_grants(&grants),
+                bytes(&Sha256::digest(Sha256::digest(data))),
+            )
+        })
+        .collect();
+    let trial = |workers: usize| {
+        std::thread::scope(|scope| {
+            let (ready_tx, ready_rx) = mpsc::channel();
+            let (done_tx, done_rx) = mpsc::channel();
+            let setup = Instant::now();
+            for lane in 0..workers {
+                let artifact = &artifact;
+                let cases = &cases;
+                let ready = ready_tx.clone();
+                let done = done_tx.clone();
+                scope.spawn(move || {
+                    let session = BackendExecutionSession::new(artifact);
+                    assert!(session.reused());
+                    let check = |i: usize| {
+                        let (request, expected) = &cases[i % cases.len()];
+                        let result = session.execute(request);
+                        assert_eq!(result.status, ExecutionStatus::Returned);
+                        assert_eq!(result.returned.as_slice(), std::slice::from_ref(expected));
+                        assert_eq!(result.effects.len(), 2);
+                        assert_eq!(result.effects[0].capability, "audit");
+                        assert_eq!(result.effects[1].capability, "review");
+                    };
+                    for i in 0..cases.len() {
+                        check(i);
+                    }
+                    let (start, go) = mpsc::channel();
+                    ready.send(start).unwrap();
+                    drop(ready);
+                    go.recv().unwrap();
+                    let mut count = 0;
+                    for i in (lane..CALLS).step_by(workers) {
+                        check(i);
+                        count += 1;
+                    }
+                    done.send(count).unwrap();
+                });
+            }
+            drop(ready_tx);
+            drop(done_tx);
+            let starts: Vec<_> = ready_rx.into_iter().collect();
+            assert_eq!(starts.len(), workers);
+            let cold = setup.elapsed();
+            let start = Instant::now();
+            for tx in starts {
+                tx.send(()).unwrap();
+            }
+            let mut total = 0;
+            for _ in 0..workers {
+                total += done_rx.recv_timeout(Duration::from_secs(60)).unwrap();
+            }
+            let warm = start.elapsed();
+            assert_eq!(total, CALLS);
+            (cold.as_secs_f64(), warm.as_secs_f64())
+        })
+    };
+    let widths = [1, 2, 4, 8];
+    let mut samples = [const { Vec::new() }; 4];
+    for round in 0..4 {
+        for offset in 0..4 {
+            let index = (round + offset) % 4;
+            let (setup, elapsed) = trial(widths[index]);
+            println!(
+                "round={round} workers={} setup_warmup_ms={:.3} timed_ms={:.3} calls={CALLS}",
+                widths[index],
+                setup * 1000.,
+                elapsed * 1000.
+            );
+            samples[index].push(elapsed);
+        }
+    }
+    let mut baseline = 0.;
+    for (workers, mut times) in widths.into_iter().zip(samples) {
+        times.sort_by(f64::total_cmp);
+        let median = (times[1] + times[2]) / 2.;
+        if workers == 1 {
+            baseline = median;
+        }
+        println!(
+            "workers={workers} median_ms={:.3} calls_per_second={:.0} speedup={:.2}",
+            median * 1000.,
+            CALLS as f64 / median,
+            baseline / median
+        );
+    }
 }

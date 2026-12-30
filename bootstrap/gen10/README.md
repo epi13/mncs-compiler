@@ -1700,7 +1700,7 @@ five backends. They hold the input constant while removing, changing and
 restoring grants on the same session. They compare Record and Realize,
 then disable effects with both grants still supplied. Two concurrent
 Cranelift sessions also use separate input ranges and grant sequences.
-The test checks isolation, not parallel throughput.
+The two default tests check isolation. The optional benchmark measures throughput.
 
 Run from a patched Linux bootstrap with the compiler checkout in
 `../compiler` and both native toolchains available.
@@ -1710,6 +1710,35 @@ mkdir -p crates/mncs-codegen/tests
 cp ../compiler/bootstrap/gen10/{digest_session.rs,wasm_digest.mncs} crates/mncs-codegen/tests/
 cargo test --locked -p mncs-codegen --test digest_session
 ```
+
+### Retained Cranelift throughput
+
+After copying the session fixtures above, run the fixed-work benchmark.
+
+```bash
+CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_LTO=false \
+  cargo test --locked --release -p mncs-codegen --test digest_session \
+  retained_jit_throughput -- --ignored --nocapture
+```
+
+Each trial distributes 16,384 calls to `paired` across prepared sessions.
+Every worker warms up on all 256 inputs before timing starts. Timed work
+includes dispatch, two granted digests per call, byte comparison and
+effect-order checks. Each run rotates the worker counts over four rounds.
+The [raw measurements](jit-throughput.csv) include setup and warmup
+separately. Four local runs on an eight-core Intel Core i7-9700 with
+compiler `506e79b` gave these ranges of per-run medians.
+
+| Workers | Checked calls per second | Speedup over one worker |
+| ---: | ---: | ---: |
+| 1 | 95,905–97,380 | 1.00× |
+| 2 | 189,778–192,006 | 1.96–1.99× |
+| 4 | 357,996–373,603 | 3.69–3.90× |
+| 8 | 553,591–668,373 | 5.76–6.88× |
+
+These figures cover warm, in-memory digest requests. They exclude disk
+access, indexing and cold application startup. CI checks session correctness
+without imposing a timing threshold.
 
 ### Cranelift JIT digest calls
 
