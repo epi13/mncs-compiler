@@ -1693,6 +1693,24 @@ the old digest. Both ungranted calls were refused.
 The checker reruns both denied calls on each backend and verifies the
 reported backend identity. Store's dispatch table remains unchanged.
 
+### Retained digest sessions
+
+The [session tests](digest_session.rs) require actual preparation on all
+five backends. They hold the input constant while removing, changing and
+restoring grants on the same session. They compare Record and Realize,
+then disable effects with both grants still supplied. Two concurrent
+Cranelift sessions also use separate input ranges and grant sequences.
+The test checks isolation, not parallel throughput.
+
+Run from a patched Linux bootstrap with the compiler checkout in
+`../compiler` and both native toolchains available.
+
+```bash
+mkdir -p crates/mncs-codegen/tests
+cp ../compiler/bootstrap/gen10/{digest_session.rs,wasm_digest.mncs} crates/mncs-codegen/tests/
+cargo test --locked -p mncs-codegen --test digest_session
+```
+
 ### Cranelift JIT digest calls
 
 The [JIT patch](jit-digest.patch) binds each call site to the compiled
