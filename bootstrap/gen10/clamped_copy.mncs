@@ -1,0 +1,70 @@
+mncs 0.19;
+module proofs.clamped_copy;
+
+fn take(n: u64, available: u64) -> (result: u64) {
+    let width: u64 = select(n <= 4, n, 4);
+    return select(width <= available, width, available);
+}
+
+fn reversed(available: u64, n: u64) -> (result: u64) {
+    let width: u64 = select(n > 4, 4, n);
+    return select(width > available, available, width);
+}
+
+fn maximum(n: u64, available: u64) -> (result: u64) {
+    let width: u64 = select(n <= 4, n, 4);
+    return select(width <= available, available, width);
+}
+
+fn mismatch(n: u64, available: u64) -> (result: u64) {
+    let width: u64 = select(n <= 4, n, 5);
+    return select(width <= available, width, available);
+}
+
+fn bounded(a: [u64; up_to 8], b: [u64; up_to 8], i: u64, n: u64) -> (result: [u64; 4]) {
+    let dst: [u64; 4] = [0; 4];
+    let count: u64 = take(n, a.len - i);
+    return copy_span(dst, 0, a, i, count);
+}
+
+fn swapped(a: [u64; up_to 8], b: [u64; up_to 8], i: u64, n: u64) -> (result: [u64; 4]) {
+    let dst: [u64; 4] = [0; 4];
+    let count: u64 = reversed(a.len - i, n);
+    return copy_span(dst, 0, a, i, count);
+}
+
+fn wrong_arm(a: [u64; up_to 8], b: [u64; up_to 8], i: u64, n: u64) -> (result: [u64; 4]) {
+    let dst: [u64; 4] = [0; 4];
+    let count: u64 = maximum(n, a.len - i);
+    return copy_span(dst, 0, a, i, count);
+}
+
+fn wrong_limit(a: [u64; up_to 8], b: [u64; up_to 8], i: u64, n: u64) -> (result: [u64; 4]) {
+    let dst: [u64; 4] = [0; 4];
+    let count: u64 = mismatch(n, a.len - i);
+    return copy_span(dst, 0, a, i, count);
+}
+
+fn wrapping(a: [u64; up_to 8], b: [u64; up_to 8], i: u64, n: u64) -> (result: [u64; 4]) {
+    let dst: [u64; 4] = [0; 4];
+    let count: u64 = take(n, a.len -% i);
+    return copy_span(dst, 0, a, i, count);
+}
+
+fn shifted(a: [u64; up_to 8], b: [u64; up_to 8], i: u64, n: u64) -> (result: [u64; 4]) {
+    let dst: [u64; 4] = [0; 4];
+    let count: u64 = take(n, a.len - i);
+    return copy_span(dst, 0, a, i + 1, count);
+}
+
+fn short_dst(a: [u64; up_to 8], b: [u64; up_to 8], i: u64, n: u64) -> (result: [u64; 4]) {
+    let dst: [u64; 4] = [0; 4];
+    let count: u64 = take(n, a.len - i);
+    return copy_span(dst, 1, a, i, count);
+}
+
+fn foreign(a: [u64; up_to 8], b: [u64; up_to 8], i: u64, n: u64) -> (result: [u64; 4]) {
+    let dst: [u64; 4] = [0; 4];
+    let count: u64 = take(n, b.len - i);
+    return copy_span(dst, 0, a, i, count);
+}

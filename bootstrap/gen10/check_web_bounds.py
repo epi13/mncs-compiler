@@ -30,8 +30,8 @@ for module, functions in expected.items():
             raise SystemExit(f"Unproved Web operation {record['subject']}")
 print("Verified 15 Web index obligations and three ordered subtractions across five modules")
 
-# The helper's own guard proves the subtraction. Its callers' promises
-# about copy lengths do not flow into this proof.
+# The caller guard proves the subtraction. The helper body supplies
+# both copy limits. A separate append still lacks a destination bound.
 source = Path(web) / "src/web/parser.mncs"
 report = json.loads(subprocess.check_output([cli, "obligations", source], timeout=120))
 chunk = [r for r in report["obligations"] if ":web.parser.v1::build_chunk::" in r["subject"]]
@@ -40,6 +40,12 @@ copies = [r for r in chunk if ":sequence-copy-bounds:" in r["identity"]]
 if (len(arithmetic) != 1 or arithmetic[0]["status"] != "PASS"
         or arithmetic[0]["method"] != "language-ordered-unsigned-subtraction"
         or arithmetic[0].get("fallback") or arithmetic[0]["freshness"] != "current"
-        or len(copies) != 1 or copies[0]["status"] != "UNKNOWN" or not copies[0].get("fallback")):
+        or len(copies) != 1 or copies[0]["status"] != "PASS" or copies[0].get("fallback")
+        or copies[0]["freshness"] != "current"
+        or "mncs:0.2:function:web.parser.v1::clamp_take" not in copies[0]["dependencies"]):
     raise SystemExit(("unexpected Web suffix proofs", arithmetic, copies))
-print("Verified Web build_chunk subtraction and retained copy check")
+append = [r for r in report["obligations"] if ":web.parser.v1::stage_append::" in r["subject"]
+          and ":sequence-copy-bounds:" in r["identity"]]
+if len(append) != 1 or append[0]["status"] != "UNKNOWN" or not append[0].get("fallback"):
+    raise SystemExit(("lost stage_append destination check", append))
+print("Verified Web build_chunk subtraction and copy, retained stage_append check")

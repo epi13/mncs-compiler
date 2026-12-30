@@ -1,6 +1,105 @@
 --- a/crates/mncs-model/src/obligations.rs
 +++ b/crates/mncs-model/src/obligations.rs
-@@ -7352,7 +7352,21 @@
+@@ -5956,6 +5956,65 @@
+     None
+ }
+
++// Collect upper bounds of a returned tree of unsigned minima. Bind formal
++// parameters by position only after resolving the exact callee identity.
++// Each leaf is independently an upper bound, including on equal inputs.
++fn copy_count_limits(
++    program: &Program, call: &crate::BodyOperation,
++) -> Option<(Vec<usize>, Option<i128>, Vec<SemanticId>)> {
++    use BodyOperationKind::*;
++    let Call { function, generic_args, instantiation, specialization, .. } = &call.kind else { return None };
++    if !generic_args.is_empty() || instantiation.is_some() || specialization.is_some()
++        || !matches!(call.results.as_slice(), [v] if is_unsigned_u64(&v.ty)) { return None; }
++    let mut candidates = program.functions.iter().filter(|f|
++        function_id(f.identity_namespace(&program.module), &f.name) == *function);
++    let callee = candidates.next()?;
++    let body = callee.body.as_ref()?;
++    let [block] = body.blocks.as_slice() else { return None };
++    if candidates.next().is_some() || body.entry != block.id || block.operations.len() > 32
++        || body.parameters.len() != call.operands.len() || !unique_body_names(body) { return None; }
++    let crate::BodyTerminator::Return { values } = &block.terminator else { return None };
++    let [result] = values.as_slice() else { return None };
++    let mut pending = vec![result];
++    let mut seen = BTreeSet::new();
++    let mut args = Vec::new();
++    let mut limit = None;
++    while let Some(id) = pending.pop() {
++        if !seen.insert(id) { continue; }
++        if let Some(i) = body.parameters.iter().position(|p| &p.id == id && is_unsigned_u64(&p.ty)) {
++            args.push(i);
++            continue;
++        }
++        let op = defining_op(block, id)?;
++        match (&op.kind, op.operands.as_slice()) {
++            (Constant { value, ty }, []) if is_unsigned_u64(ty) && *value >= 0 => {
++                limit = Some(limit.unwrap_or(*value).min(*value));
++            }
++            (Select { .. }, [condition, yes, no]) => {
++                let test = defining_op(block, condition)?;
++                let (IntegerCompare { predicate, operand_type }, [a, b]) =
++                    (&test.kind, test.operands.as_slice()) else { return None };
++                if operand_type.signed || operand_type.bits != 64 { return None; }
++                let equivalent = |x: &String, y: &String| x == y || matches!(
++                    (defining_op(block, x), defining_op(block, y)),
++                    (Some(l), Some(r)) if matches!(l.kind, Constant { .. }) && l.kind == r.kind);
++                let minimum = match predicate.as_str() {
++                    "lt" | "le" => equivalent(a, yes) && equivalent(b, no),
++                    "gt" | "ge" => equivalent(a, no) && equivalent(b, yes),
++                    _ => false,
++                };
++                if !minimum { return None; }
++                pending.extend([yes, no]);
++            }
++            _ => return None,
++        }
++    }
++    let module = callee.identity_namespace(&program.module);
++    let mut ids = vec![function.clone(), crate::identity::block_id(module, &callee.name, &block.id)];
++    ids.extend(block.operations.iter().map(|op| op.identity(module, &callee.name, &block.id)));
++    Some((args, limit, ids))
++}
++
+ // A branch edge is a usable premise only when cutting it makes the use
+ // unreachable. Only compare loop-invariant keys across blocks. In particular,
+ // a block parameter may change on a backedge even when its SSA name does not.
+@@ -6682,14 +6741,30 @@
+             };
+             fits(a, b) || fits(b, a)
+         };
+-        let fits_source = exact_suffix() == Some(true)
++        // A completed subtraction bounds the suffix even when the
++        // subtraction itself needs a runtime check. Never use a wrapping
++        // difference, another source or a count from a previous visit.
++        let helper = defining_op(use_block, count).filter(|op|
++            use_block.operations[..operation_index].iter().any(|v| std::ptr::eq(v, *op)));
++        let mut clamped = false;
++        let mut ceiling = upper(count);
++        if let Some((call, (args, limit, ids))) = helper.and_then(|op|
++            copy_count_limits(program, op).map(|summary| (op, summary))) {
++            clamped = invariant(sequence) && args.iter().any(|&i|
++                checked_pair(&call.operands[i], "sub").is_some_and(|(end, removed)|
++                    removed == start && capped(end)));
++            if let Some(n) = limit { ceiling = Some(n.min(ceiling.unwrap_or(n))); }
++            evidence.push(call.identity(namespace, function, &use_block.id));
++            evidence.extend(ids);
++        }
++        let fits_source = clamped || exact_suffix() == Some(true)
+             || complements(start, count, source_limit);
+         let source_cap = match bound {
+             crate::SequenceBound::Exact(n) | crate::SequenceBound::UpTo(n) if fits_source =>
+                 Some(i128::from(*n)),
+             _ => None,
+         };
+-        let count_max = match (upper(count), source_cap) {
++        let count_max = match (ceiling, source_cap) {
+             (Some(a), Some(b)) => a.min(b),
+             (a, b) => a.or(b)?,
+         };
+@@ -7352,7 +7427,21 @@
      if blocks.len() != body.blocks.len() {
          return None;
      }
@@ -23,7 +122,7 @@
      if operator == "add" {
          // lo + floor((hi - lo) / d) <= hi for d >= 1. The inequality
          // is strict for a positive span and d >= 2, leaving room for one.
-@@ -7431,6 +7445,19 @@
+@@ -7431,6 +7520,19 @@
      if let Some(proof) = direct(use_block, x, y) {
          return Some(proof);
      }
@@ -43,7 +142,7 @@
      // An immutable ceiling survives loop visits. Check each relation at
      // the definition consuming it, never using a later edge retroactively.
      if !body.parameters.iter().any(|p| &p.id == x) {
-@@ -7495,7 +7522,7 @@
+@@ -7495,7 +7597,7 @@
          let block = *blocks.get(id)?;
          evidence.insert(crate::identity::block_id(namespace, function, id));
          for op in &block.operations {

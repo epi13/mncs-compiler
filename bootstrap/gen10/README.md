@@ -568,9 +568,22 @@ on each of five backends. The controls include an insufficient disjunction
 and a different view that can be empty. Run
 `python3 bootstrap/gen10/check_web_bounds.py CLI WEB` with Web at
 `922b4bb4aa173c64e451314431895b5b4f240094` for the original parser,
-including its retained copy check. The subtraction also passed at Web
-`7133c79` on Linux. This covers the bootstrap verifier and leaves the
+including the guarded copy. The subtraction and copy also passed at
+Web `7133c79` on Linux. This covers the bootstrap verifier and leaves the
 WEB-P-009 lifecycle and runtime check elimination open.
+
+For a copy count returned by a single-block, non-generic helper of up
+to 32 operations, the verifier follows nested unsigned minima. In Web,
+`clamp_take` limits the count to both 256 and a checked difference
+between a length capped by the source and the copy start. This proves
+both windows. The proof records the helper identity, block and operations.
+The subtraction retains its own independent obligation. Web's
+`stage_append` still lacks a local destination bound.
+
+Run `python3 bootstrap/gen10/check_clamped_copy.py CLI` for 80 cases per
+backend and a changed-helper control. The cases include a wrong select
+arm, inconsistent constants, wrapping subtraction, shifted source,
+insufficient destination and another view with the same capacity.
 
 ### Guards in converted applications
 
