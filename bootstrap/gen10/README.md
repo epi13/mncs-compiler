@@ -1638,7 +1638,13 @@ The [order analysis](ordered-differences.patch) retains up to 64 binary64
 operand pairs per block. At joins it intersects the incoming relations.
 Rebinding a value discards its previous relations. In a branch where
 `x >= y`, a successful `y - x` is nonpositive, so `exp(y - x)` is finite.
-The subtraction can still overflow when the inputs have opposite signs.
+The proof also follows chains such as `x <= y` and `y <= z` to establish
+that a successful `x - z` is nonpositive. Equality contributes edges in
+both directions, including on the false branch of `!=`. The search visits
+each reachable operand once and uses only surviving edges. It never
+stores inferred paths across a join. A shared upper bound for two
+operands gives no ordering between them. The subtraction can still
+overflow when the inputs have opposite signs.
 
 The [P-017 consumer](normalization.mncs) computes the first softmax weight
 and log-sum-exp for two logits. With opposite signs and a maximum above
@@ -1646,8 +1652,13 @@ and log-sum-exp for two logits. With opposite signs and a maximum above
 overflowing subtraction. The [oracle](check_normalization.py) uses decimal
 exponential and logarithm at two precisions, rounding each step to binary64.
 Run `python3 bootstrap/gen10/check_normalization.py /path/to/mncs` for
-54 proof obligations and 100 cases per backend, including signed zero,
-subnormals, maximum finite arguments and five required traps.
+71 proof obligations (36 proved and 35 retaining checks) and 110 cases
+per backend, including signed zero, subnormals, maximum finite arguments
+and nine required traps. The same command checks the 64-edge limit
+with 32 and 33 equalities and with 64 and 65 chained inequalities.
+The bootstrap CLI reserves a 16 MiB worker stack in debug builds for
+the larger unoptimized frames encountered while lowering long guards.
+Release builds retain the 8 MiB worker stack.
 
 On Linux the P-010 vector and P-017 softplus reproducers from Numerics
 `1d1bf85232765463df8010eb590726e6cb1e5d2a` passed on research bytecode,

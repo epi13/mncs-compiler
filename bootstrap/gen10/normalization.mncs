@@ -51,3 +51,30 @@ fn rebound(x: f64, y: f64) -> (result: f64) {
     } else {}
     return 0.0;
 }
+
+fn chain(x: f64, y: f64, z: f64) -> (result: f64) {
+    if z < y { return 0.0; } else {}
+    if x <= y { return exp(x - z); } else {}
+    return 0.0;
+}
+
+fn tied(x: f64, y: f64, z: f64) -> (result: f64) {
+    if x != y { return 0.0; } else {}
+    if x <= z { return exp(y - z); } else {}
+    return 0.0;
+}
+
+fn fork(x: f64, y: f64, z: f64) -> (result: f64) {
+    if x <= y && z <= y { return exp(x - z); } else {}
+    return 0.0;
+}
+
+fn missing_edge(x: f64, y: f64, z: f64) -> (result: f64) {
+    if x <= y {
+        if y <= z {
+            if x == 0.0 { return 0.0; } else {}
+        } else {}
+        return exp(x - z);
+    } else {}
+    return 0.0;
+}

@@ -17,7 +17,7 @@
                          if matches!(operation.kind,
                              BodyOperationKind::VectorConstruct { .. } | BodyOperationKind::VectorSplat { .. }
                              | BodyOperationKind::VectorReplace { .. } | BodyOperationKind::VectorExtract { .. }
-@@ -3025,6 +3026,27 @@
+@@ -3025,6 +3026,42 @@
      terms
  }
 
@@ -26,16 +26,31 @@
 +// overflow, and a strict inequality need not imply a nonzero rounded result.
 +type FloatOrder = BTreeSet<(String, String)>;
 +
++// Search only the surviving edges. Never carry a derived relation across
++// a join or a loop rebind. At most 64 edges can be live in a block.
++fn ordered_path<'a>(order: &'a FloatOrder, start: &'a str, end: &str) -> bool {
++    let mut seen = BTreeSet::from([start]);
++    let mut pending = vec![start];
++    while let Some(current) = pending.pop() {
++        for (lhs, rhs) in order {
++            if lhs != current { continue; }
++            if rhs == end { return true; }
++            if seen.insert(rhs.as_str()) {
++                pending.push(rhs.as_str());
++            }
++        }
++    }
++    false
++}
++
 +fn refine_difference(op: &crate::BodyOperation, facts: &mut FloatFacts, order: Option<&FloatOrder>) {
 +    let Some(order) = order.filter(|o| !o.is_empty()) else { return };
 +    let (BodyOperationKind::Float { operator }, [x, y], [out]) =
 +        (&op.kind, op.operands.as_slice(), op.results.as_slice()) else { return };
 +    if operator != "sub" { return; }
 +    let Some(value) = facts.get_mut(&out.id) else { return };
-+    for (a, b) in order {
-+        let reversed = if x == a && y == b { false }
-+            else if x == b && y == a { true }
-+            else { continue };
++    for (lhs, rhs, reversed) in [(x, y, false), (y, x, true)] {
++        if !ordered_path(order, lhs, rhs) { continue; }
 +        if let Some(bound) = float_arm(*value, FloatSet::single((0.0, 0.0)), "le", reversed, true) {
 +            *value = bound;
 +        }
@@ -45,7 +60,7 @@
  // Only publish a fixed point. Missing blocks are unreachable so far, whereas
  // a reachable block with no facts contributes unknown on every incoming slot.
  // Expanding recurrences and deep graphs fall back to block-local analysis.
-@@ -3035,7 +3057,7 @@
+@@ -3035,7 +3072,7 @@
      body: &crate::FunctionBody,
      ranges: &IntegerRanges,
      widen: bool,
@@ -54,7 +69,7 @@
      use crate::BodyTerminator::*;
      if body.blocks.len() < 2
          || !body
-@@ -3051,7 +3073,9 @@
+@@ -3051,7 +3088,9 @@
      let headers: BTreeSet<_> = body.bounded_iterations.iter().map(|it| &it.header).collect();
      let mut entries = BTreeMap::from([(body.entry.clone(), FloatFacts::new())]);
      let mut lanes = BTreeMap::from([(body.entry.clone(), LaneFacts::new())]);
@@ -64,7 +79,7 @@
          let mut next_lanes = lanes.clone();
          let mut next = entries.clone();
          for (id, input) in &entries {
-@@ -3063,6 +3087,7 @@
+@@ -3063,6 +3102,7 @@
              let mut guards = FloatGuards::default();
              for op in &block.operations {
                  update_float_facts(op, &mut facts, &mut guards);
@@ -72,7 +87,7 @@
                  track_float_lanes(op, ranges, &mut facts, &mut vectors);
              }
              let mut send = |target: &String, args: &[String], guard: Option<(&String, bool)>| {
-@@ -3070,10 +3095,21 @@
+@@ -3070,10 +3110,25 @@
                      return;
                  };
                  let mut edge = FloatFacts::new();
@@ -82,6 +97,10 @@
                          let [result] = op.results.as_slice() else { continue };
                          let Some(&(lhs, rhs, predicate)) = guards.comparisons.get(result.id.as_str()) else { continue };
 +                        if order.len() < 64 {
++                            if matches!((predicate, truth), ("eq", true) | ("ne", false)) && order.len() <= 62 {
++                                order.insert((lhs.to_owned(), rhs.to_owned()));
++                                order.insert((rhs.to_owned(), lhs.to_owned()));
++                            }
 +                            let pair = match (predicate, truth) {
 +                                ("lt" | "le", true) | ("gt" | "ge", false) => Some((lhs, rhs)),
 +                                ("gt" | "ge", true) | ("lt" | "le", false) => Some((rhs, lhs)),
@@ -94,7 +113,7 @@
                          let finite = |key: &str| edge.get(key).or_else(|| facts.get(key)).copied()
                              .unwrap_or_else(|| FloatSet::single((-f64::MAX, f64::MAX)));
                          let (a, b) = (finite(lhs), finite(rhs));
-@@ -3085,6 +3121,16 @@
+@@ -3085,6 +3140,16 @@
                          }
                      }
                  }
@@ -111,7 +130,7 @@
                  // Dominating values remain visible in successors. Bind all
                  // block parameters simultaneously, including unknown arguments.
                  let mut incoming = if facts.len() <= 256 {
-@@ -3151,9 +3197,10 @@
+@@ -3151,9 +3216,10 @@
                  _ => {}
              }
          }
@@ -124,3 +143,15 @@
          entries = next;
          lanes = next_lanes;
      }
+--- a/crates/mncs-cli/src/main.rs
++++ b/crates/mncs-cli/src/main.rs
+@@ -92,7 +92,8 @@
+     }
+ }
+
+-const CLI_WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
++// Unoptimized lowering of long comparison chains uses larger stack frames.
++const CLI_WORKER_STACK_BYTES: usize = if cfg!(debug_assertions) { 16 } else { 8 } * 1024 * 1024;
+
+ fn main() -> ExitCode {
+     if env::args().nth(1).as_deref() == Some("--build-info") && env::args().nth(2).is_none() {

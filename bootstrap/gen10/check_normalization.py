@@ -49,6 +49,16 @@ for fn, x, y, answer in (
     tests.append(case(f"{fn}_{len(tests)}", fn, [real(x), real(y)],
                       None if answer is None else real(answer), module="proofs.normalization"))
 
+for fn, x, y, z, answer in (
+    ("chain", -limit, 0., limit, None), ("chain", -0., 0., tiny, 1.),
+    ("chain", 0., 500., 1000., 0.), ("chain", 1., 2., 1., 0.),
+    ("tied", 0., -0., 0., 1.), ("tied", -limit, -limit, limit, None),
+    ("tied", 0., 1., 0., 0.), ("tied", limit, limit, limit, 1.),
+    ("fork", 1000., 1001., 0., None), ("missing_edge", 1000., 1001., 0., None),
+):
+    tests.append(case(f"{fn}_{len(tests)}", fn, [real(x), real(y), real(z)],
+                      None if answer is None else real(answer), module="proofs.normalization"))
+
 source = Path(__file__).with_name("normalization.mncs")
 rows = json.loads(subprocess.check_output([sys.argv[1], "obligations", source],
                                           timeout=60))["obligations"]
@@ -57,14 +67,15 @@ for row in rows:
     name = row["subject"].split("::")[1]
     if "$fi$" in unquote(row["subject"]):
         unary[name, row["status"]] += 1
-    elif name == "ordered" and row["status"] != "UNKNOWN":
+    elif name in ("ordered", "chain", "tied") and row["status"] != "UNKNOWN":
         raise SystemExit(("lost input or subtraction check", row))
     if row["status"] not in ("PASS", "UNKNOWN") or bool(row.get("fallback")) != (row["status"] == "UNKNOWN"):
         raise SystemExit(row)
-expected_unary = {(name, "UNKNOWN"): 1 for name in ("reversed", "bypass", "joined", "rebound")}
-expected_unary.update({("ordered", "PASS"): 1, ("softmax_first", "PASS"): 2,
+expected_unary = {(name, "UNKNOWN"): 1 for name in ("reversed", "bypass", "joined", "rebound", "fork", "missing_edge")}
+expected_unary.update({("chain", "PASS"): 1, ("tied", "PASS"): 1,
+                       ("ordered", "PASS"): 1, ("softmax_first", "PASS"): 2,
                        ("log_sum_exp", "PASS"): 4})
-if unary != expected_unary or Counter(r["status"] for r in rows) != {"PASS": 33, "UNKNOWN": 21}:
+if unary != expected_unary or Counter(r["status"] for r in rows) != {"PASS": 36, "UNKNOWN": 35}:
     raise SystemExit(("unexpected normalization proofs", unary))
 verified = subprocess.run([sys.argv[1], "verify", source], capture_output=True, timeout=60)
 if verified.returncode != 1 or Counter((r["obligation"], r["status"]) for r in json.loads(
@@ -72,3 +83,31 @@ if verified.returncode != 1 or Counter((r["obligation"], r["status"]) for r in j
     raise SystemExit("Verification disagrees with normalization obligations")
 with tempfile.TemporaryDirectory() as root:
     run(source, tests, Path(root))
+
+# Each equality consumes two directed edges. Exhausting the per-block
+# budget must lose the proof, without dropping the runtime fallback.
+with tempfile.TemporaryDirectory() as root:
+    path = Path(root) / "order_budget.mncs"
+    lines = ["mncs 0.19;", "module proofs.order_budget;"]
+    for n in (32, 33):
+        args = ", ".join(f"x{i}: f64" for i in range(n + 1))
+        lines.append(f"fn chain{n}({args}) -> (result: f64) {{")
+        for start in range(0, n, 8):
+            guard = " || ".join(f"x{i} != x{i+1}" for i in range(start, min(n, start + 8)))
+            lines.append(f"    if {guard} {{ return 0.0; }} else {{}}")
+        lines.append(f"    return exp(x0 - x{n});\n}}")
+    # One long conjunction also exercises unoptimized CLI lowering.
+    for n in (64, 65):
+        args = ", ".join(f"x{i}: f64" for i in range(n + 1))
+        guard = " && ".join(f"x{i} <= x{i+1}" for i in range(n))
+        lines.append(f"fn chain{n}({args}) -> (result: f64) {{")
+        lines.append(f"    if {guard} {{ return exp(x0 - x{n}); }} else {{}}")
+        lines.append("    return 0.0;\n}")
+    path.write_text("\n".join(lines))
+    rows = json.loads(subprocess.check_output([sys.argv[1], "obligations", path],
+                                              timeout=60))["obligations"]
+    observed = sorted((r["subject"].split("::")[1], r["status"], bool(r.get("fallback")))
+                      for r in rows if "$fi$" in unquote(r["subject"]))
+    if observed != [("chain32", "PASS", False), ("chain33", "UNKNOWN", True),
+                    ("chain64", "PASS", False), ("chain65", "UNKNOWN", True)]:
+        raise SystemExit(("unexpected order budget", observed))
