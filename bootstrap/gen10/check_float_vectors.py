@@ -9,8 +9,7 @@ import sys
 import tempfile
 
 
-def real(x):
-    return {"float": {"bits": struct.unpack(">Q", struct.pack(">d", x))[0], "type": {"bits": 64}}}
+from binary64_cases import case, real, run
 
 
 def vector(xs):
@@ -25,34 +24,6 @@ def words(xs):
 
 def index(i):
     return {"integer": {"value": i, "type": {"bits": 64, "signed": False}}}
-
-
-def case(name, fn, args, answer=None, *, module="fvec.probe"):
-    return dict(id=name, request=dict(schema_version="0.1", target=dict(module=module, function=fn),
-                                     arguments=args, step_budget=16384),
-                expected_status="runtime_failure" if answer is None else "returned",
-                expected=[] if answer is None else [answer])
-
-
-def run(source, tests):
-    corpus = root / (source.stem + ".json")
-    corpus.write_text(json.dumps(dict(schema_version="0.2", name=source.stem, cases=tests)))
-    for backend in ("mncs-research-bytecode", "mncs-c11", "mncs-llvm-ir",
-                    "mncs-cranelift", "mncs-portable-wasm-mvp"):
-        proc = subprocess.run([sys.argv[1], "experiment", "run", source, "--backend", backend,
-                               "--corpus", corpus, "--output-dir", root / backend / source.stem],
-                              capture_output=True, timeout=180)
-        report = json.loads(proc.stdout)
-        if not isinstance(report, dict) or report.get("backend", {}).get("name") != backend:
-            raise SystemExit((backend, str(report)[:800], proc.stderr[:400]))
-        pending = {t["id"]: t for t in tests}
-        for row in report["cases"]:
-            test = pending.pop(row["case_id"])
-            if row["status"] != test["expected_status"] or row["returned"] != test["expected"]:
-                raise SystemExit((backend, row["case_id"], row["status"], row["returned"], row.get("failure_reason")))
-        if pending or proc.returncode:
-            raise SystemExit((backend, pending.keys(), proc.returncode, proc.stderr[:500]))
-        print(backend, source.stem, len(tests), "passed", flush=True)
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -71,7 +42,7 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit(call)
     first = [case("first", "first_lane", [vector(a)], real(a[0]))]
     if len(sys.argv) > 2:
-        run(Path(sys.argv[2]), first)
+        run(Path(sys.argv[2]), first, root)
     tests = first + [
         case("packed", "integers", [words([2**32-1, 2, 3, 4]), words([1, 2, 3, 4])],
              words([0, 4, 6, 8])),
@@ -136,7 +107,7 @@ with tempfile.TemporaryDirectory() as tmp:
         tests.extend([case(f"bad{i}", "scale", [v, real(1)]),
                       case(f"bad_cmp{i}", "cmp_eq", [v, v]),
                       case(f"bad_min{i}", "smallest", [v])])
-    run(source, tests)
+    run(source, tests, root)
 
     source = Path(__file__).with_name("lane_ranges.mncs")
     rows = json.loads(subprocess.check_output([sys.argv[1], "obligations", source],
@@ -204,7 +175,7 @@ with tempfile.TemporaryDirectory() as tmp:
         mask = {"mask": {"lanes": [bool(bits & (1 << i)) for i in range(4)]}}
         lane("blend", [mask], real(12 - 2 * bits.bit_count()))
         lane("bad_blend", [mask, huge], real(2) if bits & 1 else None)
-    run(source, tests)
+    run(source, tests, root)
 
     source = Path(__file__).with_name("lane_flow.mncs")
     rows = json.loads(subprocess.check_output([sys.argv[1], "obligations", source],
@@ -243,7 +214,7 @@ with tempfile.TemporaryDirectory() as tmp:
     flow("growing", [])
     flow("opaque", [vector([1, sys.float_info.max, 1, 1])])
     flow("opaque", [vector([1, 3, 1, 1])], real(6))
-    run(source, tests)
+    run(source, tests, root)
 
     # 4 x 64 lanes fit the edge budget. One additional lane must
     # discard the facts rather than leave a partial predecessor state.
@@ -327,4 +298,4 @@ with tempfile.TemporaryDirectory() as tmp:
             args = [mixed, idx, {"boolean": {"value": flag}}]
             reuse("bypass", args, answer)
             reuse("both", args, real([2, 0, 4, 0][i]) if i < 4 else None)
-    run(source, tests)
+    run(source, tests, root)

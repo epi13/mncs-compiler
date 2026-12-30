@@ -1,0 +1,38 @@
+mncs 0.16;
+module proofs.math;
+
+fn exponential(x: f64) -> (result: f64) { return exp(x); }
+fn logarithm(x: f64) -> (result: f64) { return log(x); }
+fn root(x: f64) -> (result: f64) { return sqrt(x); }
+fn down(x: f64) -> (result: f64) { return floor(x); }
+fn up(x: f64) -> (result: f64) { return ceil(x); }
+fn nearest(x: f64) -> (result: f64) { return round(x); }
+fn toward_zero(x: f64) -> (result: f64) { return trunc(x); }
+fn stable(x: f64) -> (result: f64) {
+    if x > 0.0 { return x + log(1.0 + exp(neg(x))); } else {}
+    return log(1.0 + exp(x));
+}
+fn positive(x: f64) -> (result: f64) {
+    if x > 0.0 { return log(x); } else {}
+    return 0.0;
+}
+fn nonnegative(x: f64) -> (result: f64) {
+    if x >= 0.0 { return sqrt(x); } else {}
+    return 0.0;
+}
+fn upper(x: f64) -> (result: f64) {
+    if x <= 700.0 { return exp(x); } else {}
+    return 0.0;
+}
+fn unsafe_log(x: f64) -> (result: f64) {
+    if x >= 0.0 { return log(x); } else {}
+    return 0.0;
+}
+fn unsafe_exp(x: f64) -> (result: f64) {
+    if x <= 710.0 { return exp(x); } else {}
+    return 0.0;
+}
+fn unsafe_root(x: f64) -> (result: f64) {
+    if x >= -1.0 { return sqrt(x); } else {}
+    return 0.0;
+}

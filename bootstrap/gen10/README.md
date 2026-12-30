@@ -1625,6 +1625,39 @@ The original `gather_sum<3>` must return 60.0 on all five backends. The 21
 additional cases per backend include empty and short views, the maximum u64
 index, and an index checked against a different sequence.
 
+### Numerics P-017 and binary64 library functions
+
+The [Gen-10 math extension](binary64-math.patch) provides seven pure
+functions with one `f64` argument and one `f64` result. Unqualified calls
+resolve existing declarations first. These are compiler extensions to
+the float profile. No upstream Language release is implied.
+
+| Function | Behavior |
+|---|---|
+| `exp` | Natural exponential. Overflow traps. Underflow to zero is finite. |
+| `log` | Natural logarithm. Zero and negative arguments trap. |
+| `sqrt` | Square root. Negative arguments trap. Signed zero is preserved. |
+| `floor`, `ceil`, `trunc` | Round toward negative infinity, positive infinity and zero respectively. |
+| `round` | Round to nearest with ties away from zero. |
+
+All operations trap on nonfinite inputs and results. Like `sin` and `cos`,
+these operations use the host math implementation. The gate checks exact
+bits on the same host. It makes no cross-platform last-bit guarantee.
+Portable WASM consumers must supply the corresponding unary `mncs` imports.
+
+The analyzer proves `exp` for finite inputs bounded above by 700,
+`log` for strictly positive ranges and `sqrt` for nonnegative ranges.
+The [fixture](binary64_math.mncs) includes a stable softplus that avoids
+overflow by evaluating the exponential only on nonpositive inputs.
+The original Numerics probe intentionally traps at 710.
+
+```sh
+python3 bootstrap/gen10/check_binary64_math.py /path/to/mncs /path/to/mncs-numerics/repros/P-017-exp-log-absence/repro.mncs
+```
+
+This covers the unary part of Commons `MNCS-LANG-BA0CEB347965` and
+`MNCS-LANG-35EF41F1B6E5`. Binary real power remains open.
+
 ### Numerics P-018 and view capacity inference
 
 With the same Numerics revision, run

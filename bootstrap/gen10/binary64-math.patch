@@ -1,0 +1,320 @@
+--- a/crates/mncs-codegen/src/c11.rs
++++ b/crates/mncs-codegen/src/c11.rs
+@@ -1126,8 +1126,15 @@
+             // only the input finiteness guard is load-bearing.
+             let call = match function.as_str() {
+                 "sin" => "sin",
+                 "cos" => "cos",
++                "exp" => "exp",
++                "log" => "log",
++                "sqrt" => "sqrt",
++                "floor" => "floor",
++                "ceil" => "ceil",
++                "round" => "round",
++                "trunc" => "trunc",
+                 "neg" => "-",
+                 _ => {
+                     let _ = writeln!(out, "      *mncs_status = 2; *mncs_value = 0; return;");
+                     return;
+--- a/crates/mncs-codegen/src/cranelift_backend.rs
++++ b/crates/mncs-codegen/src/cranelift_backend.rs
+@@ -586,8 +586,15 @@
+             let src_n = names.value(src);
+             let call = match function.as_str() {
+                 "sin" => "call sin",
+                 "cos" => "call cos",
++                "exp" => "call exp",
++                "log" => "call log",
++                "sqrt" => "call sqrt",
++                "floor" => "call floor",
++                "ceil" => "call ceil",
++                "round" => "call round",
++                "trunc" => "call trunc",
+                 "neg" => "fneg",
+                 _ => "call mncs_unknown_float_intrinsic",
+             };
+             let _ = writeln!(out, "        {dest_n}_l = bitcast.f64 {src_n}");
+@@ -2264,8 +2271,36 @@
+ /// the reference executor. Registered under the plain C library names so
+ /// AOT objects resolve them from libm at link time with no driver change.
+ extern "C" fn mncs_cos_shim(x: f64) -> f64 {
+     x.cos()
++}
++
++extern "C" fn mncs_exp_shim(x: f64) -> f64 {
++    x.exp()
++}
++
++extern "C" fn mncs_log_shim(x: f64) -> f64 {
++    x.ln()
++}
++
++extern "C" fn mncs_sqrt_shim(x: f64) -> f64 {
++    x.sqrt()
++}
++
++extern "C" fn mncs_floor_shim(x: f64) -> f64 {
++    x.floor()
++}
++
++extern "C" fn mncs_ceil_shim(x: f64) -> f64 {
++    x.ceil()
++}
++
++extern "C" fn mncs_round_shim(x: f64) -> f64 {
++    x.round()
++}
++
++extern "C" fn mncs_trunc_shim(x: f64) -> f64 {
++    x.trunc()
+ }
+
+ fn module_uses_trig(module: &ScalarModule) -> bool {
+     module.functions.iter().any(|function| {
+@@ -3975,9 +4010,9 @@
+                             // resolves `sin`/`cos` from libm at link time).
+                             // `neg` is an inline `fneg`: no import, and no
+                             // result guard since negating a finite input
+                             // is finite.
+-                            if !matches!(function.as_str(), "sin" | "cos" | "neg") {
++                            if !matches!(function.as_str(), "sin" | "cos" | "neg" | "exp" | "log" | "sqrt" | "floor" | "ceil" | "round" | "trunc") {
+                                 let always = builder.ins().iconst(types::I8, 1);
+                                 let dead = builder.create_block();
+                                 builder.ins().brif(
+                                     always,
+@@ -6443,8 +6478,15 @@
+         let mut jit_builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
+         if module_uses_trig(scalar) {
+             jit_builder.symbol("sin", mncs_sin_shim as *const u8);
+             jit_builder.symbol("cos", mncs_cos_shim as *const u8);
++            jit_builder.symbol("exp", mncs_exp_shim as *const u8);
++            jit_builder.symbol("log", mncs_log_shim as *const u8);
++            jit_builder.symbol("sqrt", mncs_sqrt_shim as *const u8);
++            jit_builder.symbol("floor", mncs_floor_shim as *const u8);
++            jit_builder.symbol("ceil", mncs_ceil_shim as *const u8);
++            jit_builder.symbol("round", mncs_round_shim as *const u8);
++            jit_builder.symbol("trunc", mncs_trunc_shim as *const u8);
+         }
+         if module_uses_cells(scalar) {
+             jit_builder.symbol("mncs_jit_digest", host_digest as *const u8);
+             jit_builder.symbol("mncs_cell_alloc", host_cell_alloc as *const u8);
+--- a/crates/mncs-codegen/src/llvm.rs
++++ b/crates/mncs-codegen/src/llvm.rs
+@@ -632,9 +632,9 @@
+         }
+     }
+     // Trigonometry lowers to the LLVM sin/cos intrinsics, which reach the
+     // same host libm as every other backend (bit-exact agreement).
+-    for name in ["sin", "cos"] {
++    for name in ["sin", "cos", "exp", "log", "sqrt", "floor", "ceil", "round", "trunc"] {
+         let _ = writeln!(out, "declare double @llvm.{name}.f64(double)");
+     }
+     out.push('\n');
+     // PTX kernel entries are explicit per-compilation selections carried in
+@@ -1007,9 +1007,9 @@
+             dest,
+             function,
+             src,
+         } => {
+-            if !matches!(function.as_str(), "sin" | "cos" | "neg") {
++            if !matches!(function.as_str(), "sin" | "cos" | "neg" | "exp" | "log" | "sqrt" | "floor" | "ceil" | "round" | "trunc") {
+                 let _ = writeln!(out, "  br label %mncs_fail");
+                 return;
+             }
+             let input = load_value(out, names, src, "fi", split);
+--- a/crates/mncs-codegen/src/lower.rs
++++ b/crates/mncs-codegen/src/lower.rs
+@@ -2723,9 +2723,9 @@
+             body.push(Instr::LocalSet(dest));
+             emit_finite_guard(body, dest);
+         }
+         SsaInstructionKind::FloatIntrinsic { function } => {
+-            if !matches!(function.as_str(), "sin" | "cos" | "neg") {
++            if !matches!(function.as_str(), "sin" | "cos" | "neg" | "exp" | "log" | "sqrt" | "floor" | "ceil" | "round" | "trunc") {
+                 return Err(format!("unsupported float intrinsic {function}"));
+             }
+             let dest = dest_local(layout, instruction)?;
+             let src = operand_local(layout, instruction, 0)?;
+--- a/crates/mncs-codegen/src/scalar.rs
++++ b/crates/mncs-codegen/src/scalar.rs
+@@ -709,9 +709,9 @@
+                 rhs: operand(instruction, 1)?,
+             })
+         }
+         SsaInstructionKind::FloatIntrinsic { function } => {
+-            if !matches!(function.as_str(), "sin" | "cos" | "neg") {
++            if !matches!(function.as_str(), "sin" | "cos" | "neg" | "exp" | "log" | "sqrt" | "floor" | "ceil" | "round" | "trunc") {
+                 return Err(format!("unsupported float intrinsic {function}"));
+             }
+             Ok(ScalarInst::FloatIntrinsic {
+                 dest,
+--- a/crates/mncs-codegen/src/wasm.rs
++++ b/crates/mncs-codegen/src/wasm.rs
+@@ -382,9 +382,9 @@
+                 "WASM import type is missing",
+             )
+         })?;
+         let allowed = match name.as_str() {
+-            "sin" | "cos" => params == [ValType::F64] && results == [ValType::F64],
++            "sin" | "cos" | "exp" | "log" | "sqrt" | "floor" | "ceil" | "round" | "trunc" => params == [ValType::F64] && results == [ValType::F64],
+             _ => {
+                 params == [ValType::I64]
+                     && results == [ValType::I64]
+                     && name
+@@ -838,8 +838,15 @@
+                     let input = f64::from_bits(raw as u64);
+                     let value = match (import.module.as_str(), import.name.as_str()) {
+                         ("mncs", "sin") => input.sin(),
+                         ("mncs", "cos") => input.cos(),
++                        ("mncs", "exp") => input.exp(),
++                        ("mncs", "log") => input.ln(),
++                        ("mncs", "sqrt") => input.sqrt(),
++                        ("mncs", "floor") => input.floor(),
++                        ("mncs", "ceil") => input.ceil(),
++                        ("mncs", "round") => input.round(),
++                        ("mncs", "trunc") => input.trunc(),
+                         _ => {
+                             return Err(trap(
+                                 ExecutionStatus::Unsupported,
+                                 format!(
+--- a/crates/mncs-compiler/src/frontend.rs
++++ b/crates/mncs-compiler/src/frontend.rs
+@@ -8992,9 +8992,9 @@
+         expected: Option<&BodyType>,
+         env: &mut BindingEnv,
+         diagnostics: &mut Vec<SourceDiagnostic>,
+     ) -> Option<ResolvedBinding> {
+-        if !matches!(name, "sin" | "cos" | "neg") {
++        if !matches!(name, "sin" | "cos" | "neg" | "exp" | "log" | "sqrt" | "floor" | "ceil" | "round" | "trunc") {
+             diagnostics.push(elaboration_diagnostic(
+                 "MNE250",
+                 format!("unsupported float intrinsic {name:?}"),
+                 span,
+@@ -9586,8 +9586,20 @@
+                 arguments,
+                 span,
+             } => {
+                 let Some(signature) = self.signatures.get(&function.text).cloned() else {
++                    // Resolve declared functions first, including existing math libraries.
++                    if generic_args.is_empty() && matches!(function.text.as_str(), "exp" | "log" | "sqrt" | "floor" | "ceil" | "round" | "trunc") {
++                        let [argument] = arguments.as_slice() else {
++                            diagnostics.push(elaboration_diagnostic(
++                                "MNE250", format!("{} requires one binary64 argument", function.text), *span,
++                            ));
++                            return None;
++                        };
++                        return self.elaborate_float_intrinsic(
++                            &function.text, argument, *span, expected, env, diagnostics,
++                        );
++                    }
+                     diagnostics.push(elaboration_diagnostic(
+                         "MNE131",
+                         "call target does not resolve to a function in this module",
+                         function.span,
+--- a/crates/mncs-compiler/src/inventory.rs
++++ b/crates/mncs-compiler/src/inventory.rs
+@@ -271,8 +271,15 @@
+         intrinsic("copy_span", "sequence_copy", Some(5), "0.14", &[], None),
+         intrinsic("checked_index", "checked_index", Some(2), "0.14", &[], None),
+         intrinsic("sin", "float", Some(1), "0.12", &[], None),
+         intrinsic("cos", "float", Some(1), "0.12", &[], None),
++        intrinsic("exp", "float", Some(1), "0.12", &[], None),
++        intrinsic("log", "float", Some(1), "0.12", &[], None),
++        intrinsic("sqrt", "float", Some(1), "0.12", &[], None),
++        intrinsic("floor", "float", Some(1), "0.12", &[], None),
++        intrinsic("ceil", "float", Some(1), "0.12", &[], None),
++        intrinsic("round", "float", Some(1), "0.12", &[], None),
++        intrinsic("trunc", "float", Some(1), "0.12", &[], None),
+         intrinsic("neg", "float", Some(1), "0.12", &[], None),
+         intrinsic("vector", "vector", None, "0.8", &[], None),
+         intrinsic("splat", "vector", Some(1), "0.8", &[], None),
+         intrinsic("extract_lane", "vector", Some(2), "0.8", &[], None),
+--- a/crates/mncs-model/src/body.rs
++++ b/crates/mncs-model/src/body.rs
+@@ -1977,9 +1977,9 @@
+                 ));
+             }
+         }
+         BodyOperationKind::FloatIntrinsic { function } => {
+-            if !matches!(function.as_str(), "sin" | "cos" | "neg") {
++            if !matches!(function.as_str(), "sin" | "cos" | "neg" | "exp" | "log" | "sqrt" | "floor" | "ceil" | "round" | "trunc") {
+                 errors.push(body_diagnostic(
+                     "MNB134",
+                     format!("{path}.kind"),
+                     format!("unsupported float intrinsic {function:?}"),
+--- a/crates/mncs-model/src/execution.rs
++++ b/crates/mncs-model/src/execution.rs
+@@ -5251,8 +5251,15 @@
+             // must agree with bit-exactly.
+             let value = match function.as_str() {
+                 "sin" => input.sin(),
+                 "cos" => input.cos(),
++                "exp" => input.exp(),
++                "log" => input.ln(),
++                "sqrt" => input.sqrt(),
++                "floor" => input.floor(),
++                "ceil" => input.ceil(),
++                "round" => input.round(),
++                "trunc" => input.trunc(),
+                 // Exact IEEE-754 negation (total on finite inputs;
+                 // non-finite inputs already trapped above).
+                 "neg" => -input,
+                 _ => {
+--- a/crates/mncs-model/src/obligations.rs
++++ b/crates/mncs-model/src/obligations.rs
+@@ -3822,8 +3822,26 @@
+             .zip(get(1))
+             .and_then(|(a, b)| a.arithmetic(operator, b))
+             .or_else(|| guards.paired(operator, &op.operands)),
+         BodyOperationKind::FloatIntrinsic { function } => match function.as_str() {
++            "exp" | "log" | "sqrt" | "floor" | "ceil" | "round" | "trunc" => {
++                let mut result = FloatSet::default();
++                for (lo, hi) in get(0).into_iter().flat_map(|s| s.0).flatten() {
++                    // Conservative envelopes avoid depending on host libm rounding.
++                    let range = match function.as_str() {
++                        "exp" if hi <= 700.0 => (0.0, 1.1e304),
++                        "log" if lo > 0.0 => (-746.0, 710.0),
++                        "sqrt" if lo >= 0.0 => (lo.sqrt(), hi.sqrt()),
++                        "floor" => (lo.floor(), hi.floor()),
++                        "ceil" => (lo.ceil(), hi.ceil()),
++                        "round" => (lo.round(), hi.round()),
++                        "trunc" => (lo.trunc(), hi.trunc()),
++                        _ => { result = FloatSet::default(); break; }
++                    };
++                    result.include(range);
++                }
++                result.0.iter().any(Option::is_some).then_some(result)
++            }
+             "neg" => get(0).map(FloatSet::negate),
+             // Both signed zeros have exact results in the numeric domain.
+             // For every other input avoid assumptions about libm rounding.
+             "sin" | "cos" => get(0).map(|input| {
+@@ -3888,9 +3906,9 @@
+     }
+     if let (BodyOperationKind::FloatIntrinsic { function }, [input]) =
+         (&op.kind, op.operands.as_slice())
+     {
+-        if matches!(function.as_str(), "neg" | "sin" | "cos") {
++        if matches!(function.as_str(), "neg" | "sin" | "cos" | "exp" | "log" | "sqrt" | "floor" | "ceil" | "round" | "trunc") {
+             let finite = FloatSet::single((-f64::MAX, f64::MAX));
+             facts.entry(input.clone()).or_insert(finite);
+             successor.get_or_insert(finite);
+         }
+--- a/crates/mncs-model/src/ssa_execution.rs
++++ b/crates/mncs-model/src/ssa_execution.rs
+@@ -2069,8 +2069,15 @@
+             let operator_started = profile.mark();
+             let value = match function.as_str() {
+                 "sin" => input.sin(),
+                 "cos" => input.cos(),
++                "exp" => input.exp(),
++                "log" => input.ln(),
++                "sqrt" => input.sqrt(),
++                "floor" => input.floor(),
++                "ceil" => input.ceil(),
++                "round" => input.round(),
++                "trunc" => input.trunc(),
+                 // Exact IEEE-754 negation (total on finite inputs;
+                 // non-finite inputs already trapped above, and the
+                 // result of negating a finite input is finite, so the
+                 // non-finite-result trap below cannot fire for neg).
