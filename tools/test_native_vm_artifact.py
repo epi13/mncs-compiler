@@ -179,6 +179,29 @@ class SchemaPlanTests(unittest.TestCase):
 
 
 class ArtifactDigestTests(unittest.TestCase):
+    def test_streamed_json_matches_canonical_bytes(self):
+        import hashlib
+        import json
+
+        value = {"z": ["\x00" * 256] * 400, "a": ["π", 42, None, False]}
+        for order in (False, True):
+            raw = json.dumps(value, sort_keys=order, separators=(",", ":")).encode()
+            pages = []
+            nva.write_artifact(value, pages.append, sort_keys=order)
+            self.assertGreater(len(pages), 1)
+            self.assertEqual(b"".join(pages), raw)
+            self.assertEqual(nva.artifact_digest(value, sort_keys=order), hashlib.sha256(raw).hexdigest())
+
+    def test_fragmented_digest_defers_full_final_page(self):
+        import hashlib
+
+        page = bytes(range(256)) * 1024
+        for tail in (b"", b"x", page):
+            digest = nva._NativeDigest()
+            for chunk in (page[:1], page[1:], b"", tail):
+                digest.update(chunk)
+            self.assertEqual(digest.finish(), hashlib.sha256(page + tail).hexdigest())
+
     def test_digest_boundaries_and_chaining(self):
         import hashlib
         data = bytes(range(256)) * 2050

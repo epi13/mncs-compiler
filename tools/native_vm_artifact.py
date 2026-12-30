@@ -772,9 +772,15 @@ def dag_encode(value):
 
 def artifact_bytes(value, *, sort_keys=False):
     """Enumerate typed events and concatenate native JSON byte pages."""
+    output = bytearray()
+    write_artifact(value, output.extend, sort_keys=sort_keys)
+    return bytes(output)
+
+
+def write_artifact(value, write, *, sort_keys=False):
+    """Deliver native JSON pages to a private sink, which may see partial output on error."""
     from bootstrap_gen9 import run_tool
 
-    output = bytearray()
     page = bytearray()
     header = struct.Struct("<QQ").pack
     word = struct.Struct("<Q").pack
@@ -785,7 +791,7 @@ def artifact_bytes(value, *, sort_keys=False):
         nonlocal after, count
         raw = run_tool("artifact_json", word(count) + page + bytes([after]))
         after = raw[0]
-        output.extend(raw[1:])
+        write(raw[1:])
         count = 0
         page.clear()
 
@@ -841,28 +847,59 @@ def artifact_bytes(value, *, sort_keys=False):
         flush()
     if not after:
         raise ValueError("incomplete artifact JSON")
-    return bytes(output)
 
 
-def _sha256_hex(raw_bytes):
-    """Hash canonical bytes with the same MNCS implementation as specialization."""
-    from bootstrap_gen9 import run_tool
+class _NativeDigest:
+    """Repage JSON output into the fixed MNCS digest transport."""
 
-    page_size = 4096 * 64
-    words = (0,) * 8
-    for offset in range(0, max(1, len(raw_bytes)), page_size):
-        page = raw_bytes[offset:offset + page_size]
+    PAGE = 4096 * 64
+
+    def __init__(self):
+        self.words = (0,) * 8
+        self.offset = 0
+        self.pending = bytearray()
+
+    def update(self, data):
+        view = memoryview(data)
+        while view:
+            # Hold a full final page until we know whether another byte follows.
+            if len(self.pending) == self.PAGE:
+                self._send(False)
+            take = min(self.PAGE - len(self.pending), len(view))
+            self.pending.extend(view[:take])
+            view = view[take:]
+
+    def _send(self, last):
+        from bootstrap_gen9 import run_tool
+
+        page = self.pending
         blocks, tail = divmod(len(page), 64)
-        last = offset + len(page) == len(raw_bytes)
         boundary = blocks * 64
-        request = (struct.pack("<11Q", offset, 8, *words, blocks)
+        request = (struct.pack("<11Q", self.offset, 8, *self.words, blocks)
                    + b"".join(struct.pack("<Q", 64) + page[i:i + 64] for i in range(0, boundary, 64))
                    + struct.pack("<Q", tail) + page[boundary:] + bytes([last]))
         result = run_tool("artifact_digest", request)
         if not result["ok"] or len(result["digest"]) != (32 if last else 0):
             raise ValueError("invalid artifact digest page")
-        words = result["words"]
-    return bytes(result["digest"]).hex()
+        self.words = result["words"]
+        self.offset += len(page)
+        page.clear()
+        return bytes(result["digest"]).hex()
+
+    def finish(self):
+        return self._send(True)
+
+
+def _sha256_hex(raw_bytes):
+    digest = _NativeDigest()
+    digest.update(raw_bytes)
+    return digest.finish()
+
+
+def artifact_digest(value, *, sort_keys=False):
+    digest = _NativeDigest()
+    write_artifact(value, digest.update, sort_keys=sort_keys)
+    return digest.finish()
 
 
 _Names = namedtuple("_Names", "owner base name semantic ssa declaration case_prefix")
@@ -975,7 +1012,7 @@ def _provenance(root, source, closure, multi, modules, generics, producer, ssa_p
         return u64(len(args)) + b"".join(map(field, args)) + field(first) + u64(kind) + field(second)
 
     closure = list(closure or ())
-    digest = _sha256_hex(artifact_bytes(closure)) if closure else ""
+    digest = artifact_digest(closure) if closure else ""
     header = field(root) + field(source) + field(digest) + struct.pack("<?", multi)
     items = [item(0, producer), item(1, ssa_producer), item(2), item(3), item(4, source)]
     owners = iter(modules)
@@ -1170,7 +1207,7 @@ def package_native_vm_artifact(
             # Domain-separate the Gen 9 SSA contract from the older Language
             # value-contract fingerprint. The VM checks this exact binding.
             material = _fragment(9, dict(semantic=sem_id, outputs=[row["ty"] for row in ssa_outputs]))
-            signature = _sha256_hex(artifact_bytes(material, sort_keys=True))
+            signature = artifact_digest(material, sort_keys=True)
             callables[-1]["test_binding"] = _fragment(10, dict(
                 semantic=sem_id, declaration=names.declaration, signature="sha256:" + signature,
                 module=decl_module, name=fn_name,
@@ -1202,9 +1239,7 @@ def package_native_vm_artifact(
     ssa_module = _fragment(1, dict(identity=ssa_module_id, semantic=module_sem_id, hir=hir_fingerprint,
                                    records=ssa_record_types, finites=ssa_finite_types, functions=ssa_functions),
                            bool(ssa_record_types), bool(ssa_finite_types))
-    ssa_fingerprint = _sha256_hex(
-        artifact_bytes(ssa_module)
-    )
+    ssa_fingerprint = artifact_digest(ssa_module)
     dag_module = dag_encode(ssa_module)
 
     # Keys inside `target` must be sorted because Rust deserializes `target`
@@ -1216,7 +1251,6 @@ def package_native_vm_artifact(
                     capabilities=_ordered(required_capabilities, str), exports=exports)
     generic = bool(generic_entrypoints)
     content = _fragment(3, bindings, generic)
-    canonical_bytes = artifact_bytes(content)
-    bindings["digest"] = f"sha256:{_sha256_hex(canonical_bytes)}"
+    bindings["digest"] = f"sha256:{artifact_digest(content)}"
     artifact = _fragment(3, bindings, generic, True)
     return (artifact, ssa_module) if retain_ssa else artifact

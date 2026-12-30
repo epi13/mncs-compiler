@@ -4,12 +4,14 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
 import tempfile
 
-from native_vm_artifact import EmitterRejection, artifact_bytes, package_native_vm_artifact
+from native_vm_artifact import (EmitterRejection, artifact_bytes, artifact_digest,
+                                package_native_vm_artifact, write_artifact)
 
 ROOT = Path(__file__).resolve().parents[1]
 RECEIPT = ROOT / "evidence/gen9-native-20261225/receipt.json"
@@ -250,6 +252,7 @@ def _compile_snapshot(sources, target, binary, vm, output, entry, producer_ident
             producer_identity=producer_identity, test_declaration=test_declaration,
             compiler_revision=revision, producer_entry=entry,
             ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context")
+        del wire
         if retain_ssa:
             artifact, module = artifact
         if not any(item["semantic"] == target for item in artifact["callables"]):
@@ -258,20 +261,32 @@ def _compile_snapshot(sources, target, binary, vm, output, entry, producer_ident
                         if item["semantic"] == target), None)
         if test_declaration is not None and not binding:
             raise ValueError("compiler omitted test binding")
-        raw = artifact_bytes(artifact, sort_keys=True)
+        identity = artifact["artifact_id"]
+        fingerprint = artifact["source"]["selected_ssa_fingerprint"] if retain_ssa else None
         product = folder / "artifact.json"
-        product.write_bytes(raw)
+        checksum = hashlib.sha256()
+        with product.open("xb") as staged:
+            def write_page(page):
+                staged.write(page)
+                checksum.update(page)
+
+            write_artifact(artifact, write_page, sort_keys=True)
+        del artifact
         admission = json.loads(subprocess.check_output(
             [vm, "admit", "--artifact", product], timeout=admission_timeout))
-        if admission.get("status") != "admitted" or admission["artifact_id"] != artifact["artifact_id"]:
+        if admission.get("status") != "admitted" or admission["artifact_id"] != identity:
             raise ValueError("canonical VM did not admit the emitted identity")
-        if retain_ssa and digest(artifact_bytes(module)) != artifact["source"]["selected_ssa_fingerprint"]:
+        if retain_ssa and artifact_digest(module) != fingerprint:
             raise ValueError("retained SSA differs from admitted fingerprint")
-        with output.open("xb") as stream:
-            stream.write(raw)
-        receipt = dict(artifact_id=artifact["artifact_id"], sha256=digest(raw),
-                    compiler_sha256=digest(binary), closure=closure, target=target,
-                    **({"test_binding": binding} if binding else {}))
+        with product.open("rb") as source:
+            if hashlib.file_digest(source, "sha256").digest() != checksum.digest():
+                raise ValueError("staged artifact changed during admission")
+            source.seek(0)
+            with output.open("xb") as stream:
+                shutil.copyfileobj(source, stream)
+        receipt = dict(artifact_id=identity, sha256=checksum.hexdigest(),
+                       compiler_sha256=digest(binary), closure=closure, target=target,
+                       **({"test_binding": binding} if binding else {}))
         return (receipt, module) if retain_ssa else receipt
 
 

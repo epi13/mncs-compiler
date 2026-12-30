@@ -536,3 +536,53 @@ cold materialization path still requires the decoder C archive.
 Replay with the paged-index ELF and pinned VM using the
 [smaller transport procedure](../tools/native_image/README.md#rebuilding-with-a-smaller-installed-transport).
 Compare the resulting proof.json with transport-renewal.json.
+
+## Streaming canonical serialization during construction
+
+The packager feeds the MNCS JSON writer's pages directly into the MNCS
+digest helper for the selected SSA and artifact seals. It holds the last
+256 KiB digest page until another byte arrives or the writer finishes.
+This also handles an exact page multiple. The source builder writes the
+sorted artifact to private staging in pages. The snapshot compiler checks
+the staging checksum again after VM admission before copying to an
+exclusively created output. A failed check leaves the destination alone.
+
+On a warmed Linux run, Python peak traced allocations for the digest step
+were 5,728,459 bytes buffered and 1,580,545 streamed for 8,192 strings.
+At 32,768 strings the peaks were 18,881,667 and 1,613,454 bytes. These
+figures exclude child processes and input construction. The wire object,
+SSA graph, DAG and generated C can still dominate whole-build memory.
+
+Run from a checkout with qualified helpers installed. The comparison
+uses the same MNCS serializer and digest implementation on both paths.
+
+```sh
+PYTHONPATH=tools python3 -B - <<'PY'
+import gc, tracemalloc
+import native_vm_artifact as n
+
+n.artifact_digest([0])
+for size in (8192, 32768):
+    data = ["abcdef0123456789" * 16] * size
+    results = []
+    for mode in ("buffered", "stream"):
+        gc.collect()
+        tracemalloc.start()
+        result = n._sha256_hex(n.artifact_bytes(data)) if mode == "buffered" else n.artifact_digest(data)
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        print(size, mode, result, peak)
+        results.append(result)
+    assert results[0] == results[1]
+PY
+```
+
+The isolated 16-parent paged-index renewal reproduced all 40 binaries
+and the entire transport-renewal.json receipt. With the paged-index
+producer and the previously verified 40-helper transport, the streamed
+`--sources --raw` builder passed VM admission and produced ELF SHA-256
+`92d6bfb29e3a3cf99253d543ed9bfca0b23c9d8c506ddad0ce3e10ca91602935`.
+Running it via tools/compile_sources.sh on tests/fixtures/native_chain.mncs
+for `mncs:0.2:function:mncs.compiler.live.native_chain::reuse` produced a
+330-byte image with the reviewed payload SHA-256
+`e490e726bf8176ab96605608cb89df3fbed1b91200e8a7b680613f53869c42d3`.

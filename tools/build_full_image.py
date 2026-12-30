@@ -210,7 +210,8 @@ def build(args, files, target, binary, expected, optimizer=None):
             ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context")
         del value
         artifact = work / "image.json"
-        artifact.write_bytes(gen9.artifact_bytes(product, sort_keys=True))
+        with artifact.open("xb") as stream:
+            gen9.write_artifact(product, stream.write, sort_keys=True)
         admission = json.loads(subprocess.check_output([args.vm, "admit", "--artifact", artifact]))
         if admission["status"] != "admitted" or admission["artifact_id"] != product["artifact_id"]:
             raise ValueError("serializer identity was not admitted")

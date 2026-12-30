@@ -12,6 +12,15 @@ import bootstrap_sources
 import rebuild_decimal as driver
 
 
+def historical_buffered_builder(data):
+    """Recover the pinned pre-streaming builder for historical receipt checks."""
+    streaming = (b'        with artifact.open("xb") as stream:\n'
+                 b'            gen9.write_artifact(product, stream.write, sort_keys=True)')
+    if data.count(streaming) != 1:
+        raise ValueError("expected exactly one streaming image writer")
+    return data.replace(streaming, b"        artifact.write_bytes(gen9.artifact_bytes(product, sort_keys=True))")
+
+
 class ColdConstruction(unittest.TestCase):
     def test_block_local_fields_and_stream_compatibility(self):
         import build_full_image as image
@@ -20,7 +29,10 @@ class ColdConstruction(unittest.TestCase):
         prior = json.loads((evidence / "rotating-writers.json").read_bytes())
         replay = json.loads((evidence / "block-fields.json").read_bytes())
         for path, digest in replay["inputs"].items():
-            self.assertEqual(gen9.digest((gen9.ROOT / path).read_bytes()), digest, path)
+            data = (gen9.ROOT / path).read_bytes()
+            if path == "tools/build_full_image.py":
+                data = historical_buffered_builder(data)
+            self.assertEqual(gen9.digest(data), digest, path)
         std = gen9.ROOT / "bootstrap/stdlib"
         parent = dict(image.closure(std, True))
         current = image.source_adapter_closure(std)
@@ -1237,9 +1249,9 @@ class SelfRebuild(unittest.TestCase):
             gen9, "project_snapshot", return_value=(b"snapshot", [])
         ), patch.object(gen9.subprocess, "run", side_effect=run), patch.object(
             gen9, "package_native_vm_artifact", return_value=(product, {})
-        ), patch.object(gen9, "artifact_bytes", return_value=b"changed"), patch.object(
+        ), patch.object(gen9, "artifact_digest", return_value=gen9.digest(b"changed")), patch.object(
             gen9.subprocess, "check_output"
-        ) as admit:
+        ) as admit, patch.object(gen9, "write_artifact", side_effect=lambda value, write, **kw: write(b"artifact")):
             output = Path(tmp) / "artifact.json"
             for identity, error in (("wrong", "did not admit"), ("id", "retained SSA")):
                 admit.return_value = json.dumps({"status": "admitted", "artifact_id": identity})
@@ -1247,6 +1259,43 @@ class SelfRebuild(unittest.TestCase):
                     gen9._compile_snapshot([("source", b"source")], "entry", b"compiler",
                                            "vm", output, "producer", None, retain_ssa=True)
                 self.assertFalse(output.exists())
+
+    def test_staged_artifact_integrity_and_exclusive_publication(self):
+        def run(argv, **kwargs):
+            argv[2].write_text('{"value":{}}')
+
+        def serialize(value, write, *, sort_keys):
+            self.assertTrue(sort_keys)
+            write(b"first")
+            write(b"second")
+
+        def admit(argv, **kwargs):
+            self.assertEqual(argv[-1].read_bytes(), b"firstsecond")
+            if mutate:
+                argv[-1].write_bytes(b"changed")
+            return b'{"status":"admitted","artifact_id":"id"}'
+
+        product = {"artifact_id": "id", "callables": [{"semantic": "entry"}]}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            gen9, "project_snapshot", return_value=(b"snapshot", [])
+        ), patch.object(gen9.subprocess, "run", side_effect=run), patch.object(
+            gen9, "package_native_vm_artifact", return_value=product
+        ), patch.object(gen9, "write_artifact", side_effect=serialize), patch.object(
+            gen9.subprocess, "check_output", side_effect=admit
+        ):
+            output = Path(tmp) / "artifact.json"
+            args = ([("source", b"source")], "entry", b"compiler", "vm", output, "producer", None)
+            mutate = True
+            with self.assertRaisesRegex(ValueError, "changed during admission"):
+                gen9._compile_snapshot(*args)
+            self.assertFalse(output.exists())
+            mutate = False
+            receipt = gen9._compile_snapshot(*args)
+            self.assertEqual(receipt["sha256"], gen9.digest(b"firstsecond"))
+            output.write_bytes(b"existing")
+            with self.assertRaises(FileExistsError):
+                gen9._compile_snapshot(*args)
+            self.assertEqual(output.read_bytes(), b"existing")
 
     def test_child_admission_precedes_publication(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1259,7 +1308,7 @@ class SelfRebuild(unittest.TestCase):
             with patch.object(gen9, "project_snapshot", return_value=(b"snapshot", [])), patch.object(
                 gen9.subprocess, "run", side_effect=run
             ), patch.object(gen9, "package_native_vm_artifact", return_value=product), patch.object(
-                gen9, "artifact_bytes", return_value=b"artifact"
+                gen9, "write_artifact", side_effect=lambda value, write, **kw: write(b"artifact")
             ), patch.object(gen9.subprocess, "check_output", return_value=b'{"status":"admitted","artifact_id":"wrong"}'):
                 with self.assertRaisesRegex(ValueError, "did not admit"):
                     driver.build_child(child, [("source", b"source")], "entry", None, folder,
@@ -1399,6 +1448,7 @@ class SelfRebuild(unittest.TestCase):
             data = (gen9.ROOT / path).read_bytes()
             if path == "tools/build_full_image.py":
                 # Restore the builder used by the entry-only and cold range receipts.
+                data = historical_buffered_builder(data)
                 begin = data.index(b"def source_adapter_closure(")
                 end = data.index(b"def main():", begin)
                 data = data[:begin] + data[end:]
