@@ -28,7 +28,7 @@ Get-Snapshot mncs-stdlib 90eaa0c5a94355ab7f3ecaf46c0f93c79d62e4b0 @('library')
 Get-Snapshot mncs-test 312bb983067d60b160424fe5397e9a53b917dad5 @('native','native-applications','schemas','mncs-test.toml')
 Push-Location "$work\mncs-language"
 try {
-    foreach ($patch in 'windows-publication','owned-admission','paged-observation','application-stdin','static-proofs','native-call-files','native-cache-lock','inventory-closure','test-receipt','iteration-steps','literal-range','terminal','windows-file-sync','ordered-libraries','generic-span','prefix-view','wasm-digest','process-digest','jit-digest','object-digest','thread-arenas','artifact-hex','parallel-admission','session-fingerprint','surviving-divisor','checked-index','float-vectors','lane-ranges','lane-flow','lane-reuse','binary64-math','module-constants','finite-default') {
+    foreach ($patch in 'windows-publication','owned-admission','paged-observation','application-stdin','static-proofs','native-call-files','native-cache-lock','inventory-closure','test-receipt','iteration-steps','literal-range','terminal','windows-file-sync','ordered-libraries','generic-span','prefix-view','wasm-digest','process-digest','jit-digest','object-digest','thread-arenas','artifact-hex','parallel-admission','session-fingerprint','surviving-divisor','checked-index','float-vectors','lane-ranges','lane-flow','lane-reuse','binary64-math','binary64-power','module-constants','finite-default') {
         Invoke-Checked git @('-c','core.autocrlf=false','apply','--index',"$work\mncs-compiler\bootstrap\gen10\$patch.patch")
     }
     # The sparse Language index contains Cargo.toml, Cargo.lock, crates and library.

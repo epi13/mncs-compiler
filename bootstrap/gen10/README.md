@@ -1655,8 +1655,28 @@ The original Numerics probe intentionally traps at 710.
 python3 bootstrap/gen10/check_binary64_math.py /path/to/mncs /path/to/mncs-numerics/repros/P-017-exp-log-absence/repro.mncs
 ```
 
-This covers the unary part of Commons `MNCS-LANG-BA0CEB347965` and
-`MNCS-LANG-35EF41F1B6E5`. Binary real power remains open.
+[Real power](binary64-power.patch) adds `pow(base, exponent) -> f64`
+with two binary64 arguments. It uses the host power function directly.
+Both arguments must be finite even when the host would otherwise return
+a finite identity. Zero raised to zero returns one. Negative bases
+accept integral exponents. Fractional powers of negative bases, zero
+raised to a negative exponent and overflowing results trap. Underflow
+to a subnormal or signed zero is allowed. Portable WASM imports
+`mncs.pow(f64, f64) -> f64` in base-first order.
+
+The proof checks the entire exponent range. Integer endpoints alone
+cannot exclude fractional values between them. A negative exponent
+requires a base range separated from zero. A previous successful power
+can justify the same ordered operands. Swapping them needs a new check.
+
+```sh
+python3 bootstrap/gen10/check_binary64_power.py /path/to/mncs
+python3 tools/check_math_surface.py /path/to/mncs | diff -u evidence/gen10-native/math-surface.json -
+```
+
+These Gen-10 fixtures address the named operations in Commons
+`MNCS-LANG-BA0CEB347965` and `MNCS-LANG-35EF41F1B6E5`. They do not
+change the host rounding mode or establish adoption in downstream libraries.
 
 ### Numerics P-018 and view capacity inference
 

@@ -26,12 +26,11 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         results = {
             name: probe(sys.argv[1], Path(directory) / "probe.mncs", name)
-            for name in ("sin", "cos", "exp", "log", "sqrt", "pow")
+            for name in ("sin", "cos", "exp", "log", "sqrt", "floor", "ceil", "round", "trunc", "pow")
         }
     print(json.dumps(results, indent=2))
-    for name in ("sin", "cos"):
-        if results[name] != [{"float_intrinsic": {"function": name}}]:
-            raise SystemExit(f"Missing intrinsic control {name}")
-    for name in ("exp", "log", "sqrt", "pow"):
-        if results[name] != ["MNE131"]:
-            raise SystemExit(f"Reassess mncs-math P001 for {name}")
+    for name, operations in results.items():
+        expected = ({"float": {"operator": "pow"}} if name == "pow"
+                    else {"float_intrinsic": {"function": name}})
+        if operations != [expected]:
+            raise SystemExit(f"Unexpected Gen-10 operation for {name}: {operations}")

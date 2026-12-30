@@ -5,6 +5,8 @@ on:
     paths:
       - 'bootstrap/gen10/**'
       - 'tools/check_library_priority.py'
+      - 'tools/check_math_surface.py'
+      - 'evidence/gen10-native/math-surface.json'
       - 'bootstrap/artifact_admission.json'
       - 'tools/vm-artifact-codec/**'
       - '.github/workflows/gen10-backends.yml'
@@ -124,6 +126,12 @@ jobs:
             src/numerics
             tests/corpora
           persist-credentials: false
+      - name: Replay Math P001 and compare the compiler evidence
+        run: |
+          python3 compiler/tools/check_math_surface.py bootstrap/target/debug/mncs > math-surface.json
+          diff -u compiler/evidence/gen10-native/math-surface.json math-surface.json
+      - name: Verify binary64 real power and domain proofs on five backends
+        run: python3 compiler/bootstrap/gen10/check_binary64_power.py bootstrap/target/debug/mncs
       - name: Verify Numerics P-017 and binary64 math on five backends
         run: python3 compiler/bootstrap/gen10/check_binary64_math.py bootstrap/target/debug/mncs numerics/repros/P-017-exp-log-absence/repro.mncs
       - name: Verify Numerics P-010 and checked binary64 vectors on five backends

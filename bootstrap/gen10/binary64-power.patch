@@ -1,0 +1,375 @@
+--- a/crates/mncs-codegen/src/c11.rs
++++ b/crates/mncs-codegen/src/c11.rs
+@@ -1098,22 +1098,28 @@
+                 "add" => "+",
+                 "sub" => "-",
+                 "mul" => "*",
+                 "div" => "/",
++                "pow" => "pow",
+                 _ => {
+                     let _ = writeln!(out, "      *mncs_status = 2; *mncs_value = 0; return;");
+                     return;
+                 }
+             };
+             let dest_n = names.value(&dest.id);
+             let lhs_n = names.value(lhs);
+             let rhs_n = names.value(rhs);
++            let expression = if operator == "pow" {
++                format!("pow({lhs_n}, {rhs_n})")
++            } else {
++                format!("{lhs_n} {op} {rhs_n}")
++            };
+             // The non-finite trap rule without libm: `x - x == 0` holds
+             // exactly for finite values (same operand, no rounding) and is
+             // NaN otherwise. Guard both inputs and the result.
+             let _ = writeln!(
+                 out,
+-                "      {dest_n} = {lhs_n} {op} {rhs_n};\n      if (!(({lhs_n} - {lhs_n}) == 0.0) || !(({rhs_n} - {rhs_n}) == 0.0) || !(({dest_n} - {dest_n}) == 0.0)) {{ *mncs_status = 1; *mncs_value = 0; return; }}"
++                "      {dest_n} = {expression};\n      if (!(({lhs_n} - {lhs_n}) == 0.0) || !(({rhs_n} - {rhs_n}) == 0.0) || !(({dest_n} - {dest_n}) == 0.0)) {{ *mncs_status = 1; *mncs_value = 0; return; }}"
+             );
+         }
+         ScalarInst::FloatIntrinsic {
+             dest,
+--- a/crates/mncs-codegen/src/cranelift_backend.rs
++++ b/crates/mncs-codegen/src/cranelift_backend.rs
+@@ -534,8 +534,9 @@
+                 "add" => "fadd",
+                 "sub" => "fsub",
+                 "mul" => "fmul",
+                 "div" => "fdiv",
++                "pow" => "call pow",
+                 _ => "fadd",
+             };
+             let dest_n = names.value(&dest.id);
+             let lhs_n = names.value(lhs);
+@@ -2301,30 +2302,37 @@
+ extern "C" fn mncs_trunc_shim(x: f64) -> f64 {
+     x.trunc()
+ }
+
+-fn module_uses_trig(module: &ScalarModule) -> bool {
++extern "C" fn mncs_pow_shim(base: f64, exponent: f64) -> f64 {
++    base.powf(exponent)
++}
++
++fn module_uses_math(module: &ScalarModule) -> bool {
+     module.functions.iter().any(|function| {
+         function.blocks.iter().any(|block| {
+             block
+                 .insts
+                 .iter()
+-                .any(|inst| matches!(inst, ScalarInst::FloatIntrinsic { .. }))
++                .any(|inst| matches!(inst, ScalarInst::FloatIntrinsic { .. })
++                    || matches!(inst, ScalarInst::Float { operator, .. } if operator == "pow"))
+         })
+     })
+ }
+
+-/// Declare (once per function build) one of the trigonometry entry
+-/// points. Both share the uniform binary64 signature `sin/cos(f64)`.
+-fn trig_libcall<M: cranelift_module::Module>(
++/// Unary libm functions and binary real power share the binary64 ABI.
++fn math_libcall<M: cranelift_module::Module>(
+     module: &mut M,
+     func: &mut cranelift_codegen::ir::Function,
+     name: &str,
+ ) -> cranelift_codegen::ir::FuncRef {
+     use cranelift_codegen::ir::{AbiParam, Signature, types};
+     use cranelift_module::Linkage;
+     let mut sig = Signature::new(module.target_config().default_call_conv);
+     sig.params.push(AbiParam::new(types::F64));
++    if name == "pow" {
++        sig.params.push(AbiParam::new(types::F64));
++    }
+     sig.returns.push(AbiParam::new(types::F64));
+     let id = module
+         .declare_function(name, Linkage::Import, &sig)
+         .expect("declare trig libcall");
+@@ -3978,8 +3986,13 @@
+                                 "add" => builder.ins().fadd(left, right),
+                                 "sub" => builder.ins().fsub(left, right),
+                                 "mul" => builder.ins().fmul(left, right),
+                                 "div" => builder.ins().fdiv(left, right),
++                                "pow" => {
++                                    let callee = math_libcall(module, builder.func, "pow");
++                                    let call = builder.ins().call(callee, &[left, right]);
++                                    builder.inst_results(call)[0]
++                                }
+                                 // Unreachable: scalar lowering rejects
+                                 // unknown float operators first.
+                                 _ => builder.ins().fadd(left, right),
+                             };
+@@ -4040,9 +4053,9 @@
+                             builder.seal_block(cont);
+                             let computed = if function == "neg" {
+                                 builder.ins().fneg(input)
+                             } else {
+-                                let callee = trig_libcall(module, builder.func, function.as_str());
++                                let callee = math_libcall(module, builder.func, function.as_str());
+                                 let call = builder.ins().call(callee, &[input]);
+                                 builder.inst_results(call)[0]
+                             };
+                             // No result guard for `neg`: exact on finite
+@@ -6475,9 +6488,10 @@
+         use cranelift_jit::{JITBuilder, JITModule};
+
+         let isa = host_isa()?;
+         let mut jit_builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
+-        if module_uses_trig(scalar) {
++        if module_uses_math(scalar) {
++            jit_builder.symbol("pow", mncs_pow_shim as *const u8);
+             jit_builder.symbol("sin", mncs_sin_shim as *const u8);
+             jit_builder.symbol("cos", mncs_cos_shim as *const u8);
+             jit_builder.symbol("exp", mncs_exp_shim as *const u8);
+             jit_builder.symbol("log", mncs_log_shim as *const u8);
+--- a/crates/mncs-codegen/src/llvm.rs
++++ b/crates/mncs-codegen/src/llvm.rs
+@@ -632,8 +632,9 @@
+         }
+     }
+     // Trigonometry lowers to the LLVM sin/cos intrinsics, which reach the
+     // same host libm as every other backend (bit-exact agreement).
++    let _ = writeln!(out, "declare double @pow(double, double)");
+     for name in ["sin", "cos", "exp", "log", "sqrt", "floor", "ceil", "round", "trunc"] {
+         let _ = writeln!(out, "declare double @llvm.{name}.f64(double)");
+     }
+     out.push('\n');
+@@ -985,8 +986,9 @@
+                 "add" => "fadd",
+                 "sub" => "fsub",
+                 "mul" => "fmul",
+                 "div" => "fdiv",
++                "pow" => "call",
+                 // Unreachable: scalar lowering rejects unknown float
+                 // operators before LLVM emission. Fail loudly anyway.
+                 _ => {
+                     let _ = writeln!(out, "  br label %mncs_fail");
+@@ -998,9 +1000,13 @@
+             emit_float_finite_guard(out, &left, split);
+             emit_float_finite_guard(out, &right, split);
+             *split += 1;
+             let tmp = format!("fbin{split}");
+-            let _ = writeln!(out, "  %{tmp} = {llvm_op} double %{left}, %{right}");
++            if operator == "pow" {
++                let _ = writeln!(out, "  %{tmp} = call double @pow(double %{left}, double %{right})");
++            } else {
++                let _ = writeln!(out, "  %{tmp} = {llvm_op} double %{left}, %{right}");
++            }
+             store_dest(out, names, dest, &tmp);
+             emit_float_finite_guard(out, &tmp, split);
+         }
+         ScalarInst::FloatIntrinsic {
+--- a/crates/mncs-codegen/src/lower.rs
++++ b/crates/mncs-codegen/src/lower.rs
+@@ -2090,9 +2090,9 @@
+         .iter()
+         .map(|name| WasmImport {
+             module: "mncs".to_owned(),
+             name: name.clone(),
+-            params: vec![import_type(name)],
++            params: vec![import_type(name); if name == "pow" { 2 } else { 1 }],
+             results: vec![import_type(name)],
+         })
+         .collect::<Vec<_>>();
+     // Per-entrypoint admission: the module materializes whenever at least
+@@ -2184,8 +2184,11 @@
+             for instruction in &block.instructions {
+                 if let Some(name) = digest_import(instruction) {
+                     names.insert(name);
+                 }
++                if matches!(&instruction.kind, SsaInstructionKind::Float { operator } if operator == "pow") {
++                    names.insert("pow".to_owned());
++                }
+                 if let SsaInstructionKind::FloatIntrinsic { function } = &instruction.kind {
+                     // `neg` lowers to inline `F64Neg`, never to a host
+                     // call: importing it would declare a `mncs.neg` the
+                     // host must provide for no reason.
+@@ -2705,8 +2708,10 @@
+                 "add" => Instr::F64Add,
+                 "sub" => Instr::F64Sub,
+                 "mul" => Instr::F64Mul,
+                 "div" => Instr::F64Div,
++                "pow" => Instr::Call(host_imports.iter().position(|name| name == "pow")
++                    .ok_or_else(|| "pow was not imported".to_owned())? as u32),
+                 _ => {
+                     return Err(format!("unsupported float operator {operator}"));
+                 }
+             };
+--- a/crates/mncs-codegen/src/scalar.rs
++++ b/crates/mncs-codegen/src/scalar.rs
+@@ -684,9 +684,9 @@
+             }
+             Ok(ScalarInst::FloatConst { dest, bits: *bits })
+         }
+         SsaInstructionKind::Float { operator } => {
+-            if !matches!(operator.as_str(), "add" | "sub" | "mul" | "div") {
++            if !matches!(operator.as_str(), "add" | "sub" | "mul" | "div" | "pow") {
+                 return Err(format!("unsupported float operator {operator}"));
+             }
+             Ok(ScalarInst::Float {
+                 dest,
+--- a/crates/mncs-codegen/src/wasm.rs
++++ b/crates/mncs-codegen/src/wasm.rs
+@@ -382,8 +382,9 @@
+                 "WASM import type is missing",
+             )
+         })?;
+         let allowed = match name.as_str() {
++            "pow" => params == [ValType::F64, ValType::F64] && results == [ValType::F64],
+             "sin" | "cos" | "exp" | "log" | "sqrt" | "floor" | "ceil" | "round" | "trunc" => params == [ValType::F64] && results == [ValType::F64],
+             _ => {
+                 params == [ValType::I64]
+                     && results == [ValType::I64]
+@@ -836,8 +837,10 @@
+                         }
+                     }
+                     let input = f64::from_bits(raw as u64);
+                     let value = match (import.module.as_str(), import.name.as_str()) {
++                        // WASM pushes base first and exponent last.
++                        ("mncs", "pow") => f64::from_bits(pop(&mut stack)? as u64).powf(input),
+                         ("mncs", "sin") => input.sin(),
+                         ("mncs", "cos") => input.cos(),
+                         ("mncs", "exp") => input.exp(),
+                         ("mncs", "log") => input.ln(),
+--- a/crates/mncs-compiler/src/frontend.rs
++++ b/crates/mncs-compiler/src/frontend.rs
+@@ -9586,8 +9586,44 @@
+                 arguments,
+                 span,
+             } => {
+                 let Some(signature) = self.signatures.get(&function.text).cloned() else {
++                    if generic_args.is_empty() && function.text == "pow" {
++                        let [base, exponent] = arguments.as_slice() else {
++                            diagnostics.push(elaboration_diagnostic(
++                                "MNE250", "pow requires a binary64 base and exponent", *span,
++                            ));
++                            return None;
++                        };
++                        if !self.profile_float() {
++                            diagnostics.push(elaboration_diagnostic(
++                                "MNE247", "pow requires source profile 0.12 or later", *span,
++                            ));
++                            return None;
++                        }
++                        let ty = BodyType::Float(mncs_model::FloatType::f64());
++                        if expected.is_some_and(|target| target != &ty) {
++                            diagnostics.push(elaboration_diagnostic(
++                                "MNE252", "pow produces a binary64 result", *span,
++                            ));
++                            return None;
++                        }
++                        let mut operands = Vec::with_capacity(2);
++                        for arg in [base, exponent] {
++                            let value = self.elaborate_expr(arg, Some(&ty), env, diagnostics)?;
++                            if value.ty != ty {
++                                diagnostics.push(elaboration_diagnostic(
++                                    "MNE251", "pow requires binary64 operands", arg.span(),
++                                ));
++                                return None;
++                            }
++                            operands.push(value.id);
++                        }
++                        return Some(self.emit_profile08_value(
++                            "pow", BodyOperationKind::Float { operator: "pow".to_owned() },
++                            operands, ty,
++                        ));
++                    }
+                     // Resolve declared functions first, including existing math libraries.
+                     if generic_args.is_empty() && matches!(function.text.as_str(), "exp" | "log" | "sqrt" | "floor" | "ceil" | "round" | "trunc") {
+                         let [argument] = arguments.as_slice() else {
+                             diagnostics.push(elaboration_diagnostic(
+--- a/crates/mncs-compiler/src/inventory.rs
++++ b/crates/mncs-compiler/src/inventory.rs
+@@ -271,8 +271,9 @@
+         intrinsic("copy_span", "sequence_copy", Some(5), "0.14", &[], None),
+         intrinsic("checked_index", "checked_index", Some(2), "0.14", &[], None),
+         intrinsic("sin", "float", Some(1), "0.12", &[], None),
+         intrinsic("cos", "float", Some(1), "0.12", &[], None),
++        intrinsic("pow", "float", Some(2), "0.12", &[], None),
+         intrinsic("exp", "float", Some(1), "0.12", &[], None),
+         intrinsic("log", "float", Some(1), "0.12", &[], None),
+         intrinsic("sqrt", "float", Some(1), "0.12", &[], None),
+         intrinsic("floor", "float", Some(1), "0.12", &[], None),
+--- a/crates/mncs-model/src/body.rs
++++ b/crates/mncs-model/src/body.rs
+@@ -1898,9 +1898,9 @@
+                 ));
+             }
+         }
+         BodyOperationKind::Float { operator } => {
+-            if !matches!(operator.as_str(), "add" | "sub" | "mul" | "div") {
++            if !matches!(operator.as_str(), "add" | "sub" | "mul" | "div" | "pow") {
+                 errors.push(body_diagnostic(
+                     "MNB127",
+                     format!("{path}.kind"),
+                     format!("unsupported symbolic float operator {operator:?}"),
+--- a/crates/mncs-model/src/execution.rs
++++ b/crates/mncs-model/src/execution.rs
+@@ -44,8 +44,9 @@
+         "add" => left + right,
+         "sub" => left - right,
+         "mul" => left * right,
+         "div" => left / right,
++        "pow" => left.powf(right),
+         _ => return None,
+     };
+     value.is_finite().then_some(value)
+ }
+--- a/crates/mncs-model/src/obligations.rs
++++ b/crates/mncs-model/src/obligations.rs
+@@ -332,15 +332,15 @@
+                         // inputs cannot trap after its first successful evaluation.
+                         // Keep the first check and record it as a proof dependency.
+                         let prior = match (&operation.kind, operation.operands.as_slice()) {
+                             (BodyOperationKind::Float { operator }, [a, b])
+-                                if matches!(operator.as_str(), "add" | "sub" | "mul" | "div")
++                                if matches!(operator.as_str(), "add" | "sub" | "mul" | "div" | "pow")
+                                     && *unique.get_or_insert_with(|| unique_body_names(body)) =>
+                             {
+                                 // Swapping subtraction negates its exact result, preserving
+                                 // finiteness under binary64 round-to-nearest. Division is
+                                 // directional. This key never substitutes a computed value.
+-                                let (a, b) = if operator != "div" && b < a { (b, a) } else { (a, b) };
++                                let (a, b) = if !matches!(operator.as_str(), "div" | "pow") && b < a { (b, a) } else { (a, b) };
+                                 let first = checked_floats.entry((operator, a, b)).or_insert(operation_index);
+                                 (*first < operation_index).then(|| {
+                                     block.operations[*first].identity(namespace, &function.name, &block.id)
+                                 })
+@@ -3163,8 +3163,24 @@
+     Default::default()
+ }
+
+ fn float_interval(operator: &str, a: FloatRange, b: FloatRange) -> Option<FloatRange> {
++    if operator == "pow" {
++        // Corners cannot prove real power: interior exponents can be
++        // fractional on negative bases, or zero can be a pole. Keep a
++        // wide margin from overflow without assuming libm rounding.
++        if b == (0.0, 0.0) || a == (1.0, 1.0) { return Some((1.0, 1.0)); }
++        if b == (1.0, 1.0) { return Some(a); }
++        let integral = b.0 == b.1 && b.0.fract() == 0.0;
++        let separated = a.0 >= 1.0 / 65536.0 || a.1 <= -1.0 / 65536.0;
++        if (a.0 >= 0.0 || integral) && (b.0 >= 0.0 || separated)
++            && a.0 >= -65536.0 && a.1 <= 65536.0 && b.0 >= -32.0 && b.1 <= 32.0
++        {
++            // |base|^exponent <= 2^512. Include signed underflow to zero.
++            return Some((if a.0 < 0.0 { -1.0e155 } else { 0.0 }, 1.0e155));
++        }
++        return None;
++    }
+     endpoint_bounds(operator, a, b, binary64)
+ }
+
+ // Only after a checked operation succeeds. Clamping is monotone and
+--- a/crates/mncs-model/src/ssa_execution.rs
++++ b/crates/mncs-model/src/ssa_execution.rs
+@@ -1979,9 +1979,9 @@
+                 );
+             }
+         }
+         SsaInstructionKind::Float { operator } => {
+-            if !matches!(operator.as_str(), "add" | "sub" | "mul" | "div") {
++            if !matches!(operator.as_str(), "add" | "sub" | "mul" | "div" | "pow") {
+                 result.fail(
+                     ExecutionStatus::Unsupported,
+                     instruction_identity(instruction),
+                     format!("unsupported float operator {operator:?}"),
