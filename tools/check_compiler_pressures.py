@@ -12,6 +12,11 @@ from check_live_pressures import git, records, revision, run
 REPO = "mncs-compiler"
 # These links are independent of the numbered compiler report aliases.
 LINKS = (
+    ("WEB-P-002", "bootstrap/gen10/check_family_views.py", "MNCS-LANG-E0ECD53CAE1F"),
+    ("P1-012", "bootstrap/gen10/check_family_views.py", "MNCS-LANG-8D86843C5F1C"),
+    ("P1-013", "bootstrap/gen10/check_family_views.py", "MNCS-LANG-5B2AD8F659B6"),
+    ("P2-002", "bootstrap/gen10/check_family_views.py", "MNCS-LANG-3214070482A7"),
+    ("P2-003", "bootstrap/gen10/check_family_views.py", "MNCS-LANG-ECDA8EDB6183"),
     ("CP-0024", "pressure/0024-single-session-jit-finalize-overflow.md", "MNCS-LANG-C21FD7E5DE8A"),
     ("LF-3", "bootstrap/gen10/check_rights_constants.py", "MNCS-LANG-CB28F5A4290B"),
     ("SVC-P-007", "bootstrap/gen10/finite_default.mncs", "MNCS-LANG-7EE649AA6711"),

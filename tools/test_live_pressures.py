@@ -110,7 +110,7 @@ class LivePressures(unittest.TestCase):
         from collections import Counter
         import json
         from pathlib import Path
-        from check_compiler_pressures import batches
+        from check_compiler_pressures import LINKS, batches
 
         root = Path(__file__).resolve().parents[1] / "evidence/gen10-native"
         plan = json.loads((root / "compiler-pressure-plan.json").read_bytes())
@@ -123,6 +123,9 @@ class LivePressures(unittest.TestCase):
                           if row["source"]["identity"].startswith("CP-")},
                          {f"CP-{n:04d}" for n in range(1, 44)})
         self.assertEqual(len({r["pressure"] for r in rows if r["source"]["identity"] == "CP-0024"}), 2)
+        observed = {(r["source"]["identity"], r["source"]["path"], r["pressure"]) for r in rows}
+        self.assertEqual(set(LINKS) - observed, set())
+        self.assertEqual(len(observed), len(rows))
         grouped = batches(rows)
         self.assertEqual(sum(map(len, grouped)), len(rows))
         for group in grouped:
