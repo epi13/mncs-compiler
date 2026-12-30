@@ -165,7 +165,7 @@ MNCS test with the pinned test and standard libraries before publishing
 bin\mncs-gen10.exe and updating this user's PATH and MNCS library roots.
 It leaves other developer checkouts alone. Reopen the shell and restart
 long-running workers to pick up the installation. The compiler snapshot is
-`aed0844`. Use `--library "$env:MNCS_GEN10_LIBRARY"` for the terminal module.
+`5f10b5a`. Use `--library "$env:MNCS_GEN10_LIBRARY"` for the terminal module.
 The optional `-PrepareOnly` switch fetches and patches the pinned sources
 under the build directory without compiling, publishing or setting user
 variables. Repeating preparation restores the managed source paths from
