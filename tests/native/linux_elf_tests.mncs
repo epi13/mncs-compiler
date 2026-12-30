@@ -1,0 +1,9 @@
+mncs 0.19;
+module mncs.compiler.tests.linux_elf;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.linux_elf.v1 as elf;
+test bounds() -> (result: TestResult) {
+    let a:elf.Image=elf.header();
+    return from_assertion(equals_bool(true,a.valid && a.pc==176 && !elf.ptr(a,0,100).valid && !elf.call(a,999).valid && !elf.branch(a,177,0).valid && !elf.put(a,2049,0,1).valid && !elf.blob(a,2047,[1,2]).valid,9201));
+}

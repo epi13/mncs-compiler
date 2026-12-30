@@ -1,0 +1,127 @@
+mncs 0.19;
+module mncs.compiler.linux_elf.v1;
+
+// A bounded effect block. Registers 0..4 carry immediate values, data
+// addresses or the one saved descriptor. The caller cannot supply instructions.
+record Image { bytes:[byte;2048], pc:u64, valid:bool }
+
+fn put(r:Image,at:u64,n:u64,width:u64) -> (result:Image) {
+    if width>8 || at>2048 {return Image{..r,valid:false};}
+    if width>2048-at {return Image{..r,valid:false};}
+    iterate i up_to 8 carrying a:[byte;2048]=r.bytes {
+        if i>=width {return Image{..r,bytes:a};}
+        next a=replace(a,at+i,((n>>(8*i))&255) as byte);
+    }
+    return Image{..r,bytes:a};
+}
+fn blob(r:Image,at:u64,data:[byte;up_to 128]) -> (result:Image) {
+    if at<1280 || at>2048 {return Image{..r,valid:false};}
+    if data.len>2048-at {return Image{..r,valid:false};}
+    iterate i over data carrying a:[byte;2048]=r.bytes {
+        next a=replace(a,at+i,data[i]);
+    }
+    return Image{..r,bytes:a};
+}
+fn header() -> (result:Image) {
+    let r:Image=Image{bytes:[0;2048],pc:176,valid:true};
+    let a:Image=put(put(r,0,1179403647,4),4,65794,4);
+    let b:Image=put(put(put(a,16,2,2),18,183,2),20,1,4);
+    let c:Image=put(put(b,24,4194480,8),32,64,8);
+    let d:Image=put(put(put(c,52,64,2),54,56,2),56,2,2);
+    let e:Image=put(put(d,64,1,4),68,5,4);
+    let f:Image=put(put(e,80,4194304,8),88,4194304,8);
+    let g:Image=put(put(put(f,96,2048,8),104,2048,8),112,65536,8);
+    return put(put(g,120,1685382481,4),124,6,4);
+}
+fn word(r:Image,code:u64) -> (result:Image) {
+    if r.pc>=1280 || code>4294967295 {return Image{..r,valid:false};}
+    return put(Image{..r,pc:r.pc+4},r.pc,code,4);
+}
+fn imm(r:Image,reg:u64,n:u64) -> (result:Image) {
+    if reg>30 || n>4294967295 {return Image{..r,valid:false};}
+    let a:Image=word(r,3531603968+((n&65535)<<5)+reg);
+    if n<65536 {return a;}
+    return word(a,4070572032+((n>>16)<<5)+reg);
+}
+fn ptr(r:Image,reg:u64,at:u64) -> (result:Image) {
+    if at<1280 || at>=2048 {return Image{..r,valid:false};}
+    return imm(r,reg,4194304+at);
+}
+fn call(r:Image,number:u64) -> (result:Image) {
+    if number!=24 && number!=39 && number!=40 && number!=48 && number!=56 && number!=57 && number!=81 && number!=94 && number!=101 && number!=142 && number!=172 && number!=221 {return Image{..r,valid:false};}
+    return word(imm(r,8,number),3556769793);
+}
+fn branch(r:Image,at:u64,kind:u64) -> (result:Image) {
+    if at<176 || at>=1280 || at%4!=0 || kind>3 {return Image{..r,valid:false};}
+    let delta:u64=((at+2097152-r.pc)/4)&524287;
+    if kind==0 {return word(r,3019898880+(delta<<5));}
+    if kind==1 {return word(r,3036676096+(delta<<5));}
+    if kind==2 {return word(r,1409286144+(delta<<5));}
+    return word(r,1409286145+(delta<<5));
+}
+fn mount(r:Image,src:u64,dst:u64,fs:u64,flags:u64,failure:u64) -> (result:Image) {
+    let a:Image=ptr(ptr(r,0,src),1,dst);
+    let b:Image=select(fs==0,imm(a,2,0),ptr(a,2,fs));
+    let c:Image=imm(imm(b,3,flags),4,0);
+    return branch(call(c,40),failure,1);
+}
+
+// ELF64 AArch64 instruction selection. Branch slots are byte offsets from
+// the image base. Conditional transfers never target headers or literal data.
+fn seek(r:Image,at:u64) -> (result:Image) {
+    return Image{..r,pc:at,valid:r.valid && at>=r.pc && at<1280 && at%4==0};
+}
+fn guard(r:Image,refusal:u64) -> (result:Image) {
+    // getpid, compare against PID 1, refuse all other callers.
+    return branch(word(call(r,172),4043310111),refusal,3);
+}
+fn check_negative(r:Image,failure:u64) -> (result:Image) {
+    let c:Image=word(r,4043309087);
+    if failure<c.pc || failure>=1280 || failure%4!=0 {return Image{..r,valid:false};}
+    return word(c,1409286155+(((failure-c.pc)/4)<<5));
+}
+fn duplicate(r:Image,fd:u64,failure:u64) -> (result:Image) {
+    if fd>2 {return Image{..r,valid:false};}
+    let testfd:Image=word(r,4043309695+(fd<<10));
+    let skip:Image=branch(testfd,testfd.pc+32,2);
+    let args:Image=imm(imm(word(skip,2853372896),1,fd),2,0);
+    return check_negative(call(args,24),failure);
+}
+fn console(r:Image,path:u64,failure:u64) -> (result:Image) {
+    // AT_FDCWD, O_RDWR. Save the original descriptor in the nonvolatile x19.
+    let args:Image=imm(imm(ptr(word(r,2457865312),1,path),2,2),3,0);
+    let fd:Image=word(check_negative(call(args,56),failure),2852127731);
+    let a:Image=duplicate(duplicate(duplicate(fd,0,failure),1,failure),2,failure);
+    let c:Image=word(a,4043312767);
+    let skip:Image=word(c,1409286275);
+    return call(word(skip,2853372896),57);
+}
+fn wait_for(r:Image,path:u64,interval:u64,limit:u64,failure:u64) -> (result:Image) {
+    if limit==0 || limit>60 {return Image{..r,valid:false};}
+    let start:Image=imm(r,20,limit);
+    let args:Image=imm(ptr(word(start,2457865312),1,path),2,0);
+    let testfile:Image=call(args,48);
+    // If present, skip delay and both branches.
+    let found:Image=branch(testfile,testfile.pc+36,0);
+    let pause:Image=call(imm(ptr(found,0,interval),1,0),101);
+    let count:Image=word(pause,4043310740);
+    let retry:Image=branch(count,start.pc,3);
+    return branch(retry,failure,2);
+}
+fn detach(r:Image,path:u64,failure:u64) -> (result:Image) {
+    return branch(call(imm(ptr(r,0,path),1,0),39),failure,1);
+}
+fn execute(r:Image,file:u64,argv:u64,env:u64,failure:u64) -> (result:Image) {
+    return branch(call(ptr(ptr(ptr(r,0,file),1,argv),2,env),221),failure,1);
+}
+fn restart(r:Image) -> (result:Image) {
+    let a:Image=imm(imm(call(r,81),0,4276215469),1,672274793);
+    return call(imm(imm(a,2,19088743),3,0),142);
+}
+fn exit_status(r:Image,status:u64) -> (result:Image) {
+    return call(imm(r,0,status),94);
+}
+fn address(r:Image,at:u64,target:u64) -> (result:Image) {
+    if at<1280 || at%8!=0 || target<1280 || target>=2048 {return Image{..r,valid:false};}
+    return put(r,at,4194304+target,8);
+}
