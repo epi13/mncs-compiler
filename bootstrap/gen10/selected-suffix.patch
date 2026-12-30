@@ -1,0 +1,54 @@
+--- a/crates/mncs-model/src/obligations.rs
++++ b/crates/mncs-model/src/obligations.rs
+@@ -7352,7 +7352,21 @@
+     if blocks.len() != body.blocks.len() {
+         return None;
+     }
+-    let fields = immutable_fields(body);
++    let mut fields = immutable_fields(body);
++    // Repeated lengths agree only for the same immutable source. A block
++    // parameter can change on re-entry even when its capacity never does.
++    let mut lengths = BTreeMap::new();
++    for read in body.blocks.iter().flat_map(|b| &b.operations) {
++        if let (SequenceLength { .. }, [base], [out]) =
++            (&read.kind, read.operands.as_slice(), read.results.as_slice())
++        {
++            let Some(source) = fields.get(base).copied()
++                .or_else(|| body.parameters.iter().find(|p| &p.id == base).map(|p| &p.id))
++                else { continue };
++            let representative = *lengths.entry(source).or_insert(&out.id);
++            fields.insert(&out.id, representative);
++        }
++    }
+     if operator == "add" {
+         // lo + floor((hi - lo) / d) <= hi for d >= 1. The inequality
+         // is strict for a positive span and d >= 2, leaving room for one.
+@@ -7431,6 +7445,19 @@
+     if let Some(proof) = direct(use_block, x, y) {
+         return Some(proof);
+     }
++    // A selected minuend suffices when either choice independently
++    // dominates the subtrahend. Use only a select on this block visit.
++    if let Some(select) = defining_op(use_block, x) {
++        if let (Select { .. }, [_, a, b]) = (&select.kind, select.operands.as_slice()) {
++            let mut proof = BTreeSet::from([select.identity(namespace, function, &use_block.id)]);
++            for arm in [a, b] {
++                if !same_operand(&fields, arm, y) {
++                    proof.extend(direct(use_block, arm, y)?);
++                }
++            }
++            return Some(proof.into_iter().collect());
++        }
++    }
+     // An immutable ceiling survives loop visits. Check each relation at
+     // the definition consuming it, never using a later edge retroactively.
+     if !body.parameters.iter().any(|p| &p.id == x) {
+@@ -7495,7 +7522,7 @@
+         let block = *blocks.get(id)?;
+         evidence.insert(crate::identity::block_id(namespace, function, id));
+         for op in &block.operations {
+-            if matches!(&op.kind, RecordProject { .. }) {
++            if matches!(&op.kind, RecordProject { .. } | SequenceLength { .. }) {
+                 evidence.insert(op.identity(namespace, function, id));
+             }
+         }

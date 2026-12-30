@@ -1,0 +1,27 @@
+mncs 0.19;
+module proofs.selected_suffix;
+
+fn remaining(buf: [u64; up_to 8], limit: u64, start: u64) -> (result: u64) {
+    if start >= limit || start >= buf.len { return 0; } else {}
+    return select(limit <= buf.len, limit, buf.len) - start;
+}
+
+fn chosen(x: u64, y: u64, start: u64, flag: bool) -> (result: u64) {
+    if start <= x && start <= y { return select(flag, x, y) - start; } else {}
+    return 0;
+}
+
+fn bypass(x: u64, y: u64, start: u64, flag: bool) -> (result: u64) {
+    if start <= x || start <= y { return select(flag, x, y) - start; } else {}
+    return 0;
+}
+
+fn wrong(a: [u64; up_to 8], b: [u64; up_to 8], limit: u64, start: u64) -> (result: u64) {
+    if start >= limit || start >= a.len { return 0; } else {}
+    return select(limit <= b.len, limit, b.len) - start;
+}
+
+fn empty(buf: [u64; up_to 8], start: u64) -> (result: u64) {
+    if start <= buf.len { return buf.len - start; } else {}
+    return 0;
+}

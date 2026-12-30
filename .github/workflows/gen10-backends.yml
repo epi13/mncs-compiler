@@ -203,6 +203,8 @@ jobs:
         run: python3 compiler/bootstrap/gen10/check_access_success.py bootstrap/target/debug/mncs
       - name: Verify converted project arithmetic and span guards
         run: python3 compiler/bootstrap/gen10/check_guard_audit.py bootstrap/target/debug/mncs
+      - name: Check guarded suffix arithmetic on five backends
+        run: python3 compiler/bootstrap/gen10/check_selected_suffix.py bootstrap/target/debug/mncs
       - name: Compare bounded grid lookup with all-pairs neighborhoods
         run: python3 compiler/bootstrap/gen10/check_grid.py bootstrap/target/debug/mncs
       - name: Verify checked arithmetic and derived sequence offsets on five backends
@@ -327,7 +329,7 @@ jobs:
         run: python3 compiler/bootstrap/gen10/check_return_steps.py bootstrap/target/debug/mncs
       - name: Replay all eight Web traversal budgets
         run: python3 compiler/bootstrap/gen10/check_web_steps.py bootstrap/target/debug/mncs web
-      - name: Verify all 15 Web index proofs
+      - name: Verify 15 Web index proofs and guarded parser subtraction
         run: python3 compiler/bootstrap/gen10/check_web_bounds.py bootstrap/target/debug/mncs web
       - name: Replay scalar selections in x86-64 ELF objects
         run: |

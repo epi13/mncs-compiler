@@ -29,3 +29,17 @@ for module, functions in expected.items():
         if record["status"] != "PASS" or record["freshness"] != "current" or record.get("fallback"):
             raise SystemExit(f"Unproved Web operation {record['subject']}")
 print("Verified 15 Web index obligations and three ordered subtractions across five modules")
+
+# The helper's own guard proves the subtraction. Its callers' promises
+# about copy lengths do not flow into this proof.
+source = Path(web) / "src/web/parser.mncs"
+report = json.loads(subprocess.check_output([cli, "obligations", source], timeout=120))
+chunk = [r for r in report["obligations"] if ":web.parser.v1::build_chunk::" in r["subject"]]
+arithmetic = [r for r in chunk if ":integer-overflow:" in r["identity"]]
+copies = [r for r in chunk if ":sequence-copy-bounds:" in r["identity"]]
+if (len(arithmetic) != 1 or arithmetic[0]["status"] != "PASS"
+        or arithmetic[0]["method"] != "language-ordered-unsigned-subtraction"
+        or arithmetic[0].get("fallback") or arithmetic[0]["freshness"] != "current"
+        or len(copies) != 1 or copies[0]["status"] != "UNKNOWN" or not copies[0].get("fallback")):
+    raise SystemExit(("unexpected Web suffix proofs", arithmetic, copies))
+print("Verified Web build_chunk subtraction and retained copy check")

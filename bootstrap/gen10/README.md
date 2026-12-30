@@ -553,6 +553,25 @@ a different field or bypassing the guard leaves the runtime check in place.
 Run check_guarded_sequences.py with the built CLI. The fixture covers
 eight proofs, 34 controls, six exact returns and two failing reads.
 
+### Guarded suffix lengths in Web
+
+The [selected suffix proof](selected-suffix.patch) checks both possible
+minuends of an unsigned subtraction independently. In Web's
+`build_chunk`, returning when `start >= limit || start >= buf.len`
+makes `select(limit <= buf.len, limit, buf.len) - start` safe. Repeated
+length reads are equivalent for the same immutable argument or field.
+Equal view capacities alone give no such guarantee. The select must be
+defined in the subtraction's block. No caller contract is assumed.
+
+Run `python3 bootstrap/gen10/check_selected_suffix.py CLI` for 312 cases
+on each of five backends. The controls include an insufficient disjunction
+and a different view that can be empty. Run
+`python3 bootstrap/gen10/check_web_bounds.py CLI WEB` with Web at
+`922b4bb4aa173c64e451314431895b5b4f240094` for the original parser,
+including its retained copy check. The subtraction also passed at Web
+`7133c79` on Linux. This covers the bootstrap verifier and leaves the
+WEB-P-009 lifecycle and runtime check elimination open.
+
 ### Guards in converted applications
 
 For a division or remainder, the verifier searches for paths that reach
