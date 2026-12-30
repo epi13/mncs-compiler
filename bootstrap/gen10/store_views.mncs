@@ -1,0 +1,32 @@
+mncs 0.16;
+module proof.store_views;
+
+fn tail_ok<N: Nat>(payload: [byte; N], true_len: u64) -> (result: bool) {
+    if true_len == 0 || true_len > payload.len {
+        return false;
+    }
+    iterate i over payload carrying ok: bool = true {
+        next ok = ok && (i < true_len || payload[i] == 0);
+    }
+    return ok;
+}
+
+fn vlen<N: Nat>(view: [byte; up_to N]) -> (result: u64) {
+    return view.len;
+}
+
+fn check(view: [byte; up_to 64]) -> (result: u64) {
+    return view.len;
+}
+fn use8(x: [byte; 8]) -> (result: u64) {
+    let v: [byte; up_to 8] = x[0..8];
+    return check(v);
+}
+fn forward(view: [byte; up_to 8]) -> (result: u64) {
+    return header_validate(view);
+}
+fn roundtrip(count: u32) -> (result: u64) {
+    let bytes: [byte; 8] = header(count);
+    let v: [byte; up_to 8] = bytes[0..8];
+    return header_validate(v);
+}

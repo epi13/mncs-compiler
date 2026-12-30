@@ -1647,3 +1647,32 @@ Numerics checkout as P-016.
 ```sh
 python3 bootstrap/gen10/check_prefix_view.py /path/to/mncs /path/to/mncs-numerics
 ```
+
+### Store and Web view pressure replay
+
+Run the following from the compiler root with Store at
+`ddff37e6abadd94033f6743ddeb68f271aaf2d48` and Web at
+`922b4bb4aa173c64e451314431895b5b4f240094`.
+
+```sh
+python3 bootstrap/gen10/check_family_views.py /path/to/mncs /path/to/mncs-store /path/to/mncs-web
+```
+
+The release build of compiler `eac0874` passed 320 cases per backend on
+research bytecode, C11, LLVM IR, Cranelift and portable WASM MVP. The
+Commons identifiers below refer to the records at `23c2121`.
+
+| Source pressure | Commons ID | Executed behavior |
+|---|---|---|
+| WEB-P-002 | MNCS-LANG-E0ECD53CAE1F | The unchanged Profile 0.13 direct and record-field calls both report 1024, independently of the supplied length 7. |
+| Store P1-012 | MNCS-LANG-8D86843C5F1C | The eight-byte slice passes through a 64-byte view parameter. |
+| Store P2-002 | MNCS-LANG-3214070482A7 | Store's header encoder feeds its validator through an eight-byte view. Short views, malformed fields and nonzero counts without records return their specific error codes. |
+| Store P1-013 | MNCS-LANG-5B2AD8F659B6 | The host requests a Nat argument of eight and observes live lengths zero through eight. |
+| Store P2-003 | MNCS-LANG-ECDA8EDB6183 | One host-instantiated tail predicate and four original Store predicates agree with the padding oracle for widths 4, 8, 16 and 32. |
+
+The checker extracts six functions from Store into a temporary Profile 0.16
+module. The Profile 0.13 control still rejects widening at all three call
+sites with MNE117 and MNE133. These results qualify the newer profile for
+the tested calls. Store's own profile, boundary functions and host dispatch
+remain unchanged. The test covers tail validation only, leaving frame,
+digest, verification and payload projection for separate qualification.

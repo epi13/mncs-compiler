@@ -237,6 +237,15 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
+          repository: epi13/mncs-store
+          ref: ddff37e6abadd94033f6743ddeb68f271aaf2d48
+          path: store-views
+          sparse-checkout: src/store
+          persist-credentials: false
+      - name: Verify Store generic tails, header views and Web field borrowing
+        run: python3 compiler/bootstrap/gen10/check_family_views.py bootstrap/target/debug/mncs store-views web
+      - uses: actions/checkout@v6
+        with:
           repository: epi13/mncs-environment
           ref: fa304fc07382e79d749b3c4ca0fa54d398e68d87
           path: environment
