@@ -27,8 +27,8 @@ def index(i):
     return {"integer": {"value": i, "type": {"bits": 64, "signed": False}}}
 
 
-def case(name, fn, args, answer=None):
-    return dict(id=name, request=dict(schema_version="0.1", target=dict(module="fvec.probe", function=fn),
+def case(name, fn, args, answer=None, *, module="fvec.probe"):
+    return dict(id=name, request=dict(schema_version="0.1", target=dict(module=module, function=fn),
                                      arguments=args, step_budget=16384),
                 expected_status="runtime_failure" if answer is None else "returned",
                 expected=[] if answer is None else [answer])
@@ -136,4 +136,72 @@ with tempfile.TemporaryDirectory() as tmp:
         tests.extend([case(f"bad{i}", "scale", [v, real(1)]),
                       case(f"bad_cmp{i}", "cmp_eq", [v, v]),
                       case(f"bad_min{i}", "smallest", [v])])
+    run(source, tests)
+
+    source = Path(__file__).with_name("lane_ranges.mncs")
+    rows = json.loads(subprocess.check_output([sys.argv[1], "obligations", source],
+                                              timeout=60))["obligations"]
+    expected = Counter()
+    for name, count in {"scale": 5, "masked": 1, "unbounded": 1, "replaced": 1,
+                        "untouched": 1, "sum": 3, "past": 3, "blend": 3}.items():
+        expected[name, "float-finite", "PASS"] = count
+    for name in ("wider", "original", "possible", "bad_blend", "overflow"):
+        expected[name, "float-finite", "UNKNOWN"] = 1
+    for name in ("scale", "masked", "wider", "untouched", "possible", "sum", "packed", "overflow"):
+        expected[name, "vector-lane-bounds", "PASS"] = 1
+    for name in ("unbounded", "past"):
+        expected[name, "vector-lane-bounds", "UNKNOWN"] = 1
+    actual = Counter()
+    for row in rows:
+        kind = row["identity"].split(":")[-2]
+        if kind not in ("float-finite", "vector-lane-bounds"):
+            continue
+        actual[row["subject"].split("::")[1], kind, row["status"]] += 1
+        if bool(row["fallback"]) != (row["status"] == "UNKNOWN"):
+            raise SystemExit(row)
+    if actual != expected:
+        raise SystemExit((expected - actual, actual - expected))
+    verified = subprocess.run([sys.argv[1], "verify", source], capture_output=True, timeout=60)
+    if verified.returncode != 1 or Counter((r["obligation"], r["status"]) for r in json.loads(
+            verified.stdout)) != Counter((r["identity"], r["status"]) for r in rows):
+        raise SystemExit("Vector verification disagrees with obligations")
+
+    # A self-contained safe consumer must verify cleanly. Widening the
+    # mask by one bit must reopen just its lane bound.
+    safe = root / "scale.mncs"
+    scale, marker, _ = source.read_text().partition("\nfn masked(")
+    if not marker or scale.count("i & 3") != 1:
+        raise SystemExit("Missing scale proof fixture")
+    for mask, code in ((3, 0), (7, 1)):
+        safe.write_text(scale.replace("i & 3", f"i & {mask}"))
+        result = subprocess.run([sys.argv[1], "verify", safe], capture_output=True, timeout=60)
+        unknown = [r["obligation"].split(":")[-2] for r in json.loads(result.stdout)
+                   if r["status"] != "PASS"]
+        if result.returncode != code or unknown != (["vector-lane-bounds"] if code else []):
+            raise SystemExit((mask, result.returncode, unknown))
+
+    tests = []
+
+    def lane(fn, args, answer=None):
+        tests.append(case(f"{fn}_{len(tests)}", fn, args, answer, module="proofs.lanes"))
+
+    huge = real(sys.float_info.max)
+    for i in (0, 1, 2, 3, 4, 2**64 - 1):
+        arg = index(i)
+        lane("scale", [arg], real(2 * (1 + i % 4) + 1))
+        lane("masked", [arg, huge], real(2 + i % 2))
+        lane("wider", [arg, huge], None if i % 3 == 2 else real(2 * (1 + i % 3)))
+        lane("unbounded", [arg], real(3) if i < 4 else None)
+        lane("untouched", [arg, huge], real(3))
+        lane("possible", [arg, huge], None if i % 2 else real(4))
+        lane("sum", [arg], real(14))
+        lane("past", [arg], None if i % 5 == 4 else real(14))
+        lane("packed", [arg], index(10 + i % 4))
+        lane("overflow", [arg], None if i % 4 == 3 else real(2 * (1 + i % 4)))
+    lane("replaced", [huge], real(5))
+    lane("original", [huge])
+    for bits in range(16):
+        mask = {"mask": {"lanes": [bool(bits & (1 << i)) for i in range(4)]}}
+        lane("blend", [mask], real(12 - 2 * bits.bit_count()))
+        lane("bad_blend", [mask, huge], real(2) if bits & 1 else None)
     run(source, tests)

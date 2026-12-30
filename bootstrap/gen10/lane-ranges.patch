@@ -1,0 +1,151 @@
+--- a/crates/mncs-model/src/obligations.rs
++++ b/crates/mncs-model/src/obligations.rs
+@@ -318,8 +318,9 @@
+                     // Only earlier operations on this block visit have necessarily
+                     // completed. Never carry this table around a loop or across a join.
+                     let mut selections = IntegerSelections::default();
+                     let mut checked_floats = BTreeMap::new();
++                    let mut vectors = BTreeMap::new();
+                     for (operation_index, operation) in block.operations.iter().enumerate() {
+                         selections.observe(operation, body_ranges);
+                         let repeated = repeated_float_inputs(
+                             body, block, operation_index, operation, &mut floats, &parameter_fields, namespace, &function.name,
+@@ -347,8 +348,17 @@
+                             _ => None,
+                         };
+                         let finite = update_float_facts(operation, &mut floats, &mut guards)
+                             || inputs.is_some() || prior.is_some();
++                        if matches!(operation.kind,
++                            BodyOperationKind::VectorConstruct { .. } | BodyOperationKind::VectorSplat { .. }
++                            | BodyOperationKind::VectorReplace { .. } | BodyOperationKind::VectorExtract { .. }
++                            | BodyOperationKind::Select { .. } if matches!(operation.results.as_slice(),
++                                [r] if matches!(r.ty, crate::BodyType::Vector { .. } | crate::BodyType::Float(_))))
++                            && *unique.get_or_insert_with(|| unique_body_names(body))
++                        {
++                            track_float_lanes(operation, body_ranges, &mut floats, &mut vectors);
++                        }
+                         let inputs = inputs.into_iter().flatten().chain(repeated).chain(prior);
+                         let subject = operation.identity(namespace, &function.name, &block.id);
+                         let relational = match &operation.kind {
+                             BodyOperationKind::SequenceCopy { src_bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, .. }
+@@ -501,24 +511,27 @@
+                                             .to_owned(),
+                                     ),
+                                 });
+                             }
+-                            BodyOperationKind::VectorExtract { evidence: crate::BoundsEvidence::RuntimeChecked { .. }, .. }
+-                            | BodyOperationKind::VectorReplace { evidence: crate::BoundsEvidence::RuntimeChecked { .. }, .. }
+-                            | BodyOperationKind::VectorExtract { evidence: crate::BoundsEvidence::CheckedBound, .. }
+-                            | BodyOperationKind::VectorReplace { evidence: crate::BoundsEvidence::CheckedBound, .. } => {
++                            BodyOperationKind::VectorExtract { lanes, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, .. }
++                            | BodyOperationKind::VectorReplace { lanes, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, .. }
++                            | BodyOperationKind::VectorExtract { lanes, evidence: crate::BoundsEvidence::CheckedBound, .. }
++                            | BodyOperationKind::VectorReplace { lanes, evidence: crate::BoundsEvidence::CheckedBound, .. } => {
++                                let safe = *unique.get_or_insert_with(|| unique_body_names(body))
++                                    && index_fits(&crate::SequenceBound::Exact(*lanes),
++                                        operation.operands.get(1).and_then(|id| body_ranges.get(id).copied()));
+                                 let requirement = requirement_id("vector-lane-bounds", &subject);
+                                 obligations.push(ObligationRecord {
+                                     schema_version: OBLIGATION_SCHEMA_VERSION.to_owned(),
+                                     identity: body_obligation_id("vector-lane-bounds", &subject),
+                                     subject: subject.clone(),
+                                     requirement,
+-                                    status: ObligationStatus::Unknown,
+-                                    method: "runtime-checked-vector-lane".to_owned(),
++                                    status: if safe { ObligationStatus::Pass } else { ObligationStatus::Unknown },
++                                    method: if safe { "language-vector-lane-range" } else { "runtime-checked-vector-lane" }.to_owned(),
+                                     assumptions: Vec::new(),
+-                                    dependencies: vec![subject],
+-                                    freshness: EvidenceFreshness::Unknown,
+-                                    fallback: Some("the lane operation is available only on the successful bounds-check path".to_owned()),
++                                    dependencies: if safe { vec![function_identity.clone(), subject] } else { vec![subject] },
++                                    freshness: if safe { EvidenceFreshness::Current } else { EvidenceFreshness::Unknown },
++                                    fallback: (!safe).then(|| "the lane operation is available only on the successful bounds-check path".to_owned()),
+                                 });
+                             }
+                             // A runtime-checked projection retains an explicit
+                             // bounds obligation; statically established or
+@@ -3633,8 +3646,83 @@
+     // Do not manufacture an empty fact when no normal return is possible.
+     if result == FloatSet::default() { input } else { result }
+ }
+
++// Only this visit to a block contributes vectors. Snapshot immutable lanes,
++// including unknowns, so a replacement never refines its original vector.
++fn track_float_lanes<'a>(
++    op: &'a crate::BodyOperation,
++    ranges: &IntegerRanges,
++    facts: &mut FloatFacts,
++    vectors: &mut BTreeMap<&'a str, Vec<Option<FloatSet>>>,
++) {
++    use BodyOperationKind::*;
++    let [out] = op.results.as_slice() else { return };
++    let (element, lanes) = match &op.kind {
++        VectorConstruct { element_type, lanes } | VectorSplat { element_type, lanes }
++        | VectorExtract { element_type, lanes, .. } | VectorReplace { element_type, lanes, .. } =>
++            (element_type, *lanes),
++        Select { operand_type } => match operand_type.as_ref() {
++            crate::BodyType::Vector { element, lanes } => (element, *lanes),
++            _ => return,
++        },
++        _ => return,
++    };
++    if !matches!(element.as_ref(), crate::BodyType::Float(f) if f.is_supported())
++        || !(1..=crate::body::MAX_VECTOR_LANES).contains(&lanes)
++    {
++        return;
++    }
++    let n = lanes as usize;
++    let scalar = |id: &String| facts.get(id).copied();
++    let read = |id: &String| vectors.get(id.as_str()).filter(|v| v.len() == n);
++    // Only in-range indices reach the normal successor. The access's
++    // own proof independently checks the entire, unclipped interval.
++    let slots = |id: &String| {
++        let last = i128::from(lanes) - 1;
++        let (lo, hi) = ranges.get(id).copied().unwrap_or((0, last));
++        (lo.max(0)..=hi.min(last)).map(|i| i as usize)
++    };
++    let result = match (&op.kind, op.operands.as_slice()) {
++        (VectorConstruct { .. }, values) if values.len() == n => values.iter().map(scalar).collect(),
++        (VectorSplat { .. }, [value]) => vec![scalar(value); n],
++        (VectorExtract { .. }, [source, index]) => {
++            let Some(v) = read(source) else { return };
++            let mut candidates = slots(index);
++            let Some(mut range) = candidates.next().and_then(|i| v[i]) else { return };
++            for i in candidates {
++                let Some(item) = v[i] else { return };
++                range = range.join(item);
++            }
++            facts.insert(out.id.clone(), range);
++            return;
++        }
++        (VectorReplace { .. }, [source, index, value]) => {
++            let mut v = read(source).cloned().unwrap_or_else(|| vec![None; n]);
++            let mut candidates = slots(index);
++            let Some(first) = candidates.next() else { return };
++            let replacement = scalar(value);
++            if candidates.next().is_none() {
++                v[first] = replacement;
++            } else {
++                for i in slots(index) {
++                    v[i] = v[i].zip(replacement).map(|(a, b)| a.join(b));
++                }
++            }
++            v
++        }
++        (Select { .. }, [_, yes, no]) => {
++            let (Some(a), Some(b)) = (read(yes), read(no)) else { return };
++            a.iter().zip(b).map(|(x, y)| x.zip(*y).map(|(l, r)| l.join(r))).collect()
++        }
++        _ => return,
++    };
++    if result.iter().any(Option::is_some) {
++        if vectors.len() == 64 { vectors.clear(); }
++        vectors.insert(&out.id, result);
++    }
++}
++
+ fn update_float_facts<'a>(
+     op: &'a crate::BodyOperation,
+     facts: &mut FloatFacts,
+     guards: &mut FloatGuards<'a>,

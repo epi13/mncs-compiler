@@ -1487,6 +1487,21 @@ Integer wrapping and saturating arithmetic
 are rejected for floats. This extension makes no hardware SIMD claim.
 The upstream Language profile and Numerics sequence kernels are unchanged.
 
+The [lane analysis](lane-ranges.patch) tracks up to 64 immutable vector
+results per basic block. Extraction joins only the lanes reachable under
+the integer index range. A dynamic replacement joins old and new values
+at every possible destination, leaving other lanes unchanged. A mask
+selection requires both candidates to be finite at each selected position.
+The analysis discards vector facts at block boundaries and on table eviction.
+
+For example, `extract_lane(vector_value, i & 3)` fits a four-lane vector.
+An unrestricted `i` keeps its bounds check. Even in that case, a successful
+extraction from a splat of `2.0` can safely feed an addition of `1.0`.
+The [range fixture](lane_ranges.mncs) checks these independent obligations,
+all 16 four-lane masks, overflow in a single lane and preservation of the
+original vector after replacement. The P-010 command above runs both fixtures.
+
+
 ### Application library priority
 
 The Gen-10 CLI resolves the application identity module from the first

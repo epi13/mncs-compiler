@@ -1,0 +1,83 @@
+mncs 0.16;
+module proofs.lanes;
+fn scale(i: u64) -> (result: f64) {
+    let v: vec<f64, 4> = vector(1.0,2.0,3.0,4.0);
+    let s: vec<f64, 4> = splat(2.0);
+    let w: vec<f64, 4> = vec_mul_checked(v, s);
+    return extract_lane(w, i & 3) + 1.0;
+}
+
+fn masked(i: u64, x: f64) -> (result: f64) {
+    let v: vec<f64, 4> = vector(1.0, 2.0, x, x);
+    return extract_lane(v, i % 2) + 1.0;
+}
+
+fn wider(i: u64, x: f64) -> (result: f64) {
+    let v: vec<f64, 4> = vector(1.0, 2.0, x, x);
+    return extract_lane(v, i % 3) * 2.0;
+}
+
+fn unbounded(i: u64) -> (result: f64) {
+    let v: vec<f64, 4> = splat(2.0);
+    return extract_lane(v, i) + 1.0;
+}
+
+fn replaced(x: f64) -> (result: f64) {
+    let v: vec<f64, 4> = splat(x);
+    let w: vec<f64, 4> = replace_lane(v, 2, 4.0);
+    return extract_lane(w, 2) + 1.0;
+}
+
+fn original(x: f64) -> (result: f64) {
+    let v: vec<f64, 4> = splat(x);
+    let w: vec<f64, 4> = replace_lane(v, 2, 4.0);
+    return extract_lane(v, 2) * 2.0;
+}
+
+fn untouched(i: u64, x: f64) -> (result: f64) {
+    let v: vec<f64, 4> = splat(2.0);
+    let w: vec<f64, 4> = replace_lane(v, i & 1, x);
+    return extract_lane(w, 2) + 1.0;
+}
+
+fn possible(i: u64, x: f64) -> (result: f64) {
+    let v: vec<f64, 4> = splat(2.0);
+    let w: vec<f64, 4> = replace_lane(v, i & 1, x);
+    return extract_lane(w, 1) * 2.0;
+}
+
+fn sum(i: u64) -> (result: f64) {
+    let v: vec<f64, 4> = splat(2.0);
+    let w: vec<f64, 4> = replace_lane(v, i % 4, 8.0);
+    return reduce_sum_checked(w);
+}
+
+fn past(i: u64) -> (result: f64) {
+    let v: vec<f64, 4> = splat(2.0);
+    let w: vec<f64, 4> = replace_lane(v, i % 5, 8.0);
+    return reduce_sum_checked(w);
+}
+
+fn blend(p: mask<4>) -> (result: f64) {
+    let a: vec<f64, 4> = splat(1.0);
+    let b: vec<f64, 4> = splat(3.0);
+    let v: vec<f64, 4> = select(p, a, b);
+    return reduce_sum_checked(v);
+}
+
+fn bad_blend(p: mask<4>, x: f64) -> (result: f64) {
+    let a: vec<f64, 4> = splat(1.0);
+    let b: vec<f64, 4> = splat(x);
+    let v: vec<f64, 4> = select(p, a, b);
+    return extract_lane(v, 0) * 2.0;
+}
+
+fn packed(i: u64) -> (result: u64) {
+    let v: vec<u64, 4> = vector(10, 11, 12, 13);
+    return extract_lane(v, i & 3);
+}
+
+fn overflow(i: u64) -> (result: f64) {
+    let v: vec<f64, 4> = vector(1.0, 2.0, 3.0, 1.0e308);
+    return extract_lane(v, i & 3) * 2.0;
+}
