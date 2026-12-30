@@ -89,6 +89,7 @@ jobs:
           git apply --cached ../compiler/bootstrap/gen10/float-vectors.patch
           git apply --cached ../compiler/bootstrap/gen10/lane-ranges.patch
           git apply --cached ../compiler/bootstrap/gen10/lane-flow.patch
+          git apply --cached ../compiler/bootstrap/gen10/lane-reuse.patch
           git apply --cached ../compiler/bootstrap/gen10/module-constants.patch
           git apply --cached ../compiler/bootstrap/gen10/finite-default.patch
           for file in Cargo.lock crates/mncs-model/Cargo.toml crates/mncs-model/src/{lib,terminal,fs_resource,compiler,canonical,ssa,ssa_execution}.rs crates/mncs-codegen/src/{native,native_digest,scalar,support,c11,llvm,cranelift_backend,lib,wasm,lower}.rs crates/mncs-model/src/obligations.rs crates/mncs-model/src/body.rs crates/mncs-model/src/generics.rs crates/mncs-syntax/src/source.rs crates/mncs-compiler/src/frontend.rs crates/mncs-model/src/execution.rs crates/mncs-model/src/structured.rs crates/mncs-cli/src/main.rs crates/mncs-cli/tests/crypto_verify.rs crates/mncs-embed/src/lib.rs crates/mncs-embed/tests/embedding.rs; do

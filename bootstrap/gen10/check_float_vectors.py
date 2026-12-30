@@ -261,3 +261,70 @@ with tempfile.TemporaryDirectory() as tmp:
                                                   timeout=60))["obligations"]
         if [r["status"] for r in rows if ":float-finite:" in r["identity"]] != [status]:
             raise SystemExit((count, rows))
+
+    source = Path(__file__).with_name("lane_reuse.mncs")
+    rows = json.loads(subprocess.check_output([sys.argv[1], "obligations", source],
+                                              timeout=60))["obligations"]
+    expected = Counter()
+    for fn in ("repeat", "guarded", "constant", "local", "larger", "sibling", "other",
+               "changed", "bypass", "different"):
+        passed = int(fn in ("repeat", "guarded", "constant", "local"))
+        expected[fn, "float-finite", "PASS"] = passed
+        expected[fn, "float-finite", "UNKNOWN"] = 2 - passed
+    for fn, passed, unknown in (
+        ("repeat", 1, 1), ("larger", 1, 1), ("guarded", 1, 1), ("other", 1, 1),
+        ("changed", 2, 1), ("bypass", 0, 2), ("both", 1, 2), ("narrow", 0, 2),
+        ("wide", 1, 1), ("different", 0, 2), ("local", 2, 0),
+    ):
+        expected[fn, "vector-lane-bounds", "PASS"] = passed
+        expected[fn, "vector-lane-bounds", "UNKNOWN"] = unknown
+    actual = Counter()
+    for row in rows:
+        fn = row["subject"].split("::")[1]
+        kind = row["identity"].split(":")[-2]
+        if kind not in ("float-finite", "vector-lane-bounds"):
+            continue
+        actual[fn, kind, row["status"]] += 1
+        if bool(row["fallback"]) != (row["status"] == "UNKNOWN"):
+            raise SystemExit(row)
+        if kind == "vector-lane-bounds" and fn != "local" and row["status"] == "PASS":
+            witnesses = set(row["dependencies"]) - {row["subject"]}
+            if row["method"] != "language-prior-vector-lane" or len(
+                    [w for w in witnesses if ":operation:" in w]) != (2 if fn == "both" else 1):
+                raise SystemExit(row)
+    if actual != expected:
+        raise SystemExit((expected - actual, actual - expected))
+    verified = subprocess.run([sys.argv[1], "verify", source], capture_output=True, timeout=60)
+    if verified.returncode != 1 or Counter((r["obligation"], r["status"]) for r in json.loads(
+            verified.stdout)) != Counter((r["identity"], r["status"]) for r in rows):
+        raise SystemExit("Repeated lane verification disagrees with obligations")
+    tests = []
+
+    def reuse(fn, args, answer=None):
+        tests.append(case(f"{fn}_{len(tests)}", fn, args, answer, module="proofs.lane_reuse"))
+
+    mixed = vector([2, 0, 4, 0])
+    short = vector([8, 9])
+    tiny = struct.unpack(">d", struct.pack(">Q", 2**52 + 1))[0]
+    small = vector([tiny, 0, 0, 0])
+    reuse("repeat", [small, index(0)], real(2 / tiny))
+    reuse("larger", [small, index(0)])
+    reuse("constant", [mixed], real(0.25))
+    reuse("sibling", [mixed])
+    reuse("other", [mixed, vector([0, 1, 1, 1]), index(0)])
+    reuse("different", [mixed, index(0), index(1)])
+    reuse("different", [mixed, index(0), index(4)])
+    reuse("changed", [mixed, index(0)])
+    for i in (0, 1, 2, 3, 4, 2**64-1):
+        idx = index(i)
+        answer = real(1 if i == 0 else 0.5) if i in (0, 2) else None
+        reuse("repeat", [mixed, idx], answer)
+        reuse("local", [mixed, idx], real(2 / [2, 0, 4, 0][i % 4]) if i % 2 == 0 else None)
+        reuse("guarded", [mixed, idx], real([0.5, 0, 0.25, 0][i]) if i < 4 else None)
+        reuse("narrow", [mixed, short, idx], real(8+i) if i < 2 else None)
+        reuse("wide", [short, mixed, idx], real(2 if i == 0 else 0) if i < 2 else None)
+        for flag in (True, False):
+            args = [mixed, idx, {"boolean": {"value": flag}}]
+            reuse("bypass", args, answer)
+            reuse("both", args, real([2, 0, 4, 0][i]) if i < 4 else None)
+    run(source, tests)

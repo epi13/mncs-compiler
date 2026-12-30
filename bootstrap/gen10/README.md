@@ -1508,7 +1508,20 @@ all 16 four-lane masks, overflow in a single lane and preservation of the
 original vector after replacement. The [control-flow fixture](lane_flow.mncs)
 also checks guarded extraction, vector arguments carried around loops,
 replacement by opaque inputs, and a doubling recurrence that overflows.
-The P-010 command above runs all three fixtures.
+The [repeated lane fixture](lane_reuse.mncs) checks two independent rules
+for [reusing a successful access](lane-reuse.patch).
+
+* An index that worked for a smaller vector fits a larger one. Across
+  blocks, the index must be an immutable function argument and every
+  path must pass through an earlier check. The proof lists the checks
+  that cover those paths. A bypass or a narrower target keeps its check.
+* A floating-point range belongs to the same immutable vector and lane.
+  Within a block, repeated reads can use the same computed index. Across
+  blocks, the vector must come from a function argument or one of its
+  record fields, and the index must be a literal or a function argument.
+  Replacing a lane produces a different vector.
+
+The P-010 command above runs all four fixtures.
 
 
 ### Application library priority

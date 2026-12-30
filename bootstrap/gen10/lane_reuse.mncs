@@ -1,0 +1,70 @@
+mncs 0.16;
+module proofs.lane_reuse;
+
+fn repeat(v: vec<f64, 4>, i: u64) -> (result: f64) {
+    let first: f64 = 4.0 / extract_lane(v, i);
+    return 2.0 / extract_lane(v, i);
+}
+
+fn larger(v: vec<f64, 4>, i: u64) -> (result: f64) {
+    let first: f64 = 4.0 / extract_lane(v, i);
+    return 8.0 / extract_lane(v, i);
+}
+
+fn guarded(v: vec<f64, 4>, i: u64) -> (result: f64) {
+    if extract_lane(v, i) < 1.0 { return 0.0; } else {}
+    return 1.0 / extract_lane(v, i);
+}
+
+fn constant(v: vec<f64, 4>) -> (result: f64) {
+    if extract_lane(v, 2) < 1.0 { return 0.0; } else {}
+    return 1.0 / extract_lane(v, 2);
+}
+
+fn sibling(v: vec<f64, 4>) -> (result: f64) {
+    if extract_lane(v, 2) < 1.0 { return 0.0; } else {}
+    return 1.0 / extract_lane(v, 3);
+}
+
+fn other(v: vec<f64, 4>, w: vec<f64, 4>, i: u64) -> (result: f64) {
+    if extract_lane(v, i) < 1.0 { return 0.0; } else {}
+    return 1.0 / extract_lane(w, i);
+}
+
+fn changed(v: vec<f64, 4>, i: u64) -> (result: f64) {
+    let first: f64 = 4.0 / extract_lane(v, i);
+    let w: vec<f64, 4> = replace_lane(v, i, 0.0);
+    return 2.0 / extract_lane(w, i);
+}
+
+fn bypass(v: vec<f64, 4>, i: u64, p: bool) -> (result: f64) {
+    if p { let first: f64 = 4.0 / extract_lane(v, i); } else {}
+    return 2.0 / extract_lane(v, i);
+}
+
+fn both(v: vec<f64, 4>, i: u64, p: bool) -> (result: f64) {
+    if p { let a: f64 = extract_lane(v, i); }
+    else { let b: vec<f64, 4> = replace_lane(v, i, 3.0); }
+    return extract_lane(v, i);
+}
+
+fn narrow(v: vec<f64, 4>, w: vec<f64, 2>, i: u64) -> (result: f64) {
+    let a: f64 = extract_lane(v, i);
+    return extract_lane(w, i);
+}
+
+fn wide(v: vec<f64, 2>, w: vec<f64, 4>, i: u64) -> (result: f64) {
+    let a: f64 = extract_lane(v, i);
+    return extract_lane(w, i);
+}
+
+fn different(v: vec<f64, 4>, i: u64, j: u64) -> (result: f64) {
+    if extract_lane(v, i) < 1.0 { return 0.0; } else {}
+    return 1.0 / extract_lane(v, j);
+}
+
+fn local(v: vec<f64, 4>, i: u64) -> (result: f64) {
+    let j: u64 = i % 4;
+    let first: f64 = 4.0 / extract_lane(v, j);
+    return 2.0 / extract_lane(v, j);
+}

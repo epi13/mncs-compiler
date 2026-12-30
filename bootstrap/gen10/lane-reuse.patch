@@ -1,0 +1,164 @@
+--- a/crates/mncs-model/src/obligations.rs
++++ b/crates/mncs-model/src/obligations.rs
+@@ -515,21 +515,31 @@
+                             BodyOperationKind::VectorExtract { lanes, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, .. }
+                             | BodyOperationKind::VectorReplace { lanes, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, .. }
+                             | BodyOperationKind::VectorExtract { lanes, evidence: crate::BoundsEvidence::CheckedBound, .. }
+                             | BodyOperationKind::VectorReplace { lanes, evidence: crate::BoundsEvidence::CheckedBound, .. } => {
+-                                let safe = *unique.get_or_insert_with(|| unique_body_names(body))
+-                                    && index_fits(&crate::SequenceBound::Exact(*lanes),
+-                                        operation.operands.get(1).and_then(|id| body_ranges.get(id).copied()));
++                                let valid = *unique.get_or_insert_with(|| unique_body_names(body));
++                                let direct = valid && index_fits(&crate::SequenceBound::Exact(*lanes),
++                                    operation.operands.get(1).and_then(|id| body_ranges.get(id).copied()));
++                                let prior = if valid && !direct {
++                                    checked_lane_paths(body, block, operation_index, *lanes, namespace, &function.name)
++                                } else { None };
++                                let safe = direct || prior.is_some();
+                                 let requirement = requirement_id("vector-lane-bounds", &subject);
+                                 obligations.push(ObligationRecord {
+                                     schema_version: OBLIGATION_SCHEMA_VERSION.to_owned(),
+                                     identity: body_obligation_id("vector-lane-bounds", &subject),
+                                     subject: subject.clone(),
+                                     requirement,
+                                     status: if safe { ObligationStatus::Pass } else { ObligationStatus::Unknown },
+-                                    method: if safe { "language-vector-lane-range" } else { "runtime-checked-vector-lane" }.to_owned(),
++                                    method: if direct { "language-vector-lane-range" }
++                                        else if safe { "language-prior-vector-lane" }
++                                        else { "runtime-checked-vector-lane" }.to_owned(),
+                                     assumptions: Vec::new(),
+-                                    dependencies: if safe { vec![function_identity.clone(), subject] } else { vec![subject] },
++                                    dependencies: if safe {
++                                        let mut ids = vec![function_identity.clone(), subject];
++                                        ids.extend(prior.into_iter().flatten());
++                                        ids
++                                    } else { vec![subject] },
+                                     freshness: if safe { EvidenceFreshness::Current } else { EvidenceFreshness::Unknown },
+                                     fallback: (!safe).then(|| "the lane operation is available only on the successful bounds-check path".to_owned()),
+                                 });
+                             }
+@@ -3383,9 +3393,9 @@
+     };
+     for id in &operation.operands {
+         if facts.contains_key(id) { continue; }
+         let Some(current) = defining_op(block, id) else { continue };
+-        if !matches!(current.kind, RecordProject { .. } | SequenceProject { .. }) { continue; }
++        if !matches!(current.kind, RecordProject { .. } | SequenceProject { .. } | VectorExtract { .. }) { continue; }
+         // Incoming facts hold on every reaching path. Intersect only
+         // reads of this immutable parameter path. Keep the two sides of
+         // a nonzero guard separate, including around subnormal values.
+         if let Some(path) = fields.get(id) {
+@@ -3429,8 +3439,10 @@
+             let Some(value) = facts.get(&v.id).copied() else { continue };
+             let same = match (&current.kind, &other.kind, current.operands.as_slice(), other.operands.as_slice()) {
+                 (RecordProject { .. }, RecordProject { .. }, [a], [b]) =>
+                     a == b && current.kind == other.kind,
++                (VectorExtract { lanes: x, .. }, VectorExtract { lanes: y, .. }, [a, i], [b, j]) =>
++                    a == b && x == y && (i == j || (literal(i).is_some() && literal(i) == literal(j))),
+                 (SequenceProject { bound: x, .. }, SequenceProject { bound: y, .. }, [a, i], [b, j]) =>
+                     a == b && x == y && (i == j || (literal(i).is_some() && literal(i) == literal(j))),
+                 _ => false,
+             };
+@@ -4147,8 +4159,57 @@
+         crate::SequenceBound::Exact(n) | crate::SequenceBound::UpTo(n) if *n > 0 =>
+             Some((slot, i128::from(*n))),
+         _ => None,
+     }
++}
++
++// A completed access to N lanes establishes index < N for any subsequent
++// vector with at least N lanes. Stop each path at its first witness. If the
++// use is still reachable, an unchecked path exists (including loop entry).
++fn checked_lane_paths(
++    body: &crate::FunctionBody,
++    block: &crate::BodyBlock,
++    position: usize,
++    lanes: u32,
++    namespace: &str,
++    function: &str,
++) -> Option<Vec<SemanticId>> {
++    use crate::BodyTerminator::*;
++    use BodyOperationKind::*;
++    let slot = block.operations.get(position)?.operands.get(1)?;
++    let witness = |op: &crate::BodyOperation| {
++        matches!(&op.kind,
++            VectorExtract { lanes: n, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, .. }
++            | VectorReplace { lanes: n, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, .. }
++            if *n <= lanes && op.operands.get(1) == Some(slot))
++    };
++    if block.operations.len() > 512 { return None; }
++    if let Some(op) = block.operations[..position].iter().find(|op| witness(op)) {
++        return Some(vec![op.identity(namespace, function, &block.id)]);
++    }
++    if block.id == body.entry || !body.parameters.iter().any(|p| p.id == *slot)
++        || body.blocks.len() > 128 || body.blocks.iter().map(|b| b.operations.len()).sum::<usize>() > 512
++    {
++        return None;
++    }
++    let mut pending = vec![&body.entry];
++    let mut seen = BTreeSet::new();
++    let mut evidence = Vec::new();
++    while let Some(id) = pending.pop() {
++        if id == &block.id { return None; }
++        if !seen.insert(id) { continue; }
++        let b = body.blocks.iter().find(|b| b.id == *id)?;
++        if let Some(op) = b.operations.iter().find(|op| witness(op)) {
++            evidence.push(op.identity(namespace, function, id));
++            continue;
++        }
++        match &b.terminator {
++            Branch { target, .. } => pending.push(target),
++            ConditionalBranch { then_target, else_target, .. } => pending.extend([then_target, else_target]),
++            _ => {}
++        }
++    }
++    (!evidence.is_empty()).then_some(evidence)
+ }
+
+ fn index_fits(bound: &crate::SequenceBound, range: Option<(i128, i128)>) -> bool {
+     matches!((bound, range), (crate::SequenceBound::Exact(n), Some((lo,hi)))
+@@ -7017,13 +7078,44 @@
+ fn immutable_fields(body: &crate::FunctionBody) -> BTreeMap<&String, &String> {
+     // Intern each path by its parent's representative and typed field.
+     // Advance one level per round so block order cannot affect coverage.
+     let mut frontier: BTreeMap<_, _> = body.parameters.iter().map(|p| (&p.id, &p.id)).collect();
++    // Only function arguments and literal indices are stable across visits.
++    // Keep this table separate from record field names and integer projections.
++    let mut literals = BTreeMap::new();
++    if body.blocks.iter().flat_map(|b| &b.operations).any(|op|
++        matches!(op.kind, BodyOperationKind::VectorExtract { .. }))
++    {
++        for op in body.blocks.iter().flat_map(|b| &b.operations) {
++            if let (BodyOperationKind::Constant { value, ty }, [out]) = (&op.kind, op.results.as_slice()) {
++                if is_unsigned_u64(ty) { literals.insert(&out.id, *value); }
++            }
++        }
++    }
++    let arguments = frontier.clone();
+     let mut fields = BTreeMap::new();
+     for _ in 0..8 {
++        let mut slots = BTreeMap::new();
+         let mut names = BTreeMap::new();
+         let mut next = BTreeMap::new();
+         for op in body.blocks.iter().flat_map(|b| &b.operations) {
++            if let (BodyOperationKind::VectorExtract { lanes, element_type, .. }, [base, slot], [out]) =
++                (&op.kind, op.operands.as_slice(), op.results.as_slice())
++            {
++                if !matches!(element_type.as_ref(), crate::BodyType::Float(f) if f.is_supported()) {
++                    continue;
++                }
++                let Some(&parent) = frontier.get(base) else { continue };
++                let key = if let Some(&value) = literals.get(slot) {
++                    (Some(value), None)
++                } else if arguments.contains_key(slot) {
++                    (None, Some(slot))
++                } else {
++                    continue;
++                };
++                let id = *slots.entry((parent, *lanes, key)).or_insert(&out.id);
++                next.insert(&out.id, id);
++            }
+             if let (BodyOperationKind::RecordProject { type_identity, field }, [base], [out]) =
+                 (&op.kind, op.operands.as_slice(), op.results.as_slice())
+             {
+                 if let Some(&parent) = frontier.get(base) {
