@@ -130,6 +130,8 @@ jobs:
         run: |
           python3 compiler/tools/check_math_surface.py bootstrap/target/debug/mncs > math-surface.json
           diff -u compiler/evidence/gen10-native/math-surface.json math-surface.json
+      - name: Verify normal continuation proofs and binary64 traps on five backends
+        run: python3 compiler/bootstrap/gen10/check_intrinsic_success.py bootstrap/target/debug/mncs
       - name: Verify binary64 real power and domain proofs on five backends
         run: python3 compiler/bootstrap/gen10/check_binary64_power.py bootstrap/target/debug/mncs
       - name: Verify Numerics P-017 and binary64 math on five backends

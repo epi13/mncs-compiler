@@ -1,0 +1,19 @@
+mncs 0.19;
+module proofs.intrinsic_success;
+
+fn nested_root(x: f64) -> (result: f64) { return sqrt(sqrt(x)); }
+fn root_scale(x: f64) -> (result: f64) { return sqrt(x) * 2.0; }
+fn log_scale(x: f64) -> (result: f64) { return log(x) * 2.0; }
+fn exp_root(x: f64) -> (result: f64) { return sqrt(exp(x)); }
+fn log_then_root(x: f64) -> (result: f64) {
+    let y: f64 = log(x);
+    return y + sqrt(x);
+}
+fn root_then_log(x: f64) -> (result: f64) {
+    let y: f64 = sqrt(x);
+    return y + log(x);
+}
+fn exp_then_log(x: f64) -> (result: f64) { return log(exp(x)); }
+fn root_then_div(x: f64) -> (result: f64) { return 1.0 / sqrt(x); }
+fn large_scale(x: f64) -> (result: f64) { return sqrt(x) * 1.0e200; }
+fn unrelated(x: f64, y: f64) -> (result: f64) { return log(x) + sqrt(y); }

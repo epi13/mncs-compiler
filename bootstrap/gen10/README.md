@@ -1655,6 +1655,18 @@ The original Numerics probe intentionally traps at 710.
 python3 bootstrap/gen10/check_binary64_math.py /path/to/mncs /path/to/mncs-numerics/repros/P-017-exp-log-absence/repro.mncs
 ```
 
+After a checked unary call succeeds, the [continuation proof](intrinsic-success.patch)
+retains the domain of the input and the range of the finite result. A
+successful `log(x)` establishes `x > 0`. A successful `sqrt(x)` permits both
+signed zeros. A finite `exp(x)` can underflow to zero, so `log(exp(x))`
+still needs a domain check. These facts cannot discharge the call that
+established them. The [regression](check_intrinsic_success.py) checks each
+operation’s proof status and runs 120 inputs on five backends.
+
+```sh
+python3 bootstrap/gen10/check_intrinsic_success.py /path/to/mncs
+```
+
 [Real power](binary64-power.patch) adds `pow(base, exponent) -> f64`
 with two binary64 arguments. It uses the host power function directly.
 Both arguments must be finite even when the host would otherwise return

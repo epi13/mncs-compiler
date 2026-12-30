@@ -1,0 +1,29 @@
+--- a/crates/mncs-model/src/obligations.rs
++++ b/crates/mncs-model/src/obligations.rs
+@@ -3925,8 +3925,24 @@
+     {
+         if matches!(function.as_str(), "neg" | "sin" | "cos" | "exp" | "log" | "sqrt" | "floor" | "ceil" | "round" | "trunc") {
+             let finite = FloatSet::single((-f64::MAX, f64::MAX));
+-            facts.entry(input.clone()).or_insert(finite);
+-            successor.get_or_insert(finite);
++            let argument = facts.entry(input.clone()).or_insert(finite);
++            // The original obligation has already been decided. Only the
++            // normal continuation can use the intrinsic's domain and image.
++            if !proved && matches!(function.as_str(), "sqrt" | "log") {
++                let predicate = if function == "sqrt" { "ge" } else { "gt" };
++                if let Some(domain) = float_arm(
++                    *argument, FloatSet::single((0.0, 0.0)), predicate, false, true,
++                ) {
++                    *argument = domain;
++                }
++            }
++            successor.get_or_insert_with(|| match function.as_str() {
++                "sqrt" => FloatSet::single((0.0, f64::MAX.sqrt())),
++                "log" => FloatSet::single((-746.0, 710.0)),
++                // A finite exponential can round to zero.
++                "exp" => FloatSet::single((0.0, f64::MAX)),
++                _ => finite,
++            });
+         }
+     }
+     for result in &op.results {
