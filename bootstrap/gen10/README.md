@@ -625,6 +625,30 @@ assert all(r["status"] == "PASS" and not r.get("fallback") for r in rows)
 PYTHON
 ```
 
+### Stdlib byte writer capacity
+
+The verifier follows a non-generic helper with one record argument,
+at most 16 blocks and 64 operations. Every returning path must yield
+zero or a checked unsigned literal ceiling minus the same field of that
+argument. A positive result establishes a strict cursor bound. A count
+no larger than the result establishes space for a copy when the cursor
+is independently in bounds or the comparison forces positive space.
+Zero alone cannot validate a cursor beyond the destination.
+
+For `mncs.std.byte_writer.v1`, the helper is `remaining`. Both append
+operations check their source spans separately. In `put`, the completed
+replacement bounds a repeated read of the immutable cursor for the
+increment. A write to a different index cannot establish that bound.
+
+Run `python3 bootstrap/gen10/check_writer_capacity.py CLI STDLIB` with
+Stdlib at `f04c01fb8b7729b1fd00b4419b462c411f2c4413` or
+`6006ca2dd34b58bb40a0d4ee2b78bc23cc71addc`. The check selects the 19
+obligations owned by the writer, compares verifier decisions and exercises
+nine mutations in isolated sources. The execution corpus calls the real
+writer through [three entry points](writer_capacity.mncs), including
+exact fills, invalid cursors, empty spans and decimal conversion of the
+largest unsigned 64-bit input. Imported modules retain separate obligations.
+
 ### Guards in converted applications
 
 For a division or remainder, the verifier searches for paths that reach

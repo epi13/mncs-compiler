@@ -1,0 +1,23 @@
+mncs 0.19;
+module proofs.writer_capacity;
+
+use mncs.std.byte_writer.v1 as bw;
+
+fn put_at(pos: u64, ok: bool) -> (result: u64) {
+    let w: ByteWriter = ByteWriter { bytes: [0; 1024], len: pos, ok: ok };
+    let out: ByteWriter = bw.put(w, 73);
+    if !out.ok { return 0; } else {}
+    let data: [byte; 1024] = out.bytes;
+    return out.len * 256 + (data[pos] as u64);
+}
+
+fn write_at(pos: u64, begin: u64, end: u64) -> (result: [byte; up_to 1024]) {
+    let w: ByteWriter = ByteWriter { bytes: [0; 1024], len: pos, ok: true };
+    let src: [byte; up_to 1024] = [11, 22, 33, 44];
+    return bw.finish(bw.append_span(w, src, begin, end));
+}
+
+fn decimal(pos: u64, value: u64) -> (result: [byte; up_to 1024]) {
+    let w: ByteWriter = ByteWriter { bytes: [0; 1024], len: pos, ok: true };
+    return bw.finish(bw.put_u64(w, value));
+}

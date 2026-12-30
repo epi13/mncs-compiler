@@ -1,6 +1,15 @@
 --- a/crates/mncs-model/src/obligations.rs
 +++ b/crates/mncs-model/src/obligations.rs
-@@ -5956,6 +5956,72 @@
+@@ -4267,7 +4267,7 @@
+     let mut deps = Vec::new();
+     for prior in &block.operations[..position] {
+         let Some((index, cap)) = checked_slot(prior, sequences) else { continue };
+-        if !op.operands.contains(index) { continue; }
++        let Some(index) = op.operands.iter().find(|id| same_operand(fields, id, index)) else { continue };
+         let range = inputs.entry(index.clone()).or_insert((0, i128::from(u64::MAX)));
+         if cap == 0 || cap <= range.0 || cap > range.1 {
+             continue;
+@@ -5956,6 +5956,117 @@
      None
  }
 
@@ -70,10 +79,55 @@
 +    Some((args, limit, ids))
 +}
 +
++// A capacity helper may reject invalid state by returning zero. Every
++// nonzero return must be a checked literal ceiling minus the same field
++// of the actual record. A zero result alone says nothing about the cursor.
++fn remaining_capacity(
++    program: &Program, call: &crate::BodyOperation, cursor: &crate::BodyOperation,
++    same: &impl Fn(&String, &String) -> bool, cap: u32,
++) -> Option<Vec<SemanticId>> {
++    use BodyOperationKind::*;
++    let Call { function, generic_args, instantiation, specialization, .. } = &call.kind else { return None };
++    let ([arg], [base]) = (call.operands.as_slice(), cursor.operands.as_slice()) else { return None };
++    if !matches!(cursor.kind, RecordProject { .. }) || !same(arg, base)
++        || !generic_args.is_empty() || instantiation.is_some() || specialization.is_some()
++        || !matches!(call.results.as_slice(), [v] if is_unsigned_u64(&v.ty)) { return None; }
++    let mut targets = program.functions.iter().filter(|f|
++        function_id(f.identity_namespace(&program.module), &f.name) == *function);
++    let callee = targets.next()?;
++    let body = callee.body.as_ref()?;
++    let [param] = body.parameters.as_slice() else { return None };
++    if targets.next().is_some() || body.blocks.len() > 16
++        || body.blocks.iter().map(|b| b.operations.len()).sum::<usize>() > 64
++        || !unique_body_names(body) { return None; }
++    let module = callee.identity_namespace(&program.module);
++    let mut ids = vec![function.clone()];
++    let mut found = false;
++    for block in &body.blocks {
++        ids.push(crate::identity::block_id(module, &callee.name, &block.id));
++        ids.extend(block.operations.iter().map(|op| op.identity(module, &callee.name, &block.id)));
++        let crate::BodyTerminator::Return { values } = &block.terminator else { continue };
++        let [result] = values.as_slice() else { return None };
++        let op = defining_op(block, result)?;
++        if matches!(&op.kind, Constant { value: 0, ty } if is_unsigned_u64(ty)) { continue; }
++        let (Integer { operator, operand_type, intent }, [limit, used]) =
++            (&op.kind, op.operands.as_slice()) else { return None };
++        let field = defining_op(block, used)?;
++        if operator != "sub" || operand_type.bits != 64 || operand_type.signed
++            || !matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping)
++            || field.kind != cursor.kind || !matches!(field.operands.as_slice(), [v] if v == &param.id)
++            || !matches!(&defining_op(block, limit)?.kind, Constant { value, ty }
++                if is_unsigned_u64(ty) && (0..=i128::from(cap)).contains(value))
++        { return None; }
++        found = true;
++    }
++    found.then_some(ids)
++}
++
  // A branch edge is a usable premise only when cutting it makes the use
  // unreachable. Only compare loop-invariant keys across blocks. In particular,
  // a block parameter may change on a backedge even when its SSA name does not.
-@@ -6035,6 +6101,28 @@
+@@ -6035,6 +6146,28 @@
          }
      }
      let def = |id: &String| defs.get(id).copied();
@@ -102,7 +156,41 @@
      // Only the current index uses facts from the use site. A literal
      // earlier slot is stable even across loop visits. Any successful
      // unsigned access establishes a lower bound of one on length.
-@@ -6682,19 +6770,73 @@
+@@ -6511,7 +6644,7 @@
+                     ([base], [argument]) if same(base, argument)));
+     // The length equality may occur after the arity test in the DAG.
+     let length = |id: &String| length(id) || equivalent(id);
+-    let checked_local = local_limits.into_iter().any(length);
++    let mut checked_local = local_limits.into_iter().any(length);
+     for (term, truth) in choices {
+         let alternatives = || {
+             let mut work = vec![(term, truth)];
+@@ -6546,7 +6679,23 @@
+             minimum_length = minimum_length.max(n);
+         }
+     }
+-    for (id, lower) in count_bounds {
++    let positive = |id: &String| count_bounds.iter().any(|&(v, n)| n > 0 && v == id);
++    if !view {
++        if let (crate::SequenceBound::Exact(cap), Some(cursor)) = (bound, def(index)) {
++            for &(id, lower) in &count_bounds {
++                if lower <= 0 { continue; }
++                let Some(call) = def(id) else { continue };
++                if let Some(ids) = remaining_capacity(program, call, cursor, &same, *cap) {
++                    evidence.extend(ids);
++                    evidence.push(call.identity(namespace, function,
++                        &body.blocks.iter().find(|b| defining_op(b, id).is_some())?.id));
++                    checked_local = true;
++                    break;
++                }
++            }
++        }
++    }
++    for &(id, lower) in &count_bounds {
+         if equivalent(id) {
+             minimum_length = minimum_length.max(lower);
+         }
+@@ -6682,19 +6831,111 @@
              };
              fits(a, b) || fits(b, a)
          };
@@ -161,6 +249,44 @@
 +                _ => {}
 +            }
 +        }
++        // A zero count can pass a zero fallback. Require a separate
++        // destination bound unless the comparison forces positive space.
++        let cursor_fits = guards.iter().any(|&(a, b, _)|
++            same(a, offset) && constant(b).is_some_and(|n| n <= u64::from(*cap)));
++        let stable_count = invariant(count) || def(count).is_some_and(|op| matches!(
++            (&op.kind, op.operands.as_slice()),
++            (Integer { operator, .. }, [a, b]) if operator == "sub" && invariant(a) && invariant(b)));
++        if stable_count {
++            if let Some(cursor) = def(offset) {
++                for &(a, b, strict) in &guards {
++                    if !(same(a, count) || a == count) || !(cursor_fits || strict || positive(count)) { continue; }
++                    let Some(call) = def(b) else { continue };
++                    if let Some(ids) = remaining_capacity(program, call, cursor, &same, *cap) {
++                        evidence.extend(ids);
++                        evidence.push(call.identity(namespace, function,
++                            &body.blocks.iter().find(|block| defining_op(block, b).is_some())?.id));
++                        fits_destination = true;
++                        break;
++                    }
++                }
++            }
++            if let crate::SequenceBound::Exact(n) = bound {
++                if constant(start) == Some(0) && guards.iter().any(|&(a, b, _)|
++                    same(a, count) && constant(b).is_some_and(|k| k <= u64::from(*n))) {
++                    clamped = true;
++                }
++            }
++            if let Some(op) = def(count) {
++                if let (Integer { operator, operand_type, intent }, [end, removed]) = (&op.kind, op.operands.as_slice()) {
++                    if operator == "sub" && !operand_type.signed && operand_type.bits == 64
++                        && matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping)
++                        && invariant(sequence) && same(removed, start)
++                        && guards.iter().any(|&(a, b, _)| same(a, end) && length(b)) {
++                        clamped = true;
++                    }
++                }
++            }
++        }
 +        let fits_source = clamped || exact_suffix() == Some(true)
              || complements(start, count, source_limit);
          let source_cap = match bound {
@@ -179,7 +305,7 @@
                  || upper(offset)?.checked_add(count_max)? <= i128::from(*cap))
              && (fits_source || upper(start)?.checked_add(count_max)? <= source_limit)
      } else if let ViewConstruct { view_bound, .. } = &access.kind {
-@@ -7352,7 +7494,21 @@
+@@ -7352,7 +7593,21 @@
      if blocks.len() != body.blocks.len() {
          return None;
      }
@@ -202,7 +328,7 @@
      if operator == "add" {
          // lo + floor((hi - lo) / d) <= hi for d >= 1. The inequality
          // is strict for a positive span and d >= 2, leaving room for one.
-@@ -7431,6 +7587,19 @@
+@@ -7431,6 +7686,19 @@
      if let Some(proof) = direct(use_block, x, y) {
          return Some(proof);
      }
@@ -222,7 +348,7 @@
      // An immutable ceiling survives loop visits. Check each relation at
      // the definition consuming it, never using a later edge retroactively.
      if !body.parameters.iter().any(|p| &p.id == x) {
-@@ -7495,7 +7664,7 @@
+@@ -7495,7 +7763,7 @@
          let block = *blocks.get(id)?;
          evidence.insert(crate::identity::block_id(namespace, function, id));
          for op in &block.operations {
