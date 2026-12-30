@@ -1,0 +1,42 @@
+mncs 0.19;
+module proofs.access_chain;
+
+fn chain(a: [u64; up_to 8], i: u64, k: u64) -> (result: u64) {
+    let x: u64 = a[(i + 1) | 2];
+    return x +% a[((i - 1) & k) / k];
+}
+fn residue(a: [u64; up_to 8], i: u64, k: u64) -> (result: u64) {
+    let x: u64 = a[k];
+    return x +% a[i % k];
+}
+fn dividend(a: [u64; up_to 8], i: u64, k: u64) -> (result: u64) {
+    let x: u64 = a[i];
+    return x +% a[i % k];
+}
+fn wrong_divisor(a: [u64; up_to 8], i: u64, k: u64) -> (result: u64) {
+    let x: u64 = a[k];
+    return x +% a[i / k];
+}
+fn wrapped(a: [u64; up_to 8], i: u64) -> (result: u64) {
+    let x: u64 = a[(i +% 1) | 2];
+    return x +% a[i & 7];
+}
+fn toggled(a: [u64; up_to 8], i: u64) -> (result: u64) {
+    let x: u64 = a[i];
+    return x +% a[(i ^ 4) & 7];
+}
+fn foreign(a: [u64; up_to 8], b: [u64; up_to 8], i: u64) -> (result: u64) {
+    let x: u64 = a[i + 1];
+    return x +% b[i & 7];
+}
+fn good() -> (result: u64) { return chain([2,3,5,7], 2, 1); }
+fn mod_ok() -> (result: u64) { return residue([2,3,5], 17, 2); }
+fn small() -> (result: u64) { return dividend([2,3], 1, 9); }
+fn bad_divisor() -> (result: u64) { return wrong_divisor([2,3], 4, 1); }
+fn zero() -> (result: u64) { return chain([2,3,5,7], 2, 0); }
+fn mod_zero() -> (result: u64) { return residue([2], 17, 0); }
+fn bad_sub() -> (result: u64) { return chain([2,3,5,7], 0, 1); }
+fn bad_add() -> (result: u64) { return chain([2,3,5,7], 18446744073709551615, 1); }
+fn wrapped_edge() -> (result: u64) { return wrapped([2,3,5], 18446744073709551615); }
+fn toggle_edge() -> (result: u64) { return toggled([2], 0); }
+fn foreign_edge() -> (result: u64) { return foreign([2,3], [], 0); }

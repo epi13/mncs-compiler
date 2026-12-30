@@ -609,8 +609,12 @@ view does not establish its actual length. Each proof names the earlier
 operation in its dependencies.
 
 For unsigned 64-bit indices in the same block, a successful access at
-`i + k` covers `i`, and one at `i` covers `i - k`. This requires checked
-or trapping arithmetic. The arithmetic retains its own overflow checks.
+`i + k` or `i | k` covers `i`. An access at `i` covers `i - k`, `i & k`,
+`i / k` and `i % k`. A remainder also fits below its nonzero divisor.
+These relations compose through earlier SSA operations. Each proof names
+the arithmetic path and the earlier access. Addition, subtraction, division
+and remainder must be checked or trapping. Overflow and zero-divisor
+checks remain in force. Bitwise AND and OR also admit wrapping intent.
 Across blocks, any successful access establishes that index zero fits.
 An access at a literal slot also covers an index whose current range
 is nonnegative and ends at or below that slot.

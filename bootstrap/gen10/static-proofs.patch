@@ -978,7 +978,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2859,3832 @@
+@@ -2248,3 +2859,3873 @@
          );
      }
  }
@@ -3463,23 +3463,57 @@
 +        };
 +        ranges.get(index).is_some_and(|&(lo, hi)| 0 <= lo && lo <= hi && hi <= floor)
 +    };
-+    // Restrict arithmetic relations to this block visit. The operation
-+    // must complete normally and its own overflow check remains in force.
-+    let local_order = |slot: &String| {
-+        for (result, smaller, add) in [(slot, index, true), (index, slot, false)] {
-+            let Some(op) = def(result) else { continue };
-+            let (Integer { operator, operand_type, intent }, [x, y]) =
-+                (&op.kind, op.operands.as_slice()) else { continue };
-+            if !operand_type.signed && operand_type.bits == 64
-+                && matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping)
-+                && (if add { operator == "add" && (x == smaller || y == smaller) }
-+                    else { operator == "sub" && x == smaller })
-+                && use_block.operations[..operation_index].iter().any(|v| std::ptr::eq(v, op))
-+            {
-+                return true;
++    // Build the unsigned <= graph lazily, once per use. Only successful
++    // operations from this block visit contribute edges. Arithmetic traps
++    // remain independent obligations. The body limit above bounds the walk.
++    let mut paths = None;
++    let mut local_order = |slot: &String| {
++        let parents = paths.get_or_insert_with(|| {
++            let mut edges: BTreeMap<&str, Vec<(&str, usize)>> = BTreeMap::new();
++            for (pos, op) in use_block.operations[..operation_index].iter().enumerate() {
++                let (Integer { operator, operand_type, intent }, [x, y], [out]) =
++                    (&op.kind, op.operands.as_slice(), op.results.as_slice()) else { continue };
++                if operand_type.signed || operand_type.bits != 64 || !is_unsigned_u64(&out.ty) {
++                    continue;
++                }
++                let checked = matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping);
++                let bitwise = matches!(intent, crate::ArithmeticIntent::Wrapping) || checked;
++                let z = out.id.as_str();
++                match operator.as_str() {
++                    "add" | "or" if checked || (operator == "or" && bitwise) => {
++                        edges.entry(x).or_default().push((z, pos));
++                        edges.entry(y).or_default().push((z, pos));
++                    }
++                    "and" if bitwise => {
++                        edges.entry(z).or_default().extend([(x.as_str(), pos), (y.as_str(), pos)]);
++                    }
++                    "sub" | "div" if checked => edges.entry(z).or_default().push((x, pos)),
++                    "mod" if checked => {
++                        edges.entry(z).or_default().extend([(x.as_str(), pos), (y.as_str(), pos)]);
++                    }
++                    _ => {}
++                }
 +            }
++            let mut parents = BTreeMap::new();
++            let mut queue = std::collections::VecDeque::from([index.as_str()]);
++            while let Some(node) = queue.pop_front() {
++                for (next, pos) in edges.remove(node).unwrap_or_default() {
++                    if next != index && !parents.contains_key(next) {
++                        parents.insert(next, (node, pos));
++                        queue.push_back(next);
++                    }
++                }
++            }
++            parents
++        });
++        let mut dependencies = Vec::new();
++        let mut current = slot.as_str();
++        while current != index {
++            let &(prev, pos) = parents.get(current)?;
++            dependencies.push(use_block.operations[pos].identity(namespace, function, &use_block.id));
++            current = prev;
 +        }
-+        false
++        Some(dependencies)
 +    };
 +    if !view {
 +        // The earlier instruction must have succeeded on this visit to
@@ -3492,8 +3526,7 @@
 +                _ => continue,
 +            };
 +            let [base, slot, ..] = prior.operands.as_slice() else { continue };
-+            if sequences.get(base) != Some(prior_bound)
-+                || !(slot == index || below_literal(slot) || local_order(slot)) {
++            if sequences.get(base) != Some(prior_bound) {
 +                continue;
 +            }
 +            let same = base == sequence || (matches!(prior.kind, SequenceReplace { .. })
@@ -3502,7 +3535,15 @@
 +                (crate::SequenceBound::Exact(n) | crate::SequenceBound::UpTo(n),
 +                 crate::SequenceBound::Exact(m)) if n <= m);
 +            if same || fits {
-+                return Some(vec![prior.identity(namespace, function, &use_block.id)]);
++                let mut dependencies = if slot == index || below_literal(slot) {
++                    Vec::new()
++                } else if let Some(path) = local_order(slot) {
++                    path
++                } else {
++                    continue;
++                };
++                dependencies.push(prior.identity(namespace, function, &use_block.id));
++                return Some(dependencies);
 +            }
 +        }
 +        if !body.blocks.iter().any(|b| matches!(b.terminator, ConditionalBranch { .. })) {

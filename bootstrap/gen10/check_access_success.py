@@ -42,6 +42,21 @@ def check(module, expected, answers):
                   != {row["subject"], *(checks[i]["subject"] for i in prior)}):
                 raise SystemExit(("missing earlier access", row))
 
+    if module == "access_chain":
+        program = json.loads(run(source, "canonicalize")["json"])
+        for fn in program["functions"]:
+            name = fn["name"]
+            if name not in ("chain", "dividend", "residue"):
+                continue
+            proved, = [row for row in groups[name] if row["status"] == "PASS"]
+            operations = fn["body"]["blocks"][0]["operations"]
+            # All integer operations before the second read form its proof.
+            # The wrapping result addition after the read is unrelated.
+            required = {op["id"] for op in operations[:-1] if "integer" in op["kind"]}
+            actual = {unquote(dep).split("::")[-1] for dep in proved["dependencies"]}
+            if len(required) != (5 if name == "chain" else 1) or not required <= actual:
+                raise SystemExit(("missing arithmetic path", name, required, actual))
+
     with tempfile.TemporaryDirectory() as directory:
         args = Path(directory) / "args.json"
         args.write_text("[]")
@@ -78,6 +93,16 @@ check("access_order",
            too_far=None, add_edge=None, sub_edge=None,
            overflow="integer add overflow", underflow="integer sub overflow"))
 print("Verified 48 bounds obligations, 13 results and 21 retained traps")
+
+check("access_chain",
+      dict(chain=[None, [0]], residue=[None, [0]], dividend=[None, [0]],
+           wrong_divisor=[None, None], wrapped=[None, None], toggled=[None, None],
+           foreign=[None, None]),
+      dict(good=10, mod_ok=8, small=6, bad_divisor=None, zero="integer div overflow",
+           mod_zero="integer mod overflow", bad_sub="integer sub overflow",
+           bad_add="integer add overflow", wrapped_edge=None, toggle_edge=None,
+           foreign_edge=None))
+print("Verified 14 chained bounds obligations, three results and eight retained traps")
 
 # A proven increment does not prove the following access. Every earlier
 # dynamic read or update used as an arithmetic premise must remain checked.
