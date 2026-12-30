@@ -15,8 +15,9 @@ def run(source, action, *args, code=0):
     return json.loads(p.stdout)
 
 
-def check(module, expected, answers):
-    source = Path(__file__).with_name(module + ".mncs")
+def check(module, expected, answers, source=None):
+    if source is None:
+        source = Path(__file__).with_name(module + ".mncs")
     rows = run(source, "obligations")["obligations"]
     if Counter((r["identity"], r["status"]) for r in rows) != Counter(
         (r["obligation"], r["status"]) for r in run(source, "verify", code=1)
@@ -233,3 +234,67 @@ fn {name}(a: [u64; up_to {cap}], i: u64) -> (result: u64) {{
 
 offset_limits()
 print("Verified 15 exact offset limits and 15 one-short controls")
+
+check("derived_access",
+      dict(lookup=[None, [0]], short=[None, None], view=[None, None],
+           store=[None, [0]], grid=[None, None, [0, 1]], updated=[None, [0]],
+           before=[None, None], wrong=[None, None], wrapped=[None, None]),
+      dict(read_ok=5, write_ok=5, grid_ok=13, changed=5, one_short=None,
+           empty=None, seed=None, late=None, other=None, wrap=None))
+
+
+def derived_access_paths():
+    source = root / "derived_access.mncs"
+    rows = run(source, "obligations")["obligations"]
+    program = json.loads(run(source, "canonicalize")["json"])
+    for fn in program["functions"]:
+        name = fn["name"]
+        if name not in ("lookup", "store", "grid", "updated"):
+            continue
+        row, = [r for r in rows if r["subject"].split("::")[1] == name
+                and r["method"] == "language-guarded-sequence-range"]
+        ops = fn["body"]["blocks"][0]["operations"]
+        definitions = {result["id"]: op for op in ops for result in op["results"]}
+        access = next(op for op in ops if op["id"] == unquote(row["subject"]).split("::")[-1])
+        pending = [access["operands"][1]]
+        required = set()
+        while pending:
+            op = definitions.get(pending.pop())
+            if op and "integer" in op["kind"] and op["id"] not in required:
+                required.add(op["id"])
+                pending.extend(op["operands"])
+        evidence = {unquote(d).split("::")[-1] for d in row["dependencies"]}
+        if len(required) != 2 or not required <= evidence:
+            raise SystemExit(("missing derived access dependencies", name, required, evidence))
+
+
+derived_access_paths()
+print("Verified 19 derived access obligations, four results and six retained traps")
+
+
+def derived_access_limits():
+    functions = []
+    expected = {}
+    for cap, stride in ((2, 3), (7, 2), (8, 4), (17, 7), (257, 2)):
+        length = 1 + max(i * stride + stride - 1 for i in range(cap))
+        for size in (length, length - 1):
+            for write in (False, True):
+                name = f"p_{cap}_{size}_{int(write)}"
+                target = f"[u64; {size}]"
+                index = f"i * {stride} + {stride - 1}"
+                result = f"replace(b, {index}, x)" if write else f"x +% b[{index}]"
+                functions.append(f"""
+fn {name}(a: [u64; up_to {cap}], b: {target}, i: u64) -> (result: {target if write else 'u64'}) {{
+    let x: u64 = a[i];
+    return {result};
+}}
+""")
+                expected[name] = [None, [0] if size == length else None]
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "derived_limits.mncs"
+        path.write_text("mncs 0.19;\nmodule proofs.derived_limits;\n" + "".join(functions))
+        check("derived_limits", expected, {}, source=path)
+
+
+derived_access_limits()
+print("Verified ten exact read/update lengths and ten one-short controls")

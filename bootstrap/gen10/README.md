@@ -638,6 +638,12 @@ the earlier computation retains its original overflow obligation.
 Wrapping arithmetic breaks the chain. Bitwise AND, OR and XOR can
 propagate intervals because their bitwise semantics are exact.
 
+The same derived range can prove an exact array read or functional
+update. After reading `a[i]` with capacity eight, `b[i * 4 + 3]` fits
+an array of length 32. A length of 31 or a view with capacity 32 still
+requires a check. Grid offsets can use several earlier reads. Each proof
+records the checked accesses and the arithmetic that narrowed the offset.
+
 For arithmetic across blocks, the compiler follows predecessors back to
 a successful check on each path. At a block parameter it follows the
 argument supplied by each incoming edge. This tracks the seed and each

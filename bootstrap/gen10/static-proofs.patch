@@ -978,7 +978,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2859,3936 @@
+@@ -2248,3 +2859,3967 @@
          );
      }
  }
@@ -1751,54 +1751,24 @@
 +    (!result.is_nan()).then_some(result)
 +}
 +
-+// A successful projection or replacement bounds its actual index on this
-+// block visit. Never refine the block entry or the access's own operands.
-+fn indexed_arithmetic(
-+    body: &crate::FunctionBody,
++fn derived_index_evidence(
 +    block: &crate::BodyBlock,
 +    position: usize,
-+    op: &crate::BodyOperation,
++    roots: &[String],
 +    ranges: &IntegerRanges,
 +    sequences: &BTreeMap<String, crate::SequenceBound>,
-+    fields: &BTreeMap<&String, &String>,
 +    namespace: &str,
 +    function: &str,
++    proves: impl FnOnce(&IntegerRanges) -> bool,
 +) -> Option<Vec<SemanticId>> {
 +    use BodyOperationKind::*;
-+    let Integer { operator, operand_type, intent } = &op.kind else { return None };
-+    if operand_type.signed || operand_type.bits != 64
-+        || !matches!(operator.as_str(), "add" | "sub" | "mul")
-+        || position > 512 || body.blocks.len() > 128
-+    {
-+        return None;
-+    }
-+    let mut inputs = IntegerRanges::new();
-+    for id in &op.operands {
-+        if let Some(&range) = ranges.get(id) {
-+            inputs.insert(id.clone(), range);
-+        }
-+    }
-+    let mut deps = Vec::new();
-+    for prior in &block.operations[..position] {
-+        let Some((index, cap)) = checked_slot(prior, sequences) else { continue };
-+        if !op.operands.contains(index) { continue; }
-+        let range = inputs.entry(index.clone()).or_insert((0, i128::from(u64::MAX)));
-+        if cap == 0 || cap <= range.0 || cap > range.1 {
-+            continue;
-+        }
-+        range.1 = cap - 1;
-+        deps.push(prior.identity(namespace, function, &block.id));
-+        if range_proves_integer_operation(op, operand_type, operator, intent, &inputs) {
-+            return unique_body_names(body).then_some(deps);
-+        }
-+    }
 +    // A later expression can use an earlier access through intermediate
 +    // SSA values. Slice backwards first so unrelated checks never become
 +    // proof dependencies. Replay only on this visit, without refining the
 +    // access itself or discharging an intermediate operation retroactively.
 +    let prefix = &block.operations[..position];
 +    if prefix.iter().any(|v| checked_slot(v, sequences).is_some()) {
-+        let mut needed: BTreeSet<_> = op.operands.iter().collect();
++        let mut needed: BTreeSet<_> = roots.iter().collect();
 +        let mut steps = Vec::new();
 +        for prior in prefix.iter().rev() {
 +            let (Integer { operator: kind, operand_type: ty, intent: mode }, [x, y], [out]) =
@@ -1842,18 +1812,66 @@
 +                        evidence.push(prior);
 +                    }
 +                }
-+                for id in &op.operands {
++                for id in roots {
 +                    if let Some(&interval) = ranges.get(id) {
 +                        facts.entry(id.clone()).or_insert(interval);
 +                    }
 +                }
-+                if range_proves_integer_operation(op, operand_type, operator, intent, &facts)
-+                    && unique_body_names(body)
-+                {
++                if proves(&facts) {
 +                    return Some(evidence.iter().map(|v| v.identity(namespace, function, &block.id)).collect());
 +                }
 +            }
 +        }
++    }
++    None
++}
++
++// A successful projection or replacement bounds its actual index on this
++// block visit. Never refine the block entry or the access's own operands.
++fn indexed_arithmetic(
++    body: &crate::FunctionBody,
++    block: &crate::BodyBlock,
++    position: usize,
++    op: &crate::BodyOperation,
++    ranges: &IntegerRanges,
++    sequences: &BTreeMap<String, crate::SequenceBound>,
++    fields: &BTreeMap<&String, &String>,
++    namespace: &str,
++    function: &str,
++) -> Option<Vec<SemanticId>> {
++    use BodyOperationKind::*;
++    let Integer { operator, operand_type, intent } = &op.kind else { return None };
++    if operand_type.signed || operand_type.bits != 64
++        || !matches!(operator.as_str(), "add" | "sub" | "mul")
++        || position > 512 || body.blocks.len() > 128
++    {
++        return None;
++    }
++    let mut inputs = IntegerRanges::new();
++    for id in &op.operands {
++        if let Some(&range) = ranges.get(id) {
++            inputs.insert(id.clone(), range);
++        }
++    }
++    let mut deps = Vec::new();
++    for prior in &block.operations[..position] {
++        let Some((index, cap)) = checked_slot(prior, sequences) else { continue };
++        if !op.operands.contains(index) { continue; }
++        let range = inputs.entry(index.clone()).or_insert((0, i128::from(u64::MAX)));
++        if cap == 0 || cap <= range.0 || cap > range.1 {
++            continue;
++        }
++        range.1 = cap - 1;
++        deps.push(prior.identity(namespace, function, &block.id));
++        if range_proves_integer_operation(op, operand_type, operator, intent, &inputs) {
++            return unique_body_names(body).then_some(deps);
++        }
++    }
++    if let Some(proof) = derived_index_evidence(
++        block, position, &op.operands, ranges, sequences, namespace, function,
++        |facts| range_proves_integer_operation(op, operand_type, operator, intent, facts),
++    ) {
++        return unique_body_names(body).then_some(proof);
 +    }
 +    // Walk block entries backwards. A carried parameter denotes the
 +    // argument supplied on this particular edge, including the seed
@@ -3607,6 +3625,19 @@
 +                };
 +                dependencies.push(prior.identity(namespace, function, &use_block.id));
 +                return Some(dependencies);
++            }
++        }
++        // A different exact array can hold a scaled or otherwise derived
++        // offset. A view capacity never establishes its current length.
++        if matches!(bound, crate::SequenceBound::Exact(_))
++            && !index_fits(bound, ranges.get(index).copied())
++        {
++            if let Some(proof) = derived_index_evidence(
++                use_block, operation_index, std::slice::from_ref(index), ranges,
++                sequences, namespace, function,
++                |facts| index_fits(bound, facts.get(index).copied()),
++            ) {
++                return Some(proof);
 +            }
 +        }
 +        if !body.blocks.iter().any(|b| matches!(b.terminator, ConditionalBranch { .. })) {

@@ -1,0 +1,53 @@
+mncs 0.19;
+module proofs.derived_access;
+
+fn lookup(a: [u64; up_to 8], b: [u64; 32], i: u64) -> (result: u64) {
+    let x: u64 = a[i];
+    return x +% b[i * 4 + 3];
+}
+fn short(a: [u64; up_to 8], b: [u64; 31], i: u64) -> (result: u64) {
+    let x: u64 = a[i];
+    return x +% b[i * 4 + 3];
+}
+fn view(a: [u64; up_to 8], b: [u64; up_to 32], i: u64) -> (result: u64) {
+    let x: u64 = a[i];
+    return x +% b[i * 4 + 3];
+}
+fn store(a: [u64; up_to 8], b: [u64; 32], i: u64) -> (result: [u64; 32]) {
+    let x: u64 = a[i];
+    return replace(b, i * 4 + 3, x);
+}
+fn grid(a: [u64; up_to 8], b: [u64; 64], i: u64, j: u64) -> (result: u64) {
+    let x: u64 = a[i];
+    let y: u64 = a[j];
+    return x +% y +% b[i * 8 + j];
+}
+fn updated(a: [u64; 8], b: [u64; 16], i: u64) -> (result: u64) {
+    let c: [u64; 8] = replace(a, i, 2);
+    return b[(i | 8) ^ 1];
+}
+fn before(a: [u64; up_to 8], b: [u64; 32], i: u64) -> (result: u64) {
+    let x: u64 = b[i * 4 + 3];
+    return x +% a[i];
+}
+fn wrong(a: [u64; up_to 8], b: [u64; 32], i: u64, j: u64) -> (result: u64) {
+    let x: u64 = a[i];
+    return x +% b[j * 4 + 3];
+}
+fn wrapped(a: [u64; up_to 8], b: [u64; 32], i: u64) -> (result: u64) {
+    let x: u64 = a[i];
+    return x +% b[(i -% 1) *% 4];
+}
+fn read_ok() -> (result: u64) { return lookup([2; 8], [3; 32], 7); }
+fn write_ok() -> (result: u64) {
+    let b: [u64; 32] = store([5; 8], [3; 32], 7);
+    return b[31];
+}
+fn grid_ok() -> (result: u64) { return grid([2; 8], [9; 64], 7, 7); }
+fn changed() -> (result: u64) { return updated([1; 8], [5; 16], 7); }
+fn one_short() -> (result: u64) { return short([2; 8], [3; 31], 7); }
+fn empty() -> (result: u64) { return view([2; 8], [], 0); }
+fn seed() -> (result: u64) { return lookup([], [3; 32], 0); }
+fn late() -> (result: u64) { return before([], [3; 32], 8); }
+fn other() -> (result: u64) { return wrong([2; 8], [3; 32], 0, 8); }
+fn wrap() -> (result: u64) { return wrapped([2; 8], [3; 32], 0); }
