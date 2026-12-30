@@ -195,11 +195,42 @@ class NativeTransport(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gen9.project_bytes(sources, name)
 
+    def test_helper_checks_pinned_inputs_before_execution(self):
+        from unittest.mock import patch
+        import bootstrap_gen9 as bootstrap
+        import json
+
+        name = "specialization"
+        proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            library = root / "bootstrap/stdlib"
+            library.mkdir(parents=True)
+            for label, data in bootstrap.tool_sources(proof, gen9.ROOT / "bootstrap/stdlib"):
+                (library / label[3:]).write_bytes(data)
+            (library / "json_emit.mncs").write_bytes(b"changed")
+            with patch.object(bootstrap, "ROOT", root), self.assertRaisesRegex(
+                ValueError, "stale transport source: 02_json_emit"
+            ):
+                bootstrap.run_tool(name, b"")
+
+    def test_helper_rejects_noncanonical_source_labels(self):
+        from bootstrap_gen9 import tool_sources
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "probe.mncs").write_bytes(b"source")
+            digest = gen9.digest(b"source")
+            for bad in ("00_probe.mncs", "01_probe.mncs", "01_../probe.mncs", "01_/probe.mncs"):
+                proof = {"closure": [["00_probe.mncs", digest], [bad, digest]]}
+                with self.subTest(label=bad), self.assertRaisesRegex(ValueError, "invalid transport source"):
+                    tool_sources(proof, root)
+
     @unittest.skipUnless(gen9.GEN10_SEED.is_file() and VM.is_file(), "Gen 10 ELF and VM required")
     def test_native_tools_reproduce_seeds(self):
         from bootstrap_gen9 import tool_sources
         import json
-        std = Path(os.environ.get("MNCS_STDLIB_ROOT", gen9.ROOT.parent / "mncs-stdlib")) / "library/std"
+        # Reproduce the pinned helper receipts independently of application Stdlib.
+        std = gen9.ROOT / "bootstrap/stdlib"
         for name in gen9.TRANSPORT_TOOLS:
             proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
             sources = tool_sources(proof, std)

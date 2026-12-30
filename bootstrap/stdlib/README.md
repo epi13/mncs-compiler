@@ -13,3 +13,13 @@ The receipt checks in tools/test_self_rebuild.py reject drift in the
 membership or bytes of this directory. Do not update the snapshot
 independently of the compiler and transport receipts. Keep upstream
 development and fixes in mncs-stdlib.
+
+The transport runner checks every source listed in a helper receipt before
+dispatch. This includes compiler dependencies and these pinned library
+files. The seed reproduction test uses this directory even when
+`MNCS_STDLIB_ROOT` selects a newer application library. To replay all 40
+helpers with a built VM and the Gen-10 seed available, run from the root
+
+```sh
+(cd tools && python3 -B -m unittest -v test_gen9_transport.NativeTransport.test_native_tools_reproduce_seeds)
+```

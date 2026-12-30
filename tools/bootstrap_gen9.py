@@ -5,6 +5,7 @@ from functools import lru_cache
 import gzip
 import io
 import json
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -37,18 +38,11 @@ def run_tool(name, payload):
     if name not in TRANSPORT_TOOLS:
         raise ValueError("unknown bootstrap tool")
     proof = json.loads((RECEIPT.parent / (name + ".json")).read_bytes())
-    for index, (label, expected) in enumerate(proof["closure"]):
-        if index == len(proof["closure"]) - 1:
-            module = name
-        elif label[3:] in ("artifact_digest.mncs", "project_wire.mncs", "artifact_admission.mncs", "scalar_ops.mncs", "c11_conversions.mncs", "c11_aggregate.mncs", "c11_flow.mncs", "c11_types.mncs", "c11_runtime.mncs", "c11_arguments.mncs", "c11_argument_walk.mncs", "c11_schema.mncs", "c11_values.mncs", "c11_wire.mncs", "c11_codec_walk.mncs", "c11_codec.mncs"):
-            module = Path(label[3:]).stem
-        else:
-            continue  # External stdlib sources are checked at qualification.
-        source = ROOT / "src/compiler" / (module + ".mncs")
-        if label != f"{index:02d}_{source.name}" or digest(source.read_bytes()) != expected:
-            raise ValueError(f"stale {module} source")
-    if not proof["closure"]:
-        raise ValueError(f"empty {name} closure")
+    # Check the entire receipt, including transitive compiler modules and
+    # the pinned bootstrap library, before selecting a seed or renewed tool.
+    if not proof["closure"] or proof["closure"][-1][0][3:] != name + ".mncs":
+        raise ValueError(f"invalid {name} closure")
+    tool_sources(proof, ROOT / "bootstrap/stdlib")
     renewed = _renewed.get()
     if isinstance(renewed, _SourceTransport) and name not in renewed:
         if name == "artifact_schema" and renewed.schema_pages is not None:
@@ -171,7 +165,11 @@ def render_seed(destination, name, proof, entry, stem, raw, *, projections, modu
 
 def tool_sources(proof, std):
     sources = []
-    for label, expected in proof["closure"]:
+    seen = set()
+    for index, (label, expected) in enumerate(proof["closure"]):
+        if not re.fullmatch(rf"{index:02d}_[a-z][a-z0-9_]*[.]mncs", label) or label[3:] in seen:
+            raise ValueError(f"invalid transport source: {label}")
+        seen.add(label[3:])
         source = ROOT / "src/compiler" / label[3:]
         if not source.is_file():
             source = std / label[3:]
