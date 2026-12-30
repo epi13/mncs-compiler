@@ -1074,10 +1074,17 @@ Source obligations stay UNKNOWN. A changed emitter layout needs review.
 
 Run `python3 bootstrap/gen10/check_web_selections.py MNCS WEB LIFECYCLE`
 with the Web checkout and Commons lifecycle source pinned in the backend
-workflow. This also requires Clang and llvm-objdump. CI publishes the JSON
-report as `x86-selection-evidence`.
+workflow. This also requires Clang and llvm-objdump. Pass an optional final
+argument naming a new directory to retain the original objects. CI publishes
+the JSON report and objects as `x86-selection-evidence`. From the extracted
+artifact run `python3 /path/to/check_selection_objects.py selections.json selection-objects`
+with llvm-readobj and llvm-objdump to recheck the hashes, symbols, widths,
+addresses and opcode file offsets. This checks the saved objects against
+the report. Reproducing the source mapping requires the full replay.
 
-The replay binds 37 Web and three Commons requests to scalar LLVM selections
+The replay binds 52 distinct Web and three Commons requests to scalar LLVM
+selections. Seven imported sites occur again in the message object, giving
+62 instruction checks across nine objects. The replay starts from SSA
 and compiles each module for x86_64-unknown-linux-gnu at -O0. For each
 site it inverts only the named LLVM predicate and recompiles. The entire
 ELF object must differ by one opcode byte (0F 44 versus 0F 45). Disassembly

@@ -85,6 +85,8 @@ def verify(cli, source, count, directory):
     baseline = assemble(raw, path)
     original = path.read_bytes()
     report.update(objectSha256=digest(original), sourceSha256=digest(source.read_bytes()))
+    requests = {o["subject"]: o for o in ssa["obligations"] if ":machine-intent:" in o["identity"]}
+    require(len(requests) == count, "duplicate selection subject")
     offsets = set()
     for site in report["sites"]:
         symbol = re.escape(site["symbol"].encode())
@@ -97,19 +99,33 @@ def verify(cli, source, count, directory):
         change["opcodeFileOffset"] = opcode_offset(original, path.read_bytes())
         require(change["offset"] not in offsets, "reused machine instruction")
         offsets.add(change["offset"])
-        site.update(change)
+        request = requests[site["subject"]]
+        site.update(change, obligation=request["identity"], requirement=request["requirement"],
+                    opcode=original[change["opcodeFileOffset"] - 1:change["opcodeFileOffset"] + 1].hex())
+    # The last mutation overwrote the scratch object. Retain only the baseline.
+    path.write_bytes(original)
     report.update(conditionalMoveReplay="PASS")
     return report
 
 
-def main(cli, web, lifecycle):
+def main(cli, web, lifecycle, objects=None):
     controls()
     modules = {}
     with tempfile.TemporaryDirectory() as root:
-        for name, count in dict(method=4, version=1, uri=3, query=14, router=15).items():
+        for name, count in dict(method=4, version=1, uri=3, query=14, router=15,
+                                transport=4, limits=2, message=16).items():
             source = Path(web) / "src" / "web" / (name + ".mncs")
             modules[name] = verify(cli, source, count, Path(root) / name)
         modules["lifecycle"] = verify(cli, Path(lifecycle), 3, Path(root) / "lifecycle")
+        if objects is not None:
+            destination = Path(objects)
+            destination.mkdir(parents=True, exist_ok=False)
+            for name, report in modules.items():
+                data = (Path(root) / name / "module.o").read_bytes()
+                require(digest(data) == report["objectSha256"], "baseline changed")
+                path = destination / (name + ".o")
+                path.write_bytes(data)
+                report["objectFile"] = path.name
     print(json.dumps(dict(modules=modules, optimization="-O0", target="x86_64-unknown-linux-gnu",
                           clang=subprocess.check_output(["clang", "--version"], text=True).splitlines()[0],
                           sourceObligations="UNKNOWN", constantTime="UNKNOWN"), indent=2))

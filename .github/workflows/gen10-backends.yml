@@ -89,7 +89,7 @@ jobs:
           persist-credentials: false
       - name: Verify Commons selection operands in assembled LLVM IR
         run: |
-          if ! command -v llvm-as || ! command -v llvm-dis || ! command -v llvm-objdump || ! command -v clang; then
+          if ! command -v llvm-as || ! command -v llvm-dis || ! command -v llvm-objdump || ! command -v llvm-readobj || ! command -v clang; then
             sudo apt-get update
             sudo apt-get install -y llvm clang
           fi
@@ -344,11 +344,14 @@ jobs:
       - name: Replay scalar selections in x86-64 ELF objects
         run: |
           python3 compiler/bootstrap/gen10/check_web_selections.py bootstrap/target/debug/mncs web \
-            commons/src/mncs_commons/mesh/mncs/commons/pressure/lifecycle.mncs > selections.json
+            commons/src/mncs_commons/mesh/mncs/commons/pressure/lifecycle.mncs selection-objects > selections.json
+          python3 compiler/bootstrap/gen10/check_selection_objects.py selections.json selection-objects
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: x86-selection-evidence
-          path: selections.json
+          path: |
+            selections.json
+            selection-objects/*.o
           if-no-files-found: error
       - name: Verify granted TCP exchange with the Web HTTP parser and router
         run: |
