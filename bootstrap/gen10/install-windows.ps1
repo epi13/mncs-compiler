@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $env:GIT_TERMINAL_PROMPT='0'
 $root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$compilerRevision='70d8dc79ded27e370277c78e24fe372cb085fd6d'
+$compilerRevision='06dc189bc06f51a35fed78c571f57af0cd9c3d7d'
 $work=Join-Path $root ("build-" + $compilerRevision.Substring(0,7))
 New-Item -ItemType Directory -Force $work | Out-Null
 function Invoke-Checked([string]$Program,[string[]]$Arguments) {
@@ -33,7 +33,7 @@ try {
     }
     # The sparse Language index contains Cargo.toml, Cargo.lock, crates and library.
     $tree=Invoke-Checked git @('write-tree')
-    if ($tree -ne '77c91023528b1709414384592ee09f92dc77e01b') {
+    if ($tree -ne '449d67c0689f9c652fcb63fa8e2cea751dc44342') {
         throw "Unexpected patched Language tree: $tree"
     }
     if ($PrepareOnly) {
