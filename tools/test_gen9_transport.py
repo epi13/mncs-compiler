@@ -436,6 +436,18 @@ with open(slot, "rb") as other:
             "N", {"B": False}, {"I": 0}, {"A": []}, {"O": []},
             {"A": [4, 4, 5, 6, 7, 8, 9]}], "root": 10})
 
+    def test_dag_repeated_levels_across_spills(self):
+        from native_vm_artifact import dag_encode
+        # Rebuild every container separately. Equality at each height
+        # depends on the completed representatives from the previous one.
+        count = 8201
+        value = [{"k": [i % 3]} for i in range(count)]
+        self.assertEqual(dag_encode(value), {"nodes": [
+            {"S": "k"}, {"I": 0}, {"A": [1]}, {"O": [[0, 2]]},
+            {"I": 1}, {"A": [4]}, {"O": [[0, 5]]},
+            {"I": 2}, {"A": [7]}, {"O": [[0, 8]]},
+            {"A": [3 + 3 * (i % 3) for i in range(count)]}], "root": 10})
+
     def test_dag_cross_page_and_long_key(self):
         import native_vm_artifact as n
         prefix = "é" * 2048

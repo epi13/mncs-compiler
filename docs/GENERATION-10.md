@@ -327,6 +327,15 @@ processes the former decoder peaked at 977,484 KiB RSS and the packed
 decoder at 534,620 KiB. These measurements cover decoding alone. Native
 producer memory and the VM admission process are separate.
 
+During DAG construction the driver regenerates comparison keys from
+completed child representatives for each native page of up to 4,096
+nodes. Spill buckets store packed ordinals. Keys over 16 MiB still use
+the separate chunk reduction path. Regeneration trades CPU for memory.
+On the same divmod build, Linux driver peak RSS (Python
+`resource.getrusage(resource.RUSAGE_SELF).ru_maxrss` after `gen9.build`
+in a fresh process) fell from 2,939,388 to 2,296,576 KiB. This excludes
+child processes. The admitted 79,896,620-byte artifact was identical.
+
 To compare both paths using a cold build from the preceding section,
 run the following from the compiler root.
 

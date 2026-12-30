@@ -548,15 +548,20 @@ def _vm_terminator(fn_ssa_id, term):
 
 
 def _dag_classes(rows, refs):
-    """Route native spill buckets and bind page-local representatives."""
+    _dag_level([pos for _, pos in rows], refs, lambda i: rows[i][0])
+
+
+def _dag_level(positions, refs, key_at):
+    """Keep only ordinals across pages. Keys depend on already completed lower levels."""
     from bootstrap_gen9 import run_tool
     from gen9 import u64, sequence
 
     # Reduce exceptional keys as fixed-size chunks before comparing their
     # vectors of representatives. Never truncate a string or a child list.
-    if any(len(key) > 4096 * 4096 for key, _ in rows):
+    if any(len(key_at(i)) > 4096 * 4096 for i in range(len(positions))):
         parts, spans = [], []
-        for key, pos in rows:
+        for i, pos in enumerate(positions):
+            key = key_at(i)
             start = len(parts)
             for offset in range(0, len(key), 4096):
                 parts.append((key[offset:offset + 4096], len(parts)))
@@ -577,17 +582,17 @@ def _dag_classes(rows, refs):
     from array import array
     one = u64(1)
     # Work in height-local ordinals. Absolute positions can be sparse.
-    links = array("Q", [0]) * len(rows)
-    if not rows:
+    links = array("Q", [0]) * len(positions)
+    if not positions:
         return
-    pending = [(0, range(len(rows)))]
+    pending = [(0, range(len(positions)))]
     while pending:
         depth, batch = pending.pop()
-        spills = [[] for _ in range(257)]
+        spills = [array("Q") for _ in range(257)]
         occupancy = bytes(len(spills))
         for start in range(0, len(batch), 4096):
             page = batch[start:start + 4096]
-            request = (u64(len(page)) + b"".join(encode(rows[i][0]) for i in page)
+            request = (u64(len(page)) + b"".join(encode(key_at(i)) for i in page)
                        + u64(depth) + u64(len(batch)) + u64(len(spills))
                        + occupancy)
             plan = run_tool("artifact_dag", request)
@@ -599,11 +604,11 @@ def _dag_classes(rows, refs):
                 for slot, index in zip(block["buckets"], block["positions"], strict=True):
                     spills[slot].append(page[index])
         pending.extend((plan["depth"], spills[slot]) for slot in plan["scheduled"])
-    if len(rows) > 4096:
+    if len(positions) > 4096:
         for _ in _dag_pages(links, canonical=True):
             pass
-    for (_, pos), ordinal in zip(rows, links):
-        refs[pos] = rows[ordinal][1]
+    for pos, ordinal in zip(positions, links):
+        refs[pos] = positions[ordinal]
 
 
 def _dag_pages(refs, *, canonical):
@@ -820,7 +825,7 @@ def dag_encode(value):
         return tag + v.encode("utf-8", "surrogatepass")
 
     for positions in levels:
-        _dag_classes([(key(i), i) for i in positions], refs)
+        _dag_level(positions, refs, lambda i: key(positions[i]))
 
     del levels
     nodes = []
