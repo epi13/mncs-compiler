@@ -154,3 +154,82 @@ arithmetic(root / "index_arithmetic.mncs",
                 unchecked_seed=0, unchecked_step=0, wide_step=0))
 arithmetic(root / "library/spatial/grid.mncs", dict(grid_query=1))
 print("Verified arithmetic after successful indexing and retained grid bounds")
+
+check("index_offsets",
+      dict(scaled=[None], short=[None], pair=[None, None, None], update=[None],
+           earlier=[None], wrapped=[None], unchecked=[None], divided=[None]),
+      dict(edge=5, two=10, replaced=8, half=5, earlier_ok=9,
+           negative="integer sub overflow", missing=None, before="integer mul overflow",
+           wrap="integer sub overflow", other="integer sub overflow"))
+
+
+def offsets():
+    rows = run(root / "index_offsets.mncs", "obligations")["obligations"]
+    # In source order, None requires a runtime check. Each tuple lists
+    # the exact preceding SSA operation numbers supporting this proof.
+    expected = {
+        "scaled": [(0,), (0, 2), (0, 2, 4)],
+        "short": [(0,), (0, 2), None],
+        "pair": [(1,), (1, 2, 5), (1, 2, 5, 6)],
+        "update": [(1, 5, 7)],
+        "earlier": [None, (1, 2)],
+        "wrapped": [None],
+        "unchecked": [None, None, None],
+        "divided": [(), (), (0, 2, 4, 7)],
+    }
+
+    def number(subject):
+        return int(unquote(subject).split("$")[-1])
+
+    for name, proofs in expected.items():
+        checks = [r for r in rows if r["subject"].split("::")[1] == name
+                  and "integer-overflow:" in r["identity"] and "Wrapping" not in r["method"]]
+        for row, proof in zip(sorted(checks, key=lambda r: number(r["subject"])), proofs, strict=True):
+            if proof is None:
+                if row["status"] != "UNKNOWN" or not row.get("fallback"):
+                    raise SystemExit(("lost offset trap", row))
+                continue
+            deps = row["dependencies"][2:]
+            if (row["status"] != "PASS" or row.get("fallback") or row["freshness"] != "current"
+                    or any(d.split("::")[1] != name for d in deps)
+                    or tuple(sorted(map(number, deps))) != proof):
+                raise SystemExit(("wrong offset premises", name, row))
+
+
+offsets()
+print("Verified 19 offset obligations, five results and five retained traps")
+
+
+def offset_limits():
+    # Enumerate every legal slot independently of the compiler's intervals.
+    functions = []
+    expected = {}
+    for cap in (2, 3, 8, 17, 257):
+        for stride in (2, 7, 64):
+            limit = max(i * stride + 1 for i in range(cap))
+            for delta in (0, 1):
+                name = f"p_{cap}_{stride}_{delta}"
+                expected[name] = "PASS" if delta == 0 else "UNKNOWN"
+                functions.append(f"""
+fn {name}(a: [u64; up_to {cap}], i: u64) -> (result: u64) {{
+    let v: u64 = a[i];
+    return v +% ({limit - delta} - (i * {stride} + 1));
+}}
+""")
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "limits.mncs"
+        path.write_text("mncs 0.19;\nmodule proofs.limits;\n" + "".join(functions))
+        groups = defaultdict(list)
+        for row in run(path, "obligations")["obligations"]:
+            if "integer-overflow:" in row["identity"] and "Wrapping" not in row["method"]:
+                groups[row["subject"].split("::")[1]].append(row)
+        if groups.keys() != expected.keys():
+            raise SystemExit("Missing offset limit functions")
+        for name, rows in groups.items():
+            rows.sort(key=lambda r: int(unquote(r["subject"]).split("$")[-1]))
+            if [r["status"] for r in rows] != ["PASS", "PASS", expected[name]]:
+                raise SystemExit(("offset boundary disagreement", name, rows))
+
+
+offset_limits()
+print("Verified 15 exact offset limits and 15 one-short controls")

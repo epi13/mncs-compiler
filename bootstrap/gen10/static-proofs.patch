@@ -978,7 +978,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2859,3873 @@
+@@ -2248,3 +2859,3936 @@
          );
      }
  }
@@ -1790,6 +1790,69 @@
 +        deps.push(prior.identity(namespace, function, &block.id));
 +        if range_proves_integer_operation(op, operand_type, operator, intent, &inputs) {
 +            return unique_body_names(body).then_some(deps);
++        }
++    }
++    // A later expression can use an earlier access through intermediate
++    // SSA values. Slice backwards first so unrelated checks never become
++    // proof dependencies. Replay only on this visit, without refining the
++    // access itself or discharging an intermediate operation retroactively.
++    let prefix = &block.operations[..position];
++    if prefix.iter().any(|v| checked_slot(v, sequences).is_some()) {
++        let mut needed: BTreeSet<_> = op.operands.iter().collect();
++        let mut steps = Vec::new();
++        for prior in prefix.iter().rev() {
++            let (Integer { operator: kind, operand_type: ty, intent: mode }, [x, y], [out]) =
++                (&prior.kind, prior.operands.as_slice(), prior.results.as_slice()) else { continue };
++            if !needed.contains(&out.id) || ty.signed || ty.bits != 64 || !is_unsigned_u64(&out.ty) {
++                continue;
++            }
++            let checked = matches!(mode, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping);
++            let safe = match kind.as_str() {
++                "add" | "sub" | "mul" | "div" | "mod" => checked,
++                "and" | "or" | "xor" => checked || matches!(mode, crate::ArithmeticIntent::Wrapping),
++                _ => false,
++            };
++            if safe {
++                needed.extend([x, y]);
++                steps.push((prior, kind, x, y, &out.id));
++            }
++        }
++        if !steps.is_empty() {
++            let mut facts = IntegerRanges::new();
++            let mut evidence = Vec::new();
++            for prior in prefix {
++                let Some((id, cap)) = checked_slot(prior, sequences) else { continue };
++                if !needed.contains(id) { continue; }
++                let entry = facts.entry(id.clone()).or_insert_with(||
++                    ranges.get(id).copied().unwrap_or((0, i128::from(u64::MAX))));
++                if entry.0 < cap && cap <= entry.1 {
++                    entry.1 = cap - 1;
++                    evidence.push(prior);
++                }
++            }
++            if !evidence.is_empty() {
++                for (prior, kind, x, y, out) in steps.into_iter().rev() {
++                    if !facts.contains_key(x) && !facts.contains_key(y) { continue; }
++                    let get = |id: &String| facts.get(id).or_else(|| ranges.get(id)).copied();
++                    let Some((lo, hi)) = successful_interval(prior, kind, get(x), get(y)) else { continue };
++                    let (min, max) = get(out).unwrap_or((0, i128::from(u64::MAX)));
++                    let refined = (lo.max(min), hi.min(max));
++                    if refined.0 <= refined.1 && refined != (min, max) {
++                        facts.insert(out.clone(), refined);
++                        evidence.push(prior);
++                    }
++                }
++                for id in &op.operands {
++                    if let Some(&interval) = ranges.get(id) {
++                        facts.entry(id.clone()).or_insert(interval);
++                    }
++                }
++                if range_proves_integer_operation(op, operand_type, operator, intent, &facts)
++                    && unique_body_names(body)
++                {
++                    return Some(evidence.iter().map(|v| v.identity(namespace, function, &block.id)).collect());
++                }
++            }
 +        }
 +    }
 +    // Walk block entries backwards. A carried parameter denotes the

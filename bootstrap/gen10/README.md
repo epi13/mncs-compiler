@@ -628,6 +628,16 @@ can equal 257. The following access still needs a bounds check. This
 local proof examines at most 512 preceding operations in functions with
 at most 128 blocks and requires unique value names.
 
+For a derived offset, the compiler follows the current operands back
+through unsigned 64-bit operations in the same block. It then reapplies
+range arithmetic with the bounds from successful reads and replacements.
+For example, after reading `a[i]` with capacity eight, `31 - (i * 4 + 3)`
+is safe. Replacing 31 with 30 leaves a possible underflow at index seven.
+A read can narrow an earlier computed value for subsequent uses, while
+the earlier computation retains its original overflow obligation.
+Wrapping arithmetic breaks the chain. Bitwise AND, OR and XOR can
+propagate intervals because their bitwise semantics are exact.
+
 For arithmetic across blocks, the compiler follows predecessors back to
 a successful check on each path. At a block parameter it follows the
 argument supplied by each incoming edge. This tracks the seed and each

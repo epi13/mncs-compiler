@@ -1,0 +1,48 @@
+mncs 0.19;
+module proofs.index_offsets;
+
+fn scaled(a: [u64; up_to 8], i: u64) -> (result: u64) {
+    let value: u64 = a[i];
+    return value +% (31 - (i * 4 + 3));
+}
+fn short(a: [u64; up_to 8], i: u64) -> (result: u64) {
+    let value: u64 = a[i];
+    return value +% (30 - (i * 4 + 3));
+}
+fn pair(a: [u64; up_to 8], i: u64, j: u64, k: u64) -> (result: u64) {
+    let unused: u64 = a[k];
+    let left: u64 = a[i];
+    let right: u64 = a[j];
+    return (left +% right) +% (63 - (i * 8 + j));
+}
+fn update(a: [u64; 8], i: u64) -> (result: u64) {
+    let b: [u64; 8] = replace(a, i, 2);
+    return b[0] +% (15 - ((i | 8) ^ 1));
+}
+fn earlier(a: [u64; up_to 8], i: u64) -> (result: u64) {
+    let start: u64 = i * 4;
+    let value: u64 = a[i];
+    return value +% (28 - start);
+}
+fn wrapped(a: [u64; up_to 8], i: u64) -> (result: u64) {
+    let value: u64 = a[i];
+    return value +% (6 - (i -% 1));
+}
+fn unchecked(a: [u64; up_to 8], i: u64, j: u64) -> (result: u64) {
+    let value: u64 = a[i];
+    return value +% (31 - (j * 4 + 3));
+}
+fn divided(a: [u64; up_to 8], i: u64) -> (result: u64) {
+    let value: u64 = a[i];
+    return value +% (7 - ((i / 2) * 2 + i % 2));
+}
+fn edge() -> (result: u64) { return scaled([5; 8], 7); }
+fn two() -> (result: u64) { return pair([5; 8], 7, 7, 0); }
+fn replaced() -> (result: u64) { return update([5; 8], 0); }
+fn half() -> (result: u64) { return divided([5; 8], 7); }
+fn earlier_ok() -> (result: u64) { return earlier([5; 8], 6); }
+fn negative() -> (result: u64) { return short([5; 8], 7); }
+fn missing() -> (result: u64) { return scaled([], 0); }
+fn before() -> (result: u64) { return earlier([], 18446744073709551615); }
+fn wrap() -> (result: u64) { return wrapped([5; 8], 0); }
+fn other() -> (result: u64) { return unchecked([5; 8], 0, 8); }
