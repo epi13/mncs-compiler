@@ -57,6 +57,24 @@ class ColdConstruction(unittest.TestCase):
             with self.assertRaises(ValueError):
                 image.decode_image_record(dict(bytes=[invalid], len=1))
 
+    def test_image_parameter_order(self):
+        import build_full_image as image
+        from parameter_transport import filtered, flist
+
+        node = {"disc": 0}
+        for number in reversed(range(5)):
+            item = dict(bytes=[number, 0], len=1)
+            node = dict(disc=1, payload=dict(head=item, tail=node))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "wire"
+            path.write_text(json.dumps(dict(value=node)))
+            packed = gen9.read_wire(path, decode_record=image.decode_image_record)
+        selected = filtered(packed, [False, True, False, False, True])
+        self.assertEqual([v["bytes"] for v in flist(selected)], [bytes([1, 0]), bytes([4, 0])])
+        self.assertEqual(len(flist(packed)), 5)
+        with self.assertRaises(ValueError):
+            filtered(packed, [True])
+
     def test_stream_product_export(self):
         import build_full_image as image
         with tempfile.TemporaryDirectory() as tmp:

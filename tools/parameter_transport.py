@@ -2,10 +2,13 @@
 import struct
 import subprocess
 
-from native_vm_artifact import flist
+from native_vm_artifact import _WireItems, flist
 
 
 def filtered(node, keep):
+    if isinstance(node, _WireItems):
+        # Packed spines store the last argument first.
+        return _WireItems(item for item, live in zip(node, reversed(keep), strict=True) if live)
     rows = []
     for live in keep:
         if live:

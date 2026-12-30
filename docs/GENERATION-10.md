@@ -119,14 +119,16 @@ export MNCS_BOOTSTRAP_SLOT="$slot_dir/producer"
 touch "$MNCS_BOOTSTRAP_SLOT"
 ```
 
-Each participating snapshot build takes an exclusive advisory lock while
+Each participating snapshot or full-image build takes an exclusive advisory lock while
 the native producer runs. Leave the same file in place until every build
 exits. The child inherits its read-only descriptor so terminating the driver
 does not release the slot early. A busy slot has a separate wait budget equal
-to the producer timeout. A timeout, missing file, final symlink or nonempty
-file stops the build. Unset the variable after use.
+to the snapshot producer timeout. Full-image builds wait up to 600 seconds
+for the slot and retain their unlimited producer runtime. A timeout,
+missing file, final symlink or nonempty file stops the build.
+Unset the variable after use.
 
-This limits simultaneous native producers in the snapshot driver. It does
+This limits simultaneous native producers in both drivers. It does
 not limit a single compiler's memory or serialize VM admission, C emission,
 GCC, or direct invocations of compiler binaries. Without the variable,
 builds run independently as before.
@@ -491,13 +493,18 @@ producer, VM, C toolchain and bootstrap data.
 
 ### Source compiler memory measurement
 
-The parent emitted 145,405,299 JSON bytes for 32,546 blocks and 90,154
-instructions. On Linux, decoding that same file in separate Python processes
-with `json.loads(path.read_bytes(), object_hook=hook)` used 1,013,752 KiB
-peak RSS with `gen9.decode` and 915,272 KiB with
-`build_full_image.decode_image_record`. The latter stores identifier and
-long-text buffers as immutable bytes. This measures decoding alone.
-The parent still emits the full JSON response.
+The paged-index parent emitted 145,405,299 JSON bytes for 32,546 blocks
+and 90,154 instructions. The full-image driver now packs linked sequences
+while keeping identifier and long-text buffers as immutable bytes.
+Parameter liveness filters the packed sequence in reverse storage order,
+applying the mask in source order to both block parameters and edge arguments.
+
+On Linux, separate Python processes decoding the same wire file with
+`json.loads(wire.read_bytes(), object_hook=build_full_image.decode_image_record)["value"]`
+and `gen9.read_wire(wire, decode_record=build_full_image.decode_image_record)`
+peaked at 915,020 and 456,148 KiB RSS respectively. These figures cover
+decoding only. The parent still emits the full JSON response and peaked
+at 6,781,248 KiB RSS in this run.
 
 The checkout command freezes three standard modules, eleven current
 compiler modules and the bootstrap entry in the order of the pinned

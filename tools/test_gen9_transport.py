@@ -76,6 +76,9 @@ with open(slot, "rb") as other:
                     with self.assertRaisesRegex(TimeoutError, "waiting for MNCS_BOOTSTRAP_SLOT"):
                         gen9._run_compiler(sys.executable, request, result, 0.05)
                     self.assertFalse(result.exists())
+                    with patch.object(gen9.time, "monotonic", side_effect=[0, 601]):
+                        with self.assertRaisesRegex(TimeoutError, "waiting for MNCS_BOOTSTRAP_SLOT"):
+                            gen9._run_compiler(sys.executable, request, result, None)
                 with self.assertRaises(subprocess.CalledProcessError):
                     gen9._run_compiler("/bin/false", request, result, 5)
                 slow = root / "slow.py"

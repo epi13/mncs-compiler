@@ -61,8 +61,10 @@ index effe9cb..0229f70 100644
 -    return checksum.hexdigest()
 -
 -
-@@ -233 +183 @@ def build(args, files, target, binary, expected, optimizer=None):
--        value = json.loads(wire.read_bytes(), object_hook=decode_image_record)["value"]
+@@ -232,2 +182,2 @@ def build(args, files, target, binary, expected, optimizer=None):
+-        gen9._run_compiler(exe, source, wire, timeout=None)
+-        value = gen9.read_wire(wire, decode_record=decode_image_record)
++        subprocess.run([exe, source, wire], check=True)
 +        value = json.loads(wire.read_bytes(), object_hook=gen9.decode)["value"]
 @@ -246 +196 @@ def build(args, files, target, binary, expected, optimizer=None):
 -                          stage="native-ssa", wire_sha256=transfer_digest(wire))

@@ -113,7 +113,7 @@ def decode(node):
     return node
 
 
-def read_wire(path):
+def read_wire(path, *, decode_record=decode):
     """Decode the private, read-only input to VM packaging in one pass."""
     empty = {"$v": 0, "$p": {}}
     values = {}
@@ -137,7 +137,7 @@ def read_wire(path):
                 if isinstance(tail, _WireItems):
                     tail.append(payload["head"])
                     return tail
-        return decode(node)
+        return decode_record(node)
 
     return json.loads(path.read_text(encoding="utf-8"), object_hook=compact)["value"]
 
@@ -279,7 +279,7 @@ def _run_compiler(exe, request, result, timeout):
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_size:
             raise ValueError("MNCS_BOOTSTRAP_SLOT requires an empty regular file")
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + (600 if timeout is None else timeout)
         while True:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

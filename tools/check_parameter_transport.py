@@ -36,7 +36,14 @@ class Projection(unittest.TestCase):
         chain = [i*8192+i+1 for i in reversed(range(1024))]
         self.assertEqual(self.mask([0], chain), b"")
 
+    def test_packed_arms(self):
+        from native_vm_artifact import _WireItems
+        self.check_arms(lambda rows: _WireItems(reversed(rows)))
+
     def test_both_arms(self):
+        self.check_arms(linked)
+
+    def check_arms(self, linked):
         def args(*ids):
             return linked([dict(value=i) for i in ids])
 

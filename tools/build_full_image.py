@@ -229,8 +229,8 @@ def build(args, files, target, binary, expected, optimizer=None):
         exe.write_bytes(binary)
         exe.chmod(0o500)
         source.write_bytes(request)
-        subprocess.run([exe, source, wire], check=True)
-        value = json.loads(wire.read_bytes(), object_hook=decode_image_record)["value"]
+        gen9._run_compiler(exe, source, wire, timeout=None)
+        value = gen9.read_wire(wire, decode_record=decode_image_record)
         if not value["ok"]:
             error = value["error_detail"]
             name = error["callable"]
