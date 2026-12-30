@@ -50,3 +50,57 @@ fn last_word(x: u64) -> (result: u64) {
 fn next_word(x: u64) -> (result: u64) {
     return x * 4 + 4;
 }
+
+fn packed(x: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let first: u64 = a[x * 2 + 1];
+    return a[x + 4];
+}
+
+fn reflected(x: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let first: u64 = a[10 - x];
+    return a[x - 3];
+}
+
+fn translated(x: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let first: u64 = a[x - 3];
+    return a[x - 3];
+}
+
+fn quotient(x: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let first: u64 = a[x / 2];
+    return a[x / 2];
+}
+
+fn wrap_index(x: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let first: u64 = a[x *% 2];
+    return a[x + 4];
+}
+
+fn zero_stride(x: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let first: u64 = a[x * 0];
+    return a[x + 4];
+}
+
+fn one_past(x: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let first: u64 = a[2 * x];
+    return a[x + 5];
+}
+
+fn odd_tail(x: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let first: u64 = a[x / 2];
+    return a[(x + 1) / 2];
+}
+
+fn padded(x: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let first: u64 = a[4 + x];
+    return a[x * 2];
+}

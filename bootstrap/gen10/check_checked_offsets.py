@@ -24,9 +24,11 @@ if verified.returncode != 1 or Counter((r["obligation"], r["status"]) for r in j
 
 # Status in SSA order for each checked arithmetic operation and final access.
 expected = {"stride": "UPPP", "scaled": "UPP", "shifted": "UPP", "window": "UUPP",
-            "too_far": "UPU", "wrapping": "PUU", "earlier": "UUU", "sibling": "PUU"}
+            "too_far": "UPU", "wrapping": "PUU", "earlier": "UUP", "sibling": "PUU"}
 words = {"last_word": 3, "next_word": 4}
 expected.update(last_word="UP", next_word="UU")
+expected.update(packed="UPUPP", reflected="UUPP", translated="UUPP", quotient="PUPP",
+                wrap_index="PUUU", zero_stride="PPUU", one_past="UUPU", odd_tail="PUPPU", padded="UUPP")
 actual = {}
 for name, statuses in expected.items():
     group = sorted((r for r in rows if r["subject"].split("::")[1] == name),
@@ -39,7 +41,16 @@ for name, statuses in expected.items():
             raise SystemExit(row)
         if ":sequence-index-bounds:" in row["identity"]:
             actual[name] = row["status"]
-            if passed and row["dependencies"][1:] != [row["subject"], *(r["subject"] for r in group[:-1])]:
+            if not passed:
+                continue
+            # Public dependencies are sorted by semantic identity. The reflected
+            # final access needs only the two successful subtractions.
+            evidence = group[:group.index(row) + 1]
+            if name == "zero_stride":
+                evidence = [row]
+            if name == "reflected":
+                evidence = [group[0], group[2], group[3]]
+            if row["dependencies"][1:] != sorted(r["subject"] for r in evidence):
                 raise SystemExit(("wrong arithmetic evidence", row))
 if len(rows) != sum(map(len, expected.values())) or set(actual) != set(expected) - words.keys():
     raise SystemExit(actual)
@@ -47,11 +58,17 @@ print(len(rows), "checked offset obligations verified")
 
 tests = []
 for name in expected:
-    for x in (*range(13), 2**62 - 1, 2**62, 2**63, 2**64 - 1):
+    for x in (*range(17), 2**62 - 1, 2**62, 2**63, 2**64 - 1):
         if name in words:
             value = x * 4 + words[name]
             result = value if value < 2**64 else None
-        elif name == "window":
+        elif name in ("quotient", "odd_tail"):
+            result = 10 + (x + (name == "odd_tail")) // 2 if x < 16 - (name == "odd_tail") else None
+        elif name == "padded":
+            result = 10 + 2*x if x <= 3 else None
+        elif name == "one_past":
+            result = 15 + x if x <= 2 else None
+        elif name in ("window", "reflected", "translated"):
             result = 10 + x - 3 if 3 <= x <= 10 else None
         elif name == "sibling" and x == 1:
             result = 2

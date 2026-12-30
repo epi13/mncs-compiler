@@ -913,10 +913,18 @@ length and preserves the original arithmetic trap. Run
 
 [Derived offsets](checked-offsets.patch) retain these bounds through later
 expressions in the same block. After `3 - x` succeeds, `x * 2 + 1` lies
-in 1 through 7 and fits an eight-element array. The proof lists each
-contributing operation once in execution order. Wrapping arithmetic,
+in 1 through 7 and fits an eight-element array. The proof records the contributing operations as dependencies. Wrapping arithmetic,
 later checks and checks on sibling branches cannot establish this bound.
-Run `python3 check_checked_offsets.py /path/to/mncs` to exercise all five backends.
+A successful access can also constrain the source of a computed index.
+For an eight-element array, completing `a[x * 2 + 1]` establishes
+`x <= 3` for a later `a[x + 4]`. Completing `a[x / 2]` allows `x == 15`,
+so `a[(x + 1) / 2]` still needs its bounds check. The reverse pass
+follows up to 32 local checked u64 operations in prefixes of at most
+512 operations. It requires a singleton operand for addition and
+subtraction, a positive singleton factor for multiplication, or a
+positive singleton divisor. The original access keeps its check.
+Run `python3 check_checked_offsets.py /path/to/mncs` to check 68
+obligations and 399 cases per backend across five backends.
 
 A [successful division](surviving-divisor.patch) can also establish a
 lower bound on the divisor magnitude. After `4.0 / x` succeeds, `2.0 / x`

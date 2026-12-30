@@ -1,6 +1,6 @@
 --- a/crates/mncs-model/src/obligations.rs
 +++ b/crates/mncs-model/src/obligations.rs
-@@ -4002,6 +4002,34 @@
+@@ -4068,6 +4068,63 @@
      (!result.is_nan()).then_some(result)
  }
 
@@ -32,10 +32,39 @@
 +    [limit(y, false).map(|r| (x, r)), limit(x, true).map(|r| (y, r))]
 +}
 +
++// Invert one checked u64 index operation with a singleton operand.
++// Clip to the input domain only after computing the mathematical preimage.
++fn index_preimage<'a>(
++    op: &'a crate::BodyOperation, ranges: &IntegerRanges, (lo, hi): (i128, i128),
++) -> Option<(&'a String, (i128, i128))> {
++    let (BodyOperationKind::Integer { operator, operand_type, intent }, [x, y], [out]) =
++        (&op.kind, op.operands.as_slice(), op.results.as_slice()) else { return None };
++    if operand_type.signed || operand_type.bits != 64 || !is_unsigned_u64(&out.ty)
++        || !matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping)
++    {
++        return None;
++    }
++    let max = i128::from(u64::MAX);
++    let constant = |id: &String| ranges.get(id).and_then(|&(a, b)|
++        (a == b && (0..=max).contains(&a)).then_some(a));
++    let (input, c, left) = if let Some(c) = constant(y) { (x, c, false) }
++        else { (y, constant(x)?, true) };
++    let (low, high) = match operator.as_str() {
++        "add" => (lo - c, hi - c),
++        "sub" if left => (c - hi, c - lo),
++        "sub" => (lo + c, hi + c),
++        "mul" if c > 0 => ((lo + c - 1) / c, hi / c),
++        "div" if !left && c > 0 => (lo.checked_mul(c)?, (hi + 1).saturating_mul(c) - 1),
++        _ => return None,
++    };
++    let clipped = (low.max(0), high.min(max));
++    (clipped.0 <= clipped.1).then_some((input, clipped))
++}
++
  fn derived_index_evidence(
      block: &crate::BodyBlock,
      position: usize,
-@@ -4018,10 +4046,12 @@
+@@ -4084,10 +4141,12 @@
      // proof dependencies. Replay only on this visit, without refining the
      // access itself or discharging an intermediate operation retroactively.
      let prefix = &block.operations[..position];
@@ -50,7 +79,7 @@
              let (Integer { operator: kind, operand_type: ty, intent: mode }, [x, y], [out]) =
                  (&prior.kind, prior.operands.as_slice(), prior.results.as_slice()) else { continue };
              if !needed.contains(&out.id) || ty.signed || ty.bits != 64 || !is_unsigned_u64(&out.ty) {
-@@ -4035,24 +4065,30 @@
+@@ -4101,24 +4160,59 @@
              };
              if safe {
                  needed.extend([x, y]);
@@ -83,8 +112,37 @@
 +                        facts.insert(id.clone(), refined);
 +                        changed = true;
 +                    }
-                 }
++                }
 +                if changed { evidence.insert(pos); }
++            }
++            // Follow only local definitions preceding the successful access.
++            // Record a chain only when it narrows an operand in the requested slice.
++            if prefix.len() <= 512 && prefix.iter().any(|op| checked_slot(op, sequences).is_some()) {
++                let definitions: BTreeMap<_, _> = prefix.iter().enumerate().filter_map(|(i, op)| {
++                    let [out] = op.results.as_slice() else { return None };
++                    Some((&out.id, i))
++                }).collect();
++                for (access, op) in prefix.iter().enumerate() {
++                    let Some((mut id, cap)) = checked_slot(op, sequences) else { continue };
++                    let mut interval = (0, cap - 1);
++                    let mut path = vec![access];
++                    for _ in 0..32 {
++                        let Some(&pos) = definitions.get(id) else { break };
++                        if pos >= *path.last().unwrap() { break; }
++                        let Some((input, bound)) = index_preimage(&prefix[pos], ranges, interval) else { break };
++                        path.push(pos);
++                        id = input;
++                        interval = bound;
++                        if !needed.contains(id) { continue; }
++                        let old = facts.get(id).or_else(|| ranges.get(id)).copied()
++                            .unwrap_or((0, i128::from(u64::MAX)));
++                        let refined = (old.0.max(bound.0), old.1.min(bound.1));
++                        if refined.0 <= refined.1 && refined != old {
++                            facts.insert(id.clone(), refined);
++                            evidence.extend(path.iter().copied());
++                        }
++                    }
+                 }
              }
              if !evidence.is_empty() {
 -                for (prior, kind, x, y, out) in steps.into_iter().rev() {
@@ -93,7 +151,7 @@
                      if !facts.contains_key(x) && !facts.contains_key(y) { continue; }
                      let get = |id: &String| facts.get(id).or_else(|| ranges.get(id)).copied();
                      let Some((lo, hi)) = successful_interval(prior, kind, get(x), get(y)) else { continue };
-@@ -4060,7 +4096,7 @@
+@@ -4126,7 +4220,7 @@
                      let refined = (lo.max(min), hi.min(max));
                      if refined.0 <= refined.1 && refined != (min, max) {
                          facts.insert(out.clone(), refined);
@@ -102,7 +160,7 @@
                      }
                  }
                  for id in roots {
-@@ -4069,7 +4105,7 @@
+@@ -4135,7 +4229,7 @@
                      }
                  }
                  if proves(&facts) {
@@ -111,7 +169,7 @@
                  }
              }
          }
-@@ -5954,27 +5990,9 @@
+@@ -6020,27 +6114,9 @@
          // when its result is unused. Only exact lengths give a lower
          // bound here. Keep the arithmetic check as a proof dependency.
          if let crate::SequenceBound::Exact(len) = bound {
