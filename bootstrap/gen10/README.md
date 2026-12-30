@@ -1572,3 +1572,25 @@ the Gen-10 executable, Service `ca3360e`, the explicit-arm Service baseline
 lifecycle module with appended probes for all nine phases and fourteen
 decisions. The baseline supplies the independent verdicts and original
 lifecycle corpus.
+
+### Numerics P-019 and exact literal dimensions
+
+In the Gen-10 Profile 0.19 bootstrap, a generic parameter in an exact
+array position can be inferred from a list or a literal repeat count.
+For example, `take_sum([1.0, 2.0], 1)` infers N = 2. The compiler walks
+nested literals without expanding repeats. It solves the dimensions
+alongside constraints from typed arguments, then checks each element
+against the resulting signature.
+
+An actual length cannot determine an `up_to N` capacity. An untyped
+literal alone also cannot choose a generic element type. Ambiguous
+dimensions, conflicting rows and missing types retain MNE220. Zero and
+over-limit counts supply no Nat constraint. Earlier profiles retain
+their existing behavior.
+
+Run `python3 bootstrap/gen10/check_literal_dimensions.py /path/to/mncs /path/to/mncs-numerics`
+with Numerics at `1ac49c1d0ff200e6bc9ce732973537a4bb6af72f`. The
+original 0.16 reproducer must still report MNE183. Changing only its
+profile to 0.19 must return the exact binary64 bits for 1.0 on all five
+backends. The checker includes the 4096-element limit, nested arrays,
+typed fallback arguments and negative cases.

@@ -58,3 +58,61 @@
                          return true;
                      }
                  }
+--- a/crates/mncs-compiler/src/frontend.rs
++++ b/crates/mncs-compiler/src/frontend.rs
+@@ -13102,15 +13102,16 @@
+         let mut nats: BTreeMap<String, Vec<InferredNat>> = BTreeMap::new();
+         let mut types: BTreeMap<String, Vec<InferredTy>> = BTreeMap::new();
+         for (declared, source_argument) in signature.inputs.iter().zip(arguments) {
+-            // A literal needs the solved element type and capacity. Let
+-            // typed arguments constrain them, then check the literal in
+-            // the ordinary argument pass, regardless of argument order.
++            // A literal supplies exact dimensions without elaborating its
++            // elements. The ordinary pass still checks all elements against
++            // the solved signature, including contextual numeric literals.
+             if self.profile_at_least(mncs_syntax::SOURCE_PROFILE_VERSION_0_19)
+                 && matches!(
+                     source_argument,
+                     AstExpr::SequenceLiteral { .. } | AstExpr::SequenceRepeat { .. }
+                 )
+             {
++                collect_literal_dimensions(declared, source_argument, &mut nats);
+                 continue;
+             }
+             let Some(binding) = self.elaborate_expr(source_argument, None, env, diagnostics) else {
+@@ -13827,6 +13828,35 @@
+     Forward(String),
+ }
+
++/// A literal length determines an exact dimension, never an up_to
++/// capacity. Walk only the written syntax, even for nested repeats.
++/// A missing element type still requires a separate typed constraint.
++fn collect_literal_dimensions(
++    declared: &BodyType,
++    expr: &AstExpr,
++    nats: &mut BTreeMap<String, Vec<InferredNat>>,
++) {
++    let BodyType::Sequence { element, bound } = declared else { return };
++    let length = match expr {
++        AstExpr::SequenceLiteral { elements, .. } => {
++            for item in elements {
++                collect_literal_dimensions(element, item, nats);
++            }
++            u32::try_from(elements.len()).ok()
++        }
++        AstExpr::SequenceRepeat { element: item, count, .. } => {
++            collect_literal_dimensions(element, item, nats);
++            count.text.parse::<u32>().ok()
++        }
++        _ => return,
++    };
++    if let (mncs_model::SequenceBound::Param(name), Some(n)) = (bound, length) {
++        if (1..=mncs_model::MODEL_MAX_SEQUENCE_BOUND).contains(&n) {
++            nats.entry(name.clone()).or_default().push(InferredNat::Value(n));
++        }
++    }
++}
++
+ /// Collect Nat/type constraints by walking declared and actual types in
+ /// lockstep. Sequences recurse structurally; a direct generic position
+ /// pins its parameter; exact bounds and view capacities constrain their
