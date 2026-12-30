@@ -58,6 +58,8 @@ jobs:
         working-directory: bootstrap
         run: |
           set -eo pipefail
+          cargo test --locked -p mncs-codegen --lib jit_empty_view_requires_an_installed_arena |
+            grep -F "test result: ok. 1 passed; 0 failed; 0 ignored;"
           cargo test --locked -p mncs-codegen --lib concurrent_call_files_are_private_and_scoped |
             grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;'
       - name: Exercise concurrent cold builds
@@ -207,6 +209,8 @@ jobs:
         run: python3 compiler/bootstrap/gen10/check_selected_suffix.py bootstrap/target/debug/mncs
       - name: Verify helper-derived copy bounds and live traps
         run: python3 compiler/bootstrap/gen10/check_clamped_copy.py bootstrap/target/debug/mncs
+      - name: Verify guarded copy windows and empty return views
+        run: python3 compiler/bootstrap/gen10/check_guarded_copy.py bootstrap/target/debug/mncs
       - name: Compare bounded grid lookup with all-pairs neighborhoods
         run: python3 compiler/bootstrap/gen10/check_grid.py bootstrap/target/debug/mncs
       - name: Verify checked arithmetic and derived sequence offsets on five backends

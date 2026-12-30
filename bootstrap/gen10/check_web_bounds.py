@@ -49,3 +49,11 @@ append = [r for r in report["obligations"] if ":web.parser.v1::stage_append::" i
 if len(append) != 1 or append[0]["status"] != "UNKNOWN" or not append[0].get("fallback"):
     raise SystemExit(("lost stage_append destination check", append))
 print("Verified Web build_chunk subtraction and copy, retained stage_append check")
+
+source = Path(web) / "src/web/encode.mncs"
+report = json.loads(subprocess.check_output([cli, "obligations", source], timeout=120))
+[emit] = [r for r in report["obligations"] if ":web.encode.v1::emit_span::" in r["subject"]
+          and ":sequence-copy-bounds:" in r["identity"]]
+if emit["status"] != "PASS" or emit["freshness"] != "current" or emit.get("fallback"):
+    raise SystemExit(("unproved Web encoder copy", emit))
+print("Verified Web emit_span source and destination windows")

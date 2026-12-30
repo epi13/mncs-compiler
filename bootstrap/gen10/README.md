@@ -585,6 +585,46 @@ backend and a changed-helper control. The cases include a wrong select
 arm, inconsistent constants, wrapping subtraction, shifted source,
 insufficient destination and another view with the same capacity.
 
+### Guarded copy windows and empty views
+
+Web's `emit_span` limits a copy by both remaining source length and
+destination space. The verifier follows up to 32 local operands of nested
+unsigned minima. A wrapping difference supplies a window only when a
+dominating comparison rules out underflow on the same stable operands.
+Each window needs its own evidence. In Index's `slice_raw_line`, a
+successful copy into an exact array also establishes that its count
+fits a prefix view of the result. This later proof retains the copy
+as a dependency even when the copy itself still needs a runtime check.
+
+Run `python3 bootstrap/gen10/check_guarded_copy.py CLI` for seven guard
+mutations and 984 cases per backend. These include empty views with
+empty input storage. The Cranelift JIT now passes an installed empty
+arena to the result decoder. An absent arena, an attempted nonempty
+read from zero bytes and a length above capacity still fail.
+
+The Web bounds command above checks the encoder. To replay Index at
+`a2c1d433f8912b00b611e2de324482f91f506b20` with Stdlib
+`6006ca2dd34b58bb40a0d4ee2b78bc23cc71addc`, set `CLI`, `INDEX` and
+`STDLIB` to absolute paths. Stage the three unchanged sources under
+their module names. All three obligations for `slice_raw_line` must pass.
+
+```bash
+lib=$(mktemp -d)
+mkdir -p "$lib/mncs/index/native"
+cp "$INDEX/src/extract.mncs" "$lib/mncs/index/"
+cp "$INDEX/src/native/"{encoding,declarations}.mncs "$lib/mncs/index/native/"
+MNCS_LIBRARY_PATH="$lib:$STDLIB/library" "$CLI" obligations \
+  "$lib/mncs/index/native/declarations.mncs" > "$lib/report.json"
+python3 - "$lib/report.json" <<'PYTHON'
+import json, sys
+rows = [r for r in json.load(open(sys.argv[1]))["obligations"]
+        if ":mncs.index.native.declarations.v1::slice_raw_line::" in r["subject"]]
+assert sorted(r["identity"].split(":")[4] for r in rows) == [
+    "integer-overflow", "sequence-copy-bounds", "view-range-valid"]
+assert all(r["status"] == "PASS" and not r.get("fallback") for r in rows)
+PYTHON
+```
+
 ### Guards in converted applications
 
 For a division or remainder, the verifier searches for paths that reach

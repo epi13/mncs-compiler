@@ -1,0 +1,34 @@
+mncs 0.19;
+module proofs.guarded_copy;
+
+fn line(a: [u64; up_to 8], i: u64, end: u64) -> (result: [u64; up_to 8]) {
+    if i >= end || end > a.len { return []; } else {}
+    let count: u64 = end -% i;
+    let dst: [u64; 8] = [0; 8];
+    let moved: [u64; 8] = copy_span(dst, 0, a, i, count);
+    return moved[0..count];
+}
+
+fn window(a: [u64; up_to 8], i: u64, limit: u64, at: u64, n: u64) -> (result: [u64; 4]) {
+    let dst: [u64; 4] = [0; 4];
+    if at >= 4 { return dst; } else {}
+    let end: u64 = select(limit <= a.len, limit, a.len);
+    if i >= end { return dst; } else {}
+    let room: u64 = end -% i;
+    let space: u64 = 4 -% at;
+    let take: u64 = select(n <= room, n, room);
+    let size: u64 = select(take <= space, take, space);
+    return copy_span(dst, at, a, i, size);
+}
+
+fn after(a: [u64; up_to 8], n: u64) -> (result: [u64; up_to 4]) {
+    let dst: [u64; 4] = [0; 4];
+    let moved: [u64; 4] = copy_span(dst, 1, a, 0, n);
+    return moved[0..n];
+}
+
+fn different(a: [u64; up_to 8], n: u64, m: u64) -> (result: [u64; up_to 4]) {
+    let dst: [u64; 4] = [0; 4];
+    let moved: [u64; 4] = copy_span(dst, 1, a, 0, n);
+    return moved[0..m];
+}

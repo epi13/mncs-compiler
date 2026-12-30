@@ -1,9 +1,28 @@
 --- a/crates/mncs-model/src/obligations.rs
 +++ b/crates/mncs-model/src/obligations.rs
-@@ -5956,6 +5956,65 @@
+@@ -5956,6 +5956,72 @@
      None
  }
 
++fn unsigned_minimum(
++    block: &crate::BodyBlock, condition: &String, yes: &String, no: &String,
++) -> Option<()> {
++    use BodyOperationKind::*;
++    let test = defining_op(block, condition)?;
++    let (IntegerCompare { predicate, operand_type }, [a, b]) =
++        (&test.kind, test.operands.as_slice()) else { return None };
++    if operand_type.signed || operand_type.bits != 64 { return None; }
++    let equivalent = |x: &String, y: &String| x == y || matches!(
++        (defining_op(block, x), defining_op(block, y)),
++        (Some(l), Some(r)) if matches!(l.kind, Constant { .. }) && l.kind == r.kind);
++    let minimum = match predicate.as_str() {
++        "lt" | "le" => equivalent(a, yes) && equivalent(b, no),
++        "gt" | "ge" => equivalent(a, no) && equivalent(b, yes),
++        _ => false,
++    };
++    minimum.then_some(())
++}
++
 +// Collect upper bounds of a returned tree of unsigned minima. Bind formal
 +// parameters by position only after resolving the exact callee identity.
 +// Each leaf is independently an upper bound, including on equal inputs.
@@ -39,19 +58,7 @@
 +                limit = Some(limit.unwrap_or(*value).min(*value));
 +            }
 +            (Select { .. }, [condition, yes, no]) => {
-+                let test = defining_op(block, condition)?;
-+                let (IntegerCompare { predicate, operand_type }, [a, b]) =
-+                    (&test.kind, test.operands.as_slice()) else { return None };
-+                if operand_type.signed || operand_type.bits != 64 { return None; }
-+                let equivalent = |x: &String, y: &String| x == y || matches!(
-+                    (defining_op(block, x), defining_op(block, y)),
-+                    (Some(l), Some(r)) if matches!(l.kind, Constant { .. }) && l.kind == r.kind);
-+                let minimum = match predicate.as_str() {
-+                    "lt" | "le" => equivalent(a, yes) && equivalent(b, no),
-+                    "gt" | "ge" => equivalent(a, no) && equivalent(b, yes),
-+                    _ => false,
-+                };
-+                if !minimum { return None; }
++                unsigned_minimum(block, condition, yes, no)?;
 +                pending.extend([yes, no]);
 +            }
 +            _ => return None,
@@ -66,7 +73,36 @@
  // A branch edge is a usable premise only when cutting it makes the use
  // unreachable. Only compare loop-invariant keys across blocks. In particular,
  // a block parameter may change on a backedge even when its SSA name does not.
-@@ -6682,14 +6741,30 @@
+@@ -6035,6 +6101,28 @@
+         }
+     }
+     let def = |id: &String| defs.get(id).copied();
++    // After a successful copy into an exact array the count cannot
++    // exceed its length, even when the destination offset is nonzero.
++    // Keep the copy obligation independent and require its actual result.
++    if let (ViewConstruct { view_bound: crate::SequenceBound::UpTo(cap), .. },
++            crate::SequenceBound::Exact(size), [base, lo, hi]) =
++        (&access.kind, bound, access.operands.as_slice())
++    {
++        if size <= cap {
++            if let (Some(copy), Some(zero)) = (defining_op(use_block, base), defining_op(use_block, lo)) {
++                if matches!(&copy.kind, SequenceCopy { dst_bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, .. }
++                    if dst_bound == bound)
++                    && matches!(copy.operands.as_slice(), [dst, _, _, _, n]
++                        if n == hi && sequences.get(dst) == Some(bound))
++                    && matches!(&zero.kind, Constant { value: 0, ty } if is_unsigned_u64(ty))
++                    && use_block.operations[..operation_index].iter().any(|v| std::ptr::eq(v, copy))
++                {
++                    return Some(vec![copy.identity(namespace, function, &use_block.id),
++                        zero.identity(namespace, function, &use_block.id)]);
++                }
++            }
++        }
++    }
+     // Only the current index uses facts from the use site. A literal
+     // earlier slot is stable even across loop visits. Any successful
+     // unsigned access establishes a lower bound of one on length.
+@@ -6682,19 +6770,73 @@
              };
              fits(a, b) || fits(b, a)
          };
@@ -87,6 +123,44 @@
 +            evidence.push(call.identity(namespace, function, &use_block.id));
 +            evidence.extend(ids);
 +        }
++        // A local minimum fits every one of its leaves. For wrapping
++        // differences require a dominating no-underflow guard on stable
++        // operands. A capacity is never a lower bound on a live source.
++        let mut fits_destination = false;
++        let mut pending = vec![count];
++        let mut visited = BTreeSet::new();
++        while let Some(id) = pending.pop() {
++            if !visited.insert(id) { continue; }
++            if visited.len() > 32 { break; }
++            let Some(op) = defining_op(use_block, id) else { continue };
++            if !use_block.operations[..operation_index].iter().any(|v| std::ptr::eq(v, op)) { continue; }
++            match (&op.kind, op.operands.as_slice()) {
++                (Select { .. }, [condition, yes, no])
++                    if unsigned_minimum(use_block, condition, yes, no).is_some() => {
++                    pending.extend([yes, no]);
++                }
++                (Integer { operator, operand_type, intent }, [end, removed])
++                    if operator == "sub" && !operand_type.signed && operand_type.bits == 64 => {
++                    let literal = constant(end);
++                    let stable_end = invariant(end) || literal.is_some()
++                        || (invariant(sequence) && capped(end));
++                    let guarded = stable_end && guards.iter().any(|&(a, b, _)|
++                        same(a, removed) && (b == end || same(b, end)
++                            || (literal.is_some() && constant(b) == literal)));
++                    if !matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping)
++                        && !(matches!(intent, crate::ArithmeticIntent::Wrapping) && guarded) { continue; }
++                    if identical(removed, start) && invariant(sequence)
++                        && (capped(end) || (invariant(end) && guards.iter().any(|&(a, b, _)|
++                            same(a, end) && length(b)))) {
++                        clamped = true;
++                    }
++                    if identical(removed, offset) && literal.is_some_and(|n| i128::from(n) <= i128::from(*cap)) {
++                        fits_destination = true;
++                    }
++                }
++                _ => {}
++            }
++        }
 +        let fits_source = clamped || exact_suffix() == Some(true)
              || complements(start, count, source_limit);
          let source_cap = match bound {
@@ -99,7 +173,13 @@
              (Some(a), Some(b)) => a.min(b),
              (a, b) => a.or(b)?,
          };
-@@ -7352,7 +7427,21 @@
+         sequences.get(dst) == Some(&crate::SequenceBound::Exact(*cap))
+-            && (complements(offset, count, i128::from(*cap))
++            && (fits_destination || complements(offset, count, i128::from(*cap))
+                 || upper(offset)?.checked_add(count_max)? <= i128::from(*cap))
+             && (fits_source || upper(start)?.checked_add(count_max)? <= source_limit)
+     } else if let ViewConstruct { view_bound, .. } = &access.kind {
+@@ -7352,7 +7494,21 @@
      if blocks.len() != body.blocks.len() {
          return None;
      }
@@ -122,7 +202,7 @@
      if operator == "add" {
          // lo + floor((hi - lo) / d) <= hi for d >= 1. The inequality
          // is strict for a positive span and d >= 2, leaving room for one.
-@@ -7431,6 +7520,19 @@
+@@ -7431,6 +7587,19 @@
      if let Some(proof) = direct(use_block, x, y) {
          return Some(proof);
      }
@@ -142,7 +222,7 @@
      // An immutable ceiling survives loop visits. Check each relation at
      // the definition consuming it, never using a later edge retroactively.
      if !body.parameters.iter().any(|p| &p.id == x) {
-@@ -7495,7 +7597,7 @@
+@@ -7495,7 +7664,7 @@
          let block = *blocks.get(id)?;
          evidence.insert(crate::identity::block_id(namespace, function, id));
          for op in &block.operations {
@@ -151,3 +231,47 @@
                  evidence.insert(op.identity(namespace, function, id));
              }
          }
+--- a/crates/mncs-codegen/src/cranelift_backend.rs
++++ b/crates/mncs-codegen/src/cranelift_backend.rs
+@@ -6359,9 +6359,11 @@
+         crate::support::decode_native_observation_bytes(
+             output_contract,
+             status,
+             value,
+-            (!arena.is_empty()).then_some(arena.as_slice()),
++            // An installed zero-byte arena can carry a zero-length view.
++            // ArenaReader still checks every actual field access.
++            Some(arena.as_slice()),
+             composite_contracts,
+         )
+     })
+ }
+@@ -6987,8 +6989,28 @@
+     }
+ }
+
+ #[cfg(test)]
++#[test]
++fn jit_empty_view_requires_an_installed_arena() {
++    let contract = mncs_model::BackendValueContract::View {
++        semantic_type: "[bool; up_to 1]".to_owned(),
++        element: mncs_model::BodyType::Bool.into(),
++        capacity: 1,
++    };
++    with_jit_arena(|arena| arena.clear());
++    let decode = |length, installed| decode_jit_observation(
++        Some(&contract), ExecutionStatus::Returned,
++        i128::from(crate::composite::pack_view(0, length)), installed, &BTreeMap::new(),
++    );
++    assert!(matches!(decode(0, true).unwrap().as_slice(),
++        [mncs_model::ExecutionValue::Sequence { values }] if values.is_empty()));
++    assert!(decode(0, false).is_err());
++    assert!(decode(1, true).is_err());
++    assert!(decode(2, true).is_err());
++}
++
++#[cfg(test)]
+ mod arena_configuration_tests {
+     use super::cranelift_configuration;
+
+     #[test]
