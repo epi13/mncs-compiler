@@ -978,7 +978,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2859,4079 @@
+@@ -2248,3 +2859,4093 @@
          );
      }
  }
@@ -4294,8 +4294,8 @@
 +                .any(|&(a, b, _)| endpoint(start, a) && endpoint(end, b));
 +        // A view's static capacity never supplies a lower bound on its
 +        // actual length. Only a matching length read or guard can do so.
-+        // min(a.len, b.len) fits either source. Bind both of the selected
-+        // lengths to the comparison and to the same block visit.
++        // A selected minimum fits both operands. Match repeated reads
++        // within this block visit, including separately emitted literals.
 +        let local_length = |id: &String| {
 +            let op = defining_op(use_block, id)?;
 +            let (SequenceLength { bound: b }, [src]) = (&op.kind, op.operands.as_slice()) else {
@@ -4309,17 +4309,31 @@
 +                return None;
 +            };
 +            defining_op(use_block, c)?;
-+            let ("lt" | "le", a, b) = compare(c)? else {
++            let (predicate, a, b) = compare(c)?;
++            let (left, right) = match predicate {
++                "lt" | "le" => (a, b),
++                "gt" | "ge" => (b, a),
++                _ => return None,
++            };
++            let matches_arm = |arg: &String, arm: &String| {
++                arg == arm
++                    || local_length(arg).is_some_and(|src| local_length(arm) == Some(src))
++                    || constant(arg).is_some_and(|n| constant(arm) == Some(n))
++            };
++            if !matches_arm(left, x) || !matches_arm(right, y) {
++                return None;
++            }
++            let other = if local_length(left) == Some(sequence) {
++                right
++            } else if local_length(right) == Some(sequence) {
++                left
++            } else {
 +                return None;
 +            };
-+            let left = local_length(a)?;
-+            let right = local_length(b)?;
-+            Some(
-+                local_length(x)? == left
-+                    && local_length(y)? == right
-+                    && (left == sequence || right == sequence),
-+            )
++            Some(interval(other)?.1)
 +        };
++        let clipped = minimum();
++        let max_end = clipped.map_or(max_end, |limit| max_end.min(limit));
 +        let in_source = matches!(bound,Exact(n) if max_end <= i128::from(*n))
 +            || (invariant(sequence) && max_end <= minimum_length)
 +            || max_end == 0
@@ -4330,7 +4344,7 @@
 +            // A strict index bound leaves room for one more element.
 +            || (invariant(sequence) && matches!(add(end), Some((i, one))
 +                if constant(one) == Some(1) && below(i)))
-+            || minimum() == Some(true);
++            || clipped.is_some();
 +        let fits = match view_bound {
 +            UpTo(n) => max_end - lo <= i128::from(*n) || bound.ceiling() <= *n,
 +            UpToParam(name) => bound.generic_param_name() == Some(name.as_str()),

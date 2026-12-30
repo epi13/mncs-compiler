@@ -705,8 +705,12 @@ all six predicates, four widths, joins and a stale loop guard.
 For a slice [start..end], the Stage-0 obligation pass checks endpoint
 order, end against actual source length, and span against result capacity.
 An exact array provides its length. A bounded view provides only a ceiling.
-A matching actual length, a mandatory comparison, or the minimum of two
-matching lengths can prove a view endpoint. A symbolic capacity must come
+A matching actual length, a mandatory comparison, or the minimum of the
+live length and a u64 limit can prove a view endpoint. For example,
+`select(a.len < 3, a.len, 3)` proves both the source and destination
+bounds of a prefix with capacity three. The comparison and both selected
+arms must agree within the same block visit. A different sequence or a
+larger limit can leave the obligation UNKNOWN. A symbolic capacity must come
 from the same source Nat. A subsequent narrowing has its own obligation
 and can use the span of a successful same-block construction.
 
