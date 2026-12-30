@@ -1658,7 +1658,7 @@ Run the following from the compiler root with Store at
 python3 bootstrap/gen10/check_family_views.py /path/to/mncs /path/to/mncs-store /path/to/mncs-web
 ```
 
-The release build of compiler `eac0874` passed 352 cases per backend on
+The release build passed 352 cases per backend on
 research bytecode, C11, LLVM IR, Cranelift and portable WASM MVP. The
 Commons identifiers below refer to the records at `23c2121`.
 
@@ -1682,14 +1682,36 @@ functions and an independent encoding for zero-filled and high-byte inputs.
 
 The [digest and verification functions](store_tail_digest.mncs.inc) join
 that fixture and the generic padding predicate in one module. With
-`--grant-crypto store_chunk`, research bytecode passed 160 cases across
+`--grant-crypto store_chunk`, research bytecode and portable WASM each passed 160 cases across
 all five operations, including Store's original width-specific counterparts.
 The checker binds Store's digest comparison locally and checks SHA-256
 against Python hashlib. A modified tag, version, reserved byte or length
 must fail even with a matching digest. A changed payload must fail with
 the old digest. Both ungranted calls were refused.
 
-C11, LLVM IR, Cranelift and portable WASM MVP executed the padding predicate
+C11, LLVM IR and Cranelift executed the padding predicate
 in the mixed module but reported digest and verification as unsupported.
-The gate accepts future support only with exact results. Native crypto
-HostCall lowering and Store's retirement of its dispatch table remain open.
+The gate accepts future support only with exact results. Digest imports for those three backends and retirement of Store's dispatch
+table remain open.
+
+### Portable WASM digest import
+
+The Gen-10 WASM interpreter implements `sha256_digest` using the sha2 crate.
+Each call site imports an `(i64) -> i64` function from `mncs`. Its name is
+`sha256_digest:` followed by a JSON pair containing the capability and
+operation identity. Sorted names determine the import indices. The module
+contains no grant. A caller must supply the matching capability on each
+request under Record or Realize policy. External engines would have to
+implement the same import and arena conventions.
+
+The operand is a packed byte-view descriptor. Bit 63 selects eight-byte
+cells for exact arrays and their slices. A clear marker selects packed
+bytes. Only the live length is read, up to 64 bytes. The result is a
+fresh packed 32-byte view in the checked arena. A successful call records
+one effect with the call site, capability and `crypto:sha256` provenance.
+Other host operations retain their own admission rules.
+
+Run `python3 bootstrap/gen10/check_wasm_digest.py /path/to/mncs` to check
+all lengths from zero through 64, odd offsets, exact arrays, chained hashes,
+the 65-byte refusal and missing or mismatched authority against independent
+digest bytes and expected effects.

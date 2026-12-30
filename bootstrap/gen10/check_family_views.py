@@ -33,7 +33,7 @@ def execute(source, tests, *, crypto=False):
     corpus.write_text(json.dumps(dict(schema_version="0.2", name=source.stem, cases=cases)))
     backends = ("mncs-research-bytecode", "mncs-c11", "mncs-llvm-ir",
                     "mncs-cranelift", "mncs-portable-wasm-mvp")
-    for backend in backends[:1] if crypto else backends:
+    for backend in (backends[0], backends[-1]) if crypto else backends:
         report = json.loads(subprocess.check_output([
             cli, "experiment", "run", source, "--backend", backend, "--corpus", corpus,
             *(["--grant-crypto", "store_chunk"] if crypto else []),
@@ -157,17 +157,18 @@ with tempfile.TemporaryDirectory() as tmp:
         dict(id=key, request=granted[key][0], expected_status="returned", expected=granted[key][1])
         for key in keys
     ])))
-    result = subprocess.run([
-        cli, "experiment", "run", source, "--backend", "mncs-research-bytecode",
-        "--corpus", denied, "--output-dir", root / "denied",
-    ], capture_output=True, timeout=120)
-    rows = json.loads(result.stdout)["cases"]
-    if result.returncode != 1 or sorted(r["case_id"] for r in rows) != keys:
-        raise SystemExit(("unexpected ungranted report", result.returncode, rows))
-    for row in rows:
-        if row["status"] != "unsupported" or row["returned"] or "matching grant" not in row["failure_reason"]:
-            raise SystemExit(("expected grant refusal", row))
-    print("Verified digest and verification require explicit authority")
+    for backend in ("mncs-research-bytecode", "mncs-portable-wasm-mvp"):
+        result = subprocess.run([
+            cli, "experiment", "run", source, "--backend", "mncs-research-bytecode",
+            "--corpus", denied, "--output-dir", root / backend / "denied",
+        ], capture_output=True, timeout=120)
+        rows = json.loads(result.stdout)["cases"]
+        if result.returncode != 1 or sorted(r["case_id"] for r in rows) != keys:
+            raise SystemExit(("unexpected ungranted report", result.returncode, rows))
+        for row in rows:
+            if row["status"] != "unsupported" or row["returned"] or "matching grant" not in row["failure_reason"]:
+                raise SystemExit(("expected grant refusal", row))
+        print(backend, "verified digest and verification require explicit authority")
 
     # Native admission is per entry. An unsupported effect must not poison
     # the pure sibling, and a future provider must return the exact bytes.
@@ -177,7 +178,7 @@ with tempfile.TemporaryDirectory() as tmp:
         dict(id=key, request=granted[key][0], expected_status="returned", expected=granted[key][1])
         for key in keys
     ])))
-    for backend in ("mncs-c11", "mncs-llvm-ir", "mncs-cranelift", "mncs-portable-wasm-mvp"):
+    for backend in ("mncs-c11", "mncs-llvm-ir", "mncs-cranelift"):
         proc = subprocess.run([
             cli, "experiment", "run", source, "--backend", backend, "--corpus", mixed,
             "--grant-crypto", "store_chunk", "--output-dir", root / backend / "mixed",

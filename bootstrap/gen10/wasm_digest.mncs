@@ -1,0 +1,33 @@
+mncs 0.16;
+module proof.wasm_digest;
+
+fn packed(bytes: [byte; up_to 65]) -> (result: [byte; up_to 64])
+    capability audit
+    effect sha256_digest authorized_by audit
+{
+    return sha256_digest(bytes);
+}
+
+fn odd(bytes: [byte; up_to 65]) -> (result: [byte; up_to 64])
+    capability audit
+    effect sha256_digest authorized_by audit
+{
+    let part: [byte; up_to 64] = bytes[1..bytes.len];
+    return sha256_digest(part);
+}
+
+fn exact(bytes: [byte; 64]) -> (result: [byte; up_to 64])
+    capability audit
+    effect sha256_digest authorized_by audit
+{
+    return sha256_digest(bytes);
+}
+
+fn twice(bytes: [byte; 65]) -> (result: [byte; up_to 64])
+    capability audit
+    effect sha256_digest authorized_by audit
+{
+    let part: [byte; up_to 64] = bytes[1..65];
+    let first: [byte; up_to 64] = sha256_digest(part);
+    return sha256_digest(first);
+}

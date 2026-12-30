@@ -1,0 +1,492 @@
+--- a/crates/mncs-codegen/src/lib.rs
++++ b/crates/mncs-codegen/src/lib.rs
+@@ -40,7 +40,7 @@
+
+ use crate::lower::lower_module;
+ use crate::support::{function_value_contracts, validate_realizable_ssa};
+-use crate::wasm::{decode_module, encode_module, execute_function_typed, WASM_MAGIC, WASM_VERSION};
++use crate::wasm::{decode_module, encode_module, execute_with_host, WASM_MAGIC, WASM_VERSION};
+
+ pub const PORTABLE_WASM_FORMAT: &str = "application/wasm; mncs-portable-wasm-mvp-0.1";
+ pub const PORTABLE_WASM_ARTIFACT_KIND: &str = "wasm_module";
+@@ -1723,7 +1723,7 @@
+             return result;
+         }
+     };
+-    match execute_function_typed(
++    match execute_with_host(
+         module,
+         &entry,
+         &request.arguments,
+@@ -1731,6 +1731,7 @@
+         &result_tys,
+         request.step_budget,
+         entry_depth,
++        Some((request, &mut result.effects)),
+     ) {
+         Ok(outcome) => {
+             result.steps = outcome.steps;
+--- a/crates/mncs-codegen/src/lower.rs
++++ b/crates/mncs-codegen/src/lower.rs
+@@ -1910,12 +1910,12 @@
+     let mut functions = Vec::new();
+     let mut exports = Vec::new();
+     let mut unsupported = Vec::new();
+-    // Trigonometry imports come first in index space (`0..imports.len()`),
++    // Typed imports come first in index space (`0..imports.len()`),
+     // so every defined-function index shifts by the import count. The set
+     // is fixed up front by scanning the whole module: deterministic and
+     // independent of lowering order.
+-    let trig_imports = trig_import_list(ssa);
+-    let import_shift = trig_imports.len() as u32;
++    let host_imports = host_import_list(ssa);
++    let import_shift = host_imports.len() as u32;
+     let function_indices = ssa
+         .functions
+         .iter()
+@@ -1995,7 +1995,7 @@
+             Ok((layout, plan)) => lower_function(
+                 function,
+                 name,
+-                &trig_imports,
++                &host_imports,
+                 &composites,
+                 layout,
+                 plan,
+@@ -2090,13 +2090,13 @@
+     }
+     unsupported.extend(refused.into_values());
+     unsupported.sort();
+-    let imports = trig_imports
++    let imports = host_imports
+         .iter()
+         .map(|name| WasmImport {
+             module: "mncs".to_owned(),
+             name: name.clone(),
+-            params: vec![ValType::F64],
+-            results: vec![ValType::F64],
++            params: vec![import_type(name)],
++            results: vec![import_type(name)],
+         })
+         .collect::<Vec<_>>();
+     // Per-entrypoint admission: the module materializes whenever at least
+@@ -2150,15 +2150,45 @@
+     }
+ }
+
+-/// Sorted trigonometry imports used anywhere in the module (Profile
++fn import_type(name: &str) -> ValType {
++    if name.starts_with("sha256_digest:") {
++        ValType::I64
++    } else {
++        ValType::F64
++    }
++}
++
++fn digest_import(instruction: &mncs_model::SsaInstruction) -> Option<String> {
++    let SsaInstructionKind::HostCall {
++        capability,
++        operation,
++    } = &instruction.kind
++    else {
++        return None;
++    };
++    if operation != "sha256_digest" || capability.is_empty() {
++        return None;
++    }
++    let site = instruction
++        .semantic_identity
++        .as_ref()
++        .unwrap_or(&instruction.identity);
++    let metadata = serde_json::to_string(&(capability, site.as_str())).ok()?;
++    Some(format!("sha256_digest:{metadata}"))
++}
++
++/// Sorted host imports used anywhere in the module (Profile
+ /// 0.12). Fixed up front so import indices are deterministic and
+ /// independent of lowering order; defined-function indices shift by the
+ /// import count.
+-fn trig_import_list(ssa: &SsaModule) -> Vec<String> {
++fn host_import_list(ssa: &SsaModule) -> Vec<String> {
+     let mut names = BTreeSet::new();
+     for function in &ssa.functions {
+         for block in &function.blocks {
+             for instruction in &block.instructions {
++                if let Some(name) = digest_import(instruction) {
++                    names.insert(name);
++                }
+                 if let SsaInstructionKind::FloatIntrinsic { function } = &instruction.kind {
+                     // `neg` lowers to inline `F64Neg`, never to a host
+                     // call: importing it would declare a `mncs.neg` the
+@@ -2302,7 +2332,7 @@
+ fn lower_function(
+     function: &SsaFunction,
+     name: String,
+-    trig_imports: &[String],
++    host_imports: &[String],
+     composites: &CompositeInfo,
+     layout: &FunctionLayout,
+     plan: &RegionPlan,
+@@ -2383,7 +2413,53 @@
+             body.push(Instr::End);
+         }
+         for instruction in &block.instructions {
+-            lower_instruction(layout, instruction, &mut body, trig_imports, composites)?;
++            if let Some(name) = digest_import(instruction) {
++                use mncs_model::SequenceBound;
++                let ([input], [output]) = (
++                    instruction.inputs.as_slice(),
++                    instruction.outputs.as_slice(),
++                ) else {
++                    return Err("digest requires one operand and one result".into());
++                };
++                let source = function
++                    .inputs
++                    .iter()
++                    .chain(function.blocks.iter().flat_map(|b| {
++                        b.parameters
++                            .iter()
++                            .chain(b.instructions.iter().flat_map(|i| &i.outputs))
++                    }))
++                    .find(|v| &v.identity == input)
++                    .ok_or("missing digest operand")?;
++                let BodyType::Sequence { element, bound } = &source.ty else {
++                    return Err("digest requires a byte sequence".into());
++                };
++                if **element != BodyType::Byte
++                    || !matches!(&output.ty,
++                    BodyType::Sequence { element, bound: SequenceBound::UpTo(64) }
++                    if **element == BodyType::Byte)
++                {
++                    return Err("invalid digest byte contract".into());
++                }
++                body.push(Instr::LocalGet(local(layout, input)?));
++                match bound {
++                    SequenceBound::Exact(n) => {
++                        body.push(Instr::I64ExtendI32U);
++                        let bits = crate::composite::VIEW_CELL_MARKER | (u64::from(*n) << 32);
++                        body.push(Instr::I64Const(bits as i64));
++                        body.push(Instr::I64Or);
++                    }
++                    SequenceBound::UpTo(_) => {}
++                    _ => return Err("unspecialized digest operand".into()),
++                }
++                let index = host_imports
++                    .binary_search(&name)
++                    .map_err(|_| "missing digest import")?;
++                body.push(Instr::Call(index as u32));
++                body.push(Instr::LocalSet(dest_local(layout, instruction)?));
++                continue;
++            }
++            lower_instruction(layout, instruction, &mut body, host_imports, composites)?;
+         }
+         lower_terminator(
+             layout,
+@@ -2480,7 +2556,7 @@
+     layout: &FunctionLayout,
+     instruction: &mncs_model::SsaInstruction,
+     body: &mut Vec<Instr>,
+-    trig_imports: &[String],
++    host_imports: &[String],
+     composites: &CompositeInfo,
+ ) -> Result<(), String> {
+     match &instruction.kind {
+@@ -2663,14 +2739,14 @@
+             emit_finite_guard(body, src);
+             body.push(Instr::LocalGet(src));
+             // `neg` lowers inline (exact IEEE-754 negation needs no host
+-            // call), so it is excluded from `trig_import_list`. The
++            // call), so it is excluded from `host_import_list`. The
+             // result of negating a finite input is finite: no result
+             // guard, unlike the transcendental pair.
+             if function == "neg" {
+                 body.push(Instr::F64Neg);
+                 body.push(Instr::LocalSet(dest));
+             } else {
+-                let import = trig_imports
++                let import = host_imports
+                     .iter()
+                     .position(|import| import == function)
+                     .ok_or_else(|| format!("float intrinsic {function} was not imported"))?;
+--- a/crates/mncs-codegen/src/wasm.rs
++++ b/crates/mncs-codegen/src/wasm.rs
+@@ -1,7 +1,7 @@
+ //! A bounded WebAssembly MVP encoder and interpreter.
+ //!
+ //! This is a research execution envelope for the supported integer/control-flow
+-//! subset. It is not a general WASM engine and does not import host functions.
++//! subset. It accepts only the explicitly supported MNCS imports.
+
+ use std::collections::BTreeMap;
+
+@@ -179,18 +179,13 @@
+     pub functions: Vec<WasmFunction>,
+     pub memory: Option<WasmMemory>,
+     pub globals: Vec<WasmGlobal>,
+-    /// Host function imports (Profile 0.12 trigonometry). Indices
++    /// Typed host function imports. Indices
+     /// `0..imports.len()` are the imports; defined functions follow.
+-    /// Empty for every pre-trig module, which keeps all existing index
+-    /// arithmetic unchanged.
+     pub imports: Vec<WasmImport>,
+ }
+
+-/// One host function import: the `mncs.sin` / `mncs.cos` trigonometry
+-/// shims (Profile 0.12). Both take one binary64 and return one binary64;
+-/// the interpreter resolves them against same-process libm, and real
+-/// engines resolve them through the standard import object, so emitted
+-/// binaries stay spec-valid.
++/// A typed MNCS import. Trigonometry uses f64, while digest calls
++/// exchange i64 byte views with the request-scoped host.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct WasmImport {
+     pub module: String,
+@@ -372,8 +367,7 @@
+             "WASM function and code sections disagree",
+         ));
+     }
+-    // Imported indices come first; only the `mncs.sin` / `mncs.cos`
+-    // trigonometry shims are admitted (Profile 0.12).
++    // Validate the import namespace, name and signature together.
+     let mut imports = Vec::new();
+     for (module, name, kind, type_index) in import_raws {
+         if kind != 0x00 {
+@@ -388,11 +382,18 @@
+                 "WASM import type is missing",
+             )
+         })?;
+-        if module != "mncs"
+-            || !matches!(name.as_str(), "sin" | "cos")
+-            || params != [ValType::F64]
+-            || results != [ValType::F64]
+-        {
++        let allowed = match name.as_str() {
++            "sin" | "cos" => params == [ValType::F64] && results == [ValType::F64],
++            _ => {
++                params == [ValType::I64]
++                    && results == [ValType::I64]
++                    && name
++                        .strip_prefix("sha256_digest:")
++                        .and_then(digest_site)
++                        .is_some()
++            }
++        };
++        if module != "mncs" || !allowed {
+             return Err(trap(
+                 ExecutionStatus::Unsupported,
+                 format!("unsupported WASM import {module}.{name}"),
+@@ -534,9 +535,19 @@
+     Ok(globals)
+ }
+
+-/// Per-invocation linear memory + globals for one module execution.
++fn digest_site(metadata: &str) -> Option<(String, String)> {
++    let (capability, site): (String, String) = serde_json::from_str(metadata).ok()?;
++    (!capability.is_empty() && !site.is_empty()).then_some((capability, site))
++}
++
++type HostContext<'a> = (
++    &'a mncs_model::ExecutionRequest,
++    &'a mut Vec<mncs_model::ExecutionEffectEvent>,
++);
++
+ #[derive(Debug)]
+-pub struct Runtime {
++pub struct Runtime<'a> {
++    host: Option<HostContext<'a>>,
+     memory: Vec<u8>,
+     globals: Vec<i64>,
+     /// Full-index-space function index of the `$mncs_alloc` arena helper,
+@@ -549,7 +560,7 @@
+     alloc_intercept: Option<u32>,
+ }
+
+-impl Runtime {
++impl Runtime<'_> {
+     pub fn new(module: &WasmModule) -> Self {
+         let pages = module
+             .memory
+@@ -566,6 +577,7 @@
+             })
+             .map(|index| module.imports.len() as u32 + index as u32);
+         Self {
++            host: None,
+             memory: vec![0_u8; pages as usize * 65_536],
+             globals: module.globals.iter().map(|global| global.init).collect(),
+             alloc_intercept,
+@@ -600,6 +612,64 @@
+         Ok(current)
+     }
+
++    fn digest(&mut self, import: &WasmImport, metadata: &str, raw: u64) -> Result<i64, WasmTrap> {
++        use mncs_model::{EffectExecutionPolicy, ExecutionEffectEvent, HOST_GRANT_MAX_BYTES};
++        use sha2::{Digest, Sha256};
++        let invalid = |msg| trap(ExecutionStatus::InvalidRequest, msg);
++        if import.params != [ValType::I64] || import.results != [ValType::I64] {
++            return Err(invalid("invalid digest import signature"));
++        }
++        let (capability, site) =
++            digest_site(metadata).ok_or_else(|| invalid("invalid digest import metadata"))?;
++        let Some((request, _)) = self.host.as_ref().filter(|(request, _)| {
++            matches!(
++                request.policy.effects,
++                EffectExecutionPolicy::Record | EffectExecutionPolicy::Realize
++            )
++        }) else {
++            return Err(trap(
++                ExecutionStatus::Unsupported,
++                "digest requires a matching grant",
++            ));
++        };
++        let grant = request
++            .host_grants
++            .iter()
++            .find(|g| g.capability == capability)
++            .ok_or_else(|| invalid("no matching digest capability grant"))?;
++        if grant.bytes.len() > HOST_GRANT_MAX_BYTES {
++            return Err(invalid("invalid digest capability or grant"));
++        }
++        let (base, len) = crate::composite::unpack_view(raw);
++        if len as usize > HOST_GRANT_MAX_BYTES {
++            return Err(invalid("sha256_digest received an invalid byte sequence"));
++        }
++        let stride = if crate::composite::view_is_cell_backed(raw) {
++            8
++        } else {
++            1
++        };
++        let mut bytes = [0u8; HOST_GRANT_MAX_BYTES];
++        for (i, byte) in bytes[..len as usize].iter_mut().enumerate() {
++            *byte = self.load(base as i64 + i as i64 * stride, 1)? as u8;
++        }
++        let digest = Sha256::digest(&bytes[..len as usize]);
++        let address = self.allocate_checked(32)?;
++        for (i, byte) in digest.iter().enumerate() {
++            self.store(address + i as i64, 1, u64::from(*byte))?;
++        }
++        if let Some((_, effects)) = &mut self.host {
++            effects.push(ExecutionEffectEvent {
++                operation: SemanticId(site),
++                kind: "sha256_digest".into(),
++                target: "sha256_digest".into(),
++                capability,
++                provenance: Some("crypto:sha256".into()),
++            });
++        }
++        Ok(crate::composite::pack_view(address as u64, 32) as i64)
++    }
++
+     fn load(&self, address: i64, width: usize) -> Result<u64, WasmTrap> {
+         let base = usize::try_from(address)
+             .map_err(|_| trap(ExecutionStatus::InvalidRequest, "negative memory address"))?;
+@@ -758,6 +828,13 @@
+                 if (*callee_index as usize) < module.imports.len() {
+                     let import = &module.imports[*callee_index as usize];
+                     let raw = pop(&mut stack)?;
++                    if import.module == "mncs" {
++                        if let Some(metadata) = import.name.strip_prefix("sha256_digest:") {
++                            stack.push(runtime.digest(import, metadata, raw as u64)?);
++                            ip += 1;
++                            continue;
++                        }
++                    }
+                     let input = f64::from_bits(raw as u64);
+                     let value = match (import.module.as_str(), import.name.as_str()) {
+                         ("mncs", "sin") => input.sin(),
+@@ -1961,6 +2038,7 @@
+ /// Execute an export with logical composite marshaling. Composite arguments
+ /// are written into linear memory; results are materialized back into
+ /// logical ExecutionValues carrying language-owned identities.
++#[cfg(test)]
+ pub fn execute_function_typed(
+     module: &WasmModule,
+     name: &str,
+@@ -1969,6 +2047,29 @@
+     result_tys: &[MarshalTy],
+     step_budget: u64,
+     entry_depth: usize,
++) -> Result<WasmExecution, WasmTrap> {
++    execute_with_host(
++        module,
++        name,
++        arguments,
++        param_tys,
++        result_tys,
++        step_budget,
++        entry_depth,
++        None,
++    )
++}
++
++#[allow(clippy::too_many_arguments)]
++pub(crate) fn execute_with_host(
++    module: &WasmModule,
++    name: &str,
++    arguments: &[ExecutionValue],
++    param_tys: &[MarshalTy],
++    result_tys: &[MarshalTy],
++    step_budget: u64,
++    entry_depth: usize,
++    host: Option<HostContext<'_>>,
+ ) -> Result<WasmExecution, WasmTrap> {
+     let function_index = module
+         .functions
+@@ -1988,6 +2089,7 @@
+         ));
+     }
+     let mut runtime = Runtime::new(module);
++    runtime.host = host;
+     let mut steps = 0_u64;
+     let opcode_budget = step_budget.saturating_mul(32).max(1);
+     let mut raw_arguments = Vec::with_capacity(arguments.len());
+--- a/crates/mncs-cli/tests/crypto_verify.rs
++++ b/crates/mncs-cli/tests/crypto_verify.rs
+@@ -163,30 +163,23 @@
+     assert_eq!(output.status.code(), Some(2), "malformed grant exits 2");
+ }
+
+-/// The portable WASM backend cannot realize host calls: it refuses at
+-/// lowering and never manufactures PASS evidence.
++/// Digest import admission must leave unrelated host operations refused.
+ #[test]
+-fn wasm_backend_refuses_host_calls() {
+-    let extra = crypto_args("verifier");
+-    let mut args = vec![
+-        "experiment".to_owned(),
+-        "run".to_owned(),
+-        source(),
+-        "--backend".to_owned(),
+-        "mncs-portable-wasm-mvp".to_owned(),
+-        "--corpus".to_owned(),
+-        corpus(),
+-    ];
+-    args.extend(extra);
+-    let output = binary()
+-        .env("MNCS_LIBRARY_PATH", library_dir())
+-        .args(args)
+-        .output()
+-        .expect("run wasm experiment");
+-    assert!(!output.status.success(), "wasm run must not succeed");
+-    let text = String::from_utf8_lossy(&output.stdout);
+-    assert!(
+-        text.contains("host calls are unsupported"),
+-        "wasm refusal names host calls: {text:?}"
+-    );
++fn wasm_backend_partitions_granted_digest_from_unsupported_verification() {
++    let mut args = run_args(&crypto_args("verifier"), &corpus());
++    args[4] = "mncs-portable-wasm-mvp".to_owned();
++    let (success, result) = run_with(&args);
++    assert!(!success, "mixed module must report unsupported entries");
++    let cases = result["cases"].as_array().unwrap();
++    assert_eq!(cases.len(), 4);
++    for case in cases {
++        if case["case_id"].as_str().unwrap().starts_with("digest-") {
++            assert_eq!(case["status"], "returned", "{case}");
++            assert_eq!(case["expectation_met"], true, "{case}");
++            assert_eq!(case["effects_met"], true, "{case}");
++        } else {
++            assert_eq!(case["status"], "unsupported", "{case}");
++            assert_eq!(case["returned"], serde_json::json!([]));
++        }
++    }
+ }
