@@ -1855,6 +1855,18 @@ reasons between versions. UNKNOWN proof status remains visible in the
 experiment reports. This verifies the compiler side of Commons
 `MNCS-LANG-C20E8604EB31`. Consumer adoption is tracked separately.
 
+For the guarded mean, the compiler reuses a nonzero length from an
+immutable argument across repeated reads. Unsigned-to-binary64 conversion
+rounds both interval endpoints. The reduction call contributes a finite
+value only when every return carries a finite accumulator, including the
+empty path. The division proof records the producer operations as
+dependencies. The addition can still overflow. The unguarded minimal
+reproducer still needs its division check.
+
+Run `python3 bootstrap/gen10/check_converted_divisor.py CLI` to compare
+exact binary64 bits and zero-divisor traps across five backends, including
+rounding boundaries near 2^53, 2^63 and 2^64.
+
 ### Module-local scalar constants (Rights LF-3)
 
 Gen-10 profile 0.19 supports typed scalar declarations at module scope.

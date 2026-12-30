@@ -1,6 +1,77 @@
 --- a/crates/mncs-model/src/obligations.rs
 +++ b/crates/mncs-model/src/obligations.rs
-@@ -4266,8 +4266,23 @@
+@@ -349,6 +349,19 @@
+                         };
+                         let finite = update_float_facts(operation, &mut floats, &mut guards)
+                             || inputs.is_some() || prior.is_some();
++                        // Unsigned integer conversion is monotone. Bound both
++                        // rounded endpoints, including u64::MAX rounding to 2^64.
++                        if let (BodyOperationKind::Convert { from, to: crate::BodyType::Float(ty) },
++                                [input], [out]) =
++                            (&operation.kind, operation.operands.as_slice(), operation.results.as_slice())
++                        {
++                            if is_unsigned_u64(from) && ty.bits == 64 && out.ty == crate::BodyType::Float(*ty) {
++                                let (lo, hi) = body_ranges.get(input).copied().unwrap_or((0, i128::from(u64::MAX)));
++                                if 0 <= lo && lo <= hi && hi <= i128::from(u64::MAX) {
++                                    floats.insert(out.id.clone(), FloatSet::single((lo as f64, hi as f64)));
++                                }
++                            }
++                        }
+                         refine_difference(operation, &mut floats, orders.get(&block.id));
+                         if matches!(operation.kind,
+                             BodyOperationKind::VectorConstruct { .. } | BodyOperationKind::VectorSplat { .. }
+@@ -1666,7 +1679,7 @@
+         let interval = match bound {
+             crate::SequenceBound::Exact(n) => (i128::from(*n), i128::from(*n)),
+             crate::SequenceBound::UpTo(n) => (0, i128::from(*n)),
+-            _ => continue,
++            _ => (0, i128::from(u64::MAX)),
+         };
+         ranges.insert(result.id.clone(), interval);
+     }
+@@ -3619,9 +3632,7 @@
+     use BodyOperationKind::*;
+     let Call { function, function_name, generic_args, instantiation, specialization, .. } =
+         &origin.kind else { return None };
+-    if !generic_args.is_empty() || instantiation.is_some() || specialization.is_some() {
+-        return None;
+-    }
++    if instantiation.is_some() || specialization.is_some() { return None; }
+     let mut candidates = program.functions.iter().filter(|f| {
+         f.name == function_name.rsplit('.').next().unwrap_or("")
+             && function_id(f.identity_namespace(&program.module), &f.name) == *function
+@@ -3637,6 +3648,30 @@
+     let module = callee.identity_namespace(&program.module);
+     proof.insert(function.clone());
+     if target.parameters.len() != origin.operands.len() { return None; }
++    // A loop may return a carried binary64 value. Replay the unspecialized
++    // control flow without assumptions on arguments or generic capacities.
++    // Require a finite incoming fact at every return, including empty loops.
++    if std::ptr::eq(op, origin) && !target.bounded_iterations.is_empty()
++        && matches!(origin.results.as_slice(), [v] if matches!(&v.ty, crate::BodyType::Float(t) if t.bits == 64))
++    {
++        let (entries, _, _) = float_entries(target, &IntegerRanges::new(), false);
++        let mut returned = false;
++        for exit in &target.blocks {
++            let crate::BodyTerminator::Return { values } = &exit.terminator else { continue };
++            let [id] = values.as_slice() else { return None };
++            if !exit.parameters.iter().any(|p| &p.id == id && matches!(&p.ty, crate::BodyType::Float(t) if t.bits == 64))
++                || !entries.get(&exit.id)?.contains_key(id) { return None; }
++            returned = true;
++        }
++        if returned {
++            for b in &target.blocks {
++                proof.insert(crate::identity::block_id(module, &callee.name, &b.id));
++                proof.extend(b.operations.iter().map(|step| step.identity(module, &callee.name, &b.id)));
++            }
++            return Some(FloatSet::single((-f64::MAX, f64::MAX)));
++        }
++    }
++    if !generic_args.is_empty() { return None; }
+     // Resolve call-valued arguments once per invocation, before forking
+     // return paths. A fact belongs to this call site and this actual only.
+     let mut arguments = FloatFacts::new();
+@@ -4266,8 +4301,23 @@
      }
      let mut deps = Vec::new();
      for prior in &block.operations[..position] {
@@ -25,7 +96,7 @@
          let range = inputs.entry(index.clone()).or_insert((0, i128::from(u64::MAX)));
          if cap == 0 || cap <= range.0 || cap > range.1 {
              continue;
-@@ -5956,6 +5971,122 @@
+@@ -5956,6 +6006,122 @@
      None
  }
 
@@ -148,7 +219,7 @@
  // A branch edge is a usable premise only when cutting it makes the use
  // unreachable. Only compare loop-invariant keys across blocks. In particular,
  // a block parameter may change on a backedge even when its SSA name does not.
-@@ -6035,6 +6166,28 @@
+@@ -6035,6 +6201,28 @@
          }
      }
      let def = |id: &String| defs.get(id).copied();
@@ -177,7 +248,7 @@
      // Only the current index uses facts from the use site. A literal
      // earlier slot is stable even across loop visits. Any successful
      // unsigned access establishes a lower bound of one on length.
-@@ -6511,7 +6664,7 @@
+@@ -6511,7 +6699,7 @@
                      ([base], [argument]) if same(base, argument)));
      // The length equality may occur after the arity test in the DAG.
      let length = |id: &String| length(id) || equivalent(id);
@@ -186,7 +257,7 @@
      for (term, truth) in choices {
          let alternatives = || {
              let mut work = vec![(term, truth)];
-@@ -6546,7 +6699,23 @@
+@@ -6546,7 +6734,23 @@
              minimum_length = minimum_length.max(n);
          }
      }
@@ -211,7 +282,7 @@
          if equivalent(id) {
              minimum_length = minimum_length.max(lower);
          }
-@@ -6682,19 +6851,140 @@
+@@ -6682,19 +6886,140 @@
              };
              fits(a, b) || fits(b, a)
          };
@@ -355,7 +426,7 @@
                  || upper(offset)?.checked_add(count_max)? <= i128::from(*cap))
              && (fits_source || upper(start)?.checked_add(count_max)? <= source_limit)
      } else if let ViewConstruct { view_bound, .. } = &access.kind {
-@@ -6808,23 +7098,24 @@
+@@ -6808,23 +7133,24 @@
                      return None;
                  };
                  // Require the comparison and addition on this same loop visit.
@@ -395,7 +466,30 @@
                      })
              }
              _ => false,
-@@ -7352,7 +7643,21 @@
+@@ -7287,9 +7613,22 @@
+     let mut fields = BTreeMap::new();
+     for _ in 0..8 {
+         let mut slots = BTreeMap::new();
++        let mut lengths = BTreeMap::new();
+         let mut names = BTreeMap::new();
+         let mut next = BTreeMap::new();
+         for op in body.blocks.iter().flat_map(|b| &b.operations) {
++            // Repeated length observations of one immutable argument or
++            // record field are equal, even when its capacity is symbolic.
++            if let (BodyOperationKind::SequenceLength { .. }, [base], [out]) =
++                (&op.kind, op.operands.as_slice(), op.results.as_slice())
++            {
++                if let Some(&parent) = frontier.get(base) {
++                    if is_unsigned_u64(&out.ty) {
++                        let id = *lengths.entry(parent).or_insert(&out.id);
++                        next.insert(&out.id, id);
++                    }
++                }
++            }
+             if let (BodyOperationKind::VectorExtract { lanes, element_type, .. }, [base, slot], [out]) =
+                 (&op.kind, op.operands.as_slice(), op.results.as_slice())
+             {
+@@ -7352,7 +7691,21 @@
      if blocks.len() != body.blocks.len() {
          return None;
      }
@@ -418,7 +512,7 @@
      if operator == "add" {
          // lo + floor((hi - lo) / d) <= hi for d >= 1. The inequality
          // is strict for a positive span and d >= 2, leaving room for one.
-@@ -7431,6 +7736,19 @@
+@@ -7431,6 +7784,19 @@
      if let Some(proof) = direct(use_block, x, y) {
          return Some(proof);
      }
@@ -438,7 +532,7 @@
      // An immutable ceiling survives loop visits. Check each relation at
      // the definition consuming it, never using a later edge retroactively.
      if !body.parameters.iter().any(|p| &p.id == x) {
-@@ -7495,7 +7813,7 @@
+@@ -7495,7 +7861,7 @@
          let block = *blocks.get(id)?;
          evidence.insert(crate::identity::block_id(namespace, function, id));
          for op in &block.operations {

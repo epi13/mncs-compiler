@@ -150,6 +150,8 @@ jobs:
         run: python3 compiler/bootstrap/gen10/check_prefix_view.py bootstrap/target/debug/mncs numerics
       - name: Verify Numerics P-018 capacity inference against explicit calls and exact results
         run: python3 compiler/bootstrap/gen10/check_view_inference.py bootstrap/target/debug/mncs numerics
+      - name: Check unsigned binary64 divisor proofs and rounding boundaries
+        run: python3 compiler/bootstrap/gen10/check_converted_divisor.py bootstrap/target/debug/mncs
       - name: Verify Numerics P-019 and exact dimensions inferred from literals
         run: python3 compiler/bootstrap/gen10/check_literal_dimensions.py bootstrap/target/debug/mncs numerics
       - name: Check module constants and typed rejection cases

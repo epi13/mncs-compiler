@@ -30,6 +30,33 @@ if (study["compilation_status"] not in ("completed", "completed_with_unresolved_
     raise SystemExit("P-018 did not elaborate cleanly")
 
 
+def check_mean(path, name, expected, producer=None):
+    env = {**os.environ, "MNCS_LIBRARY_PATH": str(repo / "src")}
+    report = json.loads(subprocess.check_output([cli, "obligations", path], env=env, timeout=120))
+    def finite(function):
+        return [r for r in report["obligations"] if f"::{function}::" in r["subject"]
+                and ":float-finite:" in r["identity"]]
+    row, = finite(name)
+    if row["status"] != expected:
+        raise SystemExit((name, expected, row))
+    if producer:
+        step, = finite(producer)
+        if (row["freshness"] != "current" or row.get("fallback") or step["status"] != "UNKNOWN"
+                or step["subject"] not in row["dependencies"]):
+            raise SystemExit(("lost reduction dependency or overflow check", name))
+        result = subprocess.run([cli, "verify", path], capture_output=True, env=env, timeout=120)
+        if result.returncode not in (0, 1):
+            raise SystemExit(result.stderr[:500])
+        decisions = {r["obligation"]: r["status"] for r in json.loads(result.stdout)}
+        if decisions.get(row["identity"]) != "PASS" or decisions.get(step["identity"]) != "UNKNOWN":
+            raise SystemExit("Verifier disagrees on guarded reduction")
+
+
+# The minimal reproducer lacks a nonempty guard, unlike the real mean.
+check_mean(repro, "vmean", "UNKNOWN")
+check_mean(source, "mean_view", "PASS", "sum_view")
+
+
 def execute(path, backend, out):
     report = json.loads(subprocess.check_output(
         [cli, "experiment", "run", path, "--backend", backend, "--corpus", corpus,
@@ -78,6 +105,27 @@ fn mismatch(x: [f64; up_to 4], y: [f64; up_to 8]) -> (result: u64) {
         raise SystemExit("Expected exactly one explicit capacity workaround")
     inferred = root / source.name
     inferred.write_bytes(original.replace(b"sum_view<N>(view)", b"sum_view(view)"))
+    check_mean(inferred, "mean_view", "PASS", "sum_view")
+    probe = root / "probe.mncs"
+    raw = repro.read_text()
+    guarded = raw.replace("return vsum(view)", "if view.len == 0 { return 0.0; }\n    return vsum(view)")
+    probe.write_text(guarded)
+    check_mean(probe, "vmean", "PASS", "vsum")
+    for old, new in (
+        ("view.len == 0", "view.len == 1"),
+        ("view.len == 0", "view.len != 0"),
+        ("acc + view[i]", "view[i]"),
+        ("view.len as f64", "(view.len -% 1) as f64"),
+        ("view.len == 0", "view.len == 0 && view.len > 1"),
+    ):
+        if guarded.count(old) != 1:
+            raise SystemExit(("fixture drift", old))
+        probe.write_text(guarded.replace(old, new))
+        check_mean(probe, "vmean", "UNKNOWN")
+    probe.write_text(guarded.replace("vmean<N: Nat>(", "vmean<N: Nat>(other: [f64; up_to N], ")
+                     .replace("view.len == 0", "other.len == 0"))
+    check_mean(probe, "vmean", "UNKNOWN")
+    print("Verified guarded reduction proofs and retained checks", flush=True)
     for backend in ("mncs-research-bytecode", "mncs-portable-wasm-mvp", "mncs-c11",
                     "mncs-llvm-ir", "mncs-cranelift"):
         baseline = execute(source, backend, root / "explicit" / backend)

@@ -1,0 +1,16 @@
+mncs 0.19;
+module proofs.converted_divisor;
+
+fn guarded(n: u64) -> (result: f64) {
+    if n == 0 { return 0.0; }
+    return 1.0 / (n as f64);
+}
+
+fn direct(n: u64) -> (result: f64) {
+    return 1.0 / (n as f64);
+}
+
+fn squared(n: u64) -> (result: f64) {
+    let x: f64 = n as f64;
+    return x * x;
+}
