@@ -902,6 +902,16 @@ no tighter input bound. The argument reader uses round-trip JSON number
 parsing so the decimal for half the largest finite binary64 stays distinct
 from the next larger number, whose double overflows.
 
+A [successful division](surviving-divisor.patch) can also establish a
+lower bound on the divisor magnitude. After `4.0 / x` succeeds, `2.0 / x`
+is finite, while `8.0 / x` still needs a check. The compiler searches for
+the smallest positive binary64 divisor that yields a finite quotient for
+the least possible numerator magnitude. It intersects the two sign ranges
+separately. A possible zero numerator supplies no extra magnitude bound.
+The first division keeps its check. A path bypassing that division cannot
+inherit its refinement. The regression exercises both signed zeros and
+the adjacent values at the smallest normal divisor for numerator four.
+
 When only some endpoint calculations overflow, the normal successor
 retains the finite portion of the result range. For example, if `v >= 1.0`,
 `v * 2.0` still needs an overflow check, but every successful product lies

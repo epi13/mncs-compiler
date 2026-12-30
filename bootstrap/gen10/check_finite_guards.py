@@ -29,9 +29,11 @@ if verification.returncode != 1 or Counter(
 
 expected = {
     **{f"prior_{name}": ["UNKNOWN", "PASS"]
-       for name in ("scale", "reverse", "divide", "square", "sum", "choice")},
+       for name in ("scale", "reverse", "divide", "square", "sum", "choice", "divisor",
+                    "divisor_equal", "divisor_choice")},
     **{f"prior_{name}": ["UNKNOWN", "UNKNOWN"]
-       for name in ("larger", "zero", "other", "mixed")},
+       for name in ("larger", "zero", "other", "mixed", "divisor_larger", "divisor_zero",
+                    "divisor_mixed", "divisor_other", "divisor_bypass")},
     "cosine_identity": ["UNKNOWN", "PASS", "PASS"],
     "sine_identity": ["UNKNOWN", "PASS", "PASS", "PASS", "PASS", "PASS"],
     "sine_trap": ["UNKNOWN", "PASS", "UNKNOWN"],
@@ -149,6 +151,16 @@ with tempfile.TemporaryDirectory() as directory:
         ("passthrough", sys.float_info.max / 2, sys.float_info.max / 2),
         ("passthrough", 2.0 ** 1023, 2.0 ** 1023),
         ("passthrough", -sys.float_info.max / 2, -sys.float_info.max / 2),
+        # 4 / min_normal overflows. Its immediate successor survives.
+        ("prior_divisor", sys.float_info.min, None),
+        ("prior_divisor", -sys.float_info.min, None),
+        ("prior_divisor", 0.0, None),
+        ("prior_divisor", -0.0, None),
+        ("prior_divisor", sys.float_info.min + 5e-324, 2.0 / (sys.float_info.min + 5e-324)),
+        ("prior_divisor", -sys.float_info.min - 5e-324, -2.0 / (sys.float_info.min + 5e-324)),
+        ("prior_divisor_equal", -1.5, -2.0),
+        ("prior_divisor_larger", sys.float_info.min + 5e-324, None),
+        ("prior_divisor_zero", 5e-324, None),
         ("prior_scale", sys.float_info.max / 4, sys.float_info.max / 2),
         ("prior_scale", -0.0, -0.0),
         ("prior_scale", 2.0 ** 1022, None),
@@ -270,6 +282,19 @@ with tempfile.TemporaryDirectory() as directory:
         else:
             results += 1
 print(f"Verified {obligations} ordered float obligations, {results} binary64 results and {traps} traps")
+
+# Keep the consumer and divisor unchanged. A weaker checked numerator
+# admits smaller divisors, so the second quotient must regain its trap.
+with tempfile.TemporaryDirectory() as directory:
+    changed = Path(directory) / "weaker.mncs"
+    original = source.read_text()
+    weakened = original.replace("let checked: f64 = 4.0 / x;", "let checked: f64 = 1.0 / x;", 1)
+    assert weakened != original
+    changed.write_text(weakened)
+    rows = json.loads(subprocess.check_output([cli, "obligations", changed], timeout=120))["obligations"]
+    quotients = [r for r in rows if "::prior_divisor::" in r["subject"] and "float-finite:" in r["identity"]]
+    assert len(quotients) == 2 and all(r["status"] == "UNKNOWN" and r["fallback"] for r in quotients)
+print("Verified weakened numerator restores the downstream division check")
 
 # Keep the caller expression identical while removing the checked producer.
 caller = next(r for r in records if "::caller::" in r["subject"] and "float-finite:" in r["identity"])

@@ -391,3 +391,37 @@ fn prior_mixed(x: f64, flag: bool) -> (result: f64) {
     let checked: f64 = x * factor;
     return x * 2.0;
 }
+fn prior_divisor(x: f64) -> (result: f64) {
+    let checked: f64 = 4.0 / x;
+    return 2.0 / x;
+}
+fn prior_divisor_equal(x: f64) -> (result: f64) {
+    let checked: f64 = -3.0 / x;
+    return 3.0 / x;
+}
+fn prior_divisor_choice(x: f64, flag: bool) -> (result: f64) {
+    let n: f64 = select(flag, -4.0, 2.0);
+    let checked: f64 = n / x;
+    return 2.0 / x;
+}
+fn prior_divisor_larger(x: f64) -> (result: f64) {
+    let checked: f64 = 4.0 / x;
+    return 8.0 / x;
+}
+fn prior_divisor_zero(x: f64) -> (result: f64) {
+    let checked: f64 = 0.0 / x;
+    return 1.0 / x;
+}
+fn prior_divisor_mixed(x: f64, flag: bool) -> (result: f64) {
+    let n: f64 = select(flag, 0.0, 2.0);
+    let checked: f64 = n / x;
+    return 1.0 / x;
+}
+fn prior_divisor_other(x: f64, y: f64) -> (result: f64) {
+    let checked: f64 = 4.0 / x;
+    return 2.0 / y;
+}
+fn prior_divisor_bypass(x: f64, flag: bool) -> (result: f64) {
+    if flag { let checked: f64 = 4.0 / x; } else {}
+    return 2.0 / x;
+}

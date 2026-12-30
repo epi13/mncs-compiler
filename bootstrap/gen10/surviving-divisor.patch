@@ -1,0 +1,99 @@
+--- a/crates/mncs-model/src/obligations.rs
++++ b/crates/mncs-model/src/obligations.rs
+@@ -3560,18 +3560,52 @@
+     }
+     returned.then_some(range)
+ }
+
++fn minimum_magnitude(values: FloatSet) -> f64 {
++    values.0.into_iter().flatten().map(|(lo, hi)| {
++        if lo <= 0.0 && hi >= 0.0 { 0.0 } else { lo.abs().min(hi.abs()) }
++    }).fold(f64::MAX, f64::min)
++}
++
++// After a checked quotient returns, even the smallest possible numerator
++// magnitude must fit over the observed divisor. Search binary64 values
++// directly: dividing by MAX to estimate the cutoff can round down.
++fn surviving_divisor(input: FloatSet, numerator: FloatSet) -> FloatSet {
++    let least = minimum_magnitude(numerator);
++    if least == 0.0 || numerator == FloatSet::default() {
++        return input;
++    }
++    let (mut bad, mut good) = (0, f64::MAX.to_bits());
++    while good - bad > 1 {
++        let mid = bad + (good - bad) / 2;
++        if binary64("div", least, f64::from_bits(mid)).is_some() {
++            good = mid;
++        } else {
++            bad = mid;
++        }
++    }
++    let limit = f64::from_bits(good);
++    let mut result = FloatSet::default();
++    for (lo, hi) in input.0.into_iter().flatten() {
++        if lo <= -limit {
++            result.include((lo, hi.min(-limit)));
++        }
++        if hi >= limit {
++            result.include((lo.max(limit), hi));
++        }
++    }
++    if result == FloatSet::default() { input } else { result }
++}
++
+ // On the normal successor of a checked scale, the input magnitude
+ // cannot exceed the last binary64 value that survives the weakest
+ // possible scale. Search ordered positive bit patterns to account for
+ // rounding at overflow, including non-power-of-two and subnormal scales.
+ fn surviving_scale(input: FloatSet, operator: &str, scale: FloatSet, square: bool) -> FloatSet {
+     let factor = match operator {
+         "mul" if square => 0.0, // The candidate itself is the other factor.
+-        "mul" => scale.0.into_iter().flatten().map(|(lo, hi)| {
+-            if lo <= 0.0 && hi >= 0.0 { 0.0 } else { lo.abs().min(hi.abs()) }
+-        }).fold(f64::MAX, f64::min),
++        "mul" => minimum_magnitude(scale),
+         "div" => scale.0.into_iter().flatten()
+             .map(|(lo, hi)| lo.abs().max(hi.abs())).fold(0.0, f64::max),
+         _ => return input,
+     };
+@@ -3682,9 +3716,12 @@
+                 "mul" => {
+                     *facts.get_mut(a).unwrap() = surviving_scale(left, "mul", right, false);
+                     *facts.get_mut(b).unwrap() = surviving_scale(right, "mul", left, false);
+                 }
+-                "div" if a != b => *facts.get_mut(a).unwrap() = surviving_scale(left, "div", right, false),
++                "div" if a != b => {
++                    *facts.get_mut(a).unwrap() = surviving_scale(left, "div", right, false);
++                    *facts.get_mut(b).unwrap() = surviving_divisor(right, left);
++                }
+                 "add" if a == b => {
+                     let two = FloatSet::single((2.0, 2.0));
+                     *facts.get_mut(a).unwrap() = surviving_scale(left, "mul", two, false);
+                 }
+@@ -4083,8 +4120,26 @@
+             assert_eq!(range_interval(op, min, Some((-1, -1))), None);
+         }
+         assert_eq!(range_interval("mod", min, min), Some((0, 0)));
+         assert_eq!(range_interval("mod", Some((-15, -10)), Some((-8, -8))), Some((-7, -2)));
++    }
++
++    #[test]
++    fn surviving_divisor_respects_rounded_overflow() {
++        let all = FloatSet::single((-f64::MAX, f64::MAX));
++        for n in [f64::from_bits(1), f64::MIN_POSITIVE, 0.5, 1.0, 3.0, 1e300, f64::MAX] {
++            let both = FloatSet::single((-n, -n)).join(FloatSet::single((n, n)));
++            let kept = surviving_divisor(all, both);
++            let limit = kept.0[2].unwrap().0;
++            assert_eq!(kept.0[0], Some((-f64::MAX, -limit)));
++            assert_eq!(kept.0[1], None);
++            assert!(limit > 0.0 && (n / limit).is_finite());
++            assert!(!(n / f64::from_bits(limit.to_bits() - 1)).is_finite());
++            assert!(both.arithmetic("div", kept).is_some());
++        }
++        assert_eq!(surviving_divisor(all, FloatSet::single((-2.0, 1.0))), all);
++        let tiny = FloatSet::single((f64::from_bits(1), f64::from_bits(2)));
++        assert_eq!(surviving_divisor(tiny, FloatSet::single((1.0, 1.0))), tiny);
+     }
+
+     #[test]
+     fn split_divisor() {
