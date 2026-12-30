@@ -104,7 +104,14 @@ bash tools/check_cold_construction.sh --paged-index "$vm" "$work/cold"
 seed=$work/cold/full/self/stage3.elf
 ```
 
-The script stages the Gen-9 compiler and helper archives in a fresh tree.
+The script stages the Gen-9 compiler and 27 helper archives in a fresh tree.
+Gen 9 builds the schema, layout and instruction helpers from MNCS source,
+in that order, before compiling divmod. Their archives are excluded. The
+build uses the pinned catalogues and replays the 13 schema, 7 layout and
+115 instruction responses through the rebuilt helpers. Type requests go
+to the archived type helper because Gen 9 needs additional encodings.
+All 30 helper executables stay in `full/helpers` under the work directory.
+
 It reconstructs divmod, overlays the nominal table and two SSA readers,
 then builds paged-index twice. The divmod-produced and self-produced VM
 artifacts have distinct pinned identities. The emitted C and ELF must be
@@ -117,7 +124,7 @@ To replay all four catalogues with the same run’s compiler and helpers:
 
 ```sh
 python3 -B -s tools/rebuild_artifact_tables.py "$seed" "$vm" \
-  "$work/cold/fresh/.build/gen9" "$work/recovered"
+  "$work/cold/full/helpers" "$work/recovered"
 ```
 
 The paged-index parent can compile the current checkout without Git history.

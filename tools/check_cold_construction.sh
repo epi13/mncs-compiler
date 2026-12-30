@@ -29,13 +29,16 @@ cp --parents tools/*.py src/compiler/*.mncs bootstrap/stdlib/*.mncs \
     bootstrap/*.json bootstrap/*.c.gz bootstrap/*.inc bootstrap/*.mncs \
     bootstrap/divmod.patch bootstrap/provider-stack.patch evidence/gen{9-native-20261225,10-native}/*.json \
     artifacts/gen9/compiler.artifact.json.gz "$root/"
-PYTHONPATH=tools python3 -B -s - "$root" <<'PY'
+PYTHONPATH=tools python3 -B -s - "$root" "$variant" <<'PY'
 from pathlib import Path
 import shutil
 import sys
 import bootstrap_gen9 as b
 
-for name in b.SOURCE_PARENTS + b.SOURCE_EMITTERS + ("artifact_digest", "artifact_schema", "artifact_layout", "artifact_type", "artifact_instruction", "c11_cycles", "specialization"):
+names = b.COLD_PARENTS
+if sys.argv[2] != "paged-index":
+    names += b.COLD_SOURCE
+for name in names:
     if name not in b.C_SEEDS:
         path = Path("artifacts/gen9") / (name + ".artifact.json.gz")
         shutil.copyfile(path, Path(sys.argv[1]) / path)

@@ -63,7 +63,7 @@ def stage(folder, compiler, vm, sources, expected):
     return result
 
 
-def prepare(vm, work, vm_digest, old, parent):
+def materialize(vm, work, vm_digest, parent):
     if gen9.digest(vm.read_bytes()) != vm_digest:
         raise ValueError("expected pinned VM")
     work.mkdir(parents=True, exist_ok=False)
@@ -72,6 +72,11 @@ def prepare(vm, work, vm_digest, old, parent):
     if gen9.digest(seed.read_bytes()) != parent["compiler_sha256"]:
         raise ValueError("Gen 9 seed drift")
     print("Gen 9", parent["compiler_sha256"], flush=True)
+    return seed
+
+
+def prepare(vm, work, vm_digest, old, parent):
+    seed = materialize(vm, work, vm_digest, parent)
     return stage(work / "divmod", seed, vm, old, parent)
 
 
@@ -106,9 +111,25 @@ def paged_inputs():
 
 def build_paged(vm, work):
     vm_digest, old, parent, current, (bridge_stage, self_stage) = paged_inputs()
-    first = prepare(vm, work, vm_digest, old, parent)
-    second = stage(work / "paged-index", work / "divmod/stage3.elf", vm, current, bridge_stage)
-    third = stage(work / "self", work / "paged-index/stage3.elf", vm, current, self_stage)
+    helpers = work / "helpers"
+    token = bootstrap_gen9._archive_root.set(helpers)
+    try:
+        seed = materialize(vm, work, vm_digest, parent)
+        for name in bootstrap_gen9.COLD_PARENTS:
+            proof = json.loads(gen9.RECEIPT.with_name(name + ".json").read_bytes())
+            bootstrap_gen9._materialize_helper(name, proof)
+    finally:
+        bootstrap_gen9._archive_root.reset(token)
+    renewed = bootstrap_gen9._SourceTransport(helpers, bootstrap_gen9.COLD_PARENTS)
+    token = bootstrap_gen9._renewed.set(renewed)
+    try:
+        bootstrap_gen9._prime_source(seed, vm, gen9.ROOT / "bootstrap/stdlib",
+                                     helpers, renewed, cold=True)
+        first = stage(work / "divmod", seed, vm, old, parent)
+        second = stage(work / "paged-index", work / "divmod/stage3.elf", vm, current, bridge_stage)
+        third = stage(work / "self", work / "paged-index/stage3.elf", vm, current, self_stage)
+    finally:
+        bootstrap_gen9._renewed.reset(token)
     proof = dict(schema="mncs.compiler.cold-paged-index/1", vm_sha256=vm_digest,
                  patch_sha256=bootstrap_sources.PATCHES["divmod"],
                  stages=[first, second, third])

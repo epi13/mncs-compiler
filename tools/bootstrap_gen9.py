@@ -314,17 +314,29 @@ def _verify_plans(plans):
                 raise ValueError(f"rebuilt {name} disagrees with bootstrap catalogue")
 
 
-def _prime_source(seed, vm, std, folder, renewed):
+COLD_SOURCE = ("artifact_schema", "artifact_layout", "artifact_instruction")
+COLD_PARENTS = SOURCE_PARENTS + SOURCE_EMITTERS + (
+    "artifact_digest", "artifact_type", "c11_cycles", "specialization", "artifact_decode")
+
+
+def _prime_source(seed, vm, std, folder, renewed, *, cold=False):
     from native_vm_artifact import _bootstrap_plans, _layout_pages
 
     pages = _schema_bootstrap()
     layouts = _layout_bootstrap()
     plans = _plan_bootstrap()
+    # Gen 9 needs type requests outside the Gen 10 catalogue. Dispatch
+    # them to the pinned type executable, never an approximate lookup.
+    if cold:
+        plans = dict(plans, artifact_type=None)
     plan_token = _bootstrap_plans.set(plans)
     renewed.schema_pages = pages
     token = _layout_pages.set(layouts)
     try:
-        _prime_emitters(seed, vm, std, folder, renewed)
+        if cold:
+            _prime_emitters(seed, vm, std, folder, renewed, cold=True)
+        else:
+            _prime_emitters(seed, vm, std, folder, renewed)
     finally:
         _bootstrap_plans.reset(plan_token)
         _layout_pages.reset(token)
@@ -337,10 +349,10 @@ def _prime_source(seed, vm, std, folder, renewed):
     for request, expected in layouts.items():
         if bytes(run_tool("artifact_layout", bytes.fromhex(request))) != expected.encode("ascii"):
             raise ValueError("rebuilt layout helper disagrees with bootstrap catalogue")
-    _verify_plans(plans)
+    _verify_plans({k: v for k, v in plans.items() if v is not None})
 
 
-def _prime_emitters(seed, vm, std, folder, renewed):
+def _prime_emitters(seed, vm, std, folder, renewed, *, cold=False):
     import gen9
 
     from native_vm_artifact import _snapshot_hash
@@ -348,14 +360,15 @@ def _prime_emitters(seed, vm, std, folder, renewed):
     # The digest uses native scheduling. Both fit the one-source hash
     # limit. Later emitters require the full streaming digest helper.
     schedule, *remaining = SOURCE_EMITTERS
-    for name in (schedule, "artifact_digest", *remaining, "artifact_schema", "artifact_layout",
-                 "artifact_type", "artifact_instruction"):
+    names = COLD_SOURCE if cold else (schedule, "artifact_digest", *remaining,
+        "artifact_schema", "artifact_layout", "artifact_type", "artifact_instruction")
+    for name in names:
         proof = json.loads(RECEIPT.with_name(name + ".json").read_bytes())
         artifact = folder / (name + ".json")
         token = _snapshot_hash.set(name in (schedule, "artifact_digest"))
         try:
             _, module = gen9.build(tool_sources(proof, std), proof["target"], seed, vm, artifact,
-                                   gen10=True, retain_ssa=True)
+                                   gen10=not cold, retain_ssa=True)
         finally:
             _snapshot_hash.reset(token)
         destination = folder / (name + ".elf")

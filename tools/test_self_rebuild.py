@@ -904,6 +904,38 @@ class SelfRebuild(unittest.TestCase):
                                                  "artifact_type", "artifact_instruction")])
         self.assertFalse(artifact._snapshot_hash.get())
 
+    def test_cold_source_order_and_live_type_dispatch(self):
+        import bootstrap_gen9 as bootstrap
+        import native_vm_artifact as artifact
+
+        self.assertEqual(len(set(bootstrap.COLD_PARENTS)), 27)
+        self.assertTrue(set(bootstrap.COLD_PARENTS).isdisjoint(bootstrap.COLD_SOURCE))
+        renewed = bootstrap._SourceTransport(Path("."), ())
+        seen = []
+
+        def compile_helper(sources, target, seed, vm, output, **kwargs):
+            self.assertFalse(kwargs["gen10"])
+            self.assertTrue(kwargs["retain_ssa"])
+            self.assertEqual(list(renewed), seen)
+            self.assertIsNone(artifact._bootstrap_plans.get()["artifact_type"])
+            self.assertTrue(artifact._bootstrap_plans.get()["artifact_instruction"])
+            with patch.object(artifact, "_live_encoding", return_value="native"):
+                self.assertEqual(artifact._encoding(b"outside catalogue"), "native")
+            seen.append(output.stem)
+            return {}, {}
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            bootstrap, "tool_sources", return_value=[]
+        ), patch.object(gen9, "build", side_effect=compile_helper), patch.object(
+            bootstrap, "render_seed"
+        ), patch.object(bootstrap, "run_tool", return_value={}):
+            with self.assertRaisesRegex(ValueError, "rebuilt schema helper disagrees"):
+                bootstrap._prime_source(None, None, None, Path(tmp), renewed, cold=True)
+        self.assertEqual(seen, ["artifact_schema", "artifact_layout", "artifact_instruction"])
+        self.assertIsNone(renewed.schema_pages)
+        self.assertIsNone(artifact._bootstrap_plans.get())
+        self.assertIsNone(artifact._layout_pages.get())
+
     def test_digest_priming_restores_streaming_on_failure(self):
         import bootstrap_gen9 as bootstrap
         import native_vm_artifact as artifact

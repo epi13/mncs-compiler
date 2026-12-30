@@ -125,7 +125,7 @@ _bootstrap_plans = ContextVar("bootstrap_plans", default=None)
 
 def _encoding(request):
     plans = _bootstrap_plans.get()
-    if plans is None:
+    if plans is None or plans["artifact_type"] is None:
         return _live_encoding(request)
     try:
         return plans["artifact_type"][request]
