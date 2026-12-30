@@ -50,6 +50,11 @@ def run_tool(name, payload):
         raise ValueError(f"empty {name} closure")
     renewed = _renewed.get()
     if isinstance(renewed, _SourceTransport) and name not in renewed:
+        if name == "artifact_schema" and renewed.schema_pages is not None:
+            page = renewed.schema_pages.get(payload.hex())
+            if page is None:
+                raise ValueError("unrecognized bootstrap schema request")
+            return page
         raise ValueError(f"source renewal requested unbuilt helper: {name}")
     if renewed is not None and name in renewed:
         destination = renewed[name]
@@ -145,13 +150,15 @@ def tool_sources(proof, std):
 SOURCE_PARENTS = (
     "artifact_compact", "artifact_dag",
     "artifact_identity", "artifact_instruction", "artifact_json", "artifact_layout",
-    "artifact_order", "artifact_provenance", "artifact_schema", "artifact_symbol",
+    "artifact_order", "artifact_provenance", "artifact_symbol",
     "artifact_type", "artifact_walk", "c11_codec_visit", "c11_render", "project_input",
 )
 
 
 class _SourceTransport(dict):
     """Closed helper set. Never materialize missing tools from archives."""
+
+    schema_pages = None
 
     def __init__(self, root, names=SOURCE_PARENTS):
         super().__init__()
@@ -205,7 +212,7 @@ def renew_transport(seed, vm, std, work, *, source_transport=False, parent_direc
     try:
         if source_transport:
             with tempfile.TemporaryDirectory(dir=work) as tmp:
-                _prime_emitters(seed, vm, std, Path(tmp), renewed)
+                _prime_source(seed, vm, std, Path(tmp), renewed)
                 _renew_tools(seed, vm, std, work, renewed)
         else:
             _renew_tools(seed, vm, std, work, renewed)
@@ -221,6 +228,28 @@ SOURCE_EMITTERS = ("c11_schedule", "c11_integer", "c11_scalar", "c11_rule",
                    "c11_register", "c11_driver", "c11_body")
 
 
+def _schema_bootstrap():
+    from mncs_c11_backend import _verified_catalogue
+
+    return _verified_catalogue("artifact_schema", "0850e5d4a12ea756da0ea95ed0d7843ac23315704850c3b0eb8b070da7fa5d35")["pages"]
+
+
+def _prime_source(seed, vm, std, folder, renewed):
+    # Only the exact nominal schema selections used by the temporary
+    # emitters and schema helper itself can cross this bootstrap cycle.
+    pages = _schema_bootstrap()
+    renewed.schema_pages = pages
+    try:
+        _prime_emitters(seed, vm, std, folder, renewed)
+    finally:
+        renewed.schema_pages = None
+    # Re-run every request through the admitted, hash-checked executable
+    # before any of the permanent tools are built.
+    for request, expected in pages.items():
+        if run_tool("artifact_schema", bytes.fromhex(request)) != expected:
+            raise ValueError("rebuilt schema helper disagrees with bootstrap catalogue")
+
+
 def _prime_emitters(seed, vm, std, folder, renewed):
     import gen9
 
@@ -229,7 +258,7 @@ def _prime_emitters(seed, vm, std, folder, renewed):
     # The digest uses native scheduling. Both fit the one-source hash
     # limit. Later emitters require the full streaming digest helper.
     schedule, *remaining = SOURCE_EMITTERS
-    for name in (schedule, "artifact_digest", *remaining):
+    for name in (schedule, "artifact_digest", *remaining, "artifact_schema"):
         proof = json.loads(RECEIPT.with_name(name + ".json").read_bytes())
         artifact = folder / (name + ".json")
         token = _snapshot_hash.set(name in (schedule, "artifact_digest"))

@@ -191,7 +191,7 @@ class ColdConstruction(unittest.TestCase):
             (source / "specialization.elf").write_bytes(b"must not be inherited")
             with patch.object(cold, "verify") as verify:
                 cold.stage_helpers(source, target)
-            self.assertEqual(verify.call_count, 15)
+            self.assertEqual(verify.call_count, 14)
             self.assertEqual({p.stem for p in target.iterdir()}, set(seed.SOURCE_PARENTS))
             for name in seed.SOURCE_PARENTS:
                 path = target / (name + ".elf")
@@ -298,7 +298,7 @@ class ColdConstruction(unittest.TestCase):
             "full/self/stage3.elf": gen9.PROVIDER_STACK_SHA256,
         }
         # The recorded cold handoff includes the original decoder.
-        for name in ("artifact_decode", "artifact_digest") + seed.SOURCE_PARENTS + seed.SOURCE_EMITTERS + ("c11_cycles", "specialization"):
+        for name in ("artifact_decode", "artifact_digest", "artifact_schema") + seed.SOURCE_PARENTS + seed.SOURCE_EMITTERS + ("c11_cycles", "specialization"):
             proof = json.loads(gen9.RECEIPT.with_name(name + ".json").read_bytes())
             handoff[f"fresh/.build/gen9/{name}.elf"] = proof["elf_sha256"]
         self.assertEqual(receipt["handoff"], handoff)
@@ -583,7 +583,8 @@ class SelfRebuild(unittest.TestCase):
     def test_source_transport_is_closed_and_scoped(self):
         import bootstrap_gen9 as bootstrap
 
-        self.assertEqual(len(set(bootstrap.SOURCE_PARENTS)), 15)
+        self.assertEqual(len(set(bootstrap.SOURCE_PARENTS)), 14)
+        self.assertNotIn("artifact_schema", bootstrap.SOURCE_PARENTS)
         self.assertNotIn("artifact_digest", bootstrap.SOURCE_PARENTS)
         self.assertNotIn("artifact_decode", bootstrap.SOURCE_PARENTS)
         self.assertEqual(len(set(bootstrap.SOURCE_EMITTERS)), 11)
@@ -618,6 +619,52 @@ class SelfRebuild(unittest.TestCase):
                             bootstrap.run_tool("project_input", b"")
                     self.assertIsNone(bootstrap._renewed.get())
 
+    def test_bootstrap_schema_is_exact_and_scoped(self):
+        import bootstrap_gen9 as bootstrap
+
+        pages = bootstrap._schema_bootstrap()
+        self.assertEqual(len(pages), 13)
+        request = bytes.fromhex(next(iter(pages)))
+        renewed = bootstrap._SourceTransport(None, names=())
+        token = bootstrap._renewed.set(renewed)
+        try:
+            def probe(*args):
+                for key, expected in pages.items():
+                    self.assertEqual(bootstrap.run_tool("artifact_schema", bytes.fromhex(key)), expected)
+                with self.assertRaisesRegex(ValueError, "unbuilt helper"):
+                    bootstrap.run_tool("artifact_order", request)
+                bootstrap.run_tool("artifact_schema", request + b"\x00")
+
+            with patch.object(bootstrap, "_prime_emitters", side_effect=probe), patch.object(
+                bootstrap, "emit_seed", side_effect=AssertionError("archive fallback")
+            ):
+                with self.assertRaisesRegex(ValueError, "unrecognized bootstrap schema"):
+                    bootstrap._prime_source(None, None, None, None, renewed)
+                self.assertIsNone(renewed.schema_pages)
+                with self.assertRaisesRegex(ValueError, "unbuilt helper"):
+                    bootstrap.run_tool("artifact_schema", request)
+        finally:
+            bootstrap._renewed.reset(token)
+
+    def test_schema_replay_rejects_disagreement(self):
+        import bootstrap_gen9 as bootstrap
+
+        renewed = bootstrap._SourceTransport(None, names=())
+        pages = bootstrap._schema_bootstrap()
+        last = list(pages)[-1]
+
+        def replay(name, request):
+            self.assertEqual(name, "artifact_schema")
+            self.assertIsNone(renewed.schema_pages)
+            return pages[request.hex()] if request.hex() != last else {"ok": False}
+
+        with patch.object(bootstrap, "_prime_emitters"), patch.object(
+            bootstrap, "run_tool", side_effect=replay
+        ) as run:
+            with self.assertRaisesRegex(ValueError, "disagrees with bootstrap catalogue"):
+                bootstrap._prime_source(None, None, None, None, renewed)
+            self.assertEqual(run.call_count, len(pages))
+
     def test_digest_priming_catalogues_and_handoff(self):
         import bootstrap_gen9 as bootstrap
         import native_vm_artifact as artifact
@@ -644,7 +691,7 @@ class SelfRebuild(unittest.TestCase):
         self.assertEqual(seen[:2], [("c11_schedule", artifact._SnapshotDigest),
                                     ("artifact_digest", artifact._SnapshotDigest)])
         self.assertEqual(seen[2:], [(name, artifact._NativeDigest)
-                                    for name in bootstrap.SOURCE_EMITTERS[1:]])
+                                    for name in (*bootstrap.SOURCE_EMITTERS[1:], "artifact_schema")])
         self.assertFalse(artifact._snapshot_hash.get())
 
     def test_digest_priming_restores_streaming_on_failure(self):

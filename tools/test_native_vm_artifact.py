@@ -152,6 +152,13 @@ def _identity_chunks(text: str, chunk_size: int = 64) -> dict:
 
 
 class SchemaPlanTests(unittest.TestCase):
+    def test_bootstrap_pages_match_mncs_schema(self):
+        import bootstrap_gen9 as bootstrap
+
+        for key, expected in bootstrap._schema_bootstrap().items():
+            with self.subTest(key=key):
+                self.assertEqual(bootstrap.run_tool("artifact_schema", bytes.fromhex(key)), expected)
+
     def test_split_groups_and_sparse_wire_indices(self):
         names = ["z"] * 513 + ["a", "z", "π"]
         indices, groups = nva._schema_plan(names, [0, 14, 0])
