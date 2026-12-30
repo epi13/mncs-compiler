@@ -125,7 +125,7 @@ _bootstrap_plans = ContextVar("bootstrap_plans", default=None)
 
 def _encoding(request):
     plans = _bootstrap_plans.get()
-    if plans is None or plans["artifact_type"] is None:
+    if plans is None:
         return _live_encoding(request)
     try:
         return plans["artifact_type"][request]
@@ -312,7 +312,7 @@ def _instruction_plan(opcode, resolve=False, names=0, schema=False, width=0,
 
     request = _PLAN_REQUEST.pack(opcode, resolve, names, schema, width, variant, index) + sequence(capability)
     plans = _bootstrap_plans.get()
-    if plans is None:
+    if plans is None or plans["artifact_instruction"] is None:
         return _live_instruction_plan(request)
     try:
         return plans["artifact_instruction"][request]

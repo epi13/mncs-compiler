@@ -280,14 +280,26 @@ def _layout_bootstrap():
     return _verified_catalogue("artifact_layout", ARTIFACT_TABLE_PINS["artifact_layout"])["pages"]
 
 
-def _plan_bootstrap():
+COLD_TYPE_PIN = "422ff1c06a7d3d89667a15a662cc39fabd6ea2fd2914ec79f07df622d3416325"
+
+
+def _plan_bootstrap(*, cold=False):
     """Recover exact wire requests and immutable replies for temporary helpers."""
     from mncs_c11_backend import _verified_catalogue
     from native_vm_artifact import _REQUEST, _TYPE, _PLAN_REQUEST, _Plan
 
     plans = {"artifact_type": {}, "artifact_instruction": {}}
     types = _verified_catalogue("artifact_type", ARTIFACT_TABLE_PINS["artifact_type"])
-    for fields, (data, source, result, copies) in types["rows"]:
+    rows = types["rows"]
+    if cold:
+        raw = (ROOT / "bootstrap/cold_type.json").read_bytes()
+        if digest(raw) != COLD_TYPE_PIN:
+            raise ValueError("cold type catalogue digest mismatch")
+        extra = json.loads(raw)
+        if extra["source_sha256"] != types["source_sha256"]:
+            raise ValueError("stale cold type catalogue")
+        rows = rows + extra["rows"]
+    for fields, (data, source, result, copies) in rows:
         request = _REQUEST.pack(*fields[:5]) + _TYPE.pack(*fields[5:13]) + _TYPE.pack(*fields[13:])
         plans["artifact_type"][request] = (data.encode("ascii"), source, result, copies)
     instructions = _verified_catalogue("artifact_instruction", ARTIFACT_TABLE_PINS["artifact_instruction"])
@@ -297,7 +309,7 @@ def _plan_bootstrap():
         request = _PLAN_REQUEST.pack(*fields[:-1]) + bytes(8)
         plan = _Plan(*values)
         plans["artifact_instruction"][request] = plan._replace(slots=tuple(plan.slots))
-    if len(plans["artifact_type"]) != len(types["rows"]) or len(plans["artifact_instruction"]) != len(instructions["rows"]):
+    if len(plans["artifact_type"]) != len(rows) or len(plans["artifact_instruction"]) != len(instructions["rows"]):
         raise ValueError("duplicate bootstrap plan")
     return plans
 
@@ -316,7 +328,7 @@ def _verify_plans(plans):
 
 COLD_SOURCE = ("artifact_schema", "artifact_layout", "artifact_instruction")
 COLD_PARENTS = SOURCE_PARENTS + SOURCE_EMITTERS + (
-    "artifact_digest", "artifact_type", "c11_cycles", "specialization", "artifact_decode")
+    "artifact_digest", "c11_cycles", "specialization", "artifact_decode")
 
 
 def _prime_source(seed, vm, std, folder, renewed, *, cold=False):
@@ -324,11 +336,7 @@ def _prime_source(seed, vm, std, folder, renewed, *, cold=False):
 
     pages = _schema_bootstrap()
     layouts = _layout_bootstrap()
-    plans = _plan_bootstrap()
-    # Gen 9 needs type requests outside the Gen 10 catalogue. Dispatch
-    # them to the pinned type executable, never an approximate lookup.
-    if cold:
-        plans = dict(plans, artifact_type=None)
+    plans = _plan_bootstrap(cold=True) if cold else _plan_bootstrap()
     plan_token = _bootstrap_plans.set(plans)
     renewed.schema_pages = pages
     token = _layout_pages.set(layouts)
@@ -349,33 +357,37 @@ def _prime_source(seed, vm, std, folder, renewed, *, cold=False):
     for request, expected in layouts.items():
         if bytes(run_tool("artifact_layout", bytes.fromhex(request))) != expected.encode("ascii"):
             raise ValueError("rebuilt layout helper disagrees with bootstrap catalogue")
-    _verify_plans({k: v for k, v in plans.items() if v is not None})
+    # Divmod builds and verifies the type helper immediately after this pass.
+    _verify_plans({"artifact_instruction": plans["artifact_instruction"]} if cold else plans)
 
 
 def _prime_emitters(seed, vm, std, folder, renewed, *, cold=False):
-    import gen9
-
-    from native_vm_artifact import _snapshot_hash
-
     # The digest uses native scheduling. Both fit the one-source hash
     # limit. Later emitters require the full streaming digest helper.
     schedule, *remaining = SOURCE_EMITTERS
     names = COLD_SOURCE if cold else (schedule, "artifact_digest", *remaining,
         "artifact_schema", "artifact_layout", "artifact_type", "artifact_instruction")
     for name in names:
-        proof = json.loads(RECEIPT.with_name(name + ".json").read_bytes())
-        artifact = folder / (name + ".json")
-        token = _snapshot_hash.set(name in (schedule, "artifact_digest"))
-        try:
-            _, module = gen9.build(tool_sources(proof, std), proof["target"], seed, vm, artifact,
-                                   gen10=not cold, retain_ssa=True)
-        finally:
-            _snapshot_hash.reset(token)
-        destination = folder / (name + ".elf")
-        render_seed(destination, name, proof, proof["target"], name,
-                    None, projections=True, module=module)
-        renewed[name] = destination
-        print("primed", name, proof["elf_sha256"], flush=True)
+        _prime_helper(name, seed, vm, std, folder, renewed, gen10=not cold)
+
+
+def _prime_helper(name, seed, vm, std, folder, renewed, *, gen10):
+    import gen9
+    from native_vm_artifact import _snapshot_hash
+
+    proof = json.loads(RECEIPT.with_name(name + ".json").read_bytes())
+    artifact = folder / (name + ".json")
+    token = _snapshot_hash.set(name in ("c11_schedule", "artifact_digest"))
+    try:
+        _, module = gen9.build(tool_sources(proof, std), proof["target"], seed, vm, artifact,
+                               gen10=gen10, retain_ssa=True)
+    finally:
+        _snapshot_hash.reset(token)
+    destination = folder / (name + ".elf")
+    render_seed(destination, name, proof, proof["target"], name,
+                None, projections=True, module=module)
+    renewed[name] = destination
+    print("primed", name, proof["elf_sha256"], flush=True)
 
 
 def _renew_tools(seed, vm, std, work, renewed):

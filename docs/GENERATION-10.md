@@ -104,12 +104,17 @@ bash tools/check_cold_construction.sh --paged-index "$vm" "$work/cold"
 seed=$work/cold/full/self/stage3.elf
 ```
 
-The script stages the Gen-9 compiler and 27 helper archives in a fresh tree.
+The script stages the Gen-9 compiler and 26 helper archives in a fresh tree.
 Gen 9 builds the schema, layout and instruction helpers from MNCS source,
 in that order, before compiling divmod. Their archives are excluded. The
 build uses the pinned catalogues and replays the 13 schema, 7 layout and
-115 instruction responses through the rebuilt helpers. Type requests go
-to the archived type helper because Gen 9 needs additional encodings.
+115 instruction responses through the rebuilt helpers. Gen 9 cannot compile
+the type helper directly. To reach divmod, the build uses the 787 standard
+type rows and 1,387 additional exact requests in `bootstrap/cold_type.json`.
+The extension is pinned to the type helper source and only loaded for cold
+construction. An unknown request stops the build. Divmod compiles the type
+helper from source and the build replays all 2,174 responses through that
+executable before producing paged-index. The type archive is excluded.
 All 30 helper executables stay in `full/helpers` under the work directory.
 
 It reconstructs divmod, overlays the nominal table and two SSA readers,
@@ -125,6 +130,18 @@ To replay all four catalogues with the same run’s compiler and helpers:
 ```sh
 python3 -B -s tools/rebuild_artifact_tables.py "$seed" "$vm" \
   "$work/cold/full/helpers" "$work/recovered"
+```
+
+The additional cold type rows can also be regenerated without the extension
+file. Supply a verified Gen-9 compiler, the standard type catalogue and the
+30 helpers from a completed build. This command rebuilds the first three
+helpers, observes their type requests and those of the admitted divmod
+artifact, and writes the extension only if its digest matches.
+
+```sh
+python3 -B -s tools/rebuild_artifact_tables.py --cold-types \
+  "$work/cold/full/gen9.elf" "$vm" "$work/cold/full/helpers" "$work/extra"
+cmp "$work/extra/cold_type.json" bootstrap/cold_type.json
 ```
 
 The paged-index parent can compile the current checkout without Git history.

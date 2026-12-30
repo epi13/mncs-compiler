@@ -904,11 +904,41 @@ class SelfRebuild(unittest.TestCase):
                                                  "artifact_type", "artifact_instruction")])
         self.assertFalse(artifact._snapshot_hash.get())
 
-    def test_cold_source_order_and_live_type_dispatch(self):
+    def test_cold_type_extension_is_separate_and_pinned(self):
+        import bootstrap_gen9 as bootstrap
+        import rebuild_artifact_tables as recovery
+
+        self.assertNotIn("artifact_type", bootstrap.COLD_PARENTS)
+        base = bootstrap._plan_bootstrap()["artifact_type"]
+        cold = bootstrap._plan_bootstrap(cold=True)["artifact_type"]
+        self.assertEqual({k: cold[k] for k in base}, base)
+        rows = {
+            k: dict(data=list(data), source_slot=src, result_slot=dst, copies=count, error=0)
+            for k, (data, src, dst, count) in cold.items() if k not in base
+        }
+        self.assertEqual(len(rows), 1387)
+        self.assertEqual(gen9.digest(recovery.encode("artifact_type", rows).encode("ascii")),
+                         bootstrap.COLD_TYPE_PIN)
+        with patch.object(bootstrap, "COLD_TYPE_PIN", "0" * 64):
+            with self.assertRaisesRegex(ValueError, "cold type catalogue digest mismatch"):
+                bootstrap._plan_bootstrap(cold=True)
+            self.assertEqual(bootstrap._plan_bootstrap()["artifact_type"], base)
+
+    def test_cold_type_recovery_rejects_wrong_producer_before_output(self):
+        import rebuild_artifact_tables as recovery
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "seed").write_bytes(b"wrong")
+            with self.assertRaisesRegex(ValueError, "expected Gen 9 compiler"):
+                recovery.recover_cold_types(root / "seed", root / "vm", root, root / "out")
+            self.assertFalse((root / "out").exists())
+
+    def test_cold_source_order_and_exact_type_dispatch(self):
         import bootstrap_gen9 as bootstrap
         import native_vm_artifact as artifact
 
-        self.assertEqual(len(set(bootstrap.COLD_PARENTS)), 27)
+        self.assertEqual(len(set(bootstrap.COLD_PARENTS)), 26)
         self.assertTrue(set(bootstrap.COLD_PARENTS).isdisjoint(bootstrap.COLD_SOURCE))
         renewed = bootstrap._SourceTransport(Path("."), ())
         seen = []
@@ -917,10 +947,10 @@ class SelfRebuild(unittest.TestCase):
             self.assertFalse(kwargs["gen10"])
             self.assertTrue(kwargs["retain_ssa"])
             self.assertEqual(list(renewed), seen)
-            self.assertIsNone(artifact._bootstrap_plans.get()["artifact_type"])
+            self.assertEqual(len(artifact._bootstrap_plans.get()["artifact_type"]), 2174)
             self.assertTrue(artifact._bootstrap_plans.get()["artifact_instruction"])
-            with patch.object(artifact, "_live_encoding", return_value="native"):
-                self.assertEqual(artifact._encoding(b"outside catalogue"), "native")
+            with self.assertRaisesRegex(ValueError, "unrecognized bootstrap type"):
+                artifact._encoding(b"outside catalogue")
             seen.append(output.stem)
             return {}, {}
 

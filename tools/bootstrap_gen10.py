@@ -125,7 +125,18 @@ def build_paged(vm, work):
     try:
         bootstrap_gen9._prime_source(seed, vm, gen9.ROOT / "bootstrap/stdlib",
                                      helpers, renewed, cold=True)
-        first = stage(work / "divmod", seed, vm, old, parent)
+        from native_vm_artifact import _bootstrap_plans
+
+        # Instructions are live now. Only the type helper needs divmod.
+        types = bootstrap_gen9._plan_bootstrap(cold=True)["artifact_type"]
+        plan_token = _bootstrap_plans.set(dict(artifact_type=types, artifact_instruction=None))
+        try:
+            first = stage(work / "divmod", seed, vm, old, parent)
+            bootstrap_gen9._prime_helper("artifact_type", work / "divmod/stage3.elf", vm,
+                                         gen9.ROOT / "bootstrap/stdlib", helpers, renewed, gen10=True)
+        finally:
+            _bootstrap_plans.reset(plan_token)
+        bootstrap_gen9._verify_plans({"artifact_type": types})
         second = stage(work / "paged-index", work / "divmod/stage3.elf", vm, current, bridge_stage)
         third = stage(work / "self", work / "paged-index/stage3.elf", vm, current, self_stage)
     finally:

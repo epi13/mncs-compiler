@@ -109,9 +109,55 @@ def _recover(seed, vm, parents, output):
         print(name, len(records[name]), gen9.digest(data))
 
 
+def recover_cold_types(seed, vm, parents, output):
+    """Replay Gen 9 with verified helpers, without loading cold_type.json."""
+    import bootstrap_gen10
+    from native_vm_artifact import _live_encoding
+
+    if output.exists():
+        raise FileExistsError(output)
+    vm_digest, old, parent, _, _ = bootstrap_gen10.paged_inputs()
+    if gen9.digest(seed.read_bytes()) != parent["compiler_sha256"]:
+        raise ValueError("expected Gen 9 compiler")
+    if gen9.digest(vm.read_bytes()) != vm_digest:
+        raise ValueError("expected pinned VM")
+    names = bootstrap.COLD_PARENTS + TABLES
+    transport = bootstrap._SourceTransport(parents, names)
+    known = bootstrap._plan_bootstrap()["artifact_type"]
+    rows = {}
+
+    def observe(name, request, value):
+        if name == "artifact_type" and request not in known:
+            if rows.setdefault(request, value) != value:
+                raise ValueError("inconsistent cold type answer")
+
+    token = bootstrap._renewed.set(transport)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            _live_encoding.cache_clear()
+            transport.observe = observe
+            bootstrap._prime_emitters(seed, vm, gen9.ROOT / "bootstrap/stdlib",
+                                      folder, transport, cold=True)
+            result = gen9.build(old, parent["target"], seed, vm, folder / "divmod.json")
+            if json.loads(json.dumps(result)) != {key: parent[key] for key in result}:
+                raise ValueError("cold divmod artifact drift")
+    finally:
+        bootstrap._renewed.reset(token)
+    data = encode("artifact_type", rows).encode("ascii")
+    if gen9.digest(data) != bootstrap.COLD_TYPE_PIN:
+        raise ValueError("recovered cold type catalogue drift")
+    output.mkdir()
+    with (output / "cold_type.json").open("xb") as stream:
+        stream.write(data)
+    print("cold_type", len(rows), gen9.digest(data))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--from-archives", action="store_true", help="derive helpers in a private directory")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--cold-types", action="store_true", help="recover the Gen 9 type extension with all 30 helpers")
+    modes.add_argument("--from-archives", action="store_true", help="derive helpers in a private directory")
     parser.add_argument("seed", type=Path)
     parser.add_argument("vm", type=Path)
     parser.add_argument("parents", type=Path, nargs="?")
@@ -119,4 +165,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.from_archives == (args.parents is not None):
         parser.error("supply either a parent directory or --from-archives")
-    recover(args.seed, args.vm, args.parents, args.output)
+    action = recover_cold_types if args.cold_types else recover
+    action(args.seed, args.vm, args.parents, args.output)
