@@ -1,0 +1,44 @@
+--- a/crates/mncs-compiler/src/frontend.rs
++++ b/crates/mncs-compiler/src/frontend.rs
+@@ -11787,24 +11787,25 @@
+                     ));
+                     return None;
+                 };
+-                // A generic range inherits its source Nat. Flattening it to
+-                // the model ceiling here would reject narrow-profile traversals
+-                // before specialization can check the actual capacity. Keep the
+-                // existing checked narrowing path for a concrete target.
++                // A generic source has no concrete ceiling until specialization.
++                // ViewConstruct checks both the actual source length and the
++                // requested span capacity. Avoid materializing the model maximum
++                // as an intermediate view in a narrower profile.
+                 use mncs_model::SequenceBound;
+-                let concrete_target = matches!(
+-                    expected,
+-                    Some(BodyType::Sequence {
+-                        bound: SequenceBound::UpTo(_),
+-                        ..
+-                    })
+-                );
+                 let view_bound = match source_bound {
+-                    SequenceBound::Param(name) | SequenceBound::UpToParam(name)
+-                        if !concrete_target =>
+-                    {
+-                        SequenceBound::UpToParam(name.clone())
+-                    }
++                    SequenceBound::Param(name) | SequenceBound::UpToParam(name) => match expected {
++                        Some(BodyType::Sequence {
++                            bound: SequenceBound::UpTo(cap),
++                            ..
++                        }) => {
++                            if self.profile_0_14() {
++                                SequenceBound::UpTo(*cap)
++                            } else {
++                                SequenceBound::UpTo(source_bound.ceiling())
++                            }
++                        }
++                        _ => SequenceBound::UpToParam(name.clone()),
++                    },
+                     _ => SequenceBound::UpTo(source_bound.ceiling()),
+                 };
+                 let counter_type = BodyType::Integer(IntegerType {

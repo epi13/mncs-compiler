@@ -1612,3 +1612,18 @@ original 0.16 reproducer must still report MNE183. Changing only its
 profile to 0.19 must return the exact binary64 bits for 1.0 on all five
 backends. The checker includes the 4096-element limit, nested arrays,
 typed fallback arguments and negative cases.
+
+### Numerics P-020 and generic prefix views
+
+From Profile 0.14 onward, a slice of a generic array or view can use a
+concrete destination capacity directly. The construction checks the endpoints
+against the live source length and the span against the destination capacity.
+This avoids an intermediate view at the model maximum that triggered MNE182
+under Profile 0.16. The definition site's profile ceiling still applies.
+
+Run the five original cases and ten controls on each backend with the same
+Numerics checkout as P-016.
+
+```sh
+python3 bootstrap/gen10/check_prefix_view.py /path/to/mncs /path/to/mncs-numerics
+```
