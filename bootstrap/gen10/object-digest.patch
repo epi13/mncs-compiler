@@ -1,0 +1,220 @@
+--- a/crates/mncs-codegen/src/native.rs
++++ b/crates/mncs-codegen/src/native.rs
+@@ -606,6 +606,28 @@
+     linker: &ToolchainIdentity,
+     args: &[String],
+     call_file: Option<&[u8]>,
++) -> Result<crate::support::NativeRunView, NativeError> {
++    run_linked_object(
++        object_name,
++        object_bytes,
++        driver_name,
++        driver_source,
++        linker,
++        args,
++        call_file,
++        None,
++    )
++}
++
++pub(crate) fn run_linked_object(
++    object_name: &str,
++    object_bytes: &[u8],
++    driver_name: &str,
++    driver_source: &str,
++    linker: &ToolchainIdentity,
++    args: &[String],
++    call_file: Option<&[u8]>,
++    host: Option<crate::native_digest::Host<'_>>,
+ ) -> Result<crate::support::NativeRunView, NativeError> {
+     if !is_safe_source_name(object_name) || !is_safe_source_name(driver_name) {
+         return Err(NativeError::CompileFailed(
+@@ -694,7 +716,14 @@
+     if compiled_new {
+         mncs_model::record_counter("backend_compile");
+     }
+-    match run_executable_full(&exe, args, call_file, None) {
++    let digest_enabled = host.is_some();
++    match run_executable_full(&exe, args, call_file, host) {
++        Err(error) if digest_enabled => Ok(crate::support::NativeRunView {
++            status: error.status(),
++            value: 0,
++            arena_hex: None,
++            reason: Some(error.reason()),
++        }),
+         Ok(run) => Ok(crate::support::NativeRunView {
+             status: run.status,
+             value: run.value,
+--- a/crates/mncs-codegen/src/cranelift_backend.rs
++++ b/crates/mncs-codegen/src/cranelift_backend.rs
+@@ -18,9 +18,7 @@
+ use serde::{Deserialize, Serialize};
+
+ use crate::native::{argv_from_request, host_triple};
+-use crate::scalar::{
+-    ScalarFunction, ScalarInst, ScalarModule, ScalarTerm, ScalarTy, lower_to_scalar,
+-};
++use crate::scalar::{ScalarFunction, ScalarInst, ScalarModule, ScalarTerm, ScalarTy};
+ use crate::support::{
+     artifact_ref, empty_execution, execution_failure, function_names, function_value_contracts,
+     unknown, validate_realizable_ssa, validate_selected_ssa,
+@@ -1825,9 +1823,14 @@
+             crate::support::unrealized_entry_reason(&entry_module, &entry_function),
+         );
+     };
+-    let outcome = with_digest_host(request, &mut result, || {
+-        jit_execute_with_arguments(&payload, &entry, &raw_args, entry_depth)
+-    });
++    let force_object = object_requested();
++    let outcome = if force_object {
++        (Err("object execution requested".to_owned()), None)
++    } else {
++        with_digest_host(request, &mut result, || {
++            jit_execute_with_arguments(&payload, &entry, &raw_args, entry_depth)
++        })
++    };
+     if let Some((status, reason)) = outcome.1 {
+         return execution_failure(result, status, reason);
+     }
+@@ -1888,8 +1891,18 @@
+             // environment restriction, not a lowering or semantic failure;
+             // fall back to the AOT object + external-link route when a
+             // toolchain is present.
+-            if reason.contains("readable+executable") || reason.contains("executable memory") {
+-                match aot_fallback_execute(artifact, &payload, request, &raw_args, &arena_image) {
++            if force_object
++                || reason.contains("readable+executable")
++                || reason.contains("executable memory")
++            {
++                match aot_fallback_execute(
++                    artifact,
++                    &payload,
++                    request,
++                    &raw_args,
++                    &arena_image,
++                    &mut result.effects,
++                ) {
+                     Ok(run) => {
+                         // WEB-P-012: attribute non-returned observations;
+                         // never a silent null reason.
+@@ -1933,6 +1946,10 @@
+     }
+ }
+
++fn object_requested() -> bool {
++    std::env::var_os("MNCS_CRANELIFT_OBJECT").as_deref() == Some(std::ffi::OsStr::new("1"))
++}
++
+ /// AOT fallback: emit a host-ISA ELF object from the same scalar lowering,
+ /// link it against the cell-runtime process driver, and observe it externally.
+ fn aot_fallback_execute(
+@@ -1941,8 +1958,9 @@
+     request: &ExecutionRequest,
+     raw_args: &[i64],
+     arena_image: &Option<Vec<u8>>,
++    effects: &mut Vec<mncs_model::ExecutionEffectEvent>,
+ ) -> Result<crate::support::NativeRunView, String> {
+-    use crate::native::{compile_object_and_run_full, probe_clang, probe_gcc};
++    use crate::native::{probe_clang, probe_gcc, run_linked_object};
+     // P1-013: resolve a host-requested generic instantiation to its
+     // emitted specialization entry before contract/export lookup.
+     let (entry_module, entry_function) = crate::support::resolve_request_entry(
+@@ -1976,10 +1994,15 @@
+         );
+     }
+     let names = function_names(&payload.program, &payload.ssa);
+-    let scalar = lower_to_scalar(&payload.program, &payload.ssa, &names);
++    let scalar = crate::scalar::lower_process(&payload.program, &payload.ssa, &names);
++    if emit_clif(&scalar) != payload.clif {
++        return Err("Cranelift object CLIF identity mismatch".into());
++    }
++    let mut sites = Vec::new();
+     let copy_shapes = call_result_copy_shapes(&payload.program, &payload.ssa, &names);
+     let loop_regions = cranelift_loop_region_plans(&payload.program, &payload.ssa, &names, &scalar);
+-    let object = aot_object_bytes_with_loop_regions(&scalar, &copy_shapes, &loop_regions, true)?;
++    let object =
++        aot_object_bytes_with_loop_regions(&scalar, &copy_shapes, &loop_regions, true, &mut sites)?;
+     let linker = probe_clang()
+         .or_else(probe_gcc)
+         .ok_or_else(|| "neither clang nor gcc is present".to_owned())?;
+@@ -1995,7 +2018,7 @@
+             })?;
+     // RFC 0047 §5 uniform fuel (see `execute_cranelift`).
+     let entry_depth = crate::support::depth_seed_for_request(request)?;
+-    let driver = if crate::support::scalar_module_needs_arena_symbols(&scalar) {
++    let mut driver = if crate::support::scalar_module_needs_arena_symbols(&scalar) {
+         crate::support::process_driver_cell_runtime(
+             &entry,
+             &contract.inputs,
+@@ -2040,7 +2063,18 @@
+         blob.extend_from_slice(image);
+         blob
+     });
+-    compile_object_and_run_full(
++    // Site ordinals are emitted during object lowering. Bind them in the
++    // same translation unit as the private cell arena and cache the pair.
++    if !sites.is_empty() {
++        use std::fmt::Write;
++        driver.push_str(crate::native_digest::DRIVER);
++        driver.push_str("\nuint64_t mncs_jit_digest(uint64_t id, uint64_t view) {\nstatic const char *const sites[] = {\n");
++        for site in &sites {
++            writeln!(driver, "\"{site}\",").unwrap();
++        }
++        writeln!(driver,"}}; if (id >= {} || mncs_failed) return 0; return mncs_host_sha256_v1(sites[id], view, {}ULL); }}",sites.len(),CRANELIFT_ARENA_BYTES).unwrap();
++    }
++    run_linked_object(
+         "mncs.o",
+         &object,
+         "driver.c",
+@@ -2048,6 +2082,7 @@
+         &linker,
+         &argv,
+         call_blob.as_deref(),
++        (!sites.is_empty()).then_some((request, effects)),
+     )
+     .map_err(|error| format!("{:?}: {}", error.status(), error.reason()))
+ }
+@@ -2174,6 +2209,7 @@
+         call_copy_shapes,
+         &BTreeMap::new(),
+         reclaim_call_regions,
++        &mut Vec::new(),
+     )
+ }
+
+@@ -2182,6 +2218,7 @@
+     call_copy_shapes: &BTreeMap<String, crate::lower::CopyShape>,
+     loop_region_plans: &BTreeMap<String, CraneliftLoopRegionPlan>,
+     reclaim_call_regions: bool,
++    sites: &mut Vec<String>,
+ ) -> Result<Vec<u8>, String> {
+     use cranelift_object::{ObjectBuilder, ObjectModule};
+     let isa = host_isa()?;
+@@ -2201,7 +2238,7 @@
+         true,
+         false,
+         &BTreeMap::new(),
+-        &mut Vec::new(),
++        sites,
+     )?;
+     let product = object_module.finish();
+     let mut written = Vec::new();
+@@ -6748,6 +6785,9 @@
+ pub fn prepare_stateful_session(
+     artifact: Arc<mncs_model::BackendArtifact>,
+ ) -> Result<CraneliftStatefulSession, String> {
++    if object_requested() {
++        return Err("object execution requested".into());
++    }
+     crate::support::backend_matches_identity(
+         artifact.as_ref(),
+         &cranelift_backend(),
+@@ -6999,7 +7039,7 @@
+         let program = div_program();
+         let ssa = program.lower_to_ssa().unwrap();
+         let names = vec!["checked_div".to_owned(), "checked_mod".to_owned()];
+-        let scalar = lower_to_scalar(&program, &ssa, &names);
++        let scalar = crate::scalar::lower_to_scalar(&program, &ssa, &names);
+         assert!(scalar.unsupported.is_empty(), "{:?}", scalar.unsupported);
+         let cases = [
+             ("checked_div", vec![84_i128, 4], true, 21),

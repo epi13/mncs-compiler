@@ -1701,7 +1701,24 @@ install fresh thread-local authority and drain effects on success or
 failure. The JIT serializes access to its process-wide arena from argument
 installation through result decoding. It reads at most 64 byte slots and
 allocates 32 result slots. The grant checks and SHA-256 provider are shared
-with C11 and LLVM. The object fallback has no digest provider.
+with C11 and LLVM.
+
+### Cranelift linked object execution
+
+The [object patch](object-digest.patch) collects call sites while emitting
+the host object. The linked C driver maps each ordinal to its capability and
+operation identity. The executable cache key includes the object and the
+complete driver. Each invocation supplies fresh grants and receives its
+own effects through the process protocol. Digest-free objects retain the
+ordinary driver.
+
+Set `MNCS_CRANELIFT_OBJECT=1` to bypass JIT preparation and exercise the
+same object path used when executable memory is unavailable. This requires
+a host linker (Clang or GCC). Run
+`python3 bootstrap/gen10/check_wasm_digest.py /path/to/mncs --object`
+on Linux to verify the linked artifacts in a fresh temporary directory and
+check the results, refusals and effect order. The flag selects the Gen-10
+runner and does not provide a standalone host for arbitrary object files.
 
 ### C11 and LLVM process digest calls
 

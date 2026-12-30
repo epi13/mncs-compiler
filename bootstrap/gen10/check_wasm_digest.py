@@ -1,6 +1,7 @@
 """Check exact bytes, effect order and request-scoped digest authority."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -39,6 +40,8 @@ def run(label, cases, grant):
     backends = ["mncs-research-bytecode", "mncs-portable-wasm-mvp"]
     if "--native" in sys.argv[2:]:
         backends.extend(["mncs-c11", "mncs-llvm-ir", "mncs-cranelift"])
+    if "--object" in sys.argv[2:]:
+        backends = ["mncs-cranelift"]
     for backend in backends:
         proc = subprocess.run([cli, "experiment", "run", source, "--backend", backend,
                                "--corpus", corpus, "--output-dir", root / backend / label,
@@ -60,6 +63,8 @@ def run(label, cases, grant):
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
+    if "--object" in sys.argv[2:]:
+        os.environ.update(MNCS_CRANELIFT_OBJECT="1", TMPDIR=tmp)
     run("valid", [case("packed", n) for n in range(65)] +
         [case("odd", 1), case("odd", 65), case("exact", 64), case("twice", 65)], "audit")
     run("oversize", [case("packed", 65, "invalid_request")], "audit")
@@ -75,3 +80,12 @@ with tempfile.TemporaryDirectory() as tmp:
     run("paired-none", [case("paired", 3, "unsupported")], None)
     run("paired-both", [case("paired", 3)], "audit review")
     run("paired-reverse", [case("paired", 3)], "review audit")
+
+    if "--object" in sys.argv[2:]:
+        linked = [p.parent for p in root.glob("mncs-aot-*/mncs-run.ready")
+                  if (p.parent / "mncs.o").stat().st_size
+                  and (p.parent / "mncs-run").is_file()
+                  and "mncs_host_sha256_v1" in (p.parent / "driver.c").read_text()]
+        if not linked:
+            raise SystemExit("missing linked Cranelift digest object")
+        print("verified linked Cranelift digest object")

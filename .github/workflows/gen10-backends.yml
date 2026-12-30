@@ -244,6 +244,8 @@ jobs:
           persist-credentials: false
       - name: Verify granted C11, LLVM, Cranelift and WASM digests and byte-view boundaries
         run: python3 compiler/bootstrap/gen10/check_wasm_digest.py bootstrap/target/debug/mncs --native
+      - name: Exercise linked Cranelift objects without executable JIT memory
+        run: python3 compiler/bootstrap/gen10/check_wasm_digest.py bootstrap/target/debug/mncs --object
       - name: Verify Store generic tails, header views and Web field borrowing
         run: python3 compiler/bootstrap/gen10/check_family_views.py bootstrap/target/debug/mncs store-views web
       - uses: actions/checkout@v6
