@@ -1,0 +1,40 @@
+mncs 0.19;
+module proofs.access_product;
+
+fn scaled(a: [u64; up_to 16], i: u64) -> (result: u64) {
+    let x: u64 = a[i * 3];
+    return x +% a[i];
+}
+fn stride(a: [u64; up_to 16], i: u64, k: u64) -> (result: u64) {
+    let x: u64 = a[(1 + (k & 3)) * i];
+    return x +% a[i];
+}
+fn offset(a: [u64; up_to 16], i: u64) -> (result: u64) {
+    let x: u64 = a[2 * i + 1];
+    return x +% a[i];
+}
+fn zero(a: [u64; up_to 16], i: u64, k: u64) -> (result: u64) {
+    let x: u64 = a[(k & 3) * i];
+    return x +% a[i];
+}
+fn wrapped(a: [u64; up_to 16], i: u64) -> (result: u64) {
+    let x: u64 = a[i *% 2];
+    return x +% a[i];
+}
+fn update(a: [u64; 16], i: u64) -> (result: u64) {
+    let changed: [u64; 16] = replace(a, i * 2, 19);
+    return changed[i];
+}
+fn sibling(a: [u64; up_to 16], b: [u64; up_to 16], i: u64) -> (result: u64) {
+    let x: u64 = a[2 * i];
+    return x +% b[i];
+}
+fn ok() -> (result: u64) { return scaled([4; 16], 5); }
+fn reverse() -> (result: u64) { return stride([3; 13], 3, 3); }
+fn shifted() -> (result: u64) { return offset([4; 16], 7); }
+fn changed() -> (result: u64) { return update([1; 16], 0); }
+fn empty() -> (result: u64) { return scaled([], 0); }
+fn large() -> (result: u64) { return scaled([4; 16], 18446744073709551615); }
+fn collapse() -> (result: u64) { return zero([4], 1, 0); }
+fn overflow() -> (result: u64) { return wrapped([4], 9223372036854775808); }
+fn foreign() -> (result: u64) { return sibling([2; 3], [1], 1); }

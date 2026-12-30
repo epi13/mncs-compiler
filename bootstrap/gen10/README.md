@@ -655,6 +655,14 @@ with capacity four now justifies `b[i * 2 + 1]`. Both reads are proof
 dependencies. A weaker later read does not discard the stronger minimum,
 and an unrelated view of the same capacity gains no length guarantee.
 
+A checked unsigned product also orders accesses in the same block.
+If `a[i * stride]` succeeds and the stride interval excludes zero, then
+`a[i]` is in bounds. The same rule works with the factors reversed and
+after a successful replacement. The proof records the multiplication
+and the earlier access. The first access and arithmetic overflow still
+need their own checks. A zero stride or a wrapping product can turn a
+large index into a small slot, so neither supplies this ordering.
+
 For arithmetic across blocks, the compiler follows predecessors back to
 a successful check on each path. At a block parameter it follows the
 argument supplied by each incoming edge. This tracks the seed and each

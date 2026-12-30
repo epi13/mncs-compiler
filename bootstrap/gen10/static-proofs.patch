@@ -978,7 +978,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2859,3990 @@
+@@ -2248,3 +2859,4002 @@
          );
      }
  }
@@ -3567,6 +3567,18 @@
 +                    }
 +                    "and" if bitwise => {
 +                        edges.entry(z).or_default().extend([(x.as_str(), pos), (y.as_str(), pos)]);
++                    }
++                    "mul" if checked => {
++                        // A successful unsigned product dominates each factor
++                        // only when its opposite factor cannot be zero.
++                        let positive = |id: &String| ranges.get(id)
++                            .is_some_and(|&(lo, hi)| 1 <= lo && lo <= hi);
++                        if positive(y) {
++                            edges.entry(x).or_default().push((z, pos));
++                        }
++                        if positive(x) {
++                            edges.entry(y).or_default().push((z, pos));
++                        }
 +                    }
 +                    "sub" | "div" if checked => edges.entry(z).or_default().push((x, pos)),
 +                    "mod" if checked => {

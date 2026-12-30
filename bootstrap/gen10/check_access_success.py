@@ -43,6 +43,18 @@ def check(module, expected, answers, source=None):
                   != {row["subject"], *(checks[i]["subject"] for i in prior)}):
                 raise SystemExit(("missing earlier access", row))
 
+    if module == "access_product":
+        program = json.loads(run(source, "canonicalize")["json"])
+        for fn in program["functions"]:
+            name = fn["name"]
+            if name not in ("scaled", "stride", "offset", "update"):
+                continue
+            proved, = [row for row in groups[name] if row["status"] == "PASS"]
+            ops = fn["body"]["blocks"][0]["operations"]
+            product, = [op["id"] for op in ops if op["kind"].get("integer", {}).get("operator") == "mul"]
+            if product not in {unquote(dep).split("::")[-1] for dep in proved["dependencies"]}:
+                raise SystemExit(("missing product dependency", name))
+
     if module == "access_chain":
         program = json.loads(run(source, "canonicalize")["json"])
         for fn in program["functions"]:
@@ -336,3 +348,40 @@ fn {name}(a: [u64; up_to 11], i: u64, j: u64) -> (result: u64) {{
 
 view_limits()
 print("Verified 64 view range pairs against every possible length and masked operand")
+
+check("access_product",
+      dict(scaled=[None, [0]], stride=[None, [0]], offset=[None, [0]],
+           zero=[None, None], wrapped=[None, None], update=[None, [0]],
+           sibling=[None, None]),
+      dict(ok=8, reverse=6, shifted=8, changed=19, empty=None,
+           large="integer mul overflow", collapse=None, overflow=None, foreign=None))
+print("Verified 14 product access obligations, four results and five retained traps")
+
+
+def product_limits():
+    # With no wrap and a positive multiplier the product is at least i.
+    # At multiplier zero, length one and index one refute the implication.
+    functions, expected = [], {}
+    for floor in range(4):
+        for mask in range(4):
+            for side in ("left", "right"):
+                name = f"stride_{floor}_{mask}_{side}"
+                safe = all(i < length for length in range(17) for i in range(17)
+                           for k in range(4) if i * (floor + (k & mask)) < length)
+                expected[name] = [None, [0] if safe else None]
+                factor = f"({floor} + (k & {mask}))"
+                product = f"{factor} * i" if side == "left" else f"i * {factor}"
+                functions.append(f"""
+fn {name}(a: [u64; up_to 16], i: u64, k: u64) -> (result: u64) {{
+    let x: u64 = a[{product}];
+    return x +% a[i];
+}}
+""")
+    with tempfile.TemporaryDirectory() as directory:
+        source = Path(directory) / "product_limits.mncs"
+        source.write_text("mncs 0.19;\nmodule proofs.product_limits;\n" + "".join(functions))
+        check("product_limits", expected, {}, source=source)
+
+
+product_limits()
+print("Verified 32 stride intervals in both operand orders against concrete access pairs")
