@@ -29,6 +29,34 @@ def historical_buffered_builder(data):
 
 
 class ColdConstruction(unittest.TestCase):
+    def test_compact_image_wire(self):
+        import build_full_image as image
+        import native_vm_artifact as artifact
+
+        for extra in ({}, {"valid": True}):
+            name = dict(bytes=[195, 169, 0, 255], len=2, **extra)
+            wire = json.dumps(dict(disc=3, payload=name))
+            result = json.loads(wire, object_hook=image.decode_image_record)
+            self.assertEqual(result["$v"], 3)
+            self.assertEqual(result["$p"]["bytes"], bytes(name["bytes"]))
+            if extra:
+                self.assertEqual(artifact._semantic_id_str(result["$p"]), "é")
+        def cons(head, tail=None):
+            return dict(disc=1, payload=dict(head=head, tail=tail))
+
+        chunks = cons(dict(bytes=[195, 0], len=1), cons(dict(bytes=[169, 0], len=1)))
+        entry = dict(key=dict(valid=True, bytes=[65, 0], len=1), chunks=chunks, full_len=2)
+        wire = json.dumps(dict(long_identities=cons(entry)))
+        for hook in (gen9.decode, image.decode_image_record):
+            record = json.loads(wire, object_hook=hook)
+            self.assertEqual(artifact._decode_long_identity_map(record), {"A": "é"})
+
+        other = dict(bytes=[1], len=1, tag=4)
+        self.assertEqual(image.decode_image_record(other.copy()), other)
+        for invalid in (-1, 256):
+            with self.assertRaises(ValueError):
+                image.decode_image_record(dict(bytes=[invalid], len=1))
+
     def test_stream_product_export(self):
         import build_full_image as image
         with tempfile.TemporaryDirectory() as tmp:
@@ -61,6 +89,12 @@ class ColdConstruction(unittest.TestCase):
         current = image.source_adapter_closure(std)
         self.assertEqual([k for k, v in current if parent[k] != v], ["12_full_image.mncs"])
         bootstrap_sources.pin(current, replay["builder"]["closure"], "block fields")
+        paged = json.loads((evidence / "paged-source-image.json").read_bytes())
+        bootstrap_sources.pin(current, paged["closure"], "paged source image")
+        self.assertEqual(paged["parent"], gen9.PAGED_SHA256)
+        self.assertEqual(paged["target"], image.SOURCE_TARGET)
+        self.assertIs(paged["raw"], True)
+        self.assertEqual(paged["sha256"], "92d6bfb29e3a3cf99253d543ed9bfca0b23c9d8c506ddad0ce3e10ca91602935")
         self.assertEqual(replay["builder"]["parent"], gen9.PROVIDER_STACK_SHA256)
         expected = json.loads((evidence / "constructor-operands.json").read_bytes())
         self.assertEqual(replay["qualification"], expected["qualification"])

@@ -172,6 +172,14 @@ def main():
             print(json.dumps(report))
 
 
+def decode_image_record(node):
+    """Keep fixed-width identifier and text buffers compact during SSA admission."""
+    if ("bytes" in node and "len" in node and node.keys() <= {"bytes", "len", "valid"}
+            and isinstance(node["bytes"], list)):
+        node["bytes"] = bytes(node["bytes"])
+    return gen9.decode(node)
+
+
 def transfer_digest(path, destination=None):
     """Hash a private build product while optionally exporting it exclusively."""
     checksum = hashlib.sha256()
@@ -195,7 +203,7 @@ def build(args, files, target, binary, expected, optimizer=None):
         exe.chmod(0o500)
         source.write_bytes(request)
         subprocess.run([exe, source, wire], check=True)
-        value = json.loads(wire.read_bytes(), object_hook=gen9.decode)["value"]
+        value = json.loads(wire.read_bytes(), object_hook=decode_image_record)["value"]
         if not value["ok"]:
             error = value["error_detail"]
             name = error["callable"]

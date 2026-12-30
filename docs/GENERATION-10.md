@@ -118,8 +118,8 @@ set, copy its ELF files into an empty `.build/gen9` in a fresh source export.
 
 The [renewal proof](../evidence/gen10-native/transport-renewal.json) covers
 40 helpers. With the checkout successor, the
-[renewal check](../tools/check_transport_renewal.sh) exercises two source
-exports. Both must reproduce the pinned checkout transport receipt and
+[renewal check](../tools/check_transport_renewal.sh) exercises three source
+exports. All three must reproduce the pinned checkout transport receipt and
 identical executable bytes for every tool.
 
 ```sh
@@ -142,6 +142,37 @@ bootstrap tables used by the cold path are absent. Both runs construct
 specialization and cycle analysis before their first consumers. Renewed
 tools are scoped to this run and checked against their ELF pins before
 use. A changed child fails renewal without falling back to the parent.
+
+The third export starts with 16 verified helper executables and bootstrap
+tables. It primes 11 C11 emitters from source and retains admitted SSA
+until it has rebuilt the decoder. It then regenerates all 40 tools with
+the normal backend. Each executable and the complete receipt must match
+the cold run. The producer ELF and the VM remain prerequisites.
+
+### Replay the paged-index source compiler
+
+Use an empty output directory and a directory of 40 verified helpers.
+The builder checks each tool against its ELF receipt and disables archive
+fallback when `--transport` is supplied.
+
+```sh
+python3 -B tools/build_full_image.py --compiler .build/gen10/paged-index.elf \
+  --stdlib bootstrap/stdlib --vm "$vm" --transport "$work/helpers" \
+  --sources --raw --export-c "$out/full.c" --output "$out/compiler" > "$out/build.json"
+cmp "$out/build.json" evidence/gen10-native/paged-source-image.json
+bash tools/compile_sources.sh "$out/compiler" \
+  mncs:0.2:function:mncs.compiler.live.native_chain::reuse \
+  "$out/chain.img" tests/fixtures/native_chain.mncs
+echo "b7706016b7087841d6b0ebcf3b463110c9ba021521d58a31a18156b50680e62d  $out/chain.img" | sha256sum -c -
+```
+
+The parent emitted 145,405,299 JSON bytes for 32,546 blocks and 90,154
+instructions. On Linux, decoding that same file in separate Python processes
+with `json.loads(path.read_bytes(), object_hook=hook)` used 1,013,752 KiB
+peak RSS with `gen9.decode` and 915,272 KiB with
+`build_full_image.decode_image_record`. The latter stores identifier and
+long-text buffers as immutable bytes. This measures decoding alone.
+The parent still emits the full JSON response.
 
 The checkout command freezes three standard modules, eleven current
 compiler modules and the bootstrap entry in the order of the pinned
