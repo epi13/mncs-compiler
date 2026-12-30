@@ -199,6 +199,52 @@ class ColdConstruction(unittest.TestCase):
                 proof = json.loads(gen9.RECEIPT.with_name(name + ".json").read_bytes())
                 verify.assert_any_call(path, proof["elf_sha256"])
 
+    def test_private_archive_dependencies_and_cleanup(self):
+        import bootstrap_gen9 as bootstrap
+
+        destinations = {}
+
+        def emit(destination, name, proof, entry, stem, limit):
+            destinations[name] = destination
+            if name == "artifact_compact":
+                bootstrap.run_tool("artifact_decode", b"request")
+            destination.write_bytes(b"private")
+
+        with patch.object(bootstrap, "emit_seed", side_effect=emit), patch.object(
+            bootstrap.subprocess, "check_output", return_value=b'{"value": []}'
+        ):
+            with self.assertRaisesRegex(RuntimeError, "failed consumer"):
+                with bootstrap.archive_parents(("artifact_compact",)) as directory:
+                    self.assertIsNone(bootstrap._archive_root.get())
+                    self.assertEqual(set(destinations), {"artifact_decode", "artifact_compact"})
+                    for name, path in destinations.items():
+                        self.assertEqual(path, directory / (name + ".elf"))
+                        self.assertTrue(path.is_file())
+                    raise RuntimeError("failed consumer")
+            self.assertFalse(directory.exists())
+
+    def test_private_archives_never_override_active_transport(self):
+        import bootstrap_gen9 as bootstrap
+
+        token = bootstrap._renewed.set({})
+        try:
+            with self.assertRaisesRegex(ValueError, "active transport"):
+                with bootstrap.archive_parents(("artifact_compact",)):
+                    self.fail("nested archive fallback")
+        finally:
+            bootstrap._renewed.reset(token)
+
+        with patch.object(bootstrap, "emit_seed", side_effect=ValueError("seed digest mismatch")) as emit:
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                with bootstrap.archive_parents(("artifact_compact",)):
+                    self.fail("bad archive accepted")
+            self.assertFalse(emit.call_args.args[0].parent.exists())
+            self.assertIsNone(bootstrap._archive_root.get())
+            for invalid in ((), ("unknown",)):
+                with self.assertRaisesRegex(ValueError, "invalid archive helper"):
+                    with bootstrap.archive_parents(invalid):
+                        self.fail("invalid helper selection")
+
     def test_private_image_transport_arguments(self):
         import io
         import build_full_image as image
@@ -207,6 +253,7 @@ class ColdConstruction(unittest.TestCase):
                 "--output", "out", "--source-parents", "parents"]
         for options, message in (
             (["--transport", "helpers"], "not allowed with argument"),
+            (["--archive-parents"], "not allowed with argument"),
             (["--check-project", "--native-project", "vm"], "--source-parents requires --vm"),
         ):
             with patch("sys.argv", argv + options), patch("sys.stderr", new_callable=io.StringIO) as err:
@@ -222,7 +269,7 @@ class ColdConstruction(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            args = argparse.Namespace(compiler=root / "producer", vm=root / "vm", source_parents=root)
+            args = argparse.Namespace(compiler=root / "producer", vm=root / "vm", source_parents=root, archive_parents=False)
             args.compiler.write_bytes(b"producer")
             args.vm.write_bytes(b"vm")
             with patch.object(gen9, "PAGED_SHA256", gen9.digest(b"producer")), patch.object(
@@ -249,7 +296,7 @@ class ColdConstruction(unittest.TestCase):
         import bootstrap_gen9 as seed
         import build_full_image as image
 
-        args = argparse.Namespace(compiler=Path("producer"), vm=Path("vm"), source_parents=Path("parents"))
+        args = argparse.Namespace(compiler=Path("producer"), vm=Path("vm"), source_parents=Path("parents"), archive_parents=False)
         with patch.object(seed, "renew_transport") as renew, patch.object(
             seed, "_SourceTransport", return_value={"private": True}
         ) as closed:

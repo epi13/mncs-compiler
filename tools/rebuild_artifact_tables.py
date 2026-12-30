@@ -68,6 +68,13 @@ def recover(seed, vm, parents, output):
         raise ValueError("expected paged-index compiler")
     if gen9.digest(vm.read_bytes()) != json.loads(gen9.PAGED.read_bytes())["vm_sha256"]:
         raise ValueError("expected pinned VM")
+    if parents is None:
+        with bootstrap.archive_parents(bootstrap.SOURCE_PARENTS + TABLES) as private:
+            return _recover(seed, vm, private, output)
+    return _recover(seed, vm, parents, output)
+
+
+def _recover(seed, vm, parents, output):
     transport = bootstrap._SourceTransport(parents, bootstrap.SOURCE_PARENTS + TABLES)
     records = {name: {} for name in TABLES}
 
@@ -104,6 +111,12 @@ def recover(seed, vm, parents, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ("seed", "vm", "parents", "output"):
-        parser.add_argument(arg, type=Path)
-    recover(**vars(parser.parse_args()))
+    parser.add_argument("--from-archives", action="store_true", help="derive helpers in a private directory")
+    parser.add_argument("seed", type=Path)
+    parser.add_argument("vm", type=Path)
+    parser.add_argument("parents", type=Path, nargs="?")
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    if args.from_archives == (args.parents is not None):
+        parser.error("supply either a parent directory or --from-archives")
+    recover(args.seed, args.vm, args.parents, args.output)

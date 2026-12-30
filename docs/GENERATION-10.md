@@ -213,8 +213,18 @@ the directory. It never updates pins or installs the files.
 A clean export without helper archives or an installed helper cache
 reproduced 13 schema selections, 7 layouts, 787 type encodings and 115
 instruction plans. The ordinary 11-parent build still requires the four
-catalogues. Recovery needs the additional verified executables if those
-catalogues are lost.
+catalogues. When the additional executables are unavailable, the
+following alternative builds the recovery helpers in a private temporary
+directory from checked repository archives. It requires the same pinned
+compiler and VM. The four catalogue files may be absent.
+
+```sh
+python3 -B -s tools/rebuild_artifact_tables.py --from-archives \
+  .build/gen10/paged-index.elf "$vm" "$work/recovered"
+```
+
+Choose one recovery input. Combining a parent directory with
+`--from-archives` is an error. Neither route changes the checkout.
 
 ### Replay the paged-index source compiler
 
@@ -262,6 +272,35 @@ helper directory on normal return or exception. It does not consult the
 installed helper directory or compressed helper archives. The pinned
 compiler, initial helpers, bootstrap tables, VM and host C toolchain
 remain build inputs.
+
+### Build an image without installed helpers
+
+With the four catalogues present, select `--archive-parents` in place of
+`--source-parents DIR` or `--transport DIR`. Use a fresh output directory.
+
+```sh
+python3 -B -s tools/build_full_image.py --compiler .build/gen10/paged-index.elf \
+  --stdlib bootstrap/stdlib --vm "$vm" --archive-parents --sources --raw \
+  --export-c "$out/full.c" --output "$out/compiler" > "$out/build.json"
+cmp "$out/build.json" evidence/gen10-native/paged-source-image.json
+```
+
+The private archive build uses 20 VM artifacts and three compressed C
+inputs. These cover the 11 source parents, 11 C11 emitters and decoder.
+For the decoder, renderer and codec visitor the input is the compressed
+C file. The other inputs are compressed VM artifacts. The five archives
+for digest, schema, layout, type and instruction helpers are unnecessary
+for this image route. Table recovery from archives additionally consumes
+the last four of those five.
+
+All recursive helper builds use the same temporary directory. Each archive
+is checked before rendering and the generated C and ELF must match their
+receipts. The 11 selected helpers then enter the normal source renewal
+path. Neither private archive mode uses the installed helper cache, even
+if an archive is missing or corrupt. Both still require the pinned
+producer, VM, C toolchain and bootstrap data.
+
+### Source compiler memory measurement
 
 The parent emitted 145,405,299 JSON bytes for 32,546 blocks and 90,154
 instructions. On Linux, decoding that same file in separate Python processes

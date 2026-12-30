@@ -20,6 +20,7 @@ C_SEEDS = frozenset(("artifact_decode", "c11_render", "c11_codec_visit"))
 
 # Scope renewed tools to this build. Never install them over the parent.
 _renewed = ContextVar("renewed_transport", default=None)
+_archive_root = ContextVar("archive_root", default=None)
 
 
 def materialize(destination):
@@ -61,8 +62,7 @@ def run_tool(name, payload):
         if digest(destination.read_bytes()) != proof["elf_sha256"]:
             raise ValueError(f"renewed {name} digest mismatch")
     else:
-        destination = ROOT / ".build/gen9" / (name + ".elf")
-        emit_seed(destination, name, proof, proof["target"], name, {"artifact_type": 4_194_304, "c11_integer": 2_000_000, "c11_scalar": 3_000_000, "c11_rule": 2_000_000, "c11_input": 2_000_000}.get(name, 1_000_000))
+        destination = _materialize_helper(name, proof)
     with tempfile.TemporaryDirectory() as directory:
         request = Path(directory) / "input"
         request.write_bytes(payload)
@@ -75,6 +75,34 @@ def run_tool(name, payload):
         if isinstance(renewed, _SourceTransport) and renewed.observe is not None:
             renewed.observe(name, payload, value)
         return value
+
+
+def _materialize_helper(name, proof):
+    directory = _archive_root.get() or ROOT / ".build/gen9"
+    destination = directory / (name + ".elf")
+    limit = {"artifact_type": 4_194_304, "c11_integer": 2_000_000, "c11_scalar": 3_000_000,
+             "c11_rule": 2_000_000, "c11_input": 2_000_000}.get(name, 1_000_000)
+    emit_seed(destination, name, proof, proof["target"], name, limit)
+    return destination
+
+
+@contextmanager
+def archive_parents(names):
+    """Materialize helper dependencies privately, including recursive C11 tools."""
+    if _renewed.get() is not None or _archive_root.get() is not None:
+        raise ValueError("archive construction inside active transport")
+    if not names or not set(names) <= set(TRANSPORT_TOOLS):
+        raise ValueError("invalid archive helper selection")
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        token = _archive_root.set(directory)
+        try:
+            for name in names:
+                proof = json.loads(RECEIPT.with_name(name + ".json").read_bytes())
+                _materialize_helper(name, proof)
+        finally:
+            _archive_root.reset(token)
+        yield directory
 
 
 def _verify_seed(source, name, expected, limit):

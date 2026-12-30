@@ -78,6 +78,7 @@ def main():
     for name in ("compiler", "stdlib", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     transport = parser.add_mutually_exclusive_group()
+    transport.add_argument("--archive-parents", action="store_true", help="derive parents privately from pinned archives and renew all helpers")
     transport.add_argument("--source-parents", type=Path, help="renew all helpers from 11 verified parents in a private directory")
     transport.add_argument("--transport", type=Path, help="require a complete verified source-built helper directory")
     parser.add_argument("--vm", type=Path, help="artifact admission runner for native builds")
@@ -103,6 +104,8 @@ def main():
         parser.error("--prove-ranges requires a u64 native project or emitter")
     if args.predicate and not args.native_emitter:
         parser.error("--predicate requires --native-emitter")
+    if args.archive_parents and not args.vm:
+        parser.error("--archive-parents requires --vm for helper admission")
     if args.source_parents is not None and not args.vm:
         parser.error("--source-parents requires --vm for helper admission")
     if args.check_project:
@@ -178,19 +181,20 @@ def main():
 
 @contextmanager
 def image_transport(args):
-    if args.source_parents is None:
+    if args.source_parents is None and not args.archive_parents:
         with use_transport(args.transport):
             yield
         return
 
-    from bootstrap_gen9 import renew_transport
+    from bootstrap_gen9 import SOURCE_PARENTS, archive_parents, renew_transport
 
     with tempfile.TemporaryDirectory() as tmp:
         helpers = Path(tmp) / "helpers"
         # Keep stdout reserved for the application build receipt.
-        with redirect_stdout(sys.stderr):
+        parents = archive_parents(SOURCE_PARENTS) if args.archive_parents else nullcontext(args.source_parents)
+        with redirect_stdout(sys.stderr), parents as directory:
             renew_transport(args.compiler, args.vm, ROOT / "bootstrap/stdlib", helpers,
-                            source_transport=True, parent_directory=args.source_parents)
+                            source_transport=True, parent_directory=directory)
         with use_transport(helpers):
             yield
 
