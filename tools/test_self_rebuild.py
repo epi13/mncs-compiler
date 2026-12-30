@@ -191,7 +191,7 @@ class ColdConstruction(unittest.TestCase):
             (source / "specialization.elf").write_bytes(b"must not be inherited")
             with patch.object(cold, "verify") as verify:
                 cold.stage_helpers(source, target)
-            self.assertEqual(verify.call_count, 14)
+            self.assertEqual(verify.call_count, 13)
             self.assertEqual({p.stem for p in target.iterdir()}, set(seed.SOURCE_PARENTS))
             for name in seed.SOURCE_PARENTS:
                 path = target / (name + ".elf")
@@ -298,7 +298,7 @@ class ColdConstruction(unittest.TestCase):
             "full/self/stage3.elf": gen9.PROVIDER_STACK_SHA256,
         }
         # The recorded cold handoff includes the original decoder.
-        for name in ("artifact_decode", "artifact_digest", "artifact_schema") + seed.SOURCE_PARENTS + seed.SOURCE_EMITTERS + ("c11_cycles", "specialization"):
+        for name in ("artifact_decode", "artifact_digest", "artifact_schema", "artifact_layout") + seed.SOURCE_PARENTS + seed.SOURCE_EMITTERS + ("c11_cycles", "specialization"):
             proof = json.loads(gen9.RECEIPT.with_name(name + ".json").read_bytes())
             handoff[f"fresh/.build/gen9/{name}.elf"] = proof["elf_sha256"]
         self.assertEqual(receipt["handoff"], handoff)
@@ -583,7 +583,8 @@ class SelfRebuild(unittest.TestCase):
     def test_source_transport_is_closed_and_scoped(self):
         import bootstrap_gen9 as bootstrap
 
-        self.assertEqual(len(set(bootstrap.SOURCE_PARENTS)), 14)
+        self.assertEqual(len(set(bootstrap.SOURCE_PARENTS)), 13)
+        self.assertNotIn("artifact_layout", bootstrap.SOURCE_PARENTS)
         self.assertNotIn("artifact_schema", bootstrap.SOURCE_PARENTS)
         self.assertNotIn("artifact_digest", bootstrap.SOURCE_PARENTS)
         self.assertNotIn("artifact_decode", bootstrap.SOURCE_PARENTS)
@@ -646,6 +647,58 @@ class SelfRebuild(unittest.TestCase):
         finally:
             bootstrap._renewed.reset(token)
 
+    def test_bootstrap_layout_is_scoped_and_bypasses_live_cache(self):
+        import bootstrap_gen9 as bootstrap
+        import native_vm_artifact as artifact
+        import struct
+
+        pages = bootstrap._layout_bootstrap()
+        self.assertEqual(len(pages), 7)
+        renewed = bootstrap._SourceTransport(None, names=())
+
+        def probe(*args):
+            for key, expected in pages.items():
+                request = struct.unpack("<Q??", bytes.fromhex(key))
+                self.assertEqual(artifact._artifact_layout(*request), expected.encode("ascii"))
+            artifact._artifact_layout(1, True, True)
+
+        with patch.object(bootstrap, "_prime_emitters", side_effect=probe), patch.object(
+            bootstrap, "run_tool", return_value=list(b"live")
+        ) as run:
+            artifact._live_layout.cache_clear()
+            try:
+                self.assertEqual(artifact._artifact_layout(1, True, True), b"live")
+                with self.assertRaisesRegex(ValueError, "unrecognized bootstrap layout"):
+                    bootstrap._prime_source(None, None, None, None, renewed)
+                self.assertIsNone(artifact._layout_pages.get())
+                self.assertEqual(artifact._artifact_layout(1, True, False), b"live")
+                self.assertEqual(run.call_count, 2)
+            finally:
+                artifact._live_layout.cache_clear()
+
+    def test_layout_replay_rejects_disagreement(self):
+        import bootstrap_gen9 as bootstrap
+        import native_vm_artifact as artifact
+
+        renewed = bootstrap._SourceTransport(None, names=())
+        schemas = bootstrap._schema_bootstrap()
+        layouts = bootstrap._layout_bootstrap()
+        last = list(layouts)[-1]
+
+        def replay(name, request):
+            self.assertIsNone(artifact._layout_pages.get())
+            if name == "artifact_schema":
+                return schemas[request.hex()]
+            self.assertEqual(name, "artifact_layout")
+            return layouts[request.hex()].encode("ascii") if request.hex() != last else b"changed"
+
+        with patch.object(bootstrap, "_prime_emitters"), patch.object(
+            bootstrap, "run_tool", side_effect=replay
+        ) as run:
+            with self.assertRaisesRegex(ValueError, "rebuilt layout helper disagrees"):
+                bootstrap._prime_source(None, None, None, None, renewed)
+            self.assertEqual(run.call_count, len(schemas) + len(layouts))
+
     def test_schema_replay_rejects_disagreement(self):
         import bootstrap_gen9 as bootstrap
 
@@ -691,7 +744,7 @@ class SelfRebuild(unittest.TestCase):
         self.assertEqual(seen[:2], [("c11_schedule", artifact._SnapshotDigest),
                                     ("artifact_digest", artifact._SnapshotDigest)])
         self.assertEqual(seen[2:], [(name, artifact._NativeDigest)
-                                    for name in (*bootstrap.SOURCE_EMITTERS[1:], "artifact_schema")])
+                                    for name in (*bootstrap.SOURCE_EMITTERS[1:], "artifact_schema", "artifact_layout")])
         self.assertFalse(artifact._snapshot_hash.get())
 
     def test_digest_priming_restores_streaming_on_failure(self):

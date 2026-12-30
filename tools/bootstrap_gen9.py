@@ -149,7 +149,7 @@ def tool_sources(proof, std):
 
 SOURCE_PARENTS = (
     "artifact_compact", "artifact_dag",
-    "artifact_identity", "artifact_instruction", "artifact_json", "artifact_layout",
+    "artifact_identity", "artifact_instruction", "artifact_json",
     "artifact_order", "artifact_provenance", "artifact_symbol",
     "artifact_type", "artifact_walk", "c11_codec_visit", "c11_render", "project_input",
 )
@@ -234,20 +234,32 @@ def _schema_bootstrap():
     return _verified_catalogue("artifact_schema", "0850e5d4a12ea756da0ea95ed0d7843ac23315704850c3b0eb8b070da7fa5d35")["pages"]
 
 
+def _layout_bootstrap():
+    from mncs_c11_backend import _verified_catalogue
+
+    return _verified_catalogue("artifact_layout", "49a69cd466de7730395fe43f1931fc1e08470fbc91bcd530e354c4f00a61125d")["pages"]
+
+
 def _prime_source(seed, vm, std, folder, renewed):
-    # Only the exact nominal schema selections used by the temporary
-    # emitters and schema helper itself can cross this bootstrap cycle.
+    from native_vm_artifact import _layout_pages
+
     pages = _schema_bootstrap()
+    layouts = _layout_bootstrap()
     renewed.schema_pages = pages
+    token = _layout_pages.set(layouts)
     try:
         _prime_emitters(seed, vm, std, folder, renewed)
     finally:
+        _layout_pages.reset(token)
         renewed.schema_pages = None
     # Re-run every request through the admitted, hash-checked executable
     # before any of the permanent tools are built.
     for request, expected in pages.items():
         if run_tool("artifact_schema", bytes.fromhex(request)) != expected:
             raise ValueError("rebuilt schema helper disagrees with bootstrap catalogue")
+    for request, expected in layouts.items():
+        if bytes(run_tool("artifact_layout", bytes.fromhex(request))) != expected.encode("ascii"):
+            raise ValueError("rebuilt layout helper disagrees with bootstrap catalogue")
 
 
 def _prime_emitters(seed, vm, std, folder, renewed):
@@ -258,7 +270,7 @@ def _prime_emitters(seed, vm, std, folder, renewed):
     # The digest uses native scheduling. Both fit the one-source hash
     # limit. Later emitters require the full streaming digest helper.
     schedule, *remaining = SOURCE_EMITTERS
-    for name in (schedule, "artifact_digest", *remaining, "artifact_schema"):
+    for name in (schedule, "artifact_digest", *remaining, "artifact_schema", "artifact_layout"):
         proof = json.loads(RECEIPT.with_name(name + ".json").read_bytes())
         artifact = folder / (name + ".json")
         token = _snapshot_hash.set(name in (schedule, "artifact_digest"))

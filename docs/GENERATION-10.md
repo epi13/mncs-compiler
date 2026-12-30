@@ -143,7 +143,7 @@ specialization and cycle analysis before their first consumers. Renewed
 tools are scoped to this run and checked against their ELF pins before
 use. A changed child fails renewal without falling back to the parent.
 
-The third export starts with 14 verified helper executables and bootstrap
+The third export starts with 13 verified helper executables and bootstrap
 tables. It first builds the scheduler and then the digest helper. For these
 two compilations only, the MNCS project reader hashes each nonempty
 canonical byte sequence as one source, bounded at 1 MiB. Above that
@@ -161,6 +161,13 @@ answer against the rebuilt executable. A mismatch stops the build before
 it can produce any final helper. This replaces a 30,056-byte executable
 with 7,116 bytes of checked data. The archive-based cold route retains
 its original inputs.
+
+For artifact layouts, the [layout catalogue](../bootstrap/artifact_layout.json)
+covers seven requests. These templates are only available during priming.
+They bypass the live layout cache, so a cached value cannot mask a missing
+request or retain a temporary template. The newly built layout executable
+must reproduce all seven byte strings before renewal can continue.
+The 3,511-byte catalogue replaces a 38,344-byte parent executable.
 
 The builder primes 11 C11 emitters in total and retains admitted SSA until
 it has rebuilt the decoder. It then regenerates all 40 tools with
@@ -184,7 +191,7 @@ bash tools/compile_sources.sh "$out/compiler" \
 echo "b7706016b7087841d6b0ebcf3b463110c9ba021521d58a31a18156b50680e62d  $out/chain.img" | sha256sum -c -
 ```
 
-To start with the 14 parent helpers alone, use the following alternative
+To start with the 13 parent helpers alone, use the following alternative
 in a fresh output directory. The staging step takes an existing verified
 helper set as input. Only the files it selects need to cross into the
 build environment. An already staged directory works directly.
@@ -204,9 +211,9 @@ cmp "$out/build.json" evidence/gen10-native/paged-source-image.json
 
 `--source-parents` and `--transport` are mutually exclusive. The former
 requires a pinned VM even for SSA-only checks. It verifies the parent
-compiler and the 14 selected helpers, primes 11 emitters and the digest
-and schema helpers, and rebuilds all 40 helpers from source with the compiler's
-bootstrap standard library.
+compiler and the 13 selected helpers. It primes 11 emitters and the digest,
+schema and layout helpers, then rebuilds all 40 helpers from source with
+the compiler's bootstrap standard library.
 Renewal progress goes to stderr. The builder checks the regenerated ELF
 hashes before constructing the requested image and removes the private
 helper directory on normal return or exception. It does not consult the

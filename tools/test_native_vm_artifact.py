@@ -241,6 +241,14 @@ class ArtifactDigestTests(unittest.TestCase):
 
 
 class ArtifactLayoutTests(unittest.TestCase):
+    def test_bootstrap_templates_match_mncs_layout(self):
+        import bootstrap_gen9 as bootstrap
+
+        for key, expected in bootstrap._layout_bootstrap().items():
+            with self.subTest(key=key):
+                actual = bootstrap.run_tool("artifact_layout", bytes.fromhex(key))
+                self.assertEqual(bytes(actual), expected.encode("ascii"))
+
     def test_seal_only_inserts_identity(self):
         import json
         for bounded in (False, True):

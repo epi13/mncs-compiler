@@ -457,8 +457,22 @@ def _bind_structure(item, fields, owner, schema):
     return item
 
 
-@lru_cache(maxsize=32)
+_layout_pages = ContextVar("bootstrap_layout_pages", default=None)
+
+
 def _artifact_layout(section, first, second):
+    # Temporary layouts must neither populate nor read the live helper cache.
+    pages = _layout_pages.get()
+    if pages is None:
+        return _live_layout(section, first, second)
+    request = struct.pack("<Q??", section, first, second)
+    if request.hex() not in pages:
+        raise ValueError("unrecognized bootstrap layout request")
+    return pages[request.hex()].encode("ascii")
+
+
+@lru_cache(maxsize=32)
+def _live_layout(section, first, second):
     from bootstrap_gen9 import run_tool
 
     raw = bytes(run_tool("artifact_layout", struct.pack("<Q??", section, first, second)))
