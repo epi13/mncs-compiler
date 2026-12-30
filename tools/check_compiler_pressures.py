@@ -12,6 +12,8 @@ from check_live_pressures import git, records, revision, run
 REPO = "mncs-compiler"
 # These links are independent of the numbered compiler report aliases.
 LINKS = (
+    ("P-016", "bootstrap/gen10/check_generic_index.py", "MNCS-LANG-6CE2CD2EB82B"),
+    ("P-018", "bootstrap/gen10/check_view_inference.py", "MNCS-LANG-C20E8604EB31"),
     ("WEB-P-002", "bootstrap/gen10/check_family_views.py", "MNCS-LANG-E0ECD53CAE1F"),
     ("P1-012", "bootstrap/gen10/check_family_views.py", "MNCS-LANG-8D86843C5F1C"),
     ("P1-013", "bootstrap/gen10/check_family_views.py", "MNCS-LANG-5B2AD8F659B6"),

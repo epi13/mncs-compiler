@@ -1407,24 +1407,24 @@ remote and the Environment and stdlib revisions in
 python3 -B tools/check_compiler_pressures.py "$CLI" . ../mncs-environment ../MNCS-Commons --commons-ref origin/main
 ```
 
-For the recorded run use `--compiler-ref d0f0f67 --commons-ref 9d40c0d`.
+For the recorded run use `--compiler-ref 9667ac0 --commons-ref d8f7fbf`.
 The native Environment planner compares each source and pressure separately.
 The audit verifies historical blob hashes and retains the reviewed revision
 when bytes match. It reads committed sources and publishes nothing. Exit 5
 means at least one link needs review. A current link proves content agreement
 only. It does not close an engineering pressure.
 
-The replay of Commons `9d40c0d` matched all 58 compiler links and ten
-live Environment reports. Of 246 compiler observations, 92 had verifiable
+The replay of Commons `d8f7fbf` matched all 60 compiler links and ten
+live Environment reports. Of 248 compiler observations, 94 had verifiable
 source records and 154 fell outside this schema. For the 43 numbered
 reports the audit also checks the explicit observation pointers in
 `evidence/compiler-pressure-heads.json` against the latest observation
 for the same report path and canonical pressure. A duplicate report,
 stale pointer or inconsistent source digest stops the audit.
 
-The inventory explicitly includes Store P1-012, P1-013, P2-002, P2-003 and
-Web WEB-P-002 even when Commons has no matching observation. Against
-Commons `1c09cad` the planner identified those five missing links and the
+The inventory explicitly includes Numerics P-016 and P-018 alongside Store P1-012, P1-013, P2-002, P2-003 and
+Web WEB-P-002 even when Commons has no matching observation. In the earlier
+Store and Web replay against Commons `1c09cad` the planner identified five missing links and the
 stale Unix installer digest for module constants. The updated observations
 record compiler tests only. The planner checks for drift and does not
 publish observations automatically.
