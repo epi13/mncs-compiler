@@ -337,6 +337,8 @@ jobs:
         run: python3 compiler/bootstrap/gen10/check_web_steps.py bootstrap/target/debug/mncs web
       - name: Verify 15 Web index proofs and guarded parser subtraction
         run: python3 compiler/bootstrap/gen10/check_web_bounds.py bootstrap/target/debug/mncs web
+      - name: Prove and execute guarded Web decimal windows
+        run: python3 compiler/bootstrap/gen10/check_digit_window.py bootstrap/target/debug/mncs web
       - name: Prove Web pipe windows and replay boundary reads and writes
         run: python3 compiler/bootstrap/gen10/check_pipe_capacity.py bootstrap/target/debug/mncs web
       - name: Prove Stdlib byte writer limits and replay boundary writes on five backends

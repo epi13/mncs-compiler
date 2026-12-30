@@ -2245,3 +2245,17 @@ obligations on selections.
 Ten source mutations exercise rejection. The [pipe wrapper](pipe_capacity.mncs)
 runs 100 boundary cases per backend including invalid cursors, maximum
 requests, backpressure, zero padding and the last byte of a full pipe.
+
+### Guarded decimal windows
+
+Run `python3 bootstrap/gen10/check_digit_window.py CLI WEB` against the
+pinned Web checkout. For a selected index `start +% i` with a zero fallback,
+the live arm must imply `i < count` on this iteration. The proof follows
+true conjunctions, false disjunctions and negation in the same block.
+It also requires a valid start, a count bound excluding unsigned wrap and
+a checked window end within the live sequence. The fallback is safe because
+a valid start implies a nonempty sequence.
+
+The test checks the actual Web message parser, two equivalent guards and
+seven weakened variants. It runs 189 cases per backend covering invalid
+digits, short buffers, extreme offsets and the unsigned 32-bit decimal limit.

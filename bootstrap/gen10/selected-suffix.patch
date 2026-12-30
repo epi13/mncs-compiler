@@ -355,7 +355,47 @@
                  || upper(offset)?.checked_add(count_max)? <= i128::from(*cap))
              && (fits_source || upper(start)?.checked_add(count_max)? <= source_limit)
      } else if let ViewConstruct { view_bound, .. } = &access.kind {
-@@ -7352,7 +7642,21 @@
+@@ -6808,23 +7098,24 @@
+                     return None;
+                 };
+                 // Require the comparison and addition on this same loop visit.
+-                defining_op(use_block, live)?;
+                 defining_op(use_block, slot)?;
+-                let ("lt", i, count) = compare(live)? else {
+-                    return None;
+-                };
+                 let (start, offset) = add(slot)?;
+-                constant(zero) == Some(0)
+-                    && i == offset
+-                    && below(start)
+-                    && invariant(count)
+-                    && guards.iter().any(|&(a, b, _)| {
+-                        same(a, count)
+-                            && constant(b)
+-                                .is_some_and(|max| max.checked_add(u64::from(*cap)).is_some())
+-                    })
+-                    && guards.iter().any(|&(a, b, _)| {
+-                        capped(b) && matches!(add(a),Some((s,n)) if same(s,start) && same(n,count))
++                constant(zero) == Some(0) && below(start)
++                    && implied_comparisons(use_block, live, true).into_iter().any(|(test, truth)| {
++                        let [result] = test.results.as_slice() else { return false };
++                        let (i, count) = match (compare(&result.id), truth) {
++                            (Some(("lt", a, b)), true) | (Some(("ge", a, b)), false)
++                            | (Some(("gt", b, a)), true) | (Some(("le", b, a)), false) => (a, b),
++                            _ => return false,
++                        };
++                        i == offset && invariant(count)
++                            && guards.iter().any(|&(a, b, _)| {
++                                same(a, count) && constant(b).is_some_and(|max|
++                                    max.checked_add(u64::from(*cap)).is_some())
++                            })
++                            && guards.iter().any(|&(a, b, _)| {
++                                capped(b) && matches!(add(a), Some((s, n)) if same(s, start) && same(n, count))
++                            })
+                     })
+             }
+             _ => false,
+@@ -7352,7 +7643,21 @@
      if blocks.len() != body.blocks.len() {
          return None;
      }
@@ -378,7 +418,7 @@
      if operator == "add" {
          // lo + floor((hi - lo) / d) <= hi for d >= 1. The inequality
          // is strict for a positive span and d >= 2, leaving room for one.
-@@ -7431,6 +7735,19 @@
+@@ -7431,6 +7736,19 @@
      if let Some(proof) = direct(use_block, x, y) {
          return Some(proof);
      }
@@ -398,7 +438,7 @@
      // An immutable ceiling survives loop visits. Check each relation at
      // the definition consuming it, never using a later edge retroactively.
      if !body.parameters.iter().any(|p| &p.id == x) {
-@@ -7495,7 +7812,7 @@
+@@ -7495,7 +7813,7 @@
          let block = *blocks.get(id)?;
          evidence.insert(crate::identity::block_id(namespace, function, id));
          for op in &block.operations {

@@ -1,0 +1,11 @@
+mncs 0.19;
+module proofs.digit_window;
+
+use web.message.v1 as message;
+
+fn digits(start: u64, count: u64, limit: u64) -> (result: u64) {
+    let buf: [byte; 23] = [52,50,57,52,57,54,55,50,57,53,120,52,50,57,52,57,54,55,50,57,54,48,55];
+    let parsed: DigOut = message.parse_digits(buf, start, count, limit);
+    if !parsed.valid { return 0; }
+    return parsed.value + 1;
+}
