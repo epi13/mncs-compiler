@@ -187,6 +187,21 @@ jobs:
           path: media
           sparse-checkout: src/media
           persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-test
+          ref: 312bb983067d60b160424fe5397e9a53b917dad5
+          path: package-tests
+          sparse-checkout: native
+          persist-credentials: false
+      - name: Verify Unix process library before granting any execution
+        run: |
+          work=$(mktemp -d)
+          cp -R stdlib/library "$work/library"
+          bash compiler/bootstrap/gen10/prepare-process-library.sh "$work/library"
+          bootstrap/target/debug/mncs test compiler/bootstrap/gen10/probe.mncs \
+            --library package-tests/native --library "$work/library" --format json >"$work/probe.json"
+          jq -e '.classification == "passed" and .execution.fallback == false and .execution.host_subprocesses == 0' "$work/probe.json"
       - name: Verify foreground terminal effects on a controlling PTY
         run: python3 compiler/bootstrap/gen10/check_terminal.py bootstrap/target/debug/mncs stdlib
       - name: Verify projected dimensions and computed channel budgets

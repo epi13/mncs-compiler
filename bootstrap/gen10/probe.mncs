@@ -3,6 +3,19 @@ module mncs.fleet.probe;
 use mncs.test.assertions;
 use mncs.test.suite;
 use mncs.std.hex.v1 as hex;
+use mncs.std.process.v1 as proc;
 test gen10_path() -> (result: TestResult) {
     return from_assertion(equals_bool(true, hex.encode_nibble(10) == 97, 80131));
+}
+
+// Type-check the packaged process interfaces without granting execution.
+fn stream_probe(h: proc.ProcessHandle) -> (result: u64)
+    capability process_capability
+    effect process_run authorized_by process_capability
+{
+    let snapshot: proc.ProcessPagedObservation = proc.observe_pages(h);
+    let delta: proc.ProcessStreamObservation = proc.observe_stream(h);
+    let stopped: proc.ProcessStreamObservation = proc.cancel_stream(h);
+    let ended: proc.ProcessStreamObservation = proc.reap_stream(h);
+    return snapshot.stdout.len + delta.stderr.len + stopped.stdout.len + ended.stderr.len;
 }

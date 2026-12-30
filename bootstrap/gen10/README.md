@@ -116,7 +116,7 @@ cp "$STDLIB/library/std/process.mncs" "$work/std/"
 "$patches/check-rounds.sh" target/debug/mncs "$work"
 ```
 
-The optional mncs.std.process.v1 overlay adds observe_pages, cancel_pages
+The mncs.std.process.v1 overlay adds observe_pages, cancel_pages
 and reap_pages. Each takes a ProcessHandle and returns ProcessPagedObservation
 under the existing process_run authority. The fields match ProcessObservation
 except stdout and stderr are each [[byte; up_to 4096]; up_to 1024].
@@ -299,6 +299,10 @@ build output and extract it into a clean directory. From there run
 `sh install-unix.sh "$HOME/.local"` for a user whose ~/.local/bin is on
 PATH. Keep the prefix's bin directory on PATH. The installer runs the
 included MNCS test with both libraries before changing the active version.
+The archive includes paged and incremental process observations in its
+private Stdlib. The installation probe type-checks both interfaces without
+launching a child. Live provider qualification below requires Linux and a
+user systemd session.
 It preserves the previous managed directory alongside the new installation
 and refuses to replace an unrelated command.
 
@@ -1300,9 +1304,27 @@ by the MNCS entry.
 
 ### Incremental process output on Linux
 
-Build the direct Gen-10 CLI with the complete `apply-unix.sh` series on a
-fresh pinned export. From the build root, with the same Compiler and Stdlib
-paths as in the paged example, run on a user systemd session
+For a Unix archive installation, select the packaged library explicitly.
+From the compiler checkout on Linux with a user systemd session, run
+
+```bash
+prefix="$HOME/.local"
+library="$prefix/lib/mncs-gen10/mncs-stdlib/library"
+bash bootstrap/gen10/check-live-slots.sh "$prefix"
+bash bootstrap/gen10/check-rounds.sh "$prefix/bin/mncs-gen10" "$library" stream
+```
+
+The first check runs the same dynamic MNCS guest as the sealed VM suite
+through direct CLI execution. It first requires refusal without a grant.
+Three persistent writers send stdout challenges while a fourth sends
+stderr and exits. Its successor receives distinct stdin. Eight live
+observations must release the writers, the two exit codes must combine
+to 1723, and all five reaps must report cleanup. The sole process grant
+names the temporary writer. The second check interleaves snapshots and
+incremental reads, including tails returned during reap.
+
+For a source-only build using `apply-unix.sh`, prepare a disposable library
+from the original Stdlib as in the paged example. From the build root run
 
 ```bash
 set -eu
@@ -1329,7 +1351,7 @@ Repeated terminal reads retain status and return no additional bytes.
 Start, flat and paged snapshots leave the cursors unchanged. The provider
 retains cumulative bytes for those callers. Reading does not replenish
 the request's capture limits (up to 4 MiB per channel). Truncation still
-applies to the entire capture. Direct CLI execution uses this overlay alone.
+applies to the entire capture. The Unix package already includes both overlays.
 For sealed guests use the [incremental profile](../../tools/process_runtime/README.md#sealed-incremental-output).
 
 ### Application library priority

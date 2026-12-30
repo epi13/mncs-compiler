@@ -13,6 +13,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/src" "$tmp/pkg"/{bin,mncs-stdlib,mncs-test}
 git -C "$language" archive f06513c35583ab74258b360ca4a903d9b487f14f Cargo.toml Cargo.lock crates library | tar -xf - -C "$tmp/src"
 git -C "$stdlib" archive 90eaa0c5a94355ab7f3ecaf46c0f93c79d62e4b0 library | tar -xf - -C "$tmp/pkg/mncs-stdlib"
+bash "$here/prepare-process-library.sh" "$tmp/pkg/mncs-stdlib/library"
 git -C "$tests" archive 312bb983067d60b160424fe5397e9a53b917dad5 native native-applications schemas mncs-test.toml | tar -xf - -C "$tmp/pkg/mncs-test"
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$tmp/target}
 [[ $CARGO_TARGET_DIR = /* ]] || { echo 'Use an absolute CARGO_TARGET_DIR' >&2; exit 2; }
