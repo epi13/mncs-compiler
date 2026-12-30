@@ -1,0 +1,154 @@
+--- a/crates/mncs-model/src/compiler.rs
++++ b/crates/mncs-model/src/compiler.rs
+@@ -1691,8 +1691,33 @@
+     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+     pub promise_decisions: Vec<crate::BackendPromiseDecision>,
+     pub unsupported: Vec<String>,
+     pub status: TransformationStatus,
++}
++
++// Bound extra validation work even when many sessions open concurrently.
++// The permit carries no data and is released on all exits, including unwind.
++static VALIDATION_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++struct ArtifactValidationPermit;
++
++impl ArtifactValidationPermit {
++    fn acquire() -> Option<Self> {
++        use std::sync::atomic::Ordering::Relaxed;
++        if !std::thread::available_parallelism().is_ok_and(|n| n.get() > 1) {
++            return None;
++        }
++        VALIDATION_BUSY
++            .compare_exchange(false, true, Relaxed, Relaxed)
++            .ok()
++            .map(|_| Self)
++    }
++}
++
++impl Drop for ArtifactValidationPermit {
++    fn drop(&mut self) {
++        VALIDATION_BUSY.store(false, std::sync::atomic::Ordering::Relaxed);
++    }
+ }
+
+ impl BackendArtifact {
+     #[allow(clippy::too_many_arguments)]
+@@ -2189,30 +2214,63 @@
+                 "mncs-artifact-profile phase=structural_identity elapsed_ns={}",
+                 structural_started.elapsed().as_nanos()
+             );
+         }
+-        let bytes_started = Instant::now();
+-        trace_backend_artifact_phase_begin("backend-artifact-bytes-digest-validation");
+-        let bytes_valid = sha256_hex_encoded_payload(&self.bytes_hex)
+-            .is_some_and(|digest| digest == self.bytes_sha256);
+-        trace_backend_artifact_timing("backend-artifact-bytes-digest-validation", bytes_started);
+-        if profile {
+-            eprintln!(
+-                "mncs-artifact-profile phase=bytes_digest elapsed_ns={}",
+-                bytes_started.elapsed().as_nanos()
+-            );
+-        }
+-        let identity_started = Instant::now();
+-        let identity_valid = self.identity == self.recomputed_identity();
+-        if profile {
+-            eprintln!(
+-                "mncs-artifact-profile phase=content_identity elapsed_ns={}",
+-                identity_started.elapsed().as_nanos()
+-            );
+-        }
++        let (bytes_valid, identity_valid) = self.validate_content(profile);
+         let valid = structural_valid && bytes_valid && identity_valid;
+         trace_backend_artifact_timing("backend-artifact-identity-validation", validation_started);
+         valid
++    }
++
++    fn validate_content(&self, profile: bool) -> (bool, bool) {
++        // Only the bounded, streaming byte check runs on the helper. Keep
++        // identity serialization on the calling thread with its original stack.
++        let check_bytes = || {
++            let bytes_started = Instant::now();
++            trace_backend_artifact_phase_begin("backend-artifact-bytes-digest-validation");
++            let bytes_valid = sha256_hex_encoded_payload(&self.bytes_hex)
++                .is_some_and(|digest| digest == self.bytes_sha256);
++            trace_backend_artifact_timing(
++                "backend-artifact-bytes-digest-validation",
++                bytes_started,
++            );
++            if profile {
++                eprintln!(
++                    "mncs-artifact-profile phase=bytes_digest elapsed_ns={}",
++                    bytes_started.elapsed().as_nanos()
++                );
++            }
++            bytes_valid
++        };
++        let check_identity = || {
++            let identity_started = Instant::now();
++            let identity_valid = self.identity == self.recomputed_identity();
++            if profile {
++                eprintln!(
++                    "mncs-artifact-profile phase=content_identity elapsed_ns={}",
++                    identity_started.elapsed().as_nanos()
++                );
++            }
++            identity_valid
++        };
++        if self.bytes_hex.len() >= 4 * 1024 * 1024 {
++            if let Some(_permit) = ArtifactValidationPermit::acquire() {
++                return std::thread::scope(|scope| {
++                    let worker = std::thread::Builder::new()
++                        .name("mncs-artifact-bytes".into())
++                        .spawn_scoped(scope, check_bytes);
++                    match worker {
++                        Ok(handle) => {
++                            trace_backend_artifact_phase_begin("backend-artifact-parallel-validation");
++                            let identity_valid = check_identity();
++                            (handle.join().unwrap_or(false), identity_valid)
++                        }
++                        Err(_) => (check_bytes(), check_identity()),
++                    }
++                });
++            }
++        }
++        (check_bytes(), check_identity())
+     }
+
+     fn recomputed_identity(&self) -> SemanticId {
+         if self.schema_version == BACKEND_ARTIFACT_SCHEMA_VERSION_PRE_TYPED
+@@ -3438,8 +3496,34 @@
+         assert!(streamed.identity_is_valid());
+     }
+
+     #[test]
++    fn large_artifact_requires_both_identity_and_byte_validation() {
++        let mut artifact = test_artifact(Vec::new());
++        let bytes = vec![0xab; 2 * 1024 * 1024 + 1];
++        artifact.bytes_hex = hex_encode(&bytes);
++        artifact.bytes_sha256 = sha256_hex(&bytes);
++        artifact.identity = artifact.recomputed_identity();
++        assert!(artifact.identity_is_valid());
++        // Valid bytes cannot excuse unrelated metadata drift.
++        artifact.exports.push("extra".into());
++        assert_eq!(artifact.validate_content(false), (true, false));
++        assert!(!artifact.identity_is_valid());
++        artifact.exports.pop();
++        // Resealing the envelope must not excuse a stale payload digest.
++        artifact.bytes_hex.replace_range(0..2, "01");
++        artifact.identity = artifact.recomputed_identity();
++        assert_eq!(artifact.validate_content(false), (false, true));
++        assert!(!artifact.identity_is_valid());
++        artifact.bytes_hex.replace_range(0..2, "xz");
++        artifact.identity = artifact.recomputed_identity();
++        assert!(!artifact.identity_is_valid());
++        artifact.bytes_hex.replace_range(0..2, "ab");
++        artifact.identity = artifact.recomputed_identity();
++        assert!(artifact.identity_is_valid());
++    }
++
++    #[test]
+     fn artifact_hex_pairs_are_strict_and_offset_safe() {
+         for high in 0..=255u8 {
+             for low in 0..=255u8 {
+                 let pair = [high, low];

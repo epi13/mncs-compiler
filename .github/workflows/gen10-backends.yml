@@ -42,6 +42,8 @@ jobs:
         working-directory: bootstrap
         run: |
           set -eo pipefail
+          cargo test --locked -p mncs-model --lib large_artifact_requires_both_identity_and_byte_validation |
+            grep -F "test result: ok. 1 passed; 0 failed; 0 ignored;"
           cargo test --locked -p mncs-model --lib artifact_hex_pairs_are_strict_and_offset_safe |
             grep -F "test result: ok. 1 passed; 0 failed; 0 ignored;"
           cargo test --locked -p mncs-codegen --lib artifact_hex_reader_streams_json_bytes_and_rejects_malformed_hex |

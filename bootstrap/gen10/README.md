@@ -1863,3 +1863,36 @@ and child processes. Compare revisions within each row.
 
 The serial total was effectively unchanged. The small sample and overlapping
 timings do not establish an end-to-end speedup.
+
+### Concurrent artifact validation
+
+[Parallel admission](parallel-admission.patch) overlaps validation of the
+decoded payload digest with recomputation of the full artifact identity
+when the encoded field is at least 4 MiB and the host reports multiple
+available CPUs. The caller retains identity serialization and the helper
+borrows the same immutable artifact. Validation still requires the structural
+checks, payload digest and envelope identity to agree. The helper streams
+decoded bytes through the existing 4096-byte buffer.
+
+At most one helper runs per process. A busy permit, a single available CPU,
+an unknown CPU count or a thread creation failure selects serial execution.
+A helper panic fails validation. The Index probe reports main-artifact
+identity wall time and counts parallel checks across the application and
+identity helper. Byte validation overlaps identity work, so adding the
+two durations would double-count that time.
+
+[Local Btrfs comparison](parallel-admission.csv) against `fc937d7` on an
+i7-9700 with release opt-level 1 and LTO disabled. Each cell shows the
+median of three warm watch steps before and after this patch. The fixture
+has eight documents. Both executables use the same worker count per row.
+
+| Workers | Main artifact identity (ms) | Total application (ms) |
+| ---: | ---: | ---: |
+| 1 | 512 → 297 | 1913 → 1675 |
+| 4 | 646 → 380 | 4364 → 3883 |
+
+All measured candidate calls reported two parallel validations. Pinning
+the candidate to one CPU disabled both and preserved the watch receipt.
+The large-artifact regression also passed on one and two CPUs, rejecting
+metadata drift and a resealed artifact with a stale payload digest.
+These measurements cover unchanged watch steps, not cold build throughput.
