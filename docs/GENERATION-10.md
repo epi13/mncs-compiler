@@ -1031,6 +1031,35 @@ negative run may print `pending` on stderr. The [local replay](../evidence/gen10
 covers mapping and drift detection only. A current link leaves reproduction
 and consumer migration to their own checks.
 
+### Replay compiler observations against Commons
+
+Use a full compiler checkout with historical blobs, a freshly fetched Commons
+remote and the Environment and stdlib revisions in
+`evidence/gen10-native/compiler-pressure-plan.json`.
+
+```sh
+python3 -B tools/check_compiler_pressures.py "$CLI" . ../mncs-environment ../MNCS-Commons --commons-ref origin/main
+```
+
+For the recorded run use `--compiler-ref dbb6e2b --commons-ref a833ca9b`.
+The native Environment planner compares each source and pressure separately.
+The audit verifies historical blob hashes and retains the reviewed revision
+when bytes match. It reads committed sources and publishes nothing. Exit 5
+means at least one link needs review. A current link proves content agreement
+only. It does not close an engineering pressure.
+
+Of 235 compiler observations, 81 had verifiable source records and 154 fell
+outside this schema. Across the 53 planned links, 48 were current (0).
+Numerics P-010 and P-017 lacked compiler observations (1). Three sources
+changed (2) and need separate review.
+
+* Math P001 now exercises checked operations. The math surface replay matched
+  the committed evidence.
+* The module constants installer also registers unrelated overlays. The
+  dedicated constants checks and 360 Rights backend cases passed.
+* CP-0040 records streamed construction. Artifact and stream tests passed,
+  while seed independence remains open.
+
 ### Profile 0.19 sequence capacity
 
 Replay Rights Provenance pressure `MNCS-LANG-510A137D824C` with the CLI

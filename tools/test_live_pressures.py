@@ -94,3 +94,45 @@ class LivePressures(unittest.TestCase):
         self.assertEqual(report["decisions"], dict.fromkeys(report["mappings"], 0))
         self.assertTrue(all(len(ids) == 1 for ids in report["mappings"].values()))
         self.assertEqual(report["controls"], [1, 2, 3, 4, 5] + [0] * 5)
+
+    def test_compiler_observation_order(self):
+        from check_compiler_pressures import head
+
+        earlier = dict(observedAt="2026-12-29T15:00:00+01:00", id="a")
+        latest = dict(observedAt="2026-12-29T14:30:00Z", id="b")
+        self.assertEqual(head([latest, earlier]), latest)
+        self.assertEqual(head([earlier, latest]), latest)
+        self.assertIsNone(head([]))
+        with self.assertRaises(ValueError):
+            head([latest, dict(latest, id="c")])
+
+    def test_compiler_plan_coverage(self):
+        from collections import Counter
+        import json
+        from pathlib import Path
+        from check_compiler_pressures import batches
+
+        root = Path(__file__).resolve().parents[1] / "evidence/gen10-native"
+        plan = json.loads((root / "compiler-pressure-plan.json").read_bytes())
+        live = json.loads((root / "live-pressure-plan.json").read_bytes())
+        for field in ("commons", "planner_sha256", "cli_sha256"):
+            self.assertEqual(plan[field], live[field])
+        rows = plan["links"]
+        self.assertEqual(Counter(str(row["decision"]) for row in rows), plan["counts"])
+        self.assertEqual({row["source"]["identity"] for row in rows
+                          if row["source"]["identity"].startswith("CP-")},
+                         {f"CP-{n:04d}" for n in range(1, 44)})
+        self.assertEqual(len({r["pressure"] for r in rows if r["source"]["identity"] == "CP-0024"}), 2)
+        grouped = batches(rows)
+        self.assertEqual(sum(map(len, grouped)), len(rows))
+        for group in grouped:
+            self.assertLessEqual(len(group), 128)
+            self.assertEqual(len({(r["source"]["identity"], r["source"]["path"]) for r in group}), len(group))
+        for row in rows:
+            if row["decision"] == 0:
+                self.assertTrue(row["admitted"])
+                self.assertEqual(row["source"], row["prior"])
+            elif row["decision"] == 1:
+                self.assertIsNone(row["prior"])
+            elif row["decision"] == 2:
+                self.assertNotEqual(row["prior"]["sha256"], row["source"]["sha256"])
