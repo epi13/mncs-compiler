@@ -1896,3 +1896,38 @@ the candidate to one CPU disabled both and preserved the watch receipt.
 The large-artifact regression also passed on one and two CPUs, rejecting
 metadata drift and a resealed artifact with a stale payload digest.
 These measurements cover unchanged watch steps, not cold build throughput.
+
+### SSA session preparation
+
+The [session fingerprint patch](session-fingerprint.patch) feeds compact
+SSA JSON through a 32 KiB buffer into the existing SHA-256 writer. This
+avoids materializing a second module-sized JSON string for fingerprinting.
+The public canonical JSON operation remains available. A regression compares
+its bytes with the streamed digest across buffer boundaries, escaped text
+and Unicode.
+
+After program and module validation, sessions with at least 32 SSA functions
+can fingerprint the program and module concurrently. This shares the same
+process-wide helper permit as artifact admission. A busy permit, missing
+CPU information, single-CPU affinity or thread creation failure preserves
+the serial path. Both fingerprints are required before constructing the
+validation receipt. With `MNCS_RUNTIME_PROFILE=1`, `parallel_fingerprints`
+reports elapsed time for the overlapping work. The Index probe's
+`session_ms` includes validation, fingerprinting and index preparation
+for the main application.
+
+[Local Btrfs measurements](session-fingerprint.csv) compare this change
+against `60072c5` on an i7-9700 with release opt-level 1 and LTO disabled.
+Each row gives the median of three warm unchanged Index watch steps per
+executable, with identical receipts, generation and head bytes.
+
+| Workers | Session preparation (ms) | Total application (ms) |
+| ---: | ---: | ---: |
+| 1 | 423 → 303 | 1678 → 1560 |
+| 4 | 524 → 385 | 3881 → 3582 |
+
+A separate one-worker run on tmpfs alternated the two binaries on the
+same warm view. GNU time reported maximum resident sizes of 188028,
+188032 and 187944 KiB before, and 181732, 181444 and 181680 KiB after.
+These are process peaks for this fixture. They do not isolate allocator
+costs or predict memory use for larger applications.

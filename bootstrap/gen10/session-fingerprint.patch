@@ -1,0 +1,177 @@
+--- a/crates/mncs-model/src/compiler.rs
++++ b/crates/mncs-model/src/compiler.rs
+@@ -1697,20 +1697,20 @@
+ // Bound extra validation work even when many sessions open concurrently.
+ // The permit carries no data and is released on all exits, including unwind.
+ static VALIDATION_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+-struct ArtifactValidationPermit;
++pub(crate) struct ArtifactValidationPermit(());
+
+ impl ArtifactValidationPermit {
+-    fn acquire() -> Option<Self> {
++    pub(crate) fn acquire() -> Option<Self> {
+         use std::sync::atomic::Ordering::Relaxed;
+         if !std::thread::available_parallelism().is_ok_and(|n| n.get() > 1) {
+             return None;
+         }
+         VALIDATION_BUSY
+             .compare_exchange(false, true, Relaxed, Relaxed)
+             .ok()
+-            .map(|_| Self)
++            .map(|_| Self(()))
+     }
+ }
+
+ impl Drop for ArtifactValidationPermit {
+--- a/crates/mncs-model/src/canonical.rs
++++ b/crates/mncs-model/src/canonical.rs
+@@ -155,15 +155,34 @@
+ ) -> Result<String, CanonicalError> {
+     crate::record_counter("serialization");
+     let mut writer = CanonicalDigestWriter(Sha256::new());
+     serde_json::to_writer(&mut writer, value)?;
++    Ok(finish_json_digest(writer))
++}
++
++/// Hash the same compact JSON as serde_json::to_string. Batch small SSA
++/// fields without keeping a module-sized serialization in memory.
++pub(crate) fn buffered_json_sha256<T: serde::Serialize>(
++    value: &T,
++) -> Result<String, serde_json::Error> {
++    use std::io::Write as _;
++    let mut writer = CanonicalDigestWriter(Sha256::new());
++    {
++        let mut buffered = std::io::BufWriter::with_capacity(32 * 1024, &mut writer);
++        serde_json::to_writer(&mut buffered, value)?;
++        buffered.flush().map_err(serde_json::Error::io)?;
++    }
++    Ok(finish_json_digest(writer))
++}
++
++fn finish_json_digest(writer: CanonicalDigestWriter) -> String {
+     crate::record_counter("canonical_hash");
+     let digest = writer.0.finalize();
+     let mut hex = String::with_capacity(digest.len() * 2);
+     for byte in digest {
+         write!(&mut hex, "{byte:02x}").expect("writing to a String cannot fail");
+     }
+-    Ok(hex)
++    hex
+ }
+
+ pub(crate) fn canonical_json_value<T: serde::Serialize>(
+     value: &T,
+--- a/crates/mncs-model/src/ssa.rs
++++ b/crates/mncs-model/src/ssa.rs
+@@ -858,9 +858,9 @@
+         serde_json::to_string(self)
+     }
+
+     pub fn fingerprint(&self) -> Result<String, serde_json::Error> {
+-        Ok(sha256_hex(self.canonical_json()?.as_bytes()))
++        crate::canonical::buffered_json_sha256(self)
+     }
+
+     /// The module identity binds the semantic program and the exact HIR
+     /// fingerprint used to produce this SSA artifact. The full SSA
+--- a/crates/mncs-model/src/ssa_execution.rs
++++ b/crates/mncs-model/src/ssa_execution.rs
+@@ -923,8 +923,51 @@
+     validation_receipt: EvidenceReceipt,
+     process_runtime: crate::process_runtime::ProcessRuntime,
+ }
+
++// Fingerprint only validated inputs. The program result takes precedence
++// on error, just as in the serial path. Both digests use immutable borrows.
++fn session_fingerprints(
++    program: &Program,
++    module: &SsaModule,
++    parallel: bool,
++) -> Result<(String, String), String> {
++    let program_hash = || {
++        let started = Instant::now();
++        let result = program.content_fingerprint()
++            .map_err(|error| format!("program fingerprint failed: {error}"));
++        runtime_profile_stage("program_fingerprint", started);
++        result
++    };
++    let module_hash = || {
++        let started = Instant::now();
++        let result = module.fingerprint()
++            .map_err(|error| format!("SSA fingerprint failed: {error}"));
++        runtime_profile_stage("module_fingerprint", started);
++        result
++    };
++    if parallel {
++        if let Some(_permit) = crate::compiler::ArtifactValidationPermit::acquire() {
++            return std::thread::scope(|scope| {
++                let worker = std::thread::Builder::new()
++                    .name("mncs-ssa-fingerprint".into())
++                    .stack_size(8 * 1024 * 1024)
++                    .spawn_scoped(scope, module_hash);
++                let Ok(worker) = worker else {
++                    return Ok((program_hash()?, module_hash()?));
++                };
++                let started = Instant::now();
++                let program_result = program_hash();
++                let module_result = worker.join();
++                runtime_profile_stage("parallel_fingerprints", started);
++                Ok((program_result?, module_result
++                    .map_err(|_| "SSA fingerprint worker failed".to_owned())??))
++            });
++        }
++    }
++    Ok((program_hash()?, module_hash()?))
++}
++
+ impl SsaExecutionSession {
+     pub fn new(program: &Program, module: &SsaModule) -> Result<Self, String> {
+         Self::from_shared(Arc::new(program.clone()), Arc::new(module.clone()))
+     }
+@@ -972,18 +1015,10 @@
+         runtime_profile_stage("module_validation", module_validation_started);
+         if !module_valid {
+             return Err("SSA validation failed".to_owned());
+         }
+-        let program_fingerprint_started = Instant::now();
+-        let program_fingerprint = program
+-            .content_fingerprint()
+-            .map_err(|error| format!("program fingerprint failed: {error}"))?;
+-        runtime_profile_stage("program_fingerprint", program_fingerprint_started);
+-        let module_fingerprint_started = Instant::now();
+-        let module_fingerprint = module
+-            .fingerprint()
+-            .map_err(|error| format!("SSA fingerprint failed: {error}"))?;
+-        runtime_profile_stage("module_fingerprint", module_fingerprint_started);
++        let (program_fingerprint, module_fingerprint) =
++            session_fingerprints(&program, &module, module.functions.len() >= 32)?;
+         let prepared_started = Instant::now();
+         let prepared = PreparedSsaProgram::new(&program, &module);
+         runtime_profile_stage("prepared_indexes", prepared_started);
+         let validation_receipt = EvidenceReceipt::new(
+@@ -6173,8 +6208,24 @@
+         assert!(!values.validated(&identity));
+     }
+
+     #[test]
++    fn streamed_session_fingerprints_match_canonical_json() {
++        let program = crate::body::tests::executable_program();
++        let mut module = program.lower_to_ssa().unwrap();
++        let program_digest = program.content_fingerprint().unwrap();
++        for size in [0, 32_767, 32_768, 32_769, 131_073] {
++            module.hir_fingerprint = format!("{}\n\"λ", "a".repeat(size));
++            let expected = crate::sha256_hex(module.canonical_json().unwrap().as_bytes());
++            for parallel in [false, true] {
++                let (p, m) = session_fingerprints(&program, &module, parallel).unwrap();
++                assert_eq!(p, program_digest);
++                assert_eq!(m, expected);
++            }
++        }
++    }
++
++    #[test]
+     fn ssa_session_is_bound_to_one_owned_program_and_module_pair() {
+         let program_a = crate::body::tests::executable_program();
+         let module_a = program_a.lower_to_ssa().expect("SSA A");
+         let mut caller_owned_program = program_a.clone();

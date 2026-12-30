@@ -54,7 +54,7 @@ mkdir -p candidate/.tree-view
 cmp initial.json candidate.json
 cmp saved candidate/.idx-gen-0000.dat
 cmp head candidate/.idx-head.dat
-echo 'variant,validation_ms,decode_ms,application_ms,identity_wall_ms,parallel_checks'
+echo 'variant,validation_ms,decode_ms,application_ms,identity_wall_ms,parallel_checks,session_ms'
 for variant in before after before after after before before after; do
     "./$variant/leased" "$work/view" "$work/corpus" "$width" watch-step tree 0 >result 2>timing || { cat timing >&2; exit 1; }
     jq -e '.ok and .generation==0 and .reused==8 and .changed==false and .sync_barriers==0' result >/dev/null
@@ -69,10 +69,11 @@ for variant in before after before after after before before after; do
         /stage=backend-artifact-identity-validation / && !a++ { identity=$NF }
         /stage=backend-artifact-bytes-digest-validation / && !v++ { validation=$NF }
         /stage=research-bytecode-payload-stream-decode / && !d++ { decode=$NF }
+        /stage=research-bytecode-session-build / && !s++ { session=$NF }
         /stage=native-app-total / { total=$NF }
         END {
-            if (hits != 2 || !v || !d || !total || !a) exit 1
-            print name "," validation "," decode "," total "," identity "," (parallel+0)
+            if (hits != 2 || !v || !d || !total || !a || !s) exit 1
+            print name "," validation "," decode "," total "," identity "," (parallel+0) "," session
         }
     ' timing
 done
