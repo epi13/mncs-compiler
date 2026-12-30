@@ -14,6 +14,13 @@ import rebuild_decimal as driver
 
 def historical_buffered_builder(data):
     """Recover the pinned pre-streaming builder for historical receipt checks."""
+    with tempfile.TemporaryDirectory() as tmp:
+        builder = Path(tmp) / "tools/build_full_image.py"
+        builder.parent.mkdir()
+        builder.write_bytes(data)
+        subprocess.run(["git", "apply", "--unidiff-zero",
+                        gen9.CHECKOUT.with_name("stream-export-parent.patch")], cwd=tmp, check=True)
+        data = builder.read_bytes()
     streaming = (b'        with artifact.open("xb") as stream:\n'
                  b'            gen9.write_artifact(product, stream.write, sort_keys=True)')
     if data.count(streaming) != 1:
@@ -22,6 +29,22 @@ def historical_buffered_builder(data):
 
 
 class ColdConstruction(unittest.TestCase):
+    def test_stream_product_export(self):
+        import build_full_image as image
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "input"
+            for size in (0, 131071, 131072, 131073, 1048593):
+                data = (bytes(range(256)) * (size // 256 + 1))[:size]
+                source.write_bytes(data)
+                output = Path(tmp) / str(size)
+                with patch.object(Path, "read_bytes", side_effect=AssertionError):
+                    self.assertEqual(image.transfer_digest(source), gen9.digest(data))
+                    self.assertEqual(image.transfer_digest(source, output), gen9.digest(data))
+                    source.write_bytes(b"replacement")
+                    with self.assertRaises(FileExistsError):
+                        image.transfer_digest(source, output)
+                self.assertEqual(output.read_bytes(), data)
+
     def test_block_local_fields_and_stream_compatibility(self):
         import build_full_image as image
 

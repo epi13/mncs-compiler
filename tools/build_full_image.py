@@ -1,5 +1,7 @@
 """Build the experimental Gen-10 MNCSVM01 serializer from its pinned parent."""
 import argparse
+from contextlib import nullcontext
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -170,6 +172,19 @@ def main():
             print(json.dumps(report))
 
 
+def transfer_digest(path, destination=None):
+    """Hash a private build product while optionally exporting it exclusively."""
+    checksum = hashlib.sha256()
+    with path.open("rb") as source, (
+        destination.open("xb") if destination is not None else nullcontext()
+    ) as output:
+        while chunk := source.read(128 * 1024):
+            checksum.update(chunk)
+            if output is not None and output.write(chunk) != len(chunk):
+                raise OSError("short build product write")
+    return checksum.hexdigest()
+
+
 def build(args, files, target, binary, expected, optimizer=None):
     request, hashes = gen9.project_snapshot(files, target)
     entry = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]["entry_id"]
@@ -193,7 +208,7 @@ def build(args, files, target, binary, expected, optimizer=None):
             if not all(counts[key] > 0 for key in ("function_count", "block_count", "instruction_count")):
                 raise ValueError("empty project emission")
             report = dict(target=target, parent=expected, closure=hashes, counts=counts,
-                          stage="native-ssa", wire_sha256=gen9.digest(wire.read_bytes()))
+                          stage="native-ssa", wire_sha256=transfer_digest(wire))
             with args.output.open("x") as stream:
                 print(json.dumps(report, indent=2), file=stream)
             print(json.dumps(counts))
@@ -216,19 +231,19 @@ def build(args, files, target, binary, expected, optimizer=None):
         if admission["status"] != "admitted" or admission["artifact_id"] != product["artifact_id"]:
             raise ValueError("serializer identity was not admitted")
         emitter = c11.C11Emitter(c11.decode_dag_ssa_module(product), bootstrap_compat=True, seed_name="full")
+        artifact_id = product["artifact_id"]
+        del product
         code = work / "full.c"
         code.write_text(emitter.emit_runtime_binary(target, raw_bytes=args.raw))
-        if args.export_c:
-            with args.export_c.open("xb") as stream:
-                stream.write(code.read_bytes())
+        del emitter
+        translation_unit = transfer_digest(code, args.export_c)
         native = work / "full"
         subprocess.run([args.cc, "-std=c11", "-O1", code, "-o", native, "-lm"], check=True)
-        with args.output.open("xb") as stream:
-            stream.write(native.read_bytes())
+        native_digest = transfer_digest(native, args.output)
         args.output.chmod(0o700)
-        return dict(**extra, artifact=product["artifact_id"], sha256=gen9.digest(native.read_bytes()),
+        return dict(**extra, artifact=artifact_id, sha256=native_digest,
                               parent=expected, closure=hashes, cc=args.cc, raw=args.raw, target=target,
-                              translation_unit=gen9.digest(code.read_bytes()))
+                              translation_unit=translation_unit)
 
 
 if __name__ == "__main__":

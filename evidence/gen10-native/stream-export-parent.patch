@@ -1,0 +1,43 @@
+diff --git b/tools/build_full_image.py a/tools/build_full_image.py
+index 142b4e4..0229f70 100644
+--- b/tools/build_full_image.py
++++ a/tools/build_full_image.py
+@@ -3,2 +2,0 @@ import argparse
+-from contextlib import nullcontext
+-import hashlib
+@@ -175,13 +172,0 @@ def main():
+-def transfer_digest(path, destination=None):
+-    """Hash a private build product while optionally exporting it exclusively."""
+-    checksum = hashlib.sha256()
+-    with path.open("rb") as source, (
+-        destination.open("xb") if destination is not None else nullcontext()
+-    ) as output:
+-        while chunk := source.read(128 * 1024):
+-            checksum.update(chunk)
+-            if output is not None and output.write(chunk) != len(chunk):
+-                raise OSError("short build product write")
+-    return checksum.hexdigest()
+-
+-
+@@ -211 +196 @@ def build(args, files, target, binary, expected, optimizer=None):
+-                          stage="native-ssa", wire_sha256=transfer_digest(wire))
++                          stage="native-ssa", wire_sha256=gen9.digest(wire.read_bytes()))
+@@ -234,2 +218,0 @@ def build(args, files, target, binary, expected, optimizer=None):
+-        artifact_id = product["artifact_id"]
+-        del product
+@@ -238,2 +221,3 @@ def build(args, files, target, binary, expected, optimizer=None):
+-        del emitter
+-        translation_unit = transfer_digest(code, args.export_c)
++        if args.export_c:
++            with args.export_c.open("xb") as stream:
++                stream.write(code.read_bytes())
+@@ -242 +226,2 @@ def build(args, files, target, binary, expected, optimizer=None):
+-        native_digest = transfer_digest(native, args.output)
++        with args.output.open("xb") as stream:
++            stream.write(native.read_bytes())
+@@ -244 +229 @@ def build(args, files, target, binary, expected, optimizer=None):
+-        return dict(**extra, artifact=artifact_id, sha256=native_digest,
++        return dict(**extra, artifact=product["artifact_id"], sha256=gen9.digest(native.read_bytes()),
+@@ -246 +231 @@ def build(args, files, target, binary, expected, optimizer=None):
+-                              translation_unit=translation_unit)
++                              translation_unit=gen9.digest(code.read_bytes()))
