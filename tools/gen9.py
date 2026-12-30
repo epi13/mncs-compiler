@@ -169,7 +169,7 @@ def check_rebuild(producer, name, path, receipt_digest, binary_digest, *, base=G
 
 
 def build(sources, target, compiler, vm, output, *, producer_identity=None,
-          test_declaration=None, gen10=False):
+          test_declaration=None, gen10=False, retain_ssa=False):
     receipt = json.loads(RECEIPT.read_bytes())
     if not receipt["passed"] or not all(receipt["checks"].values()):
         raise ValueError("Gen 9 has no native fixed point")
@@ -226,12 +226,12 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None,
     else:
         revision = receipt["revision"]
     return _compile_snapshot(sources, target, binary, vm, output, producer["entry_id"],
-                             producer_identity, revision, test_declaration)
+                             producer_identity, revision, test_declaration, retain_ssa=retain_ssa)
 
 
 def _compile_snapshot(sources, target, binary, vm, output, entry, producer_identity,
                       revision=None, test_declaration=None, *, compile_timeout=180,
-                      admission_timeout=60):
+                      admission_timeout=60, retain_ssa=False):
     """Compile already authenticated bytes and publish only the admitted artifact."""
     if test_declaration is not None and test_declaration["callable"] != target:
         raise ValueError("test declaration and target differ")
@@ -246,10 +246,12 @@ def _compile_snapshot(sources, target, binary, vm, output, entry, producer_ident
         subprocess.run([exe, request, result], check=True, timeout=compile_timeout)
         wire = json.loads(result.read_bytes(), object_hook=decode)["value"]
         artifact = package_native_vm_artifact(
-            wire, sources[-1][1], allow_multi_module=True, closure_source_digests=closure,
+            wire, sources[-1][1], retain_ssa=retain_ssa, allow_multi_module=True, closure_source_digests=closure,
             producer_identity=producer_identity, test_declaration=test_declaration,
             compiler_revision=revision, producer_entry=entry,
             ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context")
+        if retain_ssa:
+            artifact, module = artifact
         if not any(item["semantic"] == target for item in artifact["callables"]):
             raise ValueError("emitted artifact lacks the requested callable")
         binding = next((item.get("test_binding") for item in artifact["callables"]
@@ -263,11 +265,14 @@ def _compile_snapshot(sources, target, binary, vm, output, entry, producer_ident
             [vm, "admit", "--artifact", product], timeout=admission_timeout))
         if admission.get("status") != "admitted" or admission["artifact_id"] != artifact["artifact_id"]:
             raise ValueError("canonical VM did not admit the emitted identity")
+        if retain_ssa and digest(artifact_bytes(module)) != artifact["source"]["selected_ssa_fingerprint"]:
+            raise ValueError("retained SSA differs from admitted fingerprint")
         with output.open("xb") as stream:
             stream.write(raw)
-        return dict(artifact_id=artifact["artifact_id"], sha256=digest(raw),
+        receipt = dict(artifact_id=artifact["artifact_id"], sha256=digest(raw),
                     compiler_sha256=digest(binary), closure=closure, target=target,
                     **({"test_binding": binding} if binding else {}))
+        return (receipt, module) if retain_ssa else receipt
 
 
 def direct_comparison(preceding, span):

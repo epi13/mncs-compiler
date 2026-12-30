@@ -522,3 +522,17 @@ Gen-9 reproduced the cycle solver from source, but materializing Gen-9
 itself requested that solver while checking recursive types. Removing
 its archive would leave a circular dependency. The provider-stack
 compiler can rebuild both the solver and specialization after that point.
+
+## Source renewal without an inherited decoder
+
+The paged-index producer rebuilt all 40 helpers with 16 installed parents,
+no decoder executable and no seed archives in the isolated source tree.
+The [renewal receipt](../evidence/gen10-native/transport-renewal.json)
+matched byte for byte. The 11 temporary emitters, specialization, cycle
+solver and decoder use the pre-DAG module after admission and fingerprint
+verification. The other 37 builds use the new MNCS decoder. The earlier
+cold materialization path still requires the decoder C archive.
+
+Replay with the paged-index ELF and pinned VM using the
+[smaller transport procedure](../tools/native_image/README.md#rebuilding-with-a-smaller-installed-transport).
+Compare the resulting proof.json with transport-renewal.json.

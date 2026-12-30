@@ -122,7 +122,7 @@ class ColdConstruction(unittest.TestCase):
             (source / "specialization.elf").write_bytes(b"must not be inherited")
             with patch.object(cold, "verify") as verify:
                 cold.stage_helpers(source, target)
-            self.assertEqual(verify.call_count, 17)
+            self.assertEqual(verify.call_count, 16)
             self.assertEqual({p.stem for p in target.iterdir()}, set(seed.SOURCE_PARENTS))
             for name in seed.SOURCE_PARENTS:
                 path = target / (name + ".elf")
@@ -162,7 +162,8 @@ class ColdConstruction(unittest.TestCase):
             "full/proof.json": gen9.digest((evidence / "cold-provider-stack.json").read_bytes()),
             "full/self/stage3.elf": gen9.PROVIDER_STACK_SHA256,
         }
-        for name in seed.SOURCE_PARENTS + seed.SOURCE_EMITTERS + ("c11_cycles", "specialization"):
+        # The recorded cold handoff includes the original decoder.
+        for name in ("artifact_decode",) + seed.SOURCE_PARENTS + seed.SOURCE_EMITTERS + ("c11_cycles", "specialization"):
             proof = json.loads(gen9.RECEIPT.with_name(name + ".json").read_bytes())
             handoff[f"fresh/.build/gen9/{name}.elf"] = proof["elf_sha256"]
         self.assertEqual(receipt["handoff"], handoff)
@@ -447,7 +448,8 @@ class SelfRebuild(unittest.TestCase):
     def test_source_transport_is_closed_and_scoped(self):
         import bootstrap_gen9 as bootstrap
 
-        self.assertEqual(len(set(bootstrap.SOURCE_PARENTS)), 17)
+        self.assertEqual(len(set(bootstrap.SOURCE_PARENTS)), 16)
+        self.assertNotIn("artifact_decode", bootstrap.SOURCE_PARENTS)
         self.assertEqual(len(set(bootstrap.SOURCE_EMITTERS)), 11)
         self.assertTrue(set(bootstrap.SOURCE_PARENTS).isdisjoint(bootstrap.SOURCE_EMITTERS))
         self.assertTrue(set(bootstrap.SOURCE_PARENTS + bootstrap.SOURCE_EMITTERS) <= set(gen9.TRANSPORT_TOOLS))
@@ -479,6 +481,32 @@ class SelfRebuild(unittest.TestCase):
                             path.write_bytes(b"changed")
                             bootstrap.run_tool("project_input", b"")
                     self.assertIsNone(bootstrap._renewed.get())
+
+    def test_source_transport_switches_to_rebuilt_decoder(self):
+        import bootstrap_gen9 as bootstrap
+
+        module = {"functions": []}
+        calls = []
+
+        def build(sources, target, seed, vm, artifact, *, gen10, retain_ssa):
+            artifact.write_bytes(b"admitted")
+            return ({}, module) if retain_ssa else {}
+
+        def render(path, name, proof, entry, stem, raw, *, projections, module):
+            self.assertFalse(projections)
+            calls.append((name, raw, module))
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            bootstrap, "tool_sources", return_value=[]
+        ), patch.object(gen9, "build", side_effect=build), patch.object(
+            bootstrap, "render_seed", side_effect=render
+        ):
+            work = Path(tmp)
+            bootstrap._renew_tools(None, None, None, work, bootstrap._SourceTransport(work, names=()))
+        first = ("specialization", "c11_cycles", "artifact_decode")
+        self.assertEqual(calls[:3], [(name, None, module) for name in first])
+        self.assertEqual(calls[3:], [(name, b"admitted", None)
+                                    for name in gen9.TRANSPORT_TOOLS if name not in first])
 
     def test_source_transport_renewal(self):
         proof = json.loads(gen9.SUBNORMAL.with_name("subnormal-transport.json").read_bytes())
@@ -1113,7 +1141,8 @@ class SelfRebuild(unittest.TestCase):
                 artifact.write_bytes(b"{}")
                 return {}
 
-            def render(path, name, proof, entry, stem, raw, *, projections):
+            def render(path, name, proof, entry, stem, raw, *, projections, module=None):
+                self.assertIsNone(module)
                 self.assertFalse(projections)
                 self.assertEqual(list(bootstrap._renewed.get()), calls)
                 calls.append(name)
@@ -1197,6 +1226,27 @@ class SelfRebuild(unittest.TestCase):
                 driver.build_child(child, [], "entry", None, folder, gen9.digest(b"original"))
             compile.assert_not_called()
             self.assertFalse((folder / "compiler.json").exists())
+
+    def test_retained_ssa_requires_admission_and_matching_fingerprint(self):
+        def run(argv, **kwargs):
+            argv[2].write_text('{"value":{}}')
+
+        product = {"artifact_id": "id", "callables": [{"semantic": "entry"}],
+                   "source": {"selected_ssa_fingerprint": gen9.digest(b"original")}}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            gen9, "project_snapshot", return_value=(b"snapshot", [])
+        ), patch.object(gen9.subprocess, "run", side_effect=run), patch.object(
+            gen9, "package_native_vm_artifact", return_value=(product, {})
+        ), patch.object(gen9, "artifact_bytes", return_value=b"changed"), patch.object(
+            gen9.subprocess, "check_output"
+        ) as admit:
+            output = Path(tmp) / "artifact.json"
+            for identity, error in (("wrong", "did not admit"), ("id", "retained SSA")):
+                admit.return_value = json.dumps({"status": "admitted", "artifact_id": identity})
+                with self.assertRaisesRegex(ValueError, error):
+                    gen9._compile_snapshot([("source", b"source")], "entry", b"compiler",
+                                           "vm", output, "producer", None, retain_ssa=True)
+                self.assertFalse(output.exists())
 
     def test_child_admission_precedes_publication(self):
         with tempfile.TemporaryDirectory() as tmp:

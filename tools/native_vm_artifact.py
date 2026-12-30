@@ -1036,6 +1036,7 @@ def package_native_vm_artifact(
     stage0_revision=None,
     producer_identity=None,
     test_declaration=None,
+    retain_ssa=False,
 ):
     """Package a verified MNCS `VmEmitResult` into a sealed canonical
     `mncs.vm.artifact/1` JSON dict.
@@ -1217,4 +1218,5 @@ def package_native_vm_artifact(
     content = _fragment(3, bindings, generic)
     canonical_bytes = artifact_bytes(content)
     bindings["digest"] = f"sha256:{_sha256_hex(canonical_bytes)}"
-    return _fragment(3, bindings, generic, True)
+    artifact = _fragment(3, bindings, generic, True)
+    return (artifact, ssa_module) if retain_ssa else artifact

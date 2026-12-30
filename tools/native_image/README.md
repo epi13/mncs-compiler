@@ -1034,11 +1034,14 @@ The [bootstrap library](../../bootstrap/stdlib/README.md) supplies all
 seven MNCS library inputs by default. Explicit library paths remain
 available. Renewal checks every source against its original receipt.
 
-The new installed path starts with 17 verified executables in
+The new installed path starts with 16 verified executables in
 `.build/gen9`. The exact names are in `SOURCE_PARENTS` in
 `tools/bootstrap_gen9.py`. It compiles and admits 11 C11 helpers from
 MNCS, using the existing checked projection catalogues to break the
-initial dependency cycle. It then rebuilds all 40 executables through
+initial dependency cycle. Until it rebuilds `artifact_decode` from MNCS,
+it retains the pre-DAG SSA module and checks its fingerprint against the
+VM-admitted artifact before rendering. Subsequent builds decode the DAG
+with the new executable. All 40 final executables go through
 normal lowering. The temporary helpers stay private to the run. Missing
 or modified parent executables, unexpected requests for unbuilt helpers
 and output digest mismatches abort renewal. Use fresh output directories.
@@ -1057,7 +1060,7 @@ The compiler and transport builds still use Python, VM admission and GCC.
 For a replay from a clean checkout with archives, run
 `tools/check_transport_renewal.sh "$SEED" "$VM" "$OUT/replay"`.
 It first creates the verified executables from 25 VM archives and three
-C archives, then compares the 28-helper and 17-helper installations with
+C archives, then compares the 28-helper and 16-helper installations with
 that baseline. Each runs in a separate source directory. Both installed
 runs omit the archives. The smaller installation uses additional projection
 catalogues and pays for 11 extra compilations. This reduces the executable
@@ -1244,7 +1247,7 @@ run once, use the existing work directory instead.
 bash tools/check_cold_ranges.sh --from-cold "$VM" "$existing_work"
 ```
 
-The second phase checks the provider proof, compiler and 17 helper
+The second phase checks the provider proof, compiler and 16 helper
 executables against repository receipts. It ignores all other inherited
 helpers. Eleven temporary emitters bootstrap a full rebuild of the 40
 transport tools from MNCS source. Each VM artifact must pass admission.

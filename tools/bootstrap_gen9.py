@@ -108,13 +108,15 @@ def emit_seed(destination, name, proof, entry, stem, limit):
     render_seed(destination, name, proof, entry, stem, raw, projections=True)
 
 
-def render_seed(destination, name, proof, entry, stem, raw, *, projections):
+def render_seed(destination, name, proof, entry, stem, raw, *, projections, module=None):
     with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
         source = Path(directory) / (stem + ".c")
         if projections and name in C_SEEDS:
             source.write_bytes(raw)
         else:
-            emitter = C11Emitter(decode_dag_ssa_module(json.loads(raw)),
+            if module is None:
+                module = decode_dag_ssa_module(json.loads(raw))
+            emitter = C11Emitter(module,
                                  bootstrap_compat=name == "compiler", seed_name=name if projections else "")
             source.write_text(emitter.emit_runtime_binary(entry, byte_page=name in ("artifact_json", "project_input", "c11_render")))
         if digest(source.read_bytes()) != proof["c_sha256"]:
@@ -141,7 +143,7 @@ def tool_sources(proof, std):
 
 
 SOURCE_PARENTS = (
-    "artifact_compact", "artifact_dag", "artifact_decode", "artifact_digest",
+    "artifact_compact", "artifact_dag", "artifact_digest",
     "artifact_identity", "artifact_instruction", "artifact_json", "artifact_layout",
     "artifact_order", "artifact_provenance", "artifact_schema", "artifact_symbol",
     "artifact_type", "artifact_walk", "c11_codec_visit", "c11_render", "project_input",
@@ -222,10 +224,11 @@ def _prime_emitters(seed, vm, std, folder, renewed):
     for name in SOURCE_EMITTERS:
         proof = json.loads(RECEIPT.with_name(name + ".json").read_bytes())
         artifact = folder / (name + ".json")
-        gen9.build(tool_sources(proof, std), proof["target"], seed, vm, artifact, gen10=True)
+        _, module = gen9.build(tool_sources(proof, std), proof["target"], seed, vm, artifact,
+                               gen10=True, retain_ssa=True)
         destination = folder / (name + ".elf")
         render_seed(destination, name, proof, proof["target"], name,
-                    artifact.read_bytes(), projections=True)
+                    None, projections=True, module=module)
         renewed[name] = destination
         print("primed", name, proof["elf_sha256"], flush=True)
 
@@ -236,15 +239,24 @@ def _renew_tools(seed, vm, std, work, renewed):
     # Neither helper needs itself. Build both before any consumer can
     # request them, removing two requirements from the initial transport.
     first = ("specialization", "c11_cycles")
+    if isinstance(renewed, _SourceTransport):
+        first += ("artifact_decode",)
     results = {}
     for name in first + tuple(n for n in TRANSPORT_TOOLS if n not in first):
         proof = json.loads((RECEIPT.parent / (name + ".json")).read_bytes())
         sources = tool_sources(proof, std)
         with tempfile.TemporaryDirectory() as tmp:
             artifact = Path(tmp) / "artifact.json"
-            result = gen9.build(sources, proof["target"], seed, vm, artifact, gen10=True)
+            # Until the MNCS decoder exists, keep the exact pre-DAG module
+            # across admission. All later tools use the rebuilt decoder.
+            retain = isinstance(renewed, _SourceTransport) and "artifact_decode" not in renewed
+            result = gen9.build(sources, proof["target"], seed, vm, artifact,
+                                gen10=True, retain_ssa=retain)
+            module = None
+            if retain:
+                result, module = result
             render_seed(work / (name + ".elf"), name, proof, proof["target"], name,
-                        artifact.read_bytes(), projections=False)
+                        None if retain else artifact.read_bytes(), projections=False, module=module)
         renewed[name] = work / (name + ".elf")
         result.update(c_sha256=proof["c_sha256"], elf_sha256=proof["elf_sha256"])
         results[name] = result
