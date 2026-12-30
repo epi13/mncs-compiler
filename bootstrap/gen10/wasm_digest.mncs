@@ -47,3 +47,13 @@ fn partial(bytes: [byte; up_to 65]) -> (result: [byte; up_to 64])
     let first: [byte; up_to 64] = sha256_digest(prefix);
     return sha256_digest(bytes);
 }
+
+fn paired(bytes: [byte; up_to 65]) -> (result: [byte; up_to 64])
+    capability audit
+    capability review
+    effect sha256_digest authorized_by audit
+    effect sha256_digest authorized_by review
+{
+    let first: [byte; up_to 64] = packed(bytes);
+    return second(first);
+}

@@ -1717,6 +1717,9 @@ Run `python3 bootstrap/gen10/check_wasm_digest.py /path/to/mncs --native`
 on a host with the C11 and LLVM toolchains to include both process backends.
 The suite checks changing grants on identical inputs, a rejected second
 digest after a successful first effect, and a subsequent successful retry.
+The paired entry calls audit and then review in one invocation. The suite
+checks both grant orders, each single grant and no grants. With audit alone,
+the denied review call must leave exactly one audit effect.
 
 ### Portable WASM digest import
 
