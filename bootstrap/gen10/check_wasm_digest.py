@@ -38,7 +38,7 @@ def run(label, cases, grant):
     corpus.write_text(json.dumps(dict(schema_version="0.2", name=label, cases=cases)))
     backends = ["mncs-research-bytecode", "mncs-portable-wasm-mvp"]
     if "--native" in sys.argv[2:]:
-        backends.extend(["mncs-c11", "mncs-llvm-ir"])
+        backends.extend(["mncs-c11", "mncs-llvm-ir", "mncs-cranelift"])
     for backend in backends:
         proc = subprocess.run([cli, "experiment", "run", source, "--backend", backend,
                                "--corpus", corpus, "--output-dir", root / backend / label,

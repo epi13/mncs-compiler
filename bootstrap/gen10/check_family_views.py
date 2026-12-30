@@ -33,7 +33,7 @@ def execute(source, tests, *, crypto=False):
     corpus.write_text(json.dumps(dict(schema_version="0.2", name=source.stem, cases=cases)))
     backends = ("mncs-research-bytecode", "mncs-c11", "mncs-llvm-ir",
                     "mncs-cranelift", "mncs-portable-wasm-mvp")
-    for backend in tuple(b for b in backends if not crypto or b != "mncs-cranelift"):
+    for backend in backends:
         report = json.loads(subprocess.check_output([
             cli, "experiment", "run", source, "--backend", backend, "--corpus", corpus,
             *(["--grant-crypto", "store_chunk"] if crypto else []),
@@ -157,43 +157,18 @@ with tempfile.TemporaryDirectory() as tmp:
         dict(id=key, request=granted[key][0], expected_status="returned", expected=granted[key][1])
         for key in keys
     ])))
-    for backend in ("mncs-research-bytecode", "mncs-c11", "mncs-llvm-ir", "mncs-portable-wasm-mvp"):
+    for backend in ("mncs-research-bytecode", "mncs-c11", "mncs-llvm-ir", "mncs-cranelift", "mncs-portable-wasm-mvp"):
         result = subprocess.run([
-            cli, "experiment", "run", source, "--backend", "mncs-research-bytecode",
+            cli, "experiment", "run", source, "--backend", backend,
             "--corpus", denied, "--output-dir", root / backend / "denied",
         ], capture_output=True, timeout=120)
-        rows = json.loads(result.stdout)["cases"]
+        report = json.loads(result.stdout)
+        if report["backend"]["name"] != backend:
+            raise SystemExit(("unexpected denied backend", backend))
+        rows = report["cases"]
         if result.returncode != 1 or sorted(r["case_id"] for r in rows) != keys:
             raise SystemExit(("unexpected ungranted report", result.returncode, rows))
         for row in rows:
             if row["status"] != "unsupported" or row["returned"] or "matching grant" not in row["failure_reason"]:
                 raise SystemExit(("expected grant refusal", row))
         print(backend, "verified digest and verification require explicit authority")
-
-    # Native admission is per entry. An unsupported effect must not poison
-    # the pure sibling, and a future provider must return the exact bytes.
-    keys = ["padding-4-mixed", "digest-4-mixed", "verify-4-mixed-None"]
-    mixed = root / "mixed.json"
-    mixed.write_text(json.dumps(dict(schema_version="0.2", name="mixed", cases=[
-        dict(id=key, request=granted[key][0], expected_status="returned", expected=granted[key][1])
-        for key in keys
-    ])))
-    for backend in ("mncs-cranelift",):
-        proc = subprocess.run([
-            cli, "experiment", "run", source, "--backend", backend, "--corpus", mixed,
-            "--grant-crypto", "store_chunk", "--output-dir", root / backend / "mixed",
-        ], capture_output=True, timeout=300)
-        report = json.loads(proc.stdout)
-        rows = report["cases"]
-        if report["backend"]["name"] != backend or sorted(r["case_id"] for r in rows) != sorted(keys):
-            raise SystemExit(("unexpected mixed report", backend))
-        unsupported = []
-        for row in rows:
-            key = row["case_id"]
-            if row["status"] == "unsupported" and key != keys[0] and not row["returned"]:
-                unsupported.append(key)
-            elif row["status"] != "returned" or row["returned"] != granted[key][1]:
-                raise SystemExit((backend, key, row["status"], row["returned"]))
-        if proc.returncode != int(bool(unsupported)):
-            raise SystemExit((backend, proc.returncode, unsupported))
-        print(backend, "mixed module unsupported entries", unsupported)

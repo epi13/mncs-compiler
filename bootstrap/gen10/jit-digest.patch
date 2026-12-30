@@ -1,0 +1,386 @@
+--- a/crates/mncs-codegen/src/native_digest.rs
++++ b/crates/mncs-codegen/src/native_digest.rs
+@@ -42,6 +42,23 @@
+ "#;
+
+ fn answer(line: &str, host: &mut Host<'_>) -> Result<String, NativeError> {
++    authorize(
++        line,
++        &host.0.policy.effects,
++        host.0
++            .host_grants
++            .iter()
++            .map(|g| (g.capability.as_str(), g.bytes.len())),
++        host.1,
++    )
++}
++
++pub(crate) fn authorize<'a>(
++    line: &str,
++    policy: &EffectExecutionPolicy,
++    mut grants: impl Iterator<Item = (&'a str, usize)>,
++    events: &mut Vec<ExecutionEffectEvent>,
++) -> Result<String, NativeError> {
+     let invalid = || NativeError::InvalidOutput("invalid native digest request".into());
+     let (metadata, data) = line.split_once(' ').ok_or_else(invalid)?;
+     if !line.is_ascii() || metadata.len() > 16384 {
+@@ -50,23 +67,20 @@
+     let decode = |s: &str| crate::support::hex_decode_bytes(s).map_err(|_| invalid());
+     let (capability, operation): (String, String) =
+         serde_json::from_slice(&decode(metadata)?).map_err(|_| invalid())?;
+-    let (request, events) = host;
+     if !matches!(
+-        request.policy.effects,
++        policy,
+         EffectExecutionPolicy::Realize | EffectExecutionPolicy::Record
+     ) {
+         return Err(NativeError::UnsupportedTarget(
+             "digest requires a matching grant".into(),
+         ));
+     }
+-    let grant = request
+-        .host_grants
+-        .iter()
+-        .find(|g| g.capability == capability)
++    let grant = grants
++        .find(|(name, _)| *name == capability)
+         .ok_or_else(|| NativeError::InvalidOutput("no matching digest capability grant".into()))?;
+     if capability.is_empty()
+         || operation.is_empty()
+-        || grant.bytes.len() > mncs_model::HOST_GRANT_MAX_BYTES
++        || grant.1 > mncs_model::HOST_GRANT_MAX_BYTES
+         || data.len() > 128
+         || data == "!"
+     {
+--- a/crates/mncs-codegen/src/cranelift_backend.rs
++++ b/crates/mncs-codegen/src/cranelift_backend.rs
+@@ -274,7 +274,7 @@
+         )]);
+     }
+     let names = function_names(program, ssa);
+-    let scalar = lower_to_scalar(program, ssa, &names);
++    let scalar = crate::scalar::lower_process(program, ssa, &names);
+     // Per-entrypoint admission (P1-B02 partial realization): the artifact
+     // realizes the admitted subset and records refusals in `unsupported`.
+     // Whole-program refusal survives only when nothing is realizable.
+@@ -1471,7 +1471,19 @@
+                 names.value(src)
+             );
+         }
+-        ScalarInst::Digest { .. } => unreachable!("digest is not admitted by CLIF lowering"),
++        ScalarInst::Digest {
++            dest,
++            source,
++            exact,
++            site,
++        } => {
++            let _ = writeln!(
++                out,
++                "        {} = call %mncs_jit_digest({}, {exact:?}, {site})",
++                names.value(&dest.id),
++                names.value(source)
++            );
++        }
+         ScalarInst::Call { dest, callee, args } => {
+             let list = args
+                 .iter()
+@@ -1783,6 +1795,7 @@
+             return execution_failure(result, ExecutionStatus::InvalidRequest, reason);
+         }
+     };
++    let _arena_guard = JIT_REQUEST.lock().expect("JIT request lock");
+     if let Some(image) = &arena_image {
+         // Install the canonical argument arena before the call.
+         with_jit_arena(|arena| {
+@@ -1812,7 +1825,13 @@
+             crate::support::unrealized_entry_reason(&entry_module, &entry_function),
+         );
+     };
+-    match jit_execute_with_arguments(&payload, &entry, &raw_args, entry_depth) {
++    let outcome = with_digest_host(request, &mut result, || {
++        jit_execute_with_arguments(&payload, &entry, &raw_args, entry_depth)
++    });
++    if let Some((status, reason)) = outcome.1 {
++        return execution_failure(result, status, reason);
++    }
++    match outcome.0 {
+         Ok((status, value)) => {
+             if JIT_OOB.load(std::sync::atomic::Ordering::Relaxed) {
+                 // A host slot access escaped the installed arena image.
+@@ -2043,7 +2062,7 @@
+         return Err("Cranelift artifact has empty CLIF".to_owned());
+     }
+     let names = function_names(&payload.program, &payload.ssa);
+-    let scalar = lower_to_scalar(&payload.program, &payload.ssa, &names);
++    let scalar = crate::scalar::lower_process(&payload.program, &payload.ssa, &names);
+     if emit_clif(&scalar) != payload.clif {
+         return Err(
+             "Cranelift CLIF identity does not match the selected SSA in the payload".to_owned(),
+@@ -2182,6 +2201,7 @@
+         true,
+         false,
+         &BTreeMap::new(),
++        &mut Vec::new(),
+     )?;
+     let product = object_module.finish();
+     let mut written = Vec::new();
+@@ -2270,7 +2290,7 @@
+             sig.params.push(AbiParam::new(types::I64));
+             sig.returns.push(AbiParam::new(types::I64));
+         }
+-        "mncs_cell_alloc_profiled" => {
++        "mncs_jit_digest" | "mncs_cell_alloc_profiled" => {
+             sig.params.push(AbiParam::new(types::I64));
+             sig.params.push(AbiParam::new(types::I64));
+             sig.returns.push(AbiParam::new(types::I64));
+@@ -3418,6 +3438,7 @@
+     reuse_owned_sequence_replacements: bool,
+     profile_allocation_sites: bool,
+     call_graph_shapes: &BTreeMap<String, u32>,
++    digest_sites: &mut Vec<String>,
+ ) -> Result<std::collections::BTreeMap<String, cranelift_module::FuncId>, String>
+ where
+     M: cranelift_module::Module,
+@@ -4986,8 +5007,31 @@
+                             builder.seal_block(cont);
+                             values.insert(dest.id.clone(), idx_v);
+                         }
+-                        ScalarInst::Digest { .. } => {
+-                            return Err("digest requires native process binding".into())
++                        ScalarInst::Digest {
++                            dest,
++                            source,
++                            exact,
++                            site,
++                        } => {
++                            let id = builder.ins().iconst(types::I64, digest_sites.len() as i64);
++                            digest_sites.push(site.clone());
++                            let view = builder
++                                .ins()
++                                .bor_imm_u(values[source], i64::from(exact.unwrap_or(0)) << 32);
++                            let callee = cell_libcall(module, builder.func, "mncs_jit_digest");
++                            let call = builder.ins().call(callee, &[id, view]);
++                            let value = builder.inst_results(call)[0];
++                            let cont = builder.create_block();
++                            builder.ins().brif(
++                                value,
++                                cont,
++                                &[] as &[BlockArg],
++                                fail,
++                                &[] as &[BlockArg],
++                            );
++                            builder.switch_to_block(cont);
++                            builder.seal_block(cont);
++                            values.insert(dest.id.clone(), value);
+                         }
+                         ScalarInst::Call { dest, callee, args } => {
+                             let callee_id = declared[callee];
+@@ -5430,6 +5474,115 @@
+     }
+ }
+
++// Hold through argument installation, execution and result decoding.
++static JIT_REQUEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
++struct DigestHost {
++    sites: std::sync::Arc<Vec<String>>,
++    policy: mncs_model::EffectExecutionPolicy,
++    grants: Vec<(String, usize)>,
++    events: Vec<mncs_model::ExecutionEffectEvent>,
++    failure: Option<(ExecutionStatus, String)>,
++}
++thread_local! {
++    static DIGEST_HOST:std::cell::RefCell<Option<DigestHost>>=const {std::cell::RefCell::new(None)};
++}
++fn with_digest_host<T>(
++    request: &ExecutionRequest,
++    result: &mut BackendExecutionResult,
++    run: impl FnOnce() -> T,
++) -> (T, Option<(ExecutionStatus, String)>) {
++    struct Clear;
++    impl Drop for Clear {
++        fn drop(&mut self) {
++            DIGEST_HOST.take();
++        }
++    }
++    let _clear = Clear;
++    let grants = request
++        .host_grants
++        .iter()
++        .map(|g| (g.capability.clone(), g.bytes.len()))
++        .collect();
++    DIGEST_HOST.set(Some(DigestHost {
++        sites: Default::default(),
++        policy: request.policy.effects.clone(),
++        grants,
++        events: Vec::new(),
++        failure: None,
++    }));
++    let value = run();
++    let host = DIGEST_HOST.take().expect("installed digest host");
++    result.effects.extend(host.events);
++    (value, host.failure)
++}
++
++extern "C" fn host_digest(id: u64, view: u64) -> u64 {
++    use std::sync::atomic::Ordering::Relaxed;
++    if JIT_OOB.load(Relaxed) {
++        return 0;
++    }
++    DIGEST_HOST.with_borrow_mut(|slot| {
++        let Some(host) = slot else {
++            return 0;
++        };
++        let Some(site) = host.sites.get(id as usize) else {
++            return 0;
++        };
++        if host.failure.is_some() {
++            return 0;
++        }
++        let base = view as u32 as usize;
++        let len = (view >> 32) as usize;
++        let data = with_jit_arena(|arena| {
++            if len > 64 {
++                return Some("!".to_owned());
++            }
++            let slots = arena.get(base..base.checked_add(len * 8)?)?;
++            Some(
++                slots
++                    .chunks_exact(8)
++                    .map(|s| format!("{:02x}", s[0]))
++                    .collect::<String>(),
++            )
++        });
++        let Some(data) = data else {
++            JIT_OOB.store(true, Relaxed);
++            return 0;
++        };
++        let dest = host_cell_alloc(256);
++        if dest == u64::MAX || JIT_OOB.load(Relaxed) {
++            return 0;
++        }
++        let reply = crate::native_digest::authorize(
++            &format!("{site} {data}"),
++            &host.policy,
++            host.grants.iter().map(|(name, n)| (name.as_str(), *n)),
++            &mut host.events,
++        );
++        let hex = match reply {
++            Ok(hex) => hex,
++            Err(err) => {
++                let status = if matches!(err, crate::native::NativeError::UnsupportedTarget(_)) {
++                    ExecutionStatus::Unsupported
++                } else {
++                    ExecutionStatus::InvalidRequest
++                };
++                host.failure = Some((status, format!("{err:?}")));
++                return 0;
++            }
++        };
++        let Ok(bytes) = crate::support::hex_decode_bytes(&hex) else {
++            return 0;
++        };
++        with_jit_arena(|arena| {
++            for (slot, b) in arena[dest as usize..].chunks_exact_mut(8).zip(bytes) {
++                slot.copy_from_slice(&u64::from(b).to_le_bytes());
++            }
++        });
++        (32 << 32) | dest
++    })
++}
++
+ /// Process-global canonical arena backing the JIT cell libcalls. The image
+ /// is installed before each call and read back afterwards, mirroring the
+ /// call-file protocol used by the AOT and C realizations.
+@@ -6038,7 +6191,7 @@
+     request: &ExecutionRequest,
+ ) -> Result<(Vec<i64>, Option<Vec<u8>>), String> {
+     let names = function_names(&payload.program, &payload.ssa);
+-    let lowered = lower_to_scalar(&payload.program, &payload.ssa, &names);
++    let lowered = crate::scalar::lower_process(&payload.program, &payload.ssa, &names);
+     let uses_cells = crate::support::scalar_module_uses_cells(&lowered);
+     jit_boundary_arguments_for_request(
+         uses_cells,
+@@ -6209,6 +6362,7 @@
+ }
+
+ struct JitSession {
++    digest_sites: std::sync::Arc<Vec<String>>,
+     module: cranelift_jit::JITModule,
+     declared: BTreeMap<String, cranelift_module::FuncId>,
+     host_trampolines: BTreeMap<String, cranelift_module::FuncId>,
+@@ -6284,6 +6438,7 @@
+             jit_builder.symbol("cos", mncs_cos_shim as *const u8);
+         }
+         if module_uses_cells(scalar) {
++            jit_builder.symbol("mncs_jit_digest", host_digest as *const u8);
+             jit_builder.symbol("mncs_cell_alloc", host_cell_alloc as *const u8);
+             jit_builder.symbol(
+                 "mncs_cell_alloc_profiled",
+@@ -6301,6 +6456,7 @@
+             jit_builder.symbol("mncs_slot_load64", host_slot_load64 as *const u8);
+         }
+         let mut module = JITModule::new(jit_builder);
++        let mut digest_sites = Vec::new();
+         let declared = declare_and_build(
+             &mut module,
+             scalar,
+@@ -6310,6 +6466,7 @@
+             reuse_owned_sequence_replacements,
+             std::env::var_os("MNCS_CRANELIFT_ARENA_SITE_PROFILE").is_some(),
+             call_graph_shapes,
++            &mut digest_sites,
+         )?;
+         let host_trampolines = declare_host_trampolines(&mut module, scalar, &declared)?;
+         module
+@@ -6319,6 +6476,7 @@
+             module,
+             declared,
+             host_trampolines,
++            digest_sites: digest_sites.into(),
+         })
+     }
+
+@@ -6333,6 +6491,11 @@
+         raw_args: &[i64],
+         entry_depth: i64,
+     ) -> Result<(ExecutionStatus, i128), String> {
++        DIGEST_HOST.with_borrow_mut(|host| {
++            if let Some(host) = host {
++                host.sites = self.digest_sites.clone();
++            }
++        });
+         let arena_telemetry = std::env::var_os("MNCS_CRANELIFT_ARENA_TELEMETRY").is_some();
+         let arena_site_profile = std::env::var_os("MNCS_CRANELIFT_ARENA_SITE_PROFILE").is_some();
+         if arena_telemetry {
+@@ -6596,7 +6759,7 @@
+     let payload: CraneliftPayload = serde_json::from_slice(&bytes)
+         .map_err(|error| format!("invalid Cranelift payload: {error}"))?;
+     let names = function_names(&payload.program, &payload.ssa);
+-    let scalar = lower_to_scalar(&payload.program, &payload.ssa, &names);
++    let scalar = crate::scalar::lower_process(&payload.program, &payload.ssa, &names);
+     if !scalar.unsupported.is_empty() {
+         return Err(format!(
+             "Cranelift payload lowers to unsupported scalar operations: {}",
+@@ -6668,6 +6831,7 @@
+                 return execution_failure(result, ExecutionStatus::InvalidRequest, reason);
+             }
+         };
++        let _arena_guard = JIT_REQUEST.lock().expect("JIT request lock");
+         if let Some(image) = &arena_image {
+             with_jit_arena(|arena| {
+                 arena.clear();
+@@ -6697,7 +6861,13 @@
+                 crate::support::unrealized_entry_reason(&entry_module, &entry_function),
+             );
+         };
+-        match self.jit.call(&entry, &raw_args, entry_depth) {
++        let outcome = with_digest_host(request, &mut result, || {
++            self.jit.call(&entry, &raw_args, entry_depth)
++        });
++        if let Some((status, reason)) = outcome.1 {
++            return execution_failure(result, status, reason);
++        }
++        match outcome.0 {
+             Ok((status, value)) => {
+                 // Same attribution as the one-shot path (WEB-P-012):
+                 // exhaustion reports bytes with BudgetExhausted, wild

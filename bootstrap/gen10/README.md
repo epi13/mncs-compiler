@@ -1682,7 +1682,7 @@ functions and an independent encoding for zero-filled and high-byte inputs.
 
 The [digest and verification functions](store_tail_digest.mncs.inc) join
 that fixture and the generic padding predicate in one module. With
-`--grant-crypto store_chunk`, research bytecode, C11, LLVM IR and portable WASM
+`--grant-crypto store_chunk`, research bytecode, C11, LLVM IR, Cranelift JIT and portable WASM
 each passed 160 cases across
 all five operations, including Store's original width-specific counterparts.
 The checker binds Store's digest comparison locally and checks SHA-256
@@ -1690,9 +1690,18 @@ against Python hashlib. A modified tag, version, reserved byte or length
 must fail even with a matching digest. A changed payload must fail with
 the old digest. Both ungranted calls were refused.
 
-Cranelift executed the padding predicate in the mixed module but reported
-digest and verification as unsupported. Cranelift binding and retirement
-of Store's dispatch table remain open.
+The checker reruns both denied calls on each backend and verifies the
+reported backend identity. Store's dispatch table remains unchanged.
+
+### Cranelift JIT digest calls
+
+The [JIT patch](jit-digest.patch) binds each call site to the compiled
+module's capability and operation identity. One-shot and retained calls
+install fresh thread-local authority and drain effects on success or
+failure. The JIT serializes access to its process-wide arena from argument
+installation through result decoding. It reads at most 64 byte slots and
+allocates 32 result slots. The grant checks and SHA-256 provider are shared
+with C11 and LLVM. The object fallback has no digest provider.
 
 ### C11 and LLVM process digest calls
 
@@ -1714,7 +1723,7 @@ Gen-10 process runner. Standalone C11 or LLVM consumers must supply the
 import themselves.
 
 Run `python3 bootstrap/gen10/check_wasm_digest.py /path/to/mncs --native`
-on a host with the C11 and LLVM toolchains to include both process backends.
+on a host with the C11 and LLVM toolchains to include both process backends and the Cranelift JIT.
 The suite checks changing grants on identical inputs, a rejected second
 digest after a successful first effect, and a subsequent successful retry.
 The paired entry calls audit and then review in one invocation. The suite
