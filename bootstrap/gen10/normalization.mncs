@@ -1,0 +1,53 @@
+mncs 0.19;
+module proofs.normalization;
+
+fn softmax_first(x: f64, y: f64) -> (result: f64) {
+    if x >= y {
+        if x > 750.0 && y < 0.0 { return 1.0; } else {}
+        return 1.0 / (1.0 + exp(y - x));
+    } else {}
+    if y > 750.0 && x < 0.0 { return 0.0; } else {}
+    let w: f64 = exp(x - y);
+    return w / (1.0 + w);
+}
+
+fn log_sum_exp(x: f64, y: f64) -> (result: f64) {
+    if x >= y {
+        if x > 750.0 && y < 0.0 { return x; } else {}
+        return x + log(1.0 + exp(y - x));
+    } else {}
+    if y > 750.0 && x < 0.0 { return y; } else {}
+    return y + log(1.0 + exp(x - y));
+}
+
+fn ordered(x: f64, y: f64) -> (result: f64) {
+    if x < y { return 0.0; } else {}
+    return exp(y - x);
+}
+
+fn reversed(x: f64, y: f64) -> (result: f64) {
+    if x >= y { return exp(x - y); } else {}
+    return 0.0;
+}
+
+fn bypass(x: f64, y: f64) -> (result: f64) {
+    if x >= y || y > 500.0 { return exp(y - x); } else {}
+    return 0.0;
+}
+
+fn joined(x: f64, y: f64) -> (result: f64) {
+    if x >= y {
+        if x == 0.0 { return 0.0; } else {}
+    } else {}
+    return exp(y - x);
+}
+
+fn rebound(x: f64, y: f64) -> (result: f64) {
+    if x >= y {
+        iterate k up_to 2 carrying s: f64 = y {
+            next s = s + 500.0;
+        }
+        return exp(s - x);
+    } else {}
+    return 0.0;
+}

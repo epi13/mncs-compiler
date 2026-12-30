@@ -1632,6 +1632,28 @@ The original `gather_sum<3>` must return 60.0 on all five backends. The 21
 additional cases per backend include empty and short views, the maximum u64
 index, and an index checked against a different sequence.
 
+### Ordered differences and two-logit normalization
+
+The [order analysis](ordered-differences.patch) retains up to 64 binary64
+operand pairs per block. At joins it intersects the incoming relations.
+Rebinding a value discards its previous relations. In a branch where
+`x >= y`, a successful `y - x` is nonpositive, so `exp(y - x)` is finite.
+The subtraction can still overflow when the inputs have opposite signs.
+
+The [P-017 consumer](normalization.mncs) computes the first softmax weight
+and log-sum-exp for two logits. With opposite signs and a maximum above
+750, the smaller weight rounds to zero. Returning early avoids an
+overflowing subtraction. The [oracle](check_normalization.py) uses decimal
+exponential and logarithm at two precisions, rounding each step to binary64.
+Run `python3 bootstrap/gen10/check_normalization.py /path/to/mncs` for
+54 proof obligations and 100 cases per backend, including signed zero,
+subnormals, maximum finite arguments and five required traps.
+
+On Linux the P-010 vector and P-017 softplus reproducers from Numerics
+`1d1bf85232765463df8010eb590726e6cb1e5d2a` passed on research bytecode,
+C11, LLVM IR, Cranelift and portable Wasm MVP. These compiler fixtures do
+not establish adoption in Numerics or change the Commons lifecycle.
+
 ### Numerics P-017 and binary64 library functions
 
 The [Gen-10 math extension](binary64-math.patch) provides seven pure

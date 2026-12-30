@@ -1,0 +1,126 @@
+--- a/crates/mncs-model/src/obligations.rs
++++ b/crates/mncs-model/src/obligations.rs
+@@ -299,7 +299,7 @@
+                 } else {
+                     BTreeMap::new()
+                 };
+-                let (mut entries, mut lane_entries) = float_entries(body, &body_ranges, false);
++                let (mut entries, mut lane_entries, orders) = float_entries(body, &body_ranges, false);
+                 let mut step_guards = BTreeMap::new();
+                 if unique_loop_values {
+                     counted_float_entries(body, &mut entries, &mut step_guards);
+@@ -349,6 +349,7 @@
+                         };
+                         let finite = update_float_facts(operation, &mut floats, &mut guards)
+                             || inputs.is_some() || prior.is_some();
++                        refine_difference(operation, &mut floats, orders.get(&block.id));
+                         if matches!(operation.kind,
+                             BodyOperationKind::VectorConstruct { .. } | BodyOperationKind::VectorSplat { .. }
+                             | BodyOperationKind::VectorReplace { .. } | BodyOperationKind::VectorExtract { .. }
+@@ -3025,6 +3026,27 @@
+     terms
+ }
+
++// Each pair means lhs <= rhs on every incoming path. Only use the sign
++// after a checked subtraction succeeds. Even an ordered difference can
++// overflow, and a strict inequality need not imply a nonzero rounded result.
++type FloatOrder = BTreeSet<(String, String)>;
++
++fn refine_difference(op: &crate::BodyOperation, facts: &mut FloatFacts, order: Option<&FloatOrder>) {
++    let Some(order) = order.filter(|o| !o.is_empty()) else { return };
++    let (BodyOperationKind::Float { operator }, [x, y], [out]) =
++        (&op.kind, op.operands.as_slice(), op.results.as_slice()) else { return };
++    if operator != "sub" { return; }
++    let Some(value) = facts.get_mut(&out.id) else { return };
++    for (a, b) in order {
++        let reversed = if x == a && y == b { false }
++            else if x == b && y == a { true }
++            else { continue };
++        if let Some(bound) = float_arm(*value, FloatSet::single((0.0, 0.0)), "le", reversed, true) {
++            *value = bound;
++        }
++    }
++}
++
+ // Only publish a fixed point. Missing blocks are unreachable so far, whereas
+ // a reachable block with no facts contributes unknown on every incoming slot.
+ // Expanding recurrences and deep graphs fall back to block-local analysis.
+@@ -3035,7 +3057,7 @@
+     body: &crate::FunctionBody,
+     ranges: &IntegerRanges,
+     widen: bool,
+-) -> (BTreeMap<String, FloatFacts>, BTreeMap<String, LaneFacts>) {
++) -> (BTreeMap<String, FloatFacts>, BTreeMap<String, LaneFacts>, BTreeMap<String, FloatOrder>) {
+     use crate::BodyTerminator::*;
+     if body.blocks.len() < 2
+         || !body
+@@ -3051,7 +3073,9 @@
+     let headers: BTreeSet<_> = body.bounded_iterations.iter().map(|it| &it.header).collect();
+     let mut entries = BTreeMap::from([(body.entry.clone(), FloatFacts::new())]);
+     let mut lanes = BTreeMap::from([(body.entry.clone(), LaneFacts::new())]);
++    let mut orders = BTreeMap::from([(body.entry.clone(), FloatOrder::new())]);
+     for _ in 0..16 {
++        let mut next_orders = orders.clone();
+         let mut next_lanes = lanes.clone();
+         let mut next = entries.clone();
+         for (id, input) in &entries {
+@@ -3063,6 +3087,7 @@
+             let mut guards = FloatGuards::default();
+             for op in &block.operations {
+                 update_float_facts(op, &mut facts, &mut guards);
++                refine_difference(op, &mut facts, orders.get(id));
+                 track_float_lanes(op, ranges, &mut facts, &mut vectors);
+             }
+             let mut send = |target: &String, args: &[String], guard: Option<(&String, bool)>| {
+@@ -3070,10 +3095,21 @@
+                     return;
+                 };
+                 let mut edge = FloatFacts::new();
++                let mut order = orders[id].clone();
+                 if let Some((condition, truth)) = guard.filter(|_| !guards.comparisons.is_empty()) {
+                     for (op, truth) in implied_comparisons(block, condition, truth) {
+                         let [result] = op.results.as_slice() else { continue };
+                         let Some(&(lhs, rhs, predicate)) = guards.comparisons.get(result.id.as_str()) else { continue };
++                        if order.len() < 64 {
++                            let pair = match (predicate, truth) {
++                                ("lt" | "le", true) | ("gt" | "ge", false) => Some((lhs, rhs)),
++                                ("gt" | "ge", true) | ("lt" | "le", false) => Some((rhs, lhs)),
++                                _ => None,
++                            };
++                            if let Some((a, b)) = pair {
++                                order.insert((a.to_owned(), b.to_owned()));
++                            }
++                        }
+                         let finite = |key: &str| edge.get(key).or_else(|| facts.get(key)).copied()
+                             .unwrap_or_else(|| FloatSet::single((-f64::MAX, f64::MAX)));
+                         let (a, b) = (finite(lhs), finite(rhs));
+@@ -3085,6 +3121,16 @@
+                         }
+                     }
+                 }
++                // Re-entering a definition binds a new value even when the
++                // SSA spelling is unchanged. Forget relations before the visit.
++                if !order.is_empty() {
++                    for v in dest.parameters.iter().chain(dest.operations.iter().flat_map(|o| &o.results)) {
++                        order.retain(|(a, b)| a != &v.id && b != &v.id);
++                    }
++                }
++                next_orders.entry(target.clone())
++                    .and_modify(|old| old.retain(|pair| order.contains(pair)))
++                    .or_insert(order);
+                 // Dominating values remain visible in successors. Bind all
+                 // block parameters simultaneously, including unknown arguments.
+                 let mut incoming = if facts.len() <= 256 {
+@@ -3151,9 +3197,10 @@
+                 _ => {}
+             }
+         }
+-        if next == entries && next_lanes == lanes {
+-            return (entries, lanes);
++        if next == entries && next_lanes == lanes && next_orders == orders {
++            return (entries, lanes, orders);
+         }
++        orders = next_orders;
+         entries = next;
+         lanes = next_lanes;
+     }

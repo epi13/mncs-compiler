@@ -136,6 +136,8 @@ jobs:
         run: python3 compiler/bootstrap/gen10/check_binary64_power.py bootstrap/target/debug/mncs
       - name: Verify Numerics P-017 and binary64 math on five backends
         run: python3 compiler/bootstrap/gen10/check_binary64_math.py bootstrap/target/debug/mncs numerics/repros/P-017-exp-log-absence/repro.mncs
+      - name: Verify ordered differences and two-logit normalization on five backends
+        run: python3 compiler/bootstrap/gen10/check_normalization.py bootstrap/target/debug/mncs
       - name: Verify Numerics P-010 and checked binary64 vectors on five backends
         run: python3 compiler/bootstrap/gen10/check_float_vectors.py bootstrap/target/debug/mncs numerics/repros/P-010-float-vectors/repro.mncs
       - name: Verify generic span specialization and Numerics P-015 on five backends
