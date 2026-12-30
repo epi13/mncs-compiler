@@ -187,7 +187,8 @@ def offsets():
         "update": [(1, 5, 7)],
         "earlier": [None, (1, 2)],
         "wrapped": [None],
-        "unchecked": [None, None, None],
+        # A successful j * 4 is at most U64_MAX - 3, independently of a[i].
+        "unchecked": [None, (2,), None],
         "divided": [(), (), (0, 2, 4, 7)],
     }
 

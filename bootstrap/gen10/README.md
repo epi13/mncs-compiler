@@ -911,6 +911,13 @@ operation and any intervening inequalities. It requires an exact array
 length and preserves the original arithmetic trap. Run
 `python3 check_checked_index.py /path/to/mncs` for the boundary cases.
 
+[Derived offsets](checked-offsets.patch) retain these bounds through later
+expressions in the same block. After `3 - x` succeeds, `x * 2 + 1` lies
+in 1 through 7 and fits an eight-element array. The proof lists each
+contributing operation once in execution order. Wrapping arithmetic,
+later checks and checks on sibling branches cannot establish this bound.
+Run `python3 check_checked_offsets.py /path/to/mncs` to exercise all five backends.
+
 A [successful division](surviving-divisor.patch) can also establish a
 lower bound on the divisor magnitude. After `4.0 / x` succeeds, `2.0 / x`
 is finite, while `8.0 / x` still needs a check. The compiler searches for
