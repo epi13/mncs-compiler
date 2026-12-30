@@ -2222,3 +2222,19 @@ same warm view. GNU time reported maximum resident sizes of 188028,
 188032 and 187944 KiB before, and 181732, 181444 and 181680 KiB after.
 These are process peaks for this fixture. They do not isolate allocator
 costs or predict memory use for larger applications.
+
+### Web pipe windows
+
+Run `python3 bootstrap/gen10/check_pipe_capacity.py CLI WEB` with a Web
+checkout. The check uses the actual transport module and requires agreement
+between obligations and verify for both copies and both cursor additions.
+A checked copy that returns bounds the sum of either offset and its count.
+Across forward branches the copy proof follows nested minima and checks
+each capacity helper's returns against the same immutable cursor. A zero
+fallback can hide invalid state, so a positive count or a separate cursor
+bound is essential. This does not discharge the separate machine-intent
+obligations on selections.
+
+Ten source mutations exercise rejection. The [pipe wrapper](pipe_capacity.mncs)
+runs 100 boundary cases per backend including invalid cursors, maximum
+requests, backpressure, zero padding and the last byte of a full pipe.

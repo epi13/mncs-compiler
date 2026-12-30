@@ -1,15 +1,31 @@
 --- a/crates/mncs-model/src/obligations.rs
 +++ b/crates/mncs-model/src/obligations.rs
-@@ -4267,7 +4267,7 @@
+@@ -4266,8 +4266,23 @@
+     }
      let mut deps = Vec::new();
      for prior in &block.operations[..position] {
++        // After a checked copy returns, either endpoint plus the actual
++        // count fits its sequence. Keep both operands on this block visit.
++        if let (SequenceCopy { dst_bound, src_bound, evidence: crate::BoundsEvidence::RuntimeChecked { .. }, .. },
++                [dst, offset, src, start, count], [a, b]) =
++            (&prior.kind, prior.operands.as_slice(), op.operands.as_slice())
++        {
++            let endpoint = |id: &String| same_operand(fields, id, offset) || same_operand(fields, id, start);
++            if operator == "add" && sequences.get(dst) == Some(dst_bound)
++                && sequences.get(src) == Some(src_bound)
++                && ((endpoint(a) && same_operand(fields, b, count))
++                    || (endpoint(b) && same_operand(fields, a, count)))
++            {
++                return unique_body_names(body).then_some(vec![prior.identity(namespace, function, &block.id)]);
++            }
++        }
          let Some((index, cap)) = checked_slot(prior, sequences) else { continue };
 -        if !op.operands.contains(index) { continue; }
 +        let Some(index) = op.operands.iter().find(|id| same_operand(fields, id, index)) else { continue };
          let range = inputs.entry(index.clone()).or_insert((0, i128::from(u64::MAX)));
          if cap == 0 || cap <= range.0 || cap > range.1 {
              continue;
-@@ -5956,6 +5956,117 @@
+@@ -5956,6 +5971,122 @@
      None
  }
 
@@ -80,7 +96,7 @@
 +}
 +
 +// A capacity helper may reject invalid state by returning zero. Every
-+// nonzero return must be a checked literal ceiling minus the same field
++// nonzero return must be a range-bounded ceiling minus the same field
 +// of the actual record. A zero result alone says nothing about the cursor.
 +fn remaining_capacity(
 +    program: &Program, call: &crate::BodyOperation, cursor: &crate::BodyOperation,
@@ -100,6 +116,9 @@
 +    if targets.next().is_some() || body.blocks.len() > 16
 +        || body.blocks.iter().map(|b| b.operations.len()).sum::<usize>() > 64
 +        || !unique_body_names(body) { return None; }
++    let base = collect_body_ranges(body);
++    let mut paths = integer_entries(body, &base, false);
++    let fields = immutable_fields(body);
 +    let module = callee.identity_namespace(&program.module);
 +    let mut ids = vec![function.clone()];
 +    let mut found = false;
@@ -112,12 +131,14 @@
 +        if matches!(&op.kind, Constant { value: 0, ty } if is_unsigned_u64(ty)) { continue; }
 +        let (Integer { operator, operand_type, intent }, [limit, used]) =
 +            (&op.kind, op.operands.as_slice()) else { return None };
++        let mut facts = paths.remove(&block.id).unwrap_or_default();
++        local_projected_ranges(block, &base, &mut facts, &fields);
 +        let field = defining_op(block, used)?;
 +        if operator != "sub" || operand_type.bits != 64 || operand_type.signed
 +            || !matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping)
 +            || field.kind != cursor.kind || !matches!(field.operands.as_slice(), [v] if v == &param.id)
-+            || !matches!(&defining_op(block, limit)?.kind, Constant { value, ty }
-+                if is_unsigned_u64(ty) && (0..=i128::from(cap)).contains(value))
++            || !facts.get(limit).or_else(|| base.get(limit)).is_some_and(|&(lo, hi)|
++                0 <= lo && lo <= hi && hi <= i128::from(cap))
 +        { return None; }
 +        found = true;
 +    }
@@ -127,7 +148,7 @@
  // A branch edge is a usable premise only when cutting it makes the use
  // unreachable. Only compare loop-invariant keys across blocks. In particular,
  // a block parameter may change on a backedge even when its SSA name does not.
-@@ -6035,6 +6146,28 @@
+@@ -6035,6 +6166,28 @@
          }
      }
      let def = |id: &String| defs.get(id).copied();
@@ -156,7 +177,7 @@
      // Only the current index uses facts from the use site. A literal
      // earlier slot is stable even across loop visits. Any successful
      // unsigned access establishes a lower bound of one on length.
-@@ -6511,7 +6644,7 @@
+@@ -6511,7 +6664,7 @@
                      ([base], [argument]) if same(base, argument)));
      // The length equality may occur after the arity test in the DAG.
      let length = |id: &String| length(id) || equivalent(id);
@@ -165,7 +186,7 @@
      for (term, truth) in choices {
          let alternatives = || {
              let mut work = vec![(term, truth)];
-@@ -6546,7 +6679,23 @@
+@@ -6546,7 +6699,23 @@
              minimum_length = minimum_length.max(n);
          }
      }
@@ -190,7 +211,7 @@
          if equivalent(id) {
              minimum_length = minimum_length.max(lower);
          }
-@@ -6682,19 +6831,111 @@
+@@ -6682,19 +6851,140 @@
              };
              fits(a, b) || fits(b, a)
          };
@@ -198,17 +219,34 @@
 +        // A completed subtraction bounds the suffix even when the
 +        // subtraction itself needs a runtime check. Never use a wrapping
 +        // difference, another source or a count from a previous visit.
-+        let helper = defining_op(use_block, count).filter(|op|
-+            use_block.operations[..operation_index].iter().any(|v| std::ptr::eq(v, *op)));
++        // Forward definitions across blocks only in straight-line or
++        // forward-branch graphs. A backedge could rebind the count.
++        let forward = body.blocks.iter().enumerate().all(|(i, b)| {
++            let later = |id: &String| body.blocks[i+1..].iter().any(|v| &v.id == id);
++            match &b.terminator {
++                Branch { target, .. } => later(target),
++                ConditionalBranch { then_target, else_target, .. } => later(then_target) && later(else_target),
++                _ => true,
++            }
++        });
++        let owner = |id: &String| {
++            if use_block.operations[..operation_index].iter().any(|op| op.results.iter().any(|v| &v.id == id)) {
++                Some(use_block)
++            } else if forward {
++                body.blocks.iter().take_while(|b| b.id != use_block.id).find(|b| defining_op(b, id).is_some())
++            } else { None }
++        };
++        let helper = owner(count).and_then(|b| defining_op(b, count));
 +        let mut clamped = false;
 +        let mut ceiling = upper(count);
 +        if let Some((call, (args, limit, ids))) = helper.and_then(|op|
 +            copy_count_limits(program, op).map(|summary| (op, summary))) {
 +            clamped = invariant(sequence) && args.iter().any(|&i|
++                (constant(start) == Some(0) && length(&call.operands[i])) ||
 +                checked_pair(&call.operands[i], "sub").is_some_and(|(end, removed)|
 +                    removed == start && capped(end)));
 +            if let Some(n) = limit { ceiling = Some(n.min(ceiling.unwrap_or(n))); }
-+            evidence.push(call.identity(namespace, function, &use_block.id));
++            evidence.push(call.identity(namespace, function, &owner(count)?.id));
 +            evidence.extend(ids);
 +        }
 +        // A local minimum fits every one of its leaves. For wrapping
@@ -220,12 +258,24 @@
 +        while let Some(id) = pending.pop() {
 +            if !visited.insert(id) { continue; }
 +            if visited.len() > 32 { break; }
-+            let Some(op) = defining_op(use_block, id) else { continue };
-+            if !use_block.operations[..operation_index].iter().any(|v| std::ptr::eq(v, op)) { continue; }
++            let Some(block) = owner(id) else { continue };
++            let Some(op) = defining_op(block, id) else { continue };
 +            match (&op.kind, op.operands.as_slice()) {
 +                (Select { .. }, [condition, yes, no])
-+                    if unsigned_minimum(use_block, condition, yes, no).is_some() => {
++                    if unsigned_minimum(block, condition, yes, no).is_some() => {
 +                    pending.extend([yes, no]);
++                }
++                (Constant { value, ty }, []) if is_unsigned_u64(ty) && *value >= 0 => {
++                    ceiling = Some((*value).min(ceiling.unwrap_or(*value)));
++                }
++                (Call { .. }, _) if forward && positive(count) => {
++                    if let (crate::SequenceBound::Exact(n), Some(cursor)) = (bound, def(start)) {
++                        if let Some(ids) = remaining_capacity(program, op, cursor, &same, *n) {
++                            evidence.extend(ids);
++                            evidence.push(op.identity(namespace, function, &block.id));
++                            clamped = true;
++                        }
++                    }
 +                }
 +                (Integer { operator, operand_type, intent }, [end, removed])
 +                    if operator == "sub" && !operand_type.signed && operand_type.bits == 64 => {
@@ -253,7 +303,7 @@
 +        // destination bound unless the comparison forces positive space.
 +        let cursor_fits = guards.iter().any(|&(a, b, _)|
 +            same(a, offset) && constant(b).is_some_and(|n| n <= u64::from(*cap)));
-+        let stable_count = invariant(count) || def(count).is_some_and(|op| matches!(
++        let stable_count = forward || invariant(count) || def(count).is_some_and(|op| matches!(
 +            (&op.kind, op.operands.as_slice()),
 +            (Integer { operator, .. }, [a, b]) if operator == "sub" && invariant(a) && invariant(b)));
 +        if stable_count {
@@ -305,7 +355,7 @@
                  || upper(offset)?.checked_add(count_max)? <= i128::from(*cap))
              && (fits_source || upper(start)?.checked_add(count_max)? <= source_limit)
      } else if let ViewConstruct { view_bound, .. } = &access.kind {
-@@ -7352,7 +7593,21 @@
+@@ -7352,7 +7642,21 @@
      if blocks.len() != body.blocks.len() {
          return None;
      }
@@ -328,7 +378,7 @@
      if operator == "add" {
          // lo + floor((hi - lo) / d) <= hi for d >= 1. The inequality
          // is strict for a positive span and d >= 2, leaving room for one.
-@@ -7431,6 +7686,19 @@
+@@ -7431,6 +7735,19 @@
      if let Some(proof) = direct(use_block, x, y) {
          return Some(proof);
      }
@@ -348,7 +398,7 @@
      // An immutable ceiling survives loop visits. Check each relation at
      // the definition consuming it, never using a later edge retroactively.
      if !body.parameters.iter().any(|p| &p.id == x) {
-@@ -7495,7 +7763,7 @@
+@@ -7495,7 +7812,7 @@
          let block = *blocks.get(id)?;
          evidence.insert(crate::identity::block_id(namespace, function, id));
          for op in &block.operations {

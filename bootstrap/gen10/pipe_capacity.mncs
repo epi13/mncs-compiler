@@ -1,0 +1,26 @@
+mncs 0.19;
+module proofs.pipe_capacity;
+
+use web.transport.v1 as wt;
+
+fn read_at(len_in: u64, pos: u64, requested: u64) -> (result: u64) {
+    let p: Pipe = Pipe { data: [73; 1024], length: len_in, read_pos: pos };
+    let r: ReadOut = wt.pipe_read(p, requested);
+    if r.kind == 1 && r.length == 0 && r.pipe.read_pos == pos { return 0; }
+    let data: [byte; 256] = r.data;
+    if r.kind != 0 || r.length == 0 { return 1; }
+    if data[r.length - 1] != 73 { return 1; }
+    if r.length < 256 { if data[r.length] != 0 { return 1; } }
+    return r.pipe.read_pos * 512 + r.length;
+}
+
+fn write_at(len_in: u64, pos: u64, requested: u64) -> (result: u64) {
+    let p: Pipe = Pipe { data: [0; 1024], length: len_in, read_pos: pos };
+    let w: WriteOut = wt.pipe_write(p, [73; 4], requested);
+    if w.blocked && !w.accepted && w.pipe.length == len_in { return 0; }
+    if w.blocked || !w.accepted { return 1; }
+    if requested == 0 && w.pipe.length == len_in { return 2; }
+    let data: [byte; 1024] = w.pipe.data;
+    if data[w.pipe.length - 1] != 73 { return 1; }
+    return 2 + w.pipe.length;
+}
