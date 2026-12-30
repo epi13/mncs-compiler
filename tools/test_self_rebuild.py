@@ -160,6 +160,24 @@ class ColdConstruction(unittest.TestCase):
                     cold.build(work / "vm", work)
                 run.assert_not_called()
 
+    def test_divmod_transport_lineage(self):
+        import bootstrap_gen9 as seed
+
+        data = gen9.DIVMOD.with_name("divmod-transport.json").read_bytes()
+        self.assertEqual(gen9.digest(data), "4fdd1fd4a9452136017d66e68a16fa5ede77663c0091d2a6abf7caaef2e3bfe9")
+        rows = json.loads(data)
+        self.assertEqual(list(rows), list(gen9.TRANSPORT_TOOLS))
+        prior = json.loads(gen9.DIVMOD.with_name("transport-renewal.json").read_bytes())
+        for name, row in rows.items():
+            with self.subTest(name=name):
+                self.assertEqual(row["compiler_sha256"], gen9.DIVMOD_SHA256)
+                for key in ("artifact_id", "sha256"):
+                    self.assertNotEqual(row[key], prior[name][key])
+                for key in ("target", "closure", "c_sha256", "elf_sha256"):
+                    self.assertEqual(row[key], prior[name][key])
+                sources = seed.tool_sources(row, gen9.ROOT / "bootstrap/stdlib")
+                self.assertEqual([[k, gen9.digest(v)] for k, v in sources], row["closure"])
+
     def test_provider_transport_lineage(self):
         import bootstrap_gen9 as seed
 
