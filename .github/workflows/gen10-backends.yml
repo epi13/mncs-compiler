@@ -38,6 +38,14 @@ jobs:
       - name: Verify native SSA arithmetic and dependency invalidation
         working-directory: bootstrap
         run: bash ../compiler/bootstrap/gen10/check_verified_reuse.sh
+      - name: Verify strict artifact decoding and streaming boundaries
+        working-directory: bootstrap
+        run: |
+          set -eo pipefail
+          cargo test --locked -p mncs-model --lib artifact_hex_pairs_are_strict_and_offset_safe |
+            grep -F "test result: ok. 1 passed; 0 failed; 0 ignored;"
+          cargo test --locked -p mncs-codegen --lib artifact_hex_reader_streams_json_bytes_and_rejects_malformed_hex |
+            grep -F "test result: ok. 1 passed; 0 failed; 0 ignored;"
       - name: Verify native call file isolation
         working-directory: bootstrap
         run: |

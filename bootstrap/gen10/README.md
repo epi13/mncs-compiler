@@ -1819,3 +1819,47 @@ Run `python3 bootstrap/gen10/check_wasm_digest.py /path/to/mncs` to check
 all lengths from zero through 64, odd offsets, exact arrays, chained hashes,
 the 65-byte refusal and missing or mismatched authority against independent
 digest bytes and expected effects.
+
+### Artifact admission and Index timing
+
+The [artifact decoder](artifact-hex.patch) validates ASCII hex pairs with
+a lookup table. Digest validation still feeds the existing SHA-256 library
+in 4096-byte blocks. Loading artifact bytes uses the same pair checks and
+rejects signed, non-ASCII, odd-length and malformed input without slicing
+UTF-8 strings at byte offsets. The streaming JSON reader remains independent.
+
+The [Index probe](check_index_admission.sh) extracts pinned Index, Platform,
+stdlib and optional VM sources from local Git repositories. Choose a private,
+executable, disk-backed temporary directory. Linux requires Bash, Clang and
+jq. The four-worker run also requires a working user service manager.
+
+```bash
+export TMPDIR=/path/to/private/disk-directory
+bash bootstrap/gen10/check_index_admission.sh /path/to/baseline/mncs /path/to/candidate/mncs /path/to/projects 1
+bash bootstrap/gen10/check_index_admission.sh /path/to/baseline/mncs /path/to/candidate/mncs /path/to/projects 4
+```
+
+Each run compares a candidate build against a serial baseline on eight files
+in two directories. It requires identical JSON receipts, generation bytes
+and head bytes. Both executables then run unchanged watch steps on the
+same baseline view at the selected width. The first call per executable
+warms the cache. Each measured call requires two cache hits, eight reused
+documents, no changes and no publication barriers. The CSV reports the
+main artifact's byte validation and streaming decode times, followed by
+total application time including the identity helper. Projection before
+application startup is outside the timer.
+
+[Local Btrfs measurements](index-admission.csv) compare the pre-change
+runtime from `506e79b` with this decoder on an i7-9700, release opt-level
+1 and LTO disabled. Each row below gives the median of three warm calls
+per executable. A separate Cargo test build was active during the
+four-worker sample. The parallel launcher uses a different application
+and child processes. Compare revisions within each row.
+
+| Workers | Byte validation before / after (ms) | Stream decode before / after (ms) | Application before / after (ms) |
+| ---: | ---: | ---: | ---: |
+| 1 | 234 / 215 | 274 / 273 | 1940 / 1939 |
+| 4 | 306 / 288 | 367 / 358 | 4669 / 4579 |
+
+The serial total was effectively unchanged. The small sample and overlapping
+timings do not establish an end-to-end speedup.

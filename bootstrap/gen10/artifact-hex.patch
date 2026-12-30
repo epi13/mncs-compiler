@@ -1,0 +1,136 @@
+--- a/crates/mncs-model/src/compiler.rs
++++ b/crates/mncs-model/src/compiler.rs
+@@ -2356,14 +2356,47 @@
+     pub diagnostics: Vec<CompilerDiagnostic>,
+ }
+
+ fn hex_encode(bytes: &[u8]) -> String {
++    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+     let mut hex = String::with_capacity(bytes.len() * 2);
+-    for byte in bytes {
+-        use std::fmt::Write;
+-        write!(&mut hex, "{byte:02x}").expect("writing to a String cannot fail");
++    for &byte in bytes {
++        hex.push(DIGITS[(byte >> 4) as usize] as char);
++        hex.push(DIGITS[(byte & 15) as usize] as char);
+     }
+     hex
++}
++
++impl BackendArtifact {
++    /// Decode complete pairs up to the first malformed byte or the buffer
++    /// limit. Callers must check the count before accepting the payload.
++    fn decode_hex_prefix(encoded: &[u8], output: &mut [u8]) -> usize {
++        const NIBBLES: [u8; 256] = {
++            let mut table = [255; 256];
++            let mut i = 0;
++            while i < 10 {
++                table[b'0' as usize + i] = i as u8;
++                i += 1;
++            }
++            i = 0;
++            while i < 6 {
++                table[b'a' as usize + i] = 10 + i as u8;
++                table[b'A' as usize + i] = 10 + i as u8;
++                i += 1;
++            }
++            table
++        };
++        let count = output.len().min(encoded.len() / 2);
++        for (index, (pair, slot)) in encoded.chunks_exact(2).zip(output).enumerate() {
++            let high = NIBBLES[pair[0] as usize];
++            let low = NIBBLES[pair[1] as usize];
++            if high | low > 15 {
++                return index;
++            }
++            *slot = (high << 4) | low;
++        }
++        count
++    }
+ }
+
+ fn sha256_hex_encoded_payload(encoded: &str) -> Option<String> {
+     let encoded = encoded.as_bytes();
+@@ -2372,41 +2405,25 @@
+     }
+     let mut digest = Sha256::new();
+     let mut decoded = [0u8; 4096];
+     for chunk in encoded.chunks(8192) {
+-        if chunk.len() % 2 != 0 {
++        if BackendArtifact::decode_hex_prefix(chunk, &mut decoded) != chunk.len() / 2 {
+             return None;
+         }
+-        for (index, pair) in chunk.chunks_exact(2).enumerate() {
+-            let high = decode_hex_nibble(pair[0])?;
+-            let low = decode_hex_nibble(pair[1])?;
+-            decoded[index] = (high << 4) | low;
+-        }
+         digest.update(&decoded[..chunk.len() / 2]);
+     }
+     Some(hex_encode(&digest.finalize()))
+-}
+-
+-fn decode_hex_nibble(byte: u8) -> Option<u8> {
+-    match byte {
+-        b'0'..=b'9' => Some(byte - b'0'),
+-        b'a'..=b'f' => Some(byte - b'a' + 10),
+-        b'A'..=b'F' => Some(byte - b'A' + 10),
+-        _ => None,
+-    }
+ }
+
+ fn hex_decode(hex: &str) -> Result<Vec<u8>, String> {
+     if hex.len() % 2 != 0 {
+         return Err("backend artifact hex encoding has an odd length".to_owned());
+     }
+-    (0..hex.len())
+-        .step_by(2)
+-        .map(|index| {
+-            u8::from_str_radix(&hex[index..index + 2], 16)
+-                .map_err(|_| "backend artifact hex encoding is not hexadecimal".to_owned())
+-        })
+-        .collect()
++    let mut decoded = vec![0; hex.len() / 2];
++    if BackendArtifact::decode_hex_prefix(hex.as_bytes(), &mut decoded) != decoded.len() {
++        return Err("backend artifact hex encoding is not hexadecimal".to_owned());
++    }
++    Ok(decoded)
+ }
+
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+ #[serde(rename_all = "snake_case")]
+@@ -3421,8 +3438,34 @@
+         assert!(streamed.identity_is_valid());
+     }
+
+     #[test]
++    fn artifact_hex_pairs_are_strict_and_offset_safe() {
++        for high in 0..=255u8 {
++            for low in 0..=255u8 {
++                let pair = [high, low];
++                let expected = (high as char)
++                    .to_digit(16)
++                    .zip((low as char).to_digit(16))
++                    .map(|(a, b)| ((a << 4) | b) as u8);
++                let mut out = [0; 1];
++                let n = BackendArtifact::decode_hex_prefix(&pair, &mut out);
++                assert_eq!((n == 1).then_some(out[0]), expected);
++            }
++        }
++        for bad in ["aé0", "+1", "0g", "f"] {
++            assert!(hex_decode(bad).is_err());
++            assert!(sha256_hex_encoded_payload(bad).is_none());
++        }
++        let mut out = [0; 2];
++        assert_eq!(BackendArtifact::decode_hex_prefix(b"fE01zz", &mut out), 2);
++        assert_eq!(out, [254, 1]);
++        assert_eq!(BackendArtifact::decode_hex_prefix(b"ffzz", &mut out), 1);
++        let boundary = "ab".repeat(4096) + "0Z";
++        assert!(sha256_hex_encoded_payload(&boundary).is_none());
++    }
++
++    #[test]
+     fn hex_encoded_payload_digest_matches_decoded_bytes_without_accepting_malformed_hex() {
+         let fixtures = [
+             Vec::new(),
+             (0u8..=u8::MAX).collect::<Vec<_>>(),
