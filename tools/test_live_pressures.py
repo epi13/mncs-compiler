@@ -136,3 +136,49 @@ class LivePressures(unittest.TestCase):
                 self.assertIsNone(row["prior"])
             elif row["decision"] == 2:
                 self.assertNotEqual(row["prior"]["sha256"], row["source"]["sha256"])
+
+    def test_compiler_history_replay(self):
+        from unittest.mock import patch
+        import check_compiler_pressures as audit
+
+        path = "pressure/0044-example.md"
+        alias = "mncs-compiler:CP-0044"
+        registry = [dict(id="p", legacyIds=[alias])]
+        prior = dict(repository=audit.REPO, identity="CP-0044", path=path,
+                     revision="a" * 40, sha256=audit.digest(b"old"))
+        observation = dict(repository=audit.REPO, sourceRef=prior, pressureId="p",
+                           observedAt="2026-12-29T01:00:00Z", id="obs")
+        records = dict(records=registry, observations=[observation])
+        current = "b" * 40
+        blobs = {prior["revision"]: b"old", current: b"old"}
+
+        def git(repo, command, *args):
+            if command == "ls-tree":
+                return path.encode()
+            if command == "log":
+                return current.encode()
+            self.assertEqual((command, args[0]), ("cat-file", "blob"))
+            revision, name = args[1].split(":")
+            self.assertEqual(name, path)
+            return blobs[revision]
+
+        def replay():
+            return audit.collect("compiler", current, "commons", "snapshot")
+
+        with patch.object(audit, "LINKS", ()), patch.object(audit, "git", git), \
+                patch.object(audit, "records", lambda repo, rev, key: records[key]):
+            rows, verified, skipped = replay()
+            self.assertEqual((verified, skipped), (1, 0))
+            self.assertEqual(rows[0]["source"], prior)
+            blobs[current] = b"new"
+            self.assertEqual(replay()[0][0]["source"],
+                             dict(prior, revision=current, sha256=audit.digest(b"new")))
+            blobs[prior["revision"]] = b"invalid"
+            with self.assertRaisesRegex(ValueError, "historical digest mismatch"):
+                replay()
+            registry.append(dict(id="second", legacyIds=[alias]))
+            with self.assertRaisesRegex(ValueError, "ambiguous alias"):
+                replay()
+            registry.clear()
+            with self.assertRaisesRegex(ValueError, "missing Commons alias"):
+                replay()

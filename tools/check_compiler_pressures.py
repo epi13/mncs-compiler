@@ -87,9 +87,11 @@ def collect(compiler, commit, commons, rev):
             continue
         identity = "CP-" + match[1]
         ids = aliases[REPO + ":" + identity]
+        if not ids:
+            raise ValueError("missing Commons alias " + identity)
         if len(ids) > 1:
             raise ValueError("ambiguous alias " + identity)
-        links.add((identity, path, ids[0] if ids else ""))
+        links.add((identity, path, ids[0]))
     histories = defaultdict(list)
     skipped = 0
     for obs in records(commons, rev, "observations"):
