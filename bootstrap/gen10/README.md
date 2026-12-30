@@ -1505,6 +1505,20 @@ binary64 result. It also tests overlapping copies in both directions,
 a generic element type, unequal capacities, empty windows, offsets near
 the unsigned limit, dynamic length failures and both view refusals.
 
+### Numerics P-018 and view capacity inference
+
+With the same Numerics revision, run
+`python3 bootstrap/gen10/check_view_inference.py /path/to/mncs /path/to/mncs-numerics`.
+The original Profile 0.16 reproducer must produce selected SSA. A pair
+of views with conflicting capacities must still produce MNE220.
+The checker removes only the explicit capacity from `sum_view<N>(view)`
+in a temporary copy. It compares both versions against the committed
+39-case reduction corpus on all five backends, including the empty and
+nonempty mean and four expected runtime failures. It also compares trap
+reasons between versions. UNKNOWN proof status remains visible in the
+experiment reports. This verifies the compiler side of Commons
+`MNCS-LANG-C20E8604EB31`. Consumer adoption is tracked separately.
+
 ### Module-local scalar constants (Rights LF-3)
 
 Gen-10 profile 0.19 supports typed scalar declarations at module scope.

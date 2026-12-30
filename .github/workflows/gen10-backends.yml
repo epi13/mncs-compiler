@@ -99,10 +99,16 @@ jobs:
           repository: epi13/mncs-numerics
           ref: 1ac49c1d0ff200e6bc9ce732973537a4bb6af72f
           path: numerics
-          sparse-checkout: repros/P-015-generic-span-copy
+          sparse-checkout: |
+            repros/P-015-generic-span-copy
+            repros/P-018-inference-view-bounds
+            src/numerics
+            tests/corpora
           persist-credentials: false
       - name: Verify generic span specialization and Numerics P-015 on five backends
         run: python3 compiler/bootstrap/gen10/check_generic_span.py bootstrap/target/debug/mncs numerics
+      - name: Verify Numerics P-018 capacity inference against explicit calls and exact results
+        run: python3 compiler/bootstrap/gen10/check_view_inference.py bootstrap/target/debug/mncs numerics
       - name: Check module constants and typed rejection cases
         run: python3 compiler/bootstrap/gen10/check_module_constants.py bootstrap/target/debug/mncs
       - uses: actions/checkout@v6
