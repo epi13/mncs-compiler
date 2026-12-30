@@ -71,7 +71,10 @@ def run_tool(name, payload):
             if not raw or raw[0] > 1:
                 raise ValueError("invalid native byte page")
             return raw
-        return json.loads(raw)["value"]
+        value = json.loads(raw)["value"]
+        if isinstance(renewed, _SourceTransport) and renewed.observe is not None:
+            renewed.observe(name, payload, value)
+        return value
 
 
 def _verify_seed(source, name, expected, limit):
@@ -159,6 +162,7 @@ class _SourceTransport(dict):
     """Closed helper set. Never materialize missing tools from archives."""
 
     schema_pages = None
+    observe = None
 
     def __init__(self, root, names=SOURCE_PARENTS):
         super().__init__()
@@ -228,16 +232,24 @@ SOURCE_EMITTERS = ("c11_schedule", "c11_integer", "c11_scalar", "c11_rule",
                    "c11_register", "c11_driver", "c11_body")
 
 
+ARTIFACT_TABLE_PINS = {
+    "artifact_schema": "0850e5d4a12ea756da0ea95ed0d7843ac23315704850c3b0eb8b070da7fa5d35",
+    "artifact_layout": "49a69cd466de7730395fe43f1931fc1e08470fbc91bcd530e354c4f00a61125d",
+    "artifact_type": "eb1573c807e0e65487421fd055c2ec733b6214e28f785da34cf26083ce61d344",
+    "artifact_instruction": "6f2b2eaab0f208da5c7f7fa0b476a548e2830d52b73acfc84b9e47b37762d2db",
+}
+
+
 def _schema_bootstrap():
     from mncs_c11_backend import _verified_catalogue
 
-    return _verified_catalogue("artifact_schema", "0850e5d4a12ea756da0ea95ed0d7843ac23315704850c3b0eb8b070da7fa5d35")["pages"]
+    return _verified_catalogue("artifact_schema", ARTIFACT_TABLE_PINS["artifact_schema"])["pages"]
 
 
 def _layout_bootstrap():
     from mncs_c11_backend import _verified_catalogue
 
-    return _verified_catalogue("artifact_layout", "49a69cd466de7730395fe43f1931fc1e08470fbc91bcd530e354c4f00a61125d")["pages"]
+    return _verified_catalogue("artifact_layout", ARTIFACT_TABLE_PINS["artifact_layout"])["pages"]
 
 
 def _plan_bootstrap():
@@ -246,11 +258,11 @@ def _plan_bootstrap():
     from native_vm_artifact import _REQUEST, _TYPE, _PLAN_REQUEST, _Plan
 
     plans = {"artifact_type": {}, "artifact_instruction": {}}
-    types = _verified_catalogue("artifact_type", "eb1573c807e0e65487421fd055c2ec733b6214e28f785da34cf26083ce61d344")
+    types = _verified_catalogue("artifact_type", ARTIFACT_TABLE_PINS["artifact_type"])
     for fields, (data, source, result, copies) in types["rows"]:
         request = _REQUEST.pack(*fields[:5]) + _TYPE.pack(*fields[5:13]) + _TYPE.pack(*fields[13:])
         plans["artifact_type"][request] = (data.encode("ascii"), source, result, copies)
-    instructions = _verified_catalogue("artifact_instruction", "6f2b2eaab0f208da5c7f7fa0b476a548e2830d52b73acfc84b9e47b37762d2db")
+    instructions = _verified_catalogue("artifact_instruction", ARTIFACT_TABLE_PINS["artifact_instruction"])
     for fields, values in instructions["rows"]:
         if fields[-1] != 0:
             raise ValueError("bootstrap instruction must have an empty capability")

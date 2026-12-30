@@ -189,6 +189,33 @@ it has rebuilt the decoder. It then regenerates all 40 tools with
 the normal backend. Each executable and the complete receipt must match
 the cold run. The producer ELF and the VM remain prerequisites.
 
+### Recover the four artifact catalogues
+
+Run the recovery command in a fresh process with the paged-index compiler,
+its pinned VM and a directory of verified helper executables. Recovery
+uses the 11 ordinary parents plus `artifact_schema.elf`, `artifact_layout.elf`,
+`artifact_type.elf` and `artifact_instruction.elf`. A complete renewed
+helper directory also works. Only those 15 executables are selected.
+
+```sh
+python3 -B -s tools/rebuild_artifact_tables.py .build/gen10/paged-index.elf \
+  "$vm" "$work/helpers" "$work/recovered"
+```
+
+The output directory must be new. The four corresponding JSON files can
+be absent from `bootstrap/`. Keep the remaining C11 tables, source files
+and receipts. The command observes live MNCS calls while compiling and
+admitting the temporary helpers, then replays each request against the
+newly built executables. It checks the exact serialized bytes of all four
+catalogues against the same pins as the normal builder before creating
+the directory. It never updates pins or installs the files.
+
+A clean export without helper archives or an installed helper cache
+reproduced 13 schema selections, 7 layouts, 787 type encodings and 115
+instruction plans. The ordinary 11-parent build still requires the four
+catalogues. Recovery needs the additional verified executables if those
+catalogues are lost.
+
 ### Replay the paged-index source compiler
 
 Use an empty output directory and a directory of 40 verified helpers.

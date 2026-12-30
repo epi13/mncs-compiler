@@ -622,6 +622,51 @@ class SelfRebuild(unittest.TestCase):
                             bootstrap.run_tool("project_input", b"")
                     self.assertIsNone(bootstrap._renewed.get())
 
+    def test_artifact_table_wire_round_trip(self):
+        import bootstrap_gen9 as bootstrap
+        import rebuild_artifact_tables as recovery
+
+        records = {
+            "artifact_schema": {bytes.fromhex(k): v for k, v in bootstrap._schema_bootstrap().items()},
+            "artifact_layout": {bytes.fromhex(k): list(v.encode("ascii"))
+                                for k, v in bootstrap._layout_bootstrap().items()},
+        }
+        plans = bootstrap._plan_bootstrap()
+        records["artifact_type"] = {
+            key: dict(data=list(data), source_slot=src, result_slot=dst, copies=count, error=0)
+            for key, (data, src, dst, count) in plans["artifact_type"].items()
+        }
+        records["artifact_instruction"] = {
+            key: dict(plan._asdict(), slots=list(plan.slots), error=0)
+            for key, plan in plans["artifact_instruction"].items()
+        }
+        products = recovery.pinned_products(records)
+        for name, data in products.items():
+            self.assertEqual(data, (gen9.ROOT / "bootstrap" / (name + ".json")).read_bytes())
+        records["artifact_instruction"].popitem()
+        with self.assertRaisesRegex(ValueError, "recovered catalogue drift"):
+            recovery.pinned_products(records)
+
+    def test_table_recovery_rejects_noncanonical_input(self):
+        import rebuild_artifact_tables as recovery
+        import native_vm_artifact as artifact
+
+        reply = dict.fromkeys(artifact._Plan._fields, 0)
+        reply["error"] = 0
+        request = artifact._PLAN_REQUEST.pack(1, False, 0, False, 0, False, 0) + bytes(8)
+        with self.assertRaisesRegex(ValueError, "noncanonical"):
+            recovery.plan_row("artifact_instruction", request + b"x", reply)
+        with self.assertRaisesRegex(ValueError, "noncanonical"):
+            recovery.plan_row("artifact_instruction", request[:8] + bytes([2]) + request[9:], reply)
+        with self.assertRaisesRegex(ValueError, "rejected bootstrap"):
+            recovery.plan_row("artifact_instruction", request, dict(reply, error=1))
+        with tempfile.TemporaryDirectory() as tmp:
+            existing = Path(tmp) / "output"
+            existing.write_bytes(b"preserve")
+            with self.assertRaises(FileExistsError):
+                recovery.recover(None, None, None, existing)
+            self.assertEqual(existing.read_bytes(), b"preserve")
+
     def test_bootstrap_plans_are_exact_and_private(self):
         import bootstrap_gen9 as bootstrap
         import native_vm_artifact as artifact
