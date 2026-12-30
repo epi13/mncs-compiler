@@ -1,0 +1,38 @@
+mncs 0.19;
+module proofs.paired;
+fn ratio<N: Nat>(xs: [f64; N], ys: [f64; N]) -> (result: f64) {
+    if xs.len == 0 { return 0.0; }
+    return 1.0 / (ys.len as f64);
+}
+fn last<N: Nat>(xs: [f64; N], ys: [f64; N]) -> (result: f64) {
+    if xs.len == 0 { return 0.0; }
+    return ys[xs.len - 1];
+}
+fn delta<N: Nat>(xs: [f64; N], ys: [f64; N]) -> (result: u64) {
+    return xs.len - ys.len;
+}
+
+fn unsafe_ratio<N: Nat>(xs: [f64; N]) -> (result: f64) {
+    return 1.0 / (xs.len as f64);
+}
+
+fn empty() -> (result: f64) { return unsafe_ratio<0>([]); }
+
+fn views<N: Nat>(xs: [f64; up_to N], ys: [f64; up_to N]) -> (result: f64) {
+    if xs.len == 0 { return 0.0; }
+    return 1.0 / (ys.len as f64);
+}
+
+fn view_last<N: Nat>(xs: [f64; up_to N], ys: [f64; up_to N]) -> (result: f64) {
+    if xs.len == 0 { return 0.0; }
+    return ys[xs.len - 1];
+}
+
+fn view_delta<N: Nat>(xs: [f64; up_to N], ys: [f64; up_to N]) -> (result: u64) {
+    return xs.len - ys.len;
+}
+
+fn distinct<N: Nat, M: Nat>(xs: [f64; N], ys: [f64; M]) -> (result: f64) {
+    if xs.len == 0 { return 0.0; }
+    return 1.0 / (ys.len as f64);
+}

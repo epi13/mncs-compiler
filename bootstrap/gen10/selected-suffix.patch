@@ -248,7 +248,18 @@
      // Only the current index uses facts from the use site. A literal
      // earlier slot is stable even across loop visits. Any successful
      // unsigned access establishes a lower bound of one on length.
-@@ -6511,7 +6699,7 @@
+@@ -6281,7 +6469,9 @@
+                 // Re-reading a field of the same immutable parameter can
+                 // produce a fresh SSA name. Never equate unrelated records
+                 // or different fields merely because their capacities agree.
+-                && matches!(op.operands.as_slice(), [src] if src == sequence || same(src, sequence))
++                && matches!(op.operands.as_slice(), [src] if src == sequence || same(src, sequence)
++                    || (matches!(bound, crate::SequenceBound::Param(_))
++                        && sequences.get(src) == Some(bound) && parameter(src) && parameter(sequence)))
+         })
+     };
+     // Recognize min(candidate, sequence.len), including repeated length reads.
+@@ -6511,7 +6701,7 @@
                      ([base], [argument]) if same(base, argument)));
      // The length equality may occur after the arity test in the DAG.
      let length = |id: &String| length(id) || equivalent(id);
@@ -257,7 +268,7 @@
      for (term, truth) in choices {
          let alternatives = || {
              let mut work = vec![(term, truth)];
-@@ -6546,7 +6734,23 @@
+@@ -6546,7 +6736,23 @@
              minimum_length = minimum_length.max(n);
          }
      }
@@ -282,7 +293,7 @@
          if equivalent(id) {
              minimum_length = minimum_length.max(lower);
          }
-@@ -6682,19 +6886,140 @@
+@@ -6682,19 +6888,140 @@
              };
              fits(a, b) || fits(b, a)
          };
@@ -426,7 +437,7 @@
                  || upper(offset)?.checked_add(count_max)? <= i128::from(*cap))
              && (fits_source || upper(start)?.checked_add(count_max)? <= source_limit)
      } else if let ViewConstruct { view_bound, .. } = &access.kind {
-@@ -6808,23 +7133,24 @@
+@@ -6808,23 +7135,24 @@
                      return None;
                  };
                  // Require the comparison and addition on this same loop visit.
@@ -466,7 +477,18 @@
                      })
              }
              _ => false,
-@@ -7287,9 +7613,22 @@
+@@ -7283,13 +7611,37 @@
+             }
+         }
+     }
++    // A shared exact Nat parameter denotes one length for every input.
++    // A shared view capacity says nothing about either live length.
++    let exact: BTreeMap<_, _> = body.parameters.iter().filter_map(|p| match &p.ty {
++        crate::BodyType::Sequence { bound: crate::SequenceBound::Param(n), .. } => Some((&p.id, n)),
++        _ => None,
++    }).collect();
++    let mut dimensions = BTreeMap::new();
+     let arguments = frontier.clone();
      let mut fields = BTreeMap::new();
      for _ in 0..8 {
          let mut slots = BTreeMap::new();
@@ -476,12 +498,16 @@
          for op in body.blocks.iter().flat_map(|b| &b.operations) {
 +            // Repeated length observations of one immutable argument or
 +            // record field are equal, even when its capacity is symbolic.
-+            if let (BodyOperationKind::SequenceLength { .. }, [base], [out]) =
++            if let (BodyOperationKind::SequenceLength { bound }, [base], [out]) =
 +                (&op.kind, op.operands.as_slice(), op.results.as_slice())
 +            {
 +                if let Some(&parent) = frontier.get(base) {
 +                    if is_unsigned_u64(&out.ty) {
-+                        let id = *lengths.entry(parent).or_insert(&out.id);
++                        let id = match bound {
++                            crate::SequenceBound::Param(n) if exact.get(base) == Some(&n) =>
++                                *dimensions.entry(n).or_insert(&out.id),
++                            _ => *lengths.entry(parent).or_insert(&out.id),
++                        };
 +                        next.insert(&out.id, id);
 +                    }
 +                }
@@ -489,30 +515,27 @@
              if let (BodyOperationKind::VectorExtract { lanes, element_type, .. }, [base, slot], [out]) =
                  (&op.kind, op.operands.as_slice(), op.results.as_slice())
              {
-@@ -7352,7 +7691,21 @@
-     if blocks.len() != body.blocks.len() {
+@@ -7353,6 +7705,19 @@
          return None;
      }
--    let fields = immutable_fields(body);
-+    let mut fields = immutable_fields(body);
-+    // Repeated lengths agree only for the same immutable source. A block
-+    // parameter can change on re-entry even when its capacity never does.
-+    let mut lengths = BTreeMap::new();
-+    for read in body.blocks.iter().flat_map(|b| &b.operations) {
-+        if let (SequenceLength { .. }, [base], [out]) =
-+            (&read.kind, read.operands.as_slice(), read.results.as_slice())
-+        {
-+            let Some(source) = fields.get(base).copied()
-+                .or_else(|| body.parameters.iter().find(|p| &p.id == base).map(|p| &p.id))
-+                else { continue };
-+            let representative = *lengths.entry(source).or_insert(&out.id);
-+            fields.insert(&out.id, representative);
+     let fields = immutable_fields(body);
++    if operator == "sub" && same_operand(&fields, x, y) {
++        let mut ids = Vec::new();
++        for b in &body.blocks {
++            for v in &b.operations {
++                if matches!(v.kind, SequenceLength { .. })
++                    && matches!(v.results.as_slice(), [r] if &r.id == x || &r.id == y)
++                {
++                    ids.push(v.identity(namespace, function, &b.id));
++                }
++            }
 +        }
++        if ids.len() == 2 { return Some(ids); }
 +    }
      if operator == "add" {
          // lo + floor((hi - lo) / d) <= hi for d >= 1. The inequality
          // is strict for a positive span and d >= 2, leaving room for one.
-@@ -7431,6 +7784,19 @@
+@@ -7431,6 +7796,19 @@
      if let Some(proof) = direct(use_block, x, y) {
          return Some(proof);
      }
@@ -532,7 +555,7 @@
      // An immutable ceiling survives loop visits. Check each relation at
      // the definition consuming it, never using a later edge retroactively.
      if !body.parameters.iter().any(|p| &p.id == x) {
-@@ -7495,7 +7861,7 @@
+@@ -7495,7 +7873,7 @@
          let block = *blocks.get(id)?;
          evidence.insert(crate::identity::block_id(namespace, function, id));
          for op in &block.operations {

@@ -2271,3 +2271,22 @@ a valid start implies a nonempty sequence.
 The test checks the actual Web message parser, two equivalent guards and
 seven weakened variants. It runs 189 cases per backend covering invalid
 digits, short buffers, extreme offsets and the unsigned 32-bit decimal limit.
+
+### Equal generic lengths
+
+Two exact array parameters declared with the same Nat dimension have
+equal lengths. A nonempty guard on one therefore permits division by the
+other length and a last-element read from either array. Subtracting those
+lengths is safe even when both are zero. Explicit instantiation with zero
+is admitted, so an unguarded reciprocal still requires its runtime check.
+Different dimensions and views with a shared capacity retain independent
+live lengths.
+
+Run `python3 bootstrap/gen10/check_paired_lengths.py CLI` to compare the
+obligation and verifier decisions, replay 116 cases per backend, and
+confirm that inconsistent host arguments fail before execution.
+
+Run `python3 bootstrap/gen10/check_empty_reductions.py CLI NUMERICS`
+with the pinned Numerics checkout to verify that explicit zero dimensions
+retain the division check in `mean` and the index checks in `min`, `max`
+and `linf`. All four calls must trap on each backend.
