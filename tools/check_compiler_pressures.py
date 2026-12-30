@@ -63,6 +63,7 @@ def collect(compiler, commit, commons, rev):
         for alias in record["legacyIds"]:
             aliases[alias].append(pid)
     links = set(LINKS)
+    numbered = {}
     files = git(compiler, "ls-tree", "-r", "--name-only", commit, "pressure").decode().splitlines()
     for path in files:
         match = re.fullmatch(r"pressure/(\d{4})-.+\.md", path)
@@ -74,7 +75,10 @@ def collect(compiler, commit, commons, rev):
             raise ValueError("missing Commons alias " + identity)
         if len(ids) > 1:
             raise ValueError("ambiguous alias " + identity)
-        links.add((identity, path, ids[0]))
+        if identity in numbered:
+            raise ValueError("duplicate compiler report " + identity)
+        numbered[identity] = (identity, path, ids[0])
+        links.add(numbered[identity])
     histories = defaultdict(list)
     skipped = 0
     for obs in records(commons, rev, "observations"):
@@ -92,6 +96,17 @@ def collect(compiler, commit, commons, rev):
         key = src["identity"], src["path"], obs["pressureId"]
         histories[key].append(obs)
         links.add(key)
+    # The Environment coverage job uses explicit heads. A newer observation
+    # alone cannot repair an outdated pointer or replace a numbered alias.
+    heads = json.loads(git(commons, "show", rev + ":evidence/compiler-pressure-heads.json"))
+    if heads.keys() != numbered.keys():
+        raise ValueError("compiler report and Commons head inventories differ")
+    for identity, key in numbered.items():
+        latest = head(histories[key])
+        if (not latest or heads[identity] != latest["id"]
+                or latest.get("metadata", {}).get("compilerPressureId") != identity
+                or latest["metadata"].get("sourceSha256") != latest["sourceRef"]["sha256"]):
+            raise ValueError("invalid Commons compiler head " + identity)
     result = []
     for identity, path, pid in sorted(links):
         obs = head(histories[identity, path, pid])

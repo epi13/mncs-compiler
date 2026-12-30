@@ -148,11 +148,17 @@ class LivePressures(unittest.TestCase):
                      revision="a" * 40, sha256=audit.digest(b"old"))
         observation = dict(repository=audit.REPO, sourceRef=prior, pressureId="p",
                            observedAt="2026-12-29T01:00:00Z", id="obs")
+        observation["metadata"] = dict(compilerPressureId="CP-0044", sourceSha256=prior["sha256"])
+        heads = {"CP-0044": "obs"}
         records = dict(records=registry, observations=[observation])
         current = "b" * 40
         blobs = {prior["revision"]: b"old", current: b"old"}
 
         def git(repo, command, *args):
+            if command == "show":
+                import json
+                self.assertEqual(args, ("snapshot:evidence/compiler-pressure-heads.json",))
+                return json.dumps(heads).encode()
             if command == "ls-tree":
                 return path.encode()
             if command == "log":
@@ -170,6 +176,12 @@ class LivePressures(unittest.TestCase):
             rows, verified, skipped = replay()
             self.assertEqual((verified, skipped), (1, 0))
             self.assertEqual(rows[0]["source"], prior)
+            with patch.dict(heads, {"CP-0044": "older"}), self.assertRaisesRegex(ValueError, "invalid Commons compiler head"):
+                replay()
+            with patch.dict(heads, {"CP-0045": "extra"}), self.assertRaisesRegex(ValueError, "inventories differ"):
+                replay()
+            with patch.dict(observation["metadata"], {"sourceSha256": "0" * 64}), self.assertRaisesRegex(ValueError, "invalid Commons compiler head"):
+                replay()
             blobs[current] = b"new"
             self.assertEqual(replay()[0][0]["source"],
                              dict(prior, revision=current, sha256=audit.digest(b"new")))

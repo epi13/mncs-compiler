@@ -1305,24 +1305,34 @@ remote and the Environment and stdlib revisions in
 python3 -B tools/check_compiler_pressures.py "$CLI" . ../mncs-environment ../MNCS-Commons --commons-ref origin/main
 ```
 
-For the recorded run use `--compiler-ref e22c167 --commons-ref a833ca9b`.
+For the recorded run use `--compiler-ref cce466b --commons-ref 5ccb307`.
 The native Environment planner compares each source and pressure separately.
 The audit verifies historical blob hashes and retains the reviewed revision
 when bytes match. It reads committed sources and publishes nothing. Exit 5
 means at least one link needs review. A current link proves content agreement
 only. It does not close an engineering pressure.
 
-Of 235 compiler observations, 81 had verifiable source records and 154 fell
-outside this schema. Across the 53 planned links, 48 were current (0).
-Numerics P-010 and P-017 lacked compiler observations (1). Three sources
-changed (2) and need separate review.
+The replay of Commons `5ccb307` matched all 53 compiler links and ten
+live Environment reports. Of 240 compiler observations, 86 had verifiable
+source records and 154 fell outside this schema. For the 43 numbered
+reports the audit also checks the explicit observation pointers in
+`evidence/compiler-pressure-heads.json` against the latest observation
+for the same report path and canonical pressure. A duplicate report,
+stale pointer or inconsistent source digest stops the audit.
 
-* Math P001 now exercises checked operations. The math surface replay matched
-  the committed evidence.
-* The module constants installer also registers unrelated overlays. The
-  dedicated constants checks and 360 Rights backend cases passed.
-* CP-0040 records streamed construction. Artifact and stream tests passed,
-  while seed independence remains open.
+Five new observations record Numerics P-010 and P-017 backend results,
+Math P001 elaboration, the module constants installer replay and CP-0040
+helper reproduction. These observations preserve all lifecycle states.
+Numerics adoption, directed rounding, upstream profile availability and
+independence from compiler seeds remain separate questions.
+
+The installed Commons CLI lacked its Python entry point. For this replay
+the archived Commons adapter at `d0f2a8a` ran in isolation with the current
+repository manifest, manifest IDs as aliases, and the current MNCS lifecycle
+kernel. The original 257 declarations validated and regenerated unchanged
+views. On the updated registry, page sizes 256 and 129 produced identical
+views. The native Environment plans matched before and after publication.
+This was a manual evidence refresh. The planner has no publication authority.
 
 ### Profile 0.19 sequence capacity
 
