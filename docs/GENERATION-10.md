@@ -166,6 +166,35 @@ bash tools/compile_sources.sh "$out/compiler" \
 echo "b7706016b7087841d6b0ebcf3b463110c9ba021521d58a31a18156b50680e62d  $out/chain.img" | sha256sum -c -
 ```
 
+To start with the 16 parent helpers alone, use the following alternative
+in a fresh output directory. The staging step takes an existing verified
+helper set as input. Only the files it selects need to cross into the
+build environment. An already staged directory works directly.
+
+```sh
+PYTHONPATH=tools python3 -B -s - "$work/helpers" "$work/parents" <<'PYTHON'
+from pathlib import Path
+import sys
+from build_cold_ranges import stage_helpers
+stage_helpers(Path(sys.argv[1]), Path(sys.argv[2]))
+PYTHON
+python3 -B -s tools/build_full_image.py --compiler .build/gen10/paged-index.elf \
+  --stdlib bootstrap/stdlib --vm "$vm" --source-parents "$work/parents" \
+  --sources --raw --export-c "$out/full.c" --output "$out/compiler" > "$out/build.json"
+cmp "$out/build.json" evidence/gen10-native/paged-source-image.json
+```
+
+`--source-parents` and `--transport` are mutually exclusive. The former
+requires a pinned VM even for SSA-only checks. It verifies the parent
+compiler and the 16 selected helpers, primes 11 emitters and rebuilds all
+40 helpers from source with the compiler's bootstrap standard library.
+Renewal progress goes to stderr. The builder checks the regenerated ELF
+hashes before constructing the requested image and removes the private
+helper directory on normal return or exception. It does not consult the
+installed helper directory or compressed helper archives. The pinned
+compiler, initial helpers, bootstrap tables, VM and host C toolchain
+remain build inputs.
+
 The parent emitted 145,405,299 JSON bytes for 32,546 blocks and 90,154
 instructions. On Linux, decoding that same file in separate Python processes
 with `json.loads(path.read_bytes(), object_hook=hook)` used 1,013,752 KiB

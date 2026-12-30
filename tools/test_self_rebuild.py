@@ -199,6 +199,72 @@ class ColdConstruction(unittest.TestCase):
                 proof = json.loads(gen9.RECEIPT.with_name(name + ".json").read_bytes())
                 verify.assert_any_call(path, proof["elf_sha256"])
 
+    def test_private_image_transport_arguments(self):
+        import io
+        import build_full_image as image
+
+        argv = ["build_full_image.py", "--compiler", "seed", "--stdlib", "std",
+                "--output", "out", "--source-parents", "parents"]
+        for options, message in (
+            (["--transport", "helpers"], "not allowed with argument"),
+            (["--check-project", "--native-project", "vm"], "--source-parents requires --vm"),
+        ):
+            with patch("sys.argv", argv + options), patch("sys.stderr", new_callable=io.StringIO) as err:
+                with self.assertRaises(SystemExit) as failure:
+                    image.main()
+                self.assertEqual(failure.exception.code, 2)
+                self.assertIn(message, err.getvalue())
+
+    def test_private_image_renewal_rejects_incomplete_parents(self):
+        import argparse
+        import bootstrap_gen9 as seed
+        import build_full_image as image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args = argparse.Namespace(compiler=root / "producer", vm=root / "vm", source_parents=root)
+            args.compiler.write_bytes(b"producer")
+            args.vm.write_bytes(b"vm")
+            with patch.object(gen9, "PAGED_SHA256", gen9.digest(b"producer")), patch.object(
+                gen9, "check_paged_lineage"
+            ), patch.object(seed, "emit_seed", side_effect=AssertionError("archive fallback")):
+                with self.assertRaisesRegex(ValueError, "expected pinned VM"):
+                    with image.image_transport(args):
+                        self.fail("unverified VM accepted")
+                receipt = root / "paged.json"
+                receipt.write_text(json.dumps({"vm_sha256": gen9.digest(b"vm")}))
+                with patch.object(gen9, "PAGED", receipt):
+                    for stale in (False, True):
+                        if stale:
+                            (root / (seed.SOURCE_PARENTS[0] + ".elf")).write_bytes(b"stale")
+                        with self.assertRaisesRegex(ValueError, "missing or stale source transport parent"):
+                            with image.image_transport(args):
+                                self.fail("incomplete transport accepted")
+                    with self.assertRaisesRegex(ValueError, "explicit parents require"):
+                        seed.renew_transport(args.compiler, args.vm, root, root / "out", parent_directory=root)
+            self.assertIsNone(seed._renewed.get())
+
+    def test_private_image_renewal_is_scoped(self):
+        import argparse
+        import bootstrap_gen9 as seed
+        import build_full_image as image
+
+        args = argparse.Namespace(compiler=Path("producer"), vm=Path("vm"), source_parents=Path("parents"))
+        with patch.object(seed, "renew_transport") as renew, patch.object(
+            seed, "_SourceTransport", return_value={"private": True}
+        ) as closed:
+            with self.assertRaisesRegex(RuntimeError, "failed build"):
+                with image.image_transport(args):
+                    directory = renew.call_args.args[3]
+                    self.assertTrue(directory.parent.is_dir())
+                    renew.assert_called_once_with(args.compiler, args.vm, image.ROOT / "bootstrap/stdlib",
+                                                   directory, source_transport=True, parent_directory=args.source_parents)
+                    closed.assert_called_once_with(directory.resolve(), gen9.TRANSPORT_TOOLS)
+                    self.assertIs(seed._renewed.get(), closed.return_value)
+                    raise RuntimeError("failed build")
+            self.assertIsNone(seed._renewed.get())
+            self.assertFalse(directory.parent.exists())
+
     def test_full_image_requires_selected_transport_before_compilation(self):
         import build_full_image as image
 

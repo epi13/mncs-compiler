@@ -1,6 +1,6 @@
 """Build the experimental Gen-10 MNCSVM01 serializer from its pinned parent."""
 import argparse
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext, redirect_stdout
 import hashlib
 import json
 from pathlib import Path
@@ -77,7 +77,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("compiler", "stdlib", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
-    parser.add_argument("--transport", type=Path, help="require a complete verified source-built helper directory")
+    transport = parser.add_mutually_exclusive_group()
+    transport.add_argument("--source-parents", type=Path, help="renew all helpers from 16 verified parents in a private directory")
+    transport.add_argument("--transport", type=Path, help="require a complete verified source-built helper directory")
     parser.add_argument("--vm", type=Path, help="artifact admission runner for native builds")
     parser.add_argument("--cc", default="gcc")
     parser.add_argument("--raw", action="store_true", help="write the sealed bytes directly")
@@ -101,6 +103,8 @@ def main():
         parser.error("--prove-ranges requires a u64 native project or emitter")
     if args.predicate and not args.native_emitter:
         parser.error("--predicate requires --native-emitter")
+    if args.source_parents is not None and not args.vm:
+        parser.error("--source-parents requires --vm for helper admission")
     if args.check_project:
         if not args.native_project or args.export_c or args.raw:
             parser.error("--check-project requires --native-project and excludes --export-c and --raw")
@@ -154,7 +158,7 @@ def main():
         expected = gen9.PAGED_SHA256
     elif gen9.digest(binary) != expected:
         parser.error("compiler does not match the verified session parent")
-    with use_transport(args.transport), tempfile.TemporaryDirectory() as tmp:
+    with image_transport(args), tempfile.TemporaryDirectory() as tmp:
         optimizer = None
         if args.native_project and not args.check_project:
             helper = Path(tmp) / "mask"
@@ -170,6 +174,25 @@ def main():
         report = build(args, files, target, binary, expected, optimizer)
         if report:
             print(json.dumps(report))
+
+
+@contextmanager
+def image_transport(args):
+    if args.source_parents is None:
+        with use_transport(args.transport):
+            yield
+        return
+
+    from bootstrap_gen9 import renew_transport
+
+    with tempfile.TemporaryDirectory() as tmp:
+        helpers = Path(tmp) / "helpers"
+        # Keep stdout reserved for the application build receipt.
+        with redirect_stdout(sys.stderr):
+            renew_transport(args.compiler, args.vm, ROOT / "bootstrap/stdlib", helpers,
+                            source_transport=True, parent_directory=args.source_parents)
+        with use_transport(helpers):
+            yield
 
 
 def decode_image_record(node):

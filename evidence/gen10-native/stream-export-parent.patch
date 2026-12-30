@@ -1,11 +1,41 @@
 diff --git b/tools/build_full_image.py a/tools/build_full_image.py
-index 8c9a67a..0229f70 100644
+index d949cd8..0229f70 100644
 --- b/tools/build_full_image.py
 +++ a/tools/build_full_image.py
 @@ -3,2 +2,0 @@ import argparse
--from contextlib import nullcontext
+-from contextlib import contextmanager, nullcontext, redirect_stdout
 -import hashlib
-@@ -175,21 +172,0 @@ def main():
+@@ -80,3 +78 @@ def main():
+-    transport = parser.add_mutually_exclusive_group()
+-    transport.add_argument("--source-parents", type=Path, help="renew all helpers from 16 verified parents in a private directory")
+-    transport.add_argument("--transport", type=Path, help="require a complete verified source-built helper directory")
++    parser.add_argument("--transport", type=Path, help="require a complete verified source-built helper directory")
+@@ -106,2 +101,0 @@ def main():
+-    if args.source_parents is not None and not args.vm:
+-        parser.error("--source-parents requires --vm for helper admission")
+@@ -161 +155 @@ def main():
+-    with image_transport(args), tempfile.TemporaryDirectory() as tmp:
++    with use_transport(args.transport), tempfile.TemporaryDirectory() as tmp:
+@@ -179,40 +172,0 @@ def main():
+-@contextmanager
+-def image_transport(args):
+-    if args.source_parents is None:
+-        with use_transport(args.transport):
+-            yield
+-        return
+-
+-    from bootstrap_gen9 import renew_transport
+-
+-    with tempfile.TemporaryDirectory() as tmp:
+-        helpers = Path(tmp) / "helpers"
+-        # Keep stdout reserved for the application build receipt.
+-        with redirect_stdout(sys.stderr):
+-            renew_transport(args.compiler, args.vm, ROOT / "bootstrap/stdlib", helpers,
+-                            source_transport=True, parent_directory=args.source_parents)
+-        with use_transport(helpers):
+-            yield
+-
+-
 -def decode_image_record(node):
 -    """Keep fixed-width identifier and text buffers compact during SSA admission."""
 -    if ("bytes" in node and "len" in node and node.keys() <= {"bytes", "len", "valid"}
@@ -27,28 +57,28 @@ index 8c9a67a..0229f70 100644
 -    return checksum.hexdigest()
 -
 -
-@@ -206 +183 @@ def build(args, files, target, binary, expected, optimizer=None):
+@@ -229 +183 @@ def build(args, files, target, binary, expected, optimizer=None):
 -        value = json.loads(wire.read_bytes(), object_hook=decode_image_record)["value"]
 +        value = json.loads(wire.read_bytes(), object_hook=gen9.decode)["value"]
-@@ -219 +196 @@ def build(args, files, target, binary, expected, optimizer=None):
+@@ -242 +196 @@ def build(args, files, target, binary, expected, optimizer=None):
 -                          stage="native-ssa", wire_sha256=transfer_digest(wire))
 +                          stage="native-ssa", wire_sha256=gen9.digest(wire.read_bytes()))
-@@ -242,2 +218,0 @@ def build(args, files, target, binary, expected, optimizer=None):
+@@ -265,2 +218,0 @@ def build(args, files, target, binary, expected, optimizer=None):
 -        artifact_id = product["artifact_id"]
 -        del product
-@@ -246,2 +221,3 @@ def build(args, files, target, binary, expected, optimizer=None):
+@@ -269,2 +221,3 @@ def build(args, files, target, binary, expected, optimizer=None):
 -        del emitter
 -        translation_unit = transfer_digest(code, args.export_c)
 +        if args.export_c:
 +            with args.export_c.open("xb") as stream:
 +                stream.write(code.read_bytes())
-@@ -250 +226,2 @@ def build(args, files, target, binary, expected, optimizer=None):
+@@ -273 +226,2 @@ def build(args, files, target, binary, expected, optimizer=None):
 -        native_digest = transfer_digest(native, args.output)
 +        with args.output.open("xb") as stream:
 +            stream.write(native.read_bytes())
-@@ -252 +229 @@ def build(args, files, target, binary, expected, optimizer=None):
+@@ -275 +229 @@ def build(args, files, target, binary, expected, optimizer=None):
 -        return dict(**extra, artifact=artifact_id, sha256=native_digest,
 +        return dict(**extra, artifact=product["artifact_id"], sha256=gen9.digest(native.read_bytes()),
-@@ -254 +231 @@ def build(args, files, target, binary, expected, optimizer=None):
+@@ -277 +231 @@ def build(args, files, target, binary, expected, optimizer=None):
 -                              translation_unit=translation_unit)
 +                              translation_unit=gen9.digest(code.read_bytes()))

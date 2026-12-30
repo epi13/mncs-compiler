@@ -176,7 +176,7 @@ def use_transport(directory):
         _renewed.reset(token)
 
 
-def renew_transport(seed, vm, std, work, *, source_transport=False):
+def renew_transport(seed, vm, std, work, *, source_transport=False, parent_directory=None):
     """Rebuild all approved tools using the running generation as transport."""
     import gen9
 
@@ -196,7 +196,10 @@ def renew_transport(seed, vm, std, work, *, source_transport=False):
         raise ValueError("expected pinned checkout or paged-index producer or row-index, subnormal or provider-stack successor")
     if digest(vm.read_bytes()) != json.loads(gen9.PAGED.read_bytes())["vm_sha256"]:
         raise ValueError("expected pinned VM")
-    renewed = _SourceTransport(ROOT / ".build/gen9") if source_transport else {}
+    if parent_directory is not None and not source_transport:
+        raise ValueError("explicit parents require source transport")
+    parents = ROOT / ".build/gen9" if parent_directory is None else parent_directory.resolve()
+    renewed = _SourceTransport(parents) if source_transport else {}
     work.mkdir(parents=True, exist_ok=False)
     token = _renewed.set(renewed)
     try:
