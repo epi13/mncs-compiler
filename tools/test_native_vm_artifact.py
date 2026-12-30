@@ -307,6 +307,12 @@ class StructureEncodingTests(unittest.TestCase):
 
 
 class InstructionPlanTests(unittest.TestCase):
+    def test_bootstrap_plans_match_native_helpers(self):
+        import bootstrap_gen9 as bootstrap
+
+        bootstrap._verify_plans(bootstrap._plan_bootstrap())
+
+
     def test_all_wire_routes(self):
         routes = [1, 1, *([2] * 8), 1, 1, 3, 1, 1, 5, 1, 5, 1, 5, 5, 5, 1, 1, None, 1, 2, 2, 2, 2, 4]
         for op, expected in enumerate([None, *routes, None]):

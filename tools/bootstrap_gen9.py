@@ -149,9 +149,9 @@ def tool_sources(proof, std):
 
 SOURCE_PARENTS = (
     "artifact_compact", "artifact_dag",
-    "artifact_identity", "artifact_instruction", "artifact_json",
+    "artifact_identity", "artifact_json",
     "artifact_order", "artifact_provenance", "artifact_symbol",
-    "artifact_type", "artifact_walk", "c11_codec_visit", "c11_render", "project_input",
+    "artifact_walk", "c11_codec_visit", "c11_render", "project_input",
 )
 
 
@@ -240,16 +240,53 @@ def _layout_bootstrap():
     return _verified_catalogue("artifact_layout", "49a69cd466de7730395fe43f1931fc1e08470fbc91bcd530e354c4f00a61125d")["pages"]
 
 
+def _plan_bootstrap():
+    """Recover exact wire requests and immutable replies for temporary helpers."""
+    from mncs_c11_backend import _verified_catalogue
+    from native_vm_artifact import _REQUEST, _TYPE, _PLAN_REQUEST, _Plan
+
+    plans = {"artifact_type": {}, "artifact_instruction": {}}
+    types = _verified_catalogue("artifact_type", "eb1573c807e0e65487421fd055c2ec733b6214e28f785da34cf26083ce61d344")
+    for fields, (data, source, result, copies) in types["rows"]:
+        request = _REQUEST.pack(*fields[:5]) + _TYPE.pack(*fields[5:13]) + _TYPE.pack(*fields[13:])
+        plans["artifact_type"][request] = (data.encode("ascii"), source, result, copies)
+    instructions = _verified_catalogue("artifact_instruction", "6f2b2eaab0f208da5c7f7fa0b476a548e2830d52b73acfc84b9e47b37762d2db")
+    for fields, values in instructions["rows"]:
+        if fields[-1] != 0:
+            raise ValueError("bootstrap instruction must have an empty capability")
+        request = _PLAN_REQUEST.pack(*fields[:-1]) + bytes(8)
+        plan = _Plan(*values)
+        plans["artifact_instruction"][request] = plan._replace(slots=tuple(plan.slots))
+    if len(plans["artifact_type"]) != len(types["rows"]) or len(plans["artifact_instruction"]) != len(instructions["rows"]):
+        raise ValueError("duplicate bootstrap plan")
+    return plans
+
+
+def _verify_plans(plans):
+    for name, rows in plans.items():
+        for request, expected in rows.items():
+            if name == "artifact_type":
+                data, source, result, copies = expected
+                reply = dict(data=list(data), source_slot=source, result_slot=result, copies=copies, error=0)
+            else:
+                reply = dict(expected._asdict(), slots=list(expected.slots), error=0)
+            if run_tool(name, request) != reply:
+                raise ValueError(f"rebuilt {name} disagrees with bootstrap catalogue")
+
+
 def _prime_source(seed, vm, std, folder, renewed):
-    from native_vm_artifact import _layout_pages
+    from native_vm_artifact import _bootstrap_plans, _layout_pages
 
     pages = _schema_bootstrap()
     layouts = _layout_bootstrap()
+    plans = _plan_bootstrap()
+    plan_token = _bootstrap_plans.set(plans)
     renewed.schema_pages = pages
     token = _layout_pages.set(layouts)
     try:
         _prime_emitters(seed, vm, std, folder, renewed)
     finally:
+        _bootstrap_plans.reset(plan_token)
         _layout_pages.reset(token)
         renewed.schema_pages = None
     # Re-run every request through the admitted, hash-checked executable
@@ -260,6 +297,7 @@ def _prime_source(seed, vm, std, folder, renewed):
     for request, expected in layouts.items():
         if bytes(run_tool("artifact_layout", bytes.fromhex(request))) != expected.encode("ascii"):
             raise ValueError("rebuilt layout helper disagrees with bootstrap catalogue")
+    _verify_plans(plans)
 
 
 def _prime_emitters(seed, vm, std, folder, renewed):
@@ -270,7 +308,8 @@ def _prime_emitters(seed, vm, std, folder, renewed):
     # The digest uses native scheduling. Both fit the one-source hash
     # limit. Later emitters require the full streaming digest helper.
     schedule, *remaining = SOURCE_EMITTERS
-    for name in (schedule, "artifact_digest", *remaining, "artifact_schema", "artifact_layout"):
+    for name in (schedule, "artifact_digest", *remaining, "artifact_schema", "artifact_layout",
+                 "artifact_type", "artifact_instruction"):
         proof = json.loads(RECEIPT.with_name(name + ".json").read_bytes())
         artifact = folder / (name + ".json")
         token = _snapshot_hash.set(name in (schedule, "artifact_digest"))

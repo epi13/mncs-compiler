@@ -78,7 +78,7 @@ def main():
     for name in ("compiler", "stdlib", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     transport = parser.add_mutually_exclusive_group()
-    transport.add_argument("--source-parents", type=Path, help="renew all helpers from 13 verified parents in a private directory")
+    transport.add_argument("--source-parents", type=Path, help="renew all helpers from 11 verified parents in a private directory")
     transport.add_argument("--transport", type=Path, help="require a complete verified source-built helper directory")
     parser.add_argument("--vm", type=Path, help="artifact admission runner for native builds")
     parser.add_argument("--cc", default="gcc")

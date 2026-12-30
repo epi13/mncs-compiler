@@ -191,7 +191,7 @@ class ColdConstruction(unittest.TestCase):
             (source / "specialization.elf").write_bytes(b"must not be inherited")
             with patch.object(cold, "verify") as verify:
                 cold.stage_helpers(source, target)
-            self.assertEqual(verify.call_count, 13)
+            self.assertEqual(verify.call_count, 11)
             self.assertEqual({p.stem for p in target.iterdir()}, set(seed.SOURCE_PARENTS))
             for name in seed.SOURCE_PARENTS:
                 path = target / (name + ".elf")
@@ -298,7 +298,7 @@ class ColdConstruction(unittest.TestCase):
             "full/self/stage3.elf": gen9.PROVIDER_STACK_SHA256,
         }
         # The recorded cold handoff includes the original decoder.
-        for name in ("artifact_decode", "artifact_digest", "artifact_schema", "artifact_layout") + seed.SOURCE_PARENTS + seed.SOURCE_EMITTERS + ("c11_cycles", "specialization"):
+        for name in ("artifact_decode", "artifact_digest", "artifact_schema", "artifact_layout", "artifact_type", "artifact_instruction") + seed.SOURCE_PARENTS + seed.SOURCE_EMITTERS + ("c11_cycles", "specialization"):
             proof = json.loads(gen9.RECEIPT.with_name(name + ".json").read_bytes())
             handoff[f"fresh/.build/gen9/{name}.elf"] = proof["elf_sha256"]
         self.assertEqual(receipt["handoff"], handoff)
@@ -583,7 +583,9 @@ class SelfRebuild(unittest.TestCase):
     def test_source_transport_is_closed_and_scoped(self):
         import bootstrap_gen9 as bootstrap
 
-        self.assertEqual(len(set(bootstrap.SOURCE_PARENTS)), 13)
+        self.assertEqual(len(set(bootstrap.SOURCE_PARENTS)), 11)
+        self.assertNotIn("artifact_type", bootstrap.SOURCE_PARENTS)
+        self.assertNotIn("artifact_instruction", bootstrap.SOURCE_PARENTS)
         self.assertNotIn("artifact_layout", bootstrap.SOURCE_PARENTS)
         self.assertNotIn("artifact_schema", bootstrap.SOURCE_PARENTS)
         self.assertNotIn("artifact_digest", bootstrap.SOURCE_PARENTS)
@@ -619,6 +621,42 @@ class SelfRebuild(unittest.TestCase):
                             path.write_bytes(b"changed")
                             bootstrap.run_tool("project_input", b"")
                     self.assertIsNone(bootstrap._renewed.get())
+
+    def test_bootstrap_plans_are_exact_and_private(self):
+        import bootstrap_gen9 as bootstrap
+        import native_vm_artifact as artifact
+
+        plans = bootstrap._plan_bootstrap()
+        self.assertEqual({k: len(v) for k, v in plans.items()},
+                         {"artifact_type": 787, "artifact_instruction": 115})
+        renewed = bootstrap._SourceTransport(None, names=())
+        request = next(iter(plans["artifact_type"]))
+
+        def probe(*args):
+            self.assertEqual(artifact._encoding(request), plans["artifact_type"][request])
+            self.assertEqual(artifact._instruction_plan(1).route, 1)
+            with self.assertRaisesRegex(ValueError, "unrecognized bootstrap type"):
+                artifact._encoding(request + b"\x00")
+            artifact._instruction_plan(1, capability=b"x")
+
+        with patch.object(bootstrap, "_prime_emitters", side_effect=probe), patch.object(
+            artifact, "_live_encoding", return_value="live"
+        ) as encode, patch.object(artifact, "_live_instruction_plan", return_value="live") as plan:
+            with self.assertRaisesRegex(ValueError, "unrecognized bootstrap instruction"):
+                bootstrap._prime_source(None, None, None, None, renewed)
+            self.assertIsNone(artifact._bootstrap_plans.get())
+            encode.assert_not_called()
+            plan.assert_not_called()
+            self.assertEqual(artifact._encoding(request), "live")
+            self.assertEqual(artifact._instruction_plan(1), "live")
+
+    def test_bootstrap_plan_disagreement_stops_renewal(self):
+        import bootstrap_gen9 as bootstrap
+
+        for name, rows in bootstrap._plan_bootstrap().items():
+            with self.subTest(name=name), patch.object(bootstrap, "run_tool", return_value={"error": 1}):
+                with self.assertRaisesRegex(ValueError, "rebuilt " + name + " disagrees"):
+                    bootstrap._verify_plans({name: rows})
 
     def test_bootstrap_schema_is_exact_and_scoped(self):
         import bootstrap_gen9 as bootstrap
@@ -744,7 +782,8 @@ class SelfRebuild(unittest.TestCase):
         self.assertEqual(seen[:2], [("c11_schedule", artifact._SnapshotDigest),
                                     ("artifact_digest", artifact._SnapshotDigest)])
         self.assertEqual(seen[2:], [(name, artifact._NativeDigest)
-                                    for name in (*bootstrap.SOURCE_EMITTERS[1:], "artifact_schema", "artifact_layout")])
+                                    for name in (*bootstrap.SOURCE_EMITTERS[1:], "artifact_schema", "artifact_layout",
+                                                 "artifact_type", "artifact_instruction")])
         self.assertFalse(artifact._snapshot_hash.get())
 
     def test_digest_priming_restores_streaming_on_failure(self):

@@ -143,7 +143,7 @@ specialization and cycle analysis before their first consumers. Renewed
 tools are scoped to this run and checked against their ELF pins before
 use. A changed child fails renewal without falling back to the parent.
 
-The third export starts with 13 verified helper executables and bootstrap
+The third export starts with 11 verified helper executables and bootstrap
 tables. It first builds the scheduler and then the digest helper. For these
 two compilations only, the MNCS project reader hashes each nonempty
 canonical byte sequence as one source, bounded at 1 MiB. Above that
@@ -169,6 +169,21 @@ request or retain a temporary template. The newly built layout executable
 must reproduce all seven byte strings before renewal can continue.
 The 3,511-byte catalogue replaces a 38,344-byte parent executable.
 
+Temporary builds use 787 [type encodings](../bootstrap/artifact_type.json)
+and 115 [instruction plans](../bootstrap/artifact_instruction.json).
+Each row stores the wire fields and the corresponding MNCS result.
+For types, the request is the header followed by both type descriptors.
+The reply keeps the exact ASCII fragment, source slot, result slot and
+copy count. Instruction requests carry an empty capability and preserve
+every routing field. The builder rejects an unknown request or duplicate
+key. These lookups bypass the live caches and end when priming exits.
+
+Before final renewal, both admitted MNCS executables must reproduce every
+recorded answer, including its successful status. These catalogues total
+132,513 bytes and replace 188,096 bytes of parent executables. They remain
+trusted bootstrap inputs. A change to a pinned helper or its requests
+requires renewed evidence from the corresponding MNCS implementation.
+
 The builder primes 11 C11 emitters in total and retains admitted SSA until
 it has rebuilt the decoder. It then regenerates all 40 tools with
 the normal backend. Each executable and the complete receipt must match
@@ -191,7 +206,7 @@ bash tools/compile_sources.sh "$out/compiler" \
 echo "b7706016b7087841d6b0ebcf3b463110c9ba021521d58a31a18156b50680e62d  $out/chain.img" | sha256sum -c -
 ```
 
-To start with the 13 parent helpers alone, use the following alternative
+To start with the 11 parent helpers alone, use the following alternative
 in a fresh output directory. The staging step takes an existing verified
 helper set as input. Only the files it selects need to cross into the
 build environment. An already staged directory works directly.
@@ -211,8 +226,8 @@ cmp "$out/build.json" evidence/gen10-native/paged-source-image.json
 
 `--source-parents` and `--transport` are mutually exclusive. The former
 requires a pinned VM even for SSA-only checks. It verifies the parent
-compiler and the 13 selected helpers. It primes 11 emitters and the digest,
-schema and layout helpers, then rebuilds all 40 helpers from source with
+compiler and the 11 selected helpers. It primes 11 emitters and five artifact
+helpers, then rebuilds all 40 helpers from source with
 the compiler's bootstrap standard library.
 Renewal progress goes to stderr. The builder checks the regenerated ELF
 hashes before constructing the requested image and removes the private

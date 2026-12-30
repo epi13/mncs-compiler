@@ -120,8 +120,21 @@ def _wire_type(ty):
                        ty.get("bound_value", 0), ty.get("valid", False))
 
 
-@lru_cache(maxsize=4096)
+_bootstrap_plans = ContextVar("bootstrap_plans", default=None)
+
+
 def _encoding(request):
+    plans = _bootstrap_plans.get()
+    if plans is None:
+        return _live_encoding(request)
+    try:
+        return plans["artifact_type"][request]
+    except KeyError:
+        raise ValueError("unrecognized bootstrap type request") from None
+
+
+@lru_cache(maxsize=4096)
+def _live_encoding(request):
     # Only immutable wire bytes cross artifact boundaries. Bind schema
     # indexes after each lookup, including when both operands are nominal.
     from bootstrap_gen9 import run_tool
@@ -290,14 +303,29 @@ def _named_instruction(opcode, *bindings, code=0, fields=0, operands=0, dst=None
 _Plan = namedtuple("_Plan", "route table result_type code immediate boolean names slots fields")
 
 
-@lru_cache(maxsize=4096)
+_PLAN_REQUEST = struct.Struct("<Q?Q?Q?Q")
+
+
 def _instruction_plan(opcode, resolve=False, names=0, schema=False, width=0,
                       variant=False, index=0, capability=b""):
-    from bootstrap_gen9 import run_tool
     from gen9 import sequence
 
-    request = struct.pack("<Q?Q?Q?Q", opcode, resolve, names, schema, width, variant, index)
-    row = run_tool("artifact_instruction", request + sequence(capability))
+    request = _PLAN_REQUEST.pack(opcode, resolve, names, schema, width, variant, index) + sequence(capability)
+    plans = _bootstrap_plans.get()
+    if plans is None:
+        return _live_instruction_plan(request)
+    try:
+        return plans["artifact_instruction"][request]
+    except KeyError:
+        raise ValueError("unrecognized bootstrap instruction request") from None
+
+
+@lru_cache(maxsize=4096)
+def _live_instruction_plan(request):
+    from bootstrap_gen9 import run_tool
+
+    opcode = struct.unpack_from("<Q", request)[0]
+    row = run_tool("artifact_instruction", request)
     error = row.pop("error")
     if error == 5:
         raise AssertionError("projection requires exactly one field")
