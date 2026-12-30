@@ -2,13 +2,16 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 from native_vm_artifact import (EmitterRejection, artifact_bytes, artifact_digest,
                                 package_native_vm_artifact, write_artifact)
@@ -231,6 +234,39 @@ def build(sources, target, compiler, vm, output, *, producer_identity=None,
                              producer_identity, revision, test_declaration, retain_ssa=retain_ssa)
 
 
+def _run_compiler(exe, request, result, timeout):
+    """Optionally serialize just the native producer across independent builds."""
+    command = [exe, request, result]
+    slot = os.environ.get("MNCS_BOOTSTRAP_SLOT")
+    if slot is None:
+        subprocess.run(command, check=True, timeout=timeout)
+        return
+    if not os.path.isabs(slot) or not sys.platform.startswith("linux"):
+        raise ValueError("MNCS_BOOTSTRAP_SLOT requires an absolute Linux path")
+    import fcntl
+
+    fd = os.open(slot, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size:
+            raise ValueError("MNCS_BOOTSTRAP_SLOT requires an empty regular file")
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("timed out waiting for MNCS_BOOTSTRAP_SLOT")
+                time.sleep(min(0.05, remaining))
+        # The child shares the lock until it exits, even if the driver dies.
+        # Close rather than unlock so another live holder keeps the lease.
+        subprocess.run(command, check=True, timeout=timeout, pass_fds=(fd,))
+    finally:
+        os.close(fd)
+
+
 def _compile_snapshot(sources, target, binary, vm, output, entry, producer_identity,
                       revision=None, test_declaration=None, *, compile_timeout=180,
                       admission_timeout=60, retain_ssa=False):
@@ -245,7 +281,7 @@ def _compile_snapshot(sources, target, binary, vm, output, entry, producer_ident
         exe.chmod(0o500)
         request, result = folder / "input", folder / "result"
         request.write_bytes(payload)
-        subprocess.run([exe, request, result], check=True, timeout=compile_timeout)
+        _run_compiler(exe, request, result, compile_timeout)
         wire = json.loads(result.read_bytes(), object_hook=decode)["value"]
         artifact = package_native_vm_artifact(
             wire, sources[-1][1], retain_ssa=retain_ssa, allow_multi_module=True, closure_source_digests=closure,

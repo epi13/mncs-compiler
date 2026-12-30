@@ -109,6 +109,36 @@ two builds each reached a service memory peak of about 9.4 GB through
 divmod compilation. With three builds and a range replay running together,
 the kernel stopped one build for lack of memory.
 
+When several builds must overlap on Linux, create a single private empty
+file on a local filesystem and export its absolute path to each driver.
+For example, before launching the builds from the same shell, run
+
+```sh
+slot_dir=$(mktemp -d)
+export MNCS_BOOTSTRAP_SLOT="$slot_dir/producer"
+touch "$MNCS_BOOTSTRAP_SLOT"
+```
+
+Each participating snapshot build takes an exclusive advisory lock while
+the native producer runs. Leave the same file in place until every build
+exits. The child inherits its read-only descriptor so terminating the driver
+does not release the slot early. A busy slot has a separate wait budget equal
+to the producer timeout. A timeout, missing file, final symlink or nonempty
+file stops the build. Unset the variable after use.
+
+This limits simultaneous native producers in the snapshot driver. It does
+not limit a single compiler's memory or serialize VM admission, C emission,
+GCC, or direct invocations of compiler binaries. Without the variable,
+builds run independently as before.
+
+A local Linux replay launched three independent drivers with the same
+Gen-9 compiler and divmod input. Sampling child RSS at 10 ms intervals
+observed one native producer at a time and a peak of 8,658,628 KiB across
+those children. Each wire output matched an independent unslotted run
+byte for byte (SHA-256
+`ed2ce70d1ecd2421fc8b481c4394b2b50750b7485540fce4484cb9aaea472b42`).
+The sample excludes drivers, admission and other build processes.
+
 The script stages the Gen-9 compiler and 23 helper archives in a fresh tree.
 Gen 9 first compiles a temporary streaming digest helper. The only source
 change makes the final 32-byte array conversion to a bounded view explicit.

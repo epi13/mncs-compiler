@@ -15,6 +15,65 @@ SOURCE = b"mncs 0.18; module example.native; fn value() -> (r: u64) { return 42;
 
 
 class NativeTransport(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux bootstrap slots")
+    def test_producer_slot(self):
+        import fcntl
+        import subprocess
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            slot, request, result = root / "slot", root / "probe.py", root / "out"
+            slot.touch()
+            request.write_text("""import fcntl, os, sys
+from pathlib import Path
+slot = os.environ["MNCS_BOOTSTRAP_SLOT"]
+with open(slot, "rb") as other:
+    try:
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        Path(sys.argv[1]).write_text("locked")
+    else:
+        sys.exit(9)
+""")
+            with patch.dict(os.environ, MNCS_BOOTSTRAP_SLOT=str(slot)):
+                with slot.open("rb") as holder:
+                    fcntl.flock(holder, fcntl.LOCK_EX)
+                    with self.assertRaisesRegex(TimeoutError, "waiting for MNCS_BOOTSTRAP_SLOT"):
+                        gen9._run_compiler(sys.executable, request, result, 0.05)
+                    self.assertFalse(result.exists())
+                with self.assertRaises(subprocess.CalledProcessError):
+                    gen9._run_compiler("/bin/false", request, result, 5)
+                slow = root / "slow.py"
+                slow.write_text("import time; time.sleep(5)")
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    gen9._run_compiler(sys.executable, slow, result, 0.1)
+                gen9._run_compiler(sys.executable, request, result, 5)
+                self.assertEqual(result.read_text(), "locked")
+                # Keep the child description open after the driver returns.
+                held = []
+
+                def inherit(command, *, pass_fds, **kwargs):
+                    held.append(os.dup(pass_fds[0]))
+
+                with patch.object(subprocess, "run", side_effect=inherit):
+                    gen9._run_compiler(sys.executable, request, result, 5)
+                try:
+                    with self.assertRaises(TimeoutError):
+                        gen9._run_compiler("/bin/true", request, result, 0.05)
+                finally:
+                    os.close(held[0])
+                with slot.open("rb") as after:
+                    fcntl.flock(after, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            link = root / "link"
+            link.symlink_to(slot)
+            fifo = root / "fifo"
+            os.mkfifo(fifo)
+            for invalid in ("slot", root, link, fifo, request, root / "missing"):
+                with self.subTest(path=invalid), patch.dict(os.environ, MNCS_BOOTSTRAP_SLOT=str(invalid)):
+                    with self.assertRaises((ValueError, OSError)):
+                        gen9._run_compiler("/bin/true", request, result, 1)
+
     @unittest.skipUnless(gen9.GEN10_SEED.is_file(), "Gen 10 ELF required")
     def test_slot_rejection_context_requires_opt_in(self):
         import json
