@@ -978,7 +978,7 @@
              mismatched_length,
          ] {
              let entries = obligation_statuses(&program);
-@@ -2248,3 +2859,4093 @@
+@@ -2248,3 +2859,4127 @@
          );
      }
  }
@@ -1102,7 +1102,7 @@
 +                continue;
 +            };
 +            let mut facts = input.clone();
-+            let mut guards = FloatGuards::new();
++            let mut guards = FloatGuards::default();
 +            for op in &block.operations {
 +                update_float_facts(op, &mut facts, &mut guards);
 +            }
@@ -1111,10 +1111,10 @@
 +                    return;
 +                };
 +                let mut edge = FloatFacts::new();
-+                if let Some((condition, truth)) = guard.filter(|_| !guards.is_empty()) {
++                if let Some((condition, truth)) = guard.filter(|_| !guards.comparisons.is_empty()) {
 +                    for (op, truth) in implied_comparisons(block, condition, truth) {
 +                        let [result] = op.results.as_slice() else { continue };
-+                        let Some(&(lhs, rhs, predicate)) = guards.get(result.id.as_str()) else { continue };
++                        let Some(&(lhs, rhs, predicate)) = guards.comparisons.get(result.id.as_str()) else { continue };
 +                        let finite = |key: &str| edge.get(key).or_else(|| facts.get(key)).copied()
 +                            .unwrap_or_else(|| FloatSet::single((-f64::MAX, f64::MAX)));
 +                        let (a, b) = (finite(lhs), finite(rhs));
@@ -1217,7 +1217,25 @@
 +
 +// The comparison itself still needs finite operands. Only a selection using
 +// its successful boolean result may assume both operands passed that trap.
-+type FloatGuards<'a> = BTreeMap<&'a str, (&'a str, &'a str, &'a str)>;
++#[derive(Clone, Default)]
++struct FloatGuards<'a> {
++    comparisons: BTreeMap<&'a str, (&'a str, &'a str, &'a str)>,
++    selections: BTreeMap<&'a str, (&'a str, FloatSet, FloatSet)>,
++}
++
++impl FloatGuards<'_> {
++    // Two selections reading the same Boolean on this visit cannot
++    // choose opposite arms. Both possible pairs must survive independently.
++    fn paired(&self, operator: &str, operands: &[String]) -> Option<FloatSet> {
++        let [a, b] = operands else { return None };
++        let (left, x, y) = self.selections.get(a.as_str())?;
++        let (right, u, v) = self.selections.get(b.as_str())?;
++        if left != right {
++            return None;
++        }
++        Some(x.arithmetic(operator, *u)?.join(y.arithmetic(operator, *v)?))
++    }
++}
 +
 +fn float_arm(
 +    value: FloatSet,
@@ -1282,7 +1300,7 @@
 +    let [condition, yes, no] = op.operands.as_slice() else {
 +        return None;
 +    };
-+    let Some(&(left, right, predicate)) = guards.get(condition.as_str()) else {
++    let Some(&(left, right, predicate)) = guards.comparisons.get(condition.as_str()) else {
 +        return Some(facts.get(yes)?.join(*facts.get(no)?));
 +    };
 +    let finite = |id: &str| {
@@ -1519,7 +1537,7 @@
 +    }
 +    // Finiteness of both operands alone never proves a product,
 +    // a sum or a division. Apply the ordinary overflow and zero tests.
-+    update_float_facts(consumer, &mut trial, &mut FloatGuards::new())
++    update_float_facts(consumer, &mut trial, &mut FloatGuards::default())
 +        .then(|| proof.into_iter().collect())
 +}
 +
@@ -1582,7 +1600,7 @@
 +        // parameters inherit caller facts. Unknown incoming block
 +        // arguments stay unknown until a successful local check.
 +        let mut local = arguments.clone();
-+        let mut guards = FloatGuards::new();
++        let mut guards = FloatGuards::default();
 +        for step in &exit.operations {
 +            update_float_facts(step, &mut local, &mut guards);
 +            // A normal call can supply a range to a later expression or
@@ -1692,7 +1710,8 @@
 +        }
 +        BodyOperationKind::Float { operator } => get(0)
 +            .zip(get(1))
-+            .and_then(|(a, b)| a.arithmetic(operator, b)),
++            .and_then(|(a, b)| a.arithmetic(operator, b))
++            .or_else(|| guards.paired(operator, &op.operands)),
 +        BodyOperationKind::FloatIntrinsic { function } => match function.as_str() {
 +            "neg" => get(0).map(FloatSet::negate),
 +            // Both signed zeros have exact results in the numeric domain.
@@ -1764,10 +1783,24 @@
 +        }
 +    }
 +    for result in &op.results {
-+        guards.retain(|key, (a, b, _)| *key != result.id && *a != result.id && *b != result.id);
++        guards.selections.retain(|key, (condition, _, _)| *key != result.id && *condition != result.id);
++        guards.comparisons.retain(|key, (a, b, _)| *key != result.id && *a != result.id && *b != result.id);
 +        facts.remove(&result.id);
 +        if let Some(value) = successor {
 +            facts.insert(result.id.clone(), value);
++        }
++    }
++    if let (BodyOperationKind::Select { .. }, [condition, yes, no], [out]) =
++        (&op.kind, op.operands.as_slice(), op.results.as_slice())
++    {
++        // Snapshot both finite arms before any subsequent refinements.
++        if !op.operands.contains(&out.id) {
++            if let (Some(&x), Some(&y)) = (facts.get(yes), facts.get(no)) {
++                if guards.selections.len() == 64 {
++                    guards.selections.clear();
++                }
++                guards.selections.insert(&out.id, (condition, x, y));
++            }
 +        }
 +    }
 +    if let (BodyOperationKind::FloatCompare { predicate }, [a, b], [result]) =
@@ -1779,10 +1812,10 @@
 +            facts.entry(a.clone()).or_insert(finite);
 +            facts.entry(b.clone()).or_insert(finite);
 +            // Bound invalidation scans even for large straight-line bodies.
-+            if guards.len() == 64 {
-+                guards.clear();
++            if guards.comparisons.len() == 64 {
++                guards.comparisons.clear();
 +            }
-+            guards.insert(&result.id, (a, b, predicate));
++            guards.comparisons.insert(&result.id, (a, b, predicate));
 +        }
 +    }
 +    proved
@@ -2710,17 +2743,18 @@
 +    *budget = budget.checked_sub(pre.operations.len())?;
 +    *budget = budget.checked_sub(incoming.map_or(0, FloatFacts::len))?;
 +    let mut initial = incoming.cloned().unwrap_or_default();
-+    let mut guards = FloatGuards::new();
++    let mut guards = FloatGuards::default();
 +    for op in &pre.operations {
 +        update_float_facts(op, &mut initial, &mut guards);
 +    }
++    guards.selections.clear();
 +    let state = *initial.get(&it.initial_value)?;
 +    let apply = |block: &crate::BodyBlock, input: &str, value, output: &str| {
 +        let cost = block
 +            .operations
 +            .len()
 +            .checked_add(initial.len())?
-+            .checked_add(guards.len())?
++            .checked_add(guards.comparisons.len())?
 +            .checked_add(1)?;
 +        *budget = budget.checked_sub(cost)?;
 +        let mut facts = initial.clone();

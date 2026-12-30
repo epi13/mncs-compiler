@@ -482,3 +482,66 @@ fn {name}(x: f64) -> (result: f64) {{
             expected[name][row["status"]] -= 1
     assert all(not any(counts.values()) for counts in expected.values()), expected
 print("Verified 24 neighboring multiplication and division scale cases")
+
+# A shared Boolean excludes cross-arm combinations. Independent conditions
+# can realize them, and even one unsafe matching pair must retain its trap.
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / "paired.mncs"
+    args = Path(directory) / "args.json"
+    lines = ["mncs 0.13;", "module proofs.paired;"]
+    statuses = {}
+    runs = []
+    for op, symbol, left, right, answer in (
+        ("mul", "*", ("1.0e308", "1.0"), ("1.0", "1.0e308"), 1.0e308),
+        ("add", "+", ("1.0e308", "-1.0e308"), ("-1.0e308", "1.0e308"), 0.0),
+        ("sub", "-", ("1.0e308", "-1.0e308"), ("1.0e308", "-1.0e308"), 0.0),
+        ("div", "/", ("1.0e308", "1.0e-100"), ("1.0e308", "1.0e-100"), 1.0),
+    ):
+        for mode, condition, yes in (("paired", "p", right[0]),
+                                     ("independent", "q", right[0]),
+                                     ("unsafe", "p", right[1])):
+            name = f"{mode}_{op}"
+            lines.append(f"""
+fn {name}(p: bool, q: bool) -> (result: f64) {{
+    let x: f64 = select(p, {left[0]}, {left[1]});
+    let y: f64 = select({condition}, {yes}, {right[1]});
+    return x {symbol} y;
+}}
+""")
+            statuses[name] = "PASS" if mode == "paired" else "UNKNOWN"
+            runs.append((name, False, False, answer))
+            runs.append((name, True, False, answer if mode == "paired" else op))
+    path.write_text("\n".join(lines))
+    rows = json.loads(subprocess.check_output([cli, "obligations", path], timeout=120))["obligations"]
+    for row in rows:
+        if "float-finite:" in row["identity"]:
+            assert row["status"] == statuses.pop(row["subject"].split("::")[1]), row
+            assert bool(row["fallback"]) == (row["status"] == "UNKNOWN"), row
+    assert not statuses, statuses
+    for name, p, q, expected in runs:
+        args.write_text(json.dumps([{"boolean": {"value": x}} for x in (p, q)]))
+        result = subprocess.run([cli, "call", path, "--module", "proofs.paired",
+                                 "--function", name, "--args", args], capture_output=True, timeout=120)
+        call = json.loads(result.stdout)["call"]
+        if isinstance(expected, str):
+            assert result.returncode == 1 and f"float {expected}" in call["failure_reason"], call
+        else:
+            bits = int.from_bytes(struct.pack(">d", expected), "big")
+            assert result.returncode == 0 and call["returned"][0]["float"]["bits"] == bits, call
+print("Verified four paired selections, eight unsafe alternatives and 24 executions")
+
+# The first selection is evicted when the 65th one is recorded.
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / "selection_budget.mncs"
+    lines = ["mncs 0.13;", "module proofs.selection_budget;"]
+    for size in (64, 65):
+        lines.append(f"fn size{size}(p: bool) -> (result: f64) {{")
+        for i in range(size - 1):
+            lines.append(f"    let x{i}: f64 = select(p, 1.0e308, 1.0);")
+        lines.append("    let y: f64 = select(p, 1.0, 1.0e308);")
+        lines.append("    return x0 * y;\n}")
+    path.write_text("\n".join(lines))
+    rows = json.loads(subprocess.check_output([cli, "obligations", path], timeout=120))["obligations"]
+    observed = [(r["subject"].split("::")[1], r["status"]) for r in rows if "float-finite:" in r["identity"]]
+    assert sorted(observed) == [("size64", "PASS"), ("size65", "UNKNOWN")], observed
+print("Verified bounded selection tracking at 64 and 65 entries")

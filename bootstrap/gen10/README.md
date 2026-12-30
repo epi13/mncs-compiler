@@ -405,6 +405,14 @@ still overflow a reciprocal. The comparison's own obligation stays open for
 opaque inputs, as do unsafe eagerly evaluated expressions. The checker clears
 local comparison facts on conflicting definitions or after 64 live guards.
 
+Two binary64 selections controlled by the same Boolean in one block visit
+can only choose the two matching pairs of arms. When ordinary intervals
+cannot prove an arithmetic result finite, the checker tests both pairs
+separately and joins their results. Both arms of each selection need finite
+input ranges. Independent conditions retain their ordinary interval checks.
+The checker remembers at most 64 selections and discards them on block
+transitions. Eager argument checks remain in force.
+
 For multi-block loops, the declared body must match the reachable region.
 The header is the only entry and every continuing path goes through the
 declared backedge. Early returns can use the pre-update interval. Only the
