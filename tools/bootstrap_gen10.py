@@ -216,11 +216,19 @@ def _build_cold(vm, work, cycles, paged, provider_stack):
             bootstrap_gen9._prime_helper("c11_cycles", seed, vm, gen9.ROOT / "bootstrap/stdlib",
                                          helpers, renewed, gen10=False)
             cycles.verify()
-            if not paged:
-                return finish(vm, work, vm_digest, first, current, expected)
-            bridge_stage, self_stage = expected
-            second = stage(work / "paged-index", work / "divmod/stage3.elf", vm, current, bridge_stage)
-            third = stage(work / "self", work / "paged-index/stage3.elf", vm, current, self_stage)
+            # Replace the entire bootstrap transport before constructing the
+            # successor. Each helper is admitted by the VM and emitted by
+            # the running transport without bootstrap C11 projections.
+            directory = work / "renewed"
+            directory.mkdir()
+            bootstrap_gen9._renew_tools(work / "divmod/stage3.elf", vm,
+                                       gen9.ROOT / "bootstrap/stdlib", directory, renewed)
+            with bootstrap_gen9.use_transport(directory):
+                if not paged:
+                    return finish(vm, work, vm_digest, first, current, expected)
+                bridge_stage, self_stage = expected
+                second = stage(work / "paged-index", work / "divmod/stage3.elf", vm, current, bridge_stage)
+                third = stage(work / "self", work / "paged-index/stage3.elf", vm, current, self_stage)
         finally:
             _bootstrap_cycles.reset(live)
     finally:

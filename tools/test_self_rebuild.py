@@ -966,6 +966,50 @@ class SelfRebuild(unittest.TestCase):
             cycles.verify()
             solver.assert_called_once_with({"r": ["r"], "s": []}, ("r", "s"))
 
+    def test_cold_successors_refuse_incomplete_divmod_transport(self):
+        import bootstrap_gen9 as bootstrap
+        import mncs_c11_backend as c11
+        from contextlib import ExitStack
+
+        transport = bootstrap._SourceTransport
+        for paged, provider in ((True, False), (False, False), (False, True)):
+            with self.subTest(paged=paged, provider=provider), tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+                work = Path(tmp)
+                initial = transport(work, ())
+                initial.cold_digest = work / "temporary.elf"
+                initial.cold_digest.touch()
+
+                def load(root, names):
+                    if root == work / "helpers":
+                        return initial
+                    self.assertEqual(root, work.resolve() / "renewed")
+                    self.assertEqual(names, gen9.TRANSPORT_TOOLS)
+                    return transport(root, names)
+
+                def incomplete(seed, vm, std, directory, active):
+                    self.assertIs(active, initial)
+                    self.assertIsNone(c11._bootstrap_cycles.get())
+                    self.assertEqual(seed, work / "divmod/stage3.elf")
+                    self.assertFalse(initial.cold_digest)
+                    # Even if every helper name remains in memory, require
+                    # fresh files in the new directory before stage two.
+                    active.update({name: work / "helpers" / (name + ".elf")
+                                   for name in gen9.TRANSPORT_TOOLS})
+
+                for name in ("_materialize_helper", "_prime_source", "_prime_helper", "_verify_plans"):
+                    stack.enter_context(patch.object(bootstrap, name))
+                stack.enter_context(patch.object(bootstrap, "_SourceTransport", side_effect=load))
+                stack.enter_context(patch.object(bootstrap, "_renew_tools", side_effect=incomplete))
+                stack.enter_context(patch.object(bootstrap_gen10, "materialize", return_value=work / "gen9.elf"))
+                stack.enter_context(patch.object(bootstrap_gen10, "verify_specializations"))
+                stack.enter_context(patch.object(bootstrap_gen10.ColdCycles, "verify"))
+                stage = stack.enter_context(patch.object(bootstrap_gen10, "stage"))
+                with self.assertRaisesRegex(ValueError, "missing or stale source transport parent"):
+                    bootstrap_gen10._build(work / "vm", work, paged=paged, provider_stack=provider)
+                self.assertEqual([call.args[0] for call in stage.call_args_list], [work / "divmod"])
+                self.assertIsNone(bootstrap._renewed.get())
+                self.assertIsNone(c11._bootstrap_cycles.get())
+
     def test_all_cold_variants_require_source_priming(self):
         import bootstrap_gen9 as bootstrap
         import mncs_c11_backend as c11

@@ -104,6 +104,11 @@ bash tools/check_cold_construction.sh --paged-index "$vm" "$work/cold"
 seed=$work/cold/full/self/stage3.elf
 ```
 
+Run the variants sequentially on a 32 GiB host. During local qualification
+two builds each reached a service memory peak of about 9.4 GB through
+divmod compilation. With three builds and a range replay running together,
+the kernel stopped one build for lack of memory.
+
 The script stages the Gen-9 compiler and 23 helper archives in a fresh tree.
 Gen 9 first compiles a temporary streaming digest helper. The only source
 change makes the final 32-byte array conversion to a bounded view explicit.
@@ -139,9 +144,20 @@ before paged-index construction. Later compilation uses live cycle analysis.
 All three variants use this bootstrap through divmod. Omit `--paged-index`
 to build the subnormal compiler or pass `--provider-stack` to build the
 compact provider compiler. Each requires a new work directory. The driver
-keeps the 30 final helper executables in `full/helpers`. For the two
-binary64 variants the script also copies the verified executables into
-`fresh/.build/gen9` for the existing wire checks and range constructor.
+keeps 30 bootstrap executables in `full/helpers`. The archived decoder
+is needed to read the Gen-9 compiler itself. Once divmod is running, it
+compiles all 40 helpers from pinned MNCS sources into `full/renewed`.
+Each build passes VM admission and uses live C11 lowering. The
+[divmod receipt](../evidence/gen10-native/divmod-transport.json) records
+the distinct VM artifacts and the same C and ELF digests as the paged-index
+renewal. The qualification script compares the complete receipt.
+
+Both subsequent compiler stages reopen only the 40 verified executables
+in `full/renewed`. A missing or stale helper stops construction before the
+successor runs. For the two binary64 variants the script copies the 11
+required helpers from this rebuilt set into `fresh/.build/gen9` for the
+wire checks and range constructor. The first compiler still needs its
+Gen-9 artifact, 23 helper archives, the VM and a host C toolchain.
 
 The paged-index path overlays the nominal table and two SSA readers,
 then builds paged-index twice. The divmod-produced and self-produced VM

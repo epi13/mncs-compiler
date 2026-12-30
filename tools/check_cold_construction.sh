@@ -43,27 +43,30 @@ PY
 cd "$root"
 unset PYTHONPATH
 python3 -B -s tools/bootstrap_gen10.py "${options[@]}" --vm "$vm" --work "$work/full"
+cmp "$work/full/renewed/proof.json" evidence/gen10-native/divmod-transport.json
 cmp "$work/full/proof.json" "evidence/gen10-native/$receipt.json"
 for file in stage3.c stage3.elf; do
     cmp "$work/full/$variant/$file" "$work/full/self/$file"
 done
 if [[ $variant == paged-index ]]; then exit 0; fi
-# Preserve the original handoff for the range constructor and wire probes.
-# Only the 30 verified final helpers cross this boundary.
-PYTHONPATH=tools python3 -B -s - "$work/full/helpers" <<'PY'
+# Reopen just the source parents for binary64 wire checks and range construction.
+PYTHONPATH=tools python3 -B -s - "$work/full" "$variant" <<'PY'
 from pathlib import Path
-import shutil
 import sys
 import bootstrap_gen9 as b
+import build_cold_ranges
+import check_subnormal
+import check_cold_provider
 
-names = b.COLD_PARENTS + b.COLD_SOURCE + ("artifact_type", "specialization", "c11_cycles", "artifact_digest")
-verified = b._SourceTransport(Path(sys.argv[1]), names)
+full = Path(sys.argv[1])
 target = Path(".build/gen9")
-target.mkdir(parents=True)
-for path in verified.values():
-    shutil.copy2(path, target / path.name)
+build_cold_ranges.stage_helpers(full / "renewed", target)
+token = b._renewed.set(b._SourceTransport(target))
+try:
+    compiler = full / "self/stage3.elf"
+    check_subnormal.check(compiler)
+    if sys.argv[2] == "provider-stack":
+        check_cold_provider.check(compiler)
+finally:
+    b._renewed.reset(token)
 PY
-python3 -B -s tools/check_subnormal.py "$work/full/self/stage3.elf"
-if [[ $variant == provider-stack ]]; then
-    python3 -B -s tools/check_cold_provider.py "$work/full/self/stage3.elf"
-fi

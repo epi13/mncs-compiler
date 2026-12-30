@@ -1085,8 +1085,9 @@ repositories. It runs `python3 -B -s tools/bootstrap_gen10.py --vm "$VM"
 --work NEW_DIRECTORY`, compares the proof with the checked-in receipt,
 compares both final C files and executables, then checks signed binary64
 literals. Both the script and the Python driver build helpers privately
-under `full/helpers` (relative to the script output directory). The
-subnormal and provider-stack scripts copy the 30 verified executables
+under `full/helpers` and rebuild all 40 from source with divmod in
+`full/renewed` before constructing the successor and its self-build. The
+subnormal and provider-stack scripts copy 11 of these rebuilt executables
 to `fresh/.build/gen9` for the wire checks and range constructor.
 The [shared bootstrap](../../docs/GENERATION-10.md#current-compiler-and-helper-reconstruction)
 uses the same 23 helper archives for all three compiler variants.
