@@ -904,6 +904,48 @@ class SelfRebuild(unittest.TestCase):
                                                  "artifact_type", "artifact_instruction")])
         self.assertFalse(artifact._snapshot_hash.get())
 
+    def test_cold_cycles_reject_unknown_graph_and_restore_dispatch(self):
+        import bootstrap_gen9 as bootstrap
+        import mncs_c11_backend as c11
+
+        self.assertNotIn("c11_cycles", bootstrap.COLD_PARENTS)
+        def unexpected(*args):
+            c11._recursive_roots({"node": {"node"}}, ["node"])
+
+        with patch.object(bootstrap_gen10, "paged_inputs", side_effect=unexpected):
+            with self.assertRaisesRegex(ValueError, "unexpected cold nominal graph"):
+                bootstrap_gen10.build_paged(None, None)
+        self.assertIsNone(c11._bootstrap_cycles.get())
+
+    def test_cold_cycles_require_independent_replay(self):
+        import mncs_c11_backend as c11
+
+        cycles = bootstrap_gen10.ColdCycles()
+        with self.assertRaisesRegex(ValueError, "captured graph"):
+            cycles.verify()
+        graph = {"r": {"r"}, "s": set()}
+        roots = ["r", "s"]
+        pin = gen9.digest(b'[[["r",["r"]],["s",[]]],["r","s"]]')
+        with patch.object(bootstrap_gen10, "COLD_GRAPH", pin), patch.object(
+            bootstrap_gen10, "COLD_NONRECURSIVE", {1}
+        ):
+            token = c11._bootstrap_cycles.set(cycles)
+            try:
+                for altered, order in ((graph, roots[::-1]), ({"r": set(), "s": set()}, roots)):
+                    with self.assertRaisesRegex(ValueError, "unexpected cold nominal graph"):
+                        c11._recursive_roots(altered, order)
+                actual = c11._recursive_roots(graph, roots)
+                self.assertEqual(actual, {"r"})
+                actual.clear()
+                with self.assertRaisesRegex(ValueError, "live solver"):
+                    cycles.verify()
+            finally:
+                c11._bootstrap_cycles.reset(token)
+        with patch.object(c11, "_recursive_roots", return_value=set()):
+            with self.assertRaisesRegex(ValueError, "rebuilt cycle solver disagrees"):
+                cycles.verify()
+        cycles.verify()
+
     def test_cold_specializations_ignore_cached_live_answers(self):
         import bootstrap_gen9 as bootstrap
         import native_vm_artifact as artifact
@@ -978,7 +1020,7 @@ class SelfRebuild(unittest.TestCase):
         import bootstrap_gen9 as bootstrap
         import native_vm_artifact as artifact
 
-        self.assertEqual(len(set(bootstrap.COLD_PARENTS)), 25)
+        self.assertEqual(len(set(bootstrap.COLD_PARENTS)), 24)
         self.assertTrue(set(bootstrap.COLD_PARENTS).isdisjoint(bootstrap.COLD_SOURCE))
         renewed = bootstrap._SourceTransport(Path("."), ())
         seen = []

@@ -127,7 +127,46 @@ def verify_specializations():
             raise ValueError("rebuilt specialization helper disagrees with divmod")
 
 
+# Gen 9 and divmod have the same nominal graph. The cycle solver itself
+# contains records only, so it can be built without a recursive query.
+COLD_GRAPH = "4abd01f529cf10a69ea1c2a02819f68081c56036a7aa0df4fd1c86da9932899e"
+COLD_NONRECURSIVE = frozenset((10, 16, 32, 43, 71, 87, 90, 106, 113))
+
+
+class ColdCycles:
+    graph = None
+
+    def __call__(self, adj, roots):
+        edges = sorted((node, sorted(deps)) for node, deps in adj.items())
+        raw = json.dumps([edges, roots], separators=(",", ":")).encode()
+        if gen9.digest(raw) != COLD_GRAPH:
+            raise ValueError("unexpected cold nominal graph")
+        result = {root for i, root in enumerate(roots) if i not in COLD_NONRECURSIVE}
+        self.graph = (dict(edges), tuple(roots), result.copy())
+        return result
+
+    def verify(self):
+        from mncs_c11_backend import _bootstrap_cycles, _recursive_roots
+
+        if self.graph is None or _bootstrap_cycles.get() is not None:
+            raise ValueError("cold cycle replay requires a captured graph and live solver")
+        adj, roots, expected = self.graph
+        if _recursive_roots(adj, roots) != expected:
+            raise ValueError("rebuilt cycle solver disagrees with compiler layout")
+
+
 def build_paged(vm, work):
+    from mncs_c11_backend import _bootstrap_cycles
+
+    cycles = ColdCycles()
+    token = _bootstrap_cycles.set(cycles)
+    try:
+        _build_paged(vm, work, cycles)
+    finally:
+        _bootstrap_cycles.reset(token)
+
+
+def _build_paged(vm, work, cycles):
     from native_vm_artifact import _bootstrap_specializations
 
     vm_digest, old, parent, current, (bridge_stage, self_stage) = paged_inputs()
@@ -164,8 +203,16 @@ def build_paged(vm, work):
         finally:
             _bootstrap_specializations.reset(spec_token)
         verify_specializations()
-        second = stage(work / "paged-index", work / "divmod/stage3.elf", vm, current, bridge_stage)
-        third = stage(work / "self", work / "paged-index/stage3.elf", vm, current, self_stage)
+        from mncs_c11_backend import _bootstrap_cycles
+        live = _bootstrap_cycles.set(None)
+        try:
+            bootstrap_gen9._prime_helper("c11_cycles", seed, vm, gen9.ROOT / "bootstrap/stdlib",
+                                         helpers, renewed, gen10=False)
+            cycles.verify()
+            second = stage(work / "paged-index", work / "divmod/stage3.elf", vm, current, bridge_stage)
+            third = stage(work / "self", work / "paged-index/stage3.elf", vm, current, self_stage)
+        finally:
+            _bootstrap_cycles.reset(live)
     finally:
         bootstrap_gen9._renewed.reset(token)
     proof = dict(schema="mncs.compiler.cold-paged-index/1", vm_sha256=vm_digest,

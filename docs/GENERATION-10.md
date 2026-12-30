@@ -104,7 +104,7 @@ bash tools/check_cold_construction.sh --paged-index "$vm" "$work/cold"
 seed=$work/cold/full/self/stage3.elf
 ```
 
-The script stages the Gen-9 compiler and 25 helper archives in a fresh tree.
+The script stages the Gen-9 compiler and 24 helper archives in a fresh tree.
 Gen 9 builds the schema, layout and instruction helpers from MNCS source,
 in that order, before compiling divmod. Their archives are excluded. The
 build uses the pinned catalogues and replays the 13 schema, 7 layout and
@@ -121,6 +121,13 @@ helper exists, only four exact Nat argument tuples are accepted, `(64,)`,
 canonical bytes and decimal spellings for each tuple by calling the new
 executable directly before paged-index compilation. The temporary answers
 never enter the normal specialization cache.
+
+Gen 9 builds the C11 cycle solver from source once the type helper is
+available. To emit Gen 9 and divmod themselves, the backend accepts a
+temporary recursive layout only for their shared 876-node nominal graph.
+The digest covers every dependency and the order of all 115 finite roots.
+The new solver must reproduce the complete set of 106 recursive roots
+before paged-index construction. Later compilation uses live cycle analysis.
 
 All 30 helper executables stay in `full/helpers` under the work directory.
 

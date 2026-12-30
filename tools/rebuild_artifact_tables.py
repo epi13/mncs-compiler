@@ -121,7 +121,7 @@ def recover_cold_types(seed, vm, parents, output):
         raise ValueError("expected Gen 9 compiler")
     if gen9.digest(vm.read_bytes()) != vm_digest:
         raise ValueError("expected pinned VM")
-    names = bootstrap.COLD_PARENTS + TABLES + ("specialization",)
+    names = bootstrap.COLD_PARENTS + TABLES + ("specialization", "c11_cycles")
     transport = bootstrap._SourceTransport(parents, names)
     known = bootstrap._plan_bootstrap()["artifact_type"]
     rows = {}

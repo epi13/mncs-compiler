@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 from functools import lru_cache
+from contextvars import ContextVar
 from array import array
 import hashlib
 import json
@@ -701,10 +702,17 @@ def _ordered_names(names):
     return _ordered(list(names), lambda name: name)
 
 
+_bootstrap_cycles = ContextVar("bootstrap_cycles", default=None)
+
+
 def _recursive_roots(adj, roots):
     if not roots:
         return set()  # The cycle solver's own schema contains only records.
     from bootstrap_gen9 import run_tool
+
+    bootstrap = _bootstrap_cycles.get()
+    if bootstrap is not None:
+        return bootstrap(adj, roots)
 
     # Pack at most 512 edges so even disjoint endpoints fit 1024 slots.
     edges = [(src, dst) for src in _ordered_names(adj) for dst in _ordered_names(adj[src]) if dst in adj]

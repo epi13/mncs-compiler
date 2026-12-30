@@ -328,7 +328,7 @@ def _verify_plans(plans):
 
 COLD_SOURCE = ("artifact_schema", "artifact_layout", "artifact_instruction")
 COLD_PARENTS = SOURCE_PARENTS + SOURCE_EMITTERS + (
-    "artifact_digest", "c11_cycles", "artifact_decode")
+    "artifact_digest", "artifact_decode")
 
 
 def _prime_source(seed, vm, std, folder, renewed, *, cold=False):

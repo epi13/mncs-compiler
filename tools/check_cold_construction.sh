@@ -37,7 +37,7 @@ import bootstrap_gen9 as b
 
 names = b.COLD_PARENTS
 if sys.argv[2] != "paged-index":
-    names += b.COLD_SOURCE + ("artifact_type", "specialization")
+    names += b.COLD_SOURCE + ("artifact_type", "specialization", "c11_cycles")
 for name in names:
     if name not in b.C_SEEDS:
         path = Path("artifacts/gen9") / (name + ".artifact.json.gz")
