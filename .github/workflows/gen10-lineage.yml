@@ -135,6 +135,7 @@ jobs:
         working-directory: tools
         run: |
           python3 -m unittest -v test_self_rebuild test_digest_store test_live_pressures \
+            test_gen9_transport.NativeTransport.test_compact_wire \
             test_gen9_transport.NativeTransport.test_producer_slot \
             test_gen9_transport.NativeTransport.test_helper_checks_pinned_inputs_before_execution \
             test_gen9_transport.NativeTransport.test_helper_rejects_noncanonical_source_labels \

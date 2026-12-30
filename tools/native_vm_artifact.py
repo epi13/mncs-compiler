@@ -43,6 +43,11 @@ def scalar_catalogue():
             for row in data["families"] if row["statement"]}
 
 
+class _WireItems(list):
+    """Private reverse-order spine assembled by the bottom-up JSON decoder."""
+    __slots__ = ()
+
+
 def flist(node):
     """Flatten a decoded MNCS linked-list finite value."""
     out = []
@@ -53,6 +58,8 @@ def flist(node):
             break
         out.append(payload["head"])
         cur = payload["tail"]
+    if isinstance(cur, _WireItems):
+        out.extend(reversed(cur))
     return out
 
 

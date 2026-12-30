@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-from native_vm_artifact import (EmitterRejection, artifact_bytes, artifact_digest,
+from native_vm_artifact import (EmitterRejection, _WireItems, artifact_bytes, artifact_digest,
                                 package_native_vm_artifact, write_artifact)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -111,6 +111,35 @@ def decode(node):
     if "disc" in node and node.keys() <= {"disc", "payload"}:
         return {"$v": int(node["disc"]), "$p": node.get("payload", {})}
     return node
+
+
+def read_wire(path):
+    """Decode the private, read-only input to VM packaging in one pass."""
+    empty = {"$v": 0, "$p": {}}
+    values = {}
+
+    def compact(node):
+        # JSON supplies separate objects, with every tail decoded first.
+        # Only the exact empty constructor starts a packed list. Never
+        # append to the shared empty value or reinterpret ordinary arrays.
+        if len(node) == 1:
+            if node.get("disc") == 0:
+                return empty
+            index = node.get("value")
+            if type(index) is int and 0 <= index < 4096:
+                return values.setdefault(index, node)
+        if len(node) == 2 and node.get("disc") == 1:
+            payload = node.get("payload")
+            if isinstance(payload, dict) and len(payload) == 2 and "head" in payload:
+                tail = payload.get("tail")
+                if tail is empty:
+                    tail = _WireItems()
+                if isinstance(tail, _WireItems):
+                    tail.append(payload["head"])
+                    return tail
+        return decode(node)
+
+    return json.loads(path.read_text(encoding="utf-8"), object_hook=compact)["value"]
 
 
 def check_decimal_lineage(producer):
@@ -282,7 +311,7 @@ def _compile_snapshot(sources, target, binary, vm, output, entry, producer_ident
         request, result = folder / "input", folder / "result"
         request.write_bytes(payload)
         _run_compiler(exe, request, result, compile_timeout)
-        wire = json.loads(result.read_bytes(), object_hook=decode)["value"]
+        wire = read_wire(result)
         artifact = package_native_vm_artifact(
             wire, sources[-1][1], retain_ssa=retain_ssa, allow_multi_module=True, closure_source_digests=closure,
             producer_identity=producer_identity, test_declaration=test_declaration,

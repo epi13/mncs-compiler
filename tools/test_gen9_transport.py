@@ -15,6 +15,40 @@ SOURCE = b"mncs 0.18; module example.native; fn value() -> (r: u64) { return 42;
 
 
 class NativeTransport(unittest.TestCase):
+    def test_compact_wire(self):
+        import json
+        from native_vm_artifact import flist
+
+        def linked(rows):
+            node = {"disc": 0}
+            for head in reversed(rows):
+                node = {"disc": 1, "payload": {"head": head, "tail": node}}
+            return node
+
+        left = linked([{"value": i} for i in range(128)])
+        right = linked([{"value": i} for i in (4096, 0, 4095, 0)])
+        other = {"disc": 1, "payload": {"head": 5, "tail": left, "more": True}}
+        raw = {"nested": linked([left, linked([]), right]), "mixed": other,
+               "term": {"disc": 1, "payload": {"value": 9}},
+               "bytes": [1, 2, 3], "flag": {"value": False}}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "wire"
+            path.write_text(json.dumps({"value": raw}))
+            before = json.loads(path.read_bytes(), object_hook=gen9.decode)["value"]
+            after = gen9.read_wire(path)
+            self.assertEqual([flist(item) for item in flist(after["nested"])],
+                             [flist(item) for item in flist(before["nested"])])
+            self.assertEqual(flist(after["mixed"]), flist(before["mixed"]))
+            self.assertTrue(after["mixed"]["$p"]["more"])
+            self.assertEqual(after["term"], before["term"])
+            self.assertEqual(after["bytes"], [1, 2, 3])
+            self.assertEqual(flist(after["bytes"]), [])
+            self.assertIs(after["flag"]["value"], False)
+            self.assertIsNot(after["nested"][0], after["nested"][-1])
+            path.write_bytes(path.read_bytes()[:-1])
+            with self.assertRaises(json.JSONDecodeError):
+                gen9.read_wire(path)
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux bootstrap slots")
     def test_producer_slot(self):
         import fcntl

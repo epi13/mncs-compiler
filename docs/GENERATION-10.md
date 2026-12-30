@@ -313,6 +313,46 @@ it has rebuilt the decoder. It then regenerates all 40 tools with
 the normal backend. Each executable and the complete receipt must match
 the cold run. The producer ELF and the VM remain prerequisites.
 
+### Compiler output memory
+
+The snapshot driver reads native UTF-8 output directly into text. The JSON
+object hook builds linked sequences in reverse order as each tail completes.
+VM packaging reads them in source order through `flist`. Only the private
+packaging path shares empty constructors and small value records within a
+single request. The public `decode` hook still exposes individual nodes.
+
+On Linux the Gen-9 compiler produced 140,188,404 bytes for the divmod
+closure (31,596 blocks and 84,756 instructions). In separate Python
+processes the former decoder peaked at 977,484 KiB RSS and the packed
+decoder at 534,620 KiB. These measurements cover decoding alone. Native
+producer memory and the VM admission process are separate.
+
+To compare both paths using a cold build from the preceding section,
+run the following from the compiler root.
+
+```sh
+PYTHONPATH=tools python3 -B - "$work/cold/full" "$work/request" <<'PY'
+from pathlib import Path
+import sys, bootstrap_gen9, bootstrap_gen10, gen9
+full, request = map(Path, sys.argv[1:])
+_, sources, parent, _, _ = bootstrap_gen10.inputs()
+with bootstrap_gen9.use_transport(full / "renewed"):
+    request.write_bytes(gen9.project_bytes(sources, parent["target"]))
+PY
+"$work/cold/full/gen9.elf" "$work/request" "$work/response"
+for mode in original compact; do
+  PYTHONPATH=tools python3 -B - "$mode" "$work/response" <<'PY'
+import json, resource, sys, gen9
+from pathlib import Path
+path = Path(sys.argv[2])
+wire = (gen9.read_wire(path) if sys.argv[1] == "compact" else
+        json.loads(path.read_bytes(), object_hook=gen9.decode)["value"])
+print(sys.argv[1], resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+      wire["block_count"], wire["instruction_count"])
+PY
+done
+```
+
 ### Binary64 helper renewal
 
 The subnormal and provider-stack producers emit four additional exact
