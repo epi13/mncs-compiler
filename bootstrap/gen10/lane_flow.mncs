@@ -1,0 +1,75 @@
+mncs 0.16;
+module proofs.lane_flow;
+
+fn guarded(i: u64, x: f64) -> (result: f64) {
+    let v: vec<f64, 4> = vector(1.0, 2.0, x, x);
+    if i < 2 { return extract_lane(v, i) * 2.0; } else {}
+    return 0.0;
+}
+
+fn wider(i: u64, x: f64) -> (result: f64) {
+    let v: vec<f64, 4> = vector(1.0, 2.0, x, x);
+    if i < 3 { return extract_lane(v, i) * 2.0; } else {}
+    return 0.0;
+}
+
+fn joined(i: u64) -> (result: f64) {
+    let v: vec<f64, 4> = splat(2.0);
+    if i < 2 {} else {}
+    return reduce_sum_checked(v);
+}
+
+fn carried(x: f64) -> (result: f64) {
+    let v: vec<f64, 4> = splat(2.0);
+    iterate k up_to 4 carrying w: vec<f64, 4> = v {
+        next w = replace_lane(w, 0, x);
+    }
+    return extract_lane(w, 2) * 2.0;
+}
+
+fn clobbered(x: f64) -> (result: f64) {
+    let v: vec<f64, 4> = splat(2.0);
+    iterate k up_to 4 carrying w: vec<f64, 4> = v {
+        next w = replace_lane(w, 0, x);
+    }
+    return extract_lane(w, 0) * 2.0;
+}
+
+fn changing() -> (result: f64) {
+    let v: vec<f64, 4> = splat(1.0);
+    iterate k up_to 4 carrying w: vec<f64, 4> = v {
+        next w = replace_lane(w, 1, 1.0e308);
+    }
+    return extract_lane(w, 1) * 2.0;
+}
+
+fn finite_change() -> (result: f64) {
+    let v: vec<f64, 4> = splat(1.0);
+    iterate k up_to 4 carrying w: vec<f64, 4> = v {
+        next w = replace_lane(w, 1, 3.0);
+    }
+    return extract_lane(w, 1) * 2.0;
+}
+
+fn growing() -> (result: f64) {
+    let v: vec<f64, 4> = splat(1.0);
+    iterate k up_to 1024 carrying w: vec<f64, 4> = v {
+        next w = replace_lane(w, 1, extract_lane(w, 1) * 2.0);
+    }
+    return extract_lane(w, 1);
+}
+
+fn opaque(v: vec<f64, 4>) -> (result: f64) {
+    let a: vec<f64, 4> = splat(1.0);
+    iterate k up_to 2 carrying w: vec<f64, 4> = a {
+        next w = v;
+    }
+    return extract_lane(w, 1) * 2.0;
+}
+
+fn from_lane(i: u64) -> (result: f64) {
+    let v: vec<f64, 4> = vector(1.0, 2.0, 3.0, 4.0);
+    let x: f64 = extract_lane(v, i & 3);
+    if i == 0 { return 0.0; } else {}
+    return x * 2.0;
+}

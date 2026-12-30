@@ -1,0 +1,175 @@
+--- a/crates/mncs-model/src/obligations.rs
++++ b/crates/mncs-model/src/obligations.rs
+@@ -298,9 +298,9 @@
+                     counted_limits(body, &body_ranges, &paths)
+                 } else {
+                     BTreeMap::new()
+                 };
+-                let mut entries = float_entries(body, false);
++                let (mut entries, mut lane_entries) = float_entries(body, &body_ranges, false);
+                 let mut step_guards = BTreeMap::new();
+                 if unique_loop_values {
+                     counted_float_entries(body, &mut entries, &mut step_guards);
+                 }
+@@ -318,9 +318,9 @@
+                     // Only earlier operations on this block visit have necessarily
+                     // completed. Never carry this table around a loop or across a join.
+                     let mut selections = IntegerSelections::default();
+                     let mut checked_floats = BTreeMap::new();
+-                    let mut vectors = BTreeMap::new();
++                    let mut vectors = lane_entries.remove(&block.id).unwrap_or_default();
+                     for (operation_index, operation) in block.operations.iter().enumerate() {
+                         selections.observe(operation, body_ranges);
+                         let repeated = repeated_float_inputs(
+                             body, block, operation_index, operation, &mut floats, &parameter_fields, namespace, &function.name,
+@@ -3020,9 +3020,13 @@
+ // Expanding recurrences and deep graphs fall back to block-local analysis.
+ // If growing recurrences prevent convergence, restart from scratch with
+ // unknown header inputs. Keep every edge, including backedges and bypasses.
+ // No provisional range from the abandoned pass reaches a proof.
+-fn float_entries(body: &crate::FunctionBody, widen: bool) -> BTreeMap<String, FloatFacts> {
++fn float_entries(
++    body: &crate::FunctionBody,
++    ranges: &IntegerRanges,
++    widen: bool,
++) -> (BTreeMap<String, FloatFacts>, BTreeMap<String, LaneFacts>) {
+     use crate::BodyTerminator::*;
+     if body.blocks.len() < 2
+         || !body
+             .blocks
+@@ -3030,23 +3034,27 @@
+             .flat_map(|b| &b.operations)
+             .any(|op| matches!(op.kind, BodyOperationKind::FloatConstant { .. } | BodyOperationKind::FloatCompare { .. } | BodyOperationKind::FloatIntrinsic { .. } | BodyOperationKind::Float { .. }))
+         || !unique_body_names(body)
+     {
+-        return BTreeMap::new();
++        return Default::default();
+     }
+     let blocks: BTreeMap<_, _> = body.blocks.iter().map(|b| (b.id.as_str(), b)).collect();
+     let headers: BTreeSet<_> = body.bounded_iterations.iter().map(|it| &it.header).collect();
+     let mut entries = BTreeMap::from([(body.entry.clone(), FloatFacts::new())]);
++    let mut lanes = BTreeMap::from([(body.entry.clone(), LaneFacts::new())]);
+     for _ in 0..16 {
++        let mut next_lanes = lanes.clone();
+         let mut next = entries.clone();
+         for (id, input) in &entries {
+             let Some(block) = blocks.get(id.as_str()) else {
+                 continue;
+             };
+             let mut facts = input.clone();
++            let mut vectors = lanes[id].clone();
+             let mut guards = FloatGuards::default();
+             for op in &block.operations {
+                 update_float_facts(op, &mut facts, &mut guards);
++                track_float_lanes(op, ranges, &mut facts, &mut vectors);
+             }
+             let mut send = |target: &String, args: &[String], guard: Option<(&String, bool)>| {
+                 let Some(dest) = blocks.get(target.as_str()) else {
+                     return;
+@@ -3083,8 +3091,29 @@
+                 }
+                 if widen && headers.contains(target) {
+                     incoming.clear();
+                 }
++                // Bind vector arguments from the unmodified predecessor.
++                // An unknown argument overwrites any previous loop binding.
++                let mut carried = vectors.clone();
++                for (id, param) in args.iter().zip(&dest.parameters) {
++                    carried.remove(&param.id);
++                    if let Some(value) = vectors.get(id) {
++                        carried.insert(param.id.clone(), value.clone());
++                    }
++                }
++                for param in dest.parameters.iter().skip(args.len()) {
++                    carried.remove(&param.id);
++                }
++                // Bound the fixed-point state independently of local tracking.
++                if (widen && headers.contains(target)) || carried.len() > 64
++                    || carried.values().map(Vec::len).sum::<usize>() > 256
++                {
++                    carried.clear();
++                }
++                next_lanes.entry(target.clone())
++                    .and_modify(|old| join_lanes(old, &carried))
++                    .or_insert(carried);
+                 next.entry(target.clone())
+                     .and_modify(|old| {
+                         old.retain(|id, r| {
+                             if let Some(other) = incoming.get(id) {
+@@ -3111,17 +3140,18 @@
+                 }
+                 _ => {}
+             }
+         }
+-        if next == entries {
+-            return entries;
++        if next == entries && next_lanes == lanes {
++            return (entries, lanes);
+         }
+         entries = next;
++        lanes = next_lanes;
+     }
+     if !widen && !headers.is_empty() {
+-        return float_entries(body, true);
+-    }
+-    BTreeMap::new()
++        return float_entries(body, ranges, true);
++    }
++    Default::default()
+ }
+
+ fn float_interval(operator: &str, a: FloatRange, b: FloatRange) -> Option<FloatRange> {
+     endpoint_bounds(operator, a, b, binary64)
+@@ -3646,18 +3676,36 @@
+     // Do not manufacture an empty fact when no normal return is possible.
+     if result == FloatSet::default() { input } else { result }
+ }
+
+-// Only this visit to a block contributes vectors. Snapshot immutable lanes,
+-// including unknowns, so a replacement never refines its original vector.
+-fn track_float_lanes<'a>(
+-    op: &'a crate::BodyOperation,
++type LaneFacts = BTreeMap<String, Vec<Option<FloatSet>>>;
++
++// Retain each lane only if every incoming edge supplies a finite range.
++// A missing vector or a mismatched width cannot justify any of its lanes.
++fn join_lanes(old: &mut LaneFacts, incoming: &LaneFacts) {
++    old.retain(|id, values| {
++        let Some(other) = incoming.get(id) else { return false };
++        if values.len() != other.len() { return false; }
++        for (value, next) in values.iter_mut().zip(other) {
++            *value = value.zip(*next).map(|(a, b)| a.join(b));
++        }
++        values.iter().any(Option::is_some)
++    });
++}
++
++// Snapshot immutable lanes. A replacement never refines its original vector.
++fn track_float_lanes(
++    op: &crate::BodyOperation,
+     ranges: &IntegerRanges,
+     facts: &mut FloatFacts,
+-    vectors: &mut BTreeMap<&'a str, Vec<Option<FloatSet>>>,
++    vectors: &mut LaneFacts,
+ ) {
+     use BodyOperationKind::*;
+     let [out] = op.results.as_slice() else { return };
++    // Re-execution can replace a previously known vector with an opaque one.
++    if matches!(out.ty, crate::BodyType::Vector { .. }) {
++        vectors.remove(&out.id);
++    }
+     let (element, lanes) = match &op.kind {
+         VectorConstruct { element_type, lanes } | VectorSplat { element_type, lanes }
+         | VectorExtract { element_type, lanes, .. } | VectorReplace { element_type, lanes, .. } =>
+             (element_type, *lanes),
+@@ -3717,9 +3765,9 @@
+         _ => return,
+     };
+     if result.iter().any(Option::is_some) {
+         if vectors.len() == 64 { vectors.clear(); }
+-        vectors.insert(&out.id, result);
++        vectors.insert(out.id.clone(), result);
+     }
+ }
+
+ fn update_float_facts<'a>(

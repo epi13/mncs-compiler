@@ -205,3 +205,59 @@ with tempfile.TemporaryDirectory() as tmp:
         lane("blend", [mask], real(12 - 2 * bits.bit_count()))
         lane("bad_blend", [mask, huge], real(2) if bits & 1 else None)
     run(source, tests)
+
+    source = Path(__file__).with_name("lane_flow.mncs")
+    rows = json.loads(subprocess.check_output([sys.argv[1], "obligations", source],
+                                              timeout=60))["obligations"]
+    expected = Counter()
+    for fn in ("guarded", "from_lane", "finite_change", "carried", "joined"):
+        expected[fn, "PASS"] = 3 if fn == "joined" else 1
+    for fn in ("wider", "clobbered", "changing", "growing", "opaque"):
+        expected[fn, "UNKNOWN"] = 1
+    actual = Counter((r["subject"].split("::")[1], r["status"]) for r in rows
+                     if ":float-finite:" in r["identity"])
+    if expected != actual:
+        raise SystemExit((expected - actual, actual - expected))
+    verified = subprocess.run([sys.argv[1], "verify", source], capture_output=True, timeout=60)
+    if verified.returncode != 1 or Counter((r["obligation"], r["status"]) for r in json.loads(
+            verified.stdout)) != Counter((r["identity"], r["status"]) for r in rows):
+        raise SystemExit("Cross-block verification disagrees with obligations")
+    tests = []
+
+    def flow(fn, args, answer=None):
+        item = case(f"{fn}_{len(tests)}", fn, args, answer, module="proofs.lane_flow")
+        item["request"]["step_budget"] = 131072
+        tests.append(item)
+
+    for i in (0, 1, 2, 3, 4, 2**64 - 1):
+        arg = index(i)
+        flow("guarded", [arg, huge], real(2 * (i + 1) if i < 2 else 0))
+        flow("wider", [arg, huge], None if i == 2 else real(2 * (i + 1) if i < 2 else 0))
+        flow("joined", [arg], real(8))
+        flow("from_lane", [arg], real(2 * (1 + i % 4) if i else 0))
+    flow("carried", [huge], real(4))
+    flow("clobbered", [huge])
+    flow("clobbered", [real(3)], real(6))
+    flow("finite_change", [], real(6))
+    flow("changing", [])
+    flow("growing", [])
+    flow("opaque", [vector([1, sys.float_info.max, 1, 1])])
+    flow("opaque", [vector([1, 3, 1, 1])], real(6))
+    run(source, tests)
+
+    # 4 x 64 lanes fit the edge budget. One additional lane must
+    # discard the facts rather than leave a partial predecessor state.
+    for count, status in ((4, "PASS"), (5, "UNKNOWN")):
+        body = ["mncs 0.16;", "module proofs.capacity;",
+                "fn capacity(p: bool) -> (result: f64) {"]
+        for i in range(count):
+            width = 64 if i < 4 else 1
+            body.append(f"    let v{i}: vec<f64, {width}> = splat(1.0);")
+        body.extend(["    if p { return 0.0; } else {}",
+                     "    return extract_lane(v0, 0) * 2.0;", "}"])
+        cap = root / "capacity.mncs"
+        cap.write_text("\n".join(body))
+        rows = json.loads(subprocess.check_output([sys.argv[1], "obligations", cap],
+                                                  timeout=60))["obligations"]
+        if [r["status"] for r in rows if ":float-finite:" in r["identity"]] != [status]:
+            raise SystemExit((count, rows))
