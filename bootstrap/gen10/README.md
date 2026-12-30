@@ -902,6 +902,15 @@ no tighter input bound. The argument reader uses round-trip JSON number
 parsing so the decimal for half the largest finite binary64 stays distinct
 from the next larger number, whose double overflows.
 
+A [checked unsigned operation](checked-index.patch) can prove a later
+array access in the same block. For example, a successful `u64` product
+`x * 2305843009213693952` implies `x <= 7`. The access `a[x]` then fits
+an eight-element array. Addition uses the remaining headroom and
+`limit - x` establishes `x <= limit`. The proof records the earlier
+operation and any intervening inequalities. It requires an exact array
+length and preserves the original arithmetic trap. Run
+`python3 check_checked_index.py /path/to/mncs` for the boundary cases.
+
 A [successful division](surviving-divisor.patch) can also establish a
 lower bound on the divisor magnitude. After `4.0 / x` succeeds, `2.0 / x`
 is finite, while `8.0 / x` still needs a check. The compiler searches for

@@ -1,0 +1,44 @@
+--- a/crates/mncs-model/src/obligations.rs
++++ b/crates/mncs-model/src/obligations.rs
+@@ -5702,8 +5702,41 @@
+         }
+         Some(dependencies)
+     };
+     if !view {
++        // A completed checked operation constrains its operands, even
++        // when its result is unused. Only exact lengths give a lower
++        // bound here. Keep the arithmetic check as a proof dependency.
++        if let crate::SequenceBound::Exact(len) = bound {
++            let max = i128::from(u64::MAX);
++            for prior in &use_block.operations[..operation_index] {
++                let (Integer { operator, operand_type, intent }, [x, y], [out]) =
++                    (&prior.kind, prior.operands.as_slice(), prior.results.as_slice()) else { continue };
++                if operand_type.signed || operand_type.bits != 64 || !is_unsigned_u64(&out.ty)
++                    || !matches!(intent, crate::ArithmeticIntent::Checked | crate::ArithmeticIntent::Trapping)
++                {
++                    continue;
++                }
++                let limit = |other: &String, right: bool| {
++                    let &(lo, hi) = ranges.get(other)?;
++                    if lo < 0 || lo > hi || hi > max { return None; }
++                    match operator.as_str() {
++                        "mul" if lo > 0 => Some(max / lo),
++                        "add" => Some(max - lo),
++                        "sub" if right => Some(hi),
++                        _ => None,
++                    }
++                };
++                for (factor, other, right) in [(x, y, false), (y, x, true)] {
++                    if limit(other, right).is_some_and(|upper| upper < i128::from(*len)) {
++                        if let Some(mut path) = local_order(factor) {
++                            path.push(prior.identity(namespace, function, &use_block.id));
++                            return Some(path);
++                        }
++                    }
++                }
++            }
++        }
+         let mut witness: Option<(i128, &crate::BodyOperation)> = None;
+         // The earlier instruction must have succeeded on this visit to
+         // the block. A view capacity only bounds its length from above,
+         // so a different destination must have an exact length.

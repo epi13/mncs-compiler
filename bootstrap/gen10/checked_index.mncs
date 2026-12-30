@@ -1,0 +1,63 @@
+mncs 0.13;
+module proofs.checked_index;
+
+fn product(x: u64, y: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let checked: u64 = x * 2305843009213693952;
+    return a[x];
+}
+
+fn reverse(x: u64, y: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let checked: u64 = 2305843009213693952 * x;
+    return a[x];
+}
+
+fn sum(x: u64, y: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let checked: u64 = 18446744073709551608 + x;
+    return a[x];
+}
+
+fn difference(x: u64, y: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let checked: u64 = 7 - x;
+    return a[x];
+}
+
+fn chain(x: u64, y: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let checked: u64 = 7 - x;
+    return a[x & 15];
+}
+
+fn small_factor(x: u64, y: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let checked: u64 = x * 2305843009213693951;
+    return a[x];
+}
+
+fn zero_possible(x: u64, y: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let checked: u64 = x * (y & 1);
+    return a[x];
+}
+
+fn other(x: u64, y: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let checked: u64 = 7 - y;
+    return a[x];
+}
+
+fn wrong_side(x: u64, y: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let checked: u64 = x - 7;
+    return a[x];
+}
+
+fn earlier(x: u64, y: u64) -> (result: u64) {
+    let a: [u64; 8] = [10,11,12,13,14,15,16,17];
+    let value: u64 = a[x];
+    let checked: u64 = 7 - x;
+    return value;
+}

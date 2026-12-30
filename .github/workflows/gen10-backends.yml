@@ -187,6 +187,8 @@ jobs:
         run: python3 compiler/bootstrap/gen10/check_guard_audit.py bootstrap/target/debug/mncs
       - name: Compare bounded grid lookup with all-pairs neighborhoods
         run: python3 compiler/bootstrap/gen10/check_grid.py bootstrap/target/debug/mncs
+      - name: Verify exact bounds after checked unsigned arithmetic
+        run: python3 compiler/bootstrap/gen10/check_checked_index.py bootstrap/target/debug/mncs
       - name: Verify shared selection arithmetic and downstream bounds
         run: python3 compiler/bootstrap/gen10/check_proof_joins.py bootstrap/target/debug/mncs
       - name: Verify finite guards, subnormal arithmetic and square bounds
