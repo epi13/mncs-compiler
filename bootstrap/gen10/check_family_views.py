@@ -1,4 +1,5 @@
 """Execute Store P1-012/013, P2-002/003 and Web P-002 on each Gen-10 backend."""
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -25,15 +26,17 @@ def case(module, fn, args, answer, width=None):
     return request, [answer]
 
 
-def execute(source, tests):
+def execute(source, tests, *, crypto=False):
     corpus = root / (source.stem + ".json")
     cases = [dict(id=key, request=request, expected_status="returned", expected=answer)
              for key, (request, answer) in tests.items()]
     corpus.write_text(json.dumps(dict(schema_version="0.2", name=source.stem, cases=cases)))
-    for backend in ("mncs-research-bytecode", "mncs-c11", "mncs-llvm-ir",
-                    "mncs-cranelift", "mncs-portable-wasm-mvp"):
+    backends = ("mncs-research-bytecode", "mncs-c11", "mncs-llvm-ir",
+                    "mncs-cranelift", "mncs-portable-wasm-mvp")
+    for backend in backends[:1] if crypto else backends:
         report = json.loads(subprocess.check_output([
             cli, "experiment", "run", source, "--backend", backend, "--corpus", corpus,
+            *(["--grant-crypto", "store_chunk"] if crypto else []),
             "--output-dir", root / backend / source.stem,
         ], timeout=300))
         pending = tests.copy()
@@ -99,3 +102,97 @@ with tempfile.TemporaryDirectory() as tmp:
                     tests[key] = case(module, fn, [data(values), number(length)], answer, width)
     source.write_text(text)
     execute(source, tests)
+
+    module = "proof.tail"
+    source = root / "tail.mncs"
+    text = Path(__file__).with_name("store_tail.mncs").read_text()
+    predicate, = re.findall(r"^fn tail_ok<.*?^\}", Path(__file__).with_name("store_views.mncs").read_text(),
+                            re.M | re.S)
+    text += "\n" + predicate + "\n"
+    tests, granted = {}, {}
+    for n in (4, 8, 16, 32):
+        for fn in ("frame", "payload"):
+            original, = re.findall(rf"^fn {fn}{n}\(.*?^\}}", chunk, re.M | re.S)
+            text += "\n" + original + "\n"
+        for label, raw in (("empty", bytes(n)), ("mixed", bytes(range(256 - n, 256)))):
+            key = f"{n}-{label}"
+            encoded = bytes([67, 1, 0, n]) + raw
+            for fn, arg, answer in (("frame", raw, encoded), ("payload", encoded, raw)):
+                tests[f"{fn}-{key}"] = case(module, fn, [data(arg)], data(answer), len(arg))
+                tests[f"original-{fn}-{key}"] = case(module, fn + str(n), [data(arg)], data(answer))
+            granted[f"padding-{key}"] = case(module, "tail_ok", [data(raw), number(n - 1)],
+                                             {"boolean": {"value": raw[-1] == 0}}, n)
+            digest = hashlib.sha256(encoded).digest()
+            granted[f"digest-{key}"] = case(module, "digest", [data(raw)], data(digest), n)
+            for pos in (None, 0, 1, 2, 3, n + 3):
+                candidate = bytearray(encoded)
+                if pos is not None:
+                    candidate[pos] ^= 1
+                # A matching digest must not excuse a malformed header.
+                expected = hashlib.sha256(candidate).digest() if pos in (0, 1, 2, 3) else digest
+                granted[f"verify-{key}-{pos}"] = case(
+                    module, "verify_frame", [data(candidate), data(expected)],
+                    {"boolean": {"value": pos is None}}, len(candidate))
+    source.write_text(text)
+    execute(source, tests)
+    identity = (Path(store) / "src/store/identity.mncs").read_text()
+    matches, = re.findall(r"^fn digest_matches\(.*?^\}", identity, re.M | re.S)
+    for n in (4, 8, 16, 32):
+        for fn in ("digest", "verify", "verify_frame", "tail_ok"):
+            original, = re.findall(rf"^fn {fn}{n}\(.*?^\}}", chunk, re.M | re.S)
+            text += "\n" + original.replace("store.identity.digest_matches", "digest_matches") + "\n"
+    for key, (request, answer) in list(granted.items()):
+        fn = request["target"]["function"]
+        n = int(key.split("-")[1])
+        granted["original-" + key] = case(module, fn + str(n), request["arguments"], answer[0])
+    source = root / "tail_digest.mncs"
+    source.write_text(text + "\n" + matches + "\n" + Path(__file__).with_name("store_tail_digest.mncs.inc").read_text())
+    granted.update(tests)
+    execute(source, granted, crypto=True)
+
+    # Run the identical successful requests again without authority.
+    denied = root / "denied.json"
+    keys = ["digest-4-mixed", "verify-32-mixed-None"]
+    denied.write_text(json.dumps(dict(schema_version="0.2", name="denied", cases=[
+        dict(id=key, request=granted[key][0], expected_status="returned", expected=granted[key][1])
+        for key in keys
+    ])))
+    result = subprocess.run([
+        cli, "experiment", "run", source, "--backend", "mncs-research-bytecode",
+        "--corpus", denied, "--output-dir", root / "denied",
+    ], capture_output=True, timeout=120)
+    rows = json.loads(result.stdout)["cases"]
+    if result.returncode != 1 or sorted(r["case_id"] for r in rows) != keys:
+        raise SystemExit(("unexpected ungranted report", result.returncode, rows))
+    for row in rows:
+        if row["status"] != "unsupported" or row["returned"] or "matching grant" not in row["failure_reason"]:
+            raise SystemExit(("expected grant refusal", row))
+    print("Verified digest and verification require explicit authority")
+
+    # Native admission is per entry. An unsupported effect must not poison
+    # the pure sibling, and a future provider must return the exact bytes.
+    keys = ["padding-4-mixed", "digest-4-mixed", "verify-4-mixed-None"]
+    mixed = root / "mixed.json"
+    mixed.write_text(json.dumps(dict(schema_version="0.2", name="mixed", cases=[
+        dict(id=key, request=granted[key][0], expected_status="returned", expected=granted[key][1])
+        for key in keys
+    ])))
+    for backend in ("mncs-c11", "mncs-llvm-ir", "mncs-cranelift", "mncs-portable-wasm-mvp"):
+        proc = subprocess.run([
+            cli, "experiment", "run", source, "--backend", backend, "--corpus", mixed,
+            "--grant-crypto", "store_chunk", "--output-dir", root / backend / "mixed",
+        ], capture_output=True, timeout=300)
+        report = json.loads(proc.stdout)
+        rows = report["cases"]
+        if report["backend"]["name"] != backend or sorted(r["case_id"] for r in rows) != sorted(keys):
+            raise SystemExit(("unexpected mixed report", backend))
+        unsupported = []
+        for row in rows:
+            key = row["case_id"]
+            if row["status"] == "unsupported" and key != keys[0] and not row["returned"]:
+                unsupported.append(key)
+            elif row["status"] != "returned" or row["returned"] != granted[key][1]:
+                raise SystemExit((backend, key, row["status"], row["returned"]))
+        if proc.returncode != int(bool(unsupported)):
+            raise SystemExit((backend, proc.returncode, unsupported))
+        print(backend, "mixed module unsupported entries", unsupported)

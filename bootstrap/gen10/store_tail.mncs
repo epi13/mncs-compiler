@@ -1,0 +1,15 @@
+mncs 0.16;
+module proof.tail;
+
+fn frame<W: Nat>(payload: [byte; W]) -> (result: [byte; up_to 36]) {
+    let blank: [byte; 36] = [0; 36];
+    let tag: [byte; 36] = replace(blank, 0, 67);
+    let version: [byte; 36] = replace(tag, 1, 1);
+    let header: [byte; 36] = replace(version, 3, payload.len as byte);
+    let bytes: [byte; 36] = copy_span(header, 4, payload, 0, payload.len);
+    return bytes[0..payload.len + 4];
+}
+
+fn payload<F: Nat>(bytes: [byte; F]) -> (result: [byte; up_to 32]) {
+    return bytes[4..bytes.len];
+}

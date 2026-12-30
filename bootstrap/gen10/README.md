@@ -1658,7 +1658,7 @@ Run the following from the compiler root with Store at
 python3 bootstrap/gen10/check_family_views.py /path/to/mncs /path/to/mncs-store /path/to/mncs-web
 ```
 
-The release build of compiler `eac0874` passed 320 cases per backend on
+The release build of compiler `eac0874` passed 352 cases per backend on
 research bytecode, C11, LLVM IR, Cranelift and portable WASM MVP. The
 Commons identifiers below refer to the records at `23c2121`.
 
@@ -1670,9 +1670,26 @@ Commons identifiers below refer to the records at `23c2121`.
 | Store P1-013 | MNCS-LANG-5B2AD8F659B6 | The host requests a Nat argument of eight and observes live lengths zero through eight. |
 | Store P2-003 | MNCS-LANG-ECDA8EDB6183 | One host-instantiated tail predicate and four original Store predicates agree with the padding oracle for widths 4, 8, 16 and 32. |
 
-The checker extracts six functions from Store into a temporary Profile 0.16
-module. The Profile 0.13 control still rejects widening at all three call
-sites with MNE117 and MNE133. These results qualify the newer profile for
-the tested calls. Store's own profile, boundary functions and host dispatch
-remain unchanged. The test covers tail validation only, leaving frame,
-digest, verification and payload projection for separate qualification.
+The Profile 0.13 control still rejects widening at all three call sites
+with MNE117 and MNE133. The checker extracts Store functions into temporary
+Profile 0.16 modules. Store's profile and host dispatch remain unchanged.
+
+The [generic tail fixture](store_tail.mncs) accepts the payload width for
+framing and the encoded length for projection. It uses a 36-byte workspace
+and returns live views. The four supported payload widths are caller inputs.
+The gate compares all frame and payload bytes with Store's exact-array
+functions and an independent encoding for zero-filled and high-byte inputs.
+
+The [digest and verification functions](store_tail_digest.mncs.inc) join
+that fixture and the generic padding predicate in one module. With
+`--grant-crypto store_chunk`, research bytecode passed 160 cases across
+all five operations, including Store's original width-specific counterparts.
+The checker binds Store's digest comparison locally and checks SHA-256
+against Python hashlib. A modified tag, version, reserved byte or length
+must fail even with a matching digest. A changed payload must fail with
+the old digest. Both ungranted calls were refused.
+
+C11, LLVM IR, Cranelift and portable WASM MVP executed the padding predicate
+in the mixed module but reported digest and verification as unsupported.
+The gate accepts future support only with exact results. Native crypto
+HostCall lowering and Store's retirement of its dispatch table remain open.
