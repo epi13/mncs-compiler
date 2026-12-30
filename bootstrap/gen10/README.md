@@ -514,6 +514,14 @@ Repeated uses of one SSA value preserve their correlation. Subtracting
 a value from itself gives zero. Division by itself gives one and remainder
 gives zero only when the range excludes zero.
 
+Checked and trapping integer addition, subtraction and multiplication up to
+64 bits can use selections controlled by one Boolean within the same block.
+Both matching pairs must fit the destination type before the compiler uses
+their combined range for later operations. For example, adding
+`select(p, 7, 0)` and `select(p, 0, 7)` always gives seven, which fits an
+eight-element array. Independent conditions can produce fourteen and retain
+the index check. Run `check_proof_joins.py CLI` to exercise both paths.
+
 ### Guarded sequence access
 
 The Stage-0 obligation pass can use a comparison on a mandatory control
