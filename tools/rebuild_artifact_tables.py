@@ -74,7 +74,17 @@ def recover(seed, vm, parents, output):
     return _recover(seed, vm, parents, output)
 
 
-def _recover(seed, vm, parents, output):
+def recover_provider_types(seed, vm, parents, output):
+    if output.exists():
+        raise FileExistsError(output)
+    if gen9.digest(seed.read_bytes()) not in (gen9.SUBNORMAL_SHA256, gen9.PROVIDER_STACK_SHA256):
+        raise ValueError("expected subnormal or provider-stack compiler")
+    if gen9.digest(vm.read_bytes()) != json.loads(gen9.PAGED.read_bytes())["vm_sha256"]:
+        raise ValueError("expected pinned VM")
+    return _recover(seed, vm, parents, output, provider_types=True)
+
+
+def _recover(seed, vm, parents, output, *, provider_types=False):
     transport = bootstrap._SourceTransport(parents, bootstrap.SOURCE_PARENTS + TABLES)
     records = {name: {} for name in TABLES}
 
@@ -101,7 +111,16 @@ def _recover(seed, vm, parents, output):
                         raise ValueError("rebuilt helper mismatch for " + name)
     finally:
         bootstrap._renewed.reset(token)
-    products = pinned_products(records)
+    if provider_types:
+        known = bootstrap._plan_bootstrap()["artifact_type"]
+        extra = {k: v for k, v in records["artifact_type"].items() if k not in known}
+        data = encode("artifact_type", extra).encode("ascii")
+        if gen9.digest(data) != bootstrap.PROVIDER_TYPE_PIN:
+            raise ValueError("recovered provider type catalogue drift")
+        products = {"provider_type": data}
+        records = {"provider_type": extra}
+    else:
+        products = pinned_products(records)
     output.mkdir()
     for name, data in products.items():
         with (output / (name + ".json")).open("xb") as stream:
@@ -157,6 +176,7 @@ def recover_cold_types(seed, vm, parents, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--provider-types", action="store_true", help="recover binary64 sequence encodings using 15 helpers")
     modes.add_argument("--cold-types", action="store_true", help="recover the Gen 9 type extension with 29 helpers and a source-built digest")
     modes.add_argument("--from-archives", action="store_true", help="derive helpers in a private directory")
     parser.add_argument("seed", type=Path)
@@ -167,4 +187,6 @@ if __name__ == "__main__":
     if args.from_archives == (args.parents is not None):
         parser.error("supply either a parent directory or --from-archives")
     action = recover_cold_types if args.cold_types else recover
+    if args.provider_types:
+        action = recover_provider_types
     action(args.seed, args.vm, args.parents, args.output)

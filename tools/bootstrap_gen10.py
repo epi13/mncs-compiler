@@ -75,11 +75,6 @@ def materialize(vm, work, vm_digest, parent):
     return seed
 
 
-def prepare(vm, work, vm_digest, old, parent):
-    seed = materialize(vm, work, vm_digest, parent)
-    return stage(work / "divmod", seed, vm, old, parent)
-
-
 def finish(vm, work, vm_digest, first, current, expected):
     compact = expected["elf_sha256"] == gen9.PROVIDER_STACK_SHA256
     variant = "provider-stack" if compact else "subnormal"
@@ -156,20 +151,28 @@ class ColdCycles:
 
 
 def build_paged(vm, work):
+    _build(vm, work, paged=True)
+
+
+def build(vm, work, provider_stack=False):
+    _build(vm, work, provider_stack=provider_stack)
+
+
+def _build(vm, work, *, paged=False, provider_stack=False):
     from mncs_c11_backend import _bootstrap_cycles
 
     cycles = ColdCycles()
     token = _bootstrap_cycles.set(cycles)
     try:
-        _build_paged(vm, work, cycles)
+        _build_cold(vm, work, cycles, paged, provider_stack)
     finally:
         _bootstrap_cycles.reset(token)
 
 
-def _build_paged(vm, work, cycles):
+def _build_cold(vm, work, cycles, paged, provider_stack):
     from native_vm_artifact import _bootstrap_specializations
 
-    vm_digest, old, parent, current, (bridge_stage, self_stage) = paged_inputs()
+    vm_digest, old, parent, current, expected = paged_inputs() if paged else inputs(provider_stack)
     helpers = work / "helpers"
     token = bootstrap_gen9._archive_root.set(helpers)
     try:
@@ -213,6 +216,9 @@ def _build_paged(vm, work, cycles):
             bootstrap_gen9._prime_helper("c11_cycles", seed, vm, gen9.ROOT / "bootstrap/stdlib",
                                          helpers, renewed, gen10=False)
             cycles.verify()
+            if not paged:
+                return finish(vm, work, vm_digest, first, current, expected)
+            bridge_stage, self_stage = expected
             second = stage(work / "paged-index", work / "divmod/stage3.elf", vm, current, bridge_stage)
             third = stage(work / "self", work / "paged-index/stage3.elf", vm, current, self_stage)
         finally:
@@ -223,12 +229,6 @@ def _build_paged(vm, work, cycles):
                  patch_sha256=bootstrap_sources.PATCHES["divmod"],
                  stages=[first, second, third])
     (work / "proof.json").write_text(json.dumps(proof, indent=2) + "\n")
-
-
-def build(vm, work, provider_stack=False):
-    vm_digest, old, parent, current, expected = inputs(provider_stack)
-    first = prepare(vm, work, vm_digest, old, parent)
-    finish(vm, work, vm_digest, first, current, expected)
 
 
 if __name__ == "__main__":

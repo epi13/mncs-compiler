@@ -1084,8 +1084,12 @@ Git, installed compiler binaries, a helper cache or sibling
 repositories. It runs `python3 -B -s tools/bootstrap_gen10.py --vm "$VM"
 --work NEW_DIRECTORY`, compares the proof with the checked-in receipt,
 compares both final C files and executables, then checks signed binary64
-literals. Running the Python command directly in a populated checkout
-allows reuse of digest-checked helper executables.
+literals. Both the script and the Python driver build helpers privately
+under `full/helpers` (relative to the script output directory). The
+subnormal and provider-stack scripts copy the 30 verified executables
+to `fresh/.build/gen9` for the wire checks and range constructor.
+The [shared bootstrap](../../docs/GENERATION-10.md#current-compiler-and-helper-reconstruction)
+uses the same 23 helper archives for all three compiler variants.
 
 The archived Gen 9 compiler can compile the divmod generation. It cannot
 compile the current nominal table implementation directly. The pinned

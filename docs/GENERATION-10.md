@@ -136,9 +136,14 @@ The digest covers every dependency and the order of all 115 finite roots.
 The new solver must reproduce the complete set of 106 recursive roots
 before paged-index construction. Later compilation uses live cycle analysis.
 
-All 30 helper executables stay in `full/helpers` under the work directory.
+All three variants use this bootstrap through divmod. Omit `--paged-index`
+to build the subnormal compiler or pass `--provider-stack` to build the
+compact provider compiler. Each requires a new work directory. The driver
+keeps the 30 final helper executables in `full/helpers`. For the two
+binary64 variants the script also copies the verified executables into
+`fresh/.build/gen9` for the existing wire checks and range constructor.
 
-It reconstructs divmod, overlays the nominal table and two SSA readers,
+The paged-index path overlays the nominal table and two SSA readers,
 then builds paged-index twice. The divmod-produced and self-produced VM
 artifacts have distinct pinned identities. The emitted C and ELF must be
 byte-identical across those builds. The complete three-stage receipt is
@@ -242,7 +247,7 @@ request or retain a temporary template. The newly built layout executable
 must reproduce all seven byte strings before renewal can continue.
 The 3,511-byte catalogue replaces a 38,344-byte parent executable.
 
-Temporary builds use 787 [type encodings](../bootstrap/artifact_type.json)
+Paged-index helper builds use 787 [type encodings](../bootstrap/artifact_type.json)
 and 115 [instruction plans](../bootstrap/artifact_instruction.json).
 Each row stores the wire fields and the corresponding MNCS result.
 For types, the request is the header followed by both type descriptors.
@@ -261,6 +266,22 @@ The builder primes 11 C11 emitters in total and retains admitted SSA until
 it has rebuilt the decoder. It then regenerates all 40 tools with
 the normal backend. Each executable and the complete receipt must match
 the cold run. The producer ELF and the VM remain prerequisites.
+
+### Binary64 helper renewal
+
+The subnormal and provider-stack producers emit four additional exact
+byte-array constructions of lengths 64, 128, 224 and 256. Their renewal
+loads [four extra type rows](../bootstrap/provider_type.json) and replays
+all 791 type answers through the rebuilt helper. The parent set stays at
+11 executables. To recover the extension from either binary64 cold build,
+point `cold` at the directory passed to `check_cold_construction.sh`. The
+recovery uses 15 verified helpers and the base type and instruction catalogues.
+
+```sh
+python3 -B -s tools/rebuild_artifact_tables.py --provider-types \
+  "$cold/full/self/stage3.elf" "$vm" "$cold/full/helpers" "$work/provider-types"
+cmp "$work/provider-types/provider_type.json" bootstrap/provider_type.json
+```
 
 ### Recover the four artifact catalogues
 

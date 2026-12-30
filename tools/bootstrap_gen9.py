@@ -249,7 +249,8 @@ def renew_transport(seed, vm, std, work, *, source_transport=False, parent_direc
     try:
         if source_transport:
             with tempfile.TemporaryDirectory(dir=work) as tmp:
-                _prime_source(seed, vm, std, Path(tmp), renewed)
+                _prime_source(seed, vm, std, Path(tmp), renewed,
+                              provider=identity in (gen9.PROVIDER_STACK_SHA256, gen9.SUBNORMAL_SHA256))
                 _renew_tools(seed, vm, std, work, renewed)
         else:
             _renew_tools(seed, vm, std, work, renewed)
@@ -288,7 +289,10 @@ def _layout_bootstrap():
 COLD_TYPE_PIN = "d69868adb4c56c7f4866f86a2d0be9af18b60dd30c4d1052a63a23a87ad960b6"
 
 
-def _plan_bootstrap(*, cold=False):
+PROVIDER_TYPE_PIN = "a383e7b8bccab332bb87e7ec584687584337f573b998ddc919039c95724b7a18"
+
+
+def _plan_bootstrap(*, cold=False, provider=False):
     """Recover exact wire requests and immutable replies for temporary helpers."""
     from mncs_c11_backend import _verified_catalogue
     from native_vm_artifact import _REQUEST, _TYPE, _PLAN_REQUEST, _Plan
@@ -296,13 +300,16 @@ def _plan_bootstrap(*, cold=False):
     plans = {"artifact_type": {}, "artifact_instruction": {}}
     types = _verified_catalogue("artifact_type", ARTIFACT_TABLE_PINS["artifact_type"])
     rows = types["rows"]
-    if cold:
-        raw = (ROOT / "bootstrap/cold_type.json").read_bytes()
-        if digest(raw) != COLD_TYPE_PIN:
-            raise ValueError("cold type catalogue digest mismatch")
+    if cold and provider:
+        raise ValueError("conflicting type catalogues")
+    if cold or provider:
+        variant, pin = ("cold", COLD_TYPE_PIN) if cold else ("provider", PROVIDER_TYPE_PIN)
+        raw = (ROOT / "bootstrap" / (variant + "_type.json")).read_bytes()
+        if digest(raw) != pin:
+            raise ValueError(f"{variant} type catalogue digest mismatch")
         extra = json.loads(raw)
         if extra["source_sha256"] != types["source_sha256"]:
-            raise ValueError("stale cold type catalogue")
+            raise ValueError(f"stale {variant} type catalogue")
         rows = rows + extra["rows"]
     for fields, (data, source, result, copies) in rows:
         request = _REQUEST.pack(*fields[:5]) + _TYPE.pack(*fields[5:13]) + _TYPE.pack(*fields[13:])
@@ -372,12 +379,12 @@ def _cold_digest(seed, vm, std, folder, renewed):
     renewed["artifact_digest"] = destination
 
 
-def _prime_source(seed, vm, std, folder, renewed, *, cold=False):
+def _prime_source(seed, vm, std, folder, renewed, *, cold=False, provider=False):
     from native_vm_artifact import _bootstrap_plans, _layout_pages
 
     pages = _schema_bootstrap()
     layouts = _layout_bootstrap()
-    plans = _plan_bootstrap(cold=True) if cold else _plan_bootstrap()
+    plans = _plan_bootstrap(cold=cold, provider=provider)
     plan_token = _bootstrap_plans.set(plans)
     renewed.schema_pages = pages
     token = _layout_pages.set(layouts)

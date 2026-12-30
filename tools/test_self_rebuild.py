@@ -944,7 +944,36 @@ class SelfRebuild(unittest.TestCase):
         with patch.object(c11, "_recursive_roots", return_value=set()):
             with self.assertRaisesRegex(ValueError, "rebuilt cycle solver disagrees"):
                 cycles.verify()
-        cycles.verify()
+        with patch.object(c11, "_recursive_roots", return_value={"r"}) as solver:
+            cycles.verify()
+            solver.assert_called_once_with({"r": ["r"], "s": []}, ("r", "s"))
+
+    def test_all_cold_variants_require_source_priming(self):
+        import bootstrap_gen9 as bootstrap
+        import mncs_c11_backend as c11
+        import native_vm_artifact as artifact
+
+        for label, build in (("paged", bootstrap_gen10.build_paged),
+                             ("subnormal", bootstrap_gen10.build),
+                             ("provider", lambda vm, work: bootstrap_gen10.build(vm, work, True))):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                with patch.object(bootstrap_gen10, "materialize", return_value=work / "gen9.elf"), patch.object(
+                    bootstrap, "_materialize_helper"
+                ) as materialize, patch.object(bootstrap, "_SourceTransport", return_value={}), patch.object(
+                    bootstrap, "_prime_source", side_effect=ValueError("priming refused")
+                ) as prime, patch.object(bootstrap_gen10, "stage") as stage:
+                    with self.assertRaisesRegex(ValueError, "priming refused"):
+                        build(work / "vm", work)
+                    self.assertEqual([c.args[0] for c in materialize.call_args_list],
+                                     list(bootstrap.COLD_PARENTS))
+                    prime.assert_called_once_with(work / "gen9.elf", work / "vm",
+                        gen9.ROOT / "bootstrap/stdlib", work / "helpers", {}, cold=True)
+                    stage.assert_not_called()
+                self.assertIsNone(bootstrap._renewed.get())
+                self.assertIsNone(bootstrap._archive_root.get())
+                self.assertIsNone(artifact._bootstrap_specializations.get())
+                self.assertIsNone(c11._bootstrap_cycles.get())
 
     def test_cold_specializations_ignore_cached_live_answers(self):
         import bootstrap_gen9 as bootstrap
@@ -985,6 +1014,50 @@ class SelfRebuild(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "rebuilt specialization helper disagrees"):
                 bootstrap_gen10.verify_specializations()
             self.assertEqual(run.call_count, 2)
+
+    def test_binary64_renewal_requires_exact_sequence_requests(self):
+        import bootstrap_gen9 as bootstrap
+        import native_vm_artifact as artifact
+        import rebuild_artifact_tables as recovery
+
+        base = bootstrap._plan_bootstrap()["artifact_type"]
+        plans = bootstrap._plan_bootstrap(provider=True)
+        types = plans["artifact_type"]
+        self.assertEqual(len(types), len(base) + 4)
+        extra = types.keys() - base.keys()
+        self.assertEqual({types[key][3] for key in extra}, {64, 128, 224, 256})
+        rows = {}
+        for key in extra:
+            data, src, dst, copies = types[key]
+            self.assertEqual(json.loads(data), {"SequenceConstruct": {
+                "element_type": "byte", "length": copies}})
+            rows[key] = dict(data=list(data), source_slot=src, result_slot=dst,
+                             copies=copies, error=0)
+        self.assertEqual(gen9.digest(recovery.encode("artifact_type", rows).encode("ascii")),
+                         bootstrap.PROVIDER_TYPE_PIN)
+        token = artifact._bootstrap_plans.set(plans)
+        try:
+            with self.assertRaisesRegex(ValueError, "unrecognized bootstrap type"):
+                artifact._encoding(next(iter(extra)) + b"x")
+        finally:
+            artifact._bootstrap_plans.reset(token)
+        with patch.object(bootstrap, "PROVIDER_TYPE_PIN", "0" * 64):
+            with self.assertRaisesRegex(ValueError, "provider type catalogue digest mismatch"):
+                bootstrap._plan_bootstrap(provider=True)
+            self.assertEqual(bootstrap._plan_bootstrap()["artifact_type"], base)
+        with self.assertRaisesRegex(ValueError, "conflicting type catalogues"):
+            bootstrap._plan_bootstrap(cold=True, provider=True)
+
+    def test_provider_recovery_requires_verified_producer(self):
+        import rebuild_artifact_tables as recovery
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed = root / "seed"
+            seed.write_bytes(b"unrecognized")
+            with self.assertRaisesRegex(ValueError, "expected subnormal or provider-stack"):
+                recovery.recover_provider_types(seed, root / "vm", root, root / "out")
+            self.assertFalse((root / "out").exists())
 
     def test_cold_type_extension_is_separate_and_pinned(self):
         import bootstrap_gen9 as bootstrap
