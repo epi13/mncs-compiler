@@ -1505,6 +1505,24 @@ binary64 result. It also tests overlapping copies in both directions,
 a generic element type, unequal capacities, empty windows, offsets near
 the unsigned limit, dynamic length failures and both view refusals.
 
+### Numerics P-016 and generic checked_index
+
+Specialization now substitutes the bound in retained `checked_index` operations
+and rejects unresolved bounds before backend lowering. Exact arrays use their
+specialized length. Views still check their actual length at runtime, including
+when a generic caller forwards a view to another function.
+
+Run from the compiler root with mncs-numerics at
+`1ac49c1d0ff200e6bc9ce732973537a4bb6af72f`.
+
+```sh
+python3 bootstrap/gen10/check_generic_index.py /path/to/mncs /path/to/mncs-numerics
+```
+
+The original `gather_sum<3>` must return 60.0 on all five backends. The 21
+additional cases per backend include empty and short views, the maximum u64
+index, and an index checked against a different sequence.
+
 ### Numerics P-018 and view capacity inference
 
 With the same Numerics revision, run

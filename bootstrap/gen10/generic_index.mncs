@@ -1,0 +1,21 @@
+mncs 0.19;
+module proofs.generic_index;
+
+fn checked<N: Nat>(xs: [u64; N], i: u64) -> (result: u64) {
+    return checked_index(xs, i);
+}
+fn forwarded<M: Nat>(xs: [u64; M], i: u64) -> (result: u64) {
+    let at: u64 = checked(xs, i);
+    return xs[at];
+}
+fn read_view<N: Nat>(xs: [u64; up_to N], i: u64) -> (result: u64) {
+    let at: u64 = checked_index(xs, i);
+    return xs[at];
+}
+fn other<N: Nat>(xs: [u64; up_to N], ys: [u64; up_to N], i: u64) -> (result: u64) {
+    let at: u64 = checked_index(xs, i);
+    return ys[at];
+}
+fn nested_view<M: Nat>(xs: [u64; up_to M], i: u64) -> (result: u64) {
+    return read_view(xs, i);
+}

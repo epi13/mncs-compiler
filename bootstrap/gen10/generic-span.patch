@@ -11,10 +11,28 @@
                      format!("{path}.kind.dst_bound"),
 --- a/crates/mncs-model/src/generics.rs
 +++ b/crates/mncs-model/src/generics.rs
-@@ -672,6 +672,26 @@
+@@ -649,11 +649,11 @@
                          value_param_map,
                      );
                  }
+-                BodyOperationKind::SequenceProject { bound, .. } => {
+-                    *bound =
+-                        substitute_sequence_bound(bound.clone(), value_concrete, value_param_map);
+-                }
+-                BodyOperationKind::SequenceLength { bound } => {
++                // The retained checked_index operation carries its own
++                // bound even when its result is not used for projection.
++                BodyOperationKind::SequenceProject { bound, .. }
++                | BodyOperationKind::BoundCheck { bound }
++                | BodyOperationKind::SequenceLength { bound } => {
+                     *bound =
+                         substitute_sequence_bound(bound.clone(), value_concrete, value_param_map);
+                 }
+@@ -671,6 +671,26 @@
+                         value_concrete,
+                         value_param_map,
+                     );
++                }
 +                BodyOperationKind::SequenceCopy {
 +                    element_type,
 +                    dst_bound,
@@ -34,17 +52,13 @@
 +                            value_param_map,
 +                        );
 +                    }
-+                }
+                 }
                  BodyOperationKind::SequenceReplace {
                      element_type,
-                     bound,
-@@ -857,6 +877,19 @@
-             match &op.kind {
-                 BodyOperationKind::Call { generic_args, .. } => {
-                     if generic_args.iter().any(|a| !a.is_concrete()) {
-+                        return true;
-+                    }
-+                }
+@@ -860,8 +880,22 @@
+                         return true;
+                     }
+                 }
 +                BodyOperationKind::SequenceCopy {
 +                    element_type,
 +                    dst_bound,
@@ -55,9 +69,15 @@
 +                        || dst_bound.is_generic()
 +                        || src_bound.is_generic()
 +                    {
++                        return true;
++                    }
++                }
+                 BodyOperationKind::SequenceProject { bound, .. }
+                 | BodyOperationKind::SequenceLength { bound }
++                | BodyOperationKind::BoundCheck { bound }
+                 | BodyOperationKind::SequenceReplace { bound, .. } => {
+                     if bound.is_generic() {
                          return true;
-                     }
-                 }
 --- a/crates/mncs-compiler/src/frontend.rs
 +++ b/crates/mncs-compiler/src/frontend.rs
 @@ -13102,15 +13102,16 @@
