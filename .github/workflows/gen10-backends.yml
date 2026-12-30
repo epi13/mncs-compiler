@@ -202,6 +202,8 @@ jobs:
           bootstrap/target/debug/mncs test compiler/bootstrap/gen10/probe.mncs \
             --library package-tests/native --library "$work/library" --format json >"$work/probe.json"
           jq -e '.classification == "passed" and .execution.fallback == false and .execution.host_subprocesses == 0' "$work/probe.json"
+          bash compiler/bootstrap/gen10/check-interactive.sh bootstrap/target/debug/mncs "$work/library" --deny-only
+          (cd bootstrap && cargo test --locked -p mncs-model --lib interactive_rejects_initial_payload_before_launch)
       - name: Verify foreground terminal effects on a controlling PTY
         run: python3 compiler/bootstrap/gen10/check_terminal.py bootstrap/target/debug/mncs stdlib
       - name: Verify projected dimensions and computed channel budgets

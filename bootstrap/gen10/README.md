@@ -1333,8 +1333,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/std"
 cp "$STDLIB/library/std/process.mncs" "$work/std/"
-(cd "$work" && git apply "$patches/paged-process-stdlib.patch" &&
-    git apply "$patches/stream-process-stdlib.patch")
+bash "$patches/prepare-process-library.sh" "$work"
 bash "$patches/check-rounds.sh" target/debug/mncs "$work" stream
 ```
 
@@ -1351,8 +1350,58 @@ Repeated terminal reads retain status and return no additional bytes.
 Start, flat and paged snapshots leave the cursors unchanged. The provider
 retains cumulative bytes for those callers. Reading does not replenish
 the request's capture limits (up to 4 MiB per channel). Truncation still
-applies to the entire capture. The Unix package already includes both overlays.
+applies to the entire capture. The Unix package already includes these interfaces.
 For sealed guests use the [incremental profile](../../tools/process_runtime/README.md#sealed-incremental-output).
+
+### Interactive child stdin on Linux
+
+Profile 0.19 adds two operations in the packaged `mncs.std.process.v1`.
+They require the same `process_run` effect and executable grant as start.
+Use the direct Gen-10 CLI with a user systemd session. This extension
+does not change the sealed VM interface or the Windows provider.
+
+```mncs
+fn start_interactive(request: ProcessRequest) -> (result: ProcessStartResult)
+fn write_stdin(handle: ProcessHandle, data: [byte; up_to 4096]) -> (result: u64)
+```
+
+Start with empty stdin and no chunks. The provider retains a nonblocking
+writer for that child. Ordinary `start` still closes stdin after the launch
+payload. Pass an empty byte sequence to `write_stdin` to close the pipe
+and deliver EOF after queued bytes. Send EOF before waiting on a reader
+that requires it. Handle copies share the writer and its 4 MiB lifetime
+budget. Cancellation, observed exit and session teardown release the pipe.
+
+| Return | Meaning |
+|---|---|
+| 0 with empty input | EOF sent |
+| 0 with nonempty input | Nothing queued. Drain output and retry within a bounded loop. |
+| 1–4096 | Number of bytes queued. Advance only by this count. |
+| 4097 | Closed, expired or unavailable input |
+| 4098 | Write would exceed the budget |
+| 4099 | Provider write error |
+
+The count describes pipe acceptance. Application acknowledgement must
+come from the child. A foreign handle or a mismatched executable grant
+fails the call before writing. Close is explicit and a second close
+returns 4097. No operation sends a shell command or accepts a PID.
+
+From the compiler checkout with the prefix and library above, run
+
+```bash
+bash bootstrap/gen10/check-interactive.sh "$prefix/bin/mncs-gen10" "$library"
+```
+
+Two live writers each issue independent 2048-byte binary challenges on
+stdout and then stderr. The guest uses snapshots for readiness, consumes
+each incremental page and writes it back to the same child. Both require
+EOF before emitting their final four bytes. The script checks grant refusal,
+four replies, both closes, a refused post-close write and both reaps.
+For provider backpressure and budget checks run this in the patched export
+
+```bash
+cargo test --locked -p mncs-model --lib process_runtime::tests::interactive_input_limits_and_cleanup -- --ignored --exact
+```
 
 ### Application library priority
 

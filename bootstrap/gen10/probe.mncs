@@ -19,3 +19,11 @@ fn stream_probe(h: proc.ProcessHandle) -> (result: u64)
     let ended: proc.ProcessStreamObservation = proc.reap_stream(h);
     return snapshot.stdout.len + delta.stderr.len + stopped.stdout.len + ended.stderr.len;
 }
+
+fn input_probe(request: proc.ProcessRequest) -> (result: u64)
+    capability process_capability
+    effect process_run authorized_by process_capability
+{
+    let opened: proc.ProcessStartResult = proc.start_interactive(request);
+    return proc.write_stdin(opened.handle, []);
+}

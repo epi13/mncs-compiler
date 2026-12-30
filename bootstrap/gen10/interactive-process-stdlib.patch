@@ -1,0 +1,27 @@
+--- a/std/process.mncs
++++ b/std/process.mncs
+@@ -304,3 +304,24 @@
+ {
+     return process_reap(handle);
+ }
++
++record ProcessInput {
++    handle: ProcessHandle,
++    data: [byte; up_to 4096]
++}
++
++fn start_interactive(request: ProcessRequest) -> (result: ProcessStartResult)
++    capability process_capability
++    effect process_run authorized_by process_capability
++{
++    return process_open(request);
++}
++
++// Empty data sends EOF. A nonempty write returns bytes accepted, zero
++// for retry, 4097 for closed, 4098 for budget, or 4099 for I/O failure.
++fn write_stdin(handle: ProcessHandle, data: [byte; up_to 4096]) -> (result: u64)
++    capability process_capability
++    effect process_run authorized_by process_capability
++{
++    return process_input(ProcessInput { handle: handle, data: data });
++}

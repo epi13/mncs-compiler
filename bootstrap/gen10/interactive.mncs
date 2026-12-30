@@ -1,0 +1,76 @@
+mncs 0.19;
+
+// Two live children require independent binary responses before EOF.
+module mncs.compiler.bootstrap.interactive;
+
+use mncs.std.process.v1 as proc;
+
+fn default_envelope() -> (result: proc.ProcessResourceEnvelope) {
+    return proc.ProcessResourceEnvelope {
+        memory_high_bytes: 0,
+        memory_max_bytes: 0,
+        swap_max_bytes: 0,
+        has_swap_max: false,
+        process_max: 0
+    };
+}
+
+fn answer(h: proc.ProcessHandle, second: bool) -> (result: u64)
+    capability process_capability
+    effect process_run authorized_by process_capability
+{
+    iterate i up_to 128 carrying tries: u64 = 0 {
+        let s: proc.ProcessPagedObservation = proc.observe_pages(h);
+        if second && proc.captured_length(s.stderr) == 2048 {
+            let chunk: proc.ProcessStreamObservation = proc.observe_stream(h);
+            return proc.write_stdin(h, chunk.stderr[0]);
+        }
+        if !second && proc.captured_length(s.stdout) == 2048 {
+            let chunk: proc.ProcessStreamObservation = proc.observe_stream(h);
+            return proc.write_stdin(h, chunk.stdout[0]);
+        }
+        next tries = tries + 1;
+    }
+    return 0;
+}
+
+fn collect(
+    program: [byte; up_to 1024],
+    cwd: [byte; up_to 1024]
+) -> (result: u64)
+    capability process_capability
+    effect process_run authorized_by process_capability
+{
+    let req: proc.ProcessRequest = proc.ProcessRequest {
+        program: program,
+        argv: [],
+        argv_count: 0,
+        current_dir: cwd,
+        environment: [],
+        environment_count: 0,
+        resources: default_envelope(),
+        stdin: [],
+        stdin_chunks: [],
+        stdin_chunk_count: 0,
+        stdout_limit: 8192,
+        stderr_limit: 8192,
+        deadline_ms: 30000
+    };
+    let a: proc.ProcessStartResult = proc.start_interactive(req);
+    let b: proc.ProcessStartResult = proc.start_interactive(req);
+    if !a.has_handle || !b.has_handle { return 1; }
+    let x: u64 = answer(a.handle, false);
+    let y: u64 = answer(b.handle, false);
+    let z: u64 = answer(b.handle, true);
+    let w: u64 = answer(a.handle, true);
+    let first: u64 = proc.write_stdin(a.handle, []);
+    let closed: u64 = proc.write_stdin(a.handle, [1]);
+    let last: u64 = proc.write_stdin(b.handle, []);
+    let right: proc.ProcessStreamObservation = proc.reap_stream(b.handle);
+    let left: proc.ProcessStreamObservation = proc.reap_stream(a.handle);
+    if first != 0 || last != 0 || closed != 4097 { return 2; }
+    if !left.success || !right.success || !left.cleanup_complete || !right.cleanup_complete { return 3; }
+    if proc.captured_length(left.stdout) != 4 || proc.captured_length(right.stdout) != 4
+        || left.stderr.len != 0 || right.stderr.len != 0 { return 4; }
+    return x + y + z + w;
+}
