@@ -1,0 +1,88 @@
+mncs 0.16;
+
+module fvec.probe;
+
+fn first_lane(v: vec<f64, 4>) -> (result: f64) {
+    return extract_lane(v, 0);
+}
+
+fn lane(v: vec<f64, 4>, i: u64) -> (result: f64) {
+    return extract_lane(v, i);
+}
+
+fn build(x: f64, y: f64) -> (result: vec<f64, 4>) {
+    return vector(x, y, y, x);
+}
+
+fn update(v: vec<f64, 4>, i: u64, x: f64) -> (result: vec<f64, 4>) {
+    return replace_lane(v, i, x);
+}
+
+fn scale(v: vec<f64, 4>, x: f64) -> (result: vec<f64, 4>) {
+    let factors: vec<f64, 4> = splat(x);
+    return vec_mul_checked(v, factors);
+}
+
+fn add(a: vec<f64, 4>, b: vec<f64, 4>) -> (result: vec<f64, 4>) {
+    return vec_add_checked(a, b);
+}
+
+fn difference(a: vec<f64, 4>, b: vec<f64, 4>) -> (result: vec<f64, 4>) {
+    return vec_sub_checked(a, b);
+}
+
+fn choose(p: mask<4>, a: vec<f64, 4>, b: vec<f64, 4>) -> (result: vec<f64, 4>) {
+    return select(p, a, b);
+}
+
+fn integers(a: vec<u32, 4>, b: vec<u32, 4>) -> (result: vec<u32, 4>) {
+    return vec_add_wrap(a, b);
+}
+
+fn sum(v: vec<f64, 4>) -> (result: f64) {
+    return reduce_sum_checked(v);
+}
+
+fn smallest(v: vec<f64, 4>) -> (result: f64) {
+    return reduce_min(v);
+}
+
+fn largest(v: vec<f64, 4>) -> (result: f64) {
+    return reduce_max(v);
+}
+
+fn minimum(a: vec<f64, 4>, b: vec<f64, 4>) -> (result: vec<f64, 4>) {
+    return vec_min(a, b);
+}
+
+fn maximum(a: vec<f64, 4>, b: vec<f64, 4>) -> (result: vec<f64, 4>) {
+    return vec_max(a, b);
+}
+
+fn blend(a: vec<f64, 4>, b: vec<f64, 4>) -> (result: vec<f64, 4>) {
+    return select(vec_lt(a, b), a, b);
+}
+
+fn cmp_eq(a: vec<f64, 4>, b: vec<f64, 4>) -> (result: mask<4>) {
+    return vec_eq(a, b);
+}
+
+fn cmp_ne(a: vec<f64, 4>, b: vec<f64, 4>) -> (result: mask<4>) {
+    return vec_ne(a, b);
+}
+
+fn cmp_lt(a: vec<f64, 4>, b: vec<f64, 4>) -> (result: mask<4>) {
+    return vec_lt(a, b);
+}
+
+fn cmp_le(a: vec<f64, 4>, b: vec<f64, 4>) -> (result: mask<4>) {
+    return vec_le(a, b);
+}
+
+fn cmp_gt(a: vec<f64, 4>, b: vec<f64, 4>) -> (result: mask<4>) {
+    return vec_gt(a, b);
+}
+
+fn cmp_ge(a: vec<f64, 4>, b: vec<f64, 4>) -> (result: mask<4>) {
+    return vec_ge(a, b);
+}

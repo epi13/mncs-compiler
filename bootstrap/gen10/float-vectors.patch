@@ -1,0 +1,471 @@
+--- a/crates/mncs-codegen/src/lib.rs
++++ b/crates/mncs-codegen/src/lib.rs
+@@ -1967,17 +1967,10 @@
+             element: Box::new(named_marshal(element, composites)),
+             capacity: *capacity,
+         },
+         BackendValueContract::Vector { element, lanes, .. } => {
+-            let BodyType::Integer(integer) = element.get() else {
+-                return MarshalTy::Int(IntegerType {
+-                    bits: 64,
+-                    signed: true,
+-                });
+-            };
+-            let integer = *integer;
+             MarshalTy::Vector {
+-                element: integer,
++                element: Box::new(named_marshal(element, composites)),
+                 lanes: *lanes,
+             }
+         }
+         BackendValueContract::Mask { lanes, .. } => MarshalTy::Mask { lanes: *lanes },
+--- a/crates/mncs-codegen/src/lower.rs
++++ b/crates/mncs-codegen/src/lower.rs
+@@ -409,19 +409,17 @@
+             bound: mncs_model::SequenceBound::UpTo(_),
+             ..
+         } => Ok(CopyClass::Word),
+         BodyType::Vector { element, lanes } => {
+-            let BodyType::Integer(integer) = *element else {
+-                return Err("vector lanes must be integers".to_owned());
+-            };
+-            let width = if integer.bits == 64 {
++            let (_, stride) = vector_storage(&element)?;
++            let width = if stride == 8 {
+                 crate::composite::SlotWidth::W64
+             } else {
+                 crate::composite::SlotWidth::W32
+             };
+             Ok(CopyClass::Cell(CopyShape::Lanes {
+                 count: lanes,
+-                stride_bytes: if integer.bits == 64 { 8 } else { 4 },
++                stride_bytes: stride,
+                 element: Box::new(CopyShape::Word(width)),
+             }))
+         }
+         _ => Ok(CopyClass::Word),
+@@ -775,12 +773,10 @@
+                     element,
+                 })
+             }
+             BodyType::Vector { element, lanes } => {
+-                let BodyType::Integer(integer) = *element else {
+-                    return Err("vector lanes must be integers".to_owned());
+-                };
+-                let key = format!("vector-lane-word:{}", integer.bits);
++                let (_, stride) = vector_storage(&element)?;
++                let key = format!("vector-lane-word:{}", stride * 8);
+                 let element = if let Some(index) = self.types.get(&key) {
+                     *index
+                 } else {
+                     let index = self.nodes.len();
+@@ -789,9 +785,9 @@
+                     index
+                 };
+                 Ok(CellGraphNode::Lanes {
+                     count: lanes,
+-                    stride_bytes: if integer.bits == 64 { 8 } else { 4 },
++                    stride_bytes: stride,
+                     element,
+                 })
+             }
+             BodyType::Sequence {
+@@ -2872,9 +2868,9 @@
+             let condition = operand_local(layout, instruction, 0)?;
+             let when_true = operand_local(layout, instruction, 1)?;
+             let when_false = operand_local(layout, instruction, 2)?;
+             if let BodyType::Vector { element, lanes } = operand_type {
+-                let (lane_type, lane_bytes, integer) = vector_lane_realization(element)?;
++                let (lane_type, lane_bytes) = vector_storage(element)?;
+                 emit_alloc(
+                     body,
+                     dest,
+                     lanes
+@@ -2902,9 +2898,8 @@
+                     body.push(Instr::I32And);
+                     body.push(Instr::Select);
+                     store_valtype(lane_type, body);
+                 }
+-                let _ = integer;
+                 return Ok(());
+             }
+             // WebAssembly `select` consumes true, false, condition and does
+             // not introduce a candidate-dependent control-flow edge.
+@@ -3178,9 +3173,9 @@
+             element_type,
+             lanes,
+         } => {
+             let dest = dest_local(layout, instruction)?;
+-            let (lane_type, lane_bytes, _) = vector_lane_realization(element_type)?;
++            let (lane_type, lane_bytes) = vector_storage(element_type)?;
+             if instruction.inputs.len() != *lanes as usize {
+                 return Err(
+                     "vector construction operand count does not match lane count".to_owned(),
+                 );
+@@ -3213,9 +3208,9 @@
+             lanes,
+         } => {
+             let dest = dest_local(layout, instruction)?;
+             let value = operand_local(layout, instruction, 0)?;
+-            let (lane_type, lane_bytes, _) = vector_lane_realization(element_type)?;
++            let (lane_type, lane_bytes) = vector_storage(element_type)?;
+             emit_alloc(
+                 body,
+                 dest,
+                 lanes
+@@ -3241,9 +3236,9 @@
+         } => {
+             let dest = dest_local(layout, instruction)?;
+             let vector = operand_local(layout, instruction, 0)?;
+             let index = operand_local(layout, instruction, 1)?;
+-            let (lane_type, lane_bytes, _) = vector_lane_realization(element_type)?;
++            let (lane_type, lane_bytes) = vector_storage(element_type)?;
+             emit_vector_lane_check(body, index, *lanes, evidence);
+             body.push(Instr::LocalGet(vector));
+             body.push(Instr::LocalGet(index));
+             body.push(Instr::I64Const(i64::from(lane_bytes)));
+@@ -3261,9 +3256,9 @@
+             let dest = dest_local(layout, instruction)?;
+             let source = operand_local(layout, instruction, 0)?;
+             let index = operand_local(layout, instruction, 1)?;
+             let element = operand_local(layout, instruction, 2)?;
+-            let (lane_type, lane_bytes, _) = vector_lane_realization(element_type)?;
++            let (lane_type, lane_bytes) = vector_storage(element_type)?;
+             emit_vector_lane_check(body, index, *lanes, evidence);
+             emit_alloc(
+                 body,
+                 dest,
+@@ -5007,8 +5002,15 @@
+         SlotWidth::W64 => body.push(Instr::I64Load),
+     }
+ }
+
++fn vector_storage(element: &BodyType) -> Result<(ValType, u32), String> {
++    if matches!(element, BodyType::Float(f) if f.is_supported()) {
++        return Ok((ValType::F64, 8));
++    }
++    vector_lane_realization(element).map(|(ty, bytes, _)| (ty, bytes))
++}
++
+ fn vector_lane_realization(element: &BodyType) -> Result<(ValType, u32, IntegerType), String> {
+     let BodyType::Integer(integer) = element else {
+         return Err("initial vector realization supports integer lanes only".to_owned());
+     };
+--- a/crates/mncs-codegen/src/scalar.rs
++++ b/crates/mncs-codegen/src/scalar.rs
+@@ -1275,8 +1275,11 @@
+     Ok((ty, slot_width_of(ty), *integer))
+ }
+
+ fn vector_element_width(element: &BodyType, layout: &CompositeLayout) -> Result<SlotWidth, String> {
++    if matches!(element, BodyType::Float(f) if f.is_supported()) {
++        return Ok(SlotWidth::W64);
++    }
+     vector_element(element, layout).map(|(_, width, _)| width)
+ }
+
+ fn mask_limit(lanes: u32) -> u64 {
+@@ -1293,9 +1296,9 @@
+     element: &BodyType,
+     lanes: u32,
+     layout: &CompositeLayout,
+ ) -> Result<ScalarInst, String> {
+-    let (_, width, _) = vector_element(element, layout)?;
++    let width = vector_element_width(element, layout)?;
+     if instruction.inputs.len() != lanes as usize {
+         return Err("vector construction does not match its declared lane count".to_owned());
+     }
+     let mut insts = vec![ScalarInst::CellAlloc {
+@@ -1319,9 +1322,9 @@
+     element: &BodyType,
+     lanes: u32,
+     layout: &CompositeLayout,
+ ) -> Result<ScalarInst, String> {
+-    let (_, width, _) = vector_element(element, layout)?;
++    let width = vector_element_width(element, layout)?;
+     let value = operand(instruction, 0)?;
+     let mut insts = vec![ScalarInst::CellAlloc {
+         dest: dest.clone(),
+         bytes: u64::from(lanes) * 8,
+@@ -1344,9 +1347,10 @@
+     element: &BodyType,
+     lanes: u32,
+     layout: &CompositeLayout,
+ ) -> Result<ScalarInst, String> {
+-    let (element_ty, width, _) = vector_element(element, layout)?;
++    let element_ty = scalar_ty_in(element, layout)?;
++    let width = vector_element_width(element, layout)?;
+     let mask = operand(instruction, 0)?;
+     let when_true = operand(instruction, 1)?;
+     let when_false = operand(instruction, 2)?;
+     let mut insts = vec![ScalarInst::CellAlloc {
+--- a/crates/mncs-codegen/src/wasm.rs
++++ b/crates/mncs-codegen/src/wasm.rs
+@@ -1496,12 +1496,12 @@
+     View {
+         element: Box<MarshalTy>,
+         capacity: u32,
+     },
+-    /// Integer vector. Portable WASM stores packed lane widths; the
++    /// Numeric vector. Portable WASM stores packed lane widths; the
+     /// ABI value is an i32 cell pointer.
+     Vector {
+-        element: IntegerType,
++        element: Box<MarshalTy>,
+         lanes: u32,
+     },
+     /// Packed predicate bits in an i64 word.
+     Mask {
+@@ -1674,9 +1674,13 @@
+                     ExecutionStatus::InvalidRequest,
+                     "vector argument does not match its declared lane count",
+                 ));
+             }
+-            write_vector_cell(runtime, values, *element, *lanes)
++            match element.as_ref() {
++                MarshalTy::Int(ty) => write_vector_cell(runtime, values, *ty, *lanes),
++                MarshalTy::Float(_) => write_sequence_cell(runtime, values, element),
++                _ => Err(trap(ExecutionStatus::InvalidRequest, "unsupported vector element")),
++            }
+         }
+         (ExecutionValue::Mask { lanes: bits }, MarshalTy::Mask { lanes }) => {
+             if bits.len() != *lanes as usize {
+                 return Err(trap(
+@@ -1954,9 +1958,17 @@
+                 read_sequence_cell(runtime, raw_offset as i64, element, length)
+             }
+         }
+         MarshalTy::Vector { element, lanes } => {
+-            read_vector_cell(runtime, address, *element, *lanes)
++            match element.as_ref() {
++                MarshalTy::Int(ty) => read_vector_cell(runtime, address, *ty, *lanes),
++                MarshalTy::Float(_) => {
++                    let ExecutionValue::Sequence { values } =
++                        read_sequence_cell(runtime, address, element, *lanes)? else { unreachable!() };
++                    Ok(ExecutionValue::Vector { values })
++                }
++                _ => Err(trap(ExecutionStatus::InvalidRequest, "unsupported vector element")),
++            }
+         }
+         MarshalTy::Mask { lanes } => Ok(crate::composite::unpack_mask(address as u64, *lanes)),
+         other => read_slot(runtime, other, address),
+     }
+--- a/crates/mncs-compiler/src/frontend.rs
++++ b/crates/mncs-compiler/src/frontend.rs
+@@ -12699,16 +12699,8 @@
+                     arguments[0].span(),
+                 ));
+                 return None;
+             };
+-            if !matches!(element.as_ref(), BodyType::Integer(_)) {
+-                diagnostics.push(elaboration_diagnostic(
+-                    "MNE209",
+-                    "initial vector arithmetic supports integer lanes",
+-                    arguments[0].span(),
+-                ));
+-                return None;
+-            }
+             let vector_type = BodyType::Vector {
+                 element: element.clone(),
+                 lanes,
+             };
+@@ -12746,8 +12738,55 @@
+                     ));
+                     return None;
+                 }
+             };
++            if matches!(element.as_ref(), BodyType::Float(_)) {
++                if intent != ArithmeticIntent::Checked && !matches!(operator, "min" | "max") {
++                    diagnostics.push(elaboration_diagnostic(
++                        "MNE209", "f64 vectors support checked add, subtract, multiply, min and max", span,
++                    ));
++                    return None;
++                }
++                // Preserve ordinary binary64 traps and proof obligations in lane order.
++                let mut results = Vec::with_capacity(lanes as usize);
++                for lane in 0..lanes {
++                    let index = self.emit_profile08_value(
++                        "index", BodyOperationKind::Constant {
++                            ty: counter.clone(), value: i128::from(lane),
++                        }, vec![], counter.clone(),
++                    );
++                    let inputs = [&left.id, &right.id].map(|id| {
++                        self.emit_profile08_value(
++                            "lane", BodyOperationKind::VectorExtract {
++                                element_type: element.clone(), lanes,
++                                evidence: mncs_model::BoundsEvidence::StaticExact,
++                            }, vec![id.clone(), index.id.clone()], *element.clone(),
++                        ).id
++                    });
++                    let result = if matches!(operator, "min" | "max") {
++                        let take = self.emit_profile08_value(
++                            "cmp", BodyOperationKind::FloatCompare {
++                                predicate: if operator == "min" { "le" } else { "ge" }.to_owned(),
++                            }, inputs.clone().into(), BodyType::Bool,
++                        );
++                        let [x, y] = inputs;
++                        self.emit_profile08_value(
++                            "extreme", BodyOperationKind::Select { operand_type: element.clone() },
++                            vec![take.id, x, y], *element.clone(),
++                        )
++                    } else {
++                        self.emit_profile08_value(
++                            "fop", BodyOperationKind::Float { operator: operator.to_owned() },
++                            inputs.into(), *element.clone(),
++                        )
++                    };
++                    results.push(result.id);
++                }
++                return Some(self.emit_profile08_value(
++                    "vop", BodyOperationKind::VectorConstruct { element_type: element, lanes },
++                    results, vector_type,
++                ));
++            }
+             return Some(self.emit_profile08_value(
+                 "vop",
+                 BodyOperationKind::VectorBinary {
+                     operator: operator.to_owned(),
+@@ -12788,8 +12827,56 @@
+                     arguments[1].span(),
+                 ));
+                 return None;
+             }
++            if matches!(element.as_ref(), BodyType::Float(_)) {
++                // Preserve IEEE comparisons (including equal signed zeros).
++                // Pack the resulting bools through the existing integer mask ABI.
++                let [zero, one] = [0, 1].map(|value| self.emit_profile08_value(
++                    "bit", BodyOperationKind::Constant { ty: counter.clone(), value },
++                    vec![], counter.clone(),
++                ));
++                let mut bits = Vec::with_capacity(lanes as usize);
++                for lane in 0..lanes {
++                    let index = self.emit_profile08_value(
++                        "index", BodyOperationKind::Constant {
++                            ty: counter.clone(), value: i128::from(lane),
++                        }, vec![], counter.clone(),
++                    );
++                    let inputs = [&left.id, &right.id].map(|id| {
++                        self.emit_profile08_value(
++                            "lane", BodyOperationKind::VectorExtract {
++                                element_type: element.clone(), lanes,
++                                evidence: mncs_model::BoundsEvidence::StaticExact,
++                            }, vec![id.clone(), index.id.clone()], *element.clone(),
++                        ).id
++                    });
++                    let test = self.emit_profile08_value(
++                        "cmp", BodyOperationKind::FloatCompare {
++                            predicate: name.trim_start_matches("vec_").to_owned(),
++                        }, inputs.into(), BodyType::Bool,
++                    );
++                    bits.push(self.emit_profile08_value(
++                        "bit", BodyOperationKind::Select { operand_type: Box::new(counter.clone()) },
++                        vec![test.id, one.id.clone(), zero.id.clone()], counter.clone(),
++                    ).id);
++                }
++                let word = Box::new(counter);
++                let ty = BodyType::Vector { element: word.clone(), lanes };
++                let flags = self.emit_profile08_value(
++                    "flags", BodyOperationKind::VectorConstruct { element_type: word.clone(), lanes },
++                    bits, ty.clone(),
++                );
++                let zeros = self.emit_profile08_value(
++                    "zeros", BodyOperationKind::VectorSplat { element_type: word.clone(), lanes },
++                    vec![zero.id], ty,
++                );
++                return Some(self.emit_profile08_value(
++                    "mask", BodyOperationKind::VectorCompare {
++                        predicate: "ne".to_owned(), element_type: word, lanes,
++                    }, vec![flags.id, zeros.id], BodyType::Mask { lanes },
++                ));
++            }
+             return Some(self.emit_profile08_value(
+                 "mask",
+                 BodyOperationKind::VectorCompare {
+                     predicate: name.trim_start_matches("vec_").to_owned(),
+@@ -12901,8 +12988,51 @@
+                 "reduce_sum_checked" => ("sum", ArithmeticIntent::Checked),
+                 "reduce_min" => ("min", ArithmeticIntent::Wrapping),
+                 _ => ("max", ArithmeticIntent::Wrapping),
+             };
++            if matches!(element.as_ref(), BodyType::Float(_)) {
++                if name == "reduce_sum_wrap" {
++                    diagnostics.push(elaboration_diagnostic(
++                        "MNE209", "f64 vector sums require reduce_sum_checked", span,
++                    ));
++                    return None;
++                }
++                // Left fold without reassociation. Equal extrema keep the first
++                // lane, including its sign bit when the values are both zero.
++                let mut acc: Option<ResolvedBinding> = None;
++                for lane in 0..lanes {
++                    let index = self.emit_profile08_value(
++                        "index", BodyOperationKind::Constant {
++                            ty: counter.clone(), value: i128::from(lane),
++                        }, vec![], counter.clone(),
++                    );
++                    let next = self.emit_profile08_value(
++                        "lane", BodyOperationKind::VectorExtract {
++                            element_type: element.clone(), lanes,
++                            evidence: mncs_model::BoundsEvidence::StaticExact,
++                        }, vec![value.id.clone(), index.id], *element.clone(),
++                    );
++                    acc = Some(match acc {
++                        None => next,
++                        Some(prev) if operator == "sum" => self.emit_profile08_value(
++                            "fsum", BodyOperationKind::Float { operator: "add".to_owned() },
++                            vec![prev.id, next.id], *element.clone(),
++                        ),
++                        Some(prev) => {
++                            let take = self.emit_profile08_value(
++                                "cmp", BodyOperationKind::FloatCompare {
++                                    predicate: if operator == "min" { "lt" } else { "gt" }.to_owned(),
++                                }, vec![next.id.clone(), prev.id.clone()], BodyType::Bool,
++                            );
++                            self.emit_profile08_value(
++                                "extreme", BodyOperationKind::Select { operand_type: element.clone() },
++                                vec![take.id, next.id, prev.id], *element.clone(),
++                            )
++                        }
++                    });
++                }
++                return acc;
++            }
+             return Some(self.emit_profile08_value(
+                 "vred",
+                 BodyOperationKind::VectorReduce {
+                     operator: operator.to_owned(),
+@@ -13726,8 +13856,9 @@
+         || matches!(
+             &parametric,
+             BodyType::Vector { element, .. }
+                 if matches!(element.as_ref(), BodyType::Integer(IntegerType { bits: 8 | 16 | 32 | 64, .. }))
++                    || matches!(element.as_ref(), BodyType::Float(f) if f.is_supported())
+         )
+     {
+         return parametric;
+     }
+--- a/crates/mncs-model/src/body.rs
++++ b/crates/mncs-model/src/body.rs
+@@ -542,9 +542,9 @@
+     fn parse_vector_name(name: &str) -> Option<Self> {
+         let inner = name.strip_prefix("vec<")?.strip_suffix('>')?;
+         let separator = inner.rfind(',')?;
+         let element = Self::from_semantic_name(inner[..separator].trim());
+-        if !matches!(element, Self::Integer(_)) {
++        if !matches!(element, Self::Integer(_)) && !matches!(element, Self::Float(f) if f.is_supported()) {
+             return None;
+         }
+         let lanes = inner[separator + 1..].trim().parse::<u32>().ok()?;
+         if lanes == 0 || lanes > MAX_VECTOR_LANES {
+@@ -2836,9 +2836,10 @@
+             let vector = BodyType::Vector {
+                 element: element_type.clone(),
+                 lanes: *lanes,
+             };
+-            if !matches!(operator.as_str(), "sum" | "min" | "max")
++            if !matches!(element_type.as_ref(), BodyType::Integer(_))
++                || !matches!(operator.as_str(), "sum" | "min" | "max")
+                 || operation.operands.len() != 1
+                 || operation.results.len() != 1
+                 || available.get(operation.operands.first().unwrap_or(&String::new()))
+                     != Some(&vector)

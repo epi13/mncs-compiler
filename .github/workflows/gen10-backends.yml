@@ -114,6 +114,7 @@ jobs:
           ref: 1ac49c1d0ff200e6bc9ce732973537a4bb6af72f
           path: numerics
           sparse-checkout: |
+            repros/P-010-float-vectors
             repros/P-015-generic-span-copy
             repros/P-016-generic-checked-index-crash
             repros/P-018-inference-view-bounds
@@ -122,6 +123,8 @@ jobs:
             src/numerics
             tests/corpora
           persist-credentials: false
+      - name: Verify Numerics P-010 and checked binary64 vectors on five backends
+        run: python3 compiler/bootstrap/gen10/check_float_vectors.py bootstrap/target/debug/mncs numerics/repros/P-010-float-vectors/repro.mncs
       - name: Verify generic span specialization and Numerics P-015 on five backends
         run: python3 compiler/bootstrap/gen10/check_generic_span.py bootstrap/target/debug/mncs numerics
       - name: Verify Numerics P-016 and retained checked indexes on five backends

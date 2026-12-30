@@ -1461,6 +1461,32 @@ For provider backpressure and budget checks run this in the patched export
 cargo test --locked -p mncs-model --lib process_runtime::tests::interactive_input_limits_and_cleanup -- --ignored --exact
 ```
 
+### Numerics P-010 and binary64 vectors
+
+The Gen-10 [float vector extension](float-vectors.patch) accepts the original
+Profile 0.16 Numerics probe for Commons `MNCS-LANG-5A9472D38CCB`.
+Run it and the [lane tests](float_vectors.mncs) with
+
+```sh
+python3 bootstrap/gen10/check_float_vectors.py /path/to/mncs /path/to/mncs-numerics/repros/P-010-float-vectors/repro.mncs
+```
+
+`vec<f64, N>` uses the existing bounded lane count and vector ABI.
+Construction, splat, extraction, replacement and mask selection preserve
+binary64 bits. Checked addition, subtraction and multiplication expand
+in lane order to scalar float operations with individual finiteness checks.
+`reduce_sum_checked` folds from the first lane, trapping on an overflowing
+intermediate. `reduce_min` and `reduce_max` retain the first equal lane.
+The gate checks signed zero, subnormals, dynamic bounds and packed u32
+vectors across all five backends.
+
+All six float comparisons produce masks for `select`. The compiler
+compares binary64 values before packing predicates, so signed zeros
+compare equal. `vec_min` and `vec_max` retain the left lane on ties.
+Integer wrapping and saturating arithmetic
+are rejected for floats. This extension makes no hardware SIMD claim.
+The upstream Language profile and Numerics sequence kernels are unchanged.
+
 ### Application library priority
 
 The Gen-10 CLI resolves the application identity module from the first
