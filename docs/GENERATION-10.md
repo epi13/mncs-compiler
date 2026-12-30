@@ -143,9 +143,19 @@ specialization and cycle analysis before their first consumers. Renewed
 tools are scoped to this run and checked against their ELF pins before
 use. A changed child fails renewal without falling back to the parent.
 
-The third export starts with 16 verified helper executables and bootstrap
-tables. It primes 11 C11 emitters from source and retains admitted SSA
-until it has rebuilt the decoder. It then regenerates all 40 tools with
+The third export starts with 15 verified helper executables and bootstrap
+tables. It first builds the scheduler and then the digest helper. For these
+two compilations only, the MNCS project reader hashes each nonempty
+canonical byte sequence as one source, bounded at 1 MiB. Above that
+limit the build fails. The rebuilt digest helper streams all later hashes,
+including those for the larger integer emitter. This removes the need
+for a parent digest executable. Seven checked C11 tables include the
+additional requests needed to render the digest helper before the other
+emitters exist. Compared with the 16-helper build, the tables grew by
+24,603 bytes and the 22,104-byte digest ELF is no longer an input to
+source renewal. The archive-based cold route retains its original inputs.
+The builder primes 11 C11 emitters in total and retains admitted SSA until
+it has rebuilt the decoder. It then regenerates all 40 tools with
 the normal backend. Each executable and the complete receipt must match
 the cold run. The producer ELF and the VM remain prerequisites.
 
@@ -166,7 +176,7 @@ bash tools/compile_sources.sh "$out/compiler" \
 echo "b7706016b7087841d6b0ebcf3b463110c9ba021521d58a31a18156b50680e62d  $out/chain.img" | sha256sum -c -
 ```
 
-To start with the 16 parent helpers alone, use the following alternative
+To start with the 15 parent helpers alone, use the following alternative
 in a fresh output directory. The staging step takes an existing verified
 helper set as input. Only the files it selects need to cross into the
 build environment. An already staged directory works directly.
@@ -186,8 +196,9 @@ cmp "$out/build.json" evidence/gen10-native/paged-source-image.json
 
 `--source-parents` and `--transport` are mutually exclusive. The former
 requires a pinned VM even for SSA-only checks. It verifies the parent
-compiler and the 16 selected helpers, primes 11 emitters and rebuilds all
-40 helpers from source with the compiler's bootstrap standard library.
+compiler and the 15 selected helpers, primes 11 emitters and the digest
+helper, and rebuilds all 40 helpers from source with the compiler's
+bootstrap standard library.
 Renewal progress goes to stderr. The builder checks the regenerated ELF
 hashes before constructing the requested image and removes the private
 helper directory on normal return or exception. It does not consult the

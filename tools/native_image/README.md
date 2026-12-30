@@ -1034,9 +1034,9 @@ The [bootstrap library](../../bootstrap/stdlib/README.md) supplies all
 seven MNCS library inputs by default. Explicit library paths remain
 available. Renewal checks every source against its original receipt.
 
-The new installed path starts with 16 verified executables in
+The new installed path starts with 15 verified executables in
 `.build/gen9`. The exact names are in `SOURCE_PARENTS` in
-`tools/bootstrap_gen9.py`. It compiles and admits 11 C11 helpers from
+`tools/bootstrap_gen9.py`. It compiles and admits 11 C11 helpers and the digest helper from
 MNCS, using the existing checked projection catalogues to break the
 initial dependency cycle. Until it rebuilds `artifact_decode` from MNCS,
 it retains the pre-DAG SSA module and checks its fingerprint against the
@@ -1060,10 +1060,10 @@ The compiler and transport builds still use Python, VM admission and GCC.
 For a replay from a clean checkout with archives, run
 `tools/check_transport_renewal.sh "$SEED" "$VM" "$OUT/replay"`.
 It first creates the verified executables from 25 VM archives and three
-C archives, then compares the 28-helper and 16-helper installations with
+C archives, then compares the 28-helper and 15-helper installations with
 that baseline. Each runs in a separate source directory. Both installed
 runs omit the archives. The smaller installation uses additional projection
-catalogues and pays for 11 extra compilations. This reduces the executable
+catalogues and pays for 12 extra compilations. This reduces the executable
 seed count. It does not eliminate the cold bootstrap dependency cycle.
 
 ## Constructing Gen 10 without an installed compiler
@@ -1247,9 +1247,9 @@ run once, use the existing work directory instead.
 bash tools/check_cold_ranges.sh --from-cold "$VM" "$existing_work"
 ```
 
-The second phase checks the provider proof, compiler and 16 helper
+The second phase checks the provider proof, compiler and 15 helper
 executables against repository receipts. It ignores all other inherited
-helpers. Eleven temporary emitters bootstrap a full rebuild of the 40
+helpers. Eleven temporary emitters and the digest helper bootstrap all 40
 transport tools from MNCS source. Each VM artifact must pass admission.
 The final pass uses the live backend and checks C and ELF identities,
 including those of the emitters. See the [provider receipt](../../evidence/gen10-native/provider-transport.json).

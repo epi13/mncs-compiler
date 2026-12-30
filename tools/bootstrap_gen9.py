@@ -143,7 +143,7 @@ def tool_sources(proof, std):
 
 
 SOURCE_PARENTS = (
-    "artifact_compact", "artifact_dag", "artifact_digest",
+    "artifact_compact", "artifact_dag",
     "artifact_identity", "artifact_instruction", "artifact_json", "artifact_layout",
     "artifact_order", "artifact_provenance", "artifact_schema", "artifact_symbol",
     "artifact_type", "artifact_walk", "c11_codec_visit", "c11_render", "project_input",
@@ -224,11 +224,20 @@ SOURCE_EMITTERS = ("c11_schedule", "c11_integer", "c11_scalar", "c11_rule",
 def _prime_emitters(seed, vm, std, folder, renewed):
     import gen9
 
-    for name in SOURCE_EMITTERS:
+    from native_vm_artifact import _snapshot_hash
+
+    # The digest uses native scheduling. Both fit the one-source hash
+    # limit. Later emitters require the full streaming digest helper.
+    schedule, *remaining = SOURCE_EMITTERS
+    for name in (schedule, "artifact_digest", *remaining):
         proof = json.loads(RECEIPT.with_name(name + ".json").read_bytes())
         artifact = folder / (name + ".json")
-        _, module = gen9.build(tool_sources(proof, std), proof["target"], seed, vm, artifact,
-                               gen10=True, retain_ssa=True)
+        token = _snapshot_hash.set(name in (schedule, "artifact_digest"))
+        try:
+            _, module = gen9.build(tool_sources(proof, std), proof["target"], seed, vm, artifact,
+                                   gen10=True, retain_ssa=True)
+        finally:
+            _snapshot_hash.reset(token)
         destination = folder / (name + ".elf")
         render_seed(destination, name, proof, proof["target"], name,
                     None, projections=True, module=module)

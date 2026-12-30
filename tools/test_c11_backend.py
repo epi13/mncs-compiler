@@ -178,7 +178,7 @@ class TestC11Backend(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(bootstrap_gen9, "run_tool", dispatch), \
                 patch.object(c11, "_body_page", capture):
             for name in ("c11_body", "c11_driver", "c11_codec_walk", "c11_register", "c11_declaration", "c11_frame", "c11_transfer", "c11_constant",
-                         "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule"):
+                         "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule", "artifact_digest"):
                 proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
                 binary = Path(directory) / name
                 bootstrap_gen9.emit_seed(binary, name, proof, proof["target"], name, 3_000_000)
@@ -249,7 +249,7 @@ class TestC11Backend(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(bootstrap_gen9, "run_tool", dispatch), \
                 patch.object(c11, "_driver_plan", capture):
             for name in ("c11_driver", "c11_codec_walk", "c11_register", "c11_declaration", "c11_frame", "c11_transfer", "c11_constant",
-                         "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule"):
+                         "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule", "artifact_digest"):
                 proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
                 binary = Path(directory) / name
                 bootstrap_gen9.emit_seed(binary, name, proof, proof["target"], name, 3_000_000)
@@ -271,7 +271,7 @@ class TestC11Backend(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory, patch.object(bootstrap_gen9, "run_tool", dispatch):
             for name in ("c11_codec_walk", "c11_register", "c11_declaration", "c11_frame", "c11_transfer", "c11_constant",
-                         "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule"):
+                         "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule", "artifact_digest"):
                 proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
                 binary = Path(directory) / name
                 bootstrap_gen9.emit_seed(binary, name, proof, proof["target"], name, 3_000_000)
@@ -303,7 +303,7 @@ class TestC11Backend(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(bootstrap_gen9, "run_tool", dispatch), \
                 patch.object(c11, "_registration_page", capture):
             for name in ("c11_register", "c11_declaration", "c11_frame", "c11_transfer", "c11_constant",
-                         "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule"):
+                         "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule", "artifact_digest"):
                 proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
                 binary = Path(directory) / name
                 bootstrap_gen9.emit_seed(binary, name, proof, proof["target"], name, 3_000_000)
@@ -335,7 +335,7 @@ class TestC11Backend(unittest.TestCase):
 
         c11._declaration.cache_clear()
         with tempfile.TemporaryDirectory() as directory, patch.object(bootstrap_gen9, "run_tool", dispatch):
-            for name in ("c11_declaration", "c11_frame", "c11_transfer", "c11_constant", "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule"):
+            for name in ("c11_declaration", "c11_frame", "c11_transfer", "c11_constant", "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule", "artifact_digest"):
                 proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
                 binary = Path(directory) / name
                 bootstrap_gen9.emit_seed(binary, name, proof, proof["target"], name, 3_000_000)
@@ -358,7 +358,7 @@ class TestC11Backend(unittest.TestCase):
 
         c11._frame_page.cache_clear()
         with tempfile.TemporaryDirectory() as directory, patch.object(bootstrap_gen9, "run_tool", dispatch):
-            for name in ("c11_frame", "c11_transfer", "c11_constant", "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule"):
+            for name in ("c11_frame", "c11_transfer", "c11_constant", "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule", "artifact_digest"):
                 proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
                 binary = Path(directory) / name
                 bootstrap_gen9.emit_seed(binary, name, proof, proof["target"], name, 3_000_000)
@@ -381,7 +381,7 @@ class TestC11Backend(unittest.TestCase):
 
         c11._transfer_page.cache_clear()
         with tempfile.TemporaryDirectory() as directory, patch.object(bootstrap_gen9, "run_tool", dispatch):
-            for name in ("c11_transfer", "c11_constant", "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule"):
+            for name in ("c11_transfer", "c11_constant", "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule", "artifact_digest"):
                 proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
                 binary = Path(directory) / name
                 bootstrap_gen9.emit_seed(binary, name, proof, proof["target"], name, 3_000_000)
@@ -404,7 +404,7 @@ class TestC11Backend(unittest.TestCase):
 
         c11._constant_statement.cache_clear()
         with tempfile.TemporaryDirectory() as directory, patch.object(bootstrap_gen9, "run_tool", dispatch):
-            for name in ("c11_constant", "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule"):
+            for name in ("c11_constant", "c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule", "artifact_digest"):
                 proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
                 binary = Path(directory) / name
                 bootstrap_gen9.emit_seed(binary, name, proof, proof["target"], name, 3_000_000)
@@ -427,7 +427,7 @@ class TestC11Backend(unittest.TestCase):
 
         c11._aggregate_rule.cache_clear()
         with tempfile.TemporaryDirectory() as directory, patch.object(bootstrap_gen9, "run_tool", dispatch):
-            for name in ("c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule"):
+            for name in ("c11_rule", "c11_scalar", "c11_integer", "artifact_order", "c11_schedule", "artifact_digest"):
                 proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
                 binary = Path(directory) / name
                 bootstrap_gen9.emit_seed(binary, name, proof, proof["target"], name, 3_000_000)
@@ -450,7 +450,7 @@ class TestC11Backend(unittest.TestCase):
 
         c11._scalar_statement.cache_clear()
         with tempfile.TemporaryDirectory() as directory, patch.object(bootstrap_gen9, "run_tool", dispatch):
-            for name in ("c11_scalar", "c11_integer", "artifact_order", "c11_schedule"):
+            for name in ("c11_scalar", "c11_integer", "artifact_order", "c11_schedule", "artifact_digest"):
                 proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
                 binary = Path(directory) / name
                 bootstrap_gen9.emit_seed(binary, name, proof, proof["target"], name, 3_000_000)
@@ -473,7 +473,7 @@ class TestC11Backend(unittest.TestCase):
 
         c11._integer_statement.cache_clear()
         with tempfile.TemporaryDirectory() as directory, patch.object(bootstrap_gen9, "run_tool", dispatch):
-            for name in ("c11_integer", "artifact_order", "c11_schedule"):
+            for name in ("c11_integer", "artifact_order", "c11_schedule", "artifact_digest"):
                 proof = json.loads((gen9.RECEIPT.parent / (name + ".json")).read_bytes())
                 binary = Path(directory) / name
                 bootstrap_gen9.emit_seed(binary, name, proof, proof["target"], name, 2_000_000)

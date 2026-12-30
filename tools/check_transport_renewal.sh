@@ -23,14 +23,14 @@ work=$(realpath "${!#}")
 cd "$(dirname "$0")/.."
 mapfile -t parents < <(PYTHONPATH=tools python3 -B -s -c 'import bootstrap_gen9 as b; print(*b.SOURCE_PARENTS, sep="\n")')
 mapfile -t emitters < <(PYTHONPATH=tools python3 -B -s -c 'import bootstrap_gen9 as b; print(*b.SOURCE_EMITTERS, sep="\n")')
-[[ ${#parents[@]} == 16 && ${#emitters[@]} == 11 ]]
+[[ ${#parents[@]} == 15 && ${#emitters[@]} == 11 ]]
 for mode in cold installed source; do
     root="$work/$mode"
     mkdir "$root"
     cp --parents tools/*.py src/compiler/*.mncs bootstrap/stdlib/*.mncs \
         evidence/gen{9-native-20261225,10-native}/*.json "$root/"
     variant=--transport
-    helpers=(artifact_decode "${parents[@]}" "${emitters[@]}")
+    helpers=(artifact_decode artifact_digest "${parents[@]}" "${emitters[@]}")
     if [[ $mode == cold ]]; then
         cp --parents bootstrap/*.json "$root/"
         for name in "${helpers[@]}"; do

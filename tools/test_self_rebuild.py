@@ -191,7 +191,7 @@ class ColdConstruction(unittest.TestCase):
             (source / "specialization.elf").write_bytes(b"must not be inherited")
             with patch.object(cold, "verify") as verify:
                 cold.stage_helpers(source, target)
-            self.assertEqual(verify.call_count, 16)
+            self.assertEqual(verify.call_count, 15)
             self.assertEqual({p.stem for p in target.iterdir()}, set(seed.SOURCE_PARENTS))
             for name in seed.SOURCE_PARENTS:
                 path = target / (name + ".elf")
@@ -298,7 +298,7 @@ class ColdConstruction(unittest.TestCase):
             "full/self/stage3.elf": gen9.PROVIDER_STACK_SHA256,
         }
         # The recorded cold handoff includes the original decoder.
-        for name in ("artifact_decode",) + seed.SOURCE_PARENTS + seed.SOURCE_EMITTERS + ("c11_cycles", "specialization"):
+        for name in ("artifact_decode", "artifact_digest") + seed.SOURCE_PARENTS + seed.SOURCE_EMITTERS + ("c11_cycles", "specialization"):
             proof = json.loads(gen9.RECEIPT.with_name(name + ".json").read_bytes())
             handoff[f"fresh/.build/gen9/{name}.elf"] = proof["elf_sha256"]
         self.assertEqual(receipt["handoff"], handoff)
@@ -583,7 +583,8 @@ class SelfRebuild(unittest.TestCase):
     def test_source_transport_is_closed_and_scoped(self):
         import bootstrap_gen9 as bootstrap
 
-        self.assertEqual(len(set(bootstrap.SOURCE_PARENTS)), 16)
+        self.assertEqual(len(set(bootstrap.SOURCE_PARENTS)), 15)
+        self.assertNotIn("artifact_digest", bootstrap.SOURCE_PARENTS)
         self.assertNotIn("artifact_decode", bootstrap.SOURCE_PARENTS)
         self.assertEqual(len(set(bootstrap.SOURCE_EMITTERS)), 11)
         self.assertTrue(set(bootstrap.SOURCE_PARENTS).isdisjoint(bootstrap.SOURCE_EMITTERS))
@@ -616,6 +617,57 @@ class SelfRebuild(unittest.TestCase):
                             path.write_bytes(b"changed")
                             bootstrap.run_tool("project_input", b"")
                     self.assertIsNone(bootstrap._renewed.get())
+
+    def test_digest_priming_catalogues_and_handoff(self):
+        import bootstrap_gen9 as bootstrap
+        import native_vm_artifact as artifact
+        import mncs_c11_backend as c11
+
+        for load in (c11._declaration_bootstrap, c11._registration_bootstrap,
+                     c11._body_bootstrap, c11._constant_bootstrap, c11._rule_bootstrap,
+                     c11._integer_bootstrap, c11._scalar_bootstrap):
+            self.assertTrue(load())
+
+        renewed = {}
+        seen = []
+
+        def compile_helper(sources, target, seed, vm, output, **kwargs):
+            seen.append((output.stem, type(artifact._digest_sink())))
+            if len(seen) > 2:
+                self.assertIn("artifact_digest", renewed)
+            return {}, {}
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            bootstrap, "tool_sources", return_value=[]
+        ), patch.object(gen9, "build", side_effect=compile_helper), patch.object(bootstrap, "render_seed"):
+            bootstrap._prime_emitters(None, None, None, Path(tmp), renewed)
+        self.assertEqual(seen[:2], [("c11_schedule", artifact._SnapshotDigest),
+                                    ("artifact_digest", artifact._SnapshotDigest)])
+        self.assertEqual(seen[2:], [(name, artifact._NativeDigest)
+                                    for name in bootstrap.SOURCE_EMITTERS[1:]])
+        self.assertFalse(artifact._snapshot_hash.get())
+
+    def test_digest_priming_restores_streaming_on_failure(self):
+        import bootstrap_gen9 as bootstrap
+        import native_vm_artifact as artifact
+
+        seen = []
+
+        def compile_helper(sources, target, seed, vm, output, **kwargs):
+            seen.append((output.stem, artifact._snapshot_hash.get()))
+            if output.stem == "artifact_digest":
+                raise ValueError("admission refused")
+            return {}, {}
+
+        renewed = {}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            bootstrap, "tool_sources", return_value=[]
+        ), patch.object(gen9, "build", side_effect=compile_helper), patch.object(bootstrap, "render_seed"):
+            with self.assertRaisesRegex(ValueError, "admission refused"):
+                bootstrap._prime_emitters(None, None, None, Path(tmp), renewed)
+        self.assertEqual(seen, [("c11_schedule", True), ("artifact_digest", True)])
+        self.assertEqual(list(renewed), ["c11_schedule"])
+        self.assertFalse(artifact._snapshot_hash.get())
 
     def test_source_transport_switches_to_rebuilt_decoder(self):
         import bootstrap_gen9 as bootstrap

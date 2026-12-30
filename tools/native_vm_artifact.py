@@ -16,6 +16,7 @@ Responsibility boundary (kept explicit in every emitted artifact's provenance):
 """
 
 from collections import namedtuple
+from contextvars import ContextVar
 from functools import lru_cache
 import hashlib
 import json
@@ -890,14 +891,42 @@ class _NativeDigest:
         return self._send(True)
 
 
+# During source renewal the scheduler and digest helper need canonical
+# hashes before the streaming digest executable exists. Use the existing
+# native one-source snapshot hash only within that bounded bootstrap step.
+_snapshot_hash = ContextVar("snapshot_hash", default=False)
+
+
+class _SnapshotDigest:
+    def __init__(self):
+        self.data = bytearray()
+
+    def update(self, data):
+        if len(self.data) + len(data) > 1048576:
+            raise ValueError("bootstrap digest exceeds one project source")
+        self.data.extend(data)
+
+    def finish(self):
+        from gen9 import project_snapshot
+
+        if not self.data:
+            raise ValueError("empty bootstrap digest")
+        _, hashes = project_snapshot([("artifact", self.data)], "digest")
+        return hashes[0][1]
+
+
+def _digest_sink():
+    return _SnapshotDigest() if _snapshot_hash.get() else _NativeDigest()
+
+
 def _sha256_hex(raw_bytes):
-    digest = _NativeDigest()
+    digest = _digest_sink()
     digest.update(raw_bytes)
     return digest.finish()
 
 
 def artifact_digest(value, *, sort_keys=False):
-    digest = _NativeDigest()
+    digest = _digest_sink()
     write_artifact(value, digest.update, sort_keys=sort_keys)
     return digest.finish()
 

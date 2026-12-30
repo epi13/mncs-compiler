@@ -410,7 +410,7 @@ def _driver_plan(request, seed):
 
 @lru_cache(maxsize=1)
 def _scalar_bootstrap():
-    data = _verified_catalogue("c11_scalar", "c485ac6ff94ed188aae0d07ea02f6bfa459224d83b15ec1277ae1d8246fef7a4")
+    data = _verified_catalogue("c11_scalar", "79de82b11674509397c5a4cf2e62d0c935b6eb990625c483a5da6743b4beb378")
     for field, module in (("operators", "scalar_ops"), ("conversions", "c11_conversions")):
         if data[field + "_sha256"] != hashlib.sha256((ROOT / f"src/compiler/{module}.mncs").read_bytes()).hexdigest():
             raise ValueError(f"stale scalar dependency {module}")
@@ -469,7 +469,7 @@ def aggregate_catalogue():
 
 @lru_cache(maxsize=1)
 def _rule_bootstrap():
-    data = _verified_catalogue("c11_rule", "ecdaabbdab0b79b6f3cfe961cb1582268c4273ee6978ee24ee13b2221206b889")
+    data = _verified_catalogue("c11_rule", "93d7a45ddb89be3dff5581054c2742a2073550a464127716485eb1e92e32d1be")
     if data["aggregate_sha256"] != hashlib.sha256((ROOT / "src/compiler/c11_aggregate.mncs").read_bytes()).hexdigest():
         raise ValueError("stale aggregate rule source")
     return data["indices"]
@@ -522,7 +522,7 @@ class _Declaration(NamedTuple):
 
 @lru_cache(maxsize=1)
 def _declaration_bootstrap():
-    data = _verified_catalogue("c11_declaration", "53b6fd8577f048fe34ce221f8131635c4488d3b2c7af97f2f36990ac3788e2c1")
+    data = _verified_catalogue("c11_declaration", "6485d79756c3dd20c357efec22f2d4367200d77db9e2ac34318ebaa78385c7e9")
     if data["types_sha256"] != hashlib.sha256((ROOT / "src/compiler/c11_types.mncs").read_bytes()).hexdigest():
         raise ValueError("stale declaration type source")
     return data["layouts"]
@@ -588,7 +588,7 @@ def _transfer_lines(tag, arm, actual, expected, seed, *, target="", condition=""
 
 @lru_cache(maxsize=1)
 def _constant_bootstrap():
-    data = _verified_catalogue("c11_constant", "5191e591d2780dbe8a679d558934fee1de003250830ba5af65c180ce01fe9722")
+    data = _verified_catalogue("c11_constant", "ec3615c7516a934fabd186260c571337c65823f2586a912378811fca9e8925b2")
     if data["flow_sha256"] != hashlib.sha256((ROOT / "src/compiler/c11_flow.mncs").read_bytes()).hexdigest():
         raise ValueError("stale constant form source")
     return data["constants"]
@@ -612,7 +612,7 @@ def _constant_statement(ty, value, floating, seed):
 
 @lru_cache(maxsize=1)
 def _registration_bootstrap():
-    return _verified_catalogue("c11_register", "4490201aad6042e8434d39d5d62e62b701e6967391322f5e7c440ecf2f1a7fa1")["pages"]
+    return _verified_catalogue("c11_register", "eefd184fe97507bd9f9b5fd8f02f36b2a99a804c5c1eb2945df6049a01007a2e")["pages"]
 
 
 @lru_cache(maxsize=1024)
@@ -803,7 +803,7 @@ def _control_schedule(blocks, regions, edges, frozen=False):
 
 @lru_cache(maxsize=1)
 def _body_bootstrap():
-    return _verified_catalogue("c11_body", "d224f545e81d720dc3d5755479275c16a19aaaf921af7b632685d45cfab4f793")["pages"]
+    return _verified_catalogue("c11_body", "4b8cccbab22654635182f45e6c3dcd1b6d582e634719afef90ad6037c7dd0b3a")["pages"]
 
 
 @lru_cache(maxsize=4096)
@@ -1076,7 +1076,7 @@ def _wire_pages(tables, literal, first, total, count):
 
 @lru_cache(maxsize=1)
 def _integer_bootstrap():
-    data = _verified_catalogue("c11_integer", "5862f6d1ca95644eb631decb9752364784c55467b5c36f6c5260a8b3ae0c4c88")
+    data = _verified_catalogue("c11_integer", "38b7f4e4016cd1573c210507c46d2c51b653e77fb207ff762d723058140021df")
     if data["operators_sha256"] != hashlib.sha256((ROOT / "src/compiler/scalar_ops.mncs").read_bytes()).hexdigest():
         raise ValueError("stale integer operator source")
     return data["statements"]
@@ -1092,7 +1092,7 @@ def _integer_statement(op, mode, bits, signed, direct, frozen, seed):
         raise C11LoweringError("REFUSED_UNSUPPORTED_OP", "invalid integer operation, intent or width")
     request = sequence(operator) + sequence(intent) + struct.pack("<Q???", bits, signed, direct, frozen)
     if seed:
-        # Only the pinned sorter, scheduler and integer emitter may read
+        # Only the pinned sorter, scheduler, digest and integer emitter read
         # these exact requests before native dispatch becomes available.
         return _integer_bootstrap()[request.hex()]
     text = bytes(run_tool("c11_integer", request)).decode("ascii")
@@ -1113,7 +1113,7 @@ class C11Emitter:
         # every projection because both participate in compiling the others.
         chain = ("c11_integer", "c11_scalar", "c11_rule", "c11_constant", "c11_transfer", "c11_frame", "c11_declaration", "c11_register", "c11_codec_walk", "c11_driver", "c11_body")
         self.ordering_seed = seed_name in ("artifact_order", "c11_schedule")
-        self.projections = chain if self.ordering_seed else (
+        self.projections = chain if self.ordering_seed or seed_name == "artifact_digest" else (
             chain[chain.index(seed_name):] if seed_name in chain else ())
         self.direct_checked_add = direct_checked_add
         self.mod = ssa_module

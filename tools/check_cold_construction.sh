@@ -30,7 +30,7 @@ import shutil
 import sys
 import bootstrap_gen9 as b
 
-for name in b.SOURCE_PARENTS + b.SOURCE_EMITTERS + ("c11_cycles", "specialization"):
+for name in b.SOURCE_PARENTS + b.SOURCE_EMITTERS + ("artifact_digest", "c11_cycles", "specialization"):
     if name not in b.C_SEEDS:
         path = Path("artifacts/gen9") / (name + ".artifact.json.gz")
         shutil.copyfile(path, Path(sys.argv[1]) / path)

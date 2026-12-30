@@ -179,6 +179,28 @@ class SchemaPlanTests(unittest.TestCase):
 
 
 class ArtifactDigestTests(unittest.TestCase):
+    def test_snapshot_hash_is_native_and_bounded(self):
+        import bootstrap_gen9
+        import hashlib
+        from unittest.mock import patch
+
+        token = nva._snapshot_hash.set(True)
+        try:
+            with patch.object(bootstrap_gen9, "run_tool", wraps=bootstrap_gen9.run_tool) as calls:
+                sink = nva._digest_sink()
+                with self.assertRaisesRegex(ValueError, "empty bootstrap"):
+                    sink.finish()
+                raw = bytes(range(256)) * 4096
+                sink.update(raw[:1023])
+                sink.update(raw[1023:])
+                with self.assertRaisesRegex(ValueError, "exceeds one project source"):
+                    sink.update(b"x")
+                self.assertEqual(sink.finish(), hashlib.sha256(raw).hexdigest())
+                self.assertEqual([call.args[0] for call in calls.call_args_list], ["project_input"])
+        finally:
+            nva._snapshot_hash.reset(token)
+        self.assertIsInstance(nva._digest_sink(), nva._NativeDigest)
+
     def test_streamed_json_matches_canonical_bytes(self):
         import hashlib
         import json
