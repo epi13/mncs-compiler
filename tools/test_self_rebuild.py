@@ -998,7 +998,7 @@ class SelfRebuild(unittest.TestCase):
             k: dict(data=list(data), source_slot=src, result_slot=dst, copies=count, error=0)
             for k, (data, src, dst, count) in cold.items() if k not in base
         }
-        self.assertEqual(len(rows), 1387)
+        self.assertEqual(len(rows), 1388)
         self.assertEqual(gen9.digest(recovery.encode("artifact_type", rows).encode("ascii")),
                          bootstrap.COLD_TYPE_PIN)
         with patch.object(bootstrap, "COLD_TYPE_PIN", "0" * 64):
@@ -1016,11 +1016,61 @@ class SelfRebuild(unittest.TestCase):
                 recovery.recover_cold_types(root / "seed", root / "vm", root, root / "out")
             self.assertFalse((root / "out").exists())
 
+    def test_cold_digest_requires_admission_and_restores_snapshot(self):
+        import bootstrap_gen9 as bootstrap
+        import native_vm_artifact as artifact
+
+        self.assertNotIn("artifact_digest", bootstrap.COLD_PARENTS)
+        proof = json.loads(gen9.PAGED.with_name("cold-digest.json").read_bytes())
+        self.assertEqual(proof["elf_sha256"], bootstrap.COLD_DIGEST_ELF)
+        renewed = bootstrap._SourceTransport(Path("."), ())
+
+        def reject(sources, target, seed, vm, output, **kwargs):
+            self.assertTrue(artifact._snapshot_hash.get())
+            self.assertTrue(kwargs["retain_ssa"])
+            self.assertIn(b"digest: digest[0..32]", sources[-1][1])
+            self.assertEqual(target, proof["target"])
+            return {"artifact_id": "wrong"}, {}
+
+        with patch.object(gen9, "build", side_effect=reject), patch.object(
+            bootstrap, "render_seed"
+        ) as render:
+            with self.assertRaisesRegex(ValueError, "cold digest admission drift"):
+                bootstrap._cold_digest(None, None, gen9.ROOT / "bootstrap/stdlib", Path("."), renewed)
+            render.assert_not_called()
+        self.assertFalse(artifact._snapshot_hash.get())
+        self.assertIsNone(renewed.cold_digest)
+        self.assertFalse(renewed)
+
+    def test_cold_digest_pin_cannot_admit_normal_transport(self):
+        import bootstrap_gen9 as bootstrap
+
+        with tempfile.TemporaryDirectory() as tmp:
+            renewed = bootstrap._SourceTransport(Path(tmp), ())
+            path = Path(tmp) / "temporary"
+            path.write_bytes(b"stand-in")
+            renewed["artifact_digest"] = path
+            token = bootstrap._renewed.set(renewed)
+            try:
+                with patch.object(bootstrap, "COLD_DIGEST_ELF", gen9.digest(path.read_bytes())), patch.object(
+                    subprocess, "check_output", return_value=b'{"value":1}'
+                ) as execute:
+                    with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                        bootstrap.run_tool("artifact_digest", b"")
+                    renewed.cold_digest = path
+                    self.assertEqual(bootstrap.run_tool("artifact_digest", b""), 1)
+                    path.write_bytes(b"changed")
+                    with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                        bootstrap.run_tool("artifact_digest", b"")
+                    self.assertEqual(execute.call_count, 1)
+            finally:
+                bootstrap._renewed.reset(token)
+
     def test_cold_source_order_and_exact_type_dispatch(self):
         import bootstrap_gen9 as bootstrap
         import native_vm_artifact as artifact
 
-        self.assertEqual(len(set(bootstrap.COLD_PARENTS)), 24)
+        self.assertEqual(len(set(bootstrap.COLD_PARENTS)), 23)
         self.assertTrue(set(bootstrap.COLD_PARENTS).isdisjoint(bootstrap.COLD_SOURCE))
         renewed = bootstrap._SourceTransport(Path("."), ())
         seen = []
@@ -1029,7 +1079,7 @@ class SelfRebuild(unittest.TestCase):
             self.assertFalse(kwargs["gen10"])
             self.assertTrue(kwargs["retain_ssa"])
             self.assertEqual(list(renewed), seen)
-            self.assertEqual(len(artifact._bootstrap_plans.get()["artifact_type"]), 2174)
+            self.assertEqual(len(artifact._bootstrap_plans.get()["artifact_type"]), 2175)
             self.assertTrue(artifact._bootstrap_plans.get()["artifact_instruction"])
             with self.assertRaisesRegex(ValueError, "unrecognized bootstrap type"):
                 artifact._encoding(b"outside catalogue")
@@ -1038,7 +1088,7 @@ class SelfRebuild(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             bootstrap, "tool_sources", return_value=[]
-        ), patch.object(gen9, "build", side_effect=compile_helper), patch.object(
+        ), patch.object(bootstrap, "_cold_digest"), patch.object(gen9, "build", side_effect=compile_helper), patch.object(
             bootstrap, "render_seed"
         ), patch.object(bootstrap, "run_tool", return_value={}):
             with self.assertRaisesRegex(ValueError, "rebuilt schema helper disagrees"):

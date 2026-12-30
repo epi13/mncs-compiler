@@ -59,7 +59,11 @@ def run_tool(name, payload):
         raise ValueError(f"source renewal requested unbuilt helper: {name}")
     if renewed is not None and name in renewed:
         destination = renewed[name]
-        if digest(destination.read_bytes()) != proof["elf_sha256"]:
+        expected = proof["elf_sha256"]
+        if (name == "artifact_digest" and isinstance(renewed, _SourceTransport)
+                and destination == renewed.cold_digest):
+            expected = COLD_DIGEST_ELF
+        if digest(destination.read_bytes()) != expected:
             raise ValueError(f"renewed {name} digest mismatch")
     else:
         destination = _materialize_helper(name, proof)
@@ -189,6 +193,7 @@ SOURCE_PARENTS = (
 class _SourceTransport(dict):
     """Closed helper set. Never materialize missing tools from archives."""
 
+    cold_digest = None
     schema_pages = None
     observe = None
 
@@ -280,7 +285,7 @@ def _layout_bootstrap():
     return _verified_catalogue("artifact_layout", ARTIFACT_TABLE_PINS["artifact_layout"])["pages"]
 
 
-COLD_TYPE_PIN = "422ff1c06a7d3d89667a15a662cc39fabd6ea2fd2914ec79f07df622d3416325"
+COLD_TYPE_PIN = "d69868adb4c56c7f4866f86a2d0be9af18b60dd30c4d1052a63a23a87ad960b6"
 
 
 def _plan_bootstrap(*, cold=False):
@@ -327,8 +332,44 @@ def _verify_plans(plans):
 
 
 COLD_SOURCE = ("artifact_schema", "artifact_layout", "artifact_instruction")
-COLD_PARENTS = SOURCE_PARENTS + SOURCE_EMITTERS + (
-    "artifact_digest", "artifact_decode")
+COLD_PARENTS = SOURCE_PARENTS + SOURCE_EMITTERS + ("artifact_decode",)
+COLD_DIGEST_ELF = "8507b27cbe17585c39edce1a4769404fd007b0334877c6cf9af7e2ecc4aaf5d5"
+COLD_DIGEST_RECEIPT = "e269d4b4b2d50eb50527dba1232f9e840c6574d29ff3d249baaf90fc3d54a080"
+
+
+def _cold_digest(seed, vm, std, folder, renewed):
+    """Gen 9 requires an explicit exact-array to bounded-view conversion."""
+    import gen9
+    from native_vm_artifact import _snapshot_hash
+
+    raw = gen9.PAGED.with_name("cold-digest.json").read_bytes()
+    if digest(raw) != COLD_DIGEST_RECEIPT:
+        raise ValueError("cold digest receipt mismatch")
+    proof = json.loads(raw)
+    original = json.loads(RECEIPT.with_name("artifact_digest.json").read_bytes())
+    sources = tool_sources(original, std)
+    label, data = sources[-1]
+    before = b"return Result { ok: true, words: h, digest: sha.finalize_standard(state) };"
+    after = (b"let digest: [byte; 32] = sha.finalize_standard(state);\n"
+             b"    return Result { ok: true, words: h, digest: digest[0..32] };")
+    if data.count(before) != 1:
+        raise ValueError("unexpected cold digest conversion")
+    sources[-1] = (label, data.replace(before, after))
+    if [[key, digest(source)] for key, source in sources] != proof["closure"]:
+        raise ValueError("cold digest source drift")
+    token = _snapshot_hash.set(True)
+    try:
+        result, module = gen9.build(sources, proof["target"], seed, vm,
+                                    folder / "cold_digest.json", retain_ssa=True)
+    finally:
+        _snapshot_hash.reset(token)
+    if json.loads(json.dumps(result)) != {key: proof[key] for key in result}:
+        raise ValueError("cold digest admission drift")
+    destination = folder / "cold_digest.elf"
+    render_seed(destination, "artifact_digest", proof, proof["target"], "artifact_digest",
+                None, projections=False, module=module)
+    renewed.cold_digest = destination
+    renewed["artifact_digest"] = destination
 
 
 def _prime_source(seed, vm, std, folder, renewed, *, cold=False):
@@ -342,6 +383,7 @@ def _prime_source(seed, vm, std, folder, renewed, *, cold=False):
     token = _layout_pages.set(layouts)
     try:
         if cold:
+            _cold_digest(seed, vm, std, folder, renewed)
             _prime_emitters(seed, vm, std, folder, renewed, cold=True)
         else:
             _prime_emitters(seed, vm, std, folder, renewed)

@@ -203,6 +203,10 @@ def _build_paged(vm, work, cycles):
         finally:
             _bootstrap_specializations.reset(spec_token)
         verify_specializations()
+        bootstrap_gen9._prime_helper("artifact_digest", work / "divmod/stage3.elf", vm,
+                                     gen9.ROOT / "bootstrap/stdlib", helpers, renewed, gen10=True)
+        renewed.cold_digest.unlink()
+        renewed.cold_digest = None
         from mncs_c11_backend import _bootstrap_cycles
         live = _bootstrap_cycles.set(None)
         try:

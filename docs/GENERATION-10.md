@@ -104,16 +104,23 @@ bash tools/check_cold_construction.sh --paged-index "$vm" "$work/cold"
 seed=$work/cold/full/self/stage3.elf
 ```
 
-The script stages the Gen-9 compiler and 24 helper archives in a fresh tree.
+The script stages the Gen-9 compiler and 23 helper archives in a fresh tree.
+Gen 9 first compiles a temporary streaming digest helper. The only source
+change makes the final 32-byte array conversion to a bounded view explicit.
+The one-source snapshot hash covers this helper’s own admission. Its source
+closure, admitted artifact, C and ELF are pinned in
+`evidence/gen10-native/cold-digest.json`. Divmod rebuilds the unchanged
+digest source and the temporary executable is removed before paged-index.
+
 Gen 9 builds the schema, layout and instruction helpers from MNCS source,
 in that order, before compiling divmod. Their archives are excluded. The
 build uses the pinned catalogues and replays the 13 schema, 7 layout and
 115 instruction responses through the rebuilt helpers. Gen 9 cannot compile
 the type helper directly. To reach divmod, the build uses the 787 standard
-type rows and 1,387 additional exact requests in `bootstrap/cold_type.json`.
+type rows and 1,388 additional exact requests in `bootstrap/cold_type.json`.
 The extension is pinned to the type helper source and only loaded for cold
 construction. An unknown request stops the build. Divmod compiles the type
-helper from source and the build replays all 2,174 responses through that
+helper from source and the build replays all 2,175 responses through that
 executable before producing paged-index. The type archive is excluded.
 Divmod also builds the specialization helper from source. Before that
 helper exists, only four exact Nat argument tuples are accepted, `(64,)`,
@@ -148,7 +155,8 @@ python3 -B -s tools/rebuild_artifact_tables.py "$seed" "$vm" \
 
 The additional cold type rows can also be regenerated without the extension
 file. Supply a verified Gen-9 compiler, the standard type catalogue and the
-30 helpers from a completed build. This command rebuilds the first three
+29 helpers other than the digest executable from a completed build. This
+command rebuilds the temporary digest, schema, layout and instruction
 helpers, observes their type requests and those of the admitted divmod
 artifact, and writes the extension only if its digest matches.
 

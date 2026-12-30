@@ -137,6 +137,7 @@ def recover_cold_types(seed, vm, parents, output):
             folder = Path(tmp)
             _live_encoding.cache_clear()
             transport.observe = observe
+            bootstrap._cold_digest(seed, vm, gen9.ROOT / "bootstrap/stdlib", folder, transport)
             bootstrap._prime_emitters(seed, vm, gen9.ROOT / "bootstrap/stdlib",
                                       folder, transport, cold=True)
             result = gen9.build(old, parent["target"], seed, vm, folder / "divmod.json")
@@ -156,7 +157,7 @@ def recover_cold_types(seed, vm, parents, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--cold-types", action="store_true", help="recover the Gen 9 type extension with all 30 helpers")
+    modes.add_argument("--cold-types", action="store_true", help="recover the Gen 9 type extension with 29 helpers and a source-built digest")
     modes.add_argument("--from-archives", action="store_true", help="derive helpers in a private directory")
     parser.add_argument("seed", type=Path)
     parser.add_argument("vm", type=Path)
