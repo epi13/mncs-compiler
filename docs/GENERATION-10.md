@@ -93,6 +93,33 @@ revision appears in only one set of lowering references.
 
 ## Current compiler and helper reconstruction
 
+To reconstruct the paged-index producer without any installed compiler or
+helper executables, run the isolated Linux x86-64 build with the pinned VM
+and qualified GCC toolchain from the repository root.
+
+```sh
+vm=$PWD/../mncs-vm/target/release/mncs-vm
+work=$(mktemp -d)
+bash tools/check_cold_construction.sh --paged-index "$vm" "$work/cold"
+seed=$work/cold/full/self/stage3.elf
+```
+
+The script stages the Gen-9 compiler and helper archives in a fresh tree.
+It reconstructs divmod, overlays the nominal table and two SSA readers,
+then builds paged-index twice. The divmod-produced and self-produced VM
+artifacts have distinct pinned identities. The emitted C and ELF must be
+byte-identical across those builds. The complete three-stage receipt is
+`evidence/gen10-native/cold-paged-index.json`. Use `"$seed"` in place of
+`.build/gen10/paged-index.elf` in the commands below. No compiler is
+installed automatically. This still depends on archived bootstrap inputs.
+
+To replay all four catalogues with the same run’s compiler and helpers:
+
+```sh
+python3 -B -s tools/rebuild_artifact_tables.py "$seed" "$vm" \
+  "$work/cold/fresh/.build/gen9" "$work/recovered"
+```
+
 The paged-index parent can compile the current checkout without Git history.
 Use a qualified Linux x86-64 host, its matching GCC toolchain and the VM
 identified by the paged-index receipt. Both output directories must be new.

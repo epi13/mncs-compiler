@@ -88,6 +88,33 @@ def finish(vm, work, vm_digest, first, current, expected):
     (work / "proof.json").write_text(json.dumps(proof, indent=2) + "\n")
 
 
+def paged_inputs():
+    producer = json.loads(gen9.RECEIPT.read_bytes())["builds"][2]["compiler"]
+    gen9.check_paged_lineage(producer)
+    base = json.loads(gen9.DIVMOD.read_bytes())
+    proof = json.loads(gen9.PAGED.read_bytes())
+    if proof["vm_sha256"] != base["vm_sha256"]:
+        raise ValueError("inconsistent paged-index VM")
+    parent = base["stages"][0]
+    sources = bootstrap_sources.checkout(gen9.ROOT / "bootstrap/stdlib")
+    old = bootstrap_sources.restore(sources, "divmod", parent["closure"])
+    current = driver.indexed_sources(old)
+    for expected in proof["stages"]:
+        bootstrap_sources.pin(current, expected["closure"], "paged-index")
+    return proof["vm_sha256"], old, parent, current, proof["stages"]
+
+
+def build_paged(vm, work):
+    vm_digest, old, parent, current, (bridge_stage, self_stage) = paged_inputs()
+    first = prepare(vm, work, vm_digest, old, parent)
+    second = stage(work / "paged-index", work / "divmod/stage3.elf", vm, current, bridge_stage)
+    third = stage(work / "self", work / "paged-index/stage3.elf", vm, current, self_stage)
+    proof = dict(schema="mncs.compiler.cold-paged-index/1", vm_sha256=vm_digest,
+                 patch_sha256=bootstrap_sources.PATCHES["divmod"],
+                 stages=[first, second, third])
+    (work / "proof.json").write_text(json.dumps(proof, indent=2) + "\n")
+
+
 def build(vm, work, provider_stack=False):
     vm_digest, old, parent, current, expected = inputs(provider_stack)
     first = prepare(vm, work, vm_digest, old, parent)
@@ -98,7 +125,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vm", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
-    parser.add_argument("--provider-stack", action="store_true",
+    variants = parser.add_mutually_exclusive_group()
+    variants.add_argument("--paged-index", action="store_true",
+                          help="reconstruct the source image producer from divmod")
+    variants.add_argument("--provider-stack", action="store_true",
                         help="build the compact provider stack directly from divmod")
     args = parser.parse_args()
-    build(args.vm, args.work, args.provider_stack)
+    if args.paged_index:
+        build_paged(args.vm, args.work)
+    else:
+        build(args.vm, args.work, args.provider_stack)

@@ -4,14 +4,19 @@ set -euo pipefail
 variant=subnormal
 receipt=cold-construction
 options=()
-if [[ ${1:-} == --provider-stack ]]; then
+if [[ ${1:-} == --paged-index ]]; then
+    shift
+    variant=paged-index
+    receipt=cold-paged-index
+    options=(--paged-index)
+elif [[ ${1:-} == --provider-stack ]]; then
     shift
     variant=provider-stack
     receipt=cold-provider-stack
     options=(--provider-stack)
 fi
 if [[ $# != 2 ]]; then
-    echo "usage: $0 [--provider-stack] VM NEW_WORK_DIRECTORY" >&2
+    echo "usage: $0 [--provider-stack|--paged-index] VM NEW_WORK_DIRECTORY" >&2
     exit 2
 fi
 vm=$(realpath "$1")
@@ -42,6 +47,7 @@ cmp "$work/full/proof.json" "evidence/gen10-native/$receipt.json"
 for file in stage3.c stage3.elf; do
     cmp "$work/full/$variant/$file" "$work/full/self/$file"
 done
+if [[ $variant == paged-index ]]; then exit 0; fi
 python3 -B -s tools/check_subnormal.py "$work/full/self/stage3.elf"
 if [[ $variant == provider-stack ]]; then
     python3 -B -s tools/check_cold_provider.py "$work/full/self/stage3.elf"

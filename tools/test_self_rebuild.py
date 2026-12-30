@@ -443,6 +443,32 @@ class ColdConstruction(unittest.TestCase):
         self.assertEqual(middle, bootstrap_gen10.bridge(parent, expected))
         self.assertEqual(len(old), len(current))
 
+    def test_cold_paged_index_chain(self):
+        vm, old, parent, current, stages = bootstrap_gen10.paged_inputs()
+        proof = json.loads(gen9.PAGED.with_name("cold-paged-index.json").read_bytes())
+        self.assertEqual(proof, dict(schema="mncs.compiler.cold-paged-index/1",
+            vm_sha256=vm, patch_sha256=bootstrap_sources.PATCHES["divmod"],
+            stages=[parent, *stages]))
+        self.assertEqual([k for k, data in current if dict(old)[k] != data],
+                         ["05_decl.mncs", "07_ssa.mncs"])
+        bridge, rebuilt = stages
+        self.assertEqual(bridge["compiler_sha256"], parent["elf_sha256"])
+        self.assertEqual(rebuilt["compiler_sha256"], gen9.PAGED_SHA256)
+        self.assertNotEqual(bridge["artifact_id"], rebuilt["artifact_id"])
+        for key in ("elf_sha256", "c_sha256"):
+            self.assertEqual(bridge[key], rebuilt[key])
+
+    def test_cold_paged_index_refuses_drift_before_materialization(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vm, work = Path(tmp) / "vm", Path(tmp) / "out"
+            vm.write_bytes(b"wrong VM")
+            with self.assertRaisesRegex(ValueError, "expected pinned VM"):
+                bootstrap_gen10.build_paged(vm, work)
+            with patch.object(driver, "indexed_sources", side_effect=lambda files: files):
+                with self.assertRaisesRegex(ValueError, "paged-index"):
+                    bootstrap_gen10.build_paged(vm, work)
+            self.assertFalse(work.exists())
+
     def test_cold_range_source_closures(self):
         import build_cold_ranges as cold
 
