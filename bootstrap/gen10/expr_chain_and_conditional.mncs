@@ -1,0 +1,53 @@
+mncs 0.19;
+
+// Pure-MNCS regression test for Gen-10 compiler & evaluation semantics:
+// 1. 60-term chained && and 40-term chained || expressions compile in O(1) stack.
+// 2. Uniform lazy `match` skips untaken arm (safe guarded indexing & division).
+// 3. Strict `select` evaluates both arms cleanly on total values.
+module mncs.bootstrap.expr_chain_and_conditional.v1;
+
+use mncs.test.assertions;
+use mncs.test.suite;
+
+fn chain_and_60(x: u64) -> (result: bool) {
+    return (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1)
+        && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1)
+        && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1)
+        && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1)
+        && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1)
+        && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1) && (x == 1);
+}
+
+fn chain_or_40(x: u64) -> (result: bool) {
+    return (x == 1) || (x == 2) || (x == 3) || (x == 4) || (x == 5) || (x == 6) || (x == 7) || (x == 8) || (x == 9) || (x == 10)
+        || (x == 11) || (x == 12) || (x == 13) || (x == 14) || (x == 15) || (x == 16) || (x == 17) || (x == 18) || (x == 19) || (x == 20)
+        || (x == 21) || (x == 22) || (x == 23) || (x == 24) || (x == 25) || (x == 26) || (x == 27) || (x == 28) || (x == 29) || (x == 30)
+        || (x == 31) || (x == 32) || (x == 33) || (x == 34) || (x == 35) || (x == 36) || (x == 37) || (x == 38) || (x == 39) || (x == 40);
+}
+
+fn lazy_match_safe_index(xs: [u64; up_to 8], idx: u64) -> (result: u64) {
+    return match idx < xs.len {
+        true => xs[idx],
+        false => 999,
+    };
+}
+
+fn lazy_match_safe_div(n: u64, d: u64) -> (result: u64) {
+    return match d != 0 {
+        true => n / d,
+        false => 0,
+    };
+}
+
+test chained_boolean_expressions_do_not_overflow_stack() -> (result: TestResult) {
+    let ok: bool = chain_and_60(1) && !chain_and_60(2) && chain_or_40(40) && !chain_or_40(41);
+    return from_assertion(equals_bool(true, ok, 99101));
+}
+
+test lazy_match_avoids_untaken_traps_and_select_preserves_strict_total() -> (result: TestResult) {
+    let arr: [u64; up_to 8] = [10, 20, 30];
+    let ok1: bool = lazy_match_safe_index(arr, 1) == 20 && lazy_match_safe_index(arr, 9) == 999;
+    let ok2: bool = lazy_match_safe_div(100, 4) == 25 && lazy_match_safe_div(100, 0) == 0;
+    let ok3: bool = select(true, 42, 7) == 42 && select(false, 42, 7) == 7;
+    return from_assertion(equals_bool(true, ok1 && ok2 && ok3, 99102));
+}

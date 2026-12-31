@@ -1,0 +1,264 @@
+diff --git a/crates/mncs-compiler/src/frontend.rs b/crates/mncs-compiler/src/frontend.rs
+index 567d252..a21bf39 100644
+--- a/crates/mncs-compiler/src/frontend.rs
++++ b/crates/mncs-compiler/src/frontend.rs
+@@ -12035,9 +12035,111 @@ impl<'a> BodyBuilder<'a> {
+                 });
+                 Some(ResolvedBinding::plain(id, bool_type))
+             }
+-            AstExpr::Binary {
++            AstExpr::Binary { .. } => {
++                self.elaborate_binary_expr(expr, expected, env, diagnostics)
++            }
++        }
++    }
++
++    #[inline(never)]
++    fn elaborate_binary_expr(
++        &mut self,
++        expr: &AstExpr,
++        expected: Option<&BodyType>,
++        env: &mut BindingEnv,
++        diagnostics: &mut Vec<SourceDiagnostic>,
++    ) -> Option<ResolvedBinding> {
++        let is_chainable = |op: &AstBinaryOp| {
++            matches!(
++                op,
++                AstBinaryOp::And
++                    | AstBinaryOp::Or
++                    | AstBinaryOp::Add
++                    | AstBinaryOp::Sub
++                    | AstBinaryOp::Mul
++                    | AstBinaryOp::Div
++                    | AstBinaryOp::Mod
++                    | AstBinaryOp::AddWrap
++                    | AstBinaryOp::SubWrap
++                    | AstBinaryOp::MulWrap
++                    | AstBinaryOp::AddSat
++                    | AstBinaryOp::SubSat
++                    | AstBinaryOp::MulSat
++                    | AstBinaryOp::BitwiseAnd
++                    | AstBinaryOp::BitwiseOr
++                    | AstBinaryOp::BitwiseXor
++            )
++        };
++        let threads_expected_op = |op: &AstBinaryOp| {
++            matches!(
++                op,
++                AstBinaryOp::Add
++                    | AstBinaryOp::Sub
++                    | AstBinaryOp::Mul
++                    | AstBinaryOp::Div
++                    | AstBinaryOp::Mod
++                    | AstBinaryOp::AddWrap
++                    | AstBinaryOp::SubWrap
++                    | AstBinaryOp::MulWrap
++                    | AstBinaryOp::AddSat
++                    | AstBinaryOp::SubSat
++                    | AstBinaryOp::MulSat
++                    | AstBinaryOp::BitwiseAnd
++                    | AstBinaryOp::BitwiseOr
++                    | AstBinaryOp::BitwiseXor
++            )
++        };
++        // Iteratively unwind left-associative binary chains so deep chains
++        // (such as 50+ chained `&&` / `||` / `+` expressions) use O(1) stack.
++        let mut chain: Vec<(&AstBinaryOp, &AstExpr, SourceSpan, Option<&BodyType>)> = Vec::new();
++        let mut cursor = expr;
++        let mut cur_expected = expected;
++        while let AstExpr::Binary { op, left, right, .. } = cursor {
++            if !is_chainable(op) {
++                break;
++            }
++            let threads = threads_expected_op(op);
++            if threads && matches!(left.as_ref(), AstExpr::Integer { .. }) {
++                break;
++            }
++            let op_expected = threads.then_some(cur_expected).flatten();
++            chain.push((op, right.as_ref(), cursor.span(), op_expected));
++            cursor = left.as_ref();
++            cur_expected = op_expected;
++        }
++        if chain.is_empty() {
++            let AstExpr::Binary {
+                 op, left, right, ..
+-            } => {
++            } = expr
++            else {
++                unreachable!()
++            };
++            return self.elaborate_single_binary(op, left, right, expr.span(), expected, env, diagnostics);
++        }
++        let mut acc = self.elaborate_expr(cursor, cur_expected, env, diagnostics)?;
++        for (op, right, span, _op_expected) in chain.into_iter().rev() {
++            let previous_span = self.current_source_span;
++            self.current_source_span = Some(span);
++            let right_value = self.elaborate_expr(right, Some(&acc.ty), env, diagnostics)?;
++            let next_acc = self.elaborate_binary_values(op, acc, right_value, span, diagnostics);
++            self.current_source_span = previous_span;
++            acc = next_acc?;
++        }
++        Some(acc)
++    }
++
++    #[inline(never)]
++    #[allow(clippy::too_many_arguments)]
++    fn elaborate_single_binary(
++        &mut self,
++        op: &AstBinaryOp,
++        left: &AstExpr,
++        right: &AstExpr,
++        expr_span: SourceSpan,
++        expected: Option<&BodyType>,
++        env: &mut BindingEnv,
++        diagnostics: &mut Vec<SourceDiagnostic>,
++    ) -> Option<ResolvedBinding> {
+                 // Shifts (Profile 0.7). A byte left operand shifts a byte
+                 // (count modulo 8); an integer left operand shifts within its
+                 // declared width (count modulo width). Both are total by
+@@ -12074,7 +12176,7 @@ impl<'a> BodyBuilder<'a> {
+                             diagnostics.push(elaboration_diagnostic(
+                                 "MNE190",
+                                 "shift operands must shift a byte or integer value",
+-                                expr.span(),
++                                expr_span,
+                             ));
+                             return None;
+                         }
+@@ -12095,10 +12197,6 @@ impl<'a> BodyBuilder<'a> {
+                     });
+                     return Some(ResolvedBinding::plain(id, result_ty));
+                 }
+-                // Thread the result expectation into literal operands for
+-                // total operators (arithmetic and bitwise alike, including
+-                // the wrapping/saturating/division spellings, which share
+-                // the same literal-adaptation rule).
+                 let threads_expected = matches!(
+                     op,
+                     AstBinaryOp::Add
+@@ -12117,15 +12215,8 @@ impl<'a> BodyBuilder<'a> {
+                         | AstBinaryOp::BitwiseXor
+                 );
+                 let operand_expected = threads_expected.then_some(expected).flatten();
+-                // Symmetric literal adaptation (WEB-P-005): when the left
+-                // operand is a bare integer literal, elaborate the right
+-                // side first so the literal adapts to the right side's
+-                // concrete type exactly as a right-side literal adapts to
+-                // the left's. `1000 +% x` then means what `x +% 1000`
+-                // means. Comparisons keep their strict order (mixed-width
+-                // refusal is pinned behavior, not an adaptation gap).
+                 let (left_value, right_value) =
+-                    if threads_expected && matches!(left.as_ref(), AstExpr::Integer { .. }) {
++                    if threads_expected && matches!(left, AstExpr::Integer { .. }) {
+                         let right_value =
+                             self.elaborate_expr(right, operand_expected, env, diagnostics)?;
+                         let left_value =
+@@ -12138,6 +12229,18 @@ impl<'a> BodyBuilder<'a> {
+                             self.elaborate_expr(right, Some(&left_value.ty), env, diagnostics)?;
+                         (left_value, right_value)
+                     };
++                self.elaborate_binary_values(op, left_value, right_value, expr_span, diagnostics)
++    }
++
++    #[inline(never)]
++    fn elaborate_binary_values(
++        &mut self,
++        op: &AstBinaryOp,
++        left_value: ResolvedBinding,
++        right_value: ResolvedBinding,
++        expr_span: SourceSpan,
++        diagnostics: &mut Vec<SourceDiagnostic>,
++    ) -> Option<ResolvedBinding> {
+                 if left_value.ty != right_value.ty {
+                     diagnostics.push(elaboration_diagnostic(
+                         "MNE119",
+@@ -12147,7 +12250,7 @@ impl<'a> BodyBuilder<'a> {
+                             right_value.ty.semantic_name(),
+                             right_value.ty.semantic_name()
+                         ),
+-                        expr.span(),
++                        expr_span,
+                     ));
+                     return None;
+                 }
+@@ -12159,7 +12262,7 @@ impl<'a> BodyBuilder<'a> {
+                         diagnostics.push(elaboration_diagnostic(
+                             "MNE181",
+                             "boolean operator operands must have type bool",
+-                            expr.span(),
++                            expr_span,
+                         ));
+                         return None;
+                     }
+@@ -12235,7 +12338,7 @@ impl<'a> BodyBuilder<'a> {
+                             diagnostics.push(elaboration_diagnostic(
+                                 "MNE191",
+                                 "byte sequences support comparisons only",
+-                                expr.span(),
++                                expr_span,
+                             ));
+                             return None;
+                         }
+@@ -12279,7 +12382,7 @@ impl<'a> BodyBuilder<'a> {
+                         diagnostics.push(elaboration_diagnostic(
+                             "MNE191",
+                             "bytes support bitwise operations, shifts, comparisons, and explicit conversions; use `as` for arithmetic",
+-                            expr.span(),
++                            expr_span,
+                         ));
+                         return None;
+                     }
+@@ -12379,7 +12482,7 @@ impl<'a> BodyBuilder<'a> {
+                         diagnostics.push(elaboration_diagnostic(
+                             "MNE247",
+                             "float values require source profile 0.12 or later",
+-                            expr.span(),
++                            expr_span,
+                         ));
+                         return None;
+                     }
+@@ -12387,7 +12490,7 @@ impl<'a> BodyBuilder<'a> {
+                         diagnostics.push(elaboration_diagnostic(
+                             "MNE249",
+                             "only binary64 floats are supported",
+-                            expr.span(),
++                            expr_span,
+                         ));
+                         return None;
+                     }
+@@ -12410,7 +12513,7 @@ impl<'a> BodyBuilder<'a> {
+                             diagnostics.push(elaboration_diagnostic(
+                                 "MNE248",
+                                 "only `+ - * /` and comparisons are defined on floats",
+-                                expr.span(),
++                                expr_span,
+                             ));
+                             return None;
+                         }
+@@ -12489,7 +12592,7 @@ impl<'a> BodyBuilder<'a> {
+                             diagnostics.push(elaboration_diagnostic(
+                                 "MNE120",
+                                 message,
+-                                expr.span(),
++                                expr_span,
+                             ));
+                             return None;
+                         };
+@@ -12528,7 +12631,7 @@ impl<'a> BodyBuilder<'a> {
+                             diagnostics.push(elaboration_diagnostic(
+                                 "MNE121",
+                                 "comparison operands must have an integer type",
+-                                expr.span(),
++                                expr_span,
+                             ));
+                             return None;
+                         };
+@@ -12565,8 +12668,6 @@ impl<'a> BodyBuilder<'a> {
+                     portability: None,
+                 });
+                 Some(ResolvedBinding::plain(id, result_ty))
+-            }
+-        }
+     }
+ 
+     #[allow(clippy::too_many_arguments)]

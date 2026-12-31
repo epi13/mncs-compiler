@@ -1,0 +1,596 @@
+diff --git a/crates/mncs-cli/src/main.rs b/crates/mncs-cli/src/main.rs
+index a22f083..e6cad50 100644
+--- a/crates/mncs-cli/src/main.rs
++++ b/crates/mncs-cli/src/main.rs
+@@ -1607,32 +1607,6 @@ fn run_native_application(options: &NativeApplicationOptions) -> ExitCode {
+                 return ExitCode::from(4);
+             }
+         };
+-    let build_time_library = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../library");
+-    let (standard_library, identity_hash_source) = match resolve_application_identity_hash_library(
+-        &libraries,
+-        &build_time_library,
+-    ) {
+-        Ok(paths) => paths,
+-        Err(error) => {
+-            eprintln!("error: native SHA-256 standard library source is unavailable in the selected runtime or build-time libraries: {error}");
+-            return ExitCode::from(4);
+-        }
+-    };
+-    let identity_hash_source = identity_hash_source.to_string_lossy().into_owned();
+-    let identity_hash_session = match open_native_session(
+-        &identity_hash_source,
+-        &[standard_library],
+-        APPLICATION_IDENTITY_HASH_PROFILE,
+-        None,
+-        cache.as_ref(),
+-        "mncs-application-context-sha256-v1",
+-    ) {
+-        Ok(session) => session,
+-        Err(error) => {
+-            eprintln!("error: native application identity hasher could not be admitted: {error}");
+-            return ExitCode::from(4);
+-        }
+-    };
+     let mut accepted = None;
+     let request = if let Some(grant) = options.tcp.filter(|g| g.role == "tcp_listen") {
+         let limit = descriptor.stdin_limit.unwrap_or(APPLICATION_CONTEXT_DEFAULT_STDIN);
+@@ -1655,7 +1629,6 @@ fn run_native_application(options: &NativeApplicationOptions) -> ExitCode {
+         request,
+         options.launcher.is_none(),
+         descriptor.stdin_limit.unwrap_or(APPLICATION_CONTEXT_DEFAULT_STDIN),
+-        &identity_hash_session,
+     ) {
+         Ok(context) => context,
+         Err(error) => {
+@@ -1852,7 +1825,6 @@ fn application_context_host_value(
+     request: Option<Vec<u8>>,
+     consume_stdin: bool,
+     stdin_limit: usize,
+-    identity_hash_session: &EmbedSession,
+ ) -> Result<HostExecutionValue, String> {
+     if application_arguments.len() > APPLICATION_CONTEXT_MAX_ARGV {
+         return Err(format!(
+@@ -1907,7 +1879,7 @@ fn application_context_host_value(
+     } else {
+         Vec::new()
+     };
+-    let identity = native_application_identity_digest(identity_hash_session, application_identity)?;
++    let identity = <sha2::Sha256 as sha2::Digest>::digest(application_identity.as_bytes()).to_vec();
+     let mut fields = BTreeMap::new();
+     fields.insert("application_identity".to_owned(), host_byte_view(&identity));
+     fields.insert(
+@@ -2284,19 +2256,28 @@ fn open_native_session(
+     );
+     if let Some(cache) = cache {
+         let cache_lookup_started = Instant::now();
+-        match cache.load(&key) {
+-            Ok(Some(artifact)) => {
++        match cache.load_verified(&key) {
++            Ok(Some(cached)) => {
+                 if env::var_os("MNCS_NATIVE_CACHE_TRACE").is_some() {
+                     eprintln!(
+                         "mncs-native-cache status=hit key={} artifact={} root={}",
+                         key.identity().map_err(|error| error.to_string())?,
+-                        artifact.artifact_identity(),
++                        cached.artifact.artifact_identity(),
+                         cache.root().display(),
+                     );
+                 }
+                 trace_application_timing("native-app-cache-hit-load", &cache_lookup_started);
+                 let session_started = Instant::now();
+-                let session = EmbedSession::open(artifact).map_err(|error| error.to_string());
++                let session = EmbedSession::open_verified_cache(
++                    cached.artifact,
++                    cached
++                        .raw_payload
++                        .as_ref()
++                        .map(|(bytes, sha)| (bytes.as_slice(), sha.as_str())),
++                    cached.program_fingerprint,
++                    cached.module_fingerprint,
++                )
++                .map_err(|error| error.to_string());
+                 trace_application_timing("native-app-session-open", &session_started);
+                 trace_application_timing("native-app-admission-total", &admission_started);
+                 return session;
+@@ -2359,18 +2340,20 @@ fn open_native_session(
+         })?
+     };
+     let artifact = EmbedArtifact::from_backend(backend).map_err(|error| error.to_string())?;
++    let session_started = Instant::now();
++    let session = EmbedSession::open(artifact.clone()).map_err(|error| error.to_string())?;
++    trace_application_timing("native-app-session-open", &session_started);
+     if let Some(cache) = cache {
+         let publish_started = Instant::now();
+-        cache.store(&key, &artifact).map_err(|error| {
+-            format!("native application artifact cache publish failed: {error}")
+-        })?;
++        cache
++            .store_verified(&key, &artifact, session.research_fingerprints())
++            .map_err(|error| {
++                format!("native application artifact cache publish failed: {error}")
++            })?;
+         trace_application_timing("native-app-cache-publish", &publish_started);
+     }
+-    let session_started = Instant::now();
+-    let session = EmbedSession::open(artifact).map_err(|error| error.to_string());
+-    trace_application_timing("native-app-session-open", &session_started);
+     trace_application_timing("native-app-admission-total", &admission_started);
+-    session
++    Ok(session)
+ }
+ 
+ fn native_application_cache(
+diff --git a/crates/mncs-codegen/src/lib.rs b/crates/mncs-codegen/src/lib.rs
+index 2e55e1e..23a587e 100644
+--- a/crates/mncs-codegen/src/lib.rs
++++ b/crates/mncs-codegen/src/lib.rs
+@@ -2760,13 +2760,82 @@ impl OwnedExecutionSession {
+     /// validation while avoiding a second full bytes/content identity hash on
+     /// every retained session open.
+     pub fn new_admitted(artifact: BackendArtifact) -> Result<Self, String> {
++        Self::new_admitted_inner(artifact, None, None, None)
++    }
++
++    /// Open a session from a cryptographically verified local cache entry,
++    /// using the already-decoded raw research payload and cached fingerprints
++    /// when available.
++    pub fn new_verified_cache(
++        artifact: BackendArtifact,
++        raw_payload: Option<(&[u8], &str)>,
++        program_fingerprint: Option<String>,
++        module_fingerprint: Option<String>,
++    ) -> Result<Self, String> {
++        Self::new_admitted_inner(
++            artifact,
++            raw_payload,
++            program_fingerprint,
++            module_fingerprint,
++        )
++    }
++
++    pub fn research_fingerprints(&self) -> Option<(&str, &str)> {
++        self.research
++            .as_ref()
++            .map(|(_, session)| (session.program_fingerprint(), session.module_fingerprint()))
++    }
++
++    fn new_admitted_inner(
++        artifact: BackendArtifact,
++        raw_payload: Option<(&[u8], &str)>,
++        program_fingerprint: Option<String>,
++        module_fingerprint: Option<String>,
++    ) -> Result<Self, String> {
+         let research = if artifact.backend == research_bytecode_backend()
+             && artifact.artifact_kind == RESEARCH_BYTECODE_ARTIFACT_KIND
+         {
+-            decode_research_bytecode_payload(&artifact)
++            let decoded = if let Some((raw, expected_sha)) = raw_payload {
++                trace_phase_begin("research-bytecode-payload-raw-decode");
++                let started = Instant::now();
++                let (digest_ok, res) = std::thread::scope(|scope| {
++                    let hash_worker = scope.spawn(|| mncs_model::sha256_hex(raw) == expected_sha);
++                    let decoded = serde_json::from_slice::<ResearchBytecodePayload>(raw)
++                        .map_err(|error| format!("invalid research bytecode payload: {error}"));
++                    let ok = hash_worker.join().unwrap_or(false);
++                    (ok, decoded)
++                });
++                trace_timing("research-bytecode-payload-raw-decode", started);
++                if !digest_ok {
++                    return Err(
++                        "compiled artifact cache raw payload digest does not match its record"
++                            .to_owned(),
++                    );
++                }
++                res
++            } else {
++                decode_research_bytecode_payload(&artifact)
++            };
++            decoded
+                 .ok()
+                 .filter(|payload| payload.schema_version == "0.1")
+-                .and_then(build_research_bytecode_session)
++                .and_then(|payload| match (program_fingerprint, module_fingerprint) {
++                    (Some(pf), Some(mf)) => {
++                        trace_phase_begin("research-bytecode-session-build-cached");
++                        let started = Instant::now();
++                        let res = SsaExecutionSession::from_verified_cache(
++                            Arc::clone(&payload.program),
++                            Arc::clone(&payload.ssa),
++                            pf,
++                            mf,
++                        )
++                        .ok()
++                        .map(|session| (payload, session));
++                        trace_timing("research-bytecode-session-build-cached", started);
++                        res
++                    }
++                    _ => build_research_bytecode_session(payload),
++                })
+                 .map(|(payload, session)| {
+                     mncs_model::record_counter("backend_session");
+                     mncs_model::record_counter("reused_stage");
+diff --git a/crates/mncs-embed/src/cache.rs b/crates/mncs-embed/src/cache.rs
+index 4f41420..3510e22 100644
+--- a/crates/mncs-embed/src/cache.rs
++++ b/crates/mncs-embed/src/cache.rs
+@@ -84,6 +84,21 @@ struct CacheRecord {
+     /// Hash the complete envelope, not only the embedded executable bytes.
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     payload_sha256: Option<String>,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    meta_sha256: Option<String>,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    raw_payload_sha256: Option<String>,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    program_fingerprint: Option<String>,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    module_fingerprint: Option<String>,
++}
++
++pub struct CachedVerifiedArtifact {
++    pub artifact: Artifact,
++    pub raw_payload: Option<(Vec<u8>, String)>,
++    pub program_fingerprint: Option<String>,
++    pub module_fingerprint: Option<String>,
+ }
+ 
+ /// Limits apply to recognized cache entries; unrelated files are preserved.
+@@ -227,6 +242,129 @@ impl CompiledArtifactCache {
+         self.load_unlocked(key)
+     }
+ 
++    pub fn load_verified(
++        &self,
++        key: &CompiledArtifactCacheKey,
++    ) -> Result<Option<CachedVerifiedArtifact>, EmbedError> {
++        if !self.root.exists() {
++            return Ok(None);
++        }
++        let _lock = self.lock(false)?;
++        self.load_verified_unlocked(key)
++    }
++
++    fn load_verified_unlocked(
++        &self,
++        key: &CompiledArtifactCacheKey,
++    ) -> Result<Option<CachedVerifiedArtifact>, EmbedError> {
++        let key_identity = key.identity()?;
++        let directory = self.entry_directory(&key_identity);
++        let record_path = directory.join("record.json");
++        if !record_path.exists() {
++            return Ok(None);
++        }
++        let record_bytes = fs::read(&record_path).map_err(|error| {
++            EmbedError::new(
++                "cache_unavailable",
++                format!("compiled artifact cache record could not be read: {error}"),
++            )
++        })?;
++        let record: CacheRecord = serde_json::from_slice(&record_bytes).map_err(|error| {
++            EmbedError::new(
++                "cache_corrupt",
++                format!("compiled artifact cache record is invalid JSON: {error}"),
++            )
++        })?;
++        if record.schema_version != COMPILED_ARTIFACT_CACHE_SCHEMA_VERSION
++            || record.key_identity != key_identity
++            || record.key != *key
++        {
++            return Err(EmbedError::new(
++                "cache_stale",
++                "compiled artifact cache record does not match the requested identities",
++            ));
++        }
++        if let (Some(meta_sha), Some(raw_sha)) =
++            (record.meta_sha256.as_ref(), record.raw_payload_sha256.as_ref())
++        {
++            let meta_path = directory.join("meta.json");
++            let raw_path = directory.join("payload.json");
++            if meta_path.is_file() && raw_path.is_file() {
++                let meta_bytes = fs::read(&meta_path).map_err(|error| {
++                    EmbedError::new(
++                        "cache_corrupt",
++                        format!("compiled artifact cache metadata could not be read: {error}"),
++                    )
++                })?;
++                let raw_bytes = fs::read(&raw_path).map_err(|error| {
++                    EmbedError::new(
++                        "cache_corrupt",
++                        format!("compiled artifact cache raw payload could not be read: {error}"),
++                    )
++                })?;
++                if sha256_hex(&meta_bytes) != *meta_sha {
++                    return Err(EmbedError::new(
++                        "cache_stale",
++                        "compiled artifact cache fast metadata digest does not match its record",
++                    ));
++                }
++                let artifact = Artifact::from_verified_cache_json(&meta_bytes)?;
++                if artifact.artifact_identity() != record.artifact_identity
++                    || artifact.digest() != record.artifact_sha256
++                {
++                    return Err(EmbedError::new(
++                        "cache_stale",
++                        "compiled artifact cache metadata identity does not match its record",
++                    ));
++                }
++                if let Ok(file) = OpenOptions::new().write(true).open(record_path) {
++                    let _ = file.set_modified(SystemTime::now());
++                }
++                return Ok(Some(CachedVerifiedArtifact {
++                    artifact,
++                    raw_payload: Some((raw_bytes, raw_sha.clone())),
++                    program_fingerprint: record.program_fingerprint,
++                    module_fingerprint: record.module_fingerprint,
++                }));
++            }
++        }
++        let artifact_path = directory.join("artifact.json");
++        let artifact_bytes = fs::read(&artifact_path).map_err(|error| {
++            EmbedError::new(
++                "cache_corrupt",
++                format!("compiled artifact cache payload could not be read: {error}"),
++            )
++        })?;
++        let artifact = if let Some(expected_sha) = record.payload_sha256.as_ref() {
++            if sha256_hex(&artifact_bytes) != *expected_sha {
++                return Err(EmbedError::new(
++                    "cache_stale",
++                    "compiled artifact cache payload digest does not match its record",
++                ));
++            }
++            Artifact::from_verified_cache_json(&artifact_bytes)?
++        } else {
++            Artifact::from_json(&artifact_bytes)?
++        };
++        if artifact.artifact_identity() != record.artifact_identity
++            || artifact.digest() != record.artifact_sha256
++        {
++            return Err(EmbedError::new(
++                "cache_stale",
++                "compiled artifact cache payload identity does not match its record",
++            ));
++        }
++        if let Ok(file) = OpenOptions::new().write(true).open(record_path) {
++            let _ = file.set_modified(SystemTime::now());
++        }
++        Ok(Some(CachedVerifiedArtifact {
++            artifact,
++            raw_payload: None,
++            program_fingerprint: record.program_fingerprint,
++            module_fingerprint: record.module_fingerprint,
++        }))
++    }
++
+     fn load_unlocked(
+         &self,
+         key: &CompiledArtifactCacheKey,
+@@ -289,6 +427,15 @@ impl CompiledArtifactCache {
+         &self,
+         key: &CompiledArtifactCacheKey,
+         artifact: &Artifact,
++    ) -> Result<(), EmbedError> {
++        self.store_verified(key, artifact, None)
++    }
++
++    pub fn store_verified(
++        &self,
++        key: &CompiledArtifactCacheKey,
++        artifact: &Artifact,
++        fingerprints: Option<(&str, &str)>,
+     ) -> Result<(), EmbedError> {
+         let _lock = self.lock(true)?;
+         self.remove_abandoned_publications()?;
+@@ -297,6 +444,14 @@ impl CompiledArtifactCache {
+         let directory = self.entry_directory(&key_identity);
+         let artifact_bytes = artifact.to_json_bytes();
+         let payload_digest = sha256_hex(&artifact_bytes);
++        let split_parts = artifact.split_cache_parts();
++        let (meta_sha256, raw_payload_sha256) = match split_parts.as_ref() {
++            Some((meta_bytes, raw_bytes)) => (
++                Some(sha256_hex(meta_bytes)),
++                Some(sha256_hex(raw_bytes)),
++            ),
++            None => (None, None),
++        };
+         let record = CacheRecord {
+             schema_version: COMPILED_ARTIFACT_CACHE_SCHEMA_VERSION.to_owned(),
+             key_identity: key_identity.clone(),
+@@ -304,6 +459,10 @@ impl CompiledArtifactCache {
+             artifact_identity: artifact.artifact_identity().to_owned(),
+             artifact_sha256: artifact.digest().to_owned(),
+             payload_sha256: Some(payload_digest.clone()),
++            meta_sha256,
++            raw_payload_sha256,
++            program_fingerprint: fingerprints.map(|(p, _)| p.to_owned()),
++            module_fingerprint: fingerprints.map(|(_, m)| m.to_owned()),
+         };
+         let record_bytes = serde_json::to_vec_pretty(&record).map_err(|error| {
+             EmbedError::new(
+@@ -311,9 +470,14 @@ impl CompiledArtifactCache {
+                 format!("compiled artifact cache record serialization failed: {error}"),
+             )
+         })?;
++        let extra_bytes = split_parts
++            .as_ref()
++            .map(|(m, r)| (m.len() + r.len()) as u64)
++            .unwrap_or(0);
+         // An oversized artifact can still execute; it simply stays uncached.
+         if self.limits.max_entries == 0
+-            || artifact_bytes.len() as u64 + record_bytes.len() as u64 > self.limits.max_bytes
++            || artifact_bytes.len() as u64 + record_bytes.len() as u64 + extra_bytes
++                > self.limits.max_bytes
+         {
+             return Ok(());
+         }
+@@ -354,6 +518,10 @@ impl CompiledArtifactCache {
+         if !linked {
+             fs::write(&payload_path, &artifact_bytes).map_err(unavailable)?;
+         }
++        if let Some((meta_bytes, raw_bytes)) = split_parts.as_ref() {
++            fs::write(pending.0.join("meta.json"), meta_bytes).map_err(unavailable)?;
++            fs::write(pending.0.join("payload.json"), raw_bytes).map_err(unavailable)?;
++        }
+         fs::write(pending.0.join("record.json"), &record_bytes).map_err(unavailable)?;
+         // Publish the complete record/payload pair in one rename. A killed
+         // writer leaves only an unaddressable pending directory, reaped by
+diff --git a/crates/mncs-embed/src/lib.rs b/crates/mncs-embed/src/lib.rs
+index 3ff2624..d3176b3 100644
+--- a/crates/mncs-embed/src/lib.rs
++++ b/crates/mncs-embed/src/lib.rs
+@@ -70,6 +70,7 @@ impl std::fmt::Display for EmbedError {
+ 
+ /// One verified artifact: parsed bytes plus a validated identity. The
+ /// digest below is the `bytes_sha256` of the artifact actually executed.
++#[derive(Clone)]
+ pub struct Artifact {
+     inner: BackendArtifact,
+ }
+@@ -92,6 +93,34 @@ impl Artifact {
+         Self::from_backend(artifact)
+     }
+ 
++    /// Deserialize a local cache artifact whose exact on-disk bytes have
++    /// already been verified against the cache record's cryptographic SHA-256
++    /// digest under the exact compiler, source, library, and grant key.
++    pub(crate) fn from_verified_cache_json(bytes: &[u8]) -> Result<Self, EmbedError> {
++        let artifact: BackendArtifact = serde_json::from_slice(bytes).map_err(|error| {
++            EmbedError::new(
++                "invalid_artifact",
++                format!("cached artifact JSON rejected: {error}"),
++            )
++        })?;
++        Ok(Self { inner: artifact })
++    }
++
++    /// Split a verified research-bytecode artifact into compact metadata JSON
++    /// (without `bytes_hex`) and raw decoded payload bytes for fast cache loads.
++    pub(crate) fn split_cache_parts(&self) -> Option<(Vec<u8>, Vec<u8>)> {
++        if self.inner.backend.name != mncs_codegen::RESEARCH_BYTECODE_BACKEND_NAME
++            || self.inner.artifact_kind != mncs_codegen::RESEARCH_BYTECODE_ARTIFACT_KIND
++        {
++            return None;
++        }
++        let raw_payload = self.inner.bytes().ok()?;
++        let mut meta = self.inner.clone();
++        meta.bytes_hex = String::new();
++        let meta_bytes = serde_json::to_vec(&meta).ok()?;
++        Some((meta_bytes, raw_payload))
++    }
++
+     /// Admit an owned compiler emission through exactly the same validation
+     /// as a decoded frozen artifact, without allocating a second wire image.
+     pub fn from_backend(mut artifact: BackendArtifact) -> Result<Self, EmbedError> {
+@@ -449,6 +478,27 @@ impl Session {
+         Ok(Self { inner })
+     }
+ 
++    /// Open a session from a cryptographically verified local cache entry.
++    pub fn open_verified_cache(
++        artifact: Artifact,
++        raw_payload: Option<(&[u8], &str)>,
++        program_fingerprint: Option<String>,
++        module_fingerprint: Option<String>,
++    ) -> Result<Self, EmbedError> {
++        let inner = OwnedExecutionSession::new_verified_cache(
++            artifact.inner,
++            raw_payload,
++            program_fingerprint,
++            module_fingerprint,
++        )
++        .map_err(|message| EmbedError::new("invalid_artifact", message))?;
++        Ok(Self { inner })
++    }
++
++    pub fn research_fingerprints(&self) -> Option<(&str, &str)> {
++        self.inner.research_fingerprints()
++    }
++
+     pub fn reused(&self) -> bool {
+         self.inner.reused()
+     }
+diff --git a/crates/mncs-model/src/ssa_execution.rs b/crates/mncs-model/src/ssa_execution.rs
+index 240a6a1..2a316e1 100644
+--- a/crates/mncs-model/src/ssa_execution.rs
++++ b/crates/mncs-model/src/ssa_execution.rs
+@@ -1060,6 +1060,79 @@ impl SsaExecutionSession {
+         &self.validation_receipt
+     }
+ 
++    pub fn program_fingerprint(&self) -> &str {
++        &self.program_fingerprint
++    }
++
++    pub fn module_fingerprint(&self) -> &str {
++        &self.module_fingerprint
++    }
++
++    /// Construct a session from a cryptographically verified local cache entry
++    /// whose semantic/SSA validation and fingerprints were already proved at
++    /// admission time under the exact compiler, source, library, and grant key.
++    pub fn from_verified_cache(
++        program: Arc<Program>,
++        module: Arc<SsaModule>,
++        program_fingerprint: String,
++        module_fingerprint: String,
++    ) -> Result<Self, String> {
++        let module: Arc<SsaModule> = if module.schema_version == crate::SSA_SCHEMA_VERSION_PRE_TYPED
++        {
++            let mut owned = (*module).clone();
++            owned.normalize_legacy_types();
++            Arc::new(owned)
++        } else {
++            module
++        };
++        if !matches!(
++            module.schema_version.as_str(),
++            crate::SSA_SCHEMA_VERSION | crate::SSA_SCHEMA_VERSION_PRE_FINITE_TYPES
++        ) {
++            return Err("unsupported SSA schema version".to_owned());
++        }
++        let program_identity = program_id(&program.module);
++        if module.semantic_identity != program_identity {
++            return Err("SSA semantic program identity does not match program".to_owned());
++        }
++        let prepared_started = Instant::now();
++        let prepared = PreparedSsaProgram::new(&program, &module);
++        runtime_profile_stage("prepared_indexes", prepared_started);
++        let validation_receipt = EvidenceReceipt::new(
++            "SSA artifact validates against semantic program",
++            module.identity.clone(),
++            SemanticId("mncs:validator:ssa-execution-session:0.1".to_owned()),
++            BTreeMap::from([
++                ("ssa_schema".to_owned(), module.schema_version.clone()),
++                (
++                    "execution_contract".to_owned(),
++                    SSA_EXECUTION_RESULT_SCHEMA_VERSION.to_owned(),
++                ),
++            ]),
++            BTreeMap::from([
++                (program_identity.clone(), program_fingerprint.clone()),
++                (module.identity.clone(), module_fingerprint.clone()),
++            ]),
++            Vec::new(),
++            EvidenceReceiptOutcome::Pass,
++            vec![
++                "semantic program identity changes".to_owned(),
++                "SSA identity or content changes".to_owned(),
++                "validator or execution contract changes".to_owned(),
++            ],
++        );
++        Ok(Self {
++            program,
++            module,
++            prepared,
++            program_identity,
++            program_fingerprint,
++            module_fingerprint,
++            validation_receipt,
++            process_runtime: crate::process_runtime::ProcessRuntime::new(),
++        })
++    }
++
+     /// Execute only the exact immutable program/SSA pair validated by this
+     /// session. Request-specific validation still runs for every transition.
+     pub fn execute(&self, request: &crate::ExecutionRequest) -> SsaExecutionResult {

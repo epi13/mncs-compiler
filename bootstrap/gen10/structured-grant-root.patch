@@ -1,0 +1,224 @@
+diff --git a/crates/mncs-cli/src/digest_grants.rs b/crates/mncs-cli/src/digest_grants.rs
+index 50ccd4c..3a88dd7 100644
+--- a/crates/mncs-cli/src/digest_grants.rs
++++ b/crates/mncs-cli/src/digest_grants.rs
+@@ -39,7 +39,7 @@ pub(super) fn load(
+             .chain(&options.fs_grants)
+             .chain(&options.provider_grants)
+             .any(|(name, _)| name == capability)
+-            || options.structured_grants.contains(capability)
++            || options.structured_grants.iter().any(|(c, _)| c == capability)
+             || options.time_grants.contains(capability)
+         {
+             return Err(format!("conflicting grant for {capability:?}"));
+diff --git a/crates/mncs-cli/src/launcher.rs b/crates/mncs-cli/src/launcher.rs
+index fe7ac61..3873022 100644
+--- a/crates/mncs-cli/src/launcher.rs
++++ b/crates/mncs-cli/src/launcher.rs
+@@ -52,6 +52,8 @@ struct Location {
+     #[serde(default)]
+     suffix: PathBuf,
+     override_env: Option<String>,
++    #[serde(default)]
++    prefix: Option<String>,
+ }
+ 
+ fn variable(key: &Option<String>) -> Option<OsString> {
+@@ -80,7 +82,16 @@ impl Argument {
+     fn resolve(&self, base: &Path) -> OsString {
+         match self {
+             Self::Literal(value) => value.into(),
+-            Self::Path(path) => path.resolve(base).into_os_string(),
++            Self::Path(path) => {
++                let resolved = path.resolve(base).into_os_string();
++                if let Some(prefix) = &path.prefix {
++                    let mut combined = OsString::from(prefix);
++                    combined.push(resolved);
++                    combined
++                } else {
++                    resolved
++                }
++            }
+         }
+     }
+ }
+@@ -98,8 +109,11 @@ fn key_valid(key: &str) -> bool {
+ 
+ impl Launcher {
+     fn command(&self, selection: &[u8]) -> Result<(Command, &Route), String> {
+-        let name = std::str::from_utf8(selection).map_err(|_| "non-text launcher route")?;
+-        let route = self.routes.get(name).ok_or("undeclared launcher route")?;
++        let name = std::str::from_utf8(selection).map_err(|_| "non-text launcher route".to_owned())?;
++        let route = self.routes.get(name).ok_or_else(|| {
++            let declared = self.routes.keys().cloned().collect::<Vec<_>>().join(", ");
++            format!("undeclared launcher route {name:?}; declared routes: {declared}")
++        })?;
+         let tail = self
+             .args
+             .get(route.skip..)
+@@ -152,7 +166,10 @@ impl Launcher {
+     pub(super) fn dispatch(&self, selection: &[u8]) -> ExitCode {
+         let (mut command, route) = match self.command(selection) {
+             Ok(value) => value,
+-            Err(reason) => return native_application_usage(&reason),
++            Err(reason) => {
++                eprintln!("error: {reason}");
++                return ExitCode::from(2);
++            }
+         };
+         #[cfg(unix)]
+         let error = {
+diff --git a/crates/mncs-cli/src/main.rs b/crates/mncs-cli/src/main.rs
+index a914afb..a22f083 100644
+--- a/crates/mncs-cli/src/main.rs
++++ b/crates/mncs-cli/src/main.rs
+@@ -591,9 +591,8 @@ struct NativeCallOptions {
+     /// Explicit process capability grants (`capability=executable`). The
+     /// generic launcher carries authority; it does not infer it from source.
+     process_grants: Vec<(String, String)>,
+-    /// Explicit structured-value digest capabilities. No payload is supplied
+-    /// because the typed operand is canonicalized by the runtime.
+-    structured_grants: Vec<String>,
++    /// Explicit structured-value digest and artifact root capabilities.
++    structured_grants: Vec<(String, String)>,
+     /// Explicit filesystem-root capabilities for the generic source-level
+     /// fs_* effects. The called application chooses the operation; the
+     /// launcher only transports the operator-granted root.
+@@ -658,13 +657,22 @@ where
+                 }
+             }
+             "--grant-structured" => {
+-                let Some(capability) = args.next() else {
+-                    return native_call_usage("--grant-structured requires a capability");
++                let Some(grant) = args.next() else {
++                    return native_call_usage("--grant-structured requires capability[=root-path]");
+                 };
+-                if capability.is_empty() || capability.contains('=') {
+-                    return native_call_usage("--grant-structured requires a capability");
++                if let Some((capability, path)) = grant.split_once('=') {
++                    if capability.is_empty() || path.is_empty() {
++                        return native_call_usage("--grant-structured requires capability[=root-path]");
++                    }
++                    options
++                        .structured_grants
++                        .push((capability.to_owned(), path.to_owned()));
++                } else {
++                    if grant.is_empty() {
++                        return native_call_usage("--grant-structured requires capability[=root-path]");
++                    }
++                    options.structured_grants.push((grant, ".".to_owned()));
+                 }
+-                options.structured_grants.push(capability);
+             }
+             "--grant-fs" => {
+                 let Some(grant) = args.next() else {
+@@ -788,7 +796,7 @@ struct NativeApplicationOptions {
+     digest_grants: Vec<(String, String)>,
+     time_grants: Vec<String>,
+     process_grants: Vec<(String, String)>,
+-    structured_grants: Vec<String>,
++    structured_grants: Vec<(String, String)>,
+     fs_grants: Vec<(String, String)>,
+     provider_grants: Vec<(String, String)>,
+     admitted_providers: Vec<PathBuf>,
+@@ -895,7 +903,11 @@ fn run_structured_command(args: impl IntoIterator<Item = String>) -> ExitCode {
+     run_native_application(&NativeApplicationOptions {
+         descriptor_path: Some(descriptor),
+         application_arguments: paths,
+-        structured_grants: spec.structured_grants,
++        structured_grants: spec
++            .structured_grants
++            .into_iter()
++            .map(|capability| (capability, ".".to_owned()))
++            .collect(),
+         step_budget: spec.step_budget,
+         cache_enabled: true,
+         ..NativeApplicationOptions::default()
+@@ -1029,10 +1041,23 @@ where
+                     Ok(value) => value,
+                     Err(code) => return code,
+                 };
+-                if value.is_empty() || value.contains('=') {
+-                    return native_application_usage("--grant-structured requires a capability");
++                if let Some((capability, path)) = value.split_once('=') {
++                    if capability.is_empty() || path.is_empty() {
++                        return native_application_usage(
++                            "--grant-structured requires capability[=root-path]",
++                        );
++                    }
++                    options
++                        .structured_grants
++                        .push((capability.to_owned(), path.to_owned()));
++                } else {
++                    if value.is_empty() {
++                        return native_application_usage(
++                            "--grant-structured requires capability[=root-path]",
++                        );
++                    }
++                    options.structured_grants.push((value, ".".to_owned()));
+                 }
+-                options.structured_grants.push(value);
+             }
+             "--grant-tcp-listen" | "--grant-tcp-connect" => {
+                 if options.tcp.is_some() {
+@@ -1427,7 +1452,8 @@ fn run_native_application(options: &NativeApplicationOptions) -> ExitCode {
+         if !options.terminal || descriptor.terminal.as_deref() != Some("foreground")
+             || descriptor.profile != "0.19" || options.launcher.is_some()
+             || !descriptor.required_capabilities.iter().any(|c| c == "terminal")
+-            || options.structured_grants.iter().chain(&options.time_grants).any(|c| c == "terminal")
++            || options.structured_grants.iter().any(|(c, _)| c == "terminal")
++            || options.time_grants.iter().any(|c| c == "terminal")
+             || options.read_grants.iter().chain(&options.page_grants).chain(&options.digest_grants)
+                 .any(|(c, _)| c == "terminal")
+             || options.fs_grants.iter().any(|(c, _)| c == "terminal")
+@@ -1453,7 +1479,12 @@ fn run_native_application(options: &NativeApplicationOptions) -> ExitCode {
+                 .map(|(capability, _)| capability.as_str()),
+         )
+         .chain(options.terminal.then_some("terminal"))
+-        .chain(options.structured_grants.iter().map(String::as_str))
++        .chain(
++            options
++                .structured_grants
++                .iter()
++                .map(|(capability, _)| capability.as_str()),
++        )
+         .chain(
+             options
+                 .fs_grants
+@@ -1675,18 +1706,9 @@ fn run_native_application(options: &NativeApplicationOptions) -> ExitCode {
+         options
+             .structured_grants
+             .iter()
+-            .map(|capability| EmbedGrant {
++            .map(|(capability, locator)| EmbedGrant {
+                 capability: capability.clone(),
+-                // The generic application launcher has the same explicit
+-                // structured-artifact authority as `mncs call`.  Keep a
+-                // non-empty provenance locator so structured_read/write can
+-                // establish the grant instead of rejecting the request.
+-                // `structured_read` and `structured_write` resolve the
+-                // application's relative artifact paths beneath the launch
+-                // working directory.  The launcher has no separate root
+-                // option, so use that explicit directory as the grant
+-                // locator instead of an empty or synthetic path.
+-                locator: ".".to_owned(),
++                locator: locator.clone(),
+                 bytes: Vec::new(),
+             }),
+     );
+@@ -2599,13 +2621,9 @@ fn run_native_call(
+         options
+             .structured_grants
+             .iter()
+-            .map(|capability| EmbedGrant {
++            .map(|(capability, locator)| EmbedGrant {
+                 capability: capability.clone(),
+-                // `mncs call` accepts relative structured-artifact paths
+-                // under the caller's working directory.  Keep the grant
+-                // rooted there so Profile 0.18 applications can compose
+-                // typed artifacts through the same session boundary.
+-                locator: ".".to_owned(),
++                locator: locator.clone(),
+                 bytes: Vec::new(),
+             }),
+     );
