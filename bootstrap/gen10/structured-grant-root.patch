@@ -12,7 +12,7 @@ index 50ccd4c..3a88dd7 100644
          {
              return Err(format!("conflicting grant for {capability:?}"));
 diff --git a/crates/mncs-cli/src/launcher.rs b/crates/mncs-cli/src/launcher.rs
-index fe7ac61..3873022 100644
+index fe7ac61..7971c15 100644
 --- a/crates/mncs-cli/src/launcher.rs
 +++ b/crates/mncs-cli/src/launcher.rs
 @@ -52,6 +52,8 @@ struct Location {
@@ -68,6 +68,14 @@ index fe7ac61..3873022 100644
          };
          #[cfg(unix)]
          let error = {
+@@ -243,7 +260,6 @@ pub(super) fn run(mut args: impl Iterator<Item = OsString>) -> ExitCode {
+         descriptor_path: Some(base.join(entry.descriptor)),
+         application_arguments: inspected,
+         step_budget: entry.step_budget,
+-        cache_enabled: true,
+         launcher: Some(Launcher {
+             base,
+             args,
 diff --git a/crates/mncs-cli/src/main.rs b/crates/mncs-cli/src/main.rs
 index a914afb..a22f083 100644
 --- a/crates/mncs-cli/src/main.rs

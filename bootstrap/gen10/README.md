@@ -2305,3 +2305,9 @@ Run `python3 bootstrap/gen10/check_mixed_lengths.py CLI` to compare
 obligations with verifier decisions and execute 326 cases per backend.
 The controls cover unequal dimensions, reversed inequalities, empty
 views, wrapping subtraction and out-of-bounds traps.
+
+## Selector admission on read-only roots
+
+The structured-grant-root patch removes one forced selector cache setting. The trusted launcher now admits the native selector with the existing uncached default, before any application can choose a route. No cache error is swallowed or retried. Applications using run-app or call keep their own cache options. An explicit cache still requires writable private storage.
+
+Apply the Unix series to the pinned Stage-0 export. Build with cargo build --release --locked -p mncs-cli and put that candidate first on PATH as mncs-gen10. Run Atlas context mncs-environment and Environment status from read-only family checkouts. Exercise an unset then empty MNCS_NATIVE_APPLICATION_CACHE_DIR, followed by a fresh private cache and a repeat. With MNCS_NATIVE_CACHE_TRACE enabled, the selector emits no cache operations. For opt-in applications the first cached invocation should miss and the second should hit, with identical outputs to uncached runs. A caller-selected unusable cache must refuse cached execution and an unknown route must return 2.
