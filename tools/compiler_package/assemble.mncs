@@ -1,0 +1,130 @@
+mncs 0.19;
+module mncs.compiler.package;
+use mncs.std.application.v1 as app;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.hex.v1 as hex;
+use mncs.compiler.artifact_layout.v1 as layout;
+
+// Copy the DAG and other section streams without constructing a value
+// proportional to their length. No generic JSON tree or process required.
+fn stripe(file:u64, out:u64, from:u64, end:u64) -> (result:bool)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    if end <= from || end-from > 134217728 { return false; }
+        iterate page up_to 1024 carrying pos:u64 = from {
+            iterate block up_to 1024 carrying at:u64 = pos {
+                if at == end { return true; }
+                let n:u64 = select(end-at < 64,end-at,64);
+                let data:[byte;up_to 64] = fs_read_bytes_at(file,at,n);
+                if data.len != n || fs_append_bytes_at(out,data) != n { return false; }
+                next at = at+n;
+            }
+            next pos = at;
+        }
+    return pos == end;
+}
+fn splice(file:u64, out:u64, from:u64, end:u64) -> (result:bool)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    if end <= from || end-from > 134217728 { return false; }
+    let middle:u64 = from+67108864;
+    if end <= middle { return stripe(file,out,from,end); }
+    return stripe(file,out,from,middle) && stripe(file,out,middle,end);
+}
+
+fn read(file:u64, from:u64, n:u64) -> (result:[byte;up_to 1024])
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    iterate i up_to 16 carrying b:[byte;1024] = [0;1024] {
+        let at:u64 = i*64;
+        if at >= n { return b[0..n]; }
+        let count:u64 = select(n-at < 64,n-at,64);
+        let chunk:[byte;up_to 64] = fs_read_bytes_at(file,from+at,count);
+        if chunk.len != count { return []; }
+        next b = copy_span(b,at,chunk,0,count);
+    }
+    return b[0..n];
+}
+
+fn put(out:u64, data:[byte;up_to 1024]) -> (result:bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    iterate i up_to 16 carrying at:u64 = 0 {
+        if at == data.len { return true; }
+        let n:u64 = select(data.len-at < 64,data.len-at,64);
+        if fs_append_bytes_at(out,data[at..at+n]) != n { return false; }
+        next at = at+n;
+    }
+    return at == data.len;
+}
+
+fn field(k:byte, out:u64, seal:[byte;up_to 64], native:bool) -> (result:bool)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    if k == 68 { return seal.len == 64 && put(out,seal); }
+    if k == 70 || k == 75 {
+        let n:u64 = select(k == 70,66,86);
+        let data:[byte;up_to 1024] = read(5,select(k == 70,0,66),n);
+        return data.len == n && put(out,data);
+    }
+    if k == 84 {
+        let target:[byte;up_to 1024] = layout.target(true);
+        if !native { return put(out,target); }
+        let note:[byte;up_to 1024] = read(6,1234,88);
+        return note.len == 88 && target.len > 537 && put(out,target[0..456]) && put(out,note) && put(out,target[537..target.len]);
+    }
+    if k == 101 && native {
+        let label:[byte;up_to 1024] = read(6,1323,21);
+        let old:[byte;up_to 1024] = read(4,242,27);
+        if label.len != 21 || old != [116,111,111,108,115,47,110,97,116,105,118,101,95,118,109,95,97,114,116,105,102,97,99,116,46,112,121] { return false; }
+        return splice(4,out,0,242) && put(out,label) && splice(4,out,269,fs_entry_size_at(4));
+    }
+    if k < 97 || k > 105 || k == 102 || k == 103 { return false; }
+    let file:u64 = (k as u64)-97;
+    return splice(file,out,0,fs_entry_size_at(file));
+}
+
+fn assemble(out:u64, data:[byte;up_to 1024], seal:[byte;up_to 64], native:bool) -> (result:bool)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    iterate i over data carrying start:u64 = 0 {
+        let insert:bool = data[i] == 36;
+        if insert {
+            if i+1 >= data.len || i < start || !put(out,data[start..i]) || !field(data[i+1],out,seal,native) { return false; }
+        }
+        next start = select(insert,i+2,start);
+    }
+    return start < data.len && put(out,data[start..data.len]);
+}
+
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability inputs capability fs_root effect host_read authorized_by inputs
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    if ctx.argv_count != 2 || ctx.stdin.len != 64 { return app.failure([65],2); }
+    let wire:bool = ctx.argv[0] == [119,105,114,101];
+    let native:bool = ctx.argv[1] == [110,97,116,105,118,101];
+    if (!wire && ctx.argv[0] != [99,111,110,116,101,110,116]) || (!native && ctx.argv[1] != [114,101,112,108,97,121]) { return app.failure([65],2); }
+    let grants:[byte;up_to 4096] = host_read();
+    if grants.len != select(wire,320,288) || fs_list_count() != select(wire,10,9) { return app.failure([67],3); }
+    let pin:[byte;32] = sha.digest_standard(grants[0..288]);
+    if ctx.stdin != hex.encode_digest_64(pin) || grants[192..224] != [165,59,240,233,5,253,209,220,81,206,9,225,185,30,216,223,249,2,202,182,128,55,124,92,152,55,180,232,6,212,50,250] { return app.failure([80],4); }
+    iterate i up_to 10 carrying n:u64 = 0 {
+        if i < fs_list_count() {
+            let expected:[byte;1] = [select(i == 9,120 as byte,(97+i) as byte)];
+            if fs_entry_kind_at(i) != 0 || fs_entry_name_at(i) != expected || fs_entry_size_at(i) == 0 || fs_entry_size_at(i) > 134217728 { return app.failure([70],5); }
+        }
+        next n = n+1;
+    }
+    if fs_entry_size_at(5) != 152 || fs_entry_size_at(6) != 1345 || fs_entry_size_at(0) != fs_entry_size_at(7) || fs_entry_size_at(3) != fs_entry_size_at(8) { return app.failure([83],6); }
+    let blank:[byte;32] = [0;32];
+    let digest:[byte;up_to 64] = hex.encode_digest_64(copy_span(blank,0,grants,grants.len-32,32));
+    let name:[byte;1] = [select(wire,121,120) as byte];
+    let empty:[byte;up_to 64] = [];
+    let out:u64 = fs_create_file(name,empty);
+    let size:u64 = select(wire,629,603);
+    let data:[byte;up_to 1024] = read(6,select(wire,604,0),size);
+    if data.len != size || !assemble(out,data,digest,native) { return app.failure([87],7); }
+    if wire { return app.success(digest); }
+    return app.success(hex.encode_digest_64(pin));
+}

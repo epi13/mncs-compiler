@@ -1,0 +1,92 @@
+mncs 0.19;
+module mncs.compiler.package_order;
+use mncs.std.application.v1 as app;
+use mncs.std.byte_writer.v1 as w;
+
+// Project the two sorted table types to their VM schema order, retaining
+// each value and its spelling. Input is the unescaped compiler subset.
+// The packaging gate authenticates both forms and checks VM acceptance.
+fn window(file:u64, pos:u64, n:u64) -> (result:[byte;up_to 512])
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    iterate i up_to 8 carrying b:[byte;512] = [0;512] {
+        let at:u64 = i*64;
+        if at >= n { return b[0..n]; }
+        let count:u64 = select(n-at < 64,n-at,64);
+        let chunk:[byte;up_to 64] = fs_read_bytes_at(file,pos+at,count);
+        if chunk.len != count { return []; }
+        next b = copy_span(b,at,chunk,0,count);
+    }
+    return b[0..n];
+}
+fn emit(idx:u64, data:[byte;up_to 1024]) -> (result:bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    iterate i up_to 16 carrying at:u64 = 0 {
+        if at == data.len { return true; }
+        let n:u64 = select(data.len-at < 64,data.len-at,64);
+        if fs_append_bytes_at(idx,data[at..at+n]) != n { return false; }
+        next at = at+n;
+    }
+    return at == data.len;
+}
+record Cuts { a:u64, b:u64, end:u64 }
+fn boundary(data:[byte;up_to 512], gen:bool, i:u64, st:Cuts) -> (result:Cuts) {
+    if data[i] != 44 || i+12 >= data.len { return st; }
+    let j:u64 = i+1;
+    let first:bool = select(gen,data[j..j+11] == [34,103,101,110,101,114,105,99,95,102,117],data[j..j+9] == [34,109,111,100,117,108,101,34,58]);
+    let last:bool = select(gen,data[j..j+11] == [34,103,101,110,101,114,105,99,95,109,111],data[j..j+11] == [34,115,101,109,97,110,116,105,99,34,58]);
+    return Cuts {a:select(first,i,st.a),b:select(last,i,st.b),end:0};
+}
+fn cuts(data:[byte;up_to 512], gen:bool) -> (result:Cuts) {
+    let empty:Cuts = Cuts {a:0,b:0,end:0};
+    if data.len < 12 || data[0] != 123 { return empty; }
+    iterate i over data carrying st:Cuts = empty {
+        let c:byte = data[i];
+        if c == 125 { return Cuts {..st,end:i}; }
+        next st = boundary(data,gen,i,st);
+    }
+    return empty;
+}
+fn reordered(data:[byte;up_to 512], gen:bool) -> (result:[byte;up_to 1024]) {
+    let c:Cuts = cuts(data,gen);
+    if c.a < 2 || c.a+1 >= c.b || c.b+1 >= c.end || c.end+1 >= data.len { return []; }
+    let a:[byte;up_to 512] = data[1..c.a];
+    let b:[byte;up_to 512] = data[c.a+1..c.b];
+    let d:[byte;up_to 512] = data[c.b+1..c.end];
+    let left:w.ByteWriter = w.put(w.append(w.put(w.open(),123),select(gen,d,b)),44);
+    let mid:w.ByteWriter = w.put(w.append(left,select(gen,b,a)),44);
+    let full:w.ByteWriter = w.put(w.append(mid,select(gen,a,d)),125);
+    if !full.ok { return []; }
+    return w.finish(full);
+}
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root effect fs_list authorized_by fs_root
+{
+    if ctx.argv_count != 1 || ctx.stdin.len != 0 { return app.failure([65],2); }
+    let gen:bool = ctx.argv[0] == [100];
+    if !gen && ctx.argv[0] != [97] { return app.failure([65],2); }
+    let file:u64 = select(gen,3,0);
+    if fs_list_count() < 5 || fs_entry_kind_at(file) != 0 || fs_entry_name_at(file) != ctx.argv[0] { return app.failure([70],3); }
+    let size:u64 = fs_entry_size_at(file);
+    if size < 4 || size > 2097152 || fs_read_bytes_at(file,0,1) != [91] { return app.failure([83],4); }
+    let name:[byte;1] = [select(gen,105,104) as byte];
+    let start:[byte;up_to 64] = [91];
+    let out:u64 = fs_create_file(name,start);
+    iterate group up_to 8 carrying cursor:u64 = 1 {
+      iterate i up_to 1024 carrying pos:u64 = cursor {
+        let n:u64 = select(size-pos < 512,size-pos,512);
+        let data:[byte;up_to 512] = window(file,pos,n);
+        let ordered:[byte;up_to 1024] = reordered(data,gen);
+        if ordered.len == 0 || ordered.len >= n { return app.failure([82],5); }
+        let last:bool = pos+ordered.len+1 == size;
+        let sep:byte = select(last,93,44) as byte;
+        let delimiter:[byte;up_to 64] = [sep];
+        if data[ordered.len] != sep || !emit(out,ordered) || fs_append_bytes_at(out,delimiter) != 1 { return app.failure([87],6); }
+        if last { return app.success(name); }
+        next pos = pos+ordered.len+1;
+      }
+      next cursor = pos;
+    }
+    return app.failure([76],7);
+}

@@ -1,0 +1,78 @@
+mncs 0.19;
+module mncs.compiler.package_driver;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.compiler.package_order as order;
+
+// The controller invokes one bounded program per complete pass. x holds the
+// freshly written VM schema order. Its digest is granted only to pass two.
+fn stage(ctx:app.ApplicationContext, wire:bool) -> (result:[byte;up_to 1024])
+    capability assembler effect process_run authorized_by assembler
+{
+    let grant:[byte;up_to 1024] = [45,45,103,114,97,110,116,45,115,104,97,50,53,54];
+    let base:[[byte;up_to 1024];up_to 256] = [
+        [114,117,110,45,97,112,112],ctx.argv[1],[45,45,110,111,45,99,97,99,104,101],
+        [45,45,108,105,98,114,97,114,121],ctx.argv[2],[45,45,108,105,98,114,97,114,121],ctx.argv[3],
+        [45,45,103,114,97,110,116,45,102,115],[102,115,95,114,111,111,116,61,46],
+        [45,45,115,116,101,112,45,98,117,100,103,101,116],[49,50,56,48,48,48,48,48,48],
+        grant,[105,110,112,117,116,115,61,97],grant,[105,110,112,117,116,115,61,98],
+        grant,[105,110,112,117,116,115,61,99],grant,[105,110,112,117,116,115,61,100],
+        grant,[105,110,112,117,116,115,61,101],grant,[105,110,112,117,116,115,61,102],
+        grant,[105,110,112,117,116,115,61,103],grant,[105,110,112,117,116,115,61,104],
+        grant,[105,110,112,117,116,115,61,105]];
+    let extra:[[byte;up_to 1024];up_to 5] = [grant,[105,110,112,117,116,115,61,120],[45,45],[119,105,114,101],ctx.argv[5]];
+    let initial:[[byte;up_to 1024];up_to 5] = [[45,45],[99,111,110,116,101,110,116],ctx.argv[5]];
+    let tail:[[byte;up_to 1024];up_to 5] = select(wire,extra,initial);
+    let blank:[byte;up_to 1024] = [];
+    let room:[[byte;up_to 1024];256] = [blank;256];
+    let args:[[byte;up_to 1024];256] = copy_span(copy_span(room,0,base,0,base.len),base.len,tail,0,tail.len);
+    let n:u64 = base.len+tail.len;
+    let r:proc.ProcessResult = process_run(proc.ProcessRequest {
+        program:ctx.argv[0],argv:args[0..n],argv_count:n,current_dir:[46],
+        environment:[],environment_count:0,stdin:ctx.stdin,stdin_chunks:[],stdin_chunk_count:0,
+        resources:proc.ProcessResourceEnvelope {memory_high_bytes:0,memory_max_bytes:0,swap_max_bytes:0,has_swap_max:false,process_max:0},
+        stdout_limit:1024,stderr_limit:1024,deadline_ms:300000 });
+    if !r.success || !r.has_exit_code || r.exit_code != 0 || r.timed_out || r.stdout_truncated || r.stderr_truncated || r.stderr.len != 0 || r.stdout.len != 64 { return []; }
+    return r.stdout;
+}
+
+fn admitted(vm: [byte; up_to 1024], file: [byte; up_to 1024], id: [byte; up_to 64]) -> (result: bool)
+    capability process_capability effect process_run authorized_by process_capability
+{
+    let r: proc.ProcessCapture = proc.capture(proc.ProcessRequest {
+        program:vm,argv:[[97,100,109,105,116],[45,45,97,114,116,105,102,97,99,116],file],argv_count:3,current_dir:[46],
+        environment:[],environment_count:0,stdin:[],stdin_chunks:[],stdin_chunk_count:0,
+        resources:proc.ProcessResourceEnvelope {memory_high_bytes:0,memory_max_bytes:0,swap_max_bytes:0,has_swap_max:false,process_max:0},
+        stdout_limit:65536,stderr_limit:1024,deadline_ms:120000 });
+    if !r.success || !r.has_exit_code || r.exit_code != 0 || r.timed_out || r.stdout_truncated || r.stderr_truncated
+        || r.stderr.len != 0 || r.stdout.len == 0 { return false; }
+    let first: [byte; up_to 4096] = r.stdout[0];
+    let last: [byte; up_to 4096] = r.stdout[r.stdout.len-1];
+    if first.len < 89 || last.len < 61 { return false; }
+    if first[0..23] != [123,34,97,114,116,105,102,97,99,116,95,105,100,34,58,34,115,104,97,50,53,54,58]
+        || first[23..87] != id || first[87..89] != [34,44] { return false; }
+    return last[last.len-61..last.len] == [44,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,109,110,99,115,46,118,109,46,97,100,109,105,115,115,105,111,110,47,49,34,44,34,115,116,97,116,117,115,34,58,34,97,100,109,105,116,116,101,100,34,125,10];
+}
+
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability assembler capability process_capability
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect process_run authorized_by assembler effect process_run authorized_by process_capability
+{
+    if ctx.argv_count != 6 || ctx.stdin.len != 64 || fs_list_count() != 7 { return app.failure([65],2); }
+    if ctx.argv[5] != [110,97,116,105,118,101] && ctx.argv[5] != [114,101,112,108,97,121] { return app.failure([77],2); }
+    iterate i up_to 7 carrying count:u64 = 0 {
+        let name:[byte;1] = [(97+i) as byte];
+        if fs_entry_name_at(i) != name || fs_entry_kind_at(i) != 0 { return app.failure([70],3); }
+        next count = count+1;
+    }
+    let a:app.ApplicationExit = order.main(app.ApplicationContext {..ctx,argv:[[97]],argv_count:1,stdin:[]});
+    if a.exit_code != 0 || a.stdout != [104] { return app.failure([72],4); }
+    let b:app.ApplicationExit = order.main(app.ApplicationContext {..ctx,argv:[[100]],argv_count:1,stdin:[]});
+    if b.exit_code != 0 || b.stdout != [105] { return app.failure([73],5); }
+    if stage(ctx,false) != ctx.stdin { return app.failure([88],6); }
+    let seal:[byte;up_to 1024] = stage(ctx,true);
+    if seal.len != 64 { return app.failure([89],7); }
+    if !admitted(ctx.argv[4],[121],seal[0..64]) { return app.failure([86],8); }
+    return app.success(seal);
+}

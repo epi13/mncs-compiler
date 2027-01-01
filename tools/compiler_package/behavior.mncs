@@ -1,0 +1,56 @@
+mncs 0.19;
+module mncs.compiler.package_behavior;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.std.sha256.v1 as sha;
+
+// Invoke the actual compiler entry on the original comparison workload.
+// This is a frozen differential over complete VM execution records.
+fn execute(ctx:app.ApplicationContext, file:[byte;up_to 1024]) -> (result:proc.ProcessCapture)
+    capability process_capability effect process_run authorized_by process_capability
+{
+    let target:[byte;up_to 1024] = [109,110,99,115,46,116,101,115,116,46,118,109,95,101,109,105,116,95,52,48,57,54,95,99,111,109,112,105,108,101,114,95,99,97,108,108,101,114,46,118,49,58,58,99,97,108,108,95,99,111,109,112,105,108,101,95,97,110,100,95,101,109,105,116,95,112,114,111,106,101,99,116,95,99,97,108,108,97,98,108,101,95,52,48,57,54,95,49,48,50,52];
+    return proc.capture(proc.ProcessRequest {
+        program:ctx.argv[0],argv:[[114,117,110],[45,45,97,114,116,105,102,97,99,116],file,
+            [45,45,99,97,108,108,97,98,108,101],target,[45,45,97,114,103,115],ctx.argv[3]],argv_count:7,current_dir:[46],
+        environment:[],environment_count:0,stdin:[],stdin_chunks:[],stdin_chunk_count:0,
+        resources:proc.ProcessResourceEnvelope {memory_high_bytes:0,memory_max_bytes:0,swap_max_bytes:0,has_swap_max:false,process_max:0},
+        stdout_limit:512000,stderr_limit:1024,deadline_ms:120000 });
+}
+fn ok(r:proc.ProcessCapture) -> (result:bool) {
+    if !r.success || !r.has_exit_code || r.exit_code != 0 || r.timed_out || r.stdout_truncated || r.stderr_truncated
+        || r.stderr.len != 0 || r.stdout.len != 112 || r.stdout[111].len != 1417 { return false; }
+    iterate i up_to 111 carrying checked:u64 = 0 {
+        if r.stdout[i].len != 4096 { return false; }
+        next checked = checked+1;
+    }
+    return r.stdout[0][21..40] == [34,107,105,110,100,34,58,32,34,99,111,109,112,108,101,116,101,100,34]
+        && r.stdout[110][3279..3294] == [34,66,111,111,108,101,97,110,34,58,32,116,114,117,101]
+        && r.stdout[14][2850..2914] == [54,53,98,56,53,100,55,98,48,102,48,100,54,100,53,57,
+            99,54,49,50,100,50,51,51,55,99,56,49,101,54,52,51,54,51,53,49,97,97,101,52,97,54,50,54,98,98,98,48,
+            102,56,100,52,49,55,97,50,54,55,48,49,54,56,102,57];
+}
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability inputs capability process_capability effect host_read authorized_by inputs effect process_run authorized_by process_capability
+{
+    let grants:[byte;up_to 4096] = host_read();
+    if ctx.argv_count != 4 || ctx.stdin.len != 64 || grants.len != 64 { return app.failure([65],2); }
+    if sha.digest_standard(grants[0..64]) != [105,100,149,24,18,238,124,254,126,156,77,219,74,98,218,169,22,3,37,45,62,101,52,161,68,102,154,18,193,0,218,214] { return app.failure([80],3); }
+    let a:proc.ProcessCapture = execute(ctx,ctx.argv[1]);
+    if !ok(a) { return app.failure([65],4); }
+    let b:proc.ProcessCapture = execute(ctx,ctx.argv[2]);
+    if !ok(b) { return app.failure([66],5); }
+    iterate i up_to 112 carrying count:u64 = 0 {
+        let left:[byte;up_to 4096] = a.stdout[i];
+        let right:[byte;up_to 4096] = b.stdout[i];
+        if i == 14 || i == 111 {
+            let pos:u64 = select(i == 14,1925,1118);
+            if left[0..pos] != right[0..pos] || left[pos+64..left.len] != right[pos+64..right.len]
+                || right[pos..pos+64] != ctx.stdin || left[pos..pos+64] == ctx.stdin { return app.failure([73],6); }
+        } else {
+            if left != right { return app.failure([68],7); }
+        }
+        next count = count+1;
+    }
+    return app.success(a.stdout[14][2850..2914]);
+}
