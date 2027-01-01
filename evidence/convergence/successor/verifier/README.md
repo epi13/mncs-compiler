@@ -1,6 +1,6 @@
 # Byte comparison verifier controls
 
-Run from the Compiler checkout with the Stdlib library at revision `ad3b700`.
+Run in a disposable Compiler checkout after applying `bootstrap/successor/compare.patch` and verifying its closure per `bootstrap/successor/README.md`. Use the Stdlib library at revision `ad3b700` and substitute its absolute path when needed.
 
 ```sh
 mncs-gen10 run-app tools/view_verifier/app.json --no-cache --library src \
