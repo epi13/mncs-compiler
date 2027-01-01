@@ -1,0 +1,119 @@
+mncs 0.19;
+module mncs.compiler.view_verifier;
+use mncs.compiler.ssa.v1 as ssa;
+use mncs.compiler.vm_emit.v1 as vm;
+use mncs.compiler.decl.v1 as decl;
+use mncs.std.application.v1 as app;
+
+fn seq(n: u64, exact: bool) -> (result: decl.SemType) {
+    return decl.SemType.TSeqExact {element: decl.SemType.TByte, length: n, length_valid: exact};
+}
+fn build(p: [[byte; up_to 64]; up_to 1], left: decl.SemType, right: decl.SemType) -> (result: ssa.ExprBuild) {
+    let a: ssa.Value = ssa.Value {id: 0, ty: left, kind: 0, index: 0, owner_block: 0};
+    let b: ssa.Value = ssa.Value {..a, id: 1, ty: right, index: 1};
+    let vals: ssa.ValueList = ssa.ValueList.VCons {head: b, tail: ssa.ValueList.VCons {head: a, tail: ssa.ValueList.VNil}};
+    let st: ssa.ExprBuild = ssa.ExprBuild {rest: decl.TOpList.PNil, env: ssa.Environment.EnvNil, stack: ssa.ValueStack.WNil,
+        instructions: ssa.InstructionList.QNil, values: vals, next_value: 2, next_instruction: 0, sequence: 0, block: 0,
+        parameters: vals, generated_blocks: ssa.SsaBlockList.LNil, next_block_id: 1, nominals: decl.NominalTypeIdentityList.NINil,
+        empty_id: ssa.invalid_identity(), ok: true, failure_op: 0};
+    return ssa.emit_binary<1,64>(p,64,20,st,decl.TOpList.PNil,84,decl.SemType.TBool,16,19,b,a,ssa.ValueStack.WNil);
+}
+fn check(p: [[byte; up_to 64]; up_to 1], st: ssa.ExprBuild, inst: ssa.Instruction) -> (result: bool) {
+    let base: ssa.Function = ssa.empty_ssa_function();
+    let f: ssa.Function = ssa.Function {..base, values: st.values, value_count: 3};
+    return ssa.verify_instruction<1,64>(p,64,20,f,0,inst,0,ssa.empty_verify_ctx());
+}
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
+    let p: [[byte; up_to 64]; up_to 1] = [[109,110,99,115,32,48,46,49,57,59,32,109,111,100,117,108,101,32,116,59]];
+    let a: decl.SemType = seq(16,false);
+    let st: ssa.ExprBuild = build(p,a,seq(2,true));
+    let inst: ssa.Instruction = vm.ssa_inst_head(st.instructions);
+    if !st.ok || inst.kind != 21 || !check(p,st,inst) { return app.failure([65],1); }
+    let b: decl.SemType = seq(2,true);
+    let wide: ssa.ExprBuild = build(p,a,seq(2,false));
+    let ordinary: ssa.ExprBuild = build(p,a,a);
+    let strict: ssa.Instruction = vm.ssa_inst_head(ordinary.instructions);
+    if !wide.ok || !check(p,wide,vm.ssa_inst_head(wide.instructions))
+        || !ordinary.ok || strict.kind != 2 || !check(p,ordinary,strict) { return app.failure([66],1); }
+    let old: [[byte; up_to 64]; up_to 1] = [[109,110,99,115,32,48,46,49,52,59,32,109,111,100,117,108,101,32,116,59]];
+    if check(old,wide,inst) || build(old,a,seq(2,false)).ok || build(p,b,a).ok
+        || build(p,a,seq(17,true)).ok || build(p,a,seq(17,false)).ok { return app.failure([67],1); }
+    if check(p,st,ssa.Instruction {..inst,kind: 2}) || check(p,ordinary,ssa.Instruction {..strict,kind: 21})
+        || check(p,st,ssa.Instruction {..inst,operator: 50}) || check(p,st,ssa.Instruction {..inst,argc: 3})
+        || check(p,st,ssa.Instruction {..inst,binding_start: 1}) || check(p,st,ssa.Instruction {..inst,end: 21})
+        || check(p,st,ssa.Instruction {..inst,start: 19}) { return app.failure([68],1); }
+    let missing: ssa.Instruction = ssa.Instruction {..inst,inputs: ids(0,ssa.IdList.INil)};
+    let extra: ssa.Instruction = ssa.Instruction {..inst,inputs: ids(0,inst.inputs)};
+    let forward: ssa.Instruction = ssa.Instruction {..inst,inputs: ids(0,ids(2,ssa.IdList.INil))};
+    let reverse: ssa.Instruction = ssa.Instruction {..inst,inputs: ids(1,ids(0,ssa.IdList.INil))};
+    if check(p,st,missing) || check(p,st,extra) || check(p,st,forward) || check(p,st,reverse) { return app.failure([69],1); }
+    let bad: decl.SemType = decl.SemType.TSeqExact {element: decl.SemType.TBool, length: 2, length_valid: true};
+    if check(p,forge(st,a,bad,decl.SemType.TBool),inst)
+        || check(p,forge(st,a,seq(17,true),decl.SemType.TBool),inst)
+        || check(p,forge(st,a,seq(17,false),decl.SemType.TBool),inst)
+        || check(p,forge(st,a,b,decl.SemType.TByte),ssa.Instruction {..inst,ty: decl.SemType.TByte}) { return app.failure([70],1); }
+    let x: vm.VmType = vm.byte_seq_vm_type(2,16);
+    let y: vm.VmType = vm.byte_seq_vm_type(1,2);
+    let r: vm.VmType = vm.bool_vm_type();
+    if lower(extra,x,y,r).ok || lower(missing,x,y,r).ok || lower(reverse,x,y,r).ok || lower(forward,x,y,r).ok
+        || lower(inst,x,x,r).ok || lower(inst,x,y,x).ok || lower(inst,x,vm.byte_seq_vm_type(1,17),r).ok
+        || lower(inst,x,vm.byte_seq_vm_type(2,17),r).ok || lower(inst,x,vm.byte_vm_type(),r).ok
+        || lower(ssa.Instruction {..inst,operator: 50},x,y,r).ok { return app.failure([71],1); }
+    let ops: [u64;6] = [84,85,58,86,59,87];
+    iterate j over ops carrying ok: bool = true {
+        let i: ssa.Instruction = ssa.Instruction {..inst,operator: ops[j]};
+        if !check(p,st,i) || !check(p,wide,i) || !expanded(i,y,j+1) || !expanded(i,vm.byte_seq_vm_type(2,2),j+1) {
+            return app.failure([72],1);
+        }
+        next ok = ok;
+    }
+    return app.success([79,75,10]);
+}
+
+fn ids(n: u64, rest: ssa.IdList) -> (result: ssa.IdList) {
+    return ssa.IdList.ICons {head: ssa.Id {value: n}, tail: rest};
+}
+fn forge(st: ssa.ExprBuild, left: decl.SemType, right: decl.SemType, result_ty: decl.SemType) -> (result: ssa.ExprBuild) {
+    let x: ssa.Value = ssa.Value {id: 0, ty: left, owner_block: 0, kind: 0, index: 0};
+    let y: ssa.Value = ssa.Value {..x, id: 1, index: 1, ty: right};
+    let z: ssa.Value = ssa.Value {..x, id: 2, kind: 2, ty: result_ty};
+    let pair: ssa.ValueList = ssa.ValueList.VCons {head: y, tail: ssa.ValueList.VCons {head: x, tail: ssa.ValueList.VNil}};
+    return ssa.ExprBuild {..st, values: ssa.ValueList.VCons {head: z, tail: pair}};
+}
+fn lower(i: ssa.Instruction, a: vm.VmType, b: vm.VmType, r: vm.VmType) -> (result: vm.SpecInstListWalk) {
+    let x: vm.VmValueList = vm.VmValueList.VVCons {head: vm.VmValue {id: 0, ty: a}, tail: vm.VmValueList.VVNil};
+    let vals: vm.VmValueList = vm.VmValueList.VVCons {head: vm.VmValue {id: 1, ty: b}, tail: x};
+    let initial: vm.SpecInstListWalk = vm.SpecInstListWalk {rest: ssa.InstructionList.QNil, val_types: vals, acc: vm.VmInstructionList.VINil,
+        count: 0, next_val_id: 3, next_inst_id: 1, ok: true, error_code: 0, error_inst: 0};
+    return vm.lower_view_comparison(initial,i,ssa.InstructionList.QNil,r);
+}
+fn one(xs: ssa.IdList, id: u64) -> (result: bool) {
+    return vm.id_list_head_eq(xs,id) && vm.id_list_empty(vm.id_list_tail(xs));
+}
+fn shape(c: vm.VmInstruction, v: vm.VmInstruction, n: vm.VmInstruction, z: vm.VmInstruction, b: vm.VmType, pred: u64) -> (result: bool) {
+    let a: vm.VmType = vm.byte_seq_vm_type(2,16);
+    if z.opcode != 1 || z.id != 1 || z.result != 3 || z.imm_u64 != 0 || !vm.id_list_empty(z.inputs) || !vm.vm_type_equal(z.ty,vm.u64_vm_type()) { return false; }
+    if n.opcode != 14 || n.id != 2 || n.result != 4 || !one(n.inputs,1) || !vm.vm_type_equal(n.ty,z.ty) || !vm.vm_type_equal(n.from_ty,b) { return false; }
+    let range: ssa.IdList = vm.id_list_tail(v.inputs);
+    if v.opcode != 17 || v.id != 3 || v.result != 5 || !vm.id_list_head_eq(v.inputs,1) || !vm.id_list_head_eq(range,3)
+        || !one(vm.id_list_tail(range),4) || !vm.vm_type_equal(v.from_ty,b) || !vm.vm_type_equal(v.ty,a) { return false; }
+    return c.id == 0 && c.result == 2 && c.opcode == 30 && c.op_code == pred && vm.vm_type_equal(c.from_ty,a)
+        && vm.vm_type_equal(c.ty,vm.bool_vm_type()) && vm.id_list_head_eq(c.inputs,0) && one(vm.id_list_tail(c.inputs),5);
+}
+fn expanded(i: ssa.Instruction, b: vm.VmType, pred: u64) -> (result: bool) {
+    let st: vm.SpecInstListWalk = lower(i,vm.byte_seq_vm_type(2,16),b,vm.bool_vm_type());
+    if !st.ok || st.next_val_id != 6 || st.next_inst_id != 4 || st.count != 4 { return false; }
+    return match st.acc {
+        vm.VmInstructionList.VINil => false,
+        vm.VmInstructionList.VICons {head: c, tail: rest} => match rest {
+            vm.VmInstructionList.VINil => false,
+            vm.VmInstructionList.VICons {head: v, tail: prefix} => match prefix {
+                vm.VmInstructionList.VINil => false,
+                vm.VmInstructionList.VICons {head: n, tail: first} => match first {
+                    vm.VmInstructionList.VINil => false,
+                    vm.VmInstructionList.VICons {head: z, tail: more} => vm.vm_inst_list_empty(more) && shape(c,v,n,z,b,pred)
+                }
+            }
+        }
+    };
+}
