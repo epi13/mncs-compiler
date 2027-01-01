@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 67,
+  "revision": 68,
   "obligations": [
     {
       "identity": "mncs-compiler.provider-retention-native",
@@ -775,7 +775,7 @@
       "scope": "repository_canonical",
       "subjects": [
         "mncs:0.2:function:mncs.compiler.decl.v1::parse_unit",
-        "mncs:0.2:function:mncs.compiler.decl.v1::prove_unit",
+        "mncs:0.2:function:mncs.compiler.decl_prove.v1::prove_unit",
         "mncs:0.2:function:mncs.compiler.source.v1::byte_at",
         "mncs:0.2:function:mncs.compiler.parser.v1::header",
         "mncs:0.2:function:mncs.compiler.segment.v1::significant"
@@ -787,16 +787,25 @@
         "src/compiler/parser.mncs",
         "src/compiler/segment.mncs",
         "src/compiler/decl.mncs",
-        "tools/revalidate_profile_surface.py",
+        "tools/profile_surface/app.json",
+        "tools/profile_surface/surface.mncs",
+        "tools/profile_surface/fixtures/cases",
+        "tools/profile_surface/reference.ndjson",
+        "tools/stage0-probe/src/main.rs",
+        "mncs-language.lock.json",
+        "src/compiler/decl_lex.mncs",
         "src/compiler/decl_prove.mncs"
       ],
       "executor": {
         "provider": "mncs-compiler",
         "kind": "external_integration",
-        "entrypoint": "python3 tools/revalidate_profile_surface.py",
+        "entrypoint": "mncs-gen10 run-app tools/profile_surface/app.json",
         "argv": [
-          "python3",
-          "tools/revalidate_profile_surface.py"
+          "mncs-gen10", "run-app", "tools/profile_surface/app.json", "--no-cache",
+          "--library", "src", "--library", "../mncs-stdlib/library",
+          "--step-budget", "128000000", "--grant-fs", "fs_root=tools/profile_surface/fixtures",
+          "--grant-process", "process_capability=tools/stage0-probe/target/release/mncs-compiler-stage0-probe",
+          "--", "tools/stage0-probe/target/release/mncs-compiler-stage0-probe"
         ],
         "working_directory": ".",
         "timeout_seconds": 900

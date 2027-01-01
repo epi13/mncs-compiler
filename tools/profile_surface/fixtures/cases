@@ -1,0 +1,21 @@
+mncs 0.18; module p.bool_not; fn f(a: bool) -> (r: bool) { return !a; }
+mncs 0.18; module p.bool_not_bad; fn f() -> (r: bool) { return !1; }
+mncs 0.12; module p.bool_not_old; fn f(a: bool) -> (r: bool) { return !a; }
+mncs 0.18; module p.negative; fn f() -> (r: i64) { return -5; }
+mncs 0.12; module p.negative_old; fn f() -> (r: i64) { return -5; }
+mncs 0.18; module p.repeat; fn f() -> (r: [u64; 4]) { return [0; 4]; }
+mncs 0.18; module p.repeat_bad; fn f() -> (r: [u64; 4]) { return [0; 3]; }
+mncs 0.18; module p.repeat_symbolic; fn f(n: u64) -> (r: [u64; 4]) { return [0; n]; }
+mncs 0.12; module p.repeat_old; fn f() -> (r: [u64; 4]) { return [0; 4]; }
+mncs 0.18; module p.next_field; record R { next: u64 } fn f(v: R) -> (r: u64) { return v.next; }
+mncs 0.13; module p.next_field_013; record R { next: u64 } fn f(v: R) -> (r: u64) { return v.next; }
+mncs 0.10; module p.next_field_010; record R { next: u64 } fn f(v: R) -> (r: u64) { return v.next; }
+mncs 0.18; module p.scalar_match; fn f(x: u64) -> (r: u64) { return match x { 0 => 1, _ => 2 }; }
+mncs 0.18; module p.scalar_match_expressions; fn inc(x: u64) -> (r: u64) { return x + 1; } fn f(x: u64) -> (r: u64) { return match x { 0 => inc(x), _ => x + 2 }; }
+mncs 0.18; module p.scalar_match_negative; fn f(x: i64) -> (r: i64) { return match x { -5 => 1, _ => 2 }; }
+mncs 0.18; module p.scalar_match_missing; fn f(x: u64) -> (r: u64) { return match x { 0 => 1 }; }
+mncs 0.18; module p.scalar_match_duplicate; fn f(x: u64) -> (r: u64) { return match x { 0 => 1, 0 => 2, _ => 3 }; }
+mncs 0.18; module p.scalar_match_unsigned; fn f(x: u64) -> (r: u64) { return match x { -1 => 1, _ => 2 }; }
+mncs 0.12; module p.scalar_match_old; fn f(x: u64) -> (r: u64) { return match x { 0 => 1, _ => 2 }; }
+mncs 0.13; module p.scalar_match_013; fn f(x: u64) -> (r: u64) { return match x { 0 => 1, _ => 2 }; }
+mncs 0.10; module p.scalar_match_010; fn f(x: u64) -> (r: u64) { return match x { 0 => 1, _ => 2 }; }

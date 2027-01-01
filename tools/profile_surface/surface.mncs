@@ -1,0 +1,116 @@
+mncs 0.19;
+module mncs.compiler.profile_surface;
+use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.decl_prove.v1 as proof;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.std.sha256.v1 as sha;
+
+
+fn digest(data: [byte; up_to 4096], initial: sha.DigestState) -> (result: sha.DigestState) {
+    iterate i up_to 64 carrying st: sha.DigestState = initial {
+        let pos: u64 = i*64;
+        if pos >= data.len { return st; }
+        let size: u64 = select(data.len-pos < 64,data.len-pos,64);
+        next st = sha.update_standard(st,data[pos..pos+size],size);
+    }
+    return st;
+}
+
+fn reference(program: [byte; up_to 1024], request: [byte; up_to 4096]) -> (result: bool)
+    capability process_capability
+    effect process_run authorized_by process_capability
+{
+    let modules: proc.EnvironmentEntry = proc.EnvironmentEntry {
+        key: [77,78,67,83,95,80,82,79,66,69,95,77,79,68,85,76,69,83], value: [115,111,117,114,99,101] };
+    let r: proc.ProcessCapture = proc.capture(proc.ProcessRequest {
+        program: program, argv: [], argv_count: 0, current_dir: [46],
+        environment: [modules], environment_count: 1,
+        resources: proc.ProcessResourceEnvelope { memory_high_bytes: 0, memory_max_bytes: 0,
+            swap_max_bytes: 0, has_swap_max: false, process_max: 0 },
+        stdin: request, stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 8192, stderr_limit: 1024, deadline_ms: 60000 });
+    if !r.success || !r.has_exit_code || r.exit_code != 0 || r.timed_out || r.stdout_truncated
+        || r.stderr_truncated || proc.captured_length(r.stdout) != 6442 || r.stdout.len != 2 { return false; }
+    let st: sha.DigestState = digest(r.stdout[0],sha.init());
+    return sha.finalize_standard(digest(r.stdout[1],st)) == [249,175,226,162,228,87,40,240,48,95,192,80,2,205,186,113,100,240,31,217,31,175,146,13,152,54,142,80,183,125,162,198];
+}
+
+fn end_of_case(data: [byte;4096], start: u64) -> (result: u64) {
+    iterate i up_to 164 carrying pos: u64 = start {
+        if pos >= 1953 { return 1953; }
+        if data[pos] == 10 { return pos; }
+        next pos = pos+1;
+    }
+    return 1953;
+}
+
+record Batch { start: u64, request: [byte;4096], report: [byte;1024] }
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability process_capability
+    capability fs_root
+    effect process_run authorized_by process_capability
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    if ctx.argv_count != 1 || fs_list_count() != 1 { return app.failure([65],2); }
+    if fs_entry_name_at(0) != [99,97,115,101,115] || fs_entry_kind_at(0) != 0 || fs_entry_size_at(0) != 1953 {
+        return app.failure([70],2);
+    }
+    iterate j up_to 31 carrying data: [byte;4096] = [0;4096] {
+        let n: u64 = select(j == 30,33,64);
+        let row: [byte; up_to 64] = fs_read_bytes_at(0,j*64,n);
+        if row.len != n { return app.failure([82],2); }
+        next data = copy_span(data,j*64,row,0,n);
+    }
+    if sha.finalize_standard(digest(data[0..1953],sha.init())) != [174,13,9,82,242,40,183,135,240,23,38,179,82,159,211,214,127,165,92,85,64,127,172,60,76,152,219,208,181,227,156,225] {
+        return app.failure([80],2);
+    }
+    let head: [byte;14] = [123,34,101,108,97,98,111,114,97,116,101,34,58,34];
+    let tail: [byte;3] = [34,125,10];
+    let pad: [byte;1024] = [32;1024];
+    iterate i up_to 21 carrying b: Batch = Batch { start: 0, request: [0;4096], report: [0;1024] } {
+        let end: u64 = end_of_case(data,b.start);
+        if end >= 1953 || end <= b.start { return app.failure([66],2); }
+        let raw: [byte;1024] = copy_span(pad,0,data,b.start,end-b.start);
+        let row: [byte;20] = observe(i,raw[0..163]);
+        let pos: u64 = b.start+16*i;
+        let h: [byte;4096] = copy_span(b.request,pos,head,0,14);
+        let r: [byte;4096] = copy_span(h,pos+14,raw,0,end-b.start);
+        next b = Batch { start: end+1, report: copy_span(b.report,i*20,row,0,20), request: copy_span(r,end+16*i+14,tail,0,3) };
+    }
+    if b.start != 1953 { return app.failure([76],2); }
+    if !reference(ctx.argv[0],b.request[0..2289]) { return app.failure([83],4); }
+    iterate k up_to 21 carrying valid: bool = true {
+        next valid = valid && b.report[k*20+18] == 43;
+    }
+    if !valid { return app.failure(b.report[0..420],3); }
+    return app.success(b.report[0..420]);
+}
+
+// Fixed columns preserve both independent native spans, including empty
+// spans. Acceptance is the original pair of admission assertions.
+fn digits(n: u64) -> (result: [byte;3]) {
+    return [(48+n/100) as byte,(48+(n/10)%10) as byte,(48+n%10) as byte];
+}
+
+fn observe(i: u64, source: [byte; up_to 1024]) -> (result: [byte;20]) {
+    let pages: [[byte; up_to 1024]; up_to 1024] = [source];
+    let unit: decl.Unit = decl.parse_unit<1024,1024>(pages,1024,source.len);
+    let verdict: decl.UnitProve = proof.prove_unit<1024,1024>(pages,1024,source.len);
+    let syntax: bool = i == 2 || i == 4 || i == 8 || i == 11 || i == 18 || i == 20;
+    let semantic: bool = i == 1 || i == 6 || i == 7 || i == 15 || i == 16 || i == 17;
+    let p: bool = unit.ok || (unit.err_start <= unit.err_end && unit.err_end <= source.len);
+    let q: bool = verdict.ok || (verdict.err_start <= verdict.err_end && verdict.err_end <= source.len);
+    let starts: [u64;21] = [0,64,70,0,62,0,65,80,67,0,0,47,0,0,0,76,78,77,82,0,82];
+    let ends: [u64;21] = [0,65,71,0,63,0,71,81,68,0,0,51,0,0,0,95,113,105,83,0,83];
+    let parse_span: bool = unit.ok || (unit.err_start == starts[i] && unit.err_end == ends[i]);
+    let proof_span: bool = verdict.ok || (verdict.err_start == starts[i] && verdict.err_end == ends[i]);
+    let valid: bool = p && q && parse_span && proof_span && unit.ok != syntax && verdict.ok != (syntax || semantic);
+    let row: [byte;20] = [(65+i) as byte,32,select(unit.ok,49,48),0,0,0,0,0,0,32,select(verdict.ok,49,48),0,0,0,0,0,0,32,select(valid,43,45),10];
+    let a: [byte;20] = copy_span(row,3,digits(select(unit.ok || !p,0,unit.err_start)),0,3);
+    let b: [byte;20] = copy_span(a,6,digits(select(unit.ok || !p,0,unit.err_end)),0,3);
+    let c: [byte;20] = copy_span(b,11,digits(select(verdict.ok || !q,0,verdict.err_start)),0,3);
+    return copy_span(c,14,digits(select(verdict.ok || !q,0,verdict.err_end)),0,3);
+}
