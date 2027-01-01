@@ -1,0 +1,14 @@
+mncs 0.19;
+module mncs.compiler.review_wire;
+use mncs.std.application.v1 as app;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.hex.v1 as hex;
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability inputs effect host_read authorized_by inputs
+{
+    let page: [byte; up_to 4096] = host_read();
+    if ctx.argv_count != 0 || page.len != 864 { return app.failure([68],2); }
+    let pin: [byte;32] = sha.digest_standard(page[0..864]);
+    if pin != [198,100,173,178,10,52,158,6,147,157,31,129,8,44,92,100,40,207,55,21,224,193,251,207,253,181,157,74,17,247,196,81] { return app.failure([80],3); }
+    return app.success(hex.encode_digest_64(pin));
+}

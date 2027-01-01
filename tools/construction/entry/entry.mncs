@@ -1,0 +1,134 @@
+mncs 0.19;
+module mncs.compiler.selected_wire;
+use mncs.std.application.v1 as app;
+use mncs.compiler.project_wire.v1 as wire;
+use mncs.std.process.v1 as proc;
+use mncs.std.sha256.v1 as sha;
+record Group { files: SourceSet, project: wire.Snapshot }
+record SourceSet { files: [wire.Input; up_to 2], pages: [[byte; up_to 1024]; up_to 16] }
+fn read_page(index: u64, pos: u64, size: u64) -> (result: [byte; up_to 1024])
+    capability fs_root
+    effect fs_read authorized_by fs_root
+{
+    iterate j up_to 16 carrying buf: [byte;1024] = [0;1024] {
+        let at: u64 = j*64;
+        if at >= size { return buf[0..size]; }
+        let len: u64 = select(size-at < 64,size-at,64);
+        let part: [byte; up_to 64] = fs_read_bytes_at(index,pos+at,len);
+        if part.len != len { return []; }
+        next buf = copy_span(buf,at,part,0,len);
+    }
+    return buf[0..size];
+}
+fn group(s: SourceSet) -> (result: Group) {
+    // Only the target field differs between requests in one group.
+    return Group { files: s, project: wire.snapshot(s.files,[1],s.pages) };
+}
+fn append(idx: u64, data: [byte; up_to 1024]) -> (result: bool)
+    capability fs_root
+    effect fs_write authorized_by fs_root
+{
+    iterate j up_to 16 carrying pos: u64 = 0 {
+        if pos >= data.len { return true; }
+        let count: u64 = select(data.len-pos < 64,data.len-pos,64);
+        let blank: [byte;64] = [0;64];
+        let buf: [byte;64] = copy_span(blank,0,data,pos,count);
+        if fs_append_bytes_at(idx,buf[0..count]) != count { return false; }
+        next pos = pos+count;
+    }
+    return true;
+}
+fn stage(g: Group, name: [byte; up_to 64], target: [byte; up_to 512]) -> (result: bool)
+    capability fs_root
+    effect fs_write authorized_by fs_root
+{
+    let plan: wire.Plan = g.project.plan;
+    let empty: [byte; up_to 64] = [];
+    let idx: u64 = fs_create_file(name,empty);
+    if !append(idx,plan.header) { return false; }
+    iterate i over g.files.files carrying ok: bool = true {
+        if !append(idx,plan.rows[i]) { return false; }
+        next ok = ok;
+    }
+    if !append(idx,plan.page_count) { return false; }
+    iterate j over g.files.pages carrying done: bool = true {
+        let page: [byte; up_to 1024] = g.files.pages[j];
+        let length: [byte;560] = wire.put([0;560],0,page.len);
+        if !append(idx,length[0..8]) { return false; }
+        if !append(idx,page) { return false; }
+        next done = done;
+    }
+    return append(idx,wire.identity(target,g.files.files.len-1));
+}
+
+fn line(data: [byte; up_to 1024], start: u64) -> (result: u64) {
+    iterate k up_to 513 carrying at: u64 = start {
+        if at >= data.len { return data.len; }
+        if data[at] == 10 { return at; }
+        next at = at+1;
+    }
+    return data.len;
+}
+
+fn load_source(i: u64) -> (result: SourceSet)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    let bad: SourceSet = SourceSet {files:[],pages:[]};
+    let size: u64 = fs_entry_size_at(i);
+    let file: [byte; up_to 64] = fs_entry_name_at(i);
+    if size == 0 || size > 16384 || file.len == 0 || fs_entry_kind_at(i) != 0 { return bad; }
+    if file[0] >= 121 { return bad; }
+    let seed: [byte;256] = [0;256];
+    let prefix: [byte;3] = [48,48,95];
+    let id: [byte;256] = copy_span(copy_span(seed,0,prefix,0,3),3,file,0,file.len);
+    let input: wire.Input = wire.Input {key:id[0..3+file.len],size:size};
+    let blank: [byte; up_to 1024] = [];
+    iterate n up_to 16 carrying pages: [[byte; up_to 1024];16] = [blank;16] {
+        let pos: u64 = n*1024;
+        let len: u64 = select(size-pos < 1024,size-pos,1024);
+        let bytes: [byte; up_to 1024] = read_page(i,pos,len);
+        if bytes.len != len { return bad; }
+        let updated: [[byte; up_to 1024];16] = replace(pages,n,bytes);
+        if pos+len == size { return SourceSet {files:[input],pages:updated[0..n+1]}; }
+        next pages = updated;
+    }
+    return bad;
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability process_capability capability fs_root capability producer
+    effect process_run authorized_by process_capability effect host_read authorized_by producer
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    let count: u64 = fs_list_count();
+    let pin: [byte; up_to 4096] = host_read();
+    if ctx.argv_count != 1 || count == 0 || count > 10 || pin.len != 576 { return app.failure([80],2); }
+    if sha.digest_standard(pin[0..576]) != [240,94,4,210,35,182,93,248,97,237,80,135,214,62,162,195,175,12,33,3,95,52,204,83,133,40,75,94,12,57,11,110] {
+        return app.failure([80],2);
+    }
+    let data: [byte; up_to 1024] = ctx.stdin;
+    iterate i up_to 10 carrying start: u64 = 0 {
+        let end: u64 = line(data,start);
+        if end >= data.len || end == start { return app.failure([84],3); }
+        let s: SourceSet = load_source(i);
+        if s.files.len != 1 { return app.failure([70],4); }
+        let g: Group = group(s);
+        let req: [byte;2] = [121,(48+i) as byte];
+        let output: [byte;2] = [122,(48+i) as byte];
+        if g.project.plan.error != 0 { return app.failure(req,5); }
+        if !stage(g,req,data[start..end]) { return app.failure(req,6); }
+        let child: proc.ProcessResult = proc.run(proc.ProcessRequest {
+            program:ctx.argv[0],argv:[req,output],argv_count:2,current_dir:[46],
+            environment:[],environment_count:0,stdin:[],stdin_chunks:[],stdin_chunk_count:0,
+            resources:proc.ProcessResourceEnvelope {memory_high_bytes:0,memory_max_bytes:0,swap_max_bytes:0,has_swap_max:false,process_max:0},
+            stdout_limit:1024,stderr_limit:1024,deadline_ms:180000 });
+        if !child.success || !child.has_exit_code || child.exit_code != 0 || child.timed_out || child.stdout_truncated
+            || child.stderr_truncated || fs_list_count() != count+2*i+2 { return app.failure(output,7); }
+        if i+1 == count {
+            if end+1 != data.len { return app.failure([84],3); }
+            return app.success(data);
+        }
+        next start = end+1;
+    }
+    return app.failure([88],8);
+}

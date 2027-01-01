@@ -1,0 +1,122 @@
+mncs 0.19;
+module mncs.compiler.construction.build;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.std.sha256.v1 as sha;
+
+fn join(a: [byte; up_to 64], b: [byte; up_to 64]) -> (result: [byte; up_to 64]) {
+    let blank: [byte;64] = [0;64];
+    let buf: [byte;64] = copy_span(copy_span(blank,0,a,0,a.len),a.len,b,0,b.len);
+    return buf[0..a.len+b.len];
+}
+
+fn request(program: [byte; up_to 1024], args: [[byte; up_to 1024]; up_to 256]) -> (result: proc.ProcessRequest)
+{
+    let path: proc.EnvironmentEntry = proc.EnvironmentEntry {key:[80,65,84,72],value:[47,117,115,114,47,98,105,110]};
+    return proc.ProcessRequest {
+        program:program,argv:args,argv_count:args.len,current_dir:[46],
+        environment:[path],environment_count:1,stdin:[],stdin_chunks:[],stdin_chunk_count:0,
+        resources:proc.ProcessResourceEnvelope {memory_high_bytes:0,memory_max_bytes:0,swap_max_bytes:0,has_swap_max:false,process_max:0},
+        stdout_limit:1024,stderr_limit:1024,deadline_ms:300000 };
+}
+
+fn accepted(child: proc.ProcessResult, expected: [byte; up_to 64]) -> (result: bool) {
+    return child.success && child.has_exit_code && child.exit_code == 0 && !child.timed_out
+        && !child.stdout_truncated && !child.stderr_truncated && child.stderr.len == 0 && child.stdout == expected;
+}
+
+fn matches(ctx: app.ApplicationContext, file: [byte; up_to 64], expected: [byte; up_to 64]) -> (result: bool)
+    capability reader
+    effect process_run authorized_by reader
+{
+    return accepted(process_run(request(ctx.argv[0],[[114,117,110,45,97,112,112],ctx.argv[1],[45,45,110,111,45,99,97,99,104,101],
+        [45,45,108,105,98,114,97,114,121],ctx.argv[2],[45,45,103,114,97,110,116,45,115,104,97,50,53,54],
+        join([105,110,112,117,116,115,61],file)])),expected);
+}
+
+fn present(file: [byte; up_to 64]) -> (result: bool)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+{
+    iterate i up_to 12 carrying found: bool = false {
+        if i >= fs_list_count() { return found; }
+        next found = found || fs_entry_name_at(i) == file;
+    }
+    return found;
+}
+
+fn run(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability reader capability unpack capability compiler
+    capability fs_root
+    effect process_run authorized_by reader effect process_run authorized_by unpack effect process_run authorized_by compiler
+    effect fs_list authorized_by fs_root
+{
+    let p: [byte; up_to 1024] = ctx.stdin;
+    if ctx.argv_count != 4 || sha.digest_standard(p) != [219,230,195,185,233,249,200,247,83,105,70,137,182,151,7,223,68,241,229,43,227,112,209,199,32,221,172,231,172,5,99,20] {
+        return app.failure([80],2);
+    }
+    let whole: bool = ctx.argv[3] == [115,116,97,103,101,51];
+    if !whole && ctx.argv[3] != [115,101,101,100,115] { return app.failure([65],2); }
+    let starts: [u64;4] = [0,211,422,628];
+    let lengths: [u64;4] = [15,15,10,6];
+    let count: u64 = fs_list_count();
+    if count > 9 { return app.failure([70],3); }
+    // Check the entire private directory before allowing a tool to write.
+    iterate k up_to 9 carrying checked: u64 = 0 {
+        if k < count {
+            if fs_entry_kind_at(k) != 0 { return app.failure([70],3); }
+            let file: [byte; up_to 64] = fs_entry_name_at(k);
+            iterate j up_to 4 carrying ok: bool = false {
+                let base: [byte; up_to 64] = p[starts[j]..starts[j]+lengths[j]];
+                let allowed: bool = (whole == (j == 3)) && (file == join(base,[46,99])
+                    || file == join(base,[46,101,108,102]) || (!whole && file == join(base,[46,99,46,103,122])));
+                if j == 3 && !ok && !allowed { return app.failure(file,3); }
+                next ok = ok || allowed;
+            }
+        }
+        next checked = checked+1;
+    }
+    iterate n up_to 3 carrying seen: u64 = 0 {
+        let i: u64 = select(whole,3,n);
+        let offset: u64 = starts[i]+lengths[i]+1;
+        let name: [byte; up_to 64] = p[starts[i]..offset-1];
+        let c: [byte; up_to 64] = join(name,[46,99]);
+        let elf: [byte; up_to 64] = join(name,[46,101,108,102]);
+        let gz: [byte; up_to 64] = join(c,[46,103,122]);
+        let has_c: bool = present(c);
+        let has_elf: bool = present(elf);
+        if !whole {
+            if !present(gz) || !matches(ctx,gz,p[offset..offset+64]) { return app.failure(gz,4); }
+            if !has_c {
+                if !decompress([[45,100,107],[45,45],gz]) { return app.failure(gz,5); }
+            }
+        }
+        if !matches(ctx,c,p[offset+65..offset+129]) { return app.failure(c,6); }
+        if !has_elf {
+            if !compile_c([
+                [45,115,116,100,61,99,49,49],[45,79,49],[45,87,97,108,108],[45,87,101,120,116,114,97],
+                [45,87,110,111,45,117,110,117,115,101,100,45,102,117,110,99,116,105,111,110],
+                [45,87,101,114,114,111,114],c,[45,111],elf,[45,108,109]]) { return app.failure(elf,7); }
+        }
+        if !matches(ctx,elf,p[offset+130..offset+194]) { return app.failure(elf,8); }
+        let total: u64 = seen+select(whole,0,1)+select(has_c,1,0)+select(has_elf,1,0);
+        if whole || n == 2 {
+            if total != count { return app.failure([70],3); }
+            return app.success(p[starts[select(whole,3,0)]..select(whole,830,628)]);
+        }
+        next seen = total;
+    }
+    return app.failure([88],9);
+}
+
+fn decompress(args: [[byte; up_to 1024]; up_to 256]) -> (result: bool)
+    capability unpack effect process_run authorized_by unpack
+{
+    return accepted(process_run(request([47,117,115,114,47,98,105,110,47,103,122,105,112],args)),[]);
+}
+
+fn compile_c(args: [[byte; up_to 1024]; up_to 256]) -> (result: bool)
+    capability compiler effect process_run authorized_by compiler
+{
+    return accepted(process_run(request([47,117,115,114,47,98,105,110,47,103,99,99],args)),[]);
+}
