@@ -1,0 +1,78 @@
+mncs 0.19;
+module mncs.compiler.artifact_string.v1;
+use mncs.std.hex.v1 as hex;
+use mncs.std.utf8_scalar.v1 as utf;
+
+record Decoded { ok: bool, bytes: [byte; up_to 1024] }
+record Scalar { code: u64, after: u64 }
+record Buffer { data: [byte;1024], count: u64, at: u64 }
+
+// Decode exactly four hex digits. 65536 is outside a UTF-16 code unit.
+fn unit(text: [byte; up_to 1024], at: u64) -> (result: u64) {
+    if at > text.len || text.len - at < 4 { return 65536; }
+    let hi: hex.HexByte = hex.decode_byte(text[at],text[at+1]);
+    let lo: hex.HexByte = hex.decode_byte(text[at+2],text[at+3]);
+    if !hi.valid || !lo.valid { return 65536; }
+    return (hi.value as u64)*256 + (lo.value as u64);
+}
+
+fn scalar(text: [byte; up_to 1024], at: u64) -> (result: Scalar) {
+    let bad: Scalar = Scalar { code: 0, after: 0 };
+    if at >= text.len { return bad; }
+    let ch: byte = text[at];
+    if ch < 32 || ch == 34 { return bad; }
+    if ch != 92 {
+        let raw: utf.ScalarStep = utf.step_scalar_generic<1024>(text,text.len,at);
+        if !raw.valid { return bad; }
+        return Scalar { code: raw.scalar as u64, after: raw.next };
+    }
+    if at+1 >= text.len { return bad; }
+    let esc: byte = text[at+1];
+    if esc == 34 || esc == 47 || esc == 92 { return Scalar { code: esc as u64, after: at+2 }; }
+    if esc == 98 { return Scalar { code: 8, after: at+2 }; }
+    if esc == 102 { return Scalar { code: 12, after: at+2 }; }
+    if esc == 110 { return Scalar { code: 10, after: at+2 }; }
+    if esc == 114 { return Scalar { code: 13, after: at+2 }; }
+    if esc == 116 { return Scalar { code: 9, after: at+2 }; }
+    if esc != 117 { return bad; }
+    let high: u64 = unit(text,at+2);
+    if high == 65536 || (high >= 56320 && high <= 57343) { return bad; }
+    if high < 55296 || high > 57343 { return Scalar { code: high, after: at+6 }; }
+    if text.len-at < 12 { return bad; }
+    if text[at+6] != 92 || text[at+7] != 117 { return bad; }
+    let low: u64 = unit(text,at+8);
+    if low < 56320 || low > 57343 { return bad; }
+    return Scalar { code: 65536 + (high-55296)*1024 + (low-56320), after: at+12 };
+}
+
+fn encode(code: u64) -> (result: [byte; up_to 4]) {
+    if code > 1114111 || (code >= 55296 && code <= 57343) { return []; }
+    if code < 128 { return [code as byte]; }
+    let last: byte = (128 + code%64) as byte;
+    if code < 2048 { return [(192 + code/64) as byte,last]; }
+    let third: byte = (128 + (code/64)%64) as byte;
+    if code < 65536 { return [(224 + code/4096) as byte,third,last]; }
+    return [(240 + code/262144) as byte,(128 + (code/4096)%64) as byte,third,last];
+}
+
+// The input excludes surrounding quotes. Every step consumes at least one
+// byte and writes at most the consumed width. Never expose a partial key
+// or normalize distinct scalar sequences during artifact identity checks.
+fn unescape(text: [byte; up_to 1024]) -> (result: Decoded) {
+    let bad: Decoded = Decoded { ok: false, bytes: [] };
+    iterate i up_to 1024 carrying out: Buffer = Buffer { data: [0;1024], count: 0, at: 0 } {
+        if out.at == text.len {
+            let data: [byte;1024] = out.data;
+            return Decoded { ok: true, bytes: data[0..out.count] };
+        }
+        let item: Scalar = scalar(text,out.at);
+        if item.after <= out.at || item.after > text.len { return bad; }
+        let encoded: [byte; up_to 4] = encode(item.code);
+        if encoded.len == 0 || encoded.len > item.after-out.at { return bad; }
+        next out = Buffer { data: copy_span(out.data,out.count,encoded,0,encoded.len),
+            count: out.count+encoded.len, at: item.after };
+    }
+    if out.at != text.len { return bad; }
+    let data: [byte;1024] = out.data;
+    return Decoded { ok: true, bytes: data[0..out.count] };
+}

@@ -1,0 +1,178 @@
+mncs 0.19;
+module mncs.compiler.artifact_graph_input.v1;
+use mncs.std.application.v1 as app;
+use mncs.std.json_cursor.v1 as json;
+use mncs.compiler.artifact_graph.v1 as graph;
+
+// A single bare DAG, not an artifact seal or a VM authorization.
+// Only unescaped UTF-8 is accepted: comparing escape spellings instead
+// of decoded keys could admit aliases or change object order. Strict JSON
+// syntax, UTF-8 and token boundaries belong to the stdlib cursor.
+record Token { kind: byte, start: u64, end: u64 }
+record Tokens { items: [Token;1024], n: u64 }
+record Read { state: json.StrictCursor, tokens: Tokens, comma: bool }
+fn blank() -> (result: Token) {
+    return Token { kind: 0, start: 0, end: 0 };
+}
+fn push(t: Tokens, item: Token) -> (result: Tokens) {
+    return Tokens { items: replace(t.items,t.n,item), n: t.n+1 };
+}
+fn collect(t: Tokens, c: json.Cursor) -> (result: Tokens) {
+    if !c.token_event { return t; }
+    let a: Tokens = push(t,Token { kind: c.token_kind, start: c.token_start, end: c.token_end });
+    // Number and closing delimiter can arrive on the same byte.
+    if c.token_kind == 3 && (c.event == 7 || c.event == 8) {
+        let kind: byte = select(c.event == 7,9,10) as byte;
+        return push(a,Token { kind: kind, start: c.position-1, end: c.position });
+    }
+    return a;
+}
+fn scan(data: [byte; up_to 1024]) -> (result: Tokens) {
+    let none: Tokens = Tokens { items: [blank();1024], n: 0 };
+    let begin: Read = Read { state: json.strict_init(), tokens: none, comma: false };
+    iterate i over data carrying r: Read = begin {
+        if data[i] == 92 { return none; }
+        let s: json.StrictCursor = json.strict_feed_byte(r.state,data[i]);
+        if !s.cursor.valid || !s.syntax.valid { return none; }
+        // Each token consumes at least one separate input byte.
+        // The stdlib grammar currently permits closing an array immediately
+        // after a comma. Keep this boundary strict even across whitespace.
+        if r.comma && s.cursor.event == 8 { return none; }
+        let comma: bool = s.cursor.event == 11 || (r.comma && json.is_json_space(data[i]));
+        next r = Read { state: s, tokens: collect(r.tokens,s.cursor), comma: comma };
+    }
+    if !json.strict_is_complete(r.state) { return none; }
+    return r.tokens;
+}
+fn get(t: Tokens, i: u64) -> (result: Token) {
+    if i >= t.n { return blank(); }
+    return t.items[i];
+}
+fn name(data: [byte; up_to 1024], t: Token, kind: byte, text: [byte; up_to 1024]) -> (result: bool) {
+    if t.kind != kind { return false; }
+    return data[t.start+1..t.end-1] == text;
+}
+// Only ordinals. A large integer is invalid before any shift or indexing.
+fn ordinal(data: [byte; up_to 1024], t: Token) -> (result: u64) {
+    if t.kind != 3 || t.end-t.start > 4 { return 4096; }
+    iterate i up_to 4 carrying n: u64 = 0 {
+        if t.start+i >= t.end { return n; }
+        let b: u64 = data[t.start+i] as u64;
+        if b < 48 || b > 57 { return 4096; }
+        next n = n*10 + (b-48);
+    }
+    return select(n < 4096,n,4096);
+}
+fn decimal(data: [byte; up_to 1024], t: Token) -> (result: bool) {
+    if t.kind != 2 || t.end-t.start <= 2 { return false; }
+    let start: u64 = t.start+1;
+    let digits: u64 = start + select(data[start] == 45,1,0);
+    if digits >= t.end-1 { return false; }
+    iterate i over data carrying valid: bool = true {
+        if i >= t.end-1 { return valid; }
+        if i >= digits && (data[i] < 48 || data[i] > 57) { return false; }
+        next valid = valid;
+    }
+    return valid;
+}
+
+record Parsed { node: graph.Node, pos: u64 }
+fn scalar(mask: u64, pos: u64) -> (result: Parsed) {
+    return Parsed { node: graph.Node { mask: mask, string_value: false, text: [], refs: [] }, pos: pos };
+}
+record Edges { refs: [u64;512], n: u64, pos: u64 }
+fn container(data: [byte; up_to 1024], t: Tokens, start: u64, object: bool) -> (result: Parsed) {
+    let bad: Parsed = scalar(0,0);
+    if get(t,start).kind != 8 { return bad; }
+    let init: Edges = Edges { refs: [0;512], n: 0, pos: start+1 };
+    iterate i up_to 512 carrying e: Edges = init {
+        let p: u64 = e.pos;
+        if get(t,p).kind == 10 {
+            if get(t,p+1).kind != 9 { return bad; }
+            let row: graph.Node = graph.Node { mask: select(object,16,8), string_value: false,
+                text: [], refs: e.refs[0..e.n] };
+            return Parsed { node: row, pos: p+2 };
+        }
+        if object && (get(t,p).kind != 8 || get(t,p+3).kind != 10) { return bad; }
+        let first: u64 = ordinal(data,get(t,p+select(object,1,0)));
+        let second: u64 = ordinal(data,get(t,p+2));
+        if e.n >= 512 || (object && e.n >= 511) { return bad; }
+        let row: [u64;512] = replace(e.refs,e.n,first);
+        let both: [u64;512] = replace(row,e.n+select(object,1,0),select(object,second,first));
+        next e = Edges { refs: both, n: e.n+select(object,2,1), pos: p+select(object,4,1) };
+    }
+    return bad;
+}
+
+// Bare N and I are the compiler codec's raw forms. Null and nested N.I
+// are the decoder's typed forms. No binding or numeric coercion here.
+fn parse_node(data: [byte; up_to 1024], t: Tokens, p: u64) -> (result: Parsed) {
+    let bad: Parsed = scalar(0,0);
+    let head: Token = get(t,p);
+    if name(data,head,2,[78]) { return scalar(0,p+1); }
+    if name(data,head,2,[78,117,108,108]) { return scalar(128,p+1); }
+    if head.kind != 7 { return bad; }
+    let key: Token = get(t,p+1);
+    let value: Token = get(t,p+2);
+    if name(data,key,1,[65]) { return container(data,t,p+2,false); }
+    if name(data,key,1,[79]) { return container(data,t,p+2,true); }
+    if name(data,key,1,[78]) && value.kind == 7 {
+        if name(data,get(t,p+3),1,[73]) && decimal(data,get(t,p+4))
+            && get(t,p+5).kind == 9 && get(t,p+6).kind == 9 { return scalar(34,p+7); }
+        return bad;
+    }
+    if get(t,p+3).kind != 9 { return bad; }
+    if name(data,key,1,[73]) && value.kind == 3 { return scalar(0,p+4); }
+    if name(data,key,1,[78]) && value.kind == 3 { return scalar(2,p+4); }
+    if name(data,key,1,[66]) && (value.kind == 4 || value.kind == 5) { return scalar(4,p+4); }
+    if name(data,key,1,[83]) && value.kind == 2 {
+        let node: graph.Node = graph.Node { mask: 1, string_value: true,
+            text: data[value.start+1..value.end-1], refs: [] };
+        return Parsed { node: node, pos: p+4 };
+    }
+    return bad;
+}
+
+record Arena { nodes: [graph.Node;256], pos: u64 }
+fn admit(data: [byte; up_to 1024]) -> (result: graph.Verdict) {
+    let t: Tokens = scan(data);
+    if t.n == 0 { return graph.rejected(7); }
+    let bad: graph.Verdict = graph.rejected(8);
+    let root_key: [byte; up_to 1024] = [114,111,111,116];
+    let root_first: bool = name(data,get(t,1),1,root_key);
+    let n: u64 = select(root_first,3,1);
+    if get(t,0).kind != 7 || !name(data,get(t,n),1,[110,111,100,101,115])
+        || get(t,n+1).kind != 8 { return bad; }
+    let empty: graph.Node = scalar(0,0).node;
+    let init: Arena = Arena { nodes: [empty;256], pos: n+2 };
+    // Even the shortest node ("N") occupies four bytes with its separator.
+    iterate i up_to 256 carrying a: Arena = init {
+        if get(t,a.pos).kind == 10 {
+            if !root_first && !name(data,get(t,a.pos+1),1,root_key) { return bad; }
+            let close: u64 = a.pos+select(root_first,1,3);
+            if get(t,close).kind != 9 || close+1 != t.n { return bad; }
+            let root: u64 = ordinal(data,get(t,select(root_first,2,a.pos+2)));
+            return graph.admit(a.nodes[0..i],root);
+        }
+        let row: Parsed = parse_node(data,t,a.pos);
+        if row.pos == 0 { return bad; }
+        next a = Arena { nodes: replace(a.nodes,i,row.node), pos: row.pos };
+    }
+    return bad;
+}
+
+// One ASCII binding digit per node, only on complete graph success.
+// Status 1..6 follows artifact_decode. 7 rejects syntax or escapes,
+// 8 rejects unsupported structure, 9 rejects invocation.
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
+    if !app.context_is_bounded(ctx) || ctx.argv_count != 0 || ctx.environment_count != 0 {
+        return app.failure([57],9);
+    }
+    let v: graph.Verdict = admit(ctx.stdin);
+    if v.status != 0 { return app.failure([(48+v.status) as byte],v.status as i64); }
+    if v.actions.len > 1024 { return app.failure([56],8); }
+    iterate i over v.actions carrying out: [byte;1024] = [0;1024] {
+        next out = replace(out,i,((v.actions[i] as u64)+48) as byte);
+    }
+    return app.success(out[0..v.actions.len]);
+}

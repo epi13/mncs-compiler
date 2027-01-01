@@ -1,0 +1,66 @@
+mncs 0.19;
+module mncs.compiler.tests.artifact_string;
+use mncs.compiler.artifact_string.v1 as key;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+fn matches(raw: [byte; up_to 1024], expected: [byte; up_to 1024]) -> (result: bool) {
+    let item: key.Decoded = key.unescape(raw);
+    return item.ok && item.bytes == expected;
+}
+
+fn refused(raw: [byte; up_to 1024]) -> (result: bool) {
+    let item: key.Decoded = key.unescape(raw);
+    return !item.ok && item.bytes.len == 0;
+}
+
+test standard_escapes() -> (result: TestResult) {
+    return from_assertion(equals_bool(true,matches([],[])
+        && matches([92,34,92,92,92,47,92,98,92,102,92,110,92,114,92,116],[34,92,47,8,12,10,13,9])
+        && matches([97,92,117,48,48,48,48,98],[97,0,98])
+        && matches([92,92,117,48,48,52,49],[92,117,48,48,52,49]),18301));
+}
+
+test scalar_boundaries() -> (result: TestResult) {
+    return from_assertion(equals_bool(true,matches([92,117,48,48,55,70],[127])
+        && matches([92,117,48,48,56,48],[194,128]) && matches([92,117,48,55,102,70],[223,191])
+        && matches([92,117,48,56,48,48],[224,160,128]) && matches([92,117,100,55,70,102],[237,159,191])
+        && matches([92,117,69,48,48,48],[238,128,128]) && matches([92,117,70,70,70,70],[239,191,191]),18302));
+}
+
+test supplementary_scalars() -> (result: TestResult) {
+    return from_assertion(equals_bool(true,
+        matches([92,117,68,56,48,48,92,117,68,67,48,48],[240,144,128,128])
+        && matches([92,117,100,66,70,70,92,117,68,102,102,70],[244,143,191,191])
+        && matches([65,92,117,68,56,51,68,92,117,100,101,48,48,66],[65,240,159,152,128,66])
+        && matches([195,169,92,117,48,51,48,49,240,159,152,128],[195,169,204,129,240,159,152,128]),18303));
+}
+
+test malformed_escapes() -> (result: TestResult) {
+    return from_assertion(equals_bool(true,refused([97,92]) && refused([92,120]) && refused([92,39])
+        && refused([92,117]) && refused([92,117,48,48,48]) && refused([92,117,48,48,48,103])
+        && refused([65,34,66]) && refused([97,0]) && refused([31]) && refused([10]),18304));
+}
+
+test broken_pairs() -> (result: TestResult) {
+    return from_assertion(equals_bool(true,refused([92,117,68,67,48,48]) && refused([92,117,68,56,48,48])
+        && refused([92,117,68,56,48,48,92,117,68,56,48,48])
+        && refused([92,117,68,56,48,48,92,117,69,48,48,48])
+        && refused([92,117,68,56,48,48,92,117,68,67,48])
+        && refused([92,117,68,56,48,48,92,85,68,67,48,48]),18305));
+}
+
+test invalid_raw_utf8() -> (result: TestResult) {
+    return from_assertion(equals_bool(true,refused([128]) && refused([192,128]) && refused([224,159,191])
+        && refused([237,160,128]) && refused([244,144,128,128]) && refused([240,144,128])
+        && refused([194,92,110]),18306));
+}
+
+test full_buffer() -> (result: TestResult) {
+    let data: [byte;1024] = [65;1024];
+    let bad: [byte;1024] = replace(data,1023,92);
+    let escaped: [byte;1024] = replace(replace(data,1022,92),1023,110);
+    let end: [byte;1024] = replace(data,1022,10);
+    return from_assertion(equals_bool(true,matches(data[0..1024],data[0..1024])
+        && refused(bad[0..1024]) && matches(escaped[0..1024],end[0..1023]),18307));
+}

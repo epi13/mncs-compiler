@@ -1,0 +1,102 @@
+mncs 0.19;
+module mncs.compiler.tests.artifact_graph_input;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.artifact_graph_input.v1 as input;
+use mncs.compiler.artifact_graph.v1 as graph;
+
+test codec_null() -> (result: TestResult) {
+    // {"nodes":["N"],"root":0}
+    let v: graph.Verdict = input.admit([123,34,110,111,100,101,115,34,58,91,34,78,34,93,44,34,114,111,111,116,34,58,48,125]);
+    return from_assertion(equals_bool(true,v.status == 0 && v.expanded == 1 && v.actions[0] == 0,19101));
+}
+
+// A graph with a single decimal root digit and a short literal node list.
+fn doc(nodes: [byte; up_to 256], digit: byte) -> (result: [byte; up_to 1024]) {
+    let start: [byte;11] = [123,34,110,111,100,101,115,34,58,91,32];
+    let end: [byte;11] = [93,44,34,114,111,111,116,34,58,digit,125];
+    let empty: [byte;1024] = [0;1024];
+    let prefix: [byte;1024] = copy_span(empty,0,start,0,11);
+    let body: [byte;1024] = copy_span(prefix,11,nodes,0,nodes.len);
+    let data: [byte;1024] = copy_span(body,11+nodes.len,end,0,11);
+    return data[0..22+nodes.len];
+}
+
+fn fails(nodes: [byte; up_to 256], digit: byte, status: u64) -> (result: bool) {
+    let v: graph.Verdict = input.admit(doc(nodes,digit));
+    return v.status == status && v.actions.len == 0 && v.expanded == 0;
+}
+
+test typed_object() -> (result: TestResult) {
+    // {"S":"a"},{"N":{"I":"7"}},{"O":[[0,1]]}
+    let v: graph.Verdict = input.admit(doc([123,34,83,34,58,34,97,34,125,44,123,34,78,34,58,123,34,73,34,58,34,55,34,125,125,44,123,34,79,34,58,91,91,48,44,49,93,93,125],50));
+    let codes: [byte; up_to 4096] = [2,4,8];
+    return from_assertion(equals_bool(true,v.status == 0 && v.actions == codes && v.expanded == 3 && v.depth == 2,19102));
+}
+
+test reversed_fields_and_shared_edges() -> (result: TestResult) {
+    // {"root":2, "nodes":[{"I":-1},{"B":true},{"A":[0,1,0]}]}
+    let v: graph.Verdict = input.admit([123,34,114,111,111,116,34,58,50,44,32,34,110,111,100,101,115,34,58,91,123,34,73,34,58,45,49,125,44,123,34,66,34,58,116,114,117,101,125,44,123,34,65,34,58,91,48,44,49,44,48,93,125,93,125,10]);
+    let codes: [byte; up_to 4096] = [0,6,7];
+    return from_assertion(equals_bool(true,v.status == 0 && v.actions == codes && v.expanded == 4,19103));
+}
+
+test graph_refusals() -> (result: TestResult) {
+    // Empty, wrong root, unreachable, self-reference, non-string object key.
+    return from_assertion(equals_bool(true,fails([],48,5)
+        && fails([34,78,34],49,5) && fails([34,78,34,44,34,78,34],49,6)
+        && fails([34,78,34,44,123,34,65,34,58,91,49,93,125],49,4)
+        && fails([34,78,34,44,123,34,79,34,58,91,91,48,44,48,93,93,125],49,1),19104));
+}
+
+test duplicate_object_key() -> (result: TestResult) {
+    // {"S":"x"},{"O":[[0,0],[0,0]]}
+    return from_assertion(equals_bool(true,fails([123,34,83,34,58,34,120,34,125,44,123,34,79,34,58,91,91,48,44,48,93,44,91,48,44,48,93,93,125],49,2),19105));
+}
+
+test strict_input() -> (result: TestResult) {
+    // Invalid syntax, escaped text, unknown tag, mixed fields, malformed pair.
+    return from_assertion(equals_bool(true,fails([34,78,34,44],48,7)
+        && fails([123,34,83,34,58,34,92,110,34,125],48,7)
+        && fails([123,34,88,34,58,49,125],48,8)
+        && fails([123,34,83,34,58,34,97,34,44,34,83,34,58,34,98,34,125],48,8)
+        && fails([123,34,79,34,58,91,91,48,93,93,125],48,8),19106));
+}
+
+test no_numeric_coercion() -> (result: TestResult) {
+    // Negative, boolean, decimal and overflowing ordinals never alias zero.
+    return from_assertion(equals_bool(true,
+        fails([34,78,34,44,123,34,65,34,58,91,45,49,93,125],49,4)
+        && fails([34,78,34,44,123,34,65,34,58,91,102,97,108,115,101,93,125],49,4)
+        && fails([34,78,34,44,123,34,65,34,58,91,48,46,48,93,125],49,4)
+        && fails([34,78,34,44,123,34,65,34,58,91,57,57,57,57,57,57,57,93,125],49,4),19107));
+}
+
+test input_boundary() -> (result: TestResult) {
+    let data: [byte; up_to 1024] = doc([34,78,117,108,108,34],48);
+    let spaces: [byte;1024] = [32;1024];
+    let full: [byte;1024] = copy_span(spaces,1024-data.len,data,0,data.len);
+    let ok: graph.Verdict = input.admit(full[0..1024]);
+    let truncated: graph.Verdict = input.admit(full[0..1023]);
+    return from_assertion(equals_bool(true,ok.status == 0 && ok.actions[0] == 1
+        && truncated.status == 7 && truncated.actions.len == 0,19108));
+}
+
+test multikey_utf8_order() -> (result: TestResult) {
+    // {"S":"a"},{"S":"π"},{"O":[[0,1],[1,0]]} and the reverse order.
+    let good: graph.Verdict = input.admit(doc([123,34,83,34,58,34,97,34,125,44,123,34,83,34,58,34,207,128,34,125,44,123,34,79,34,58,91,91,48,44,49,93,44,91,49,44,48,93,93,125],50));
+    let bad: graph.Verdict = input.admit(doc([123,34,83,34,58,34,97,34,125,44,123,34,83,34,58,34,207,128,34,125,44,123,34,79,34,58,91,91,49,44,48,93,44,91,48,44,49,93,93,125],50));
+    return from_assertion(equals_bool(true,good.status == 0 && good.expanded == 5 && good.actions[2] == 8
+        && bad.status == 2 && bad.actions.len == 0,19109));
+}
+
+test structural_rejections() -> (result: TestResult) {
+    // Duplicate root field, missing nodes, trailing array comma followed
+    // by whitespace, incomplete UTF-8, and a bare object instead of a graph.
+    let a: graph.Verdict = input.admit([123,34,110,111,100,101,115,34,58,91,34,78,34,93,44,34,114,111,111,116,34,58,48,44,34,114,111,111,116,34,58,48,125]);
+    let b: graph.Verdict = input.admit([123,34,114,111,111,116,34,58,48,125]);
+    return from_assertion(equals_bool(true,a.status == 8 && b.status == 8
+        && fails([123,34,65,34,58,91,48,44,32,10,93,125],48,7)
+        && fails([123,34,83,34,58,34,207,34,125],48,7)
+        && input.admit([123,125]).status == 8,19110));
+}
