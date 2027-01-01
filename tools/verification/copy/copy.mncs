@@ -1,0 +1,348 @@
+mncs 0.19;
+module mncs.compiler.verify_copy;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.std.byte_writer.v1 as w;
+use mncs.std.sha256.v1 as sha;
+
+record Vocabulary { rows: [[byte;up_to 1024];27] }
+record Scan { start: u64, count: u64, words: Vocabulary }
+record Files { requests: [[byte;up_to 4096];10], digest: sha.DigestState }
+record Spec { destination: u64, source: u64, size: u64, base: u64 }
+record Check { valid: bool, expected: [byte;up_to 32] }
+
+fn vocabulary(raw: [byte;up_to 4096]) -> (result: Vocabulary) {
+    let empty: [byte;up_to 1024] = [];
+    iterate i over raw carrying s: Scan = Scan { start: 0, count: 0, words: Vocabulary { rows: [empty;27] } } {
+        let end: bool = raw[i] == 10;
+        let word: [byte;up_to 1024] = raw[s.start..i];
+        let added: Vocabulary = Vocabulary { rows: replace(s.words.rows,s.count,word) };
+        next s = select(end,Scan { start: i+1, count: s.count+1, words: added },s);
+    }
+    return s.words;
+}
+
+fn fixture(i: u64) -> (result: Spec) {
+    let max: u64 = 18446744073709551615;
+    let d: [u64;29] = [2,5,2,2,6,max, 3,8,0,9,3,3, 3,3,3,3, 0,0, 2,6, 2,3,1,0,6,0,0, 0,0];
+    let s: [u64;29] = [1,5,1,1,1,1, 4,8,0,4,9,max, 4,4,4,4, 1,6, 0,0, 1,4,0,1,0,6,max, 0,0];
+    let n: [u64;29] = [8,8,8,3,8,8, 8,8,0,8,8,8, 8,4,3,0, 8,8, 8,8, 8,8,8,8,8,8,8, 32,31];
+    let same: bool = i == 2 || i == 22 || i == 23 || i >= 27;
+    return Spec { destination: d[i], source: s[i], size: n[i], base: select(same,0,10) };
+}
+
+// Compute the result independently, including checked exclusive endpoints
+// for length zero. Reject the extreme offsets before any addition.
+fn model(profile: u64, spec: Spec) -> (result: Check) {
+    let d: u64 = select(profile == 3,1,spec.destination);
+    let s: u64 = select(profile == 4,2,spec.source);
+    let length: u64 = select(profile == 6,32,select(profile == 1 || profile == 2,0,3));
+    let width: u64 = select(profile == 6,32,8);
+    let bad: Check = Check { valid: false, expected: [] };
+    if d > width || s > spec.size { return bad; }
+    if length > width-d || length > spec.size-s { return bad; }
+    iterate i up_to 32 carrying b: [byte;32] = [0;32] {
+        let copied: bool = i >= d && i < d+length;
+        next b = replace(b,i,select(copied,spec.base+s+i-select(copied,d,0),i) as byte);
+    }
+    return Check { valid: true, expected: b[0..width] };
+}
+
+fn sequence(v: Vocabulary, seed: w.ByteWriter, values: [byte;up_to 32], canonical: bool) -> (result: w.ByteWriter) {
+    let head: [byte;up_to 1024] = select(canonical,v.rows[20],v.rows[4]);
+    let item: [byte;up_to 1024] = select(canonical,v.rows[15],v.rows[5]);
+    let close: [byte;up_to 1024] = select(canonical,[125],[125,125]);
+    iterate i over values carrying buf: w.ByteWriter = w.append(seed,head) {
+        let prev: w.ByteWriter = select(i == 0,buf,w.put(buf,44));
+        next buf = w.append(w.put_u64(w.append(prev,item),values[i] as u64),close);
+    }
+    return w.append(buf,[93,125,125]);
+}
+
+fn offset(v: Vocabulary, seed: w.ByteWriter, n: u64) -> (result: w.ByteWriter) {
+    return w.append(w.put_u64(w.append(w.put(seed,44),v.rows[6]),n),v.rows[7]);
+}
+
+fn arguments(v: Vocabulary, p: u64, spec: Spec) -> (result: w.ByteWriter) {
+    iterate i up_to 32 carrying src: [byte;32] = [0;32] {
+        next src = replace(src,i,(spec.base+i) as byte);
+    }
+    let start: w.ByteWriter = w.put(w.open(),91);
+    if p == 6 { return w.put(sequence(v,start,src[0..spec.size],false),93); }
+    let dst: w.ByteWriter = sequence(v,start,[0,1,2,3,4,5,6,7],false);
+    let lhs: w.ByteWriter = select(p == 2,dst,offset(v,dst,spec.destination));
+    let rhs: w.ByteWriter = sequence(v,w.put(lhs,44),src[0..spec.size],false);
+    return w.put(select(p == 2,rhs,offset(v,rhs,spec.source)),93);
+}
+
+fn oracle(v: Vocabulary, p: u64, raw: [byte;up_to 4096], args: [byte;up_to 1024]) -> (result: [byte;up_to 4096]) {
+    let starts: [u64;7] = [191,196,206,183,188,184,181];
+    let ends: [u64;7] = [479,484,426,458,462,472,383];
+    let targets: [u64;7] = [563,568,510,542,546,556,457];
+    let root: [byte;up_to 1024] = raw[starts[p]..ends[p]];
+    let target: [byte;up_to 1024] = raw[ends[p]+9..targets[p]];
+    let first: w.ByteWriter = w.append(w.append(w.open(),v.rows[0]),root);
+    let header: w.ByteWriter = w.append(w.append(w.append(first,v.rows[1]),target),v.rows[2]);
+    let blank: [byte;4096] = [0;4096];
+    let a: [byte;4096] = copy_span(blank,0,header.bytes,0,header.len);
+    let b: [byte;4096] = copy_span(a,header.len,args,0,args.len);
+    let n: u64 = header.len+args.len;
+    let tail: [byte;up_to 1024] = v.rows[3];
+    let c: [byte;4096] = copy_span(b,n,tail,0,tail.len);
+    let out: [byte;4096] = replace(c,n+tail.len,10);
+    return out[0..n+tail.len+1];
+}
+
+fn probe_run(ctx: app.ApplicationContext, input: [byte;up_to 4096]) -> (result: proc.ProcessCapture)
+    capability probe effect process_run authorized_by probe
+{
+    let modules: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,80,82,79,66,69,95,77,79,68,85,76,69,83], value: [] };
+    let execution: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,80,82,79,66,69,95,69,88,69,67,85,84,73,79,78,95,77,79,68,85,76,69,83], value: [] };
+    let seeds: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,80,82,79,66,69,95,71,69,78,69,82,73,67,95,83,69,69,68,83], value: [91,93] };
+    let root: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,80,82,79,66,69,95,84,79,79,76,67,72,65,73,78,95,73,68,69,78,84,73,84,89,95,82,79,79,84], value: ctx.argv[3] };
+    let cache: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,80,82,79,66,69,95,67,65,67,72,69,95,68,73,82], value: ctx.argv[4] };
+    return process_run(proc.ProcessRequest {
+        program: ctx.argv[0], argv: [], argv_count: 0, current_dir: ctx.argv[3],
+        environment: [modules,execution,seeds,root,cache], environment_count: 5,
+        resources: limits(), stdin: input, stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 524288, stderr_limit: 8192, deadline_ms: 120000 });
+}
+
+fn limits() -> (result: proc.ProcessResourceEnvelope) {
+    return proc.ProcessResourceEnvelope { memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0 };
+}
+
+fn vm_run(ctx: app.ApplicationContext, target: [byte;up_to 1024], image: byte, args: byte) -> (result: proc.ProcessCapture)
+    capability vm effect process_run authorized_by vm
+{
+    let argv: [[byte;up_to 1024];9] = [[114,117,110],[45,45,97,114,116,105,102,97,99,116],[image],
+        [45,45,99,97,108,108,97,98,108,101],target,[45,45,97,114,103,115],[args],[45,45,116,121,112,101,45,97,114,103,115],[122]];
+    return process_run(proc.ProcessRequest { program: ctx.argv[1], argv: argv, argv_count: 9, current_dir: ctx.argv[2],
+        environment: [], environment_count: 0, resources: limits(), stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 65536, stderr_limit: 8192, deadline_ms: 60000 });
+}
+
+fn complete(r: proc.ProcessCapture) -> (result: bool) {
+    return r.success && r.has_exit_code && r.exit_code == 0 && !r.timed_out && !r.stdout_truncated && !r.stderr_truncated && r.stdout.len > 0;
+}
+
+// Match a compact field across capture page boundaries, accepting indentation.
+fn scan(r: proc.ProcessCapture, needle: [byte;up_to 1024], start: u64, stop: u64, anchored: bool) -> (result: u64) {
+    if needle.len == 0 { return 0; }
+    iterate block up_to 16 carrying prev: u64 = 0 {
+        iterate i up_to 1024 carrying matched: u64 = prev {
+            let pos: u64 = start+block*1024+i;
+            if pos >= stop || pos/4096 >= r.stdout.len { return 0; }
+            let page: [byte;up_to 4096] = r.stdout[pos/4096];
+            if pos%4096 >= page.len { return 0; }
+            let b: byte = page[pos%4096];
+            if anchored && b != 32 && b != 10 && b != needle[matched] { return 0; }
+            let n: u64 = select(b == needle[matched],matched+1,select(b == 32 || b == 10,matched,select(b == needle[0],1,0)));
+            if n == needle.len { return pos+1; }
+            next matched = n;
+        }
+        next prev = matched;
+    }
+    return 0;
+}
+
+fn agrees(v: Vocabulary, r: proc.ProcessCapture, check: Check, machine: bool) -> (result: bool) {
+    if !complete(r) { return false; }
+    let n: u64 = proc.captured_length(r.stdout);
+    if n < 32 { return false; }
+    if !machine && !contains(r,v.rows[14],n-32,n) { return false; }
+    if !check.valid {
+        if machine {
+            return contains(r,v.rows[11],0,512) && contains(r,v.rows[12],0,512) && contains(r,v.rows[23],0,n);
+        }
+        return contains(r,v.rows[9],0,2048) && contains(r,v.rows[23],0,1024);
+    }
+    if !contains(r,v.rows[select(machine,13,10)],0,2048) { return false; }
+    let seed: w.ByteWriter = select(machine,w.open(),w.put(w.append(w.open(),v.rows[8]),91));
+    let field: w.ByteWriter = w.put(sequence(v,seed,check.expected,machine),93);
+    return field.ok && contains(r,w.finish(field),0,n);
+}
+
+fn append(idx: u64, page: [byte;up_to 4096], start: u64, end: u64) -> (result: bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    iterate i up_to 64 carrying at: u64 = start {
+        if at >= end { return true; }
+        let size: u64 = select(end-at > 64,64,end-at);
+        if fs_append_bytes_at(idx,page[at..at+size]) != size { return false; }
+        next at = at+size;
+    }
+    return at == end;
+}
+
+fn stage(v: Vocabulary, r: proc.ProcessCapture, p: u64, pin: [byte;up_to 4096], image: byte) -> (result: bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    if !complete(r) { return false; }
+    let lengths: [u64;8] = [17143,12841,14457,16216,16192,17143,64000,302618];
+    let end: u64 = 852+lengths[p];
+    let n: u64 = proc.captured_length(r.stdout);
+    if n < end+100 || r.stdout[0].len != 4096 { return false; }
+    let id: [byte;up_to 1024] = pin[p*65..p*65+64];
+    if r.stdout[0][32..96] != id || r.stdout[0][875..939] != id { return false; }
+    if !contains(r,v.rows[22],end,n) || !contains(r,v.rows[16],n-100,n) { return false; }
+    let filename: [byte;1] = [image];
+    let blank: [byte;up_to 64] = [];
+    let idx: u64 = fs_create_file(filename,blank);
+    iterate i over r.stdout carrying done: bool = true {
+        let offset: u64 = i*4096;
+        if offset >= end { return true; }
+        let stop: u64 = select(end-offset >= 4096,4096,end-offset);
+        if !append(idx,r.stdout[i],select(i == 0,852,0),stop) { return false; }
+        next done = done;
+    }
+    return done;
+}
+
+record Input { data: [byte;4096], digest: sha.DigestState }
+
+fn read_file(idx: u64, n: u64, initial: sha.DigestState) -> (result: Input)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    iterate i up_to 64 carrying f: Input = Input { data: [0;4096], digest: initial } {
+        let pos: u64 = i*64;
+        if pos >= n { return f; }
+        let size: u64 = select(n-pos > 64,64,n-pos);
+        let part: [byte;up_to 64] = fs_read_bytes_at(idx,pos,size);
+        if part.len != size { return f; }
+        next f = Input { data: copy_span(f.data,pos,part,0,size), digest: sha.update_standard(f.digest,part,size) };
+    }
+    return f;
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability probe capability vm capability fs_root
+    effect process_run authorized_by probe effect process_run authorized_by vm
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    if ctx.argv_count != 5 || fs_list_count() != 10 { return app.failure([65],2); }
+    let empty: [byte;up_to 4096] = [];
+    let sizes: [u64;10] = [686,691,633,665,669,679,580,1026,520,941];
+    iterate i up_to 10 carrying files: Files = Files { requests: [empty;10], digest: sha.init() } {
+        if fs_entry_kind_at(i) != 0 || fs_entry_size_at(i) != sizes[i] || fs_entry_name_at(i) != [(48+i) as byte] { return app.failure([70,(48+i) as byte],2); }
+        let f: Input = read_file(i,sizes[i],files.digest);
+        next files = Files { requests: replace(files.requests,i,f.data[0..sizes[i]]), digest: f.digest };
+    }
+    if sha.finalize_standard(files.digest) != [15,123,34,50,75,79,145,10,164,161,105,39,211,236,249,95,3,127,173,162,87,198,235,172,20,109,73,162,221,79,110,100] {
+        return app.failure([80],2);
+    }
+    let v: Vocabulary = vocabulary(files.requests[9]);
+    let type_name: [byte;1] = [122];
+    let type_args: [byte;2] = [91,93];
+    let types: u64 = fs_create_file(type_name,type_args);
+    let starts: [u64;8] = [0,6,12,16,18,20,27,29];
+    iterate p up_to 7 carrying report: w.ByteWriter = w.open() {
+        let request: [byte;up_to 4096] = files.requests[p];
+        let built: proc.ProcessCapture = probe_run(ctx,request);
+        let image: byte = (65+p) as byte;
+        if !stage(v,built,p,files.requests[8],image) { return app.failure([66,image],3); }
+        let indices: [byte;7] = [0;7];
+        let rows: [byte;up_to 7] = indices[0..starts[p+1]-starts[p]];
+        iterate j over rows carrying row: w.ByteWriter = w.put(w.put(report,image),32) {
+            let k: u64 = starts[p]+j;
+            let spec: Spec = fixture(k);
+            let check: Check = model(p,spec);
+            let args: w.ByteWriter = arguments(v,p,spec);
+            let name: byte = (k+select(k < 18,73,79)) as byte;
+            let filename: [byte;1] = [name];
+            let blank: [byte;up_to 64] = [];
+            let idx: u64 = fs_create_file(filename,blank);
+            if !args.ok || !append(idx,w.finish(args),0,args.len) { return app.failure([87,image,name],3); }
+            let reference: proc.ProcessCapture = probe_run(ctx,oracle(v,p,request,w.finish(args)));
+            if !agrees(v,reference,check,false) { return app.failure([82,image,name],4); }
+            let actual: proc.ProcessCapture = vm_run(ctx,v.rows[select(p == 6,18,17)],image,name);
+            if !bound(v,actual,files.requests[8],p) { return app.failure([73,image,name],5); }
+            if !agrees(v,actual,check,true) { return app.failure([86,image,name],5); }
+            // Check the comparison itself against live, correctly admitted responses.
+            if k == 0 {
+                let altered: Check = Check { valid: true, expected: [0,1,10,12,13,5,6,7] };
+                if agrees(v,reference,altered,false) || agrees(v,actual,altered,true) || bound(v,actual,files.requests[8],1) {
+                    return app.failure([78,image,name],6);
+                }
+            }
+            if k == 3 {
+                let success: Check = model(0,fixture(0));
+                if agrees(v,reference,success,false) || agrees(v,actual,success,true) { return app.failure([78,image,name],6); }
+            }
+            next row = w.put(row,select(check.valid,43,45));
+        }
+        next report = w.put(w.append(w.put(row,32),files.requests[8][p*65..p*65+64]),10);
+    }
+    let static_build: proc.ProcessCapture = probe_run(ctx,files.requests[7]);
+    if !stage(v,static_build,7,files.requests[8],72) { return app.failure([66,72],3); }
+    if !static_inputs(v) { return app.failure([87,72],3); }
+    let large: proc.ProcessCapture = vm_run(ctx,v.rows[19],72,108);
+    if !bound(v,large,files.requests[8],7) || !static_output(v,large) { return app.failure([86,72],5); }
+    let last: w.ByteWriter = w.append(w.append(report,[72,32,43,32]),files.requests[8][455..520]);
+    return app.success(w.finish(last));
+}
+
+// Emit each long sequence in ten bounded groups. The wire representation
+// exceeds the application argument limit, so it is streamed to the grant.
+fn static_inputs(v: Vocabulary) -> (result: bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    let filename: [byte;1] = [108];
+    let head: [byte;1] = [91];
+    let idx: u64 = fs_create_file(filename,head);
+    let a: w.ByteWriter = sequence(v,w.open(),[10,11,12,13,14,15,16,17],false);
+    let b: w.ByteWriter = sequence(v,w.put(a,44),[30,31,32,33,34,35,36,37],false);
+    if !b.ok || !append(idx,w.finish(b),0,b.len) { return false; }
+    iterate j up_to 20 carrying ok: bool = true {
+        iterate i up_to 32 carrying row: [byte;32] = [0;32] {
+            let value: u64 = (j%10*32+i)%256;
+            next row = replace(row,i,select(j < 10,value,255-value) as byte);
+        }
+        let chunk: w.ByteWriter = sequence(v,w.put(w.open(),44),row,false);
+        let skip: u64 = select(j%10 == 0,0,v.rows[4].len);
+        let stop: u64 = select(j%10 == 9,chunk.len,chunk.len-3);
+        let output: [byte;1024] = replace(chunk.bytes,skip,44);
+        if !chunk.ok || !append(idx,output,skip,stop) { return false; }
+        next ok = ok;
+    }
+    let end: [byte;1] = [93];
+    return fs_append_bytes_at(idx,end) == 1;
+}
+
+fn contains(r: proc.ProcessCapture, needle: [byte;up_to 1024], start: u64, stop: u64) -> (result: bool) {
+    return scan(r,needle,start,stop,false) != 0;
+}
+
+fn bound(v: Vocabulary, r: proc.ProcessCapture, pins: [byte;up_to 4096], p: u64) -> (result: bool) {
+    if !complete(r) { return false; }
+    let id: w.ByteWriter = w.put(w.append(w.append(w.open(),v.rows[21]),pins[p*65..p*65+64]),34);
+    let start: u64 = select(p == 7,32768,0);
+    return contains(r,w.finish(id),start,65536);
+}
+
+// Consume a single contiguous record. Only formatting whitespace can
+// intervene between successive groups. The large copy has two untouched
+// edges and a reversed source pattern crossing the byte wrap boundary.
+fn static_output(v: Vocabulary, r: proc.ProcessCapture) -> (result: bool) {
+    if !contains(r,v.rows[13],0,128) { return false; }
+    let start: u64 = scan(r,v.rows[24],32768,65536,false);
+    if start == 0 { return false; }
+    iterate j up_to 11 carrying pos: u64 = start {
+        let n: u64 = select(j == 10,8,32);
+        let indices: [byte;32] = [0;32];
+        let group: [byte;up_to 32] = indices[0..n];
+        let small: [byte;8] = [10,11,31,32,33,15,16,17];
+        let prefix: [byte;up_to 1024] = select(j == 10,v.rows[25],[]);
+        iterate i over group carrying buf: w.ByteWriter = w.append(w.open(),prefix) {
+            let k: u64 = j*32+i;
+            let large: u64 = select(k >= 10 && k < 310,255-(k+251)%256,k%256);
+            let value: u64 = select(j == 10,small[i%8] as u64,large);
+            let sep: w.ByteWriter = select(k == 0 || k == 320,buf,w.put(buf,44));
+            next buf = w.put(w.put_u64(w.append(sep,v.rows[15]),value),125);
+        }
+        let after: u64 = scan(r,w.finish(buf),pos,65536,true);
+        if after == 0 || !buf.ok { return false; }
+        next pos = after;
+    }
+    return scan(r,v.rows[26],pos,65536,true) != 0;
+}

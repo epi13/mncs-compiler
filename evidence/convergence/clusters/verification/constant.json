@@ -1,0 +1,132 @@
+{
+  "schema_version": "mncs.compiler.vm-runtime-checked-sequence-copy-zero-constant-offsets/1",
+  "kind": "compiler-zero-length-constant-offset-copy-canonical-vm-frontier",
+  "observed_at": "2027-01-01T20:19:37.044065Z",
+  "campaign_id": "cmp_mncs_native_application_readiness_compiler_20261013",
+  "compiler": {
+    "revision": "61bf8cf7f1413211497541c597c529bac160179b",
+    "branch": "main",
+    "worktree": "/home/epi13/.codex/.chatgpt-projects/g-p-6a667d3cb05881919d2202db526e7abd/cluster-verify",
+    "emitter_sha256": "a111d1e5613b3b20408116c5ae4cfdc2a6176ef16889d3cd9ff7c62a80199393",
+    "test_harness": "tools/test_vm_runtime_checked_sequence_copy_zero_constant_offsets.py",
+    "test_harness_sha256": "9514d8a18f0b3ca8499311dfda4bd8b1ce57d084004ab7897bf7ce8c3311d4c6",
+    "probe_binary": "/home/epi13/Documents/Projects/mncs-compiler/tools/stage0-probe/target/release/mncs-compiler-stage0-probe",
+    "probe_binary_sha256": "c6072aa943027aab089892f6505994a1e0f8f0dfed6c5c538c81b2f7ccd22757",
+    "canonical_vm_binary": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+    "canonical_vm_binary_sha256": "94dddf6d10d20c743722994479959485e0bfeea64bf5c6d3988ba5802f102233"
+  },
+  "verification": {
+    "application_artifact_identity": "sha256:3051a910aacd38dd58781e39fb3159ae715d332151f893d3af632cfec6bfc0f1",
+    "lowering_rule": "vm-runtime-checked-sequence-copy-zero-length-to-checked-empty-views/1",
+    "constant_offsets": [
+      3,
+      4
+    ],
+    "stage0_cases": [
+      {
+        "case": "interior-source-offset",
+        "status": "returned",
+        "matches_stage0": true,
+        "result": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      },
+      {
+        "case": "source-boundary-offset",
+        "status": "returned",
+        "matches_stage0": true,
+        "result": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      },
+      {
+        "case": "source-offset-out-of-bounds",
+        "status": "runtime_failure",
+        "matches_stage0": true,
+        "outcome": {
+          "detail": "view range end exceeds the source length",
+          "kind": "program_failure",
+          "mode": "runtime-failure"
+        }
+      },
+      {
+        "case": "empty-source",
+        "status": "runtime_failure",
+        "matches_stage0": true,
+        "outcome": {
+          "detail": "view range end exceeds the source length",
+          "kind": "program_failure",
+          "mode": "runtime-failure"
+        }
+      }
+    ],
+    "stage0_match_count": 4,
+    "case_count": 4,
+    "language_verified_facts_reused": 0
+  },
+  "measurements": {
+    "application_build": {
+      "wall_seconds": 0.130454,
+      "cpu_seconds": 0.1,
+      "peak_rss_bytes": 6840320,
+      "peak_cgroup_memory_bytes": null,
+      "peak_open_file_descriptors": 4,
+      "peak_threads": 1,
+      "peak_child_processes": 0,
+      "request_sequence": 1
+    },
+    "stage0_oracle": {
+      "wall_seconds": 0.003447,
+      "cpu_seconds": 0.0,
+      "peak_rss_bytes": 14102528,
+      "peak_cgroup_memory_bytes": null,
+      "peak_open_file_descriptors": 3,
+      "peak_threads": 1,
+      "peak_child_processes": 0,
+      "request_sequence": 2
+    },
+    "canonical_vm": [
+      {
+        "wall_seconds": 0.059003,
+        "user_seconds": 0.04,
+        "system_seconds": 0.01,
+        "peak_rss_bytes": 28278784
+      },
+      {
+        "wall_seconds": 0.056818,
+        "user_seconds": 0.04,
+        "system_seconds": 0.0,
+        "peak_rss_bytes": 28348416
+      },
+      {
+        "wall_seconds": 0.057018,
+        "user_seconds": 0.04,
+        "system_seconds": 0.0,
+        "peak_rss_bytes": 28459008
+      },
+      {
+        "wall_seconds": 0.056805,
+        "user_seconds": 0.04,
+        "system_seconds": 0.0,
+        "peak_rss_bytes": 28143616
+      }
+    ],
+    "probe_stderr_sha256": "d73f7bdbcb78ece0116478d90ef2d65ebef01bf7666af8f8f0401c38460d68d8"
+  },
+  "claim_boundary": "A constant zero-length SequenceCopy with constant destination/source offsets 3 and 4 lowers to checked empty views. The source offset at the sequence boundary returns the unchanged destination; source lengths below four produce runtime failures matching Stage-0. This does not establish Language-owned verified-fact reuse.",
+  "evidence_artifact": ".build/verify/constant.json"
+}

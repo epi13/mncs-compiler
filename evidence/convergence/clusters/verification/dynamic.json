@@ -1,0 +1,183 @@
+{
+  "schema_version": "mncs.compiler.vm-runtime-checked-sequence-copy-dynamic-offset-frontier/1",
+  "kind": "compiler-runtime-checked-dynamic-offset-sequence-copy-canonical-vm-frontier",
+  "observed_at": "2027-01-01T20:19:04.852833Z",
+  "status": "passed",
+  "campaign_id": "cmp_mncs_native_application_readiness_compiler_20261013",
+  "compiler": {
+    "revision": "61bf8cf7f1413211497541c597c529bac160179b",
+    "branch": "main",
+    "worktree": "/home/epi13/.codex/.chatgpt-projects/g-p-6a667d3cb05881919d2202db526e7abd/cluster-verify",
+    "emitter": "tools/vm_emit.rs",
+    "emitter_sha256": "a111d1e5613b3b20408116c5ae4cfdc2a6176ef16889d3cd9ff7c62a80199393",
+    "test_harness": "tools/test_vm_runtime_checked_sequence_copy_dynamic_offsets.py",
+    "test_harness_sha256": "a0fbbd69df1cfc2334e581964f3e7c6127c8adb76c3ea8ee9cac9a2235aba069"
+  },
+  "vm": {
+    "revision": "ca2666682315892c5f38ec2b9f04093af2e60111",
+    "binary": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+    "binary_sha256": "94dddf6d10d20c743722994479959485e0bfeea64bf5c6d3988ba5802f102233"
+  },
+  "source": {
+    "module": "mncs.test.runtime_dynamic_offset_copy",
+    "function": "copy_window",
+    "sha256": "7e69605225804f20a342e43bf1b3a437a0471b8e3beb14e8923a57b2edaf007d",
+    "constant_length": 3,
+    "dynamic_source_offset": true,
+    "dynamic_destination_offset": true
+  },
+  "verification": {
+    "application_build_status": "verified",
+    "application_entry_status": "verified",
+    "application_artifact_identity": "sha256:71b8dfe57b74eda3da10edcad9adea418aaf6069f5617f46f33318ca7eaa1924",
+    "application_build_contract": "mncs.compiler.application-build/4",
+    "lowering_ref": "vm-runtime-checked-sequence-copy-dynamic-offset-lowering/1:8dfa1b16bbf6f35c4e0c5432e2217a5f2d9d87e81407281ccbeb19a736202de7",
+    "runtime_checked_source_projections": 3,
+    "runtime_checked_destination_replacements": 3,
+    "checked_index_additions": 4,
+    "generated_checked_add_obligations": 4,
+    "generated_checked_add_obligation_status": "UNKNOWN with runtime checked fallback",
+    "execution_equivalent_to_stage0": true,
+    "cases": [
+      {
+        "case": 0,
+        "status": "returned",
+        "matches": true,
+        "result": [
+          0,
+          1,
+          11,
+          12,
+          13,
+          5,
+          6,
+          7
+        ]
+      },
+      {
+        "case": 1,
+        "status": "returned",
+        "matches": true,
+        "result": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          15,
+          16,
+          17
+        ]
+      },
+      {
+        "case": 2,
+        "status": "returned",
+        "matches": true,
+        "result": [
+          0,
+          1,
+          1,
+          2,
+          3,
+          5,
+          6,
+          7
+        ]
+      },
+      {
+        "case": 3,
+        "status": "runtime_failure",
+        "matches": true,
+        "outcome": {
+          "detail": "sequence projection index out of bounds",
+          "kind": "program_failure",
+          "mode": "runtime-failure"
+        }
+      },
+      {
+        "case": 4,
+        "status": "runtime_failure",
+        "matches": true,
+        "outcome": {
+          "detail": "sequence replace outside declared bound",
+          "kind": "program_failure",
+          "mode": "runtime-failure"
+        }
+      },
+      {
+        "case": 5,
+        "status": "runtime_failure",
+        "matches": true,
+        "outcome": {
+          "detail": "sequence replace outside declared bound",
+          "kind": "program_failure",
+          "mode": "runtime-failure"
+        }
+      }
+    ],
+    "language_verified_facts_reused": 0
+  },
+  "measurements": {
+    "application_build": {
+      "wall_seconds": 0.133345,
+      "cpu_seconds": 0.1,
+      "peak_rss_bytes": 7307264,
+      "peak_cgroup_memory_bytes": null,
+      "peak_open_file_descriptors": 4,
+      "peak_threads": 1,
+      "peak_child_processes": 0,
+      "request_sequence": 1
+    },
+    "stage0_oracle": {
+      "wall_seconds": 0.004913,
+      "cpu_seconds": 0.0,
+      "peak_rss_bytes": 14348288,
+      "peak_cgroup_memory_bytes": null,
+      "peak_open_file_descriptors": 3,
+      "peak_threads": 1,
+      "peak_child_processes": 0,
+      "request_sequence": 2
+    },
+    "canonical_vm_cases": [
+      {
+        "wall_seconds": 0.059452,
+        "user_seconds": 0.04,
+        "system_seconds": 0.01,
+        "peak_rss_bytes": 28106752
+      },
+      {
+        "wall_seconds": 0.058797,
+        "user_seconds": 0.04,
+        "system_seconds": 0.01,
+        "peak_rss_bytes": 28495872
+      },
+      {
+        "wall_seconds": 0.05939,
+        "user_seconds": 0.04,
+        "system_seconds": 0.0,
+        "peak_rss_bytes": 28102656
+      },
+      {
+        "wall_seconds": 0.066153,
+        "user_seconds": 0.05,
+        "system_seconds": 0.0,
+        "peak_rss_bytes": 28344320
+      },
+      {
+        "wall_seconds": 0.064897,
+        "user_seconds": 0.05,
+        "system_seconds": 0.0,
+        "peak_rss_bytes": 28225536
+      },
+      {
+        "wall_seconds": 0.063679,
+        "user_seconds": 0.05,
+        "system_seconds": 0.0,
+        "peak_rss_bytes": 28209152
+      }
+    ],
+    "probe_stderr_sha256": "d73f7bdbcb78ece0116478d90ef2d65ebef01bf7666af8f8f0401c38460d68d8"
+  },
+  "claim_boundary": "The Compiler lowers positive constant lengths up to the existing 256-element bound when source or destination offsets are dynamic. Dynamic indices use checked u64 additions; source projections and destination replacements keep RuntimeChecked failure evidence. All valid and invalid cases match the Stage-0 oracle on the canonical VM. Dynamic lengths, empty copies, Language-owned verified-fact reuse, and the authenticated Forge/Environment/Store route are not established by this evidence.",
+  "evidence_artifact": ".build/verify/dynamic.json"
+}

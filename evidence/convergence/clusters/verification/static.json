@@ -1,0 +1,125 @@
+{
+  "schema_version": "mncs.compiler.vm-static-sequence-copy-frontier/1",
+  "kind": "compiler-static-exact-sequence-copy-canonical-vm-frontier",
+  "observed_at": "2027-01-01T20:19:37.868092Z",
+  "status": "passed",
+  "campaign_id": "cmp_mncs_native_application_readiness_compiler_20261013",
+  "compiler": {
+    "revision": "61bf8cf7f1413211497541c597c529bac160179b",
+    "branch": "main",
+    "worktree": "/home/epi13/.codex/.chatgpt-projects/g-p-6a667d3cb05881919d2202db526e7abd/cluster-verify",
+    "emitter": "tools/vm_emit.rs",
+    "emitter_sha256": "a111d1e5613b3b20408116c5ae4cfdc2a6176ef16889d3cd9ff7c62a80199393",
+    "test_harness": "tools/test_vm_static_sequence_copy.py",
+    "test_harness_sha256": "5ae9dc81daea2804cc589fd52c4e76c44a2c76df6f3bceb4f44da07a46891c86"
+  },
+  "vm": {
+    "revision": "ca2666682315892c5f38ec2b9f04093af2e60111",
+    "binary": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+    "binary_sha256": "94dddf6d10d20c743722994479959485e0bfeea64bf5c6d3988ba5802f102233"
+  },
+  "source": {
+    "module": "mncs.test.vm_static_copy",
+    "function": "copy_window",
+    "sha256": "c1f63dec8b4572552f17cac0d003150e11385ac9af185a0cd4294c335ee7bce1",
+    "destination": [
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17
+    ],
+    "source_sequence": [
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37
+    ],
+    "sequence_copy_operations": [
+      {
+        "destination_offset": 8,
+        "source_offset": 8,
+        "length": 0
+      },
+      {
+        "destination_offset": 2,
+        "source_offset": 1,
+        "length": 3
+      },
+      {
+        "destination_offset": 320,
+        "source_offset": 320,
+        "length": 0
+      },
+      {
+        "destination_offset": 10,
+        "source_offset": 5,
+        "length": 300
+      }
+    ],
+    "large_destination_length": 320,
+    "large_source_length": 320,
+    "large_expected_sha256": "f68039a2fc6eb5538d0dbe0046328e7122bd1784f76a3b0d27a2280b84d21471",
+    "large_actual_sha256": "f68039a2fc6eb5538d0dbe0046328e7122bd1784f76a3b0d27a2280b84d21471",
+    "small_expected": [
+      10,
+      11,
+      31,
+      32,
+      33,
+      15,
+      16,
+      17
+    ],
+    "small_actual": [
+      10,
+      11,
+      31,
+      32,
+      33,
+      15,
+      16,
+      17
+    ]
+  },
+  "verification": {
+    "application_build_status": "verified",
+    "application_artifact_identity": "sha256:b0c0478d3531557cf810fc4935bb074e2c5546209727d0d233c2ae83d0541a50",
+    "application_build_contract": "mncs.compiler.application-build/4",
+    "lowering_ref": "vm-static-exact-sequence-copy-lowering/2:cb753e695a728d3856b03262e5fc78298d9cc1ffe8352a7eda15e5082e780be7",
+    "frozen_artifact_contains_lowering_transformation": true,
+    "lowering_transformation_recorded": true,
+    "vm_outcome": {
+      "kind": "completed"
+    },
+    "vm_receipt_artifact_identity": "sha256:b0c0478d3531557cf810fc4935bb074e2c5546209727d0d233c2ae83d0541a50",
+    "result_matches_source_semantics": true,
+    "language_verified_facts_reused": 0,
+    "runtime_checked_sequencecopy_transformed": false,
+    "large_exact_span_rebuilt_from_projections": true
+  },
+  "measurements": {
+    "application_build": {
+      "wall_seconds": 0.190557,
+      "cpu_seconds": 0.16,
+      "peak_rss_bytes": 26062848,
+      "peak_cgroup_memory_bytes": null,
+      "peak_open_file_descriptors": 4,
+      "peak_threads": 1,
+      "peak_child_processes": 0,
+      "request_sequence": 1
+    },
+    "canonical_vm_wall_seconds": 0.066154,
+    "canonical_vm_peak_rss_bytes": 29024256,
+    "probe_stderr_sha256": "d73f7bdbcb78ece0116478d90ef2d65ebef01bf7666af8f8f0401c38460d68d8"
+  },
+  "claim_boundary": "The compiler lowered two static exact-bound byte span copies, including an empty copy at the end of both exact sequences, into canonical-VM-supported operations. It also lowered a 300-byte exact copy into bounded projections and one sequence construction. The exact artifact completed on the canonical VM and returned the expected functional-copy result. Runtime-checked and copies with destinations above the reconstruction limit remain explicit SequenceCopy instructions, so this does not complete the dynamic provider application path or add Language-owned verified-fact reuse.",
+  "evidence_artifact": ".build/verify/static.json"
+}

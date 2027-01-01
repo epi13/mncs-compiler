@@ -1,0 +1,485 @@
+{
+  "schema_version": "mncs.compiler.vm-runtime-checked-sequence-copy-offset-branches/1",
+  "kind": "compiler-dynamic-source-and-destination-offset-sequence-copy-canonical-vm-frontier",
+  "observed_at": "2027-01-01T20:18:28.023030Z",
+  "campaign_id": "cmp_mncs_native_application_readiness_compiler_20261013",
+  "compiler": {
+    "revision": "61bf8cf7f1413211497541c597c529bac160179b",
+    "branch": "main",
+    "worktree": "/home/epi13/.codex/.chatgpt-projects/g-p-6a667d3cb05881919d2202db526e7abd/cluster-verify",
+    "emitter_sha256": "a111d1e5613b3b20408116c5ae4cfdc2a6176ef16889d3cd9ff7c62a80199393",
+    "test_harness": "tools/test_vm_runtime_checked_sequence_copy_offset_branches.py",
+    "test_harness_sha256": "1a70c21d45eb8baa33b6e598d38f04e28aa6dcaa8b4a9e384ebb6d7f9d80cd57",
+    "probe_binary": "/home/epi13/Documents/Projects/mncs-compiler/tools/stage0-probe/target/release/mncs-compiler-stage0-probe",
+    "probe_binary_sha256": "c6072aa943027aab089892f6505994a1e0f8f0dfed6c5c538c81b2f7ccd22757",
+    "canonical_vm_binary": "/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm",
+    "canonical_vm_binary_sha256": "94dddf6d10d20c743722994479959485e0bfeea64bf5c6d3988ba5802f102233"
+  },
+  "verification": {
+    "variants": {
+      "dynamic_source_only": {
+        "source_sha256": "ea6ced50a0a56724b063f3b9922e4193270d10426a1f08d549ef5331a4fb552b",
+        "application_artifact_identity": "sha256:37ae676d83adf17c56b6af4e9c7c7fa23dc8062de8e36c5fad3ad9c7f8e97d95",
+        "checked_add_count": 2,
+        "unknown_checked_add_obligation_count": 2,
+        "runtime_checked_projection_count": 3,
+        "runtime_checked_replacement_count": 3,
+        "application_build_metrics": {
+          "wall_seconds": 0.13678,
+          "cpu_seconds": 0.1,
+          "peak_rss_bytes": 6955008,
+          "peak_cgroup_memory_bytes": null,
+          "peak_open_file_descriptors": 4,
+          "peak_threads": 1,
+          "peak_child_processes": 0,
+          "request_sequence": 1
+        },
+        "stage0_oracle_metrics": {
+          "wall_seconds": 0.003351,
+          "cpu_seconds": 0.0,
+          "peak_rss_bytes": 14479360,
+          "peak_cgroup_memory_bytes": null,
+          "peak_open_file_descriptors": 3,
+          "peak_threads": 1,
+          "peak_child_processes": 0,
+          "request_sequence": 2
+        },
+        "canonical_vm_metrics": [
+          {
+            "wall_seconds": 0.064291,
+            "user_seconds": 0.05,
+            "system_seconds": 0.0,
+            "peak_rss_bytes": 28246016
+          },
+          {
+            "wall_seconds": 0.058452,
+            "user_seconds": 0.04,
+            "system_seconds": 0.0,
+            "peak_rss_bytes": 28606464
+          }
+        ],
+        "cases": [
+          {
+            "case": 0,
+            "status": "returned",
+            "matches_stage0": true,
+            "result": [
+              0,
+              11,
+              12,
+              13,
+              4,
+              5,
+              6,
+              7
+            ]
+          },
+          {
+            "case": 1,
+            "status": "runtime_failure",
+            "matches_stage0": true,
+            "outcome": {
+              "detail": "sequence projection index out of bounds",
+              "kind": "program_failure",
+              "mode": "runtime-failure"
+            }
+          }
+        ]
+      },
+      "dynamic_destination_only": {
+        "source_sha256": "728835e23b569247796c4fc96072b109f9d28032a51d5ae513a6abfe2632c3fa",
+        "application_artifact_identity": "sha256:c9d7196c4b573bb94a03b99418f0449d004b8a1ad22ade24b0b1aabc75c09a91",
+        "checked_add_count": 2,
+        "unknown_checked_add_obligation_count": 2,
+        "runtime_checked_projection_count": 3,
+        "runtime_checked_replacement_count": 3,
+        "application_build_metrics": {
+          "wall_seconds": 0.007568,
+          "cpu_seconds": 0.0,
+          "peak_rss_bytes": 14680064,
+          "peak_cgroup_memory_bytes": null,
+          "peak_open_file_descriptors": 3,
+          "peak_threads": 1,
+          "peak_child_processes": 0,
+          "request_sequence": 3
+        },
+        "stage0_oracle_metrics": {
+          "wall_seconds": 0.00328,
+          "cpu_seconds": 0.0,
+          "peak_rss_bytes": 14757888,
+          "peak_cgroup_memory_bytes": null,
+          "peak_open_file_descriptors": 3,
+          "peak_threads": 1,
+          "peak_child_processes": 0,
+          "request_sequence": 4
+        },
+        "canonical_vm_metrics": [
+          {
+            "wall_seconds": 0.05757,
+            "user_seconds": 0.04,
+            "system_seconds": 0.0,
+            "peak_rss_bytes": 28413952
+          },
+          {
+            "wall_seconds": 0.057674,
+            "user_seconds": 0.04,
+            "system_seconds": 0.0,
+            "peak_rss_bytes": 28344320
+          }
+        ],
+        "cases": [
+          {
+            "case": 0,
+            "status": "returned",
+            "matches_stage0": true,
+            "result": [
+              0,
+              1,
+              12,
+              13,
+              14,
+              5,
+              6,
+              7
+            ]
+          },
+          {
+            "case": 1,
+            "status": "runtime_failure",
+            "matches_stage0": true,
+            "outcome": {
+              "detail": "sequence replace outside declared bound",
+              "kind": "program_failure",
+              "mode": "runtime-failure"
+            }
+          }
+        ]
+      },
+      "both_offsets_dynamic": {
+        "source_sha256": "7e69605225804f20a342e43bf1b3a437a0471b8e3beb14e8923a57b2edaf007d",
+        "application_artifact_identity": "sha256:71b8dfe57b74eda3da10edcad9adea418aaf6069f5617f46f33318ca7eaa1924",
+        "checked_add_count": 4,
+        "unknown_checked_add_obligation_count": 4,
+        "runtime_checked_projection_count": 3,
+        "runtime_checked_replacement_count": 3,
+        "application_build_metrics": {
+          "wall_seconds": 0.007718,
+          "cpu_seconds": 0.0,
+          "peak_rss_bytes": 14757888,
+          "peak_cgroup_memory_bytes": null,
+          "peak_open_file_descriptors": 3,
+          "peak_threads": 1,
+          "peak_child_processes": 0,
+          "request_sequence": 5
+        },
+        "stage0_oracle_metrics": {
+          "wall_seconds": 0.004935,
+          "cpu_seconds": 0.0,
+          "peak_rss_bytes": 14815232,
+          "peak_cgroup_memory_bytes": null,
+          "peak_open_file_descriptors": 3,
+          "peak_threads": 1,
+          "peak_child_processes": 0,
+          "request_sequence": 6
+        },
+        "canonical_vm_metrics": [
+          {
+            "wall_seconds": 0.057603,
+            "user_seconds": 0.04,
+            "system_seconds": 0.0,
+            "peak_rss_bytes": 28160000
+          },
+          {
+            "wall_seconds": 0.060664,
+            "user_seconds": 0.05,
+            "system_seconds": 0.0,
+            "peak_rss_bytes": 28356608
+          },
+          {
+            "wall_seconds": 0.05777,
+            "user_seconds": 0.04,
+            "system_seconds": 0.0,
+            "peak_rss_bytes": 28213248
+          },
+          {
+            "wall_seconds": 0.056748,
+            "user_seconds": 0.04,
+            "system_seconds": 0.0,
+            "peak_rss_bytes": 28274688
+          },
+          {
+            "wall_seconds": 0.058338,
+            "user_seconds": 0.04,
+            "system_seconds": 0.01,
+            "peak_rss_bytes": 28037120
+          },
+          {
+            "wall_seconds": 0.067614,
+            "user_seconds": 0.05,
+            "system_seconds": 0.0,
+            "peak_rss_bytes": 28209152
+          },
+          {
+            "wall_seconds": 0.063218,
+            "user_seconds": 0.05,
+            "system_seconds": 0.0,
+            "peak_rss_bytes": 28233728
+          }
+        ],
+        "cases": [
+          {
+            "case": 0,
+            "status": "returned",
+            "matches_stage0": true,
+            "result": [
+              0,
+              1,
+              11,
+              12,
+              13,
+              5,
+              6,
+              7
+            ]
+          },
+          {
+            "case": 1,
+            "status": "returned",
+            "matches_stage0": true,
+            "result": [
+              0,
+              1,
+              2,
+              14,
+              15,
+              16,
+              6,
+              7
+            ]
+          },
+          {
+            "case": 2,
+            "status": "returned",
+            "matches_stage0": true,
+            "result": [
+              0,
+              0,
+              1,
+              2,
+              4,
+              5,
+              6,
+              7
+            ]
+          },
+          {
+            "case": 3,
+            "status": "returned",
+            "matches_stage0": true,
+            "result": [
+              1,
+              2,
+              3,
+              3,
+              4,
+              5,
+              6,
+              7
+            ]
+          },
+          {
+            "case": 4,
+            "status": "runtime_failure",
+            "matches_stage0": true,
+            "outcome": {
+              "detail": "sequence replace outside declared bound",
+              "kind": "program_failure",
+              "mode": "runtime-failure"
+            }
+          },
+          {
+            "case": 5,
+            "status": "runtime_failure",
+            "matches_stage0": true,
+            "outcome": {
+              "detail": "sequence projection index out of bounds",
+              "kind": "program_failure",
+              "mode": "runtime-failure"
+            }
+          },
+          {
+            "case": 6,
+            "status": "runtime_failure",
+            "matches_stage0": true,
+            "outcome": {
+              "detail": "sequence projection index out of bounds",
+              "kind": "program_failure",
+              "mode": "runtime-failure"
+            }
+          }
+        ]
+      }
+    },
+    "cases": [
+      {
+        "variant": "dynamic_source_only",
+        "case": 0,
+        "status": "returned",
+        "matches_stage0": true,
+        "result": [
+          0,
+          11,
+          12,
+          13,
+          4,
+          5,
+          6,
+          7
+        ]
+      },
+      {
+        "variant": "dynamic_source_only",
+        "case": 1,
+        "status": "runtime_failure",
+        "matches_stage0": true,
+        "outcome": {
+          "detail": "sequence projection index out of bounds",
+          "kind": "program_failure",
+          "mode": "runtime-failure"
+        }
+      },
+      {
+        "variant": "dynamic_destination_only",
+        "case": 0,
+        "status": "returned",
+        "matches_stage0": true,
+        "result": [
+          0,
+          1,
+          12,
+          13,
+          14,
+          5,
+          6,
+          7
+        ]
+      },
+      {
+        "variant": "dynamic_destination_only",
+        "case": 1,
+        "status": "runtime_failure",
+        "matches_stage0": true,
+        "outcome": {
+          "detail": "sequence replace outside declared bound",
+          "kind": "program_failure",
+          "mode": "runtime-failure"
+        }
+      },
+      {
+        "variant": "both_offsets_dynamic",
+        "case": 0,
+        "status": "returned",
+        "matches_stage0": true,
+        "result": [
+          0,
+          1,
+          11,
+          12,
+          13,
+          5,
+          6,
+          7
+        ]
+      },
+      {
+        "variant": "both_offsets_dynamic",
+        "case": 1,
+        "status": "returned",
+        "matches_stage0": true,
+        "result": [
+          0,
+          1,
+          2,
+          14,
+          15,
+          16,
+          6,
+          7
+        ]
+      },
+      {
+        "variant": "both_offsets_dynamic",
+        "case": 2,
+        "status": "returned",
+        "matches_stage0": true,
+        "result": [
+          0,
+          0,
+          1,
+          2,
+          4,
+          5,
+          6,
+          7
+        ]
+      },
+      {
+        "variant": "both_offsets_dynamic",
+        "case": 3,
+        "status": "returned",
+        "matches_stage0": true,
+        "result": [
+          1,
+          2,
+          3,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      },
+      {
+        "variant": "both_offsets_dynamic",
+        "case": 4,
+        "status": "runtime_failure",
+        "matches_stage0": true,
+        "outcome": {
+          "detail": "sequence replace outside declared bound",
+          "kind": "program_failure",
+          "mode": "runtime-failure"
+        }
+      },
+      {
+        "variant": "both_offsets_dynamic",
+        "case": 5,
+        "status": "runtime_failure",
+        "matches_stage0": true,
+        "outcome": {
+          "detail": "sequence projection index out of bounds",
+          "kind": "program_failure",
+          "mode": "runtime-failure"
+        }
+      },
+      {
+        "variant": "both_offsets_dynamic",
+        "case": 6,
+        "status": "runtime_failure",
+        "matches_stage0": true,
+        "outcome": {
+          "detail": "sequence projection index out of bounds",
+          "kind": "program_failure",
+          "mode": "runtime-failure"
+        }
+      }
+    ],
+    "case_count": 11,
+    "stage0_matches": true,
+    "language_verified_facts_reused": 0
+  },
+  "measurements": {
+    "probe_stderr_sha256": "d73f7bdbcb78ece0116478d90ef2d65ebef01bf7666af8f8f0401c38460d68d8"
+  },
+  "claim_boundary": "Single-dynamic-source-offset, single-dynamic-destination-offset, and both-dynamic-offset lowering paths each emit three runtime-checked projections and replacements. The one-offset paths retain two checked u64 additions; the both-offset path retains four, with UNKNOWN obligations and runtime fallbacks. All valid, overlapping-window, bounds-failure, and extreme-offset cases match Stage-0 on the canonical VM. This does not establish Language-owned verified-fact reuse or an authenticated Forge/Environment/Store execution.",
+  "evidence_artifact": ".build/verify/branches.json"
+}
