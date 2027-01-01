@@ -1,0 +1,22 @@
+mncs 0.19;
+module mncs.compiler.raw_types.v1;
+use mncs.compiler.reader.v1 as r;
+use mncs.compiler.registration.v1 as reg;
+
+record Rows {chunks:[[byte;up_to 128];up_to 1024]}
+record Page {after:bool,blocks:[Rows;up_to 1024]}
+fn definitions(g:r.Graph) -> (result:Page) {
+    let groups:[reg.Definition;up_to 1024] = reg.definitions(g);
+    let blank:Rows = Rows {chunks:[]};
+    if groups.len == 0 { return Page {after:true,blocks:[]}; }
+    iterate i over groups carrying rows:[Rows;1024] = [blank;1024] {
+        if groups[i].lines.len == 0 { return Page {after:true,blocks:[]}; }
+        next rows = replace(rows,i,Rows {chunks:groups[i].lines});
+    }
+    return Page {after:false,blocks:rows[0..groups.len]};
+}
+fn table(g:r.Graph) -> (result:Page) {
+    let names:[[byte;up_to 128];up_to 1024] = reg.table(g);
+    if names.len == 0 { return Page {after:true,blocks:[]}; }
+    return Page {after:false,blocks:[Rows {chunks:names}]};
+}

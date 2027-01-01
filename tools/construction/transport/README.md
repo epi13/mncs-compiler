@@ -1,5 +1,7 @@
 # Direct graph and body output
 
+For a graph argument and the type and whole-body helpers use the [standalone route](../portable/README.md). The types mode authenticates the separate 1,033-byte printer emitted for a single graph argument. The graph mode accepts only its own distinct printer.
+
 The [graph](graph.mncs) and [body](body.mncs) entries return a page of byte spans. Each entry calls the actual producer and fails the page on refusal. The body entry checks both the error code and the exclusive end ordinal. The graph entry requires at least one group and refuses overflow. No JSON formatter or JSON reader handles these outputs.
 
 ## Project the writer once

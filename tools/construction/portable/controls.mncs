@@ -1,0 +1,32 @@
+mncs 0.19;
+module mncs.compiler.catalogue_controls;
+use mncs.std.application.v1 as app;
+use mncs.compiler.body_catalogue.v1 as forms;
+
+fn check(i:u64) -> (result:bool)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    let expected:[byte;up_to 4096] = forms.bytes();
+    if fs_entry_kind_at(i) != 0 || fs_entry_size_at(i) != expected.len { return false; }
+    iterate j up_to 64 carrying at:u64 = 0 {
+        if at == expected.len { return true; }
+        let n:u64 = select(expected.len-at<64,expected.len-at,64);
+        if fs_read_bytes_at(i,at,n) != expected[at..at+n] { return false; }
+        next at = at+n;
+    }
+    return at == expected.len;
+}
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    if ctx.argv_count != 0 || ctx.stdin.len != 0 { return app.failure([65],1); }
+    iterate i up_to 128 carrying n:u64 = fs_list_count() {
+        if i >= n { return app.failure([70],2); }
+        if fs_entry_name_at(i) == [102,111,114,109,115] {
+            if !check(i) { return app.failure([67],3); }
+            return app.success([79,75]);
+        }
+        next n = n;
+    }
+    return app.failure([70],2);
+}

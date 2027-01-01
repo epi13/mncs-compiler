@@ -1,0 +1,144 @@
+mncs 0.19;
+module mncs.compiler.wire.v1;
+use mncs.compiler.full_dag.v1 as d;
+use mncs.compiler.transport_graph.v1 as tx;
+
+// Only the unescaped stream rendered here can reach this scanner.
+enum Marks { Empty, Pos { value:u64,rest:Marks } }
+record State { mode:u64, marks:Marks, count:u64 }
+record Scan { s:State, pos:u64, todo:d.Stream, back:d.Stream }
+fn step(s:State,b:byte,p:u64) -> (result:State) {
+    if p < 10 || s.mode == 6 { return s; }
+    if s.mode == 0 {
+        if b == 93 { return State {mode:6,count:s.count+1,marks:Marks.Pos {value:p+1,rest:s.marks}}; }
+        if b == 44 { return s; }
+        return State {mode:select(b==123,1,3),count:s.count+1,marks:Marks.Pos {value:p,rest:s.marks}};
+    }
+    if s.mode == 1 {
+        if b == 34 { return State {..s,mode:2}; }
+        if b == 125 { return State {..s,mode:0}; }
+        return s;
+    }
+    if b == 34 { return State {..s,mode:select(s.mode==2,1,0)}; }
+    return s;
+}
+fn chunk(c:Scan,data:[byte;up_to 4096],tail:d.Stream) -> (result:Scan) {
+    iterate i over data carrying s:State = c.s {
+        next s = step(s,data[i],c.pos+i);
+    }
+    return Scan {s:s,pos:c.pos+data.len,todo:tail,back:d.piece(data,c.back)};
+}
+fn batch(c:Scan) -> (result:Scan) {
+    iterate i up_to 1024 carrying x:Scan = c {
+        if d.done(x.todo) { return x; }
+        next x = match x.todo { Done => x, Chunk {bytes:b,tail:t} => chunk(x,b,t) };
+    }
+    return x;
+}
+fn scan(raw:d.Stream) -> (result:Scan) {
+    let s:State = State {mode:0,marks:Marks.Empty,count:0};
+    iterate page up_to 2 carrying cur:Scan = Scan {s:s,pos:0,todo:raw,back:d.Stream.Done} {
+        iterate i up_to 1024 carrying x:Scan = cur {
+            if d.done(x.todo) { return x; }
+            next x = batch(x);
+        }
+        next cur = x;
+    }
+    return cur;
+}
+fn count(n:u64) -> (result:[byte;8]) {
+    return [(n&255) as byte,((n>>8)&255) as byte,0,0,0,0,0,0];
+}
+record Dir { w:d.Writer, rest:Marks, left:u64 }
+fn offset(x:Dir,pos:u64,rest:Marks,total:u64) -> (result:Dir) {
+    let p:[byte;4] = [(pos&255) as byte,((pos>>8)&255) as byte,((pos>>16)&255) as byte,(pos>>24) as byte];
+    let w:d.Writer = d.prepend(x.w,p);
+    let i:u64 = x.left-1;
+    if i%1024 == 0 {
+        let bytes:u64 = select(total-i<1024,total-i,1024)*4;
+        return Dir {w:d.prepend(w,count(bytes)),rest:rest,left:i};
+    }
+    return Dir {w:w,rest:rest,left:i};
+}
+fn rows(x:Dir,total:u64) -> (result:Dir) {
+    iterate i up_to 1024 carrying y:Dir = x {
+        if y.left == 0 { return y; }
+        next y = match y.rest { Empty => y, Pos {value:v,rest:t} => offset(y,v,t,total) };
+    }
+    return y;
+}
+fn directory(s:State) -> (result:d.Stream) {
+    let w:d.Writer = d.Writer {chunks:d.Stream.Done,bytes:[0;64],used:0};
+    iterate page up_to 2 carrying cur:Dir = Dir {w:w,rest:s.marks,left:s.count} {
+        iterate i up_to 1024 carrying x:Dir = cur {
+            if x.left == 0 {
+                let groups:d.Writer = d.prepend(x.w,count((s.count+1023)/1024));
+                return d.flush(d.prepend(groups,count(1))).chunks;
+            }
+            next x = rows(x,s.count);
+        }
+        next cur = x;
+    }
+    return d.Stream.Done;
+}
+record Fold { todo:d.Stream, out:d.Stream, left:u64 }
+fn prefix(s:d.Stream,at:u64,size:u64) -> (result:d.Stream) {
+    if at%4096 != 0 { return s; }
+    let p:d.Stream = d.piece(count(select(size-at<4096,size-at,4096)),s);
+    if at%16777216 != 0 { return p; }
+    let pages:u64 = (size-at+4095)/4096;
+    return d.piece(count(select(pages<4096,pages,4096)),p);
+}
+fn frame(x:Fold,b:[byte;up_to 4096],tail:d.Stream,size:u64) -> (result:Fold) {
+    let start:u64 = x.left-b.len;
+    let cut:u64 = (x.left-1)/4096*4096;
+    if cut > start {
+        let hi:d.Stream = prefix(d.piece(b[cut-start..b.len],x.out),cut,size);
+        return Fold {todo:tail,out:d.piece(b[0..cut-start],hi),left:start};
+    }
+    return Fold {todo:tail,out:prefix(d.piece(b,x.out),start,size),left:start};
+}
+fn fold_batch(cur:Fold,size:u64) -> (result:Fold) {
+    iterate i up_to 1024 carrying x:Fold = cur {
+        if d.done(x.todo) { return x; }
+        next x = match x.todo { Done => x, Chunk {bytes:b,tail:t} => frame(x,b,t,size) };
+    }
+    return x;
+}
+fn arguments(c:Scan,idx:d.Stream) -> (result:d.Stream) {
+    iterate page up_to 2 carrying cur:Fold = Fold {todo:c.back,out:idx,left:c.pos} {
+        iterate i up_to 1024 carrying x:Fold = cur {
+            if x.left == 0 { return d.piece(count((c.pos+16777215)/16777216),x.out); }
+            next x = fold_batch(x,c.pos);
+        }
+        next cur = x;
+    }
+    return d.Stream.Done;
+}
+record Packet { blocks:[tx.Slice;4096], n:u64, todo:d.Stream }
+fn output(stream:d.Stream) -> (result:tx.Page) {
+    let bad:tx.Page = tx.Page {after:true,blocks:[]};
+    let blank:tx.Slice = tx.Slice {chunks:[]};
+    if d.done(stream) { return bad; }
+    iterate j up_to 32 carrying state:Packet = Packet {blocks:[blank;4096],n:0,todo:stream} {
+        let part:d.BatchResult = d.pack(state.todo);
+        iterate i over part.value.groups carrying b:[tx.Slice;4096] = state.blocks {
+            next b = replace(b,state.n+i,tx.group(part.value.groups[i]));
+        }
+        let n:u64 = state.n+part.value.groups.len;
+        if d.done(part.tail) { return tx.Page {after:false,blocks:b[0..n]}; }
+        next state = Packet {blocks:b,n:n,todo:part.tail};
+    }
+    return bad;
+}
+fn main(data:[d.Block;up_to 128]) -> (result:tx.Page) {
+    let src:d.Source = d.Source {blocks:data,size:d.size(data)};
+    let t:d.State = d.parse(src);
+    let bad:tx.Page = tx.Page {after:true,blocks:[]};
+    if !t.ok || t.depth != 0 || !t.named || !t.schema || t.functions == 0 || t.at != src.size { return bad; }
+    let c:Scan = scan(d.render(src,t.table));
+    if !d.done(c.todo) || c.s.mode != 6 || c.s.count != t.table.n+1 { return bad; }
+    let idx:d.Stream = directory(c.s);
+    if d.done(idx) { return bad; }
+    return output(arguments(c,idx));
+}

@@ -1,0 +1,67 @@
+mncs 0.19;
+module mncs.compiler.whole.v1;
+use mncs.compiler.reader.v1 as r;
+use mncs.compiler.registration.v1 as reg;
+use mncs.compiler.body_stream.v1 as s;
+use mncs.compiler.body_layout.v1 as l;
+use mncs.compiler.bodies.v1 as body;
+use mncs.compiler.body_catalogue.v1 as forms;
+
+record Slice {chunks:[[byte;up_to 256];512]}
+record Page {after:bool,blocks:[Slice;up_to 4096]}
+record Work {rows:[Slice;4096],n:u64}
+fn names(t:reg.Registry) -> (result:l.Names) {
+    let nil:[byte;up_to 96] = [];
+    let empty:l.Names = l.Names {ids:[0;1024],names:[nil;1024],n:0};
+    iterate i up_to 1024 carrying a:l.Names = empty {
+        if i == t.seen.count { return a; }
+        let raw:reg.Line = reg.cname(reg.line(),t.ids[i],true);
+        if raw.len == 0 || raw.len > 96 { return empty; }
+        let text:[byte;up_to 96] = raw.buf[0..raw.len];
+        next a = l.Names {ids:replace(a.ids,i,t.seen.ids[i]),names:replace(a.names,i,text),n:i+1};
+    }
+    return a;
+}
+fn flatten(b:s.Batch) -> (result:Slice) {
+    let blank:[byte;up_to 256] = [];
+    iterate i over b.pages carrying v:[[byte;up_to 256];512] = [blank;512] {
+        next v = copy_span(v,i*16,b.pages[i].rows,0,16);
+    }
+    return Slice {chunks:v};
+}
+fn segment(c:l.Context,base:u64,initial:s.Out,w:Work) -> (result:Work) {
+    iterate i up_to 128 carrying o:s.Out = initial {
+        next o = render(c,base+i,o);
+    }
+    if o.error != 0 || o.count == 0 { return Work {..w,n:0}; }
+    let batches:[s.Batch;up_to 1024] = s.finish(o);
+    if w.n+batches.len > 4096 { return Work {..w,n:0}; }
+    iterate j over batches carrying rows:[Slice;4096] = w.rows {
+        next rows = replace(rows,w.n+j,flatten(batches[j]));
+    }
+    return Work {rows:rows,n:w.n+batches.len};
+}
+fn render(c:l.Context,i:u64,o:s.Out) -> (result:s.Out) {
+    if i >= c.f.n || o.error != 0 { return o; }
+    return body.body(c,i,o);
+}
+fn main(g:r.Graph) -> (result:Page) {
+    let bad:Page = Page {after:true,blocks:[]};
+    if !reg.ready(g) { return bad; }
+    let t:reg.Registry = reg.registry(g);
+    if !reg.valid(t) { return bad; }
+    let c:l.Context = l.Context {g:g,types:names(t),f:l.functions(g)};
+    if c.types.n == 0 || c.f.n == 0 || c.f.t.pos != 0 { return bad; }
+    let raw:[byte;up_to 4096] = forms.bytes();
+    let catalog:r.Block = r.Block {pages:[raw]};
+    let init:s.Out = s.empty(s.catalogue([catalog]));
+    let blank:[byte;up_to 256] = [];
+    let empty:Slice = Slice {chunks:[blank;512]};
+    iterate i up_to 32 carrying w:Work = Work {rows:[empty;4096],n:0} {
+        let x:Work = segment(c,i*128,init,w);
+        if x.n == 0 { return bad; }
+        if (i+1)*128 >= c.f.n { return Page {after:false,blocks:x.rows[0..x.n]}; }
+        next w = x;
+    }
+    return bad;
+}

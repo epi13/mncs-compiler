@@ -1,6 +1,7 @@
 mncs 0.19;
 module mncs.compiler.c11_frame_graph;
 use mncs.std.application.v1 as app;
+use mncs.std.hex.v1 as hex;
 
 // Write the checked C11 binary ABI, one bounded page at a time.
 fn word(dst:u64,n:u64) -> (result:bool)
@@ -87,5 +88,53 @@ fn suffix(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
     let blank:[byte;up_to 64] = [];
     if fs_create_file(name,blank) != 2 { return app.failure([67],4); }
     if !frame(1,2,15855) || !frame(0,2,2769) || !word(2,first) || !word(2,end) { return app.failure([87],5); }
+    return app.success([79,75]);
+}
+
+// Pins are two independent SHA-256 values in ABI order, lowercase hex.
+fn measured(ctx:app.ApplicationContext,g:[byte;up_to 4096]) -> (result:bool) {
+    if ctx.stdin.len != 128 || g.len != 64 { return false; }
+    let blank:[byte;32] = [0;32];
+    return ctx.stdin[0..64] == hex.encode_digest_64(copy_span(blank,0,g,0,32))
+        && ctx.stdin[64..128] == hex.encode_digest_64(copy_span(blank,0,g,32,32));
+}
+fn graph(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability inputs
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect host_read authorized_by inputs
+{
+    let g:[byte;up_to 4096] = host_read();
+    if !measured(ctx,g) { return app.failure([73],1); }
+    if fs_list_count() != 2 || ctx.argv_count != 0 { return app.failure([65],2); }
+    let n:u64 = fs_entry_size_at(0);
+    let m:u64 = fs_entry_size_at(1);
+    if fs_entry_name_at(0) != [98] || fs_entry_name_at(1) != [105] || fs_entry_kind_at(0) != 0 || fs_entry_kind_at(1) != 0 ||
+       n < 24 || n > 100663296 || m < 8 || m%4 != 0 || m > 8000004 { return app.failure([70],3); }
+    let name:[byte;up_to 64] = [122];
+    let blank:[byte;up_to 64] = [];
+    if fs_create_file(name,blank) != 2 { return app.failure([67],4); }
+    if !frame(0,2,n) || !frame(1,2,m) { return app.failure([87],5); }
+    return app.success([79,75]);
+}
+fn range_args(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability inputs
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect host_read authorized_by inputs
+{
+    let grants:[byte;up_to 4096] = host_read();
+    if !measured(ctx,grants) { return app.failure([73],1); }
+    if fs_list_count() != 2 || ctx.argv_count != 2 { return app.failure([65],2); }
+    if fs_entry_name_at(0) != [102,111,114,109,115] || fs_entry_name_at(1) != [116] ||
+       fs_entry_kind_at(0) != 0 || fs_entry_kind_at(1) != 0 { return app.failure([70],3); }
+    let table:u64 = fs_entry_size_at(1);
+    let forms:u64 = fs_entry_size_at(0);
+    if table < 6 || table > 103424 || forms == 0 || forms > 32768 { return app.failure([70],3); }
+    let first:u64 = ordinal(ctx.argv[0]);
+    let end:u64 = ordinal(ctx.argv[1]);
+    if first >= end || end > 4096 || end-first > 1024 { return app.failure([82],6); }
+    let name:[byte;up_to 64] = [122];
+    let blank:[byte;up_to 64] = [];
+    if fs_create_file(name,blank) != 2 { return app.failure([67],4); }
+    if !frame(1,2,table) || !frame(0,2,forms) || !word(2,first) || !word(2,end) { return app.failure([87],5); }
     return app.success([79,75]);
 }
