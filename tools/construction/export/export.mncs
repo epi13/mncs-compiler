@@ -1,0 +1,510 @@
+mncs 0.19;
+module mncs.compiler.export_ssa;
+use mncs.compiler.scalar_ops.v1 as ops;
+use mncs.std.application.v1 as app;
+use mncs.std.hex.v1 as hex;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.artifact_stream.v1 as s;
+use mncs.compiler.artifact_type.v1 as ty;
+use mncs.compiler.artifact_provenance.v1 as prov;
+use mncs.compiler.artifact_order.v1 as order;
+use mncs.compiler.artifact_symbol.v1 as sym;
+use mncs.compiler.seal_io.v1 as io;
+
+// Compact compiler output uses ASCII field names and integer byte arrays.
+// Index matching braces once so looking up siblings skips whole subtrees.
+record Data { pages:[[byte;up_to 1024];512], len:u64 }
+record Doc { data:Data, end:[[u64;1024];512] }
+record Stack { depth:u64, at:[u64;4096], end:[[u64;1024];512] }
+fn step(v:Stack,i:u64,data:Data) -> (result:Stack) {
+    let blank:Stack = Stack {..v,depth:4097};
+    if v.depth > 4096 { return blank; }
+    let b:byte = data.pages[(i)/1024][(i)%1024];
+    if b == 123 || b == 91 {
+        if v.depth == 4096 || (v.depth == 0 && i != 0) { return blank; }
+        return Stack {..v,depth:v.depth+1,at:replace(v.at,v.depth,i)};
+    }
+    if b == 125 || b == 93 {
+        if v.depth == 0 { return blank; }
+        let p:u64 = v.at[v.depth-1];
+        if (data.pages[(p)/1024][(p)%1024] == 123) != (b == 125) { return blank; }
+        return Stack {..v,depth:v.depth-1,end:replace(v.end,p/1024,replace(v.end[p/1024],p%1024,i+1))};
+    }
+    return v;
+}
+fn index(data:Data) -> (result:Doc) {
+    let zero:[u64;1024] = [0;1024];
+    let blank:Doc = Doc {data:Data {..data,len:0},end:[zero;512]};
+    iterate page over data.pages carrying v:Stack = Stack {depth:0,at:[0;4096],end:blank.end} {
+        iterate i over data.pages[page] carrying cur:Stack = v {
+            let token:byte = data.pages[page][i];
+            next cur = match (token as u64) {
+                123 => step(cur,page*1024+i,data),
+                125 => step(cur,page*1024+i,data),
+                91 => step(cur,page*1024+i,data),
+                93 => step(cur,page*1024+i,data),
+                _ => cur
+            };
+        }
+        next v = cur;
+    }
+    if data.len == 0 { return blank; }
+    if v.depth != 0 || v.end[0][0]+1 != data.len || data.pages[(data.len-1)/1024][(data.len-1)%1024] != 10 { return blank; }
+    return Doc {data:data,end:v.end};
+}
+fn slice(d:Doc,a:u64,b:u64) -> (result:[byte;up_to 64]) {
+    if a > b || b > d.data.len || b-%a > 64 { return []; }
+    if a/1024 == b/1024 { return d.data.pages[a/1024][a%1024..b%1024]; }
+    let n:u64 = 1024-a%1024;
+    let buf:[byte;64] = [0;64];
+    let x:[byte;64] = copy_span(buf,0,d.data.pages[a/1024],a%1024,n);
+    if b%1024 == 0 { return x[0..n]; }
+    let y:[byte;64] = copy_span(x,n,d.data.pages[b/1024],0,b%1024);
+    return y[0..b-a];
+}
+fn stop(d:Doc,p:u64,b:byte) -> (result:u64) {
+    iterate i up_to 65 carrying q:u64 = p {
+        if q >= d.data.len { return q; }
+        if d.data.pages[(q)/1024][(q)%1024] == b || d.data.pages[(q)/1024][(q)%1024] == 125 || d.data.pages[(q)/1024][(q)%1024] == 93 { return q; }
+        next q = q+1;
+    }
+    return 0;
+}
+fn get(d:Doc,p:u64,k:[byte;up_to 64]) -> (result:u64) {
+    if p >= d.data.len { return 0; }
+    if d.data.pages[(p)/1024][(p)%1024] != 123 { return 0; }
+    iterate i up_to 32 carrying q:u64 = p+1 {
+        if q >= d.end[(p)/1024][(p)%1024] || d.data.pages[(q)/1024][(q)%1024] != 34 { return 0; }
+        let e:u64 = stop(d,q+1,34);
+        if e <= q || e+2 >= d.end[(p)/1024][(p)%1024] || d.data.pages[(e+1)/1024][(e+1)%1024] != 58 { return 0; }
+        if e-q == k.len+1 && slice(d,q+1,e) == k { return e+2; }
+        let jump:u64 = d.end[(e+2)/1024][(e+2)%1024];
+        next q = select(jump != 0,jump+1,stop(d,e+2,44)+1);
+    }
+    return 0;
+}
+fn num(d:Doc,pos:u64) -> (result:u64) {
+    if pos == 0 { return 18446744073709551615; }
+    iterate i up_to 21 carrying n:u64 = 0 {
+        if pos+i >= d.data.len { return 18446744073709551615; }
+        let b:u64 = d.data.pages[(pos+i)/1024][(pos+i)%1024] as u64;
+        if i > 0 && (b == 44 || b == 125 || b == 93) { return n; }
+        if b < 48 || b > 57 { return 18446744073709551615; }
+        if n > (18446744073709551615-(b-48))/10 { return 18446744073709551615; }
+        next n = n*10+(b-48);
+    }
+    return 18446744073709551615;
+}
+fn val(d:Doc,p:u64,k:[byte;up_to 64]) -> (result:u64) { return num(d,get(d,p,k)); }
+fn flag(d:Doc,p:u64,k:[byte;up_to 64]) -> (result:bool) {
+    let a:u64 = get(d,p,k);
+    return a+4 <= d.data.len && slice(d,a,a+4) == [116,114,117,101];
+}
+fn disc(d:Doc,p:u64) -> (result:u64) { return val(d,p,[100,105,115,99]); }
+fn payload(d:Doc,p:u64) -> (result:u64) { return get(d,p,[112,97,121,108,111,97,100]); }
+fn head(d:Doc,p:u64) -> (result:u64) { return get(d,payload(d,p),[104,101,97,100]); }
+fn tail(d:Doc,p:u64) -> (result:u64) { return get(d,payload(d,p),[116,97,105,108]); }
+fn read(n:u64) -> (result:Data)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    let z:[byte;up_to 1024] = [];
+    iterate i up_to 512 carrying buf:[[byte;up_to 1024];512] = [z;512] {
+        let p:u64 = i*1024;
+        if p >= n { return Data {pages:buf,len:n}; }
+        let m:u64 = select(n-p < 1024,n-p,1024);
+        let piece:[byte;up_to 1024] = io.read_page(1,p,m);
+        if piece.len != m { return Data {pages:buf,len:0}; }
+        next buf = replace(buf,i,piece);
+    }
+    return Data {pages:buf,len:n};
+}
+fn main(ctx:app.ApplicationContext) -> (result:io.PagedApplicationExit)
+    capability fs_root capability inputs
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect host_read authorized_by inputs
+{
+    let g:[byte;up_to 4096] = host_read();
+    let blank:[byte;32] = [0;32];
+    if g.len != 64 || ctx.argv_count != 0 || fs_list_count() != 2 || ctx.stdin.len != 128 { return io.reject(65); }
+    if ctx.stdin[0..64] != hex.encode_digest_64(copy_span(blank,0,g,0,32)) { return io.reject(73); }
+    let source:[byte;64] = hex.encode_digest_64(copy_span(blank,0,g,32,32));
+    if ctx.stdin[64..128] != source || fs_entry_kind_at(0) != 0 { return io.reject(73); }
+    let label:[byte;up_to 64] = fs_entry_name_at(0);
+    if label.len <= 8 || label.len > 64 { return io.reject(76); }
+    if label[0..3] != [48,48,95] || label[label.len-5..label.len] != [46,109,110,99,115] { return io.reject(76); }
+    iterate j over label carrying valid:bool = true {
+        let ch:byte = label[j];
+        if ch < 32 || ch > 126 || ch == 34 || ch == 92 { return io.reject(76); }
+        next valid = valid;
+    }
+    let first:w.ByteWriter = w.append(w.append(w.open(),[91,91,34]),label);
+    let middle:w.ByteWriter = w.append(w.append(first,[34,44,34]),source);
+    let closure:[byte;up_to 1024] = w.finish(w.append(middle,[34,93,93]));
+    let digest:[byte;64] = hex.encode_digest_64(sha.digest_standard(closure));
+    let n:u64 = fs_entry_size_at(1);
+    if fs_entry_name_at(1) != [114,97,119] || fs_entry_kind_at(1) != 0 || n < 24 || n > 524288 { return io.reject(70); }
+    let d:Doc = index(read(n));
+    if d.data.len != n || slice(d,0,23) != [123,34,115,116,97,116,117,115,34,58,34,111,107,34,44,34,118,97,108,117,101,34,58] { return io.reject(80); }
+    let p:u64 = 23;
+    if !flag(d,p,[111,107]) || val(d,p,[101,114,114,111,114,95,99,111,100,101]) != 0 || val(d,p,[102,105,110,105,116,101,95,116,121,112,101,95,99,111,117,110,116]) != 0 { return io.reject(69); }
+    if disc(d,get(d,p,[108,111,110,103,95,105,100,101,110,116,105,116,105,101,115])) != 0 { return io.reject(68); }
+    let a:u64 = val(d,p,[109,111,100,117,108,101,95,110,97,109,101,95,115,116,97,114,116]);
+    let b:u64 = val(d,p,[109,111,100,117,108,101,95,110,97,109,101,95,101,110,100]);
+    if b <= a || b > fs_entry_size_at(0) || b-%a > 512 { return io.reject(77); }
+    let root:[byte;up_to 1024] = io.read_page(0,a,b-a);
+    if root.len != b-a { return io.reject(77); }
+    return render(d,p,digest,root);
+}
+
+
+record Text { buf:[byte;512], at:u64 }
+fn name(d:Doc,p:u64) -> (result:[byte;up_to 512]) {
+    let n:u64 = val(d,p,[108,101,110]);
+    let a:u64 = get(d,p,[98,121,116,101,115]);
+    if n == 0 || n > 512 || a == 0 || !flag(d,p,[118,97,108,105,100]) { return []; }
+    iterate i up_to 512 carrying t:Text = Text {buf:[0;512],at:a+1} {
+        if i >= n { return t.buf[0..n]; }
+        let v:u64 = num(d,t.at);
+        if v < 32 || v > 126 || v == 34 || v == 92 { return []; }
+        next t = Text {buf:replace(t.buf,i,v as byte),at:stop(d,t.at,44)+1};
+    }
+    return t.buf[0..n];
+}
+fn fail_out(o:s.Buffer) -> (result:s.Buffer) { return s.Buffer {..o,n:256}; }
+fn quote(o:s.Buffer,x:[byte;up_to 1024]) -> (result:s.Buffer) {
+    if x.len == 0 { return fail_out(o); }
+    return s.put(s.put(s.put(o,[34]),x),[34]);
+}
+fn digits(o:s.Buffer,x:u64) -> (result:s.Buffer) { return s.put(o,w.finish(w.put_u64(w.open(),x))); }
+fn sep(o:s.Buffer,i:u64) -> (result:s.Buffer) {
+    if i == 0 { return o; }
+    return s.put(o,[44]);
+}
+record Scope { root:[byte;up_to 512], d:Doc, id:[byte;up_to 544], rec:u64, ids:u64 }
+fn symbol(o:s.Buffer,c:Scope,k:u64,x:u64,y:u64) -> (result:s.Buffer) {
+    let row:sym.Row = sym.render(sym.Item {first:x,kind:k,name:[],owner:c.id,second:y});
+    return quote(o,row.text[0..row.text.len]);
+}
+fn wire(d:Doc,p:u64) -> (result:ty.WireType) {
+    return ty.WireType {kind:val(d,p,[107,105,110,100]),bits:val(d,p,[98,105,116,115]),negative:flag(d,p,[115,105,103,110,101,100]),
+        mode:val(d,p,[98,111,117,110,100,95,107,105,110,100]),size:val(d,p,[98,111,117,110,100,95,118,97,108,117,101]),inner_mode:val(d,p,[105,110,110,101,114,95,98,111,117,110,100,95,107,105,110,100]),
+        inner_size:val(d,p,[105,110,110,101,114,95,98,111,117,110,100,95,118,97,108,117,101]),valid:flag(d,p,[118,97,108,105,100])};
+}
+fn record_at(c:Scope,p:u64) -> (result:u64) {
+    let ref:u64 = get(c.d,p,[110,111,109,105,110,97,108,95,105,100,101,110,116,105,116,121]);
+    if disc(c.d,ref) != 2 { return 0; }
+    let key:u64 = val(c.d,payload(c.d,ref),[105,110,100,101,120]);
+    iterate i up_to 64 carrying rows:Scope = c {
+        if disc(c.d,rows.ids) != 1 || disc(c.d,rows.rec) != 1 { return 0; }
+        if val(c.d,head(c.d,rows.ids),[118,97,108,117,101]) == key { return head(c.d,rows.rec); }
+        next rows = Scope {..rows,rec:tail(c.d,rows.rec),ids:tail(c.d,rows.ids)};
+    }
+    return 0;
+}
+fn bound(o:s.Buffer,t:ty.WireType) -> (result:s.Buffer) {
+    return s.put(o,w.finish(ty.bound(w.open(),t)));
+}
+fn type_value(o:s.Buffer,c:Scope,p:u64) -> (result:s.Buffer) {
+    let t:ty.WireType = wire(c.d,p);
+    let shape:ty.Shape = ty.shape_of(t);
+    if shape.error != 0 { return fail_out(o); }
+    if t.kind == 5 {
+        let r:u64 = record_at(c,p);
+        let b:s.Buffer = quote(s.put(o,[123,34,114,101,99,111,114,100,34,58,123,34,105,100,101,110,116,105,116,121,34,58]),name(c.d,get(c.d,r,[105,100,101,110,116,105,116,121])));
+        return s.put(quote(s.put(b,[44,34,110,97,109,101,34,58]),name(c.d,get(c.d,r,[110,97,109,101]))),[125,125]);
+    }
+    if t.kind == 4 {
+        let b:s.Buffer = bound(s.put(o,[123,34,115,101,113,117,101,110,99,101,34,58,123,34,98,111,117,110,100,34,58]),t);
+        return s.put(s.put(s.put(b,[44,34,101,108,101,109,101,110,116,34,58]),ty.element_of(t).data),[125,125]);
+    }
+    if t.kind > 3 { return fail_out(o); }
+    return s.put(o,shape.data);
+}
+fn value(o:s.Buffer,c:Scope,b:u64,p:u64,mode:u64) -> (result:s.Buffer) {
+    let d:Doc = c.d;
+    let start:s.Buffer = symbol(s.put(o,[123,34,98,108,111,99,107,34,58]),c,1,b,0);
+    let key:[byte;up_to 64] = select(mode == 1,[114,101,115,117,108,116],[105,100]);
+    let id:s.Buffer = symbol(s.put(start,[44,34,105,100,101,110,116,105,116,121,34,58]),c,select(mode == 2,4,0),val(d,p,key),0);
+    let a:s.Buffer = s.put(id,[44,34,112,114,111,100,117,99,101,114,34,58]);
+    let producer:s.Buffer = select(mode == 1,symbol(a,c,2,b,val(d,p,[105,100])),s.put(a,[110,117,108,108]));
+    let ty_key:[byte;up_to 64] = select(mode == 2,[114,101,115,117,108,116,95,116,121,112,101],[116,121]);
+    return s.put(type_value(s.put(producer,[44,34,115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,44,34,116,121,34,58]),c,get(d,p,ty_key)),[125]);
+}
+record Walk { o:s.Buffer, node:u64 }
+fn values(o:s.Buffer,c:Scope,b:u64,list:u64,mode:u64) -> (result:s.Buffer) {
+    iterate i up_to 1024 carrying v:Walk = Walk {o:s.put(o,[91]),node:list} {
+        if disc(c.d,v.node) == 0 { return s.put(v.o,[93]); }
+        if disc(c.d,v.node) != 1 { return fail_out(v.o); }
+        let p:u64 = head(c.d,v.node);
+        let a:s.Buffer = sep(v.o,i);
+        let item:s.Buffer = match mode {
+            0 => value(a,c,b,p,0),
+            _ => symbol(a,c,mode-1,val(c.d,p,[118,97,108,117,101]),0)
+        };
+        next v = Walk {o:item,node:tail(c.d,v.node)};
+    }
+    return fail_out(v.o);
+}
+
+record Row { text:[byte;up_to 512], pos:u64 }
+record Rows { items:[Row;64], count:u64, node:u64 }
+fn sort_row(a:Rows,r:Row) -> (result:[Row;64]) {
+    iterate i up_to 64 carrying rows:[Row;64] = a.items {
+        let k:u64 = a.count-i;
+        if k == 0 { return replace(rows,k,r); }
+        if order.compare(rows[k-1].text,r.text) == 0 { return replace(rows,k,r); }
+        next rows = replace(rows,k,rows[k-1]);
+    }
+    return rows;
+}
+fn names(d:Doc,list:u64,records:bool,sorted:bool) -> (result:Rows) {
+    let empty:Row = Row {text:[],pos:0};
+    let key:[byte;up_to 64] = select(records,[105,100,101,110,116,105,116,121],[110,97,109,101]);
+    iterate i up_to 64 carrying v:Rows = Rows {items:[empty;64],count:0,node:list} {
+        if disc(d,v.node) == 0 { return v; }
+        let p:u64 = head(d,v.node);
+        let r:Row = Row {text:name(d,get(d,p,key)),pos:p};
+        if r.text.len == 0 { return Rows {..v,count:65}; }
+        let a:[Row;64] = match sorted { true => sort_row(v,r), false => replace(v.items,i,r) };
+        next v = Rows {items:a,count:i+1,node:tail(d,v.node)};
+    }
+    return Rows {..v,count:65};
+}
+fn fields(o:s.Buffer,c:Scope,r:u64,decl:bool) -> (result:s.Buffer) {
+    let a:Rows = names(c.d,get(c.d,r,[102,105,101,108,100,115]),false,decl);
+    if a.count > 64 { return fail_out(o); }
+    iterate i over a.items carrying t:s.Buffer = s.put(o,[91]) {
+        if i >= a.count { return s.put(t,[93]); }
+        let start:s.Buffer = sep(t,i);
+        let row:Row = a.items[i];
+        let key:s.Buffer = quote(select(decl,s.put(start,[91]),start),row.text);
+        next t = match decl {
+            true => s.put(type_value(s.put(key,[44]),c,get(c.d,row.pos,[116,121])),[93]),
+            false => key
+        };
+    }
+    return fail_out(t);
+}
+fn records(o:s.Buffer,c:Scope,n:u64) -> (result:s.Buffer) {
+    let a:Rows = names(c.d,c.rec,true,true);
+    if a.count != n || n > 64 { return fail_out(o); }
+    if n == 0 { return o; }
+    iterate i over a.items carrying t:s.Buffer = s.put(o,[44,34,114,101,99,111,114,100,95,116,121,112,101,115,34,58,91]) {
+        if i >= n { return s.put(t,[93]); }
+        let r:Row = a.items[i];
+        let f:s.Buffer = fields(s.put(sep(t,i),[123,34,102,105,101,108,100,115,34,58]),c,r.pos,true);
+        let data:s.Buffer = quote(s.put(f,[44,34,105,100,101,110,116,105,116,121,34,58]),r.text);
+        next t = s.put(quote(s.put(data,[44,34,110,97,109,101,34,58]),name(c.d,get(c.d,r.pos,[110,97,109,101]))),[125]);
+    }
+    return fail_out(t);
+}
+fn nominal(o:s.Buffer,c:Scope,p:u64,op:u64,src:u64,dst:u64,code:u64) -> (result:s.Buffer) {
+    let d:Doc = c.d;
+    if disc(d,get(d,p,[102,105,101,108,100,95,110,97,109,101,115])) != 0 { return fail_out(o); }
+    if op == 13 {
+        if disc(d,get(d,p,[99,97,108,108,101,101,95,110,97,116,95,97,114,103,115])) != 0 { return fail_out(o); }
+        let callee:u64 = get(d,payload(d,get(d,p,[99,97,108,108,101,101,95,105,100,101,110,116,105,116,121])),[118,97,108,117,101]);
+        return s.put(quote(s.put(o,[123,34,67,97,108,108,34,58,123,34,102,117,110,99,116,105,111,110,34,58]),name(d,callee)),[44,34,114,101,113,117,105,114,101,100,95,99,97,112,97,98,105,108,105,116,105,101,115,34,58,91,93,125,125]);
+    }
+    let r:u64 = record_at(c,select(op == 16,dst,src));
+    if r == 0 { return fail_out(o); }
+    let id:[byte;up_to 512] = name(d,get(d,r,[105,100,101,110,116,105,116,121]));
+    if op == 16 {
+        let a:s.Buffer = fields(s.put(o,[123,34,82,101,99,111,114,100,67,111,110,115,116,114,117,99,116,34,58,123,34,102,105,101,108,100,95,110,97,109,101,115,34,58]),c,r,false);
+        return s.put(quote(s.put(a,[44,34,116,121,112,101,95,105,100,101,110,116,105,116,121,34,58]),id),[125,125]);
+    }
+    let rows:Rows = names(d,get(d,r,[102,105,101,108,100,115]),false,false);
+    if code >= rows.count || rows.count >= 64 { return fail_out(o); }
+    let a:s.Buffer = quote(s.put(o,[123,34,82,101,99,111,114,100,80,114,111,106,101,99,116,34,58,123,34,102,105,101,108,100,34,58]),rows.items[code].text);
+    return s.put(quote(s.put(a,[44,34,116,121,112,101,95,105,100,101,110,116,105,116,121,34,58]),id),[125,125]);
+}
+// Scalar families come from the shared compiler catalogue. Integer keys
+// must be emitted in lexical order instead of the fingerprint order.
+fn integer(o:s.Buffer,t:ty.WireType,op:u64,code:u64,intent:u64) -> (result:s.Buffer) {
+    let family:ops.Family = ops.catalogue()[op-3];
+    let n:[byte;up_to 12] = ty.spelling(family.ops,code);
+    let shape:ty.Shape = ty.shape_of(t);
+    if family.opcode != op || shape.error != 0 || t.kind != 3 { return fail_out(o); }
+    let bits:[byte;up_to 1024] = shape.data[11..shape.data.len-1];
+    if op == 4 {
+        let a:s.Buffer = s.put(s.put(o,[123,34,73,110,116,101,103,101,114,67,111,109,112,97,114,101,34,58,123,34,111,112,101,114,97,110,100,95,116,121,112,101,34,58]),bits);
+        return s.put(quote(s.put(a,[44,34,112,114,101,100,105,99,97,116,101,34,58]),n),[125,125]);
+    }
+    if op != 3 { return fail_out(o); }
+    let a:s.Buffer = quote(s.put(o,[123,34,73,110,116,101,103,101,114,34,58,123,34,105,110,116,101,110,116,34,58]),ty.spelling(family.intents,intent));
+    let b:s.Buffer = s.put(s.put(a,[44,34,111,112,101,114,97,110,100,95,116,121,112,101,34,58]),bits);
+    return s.put(quote(s.put(b,[44,34,111,112,101,114,97,116,111,114,34,58]),n),[125,125]);
+}
+fn kind(o:s.Buffer,c:Scope,p:u64,count:u64) -> (result:s.Buffer) {
+    let d:Doc = c.d;
+    let op:u64 = val(d,p,[111,112,99,111,100,101]);
+    let code:u64 = val(d,p,[111,112,95,99,111,100,101]);
+    let src:u64 = get(d,p,[102,114,111,109,95,116,121]);
+    let dst:u64 = get(d,p,[116,121]);
+    if op == 13 || op == 16 || op == 18 { return nominal(o,c,p,op,src,dst,code); }
+    let intent:u64 = val(d,p,[105,110,116,101,110,116]);
+    let x:ty.WireType = wire(d,src);
+    let y:ty.WireType = wire(d,dst);
+    if op == 3 || op == 4 { return integer(o,x,op,code,intent); }
+    let imm:u64 = val(d,p,[105,109,109,95,117,54,52]);
+    let bit:bool = flag(d,p,[105,109,109,95,98,111,111,108]);
+    if op == 1 || op == 2 {
+        let t:s.Buffer = type_value(s.put(o,[123,34,67,111,110,115,116,97,110,116,34,58,123,34,116,121,34,58]),c,dst);
+        let v:s.Buffer = s.put(t,[44,34,118,97,108,117,101,34,58]);
+        if op == 1 && y.negative && imm >= 9223372036854775808 { return s.put(digits(s.put(v,[45]),0-%imm),[125,125]); }
+        return s.put(digits(v,select(op == 1,imm,select(bit,1,0))),[125,125]);
+    }
+    if op == 23 {
+        let a:s.Buffer = bound(s.put(o,[123,34,83,101,113,117,101,110,99,101,82,101,112,108,97,99,101,34,58,123,34,98,111,117,110,100,34,58]),y);
+        let elem:ty.Shape = ty.element_of(y);
+        if elem.error != 0 || y.kind != 4 || y.mode != 1 { return fail_out(o); }
+        return s.put(s.put(s.put(a,[44,34,101,108,101,109,101,110,116,95,116,121,112,101,34,58]),elem.data),[44,34,101,118,105,100,101,110,99,101,34,58,123,34,114,117,110,116,105,109,101,95,99,104,101,99,107,101,100,34,58,123,34,102,97,105,108,117,114,101,34,58,34,105,115,111,108,97,116,101,100,34,125,125,125,125]);
+    }
+    if op != 5 && op != 8 && op != 9 && op != 10 && op != 11 && op != 12 && op != 14 && op != 15 && op != 19 { return fail_out(o); }
+    let enc:ty.Encoding = ty.encode(op,code,imm,bit,count,x,y);
+    if enc.error != 0 || enc.source_slot != 0 || enc.result_slot != 0 { return fail_out(o); }
+    return s.put(o,enc.data);
+}
+
+fn count(d:Doc,list:u64) -> (result:u64) {
+    iterate i up_to 1024 carrying a:u64 = list {
+        if disc(d,a) == 0 { return i; }
+        if disc(d,a) != 1 { return 1024; }
+        next a = tail(d,a);
+    }
+    return 1024;
+}
+fn inputs(o:s.Buffer,c:Scope,p:u64,list:u64,n:u64) -> (result:s.Buffer) {
+    if val(c.d,p,[111,112,99,111,100,101]) != 19 || val(c.d,p,[111,112,95,99,111,100,101]) == 0 { return values(o,c,0,list,1); }
+    let total:u64 = val(c.d,p,[105,109,109,95,117,54,52]);
+    if total > 1024 || n != 1 { return fail_out(o); }
+    let x:u64 = val(c.d,head(c.d,list),[118,97,108,117,101]);
+    iterate i up_to 1024 carrying a:s.Buffer = s.put(o,[91]) {
+        if i >= total { return s.put(a,[93]); }
+        next a = symbol(sep(a,i),c,0,x,0);
+    }
+    return s.put(a,[93]);
+}
+fn instructions(o:s.Buffer,c:Scope,b:u64,list:u64) -> (result:s.Buffer) {
+    let d:Doc = c.d;
+    iterate i up_to 1024 carrying v:Walk = Walk {o:s.put(o,[91]),node:list} {
+        if disc(d,v.node) == 0 { return s.put(v.o,[93]); }
+        if disc(d,v.node) != 1 { return fail_out(v.o); }
+        let p:u64 = head(d,v.node);
+        let a:s.Buffer = s.put(sep(v.o,i),[123,34,97,115,115,117,109,112,116,105,111,110,115,34,58,91,93,44,34,99,97,112,97,98,105,108,105,116,121,95,117,115,101,115,34,58,91,93,44,34,99,111,110,116,114,97,99,116,115,34,58,91,93,44,34,101,102,102,101,99,116,115,34,58,91,93,44,34,101,118,105,100,101,110,99,101,34,58,91,93,44,34,102,97,105,108,117,114,101,34,58,110,117,108,108,44,34,104,105,114,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,44,34,105,100,101,110,116,105,116,121,34,58]);
+        let id:s.Buffer = symbol(a,c,2,b,val(d,p,[105,100]));
+        let args:u64 = get(d,p,[105,110,112,117,116,115]);
+        let n:u64 = count(d,args);
+        let ins:s.Buffer = inputs(s.put(id,[44,34,105,110,112,117,116,115,34,58]),c,p,args,n);
+        let k:s.Buffer = kind(s.put(ins,[44,34,107,105,110,100,34,58]),c,p,n);
+        let out:s.Buffer = value(s.put(k,[44,34,109,97,99,104,105,110,101,95,105,110,116,101,110,116,34,58,110,117,108,108,44,34,111,98,108,105,103,97,116,105,111,110,115,34,58,91,93,44,34,111,117,116,112,117,116,115,34,58,91]),c,b,p,1);
+        next v = Walk {o:s.put(out,[93,44,34,115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,125]),node:tail(d,v.node)};
+    }
+    return fail_out(v.o);
+}
+fn term(o:s.Buffer,c:Scope,t:u64) -> (result:s.Buffer) {
+    let d:Doc = c.d;
+    let p:u64 = payload(d,t);
+    let k:u64 = disc(d,t);
+    if k == 3 { return s.put(o,[123,34,70,97,105,108,117,114,101,34,58,123,34,109,111,100,101,34,58,34,105,115,111,108,97,116,101,100,34,125,125]); }
+    if k == 0 {
+        let a:s.Buffer = symbol(s.put(o,[123,34,82,101,116,117,114,110,34,58,123,34,118,97,108,117,101,115,34,58,91]),c,0,val(d,p,[118,97,108,117,101]),0);
+        return s.put(a,[93,125,125]);
+    }
+    if k == 1 {
+        let a:s.Buffer = values(s.put(o,[123,34,66,114,97,110,99,104,34,58,123,34,97,114,103,117,109,101,110,116,115,34,58]),c,0,get(d,p,[97,114,103,117,109,101,110,116,115]),1);
+        return s.put(symbol(s.put(a,[44,34,116,97,114,103,101,116,34,58]),c,1,val(d,p,[116,97,114,103,101,116]),0),[125,125]);
+    }
+    if k != 2 { return fail_out(o); }
+    let a:s.Buffer = symbol(s.put(o,[123,34,67,111,110,100,105,116,105,111,110,97,108,66,114,97,110,99,104,34,58,123,34,99,111,110,100,105,116,105,111,110,34,58]),c,0,val(d,p,[99,111,110,100,105,116,105,111,110]),0);
+    let e:s.Buffer = values(s.put(a,[44,34,101,108,115,101,95,97,114,103,117,109,101,110,116,115,34,58]),c,0,get(d,p,[101,108,115,101,95,97,114,103,117,109,101,110,116,115]),1);
+    let f:s.Buffer = symbol(s.put(e,[44,34,101,108,115,101,95,116,97,114,103,101,116,34,58]),c,1,val(d,p,[101,108,115,101,95,116,97,114,103,101,116]),0);
+    let g:s.Buffer = values(s.put(f,[44,34,116,104,101,110,95,97,114,103,117,109,101,110,116,115,34,58]),c,0,get(d,p,[116,104,101,110,95,97,114,103,117,109,101,110,116,115]),1);
+    return s.put(symbol(s.put(g,[44,34,116,104,101,110,95,116,97,114,103,101,116,34,58]),c,1,val(d,p,[116,104,101,110,95,116,97,114,103,101,116]),0),[125,125]);
+}
+fn blocks(o:s.Buffer,c:Scope,list:u64,n:u64) -> (result:s.Buffer) {
+    let d:Doc = c.d;
+    iterate i up_to 1024 carrying v:Walk = Walk {o:s.put(o,[91]),node:list} {
+        if i == n && disc(d,v.node) == 0 { return s.put(v.o,[93]); }
+        if disc(d,v.node) != 1 || i >= n { return fail_out(v.o); }
+        let p:u64 = head(d,v.node);
+        let b:u64 = val(d,p,[105,100]);
+        let a:s.Buffer = s.put(sep(v.o,i),[123,34,102,97,105,108,117,114,101,95,116,97,114,103,101,116,34,58]);
+        let f:s.Buffer = select(flag(d,p,[104,97,115,95,102,97,105,108,117,114,101,95,116,97,114,103,101,116]),symbol(a,c,1,val(d,p,[102,97,105,108,117,114,101,95,116,97,114,103,101,116]),0),s.put(a,[110,117,108,108]));
+        let id:s.Buffer = symbol(s.put(f,[44,34,105,100,101,110,116,105,116,121,34,58]),c,1,b,0);
+        let inst:s.Buffer = instructions(s.put(id,[44,34,105,110,115,116,114,117,99,116,105,111,110,115,34,58]),c,b,get(d,p,[105,110,115,116,114,117,99,116,105,111,110,115]));
+        let args:s.Buffer = values(s.put(inst,[44,34,112,97,114,97,109,101,116,101,114,115,34,58]),c,b,get(d,p,[112,97,114,97,109,101,116,101,114,115]),0);
+        let path:[byte;up_to 1024] = select(flag(d,p,[105,115,95,101,114,114,111,114,95,112,97,116,104]),[101,114,114,111,114],[110,111,114,109,97,108]);
+        let start:s.Buffer = quote(s.put(args,[44,34,112,97,116,104,34,58]),path);
+        let t:s.Buffer = term(s.put(start,[44,34,115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121,34,58,110,117,108,108,44,34,116,101,114,109,105,110,97,116,111,114,34,58]),c,get(d,p,[116,101,114,109,105,110,97,116,111,114]));
+        next v = Walk {o:s.put(t,[125]),node:tail(d,v.node)};
+    }
+    return fail_out(v.o);
+}
+fn iterations(o:s.Buffer,c:Scope,list:u64) -> (result:s.Buffer) {
+    let d:Doc = c.d;
+    if disc(d,list) == 0 { return o; }
+    if disc(d,list) != 1 || disc(d,tail(d,list)) != 0 { return fail_out(o); }
+    let p:u64 = head(d,list);
+    let k:u64 = val(d,p,[100,111,109,97,105,110,95,107,105,110,100]);
+    let seq:ty.WireType = wire(d,get(d,p,[115,101,113,117,101,110,99,101,95,98,111,117,110,100]));
+    if k != 1 && (k != 2 || seq.kind != 4 || seq.bits != 0) { return fail_out(o); }
+    let a:s.Buffer = symbol(s.put(o,[44,34,98,111,117,110,100,101,100,95,105,116,101,114,97,116,105,111,110,115,34,58,91,123,34,98,97,99,107,101,100,103,101,34,58]),c,1,val(d,p,[98,97,99,107,101,100,103,101,95,98,108,111,99,107]),0);
+    let body:s.Buffer = values(s.put(a,[44,34,98,111,100,121,95,98,108,111,99,107,115,34,58]),c,0,get(d,p,[98,111,100,121,95,98,108,111,99,107,115]),2);
+    let entry:s.Buffer = symbol(s.put(body,[44,34,98,111,100,121,95,101,110,116,114,121,34,58]),c,1,val(d,p,[98,111,100,121,95,101,110,116,114,121,95,98,108,111,99,107]),0);
+    let n:s.Buffer = digits(s.put(entry,[44,34,98,111,117,110,100,34,58]),val(d,p,[98,111,117,110,100]));
+    let start:s.Buffer = s.put(n,[44,34,99,97,108,108,101,101,115,34,58,91,93,44,34,99,111,109,112,108,101,116,105,111,110,95,109,111,100,101,115,34,58,91,34,101,97,114,108,121,95,114,101,116,117,114,110,34,44,34,101,120,104,97,117,115,116,101,100,34,44,34,102,97,105,108,117,114,101,34,93,44,34,100,111,109,97,105,110,34,58]);
+    let domain:[byte;up_to 1024] = select(k == 1,[34,97,116,116,101,109,112,116,115,34],[123,34,111,118,101,114,95,115,101,113,117,101,110,99,101,34,58,123,34,101,108,101,109,101,110,116,95,116,121,112,101,34,58,34,98,121,116,101,34,125,125]);
+    let exit:s.Buffer = symbol(s.put(s.put(start,domain),[44,34,101,120,105,116,34,58]),c,1,val(d,p,[101,120,105,116,95,98,108,111,99,107]),0);
+    let h:u64 = val(d,p,[104,101,97,100,101,114,95,98,108,111,99,107]);
+    let header:s.Buffer = symbol(s.put(exit,[44,34,104,101,97,100,101,114,34,58]),c,1,h,0);
+    let id:s.Buffer = symbol(s.put(header,[44,34,105,100,101,110,116,105,116,121,34,58]),c,3,h,0);
+    let pre:s.Buffer = symbol(s.put(id,[44,34,111,98,108,105,103,97,116,105,111,110,115,34,58,91,93,44,34,112,114,101,104,101,97,100,101,114,34,58]),c,1,val(d,p,[112,114,101,104,101,97,100,101,114,95,98,108,111,99,107]),0);
+    let cap:s.Buffer = s.put(pre,[44,34,114,101,113,117,105,114,101,100,95,99,97,112,97,98,105,108,105,116,105,101,115,34,58,91,93]);
+    let opt:s.Buffer = select(k == 2,bound(s.put(cap,[44,34,115,101,113,117,101,110,99,101,95,98,111,117,110,100,34,58]),seq),cap);
+    return s.put(type_value(s.put(opt,[44,34,115,116,97,116,101,95,116,121,112,101,34,58]),c,get(d,p,[115,116,97,116,101,95,116,121,112,101])),[125,93,44,34,99,121,99,108,101,95,112,111,108,105,99,121,34,58,34,98,111,117,110,100,101,100,95,105,116,101,114,97,116,105,111,110,95,111,110,108,121,34]);
+}
+
+fn module_name(id:[byte;up_to 512]) -> (result:[byte;up_to 512]) {
+    if id.len <= 19 || id[0..18] != [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58] { return []; }
+    iterate i over id carrying empty:[byte;up_to 512] = [] {
+        if i > 18 && i+1 < id.len && id[i] == 58 && id[i+1] == 58 { return id[18..i]; }
+        next empty = empty;
+    }
+    return empty;
+}
+fn functions(o:s.Buffer,c:Scope,list:u64,n:u64) -> (result:s.Buffer) {
+    let d:Doc = c.d;
+    iterate i up_to 1024 carrying v:Walk = Walk {o:s.put(o,[123,34,102,117,110,99,116,105,111,110,115,34,58,91]),node:list} {
+        if i == n && disc(d,v.node) == 0 { return s.put(v.o,[93]); }
+        if disc(d,v.node) != 1 || i >= n { return fail_out(v.o); }
+        let p:u64 = head(d,v.node);
+        if disc(d,get(d,p,[110,97,116,95,97,114,103,115])) != 0 { return fail_out(v.o); }
+        let sem:[byte;up_to 512] = name(d,get(d,p,[105,100,101,110,116,105,116,121]));
+        if module_name(sem) != c.root { return fail_out(v.o); }
+        let tag:[byte;up_to 32] = [109,110,99,115,58,48,46,52,58,115,115,97,58,102,117,110,99,116,105,111,110,58];
+        let z:[byte;544] = [0;544];
+        let data:[byte;544] = copy_span(copy_span(z,0,tag,0,tag.len),tag.len,sem,18,sem.len-18);
+        let ctx:Scope = Scope {..c,id:data[0..sem.len+4]};
+        let body:s.Buffer = blocks(s.put(sep(v.o,i),[123,34,98,108,111,99,107,115,34,58]),ctx,get(d,p,[98,108,111,99,107,115]),val(d,p,[98,108,111,99,107,95,99,111,117,110,116]));
+        let it:s.Buffer = iterations(body,ctx,get(d,p,[98,111,117,110,100,101,100,95,105,116,101,114,97,116,105,111,110,115]));
+        let id:s.Buffer = quote(s.put(it,[44,34,102,97,105,108,117,114,101,34,58,34,105,115,111,108,97,116,101,100,34,44,34,105,100,101,110,116,105,116,121,34,58]),ctx.id);
+        let args:s.Buffer = values(s.put(id,[44,34,105,110,112,117,116,115,34,58]),ctx,0,get(d,p,[105,110,112,117,116,115]),0);
+        let out:s.Buffer = value(s.put(args,[44,34,111,117,116,112,117,116,115,34,58,91]),ctx,0,p,2);
+        next v = Walk {o:s.put(quote(s.put(out,[93,44,34,115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121,34,58]),sem),[125]),node:tail(d,v.node)};
+    }
+    return fail_out(v.o);
+}
+fn render(d:Doc,p:u64,digest:[byte;up_to 64],owner:[byte;up_to 1024]) -> (result:io.PagedApplicationExit) {
+    let list:u64 = get(d,p,[102,117,110,99,116,105,111,110,115]);
+    let root:[byte;up_to 512] = module_name(name(d,get(d,head(d,list),[105,100,101,110,116,105,116,121])));
+    if root.len == 0 || root != owner || val(d,p,[102,117,110,99,116,105,111,110,95,99,111,117,110,116]) == 0 { return io.reject(78); }
+    let ids:prov.Identity = prov.identity(root,[],digest);
+    let c:Scope = Scope {root:root,d:d,id:[],rec:get(d,p,[114,101,99,111,114,100,95,116,121,112,101,115]),ids:get(d,p,[114,101,99,111,114,100,95,116,121,112,101,95,105,100,115])};
+    let body:s.Buffer = functions(io.empty(),c,list,val(d,p,[102,117,110,99,116,105,111,110,95,99,111,117,110,116]));
+    let hir:s.Buffer = quote(s.put(body,[44,34,104,105,114,95,102,105,110,103,101,114,112,114,105,110,116,34,58]),ids.hir);
+    let id:s.Buffer = quote(s.put(hir,[44,34,105,100,101,110,116,105,116,121,34,58]),ids.ssa);
+    let rows:s.Buffer = records(s.put(id,[44,34,111,98,108,105,103,97,116,105,111,110,115,34,58,91,93]),c,val(d,p,[114,101,99,111,114,100,95,116,121,112,101,95,99,111,117,110,116]));
+    let sem:s.Buffer = quote(s.put(rows,[44,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,48,46,53,34,44,34,115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121,34,58]),ids.semantic);
+    return io.done(s.put(sem,[44,34,116,114,97,99,101,34,58,123,34,101,110,116,114,105,101,115,34,58,91,93,125,44,34,116,114,97,110,115,102,111,114,109,97,116,105,111,110,115,34,58,91,93,125]));
+}
