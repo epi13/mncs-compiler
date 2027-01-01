@@ -36,8 +36,8 @@ closure and invokes only the granted raw compiler. It checks the payload
 pins and table shapes, instruction widths, compact argument ranges,
 internal call targets, capability slots and the exact operation sequence.
 Only a complete run emits a report. Discard the private working directory
-on failure. The original JSON envelope and ad hoc single-target export
-remain available separately through `tools/emit_full_image.py`.
+on failure. For ad hoc single-target export with either raw or JSON
+results use the [native offline image application](../tools/offline_image/README.md).
 
 First construction uses the snapshot and packaging tools, Python, the
 archival admission executable, the C11 emitter and a C compiler. To repeat

@@ -1,0 +1,163 @@
+mncs 0.19;
+module mncs.compiler.offline_image;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.std.encoding.v1 as enc;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.project_wire.v1 as wire;
+use mncs.compiler.selected_wire as io;
+use mncs.compiler.image_reply.v1 as reply;
+
+record PagedApplicationExit {exit_code:i64,stderr:[byte;up_to 1024],stdout:[[byte;up_to 4096];up_to 256]}
+record Stage {project:sha.DigestState,file:sha.DigestState,ok:bool}
+record Closure {state:sha.DigestState,rows:[[byte;32];64],ok:bool}
+fn reject(n:i64) -> (result:PagedApplicationExit) {
+    return PagedApplicationExit {exit_code:n,stderr:[73],stdout:[]};
+}
+
+// File names carry explicit project order, including duplicate basenames.
+fn inputs(n:u64) -> (result:[wire.Input;up_to 64])
+    capability fs_root effect fs_list authorized_by fs_root
+{
+    let empty:wire.Input = wire.Input {key:[],size:0};
+    iterate i up_to 64 carrying rows:[wire.Input;64] = [empty;64] {
+        if i >= n { return rows[0..n]; }
+        let key:[byte;up_to 64] = fs_entry_name_at(i);
+        if key.len < 4 || fs_entry_kind_at(i) != 0 { return []; }
+        if key[0] != (48+i/10) as byte || key[1] != (48+i%10) as byte || key[2] != 95 { return []; }
+        next rows = replace(rows,i,wire.Input {key:key,size:fs_entry_size_at(i)});
+    }
+    return rows;
+}
+
+// The project digest and request body see the very same reads. Reserve the
+// fixed header, then install its ID before handing the request to the child.
+fn stage_one(idx:u64, i:u64, size:u64, prior:sha.DigestState, k:[u32;64]) -> (result:Stage)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    let initial:Stage = Stage {project:sha.update(prior,enc.encode_u64(size),8,k),file:sha.init(),ok:true};
+    iterate j up_to 1024 carrying st:Stage = initial {
+        let pos:u64 = j*1024;
+        if pos >= size { return st; }
+        let n:u64 = select(size-pos < 1024,size-pos,1024);
+        let block:[byte;up_to 1024] = io.read_page(i,pos,n);
+        let length:[byte;560] = wire.put([0;560],0,n);
+        if block.len != n || !io.append(idx,length[0..8]) || !io.append(idx,block) { return Stage {..st,ok:false}; }
+        next st = Stage {project:wire.absorb(st.project,block,k),file:wire.absorb(st.file,block,k),ok:true};
+    }
+    return st;
+}
+fn stage(files:[wire.Input;up_to 64], plan:wire.Plan) -> (result:Closure)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    let zero:[byte;32] = [0;32];
+    let bad:Closure = Closure {state:sha.init(),rows:[zero;64],ok:false};
+    let name:[byte;1] = [113];
+    let empty:[byte;up_to 64] = [];
+    let idx:u64 = fs_create_file(name,empty);
+    if !io.append(idx,plan.header) { return bad; }
+    iterate j over files carrying done:bool = true {
+        if !io.append(idx,plan.rows[j]) { return bad; }
+        next done = done;
+    }
+    if !io.append(idx,plan.page_count) { return bad; }
+    let k:[u32;64] = sha.standard_round_constants();
+    iterate i over files carrying c:Closure = bad {
+        let st:Stage = stage_one(idx,i,files[i].size,c.state,k);
+        if !st.ok { return bad; }
+        next c = Closure {state:st.project,rows:replace(c.rows,i,sha.finalize(st.file,k)),ok:true};
+    }
+    if !io.append(idx,plan.target) { return bad; }
+    let id:[byte;64] = wire.hex(sha.finalize(c.state,k));
+    if fs_write_bytes_at(idx,8,id) != 64 || fs_read_bytes_at(idx,8,64) != id { return bad; }
+    return c;
+}
+fn receive(i:u64) -> (result:[byte;up_to 4096])
+    capability fs_root effect fs_read authorized_by fs_root effect fs_list authorized_by fs_root
+{
+    let size:u64 = fs_entry_size_at(i);
+    if fs_entry_kind_at(i) != 0 || fs_entry_name_at(i) != [114] || size < 52 || size > 32768 { return []; }
+    iterate j up_to 32 carrying d:reply.Decoder = reply.start() {
+        let pos:u64 = j*1024;
+        if pos >= size { return reply.finish(d); }
+        let n:u64 = select(size-pos < 1024,size-pos,1024);
+        let block:[byte;up_to 1024] = io.read_page(i,pos,n);
+        if block.len != n { return []; }
+        next d = reply.page(d,block);
+    }
+    return reply.finish(d);
+}
+fn quoted(out:w.ByteWriter,s:[byte;up_to 512]) -> (result:w.ByteWriter) {
+    iterate i over s carrying a:w.ByteWriter = w.put(out,34) {
+        let b:byte = s[i];
+        if b < 32 { return w.ByteWriter {..a,ok:false}; }
+        let esc:w.ByteWriter = select(b == 34 || b == 92,w.put(a,92),a);
+        next a = w.put(esc,b);
+    }
+    return w.put(a,34);
+}
+fn receipt(files:[wire.Input;up_to 64], c:Closure, name:[byte;up_to 512], data:[byte;up_to 4096],
+    compiler:[byte;32]) -> (result:PagedApplicationExit) {
+    let header:w.ByteWriter = w.append(quoted(w.append(w.open(),[123,34,116,97,114,103,101,116,34,58,32]),name),
+        [44,32,34,99,108,111,115,117,114,101,34,58,32,91]);
+    if !header.ok { return reject(8); }
+    let blank:[byte;up_to 4096] = [];
+    let start:[[byte;up_to 4096];256] = [blank;256];
+    let first:[byte;up_to 4096] = w.finish(header);
+    iterate i over files carrying pages:[[byte;up_to 4096];256] = replace(start,0,first) {
+        let prefix:w.ByteWriter = select(i == 0,w.open(),w.append(w.open(),[44,32]));
+        let part:w.ByteWriter = w.append(quoted(w.put(prefix,91),files[i].key),[44,32,34]);
+        let row:w.ByteWriter = w.append(w.append(part,wire.hex(c.rows[i])),[34,93]);
+        if !row.ok { return reject(8); }
+        let row_page:[byte;up_to 4096] = w.finish(row);
+        next pages = replace(pages,i+1,row_page);
+    }
+    let body:w.ByteWriter = w.append(w.append(w.open(),[93,44,32,34,105,109,97,103,101,95,115,104,97,50,53,54,34,58,32,34]),wire.hex(reply.hash(data)));
+    let payload:w.ByteWriter = w.append(w.append(body,[34,44,32,34,112,97,121,108,111,97,100,95,115,104,97,50,53,54,34,58,32,34]),wire.hex(reply.hash(data[40..data.len])));
+    let last:w.ByteWriter = w.append(w.append(payload,[34,44,32,34,99,111,109,112,105,108,101,114,95,115,104,97,50,53,54,34,58,32,34]),wire.hex(compiler));
+    let suffix:[byte;up_to 4096] = w.finish(w.append(last,[34,125,10]));
+    if suffix.len == 0 { return reject(8); }
+    let all:[[byte;up_to 4096];256] = replace(pages,files.len+1,suffix);
+    return PagedApplicationExit {exit_code:0,stderr:[],stdout:all[0..files.len+2]};
+}
+
+fn main(ctx:app.ApplicationContext) -> (result:PagedApplicationExit)
+    capability fs_root capability producer capability process_capability
+    effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root effect fs_list authorized_by fs_root
+    effect host_read authorized_by producer effect process_run authorized_by process_capability
+{
+    let n:u64 = fs_list_count();
+    let grant:[byte;up_to 4096] = host_read();
+    if n < 1 || n > 64 || ctx.argv_count != 2 || grant.len != 32 { return reject(2); }
+    let target:[byte;up_to 1024] = ctx.argv[1];
+    if target.len == 0 || target.len > 512 { return reject(2); }
+    let files:[wire.Input;up_to 64] = inputs(n);
+    let plan:wire.Plan = wire.plan(files,target[0..target.len],[0;64]);
+    if files.len != n || plan.error != 0 { return reject(3); }
+    let c:Closure = stage(files,plan);
+    if !c.ok { return reject(4); }
+    let child:proc.ProcessResult = proc.run(proc.ProcessRequest {
+        program:ctx.argv[0],argv:[[113],[114]],argv_count:2,current_dir:[46],
+        environment:[],environment_count:0,stdin:[],stdin_chunks:[],stdin_chunk_count:0,
+        resources:proc.ProcessResourceEnvelope {memory_high_bytes:0,memory_max_bytes:0,swap_max_bytes:0,has_swap_max:false,process_max:0},
+        stdout_limit:1024,stderr_limit:1024,deadline_ms:180000 });
+    if !child.success || !child.has_exit_code || child.exit_code != 0 || child.timed_out || child.stderr_truncated ||
+        child.stdout_truncated || child.stderr.len != 0 || child.stdout.len != 0 || fs_list_count() != n+2 { return reject(5); }
+    let data:[byte;up_to 4096] = receive(n+1);
+    if data.len == 0 { return reject(6); }
+    let empty:[byte;32] = [0;32];
+    let report:PagedApplicationExit = receipt(files,c,target[0..target.len],data,copy_span(empty,0,grant,0,32));
+    if report.exit_code != 0 { return report; }
+    let path:[byte;5] = [105,109,97,103,101];
+    let nothing:[byte;up_to 64] = [];
+    let idx:u64 = fs_create_file(path,nothing);
+    iterate i up_to 4 carrying ok:bool = true {
+        let pos:u64 = i*1024;
+        if pos >= data.len { return report; }
+        let stop:u64 = select(pos+1024 < data.len,pos+1024,data.len);
+        if !io.append(idx,data[pos..stop]) || io.read_page(idx,pos,stop-pos) != data[pos..stop] { return reject(7); }
+        next ok = ok;
+    }
+    return report;
+}

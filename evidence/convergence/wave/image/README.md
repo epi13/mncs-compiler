@@ -1,0 +1,13 @@
+# Production offline image export retirement
+
+The [native exporter](../../../../tools/offline_image/README.md) replaces tools/emit_full_image.py (51 production lines) and its controls replace tools/test_image_transport.py (28 test lines). The baseline is fde7dd0. No Python compatibility wrapper remains. Repository import search identified only that test as a caller. External CLI users must switch to the documented ordered private directory and explicit capabilities.
+
+## Differential
+
+The retained journal compiler SHA-256 is 90ab6efd17f3c13567ae728f2fa2eae85d9737fa6d9d7361fb47f288bdda129b. See docs/NATIVE-CONSUMERS.md for its construction. Inputs are the fs_durable, process and process_live fixtures identified by the [seven receipts](receipts.jsonl). Use the first file alone for each of the five filesystem targets, or the latter two in order for each process target. The inventory includes target IDs, source labels, source hashes and image and payload digests. Use the original Platform snapshot 06f8f942daeedab33c81782cc86675c6f3113d23 and Language 3ddafb425daafc7ac5062588414425116f8e3b76 and verify actual hashes.
+
+For each target the original Python command with --compiler, --target, --output and unprefixed inputs produced the archived image exactly. The new application in a tree without either retired file produced the identical binary request q, identical image and identical JSON stdout including LF. The [21 measurements](results.sha256) are relative to a directory of target-named private directories with sibling .new stdout captures. Compare q with the signed-off journal request, image with the historical image and .new with the Python reference stdout. [Costs](costs.txt) are GNU time wall and maximum runner RSS, excluding any separately managed children.
+
+A nonexistent callable returned 6 with no image. An existing image, a source with skipped ordinal zero and a zero-length file each returned 3. The prior output stayed byte-identical. No refusal wrote stdout. The initial sandbox invocation reached request generation, then failed at the process provider's start gate. The supported process provider completed the runs.
+
+The permanent decoder controls exercise all byte values including CR, LF, SUB and NUL, decimal array and raw equality, both key orders, malformed status, truncated, empty, trailing and corrupt inputs, a complete 4,096-byte image and refusal of a correctly sealed 4,097-byte image. These are transport checks. Image execution and effects still require separate authority. General VM packaging and source reconstruction remain separate production paths.

@@ -1,0 +1,51 @@
+mncs 0.19;
+module mncs.compiler.image_controls;
+use mncs.std.application.v1 as app;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.image_reply.v1 as r;
+
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
+    let seed:[byte;4] = [13,10,26,0];
+    let blank:[byte;4096] = [0;4096];
+    iterate i up_to 256 carrying data:[byte;4096] = blank {
+        next data = replace(data,i+40,i as byte);
+    }
+    let live:[byte;4096] = copy_span(data,296,seed,0,4);
+    let magic:[byte;8] = [77,78,67,83,86,77,48,49];
+    let base:[byte;4096] = copy_span(live,0,magic,0,8);
+    let image:[byte;4096] = copy_span(base,8,r.hash(base[40..300]),0,32);
+    let raw:r.Decoder = r.page(r.start(),image[0..300]);
+    if r.finish(raw) != image[0..300] { return app.failure([65],1); }
+    let text:[byte;up_to 1024] = [123,34,115,116,97,116,117,115,34,58,32,34,111,107,34,44,32,34,118,97,108,117,101,34,58,32,91];
+    let pre:r.Decoder = r.page(r.start(),text);
+    iterate i up_to 300 carrying d:r.Decoder = pre {
+        let sep:w.ByteWriter = select(i == 0,w.open(),w.append(w.open(),[44,32]));
+        next d = r.page(d,w.finish(w.put_u64(sep,image[i] as u64)));
+    }
+    if r.finish(r.page(d,[93,125,10])) != image[0..300] { return app.failure([66],1); }
+    let other:r.Decoder = r.page(r.start(),[123,34,118,97,108,117,101,34,58,91]);
+    iterate i up_to 300 carrying rev:r.Decoder = other {
+        let sep2:w.ByteWriter = select(i == 0,w.open(),w.put(w.open(),44));
+        next rev = r.page(rev,w.finish(w.put_u64(sep2,image[i] as u64)));
+    }
+    if r.finish(r.page(rev,[93,44,34,115,116,97,116,117,115,34,58,34,111,107,34,125])) != image[0..300]
+        || r.finish(r.page(rev,[93,44,34,115,116,97,116,117,115,34,58,34,110,111,34,125])).len != 0 {
+        return app.failure([82],1);
+    }
+    if r.finish(r.start()).len != 0 || r.finish(r.page(r.start(),magic)).len != 0 ||
+        r.finish(r.page(r.start(),base[0..84])).len != 0 || r.finish(r.page(pre,[93,125])).len != 0 ||
+        r.finish(r.page(d,[93])).len != 0 || r.finish(r.page(d,[93,125,123])).len != 0 ||
+        r.page(pre,[50,53,54]).state != 99 || r.page(pre,[48,49]).state != 99 { return app.failure([67],1); }
+    let full:[byte;4096] = copy_span(base,8,r.hash(base[40..4096]),0,32);
+    iterate i up_to 4 carrying p:r.Decoder = r.start() {
+        next p = r.page(p,full[i*1024..i*1024+1024]);
+    }
+    if r.finish(p).len != 4096 || r.finish(r.page(p,[0])).len != 0 { return app.failure([68],1); }
+    // A correct payload seal must never override the limit.
+    let excess:[byte;4096] = copy_span(copy_span(blank,0,magic,0,8),8,r.hash(blank[0..4057]),0,32);
+    iterate i up_to 4 carrying x:r.Decoder = r.start() {
+        next x = r.page(x,excess[i*1024..i*1024+1024]);
+    }
+    if r.page(x,[0]).state != 99 { return app.failure([88],1); }
+    return app.success([79,75,10]);
+}

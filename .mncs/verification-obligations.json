@@ -1,8 +1,38 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 70,
+  "revision": 71,
   "obligations": [
+    {
+      "identity": "mncs-compiler.offline-image-reply",
+      "title": "Raw and JSON image replies must be bounded and payload verified",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.image_reply.v1::page",
+        "mncs:0.2:function:mncs.compiler.image_reply.v1::finish"
+      ],
+      "invalidation_dependencies": [
+        "tools/offline_image/lib/compiler/image_reply.mncs", "tools/offline_image/controls.json",
+        "tools/offline_image/controls.mncs", "tools/offline_image/emit.mncs",
+        "tools/offline_image/emit.json", "tools/construction/entry/entry.mncs",
+        "src/compiler/project_wire.mncs", "src/compiler/artifact_digest.mncs", "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider":"mncs-compiler","kind":"external_integration",
+        "entrypoint":"mncs-gen10 run-app tools/offline_image/controls.json",
+        "argv":["mncs-gen10","run-app","tools/offline_image/controls.json","--no-cache",
+          "--library","src","--library","../mncs-stdlib/library","--step-budget","128000000"],
+        "working_directory":".","timeout_seconds":300
+      },
+      "evidence_identity":{
+        "subject_fields":["subject_identity","subject_fingerprint"],
+        "definition_fields":["obligation_identity","definition_identity"],
+        "execution_fields":["executor_identity","verifier_identity","invalidation_identity"]
+      }
+    },
     {
       "identity": "mncs-compiler.backend-resolution-contract",
       "title": "Native catalogue, unknown suites, class and environment override behavior",
