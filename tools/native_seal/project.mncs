@@ -52,7 +52,7 @@ fn feed(m:Meta,data:[byte;up_to 1024]) -> (result:Meta) {
 }
 
 fn normalize(s:stream.Stream) -> (result: stream.Arena) {
-    iterate i up_to 1024 carrying a:stream.Arena = s.arena {
+    iterate i over s.arena.nodes carrying a:stream.Arena = s.arena {
         if i >= a.count { return a; }
         let v:[byte;up_to 1024] = a.values[i];
         let raw:bool = a.nodes[i].mask == 0;
@@ -91,7 +91,7 @@ fn main(ctx:app.ApplicationContext) -> (result:io.PagedApplicationExit)
         if !s.meta.valid || s.meta.n != 8 || !json.strict_is_complete(s.meta.scan) { return io.reject(77); }
         return io.done(s.meta.out);
     }
-    if s.product.arena.count > 1024 { return io.reject(76); }
+    if s.product.arena.count > 4096 { return io.reject(76); }
     let result_pages:[[byte;up_to 4096];up_to 256] = stream.expand(stream.Stream {..s.product,arena:normalize(s.product)});
     if result_pages.len == 0 { return io.reject(71); }
     return io.PagedApplicationExit {exit_code:0,stderr:[],stdout:result_pages};

@@ -93,8 +93,8 @@ fn digest(out:stream.Buffer,k:[u32;64]) -> (result:[byte;64]) {
 }
 // Templates are immutable, digest-bound schema order and file order. Only
 // scan the template itself. Payload strings cannot be interpreted as slots.
-fn compose(pattern:[byte;up_to 1024],h:Header,t:dag.Table,id:[byte;64]) -> (result:stream.Buffer) {
-    iterate i over pattern carrying s:Stage = Stage {out:io.empty(),from:0} {
+fn expand(initial:stream.Buffer,pattern:[byte;up_to 1024],h:Header,t:dag.Table,id:[byte;64]) -> (result:stream.Buffer) {
+    iterate i over pattern carrying s:Stage = Stage {out:initial,from:0} {
         let pos:u64 = i as u64;
         let marker:bool = pattern[i] == 36;
         let code:byte = pattern[select(marker,pos+1,pos)];
@@ -107,10 +107,83 @@ fn compose(pattern:[byte;up_to 1024],h:Header,t:dag.Table,id:[byte;64]) -> (resu
     }
     return stream.put(s.out,pattern[s.from..pattern.len]);
 }
+// The first callable is independently anchored in the header. Reconstruct
+// every row from the typed identities in the ordered module, never from the
+// old export table. Only the two supported identity versions may be paired.
+fn quoted(text:[byte;up_to 1024]) -> (result:[byte;up_to 1024]) {
+    return w.finish(w.put(w.append(w.put(w.open(),34),text),34));
+}
+fn binding(h:Header,c:dag.Claims,i:u64) -> (result:Header) {
+    let bad:Header = Header {..h,n:0};
+    let fun:[byte;up_to 1024] = c.fun[i];
+    let sem:[byte;up_to 1024] = c.semantic[i];
+    if fun.len < 28 || sem.len+4 != fun.len { return bad; }
+    if fun[0..23] != [34,109,110,99,115,58,48,46,52,58,115,115,97,58,102,117,110,99,116,105,111,110,58] ||
+        sem[0..19] != [34,109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58] ||
+        fun[23..fun.len] != sem[19..sem.len] { return bad; }
+    iterate j up_to 8 carrying ok:bool = true {
+        if j < i && c.fun[j] == fun { return bad; }
+        next ok = ok;
+    }
+    let suffix:[byte;up_to 1024] = fun[23..fun.len-1];
+    iterate p over suffix carrying split:u64 = 0 {
+        let at:u64 = p as u64;
+        if suffix[p] == 58 && (at == 0 || (split != 0 && at != split+1)) { return bad; }
+        next split = select(suffix[p] == 58 && split == 0,at,split);
+    }
+    if split == 0 || split+2 >= suffix.len || suffix[split+1] != 58 { return bad; }
+    let module_name:[byte;up_to 1024] = quoted(suffix[0..split]);
+    let name:[byte;up_to 1024] = quoted(suffix[split+2..suffix.len]);
+    if i == 0 && (h.rows[0] != fun || h.rows[1] != module_name || h.rows[2] != name || h.rows[3] != sem) { return bad; }
+    return Header {..h,rows:replace(replace(replace(replace(h.rows,0,fun),1,module_name),2,name),3,sem)};
+}
+// The byte offsets below refer only to the digest-checked templates.
+fn compose(pattern:[byte;up_to 1024],h:Header,t:dag.Table,id:[byte;64],c:dag.Claims) -> (result:stream.Buffer) {
+    let sorted:bool = pattern.len == 657;
+    let left:u64 = select(sorted,228,221);
+    let right:u64 = left+51;
+    let exports:u64 = select(sorted,354,422);
+    let prefix:stream.Buffer = expand(io.empty(),pattern[0..left],h,t,id);
+    iterate i up_to 8 carrying entries:stream.Buffer = prefix {
+        let active:bool = i < c.count;
+        let row:Header = match select(active,1,0) { 1 => binding(h,c,i), _ => h };
+        if row.n != 8 { return stream.Buffer {..entries,n:256}; }
+        let sep:stream.Buffer = select(i > 0 && active,stream.put(entries,[44]),entries);
+        next entries = match select(active,1,0) { 1 => expand(sep,pattern[left..right],row,t,id), _ => sep };
+    }
+    let middle:stream.Buffer = expand(entries,pattern[right..exports],h,t,id);
+    iterate j up_to 8 carrying names:stream.Buffer = middle {
+        let start:stream.Buffer = select(j > 0 && j < c.count,stream.put(names,[44]),names);
+        next names = select(j < c.count,stream.put(start,c.fun[j]),start);
+    }
+    return expand(names,pattern[exports+2..pattern.len],h,t,id);
+}
 fn main(ctx:app.ApplicationContext) -> (result:io.PagedApplicationExit)
     capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
 {
-    if ctx.argv_count != 1 || ctx.stdin.len != 128 || fs_list_count() != 3 { return io.reject(65); }
+    return run(ctx,false,false);
+}
+// The supervisor binds the read-only module and its SHA-256 capability to
+// the same immutable file. The caller supplies the independent expected digest.
+fn index(ctx:app.ApplicationContext) -> (result:io.PagedApplicationExit)
+    capability fs_root capability measured effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root effect host_read authorized_by measured
+{
+    let digest_bytes:[byte;up_to 4096] = host_read();
+    if digest_bytes.len != 32 || ctx.stdin.len != 128 { return io.reject(80); }
+    let blank:[byte;32] = [0;32];
+    if ctx.stdin[64..128] != wire.hex(copy_span(blank,0,digest_bytes,0,32)) { return io.reject(80); }
+    return run(ctx,true,false);
+}
+fn finish(ctx:app.ApplicationContext) -> (result:io.PagedApplicationExit)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    return run(ctx,false,true);
+}
+fn run(ctx:app.ApplicationContext,measured_input:bool,indexed:bool) -> (result:io.PagedApplicationExit)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    if ctx.argv_count != 1 || ctx.stdin.len != select(indexed,192,128) || fs_list_count() != 3 { return io.reject(65); }
     let fresh:bool = ctx.argv[0] == [110,97,116,105,118,101];
     if !fresh && ctx.argv[0] != [114,101,112,108,97,121] { return io.reject(65); }
     if fs_entry_name_at(0) != [104,101,97,100,101,114] || fs_entry_name_at(1) != [109,111,100,117,108,101] ||
@@ -118,7 +191,7 @@ fn main(ctx:app.ApplicationContext) -> (result:io.PagedApplicationExit)
     let size:u64 = fs_entry_size_at(1);
     let len:u64 = fs_entry_size_at(0);
     if fs_entry_kind_at(0) != 0 || fs_entry_kind_at(1) != 0 || fs_entry_kind_at(2) != 0 ||
-        size == 0 || size > 131072 || len > 4096 || fs_entry_size_at(2) != 1290 { return io.reject(76); }
+        size == 0 || size > 524288 || len > 4096 || fs_entry_size_at(2) != 1290 { return io.reject(76); }
     let k:[u32;64] = sha.standard_round_constants();
     let body:[byte;up_to 1024] = io.read_page(2,0,632);
     let file:[byte;up_to 1024] = io.read_page(2,632,658);
@@ -136,21 +209,56 @@ fn main(ctx:app.ApplicationContext) -> (result:io.PagedApplicationExit)
     if source.n != 8 || source.start != len { return io.reject(72); }
     let h:Header = match select(fresh,1,0) { 1 => native_header(source), _ => source };
     if h.n != 8 { return io.reject(78); }
-    iterate j up_to 128 carrying r:Read = Read {parser:dag.start(),hash:sha.init()} {
+    if indexed { return envelope(ctx.stdin,body,file,h,size,k); }
+    iterate j up_to 512 carrying r:Read = Read {parser:dag.start(),hash:sha.init()} {
         let offset:u64 = j*1024;
         let count:u64 = select(offset < size,select(size-%offset < 1024,size-%offset,1024),0);
         let part:[byte;up_to 1024] = io.read_page(1,offset,count);
         if part.len != count { return io.reject(82); }
         let result_page:dag.Parser = dag.page(r.parser,part);
         if !result_page.tree.ok { return io.reject(71); }
-        next r = Read {parser:result_page,hash:wire.absorb(r.hash,part,k)};
+        let updated:sha.DigestState = match select(measured_input,1,0) { 1 => r.hash, _ => wire.absorb(r.hash,part,k) };
+        next r = Read {parser:result_page,hash:updated};
     }
-    if ctx.stdin[64..128] != wire.hex(sha.finalize_standard(r.hash)) { return io.reject(80); }
+    if !measured_input && ctx.stdin[64..128] != wire.hex(sha.finalize_standard(r.hash)) { return io.reject(80); }
     let t:dag.Table = r.parser.tree.table;
     if t.n == 0 || r.parser.tree.depth != 0 || !json.strict_is_complete(r.parser.cursor) { return io.reject(74); }
     let c:dag.Claims = r.parser.tree.claims;
-    if !c.schema || c.identity != h.rows[6] || c.fun != h.rows[0] || c.semantic != h.rows[3] { return io.reject(67); }
-    let unsigned:stream.Buffer = compose(body[0..631],h,t,[0;64]);
+    if !c.schema || c.identity != h.rows[6] || c.count == 0 || c.fun[0] != h.rows[0] || c.semantic[0] != h.rows[3] { return io.reject(67); }
+    if measured_input {
+        if c.count != 1 || binding(h,c,0).n != 8 { return io.reject(67); }
+        return io.done(dag.render(stream.put(io.empty(),ctx.stdin),t));
+    }
+    let unsigned:stream.Buffer = compose(body[0..631],h,t,[0;64],c);
     if unsigned.n >= 256 { return io.reject(88); }
-    return io.done(compose(file[0..657],h,t,digest(unsigned,k)));
+    return io.done(compose(file[0..657],h,t,digest(unsigned,k),c));
+}
+fn envelope(pins:[byte;up_to 1024],body:[byte;up_to 1024],file:[byte;up_to 1024],h:Header,size:u64,k:[u32;64]) -> (result:io.PagedApplicationExit)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    if size <= 128 || io.read_page(1,0,128) != pins[0..128] { return io.reject(80); }
+    iterate i up_to 512 carrying packet:stream.Buffer = io.empty() {
+        let at:u64 = i*1024;
+        let n:u64 = select(at < size,select(size-%at < 1024,size-%at,1024),0);
+        let page:[byte;up_to 1024] = io.read_page(1,at,n);
+        if page.len != n { return io.reject(82); }
+        next packet = stream.put(packet,page);
+    }
+    if pins[128..192] != digest(packet,k) { return io.reject(80); }
+    let unsigned:stream.Buffer = indexed_layout(body[0..631],331,h,[0;64],packet,size);
+    if unsigned.n >= 256 { return io.reject(88); }
+    return io.done(indexed_layout(file[0..657],319,h,digest(unsigned,k),packet,size));
+}
+fn indexed_layout(pattern:[byte;up_to 1024],slot:u64,h:Header,id:[byte;64],packet:stream.Buffer,size:u64) -> (result:stream.Buffer) {
+    let empty:dag.Table = dag.start().tree.table;
+    let prefix:stream.Buffer = expand(io.empty(),pattern[0..slot],h,empty,id);
+    iterate i up_to 512 carrying result_page:stream.Buffer = prefix {
+        let at:u64 = i*1024;
+        if at >= size { return expand(result_page,pattern[slot+2..pattern.len],h,empty,id); }
+        let page:[byte;up_to 4096] = select(i/4 == packet.n,packet.data[0..packet.used],packet.pages[i/4]);
+        let start:u64 = (i%4)*1024+select(i == 0,128,0);
+        let end:u64 = select((i%4)*1024+1024 < page.len,(i%4)*1024+1024,page.len);
+        next result_page = stream.put(result_page,page[start..end]);
+    }
+    return expand(result_page,pattern[slot+2..pattern.len],h,empty,id);
 }
