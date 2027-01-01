@@ -1,0 +1,91 @@
+mncs 0.19;
+module mncs.compiler.c11_frame_graph;
+use mncs.std.application.v1 as app;
+
+// Write the checked C11 binary ABI, one bounded page at a time.
+fn word(dst:u64,n:u64) -> (result:bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    let bytes:[byte;up_to 64] = [(n&255) as byte,((n>>8)&255) as byte,((n>>16)&255) as byte,0,0,0,0,0];
+    return n < 16777216 && fs_append_bytes_at(dst,bytes) == 8;
+}
+fn frame(src:u64,dst:u64,size:u64) -> (result:bool)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    let pages:u64 = (size+4095)/4096;
+    if !word(dst,(pages+4095)/4096) { return false; }
+    iterate group up_to 32 carrying pos:u64 = 0 {
+        iterate j up_to 1024 carrying base:u64 = pos {
+            if base == size { return true; }
+            let page:u64 = base/4096;
+            if page%4096 == 0 {
+                if !word(dst,select(pages-page < 4096,pages-page,4096)) { return false; }
+            }
+            let span:u64 = select(size-base < 4096,size-base,4096);
+            if !word(dst,span) { return false; }
+            if !copy_page(src,dst,base,span) { return false; }
+            next base = base+span;
+        }
+        next pos = base;
+    }
+    return pos == size;
+}
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability inputs
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect host_read authorized_by inputs
+{
+    let grants:[byte;up_to 4096] = host_read();
+    if grants != [242,228,217,229,10,35,176,37,74,237,47,45,235,26,232,92,164,137,226,218,225,3,226,168,110,52,134,220,185,101,78,224,
+        144,53,81,54,255,246,136,244,140,94,125,86,146,180,180,7,25,249,146,193,42,93,46,107,161,108,16,224,219,89,199,79] { return app.failure([73],1); }
+    if fs_list_count() != 2 || ctx.argv_count != 0 { return app.failure([65],2); }
+    if fs_entry_name_at(0) != [98] || fs_entry_name_at(1) != [105] || fs_entry_kind_at(0) != 0 || fs_entry_kind_at(1) != 0 ||
+       fs_entry_size_at(0) != 79568401 || fs_entry_size_at(1) != 4208340 { return app.failure([70],3); }
+    let name:[byte;up_to 64] = [122];
+    let blank:[byte;up_to 64] = [];
+    if fs_create_file(name,blank) != 2 { return app.failure([67],4); }
+    if !frame(0,2,79568401) || !frame(1,2,4208340) { return app.failure([87],5); }
+    return app.success([79,75]);
+}
+fn copy_page(src:u64,dst:u64,base:u64,span:u64) -> (result:bool)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    iterate i up_to 64 carrying off:u64 = 0 {
+        if off == span { return true; }
+        let n:u64 = select(span-off < 64,span-off,64);
+        let data:[byte;up_to 64] = fs_read_bytes_at(src,base+off,n);
+        if data.len != n || fs_append_bytes_at(dst,data) != n { return false; }
+        next off = off+n;
+    }
+    return off == span;
+}
+
+fn ordinal(digits:[byte;up_to 1024]) -> (result:u64) {
+    if digits.len == 0 || digits.len > 4 { return 9999; }
+    if digits.len > 1 && digits[0] == 48 { return 9999; }
+    iterate i over digits carrying n:u64 = 0 {
+        if digits[i] < 48 || digits[i] > 57 { return 9999; }
+        next n = n*10+(digits[i] as u64)-48;
+    }
+    return n;
+}
+fn suffix(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability inputs
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect host_read authorized_by inputs
+{
+    let grants:[byte;up_to 4096] = host_read();
+    if grants != [217,224,96,251,111,65,180,15,107,213,180,23,32,34,188,142,224,82,161,136,43,80,143,120,97,199,60,3,5,81,171,26,
+        81,175,220,34,132,185,5,205,136,152,188,104,54,87,232,236,254,26,76,77,231,173,76,16,138,240,133,168,218,244,32,79] { return app.failure([73],1); }
+    if fs_list_count() != 2 || ctx.argv_count != 2 { return app.failure([65],2); }
+    if fs_entry_name_at(0) != [102,111,114,109,115] || fs_entry_name_at(1) != [116] ||
+       fs_entry_kind_at(0) != 0 || fs_entry_kind_at(1) != 0 || fs_entry_size_at(1) != 15855 || fs_entry_size_at(0) != 2769 { return app.failure([70],3); }
+    let first:u64 = ordinal(ctx.argv[0]);
+    let end:u64 = ordinal(ctx.argv[1]);
+    if first >= end || end > 3169 { return app.failure([82],6); }
+    let name:[byte;up_to 64] = [122];
+    let blank:[byte;up_to 64] = [];
+    if fs_create_file(name,blank) != 2 { return app.failure([67],4); }
+    if !frame(1,2,15855) || !frame(0,2,2769) || !word(2,first) || !word(2,end) { return app.failure([87],5); }
+    return app.success([79,75]);
+}

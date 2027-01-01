@@ -1,0 +1,20 @@
+mncs 0.19;
+module mncs.compiler.registration_controls;
+use mncs.compiler.registration.v1 as reg;
+use mncs.std.application.v1 as app;
+
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
+    if ctx.argv_count != 0 || ctx.stdin.len != 0 { return app.failure([65],1); }
+    let start:reg.Registry = reg.Registry {seen:reg.blank(),ids:[0;2048],definitions:reg.blank(),seq:[0;1024],count:0};
+    let scalar:reg.Registry = reg.assign(start,100,3);
+    let ty:reg.Type = reg.Type {kind:2832,members:100};
+    let a:reg.Registry = reg.finish(scalar,200,ty);
+    let b:reg.Registry = reg.finish(a,300,ty);
+    if b.count != 1 || b.definitions.count != 1 || reg.code(b,300) != reg.code(b,200) { return app.failure([83],2); }
+    let early:reg.Registry = reg.reserve(b,400,4);
+    let rec:reg.Registry = reg.finish(early,500,reg.Type {kind:17,members:0});
+    let end:reg.Registry = reg.finish(rec,400,reg.Type {kind:24,members:0});
+    if end.count != 3 || end.definitions.ids[1] != 500 || end.definitions.ids[2] != 400 { return app.failure([68],3); }
+    if reg.wire(400,reg.code(end,400)) != [144,1,0,0,14,109,110,99,115,95,102,105,110,95,49,95,112,116,114] { return app.failure([80],4); }
+    return app.success([79,75]);
+}
