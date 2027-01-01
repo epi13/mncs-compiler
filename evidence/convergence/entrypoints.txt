@@ -1,0 +1,571 @@
+a83f649:.github/workflows/gen10-backends.yml:7:      - 'tools/check_library_priority.py'
+a83f649:.github/workflows/gen10-backends.yml:8:      - 'tools/check_math_surface.py'
+a83f649:.github/workflows/gen10-backends.yml:39:        run: bash ../compiler/bootstrap/gen10/apply-unix.sh
+a83f649:.github/workflows/gen10-backends.yml:42:        run: bash ../compiler/bootstrap/gen10/check_verified_reuse.sh
+a83f649:.github/workflows/gen10-backends.yml:71:          bash ../compiler/bootstrap/gen10/check-cold-cache.sh
+a83f649:.github/workflows/gen10-backends.yml:96:          python3 compiler/bootstrap/gen10/check_llvm_selections.py bootstrap/target/debug/mncs \
+a83f649:.github/workflows/gen10-backends.yml:100:          python3 compiler/bootstrap/gen10/check_iteration_steps.py bootstrap/target/debug/mncs \
+a83f649:.github/workflows/gen10-backends.yml:105:          python3 compiler/bootstrap/gen10/check_sequence_steps.py bootstrap/target/debug/mncs \
+a83f649:.github/workflows/gen10-backends.yml:108:        run: python3 compiler/bootstrap/gen10/check_aggregate_indices.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:110:        run: python3 compiler/bootstrap/gen10/check_nested_views.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:113:          python3 compiler/bootstrap/gen10/check_finite_wire.py bootstrap/target/debug/mncs \
+a83f649:.github/workflows/gen10-backends.yml:133:          python3 compiler/tools/check_math_surface.py bootstrap/target/debug/mncs > math-surface.json
+a83f649:.github/workflows/gen10-backends.yml:136:        run: python3 compiler/bootstrap/gen10/check_intrinsic_success.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:138:        run: python3 compiler/bootstrap/gen10/check_binary64_power.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:140:        run: python3 compiler/bootstrap/gen10/check_binary64_math.py bootstrap/target/debug/mncs numerics/repros/P-017-exp-log-absence/repro.mncs
+a83f649:.github/workflows/gen10-backends.yml:142:        run: python3 compiler/bootstrap/gen10/check_normalization.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:144:        run: python3 compiler/bootstrap/gen10/check_float_vectors.py bootstrap/target/debug/mncs numerics/repros/P-010-float-vectors/repro.mncs
+a83f649:.github/workflows/gen10-backends.yml:146:        run: python3 compiler/bootstrap/gen10/check_generic_span.py bootstrap/target/debug/mncs numerics
+a83f649:.github/workflows/gen10-backends.yml:148:        run: python3 compiler/bootstrap/gen10/check_generic_index.py bootstrap/target/debug/mncs numerics
+a83f649:.github/workflows/gen10-backends.yml:150:        run: python3 compiler/bootstrap/gen10/check_prefix_view.py bootstrap/target/debug/mncs numerics
+a83f649:.github/workflows/gen10-backends.yml:152:        run: python3 compiler/bootstrap/gen10/check_view_inference.py bootstrap/target/debug/mncs numerics
+a83f649:.github/workflows/gen10-backends.yml:154:        run: python3 compiler/bootstrap/gen10/check_converted_divisor.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:156:        run: python3 compiler/bootstrap/gen10/check_paired_lengths.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:158:        run: python3 compiler/bootstrap/gen10/check_mixed_lengths.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:160:        run: python3 compiler/bootstrap/gen10/check_empty_reductions.py bootstrap/target/debug/mncs numerics
+a83f649:.github/workflows/gen10-backends.yml:162:        run: python3 compiler/bootstrap/gen10/check_literal_dimensions.py bootstrap/target/debug/mncs numerics
+a83f649:.github/workflows/gen10-backends.yml:164:        run: python3 compiler/bootstrap/gen10/check_module_constants.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:180:        run: python3 compiler/bootstrap/gen10/check_rights_constants.py bootstrap/target/debug/mncs rights rights-baseline
+a83f649:.github/workflows/gen10-backends.yml:198:        run: python3 compiler/bootstrap/gen10/check_finite_default.py bootstrap/target/debug/mncs service service-baseline
+a83f649:.github/workflows/gen10-backends.yml:200:        run: python3 compiler/bootstrap/gen10/check_decoder_backends.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:209:          python3 ../compiler/bootstrap/gen10/check_bit_ranges.py target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:211:        run: python3 compiler/bootstrap/gen10/check_view_spans.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:213:        run: python3 compiler/bootstrap/gen10/check_access_success.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:215:        run: python3 compiler/bootstrap/gen10/check_guard_audit.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:217:        run: python3 compiler/bootstrap/gen10/check_selected_suffix.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:219:        run: python3 compiler/bootstrap/gen10/check_clamped_copy.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:221:        run: python3 compiler/bootstrap/gen10/check_guarded_copy.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:223:        run: python3 compiler/bootstrap/gen10/check_grid.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:225:        run: python3 compiler/bootstrap/gen10/check_checked_offsets.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:227:        run: python3 compiler/bootstrap/gen10/check_checked_index.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:229:        run: python3 compiler/bootstrap/gen10/check_proof_joins.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:231:        run: python3 compiler/bootstrap/gen10/check_finite_guards.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:233:        run: python3 compiler/bootstrap/gen10/check_finite_recurrences.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:235:        run: python3 compiler/bootstrap/gen10/check_guarded_loops.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:270:          bash compiler/bootstrap/gen10/prepare-process-library.sh "$work/library"
+a83f649:.github/workflows/gen10-backends.yml:274:          bash compiler/bootstrap/gen10/check-interactive.sh bootstrap/target/debug/mncs "$work/library" --deny-only
+a83f649:.github/workflows/gen10-backends.yml:277:        run: python3 compiler/bootstrap/gen10/check_terminal.py bootstrap/target/debug/mncs stdlib
+a83f649:.github/workflows/gen10-backends.yml:279:        run: python3 compiler/bootstrap/gen10/check_media_budget.py bootstrap/target/debug/mncs media stdlib
+a83f649:.github/workflows/gen10-backends.yml:312:        run: python3 compiler/bootstrap/gen10/check_wasm_digest.py bootstrap/target/debug/mncs --native
+a83f649:.github/workflows/gen10-backends.yml:314:        run: python3 compiler/bootstrap/gen10/check_wasm_digest.py bootstrap/target/debug/mncs --object
+a83f649:.github/workflows/gen10-backends.yml:316:        run: python3 compiler/bootstrap/gen10/check_family_views.py bootstrap/target/debug/mncs store-views web
+a83f649:.github/workflows/gen10-backends.yml:333:          python3 compiler/tools/check_library_priority.py bootstrap/target/debug/mncs environment stdlib
+a83f649:.github/workflows/gen10-backends.yml:336:          python3 compiler/bootstrap/gen10/check_pressure_steps.py bootstrap/target/debug/mncs \
+a83f649:.github/workflows/gen10-backends.yml:339:        run: python3 compiler/bootstrap/gen10/check_literal_ranges.py bootstrap/target/debug/mncs web/repro/literal-left-coercion.mncs
+a83f649:.github/workflows/gen10-backends.yml:341:        run: python3 compiler/bootstrap/gen10/check_import_steps.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:343:        run: python3 compiler/bootstrap/gen10/check_return_steps.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/gen10-backends.yml:345:        run: python3 compiler/bootstrap/gen10/check_web_steps.py bootstrap/target/debug/mncs web
+a83f649:.github/workflows/gen10-backends.yml:347:        run: python3 compiler/bootstrap/gen10/check_web_bounds.py bootstrap/target/debug/mncs web
+a83f649:.github/workflows/gen10-backends.yml:349:        run: python3 compiler/bootstrap/gen10/check_digit_window.py bootstrap/target/debug/mncs web
+a83f649:.github/workflows/gen10-backends.yml:351:        run: python3 compiler/bootstrap/gen10/check_pipe_capacity.py bootstrap/target/debug/mncs web
+a83f649:.github/workflows/gen10-backends.yml:353:        run: python3 compiler/bootstrap/gen10/check_writer_capacity.py bootstrap/target/debug/mncs stdlib
+a83f649:.github/workflows/gen10-backends.yml:356:          python3 compiler/bootstrap/gen10/check_web_selections.py bootstrap/target/debug/mncs web \
+a83f649:.github/workflows/gen10-backends.yml:358:          python3 compiler/bootstrap/gen10/check_selection_objects.py selections.json selection-objects
+a83f649:.github/workflows/gen10-backends.yml:368:          python3 compiler/bootstrap/gen10/check_tcp_exchange.py \
+a83f649:.github/workflows/gen10-backends.yml:372:          python3 compiler/bootstrap/gen10/check_doctor_views.py \
+a83f649:.github/workflows/gen10-leases.yml:6:      - 'tools/fs_runtime/tree.c'
+a83f649:.github/workflows/gen10-leases.yml:7:      - 'tools/fs_runtime/check_tree.sh'
+a83f649:.github/workflows/gen10-leases.yml:8:      - 'tools/fs_runtime/check_lease.py'
+a83f649:.github/workflows/gen10-leases.yml:9:      - 'tools/process_runtime/worker.c'
+a83f649:.github/workflows/gen10-leases.yml:21:      - run: bash tools/fs_runtime/check_tree.sh
+a83f649:.github/workflows/gen10-leases.yml:22:      - run: python3 -B tools/fs_runtime/check_lease.py
+a83f649:.github/workflows/gen10-lineage.yml:6:      - 'tools/gen9.py'
+a83f649:.github/workflows/gen10-lineage.yml:7:      - 'tools/check_live_pressures.py'
+a83f649:.github/workflows/gen10-lineage.yml:8:      - 'tools/check_compiler_pressures.py'
+a83f649:.github/workflows/gen10-lineage.yml:10:      - 'tools/check_profile_capacity.py'
+a83f649:.github/workflows/gen10-lineage.yml:11:      - 'tools/check_session_projection.py'
+a83f649:.github/workflows/gen10-lineage.yml:19:      - 'tools/test_live_pressures.py'
+a83f649:.github/workflows/gen10-lineage.yml:20:      - 'tools/gen9_discovery.py'
+a83f649:.github/workflows/gen10-lineage.yml:21:      - 'tools/bootstrap_gen9.py'
+a83f649:.github/workflows/gen10-lineage.yml:22:      - 'tools/rebuild_artifact_tables.py'
+a83f649:.github/workflows/gen10-lineage.yml:23:      - 'tools/bootstrap_gen10.py'
+a83f649:.github/workflows/gen10-lineage.yml:24:      - 'tools/check_cold_construction.sh'
+a83f649:.github/workflows/gen10-lineage.yml:25:      - 'tools/check_cold_ranges.sh'
+a83f649:.github/workflows/gen10-lineage.yml:26:      - 'tools/build_cold_ranges.py'
+a83f649:.github/workflows/gen10-lineage.yml:30:      - 'tools/check_cold_provider.py'
+a83f649:.github/workflows/gen10-lineage.yml:38:      - 'tools/bootstrap_sources.py'
+a83f649:.github/workflows/gen10-lineage.yml:39:      - 'tools/rebuild_gen9.py'
+a83f649:.github/workflows/gen10-lineage.yml:43:      - 'tools/mncs_c11_backend.py'
+a83f649:.github/workflows/gen10-lineage.yml:44:      - 'tools/native_vm_artifact.py'
+a83f649:.github/workflows/gen10-lineage.yml:50:      - 'tools/link_source_object.sh'
+a83f649:.github/workflows/gen10-lineage.yml:51:      - 'tools/rebuild_source_export.sh'
+a83f649:.github/workflows/gen10-lineage.yml:52:      - 'tools/native_image/link_standalone.sh'
+a83f649:.github/workflows/gen10-lineage.yml:53:      - 'tools/build_full_image.py'
+a83f649:.github/workflows/gen10-lineage.yml:60:      - 'tools/source_files.c'
+a83f649:.github/workflows/gen10-lineage.yml:61:      - 'tools/compile_sources.sh'
+a83f649:.github/workflows/gen10-lineage.yml:65:      - 'tools/check_provider_stack.py'
+a83f649:.github/workflows/gen10-lineage.yml:67:      - 'tools/build_binary32.py'
+a83f649:.github/workflows/gen10-lineage.yml:68:      - 'tools/check_binary32.py'
+a83f649:.github/workflows/gen10-lineage.yml:70:      - 'tools/native_image/check_binary32.py'
+a83f649:.github/workflows/gen10-lineage.yml:71:      - 'tools/native_image/check_binary32_literals.py'
+a83f649:.github/workflows/gen10-lineage.yml:72:      - 'tools/native_image/check_binary32_powers.py'
+a83f649:.github/workflows/gen10-lineage.yml:73:      - 'tools/native_image/check_binary32_intervals.py'
+a83f649:.github/workflows/gen10-lineage.yml:74:      - 'tools/native_image/check_binary32_chains.py'
+a83f649:.github/workflows/gen10-lineage.yml:75:      - 'tools/native_image/check_binary32_predicates.py'
+a83f649:.github/workflows/gen10-lineage.yml:76:      - 'tools/native_image/check_binary32_signed.py'
+a83f649:.github/workflows/gen10-lineage.yml:77:      - 'tools/native_image/product_cases.py'
+a83f649:.github/workflows/gen10-lineage.yml:78:      - 'tools/native_image/order_cases.py'
+a83f649:.github/workflows/gen10-lineage.yml:79:      - 'tools/native_image/difference_cases.py'
+a83f649:.github/workflows/gen10-lineage.yml:80:      - 'tools/native_image/pair_cases.py'
+a83f649:.github/workflows/gen10-lineage.yml:84:      - 'tools/native_image/check_binary64_project.py'
+a83f649:.github/workflows/gen10-lineage.yml:85:      - 'tools/native_image/check_binary64.py'
+a83f649:.github/workflows/gen10-lineage.yml:90:      - 'tools/native_image/check_returns.py'
+a83f649:.github/workflows/gen10-lineage.yml:91:      - 'tools/native_image/link_standalone.sh'
+a83f649:.github/workflows/gen10-lineage.yml:94:      - 'tools/native_image/check_ranges.py'
+a83f649:.github/workflows/gen10-lineage.yml:99:      - 'tools/check_transport_renewal.sh'
+a83f649:.github/workflows/gen10-lineage.yml:108:      - 'tools/rebuild_decimal.py'
+a83f649:.github/workflows/gen10-lineage.yml:111:      - 'tools/check_digest_store.py'
+a83f649:.github/workflows/gen10-lineage.yml:112:      - 'tools/test_digest_store.py'
+a83f649:.github/workflows/gen10-lineage.yml:113:      - 'tools/test_self_rebuild.py'
+a83f649:.github/workflows/gen10-lineage.yml:115:      - 'tools/process_runtime/four.c'
+a83f649:.github/workflows/gen10-lineage.yml:116:      - 'tools/process_runtime/check_paged_live.py'
+a83f649:.github/workflows/gen10-lineage.yml:119:      - 'tools/test_vm_test_digest_app.py'
+a83f649:.github/workflows/gen10-lineage.yml:120:      - 'tools/native_app_vm_runner.rs'
+a83f649:.github/workflows/gen10-lineage.yml:121:      - 'tools/test_gen9_transport.py'
+a83f649:.github/workflows/gen10-retention.yml:7:      - 'tools/check_dual_cranelift.py'
+a83f649:.github/workflows/gen10-retention.yml:8:      - 'tools/probe_paths.py'
+a83f649:.github/workflows/gen10-retention.yml:51:            python3 tools/check_dual_cranelift.py tools/stage0-probe/target/release/mncs-compiler-stage0-probe ../stdlib/library "$mode"
+a83f649:.github/workflows/gen10-store.yml:11:      - 'tools/check_file_mutation.py'
+a83f649:.github/workflows/gen10-store.yml:12:      - 'tools/check_store_publication.py'
+a83f649:.github/workflows/gen10-store.yml:13:      - 'bootstrap/gen10/apply-unix.sh'
+a83f649:.github/workflows/gen10-store.yml:42:          bash ../compiler/bootstrap/gen10/apply-unix.sh
+a83f649:.github/workflows/gen10-store.yml:47:        run: python3 compiler/tools/check_store_publication.py bootstrap/target/debug/mncs "$PWD/platform/src"
+a83f649:.github/workflows/gen10-store.yml:49:        run: python3 compiler/tools/check_file_mutation.py bootstrap/target/debug/mncs
+a83f649:.github/workflows/windows-installer.yml:6:      - 'bootstrap/gen10/install-windows.ps1'
+a83f649:.github/workflows/windows-installer.yml:23:          $installer=Resolve-Path 'bootstrap/gen10/install-windows.ps1'
+a83f649:.github/workflows/windows-publication.yml:124:        run: python ../compiler/bootstrap/gen10/check_file_sync.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:128:        run: python ../compiler/bootstrap/gen10/check_windows_terminal.py target/debug/mncs.exe ../mncs-stdlib/library
+a83f649:.github/workflows/windows-publication.yml:131:        run: python ../compiler/bootstrap/gen10/check_inventory_closure.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:134:        run: python ../compiler/bootstrap/gen10/check_test_receipt.py target/debug/mncs.exe ../mncs-test/native ../mncs-stdlib/library
+a83f649:.github/workflows/windows-publication.yml:137:        run: python ../compiler/bootstrap/gen10/check_decoder.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:140:        run: python ../compiler/bootstrap/gen10/check_signed_ranges.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:143:        run: python ../compiler/bootstrap/gen10/check_bit_ranges.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:146:        run: python ../compiler/bootstrap/gen10/check_static_proofs.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:149:        run: python ../compiler/bootstrap/gen10/check_module_constants.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:152:        run: python ../compiler/bootstrap/gen10/check_finite_default.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:155:        run: python ../compiler/bootstrap/gen10/check_proof_joins.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:158:        run: python ../compiler/bootstrap/gen10/check_interval_cases.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:161:        run: python ../compiler/bootstrap/gen10/check_aggregate_indices.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:164:        run: python ../compiler/bootstrap/gen10/check_literal_ranges.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:167:        run: python ../compiler/bootstrap/gen10/check_loop_bounds.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:170:        run: python ../compiler/bootstrap/gen10/check_counted_ranges.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:173:        run: python ../compiler/bootstrap/gen10/check_region_ranges.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:176:        run: python ../compiler/bootstrap/gen10/check_guarded_ranges.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:179:        run: python ../compiler/bootstrap/gen10/check_wasm_digest.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:182:        run: python ../compiler/bootstrap/gen10/check_finite_guards.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:185:        run: python ../compiler/bootstrap/gen10/check_branch_ranges.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:188:        run: python ../compiler/bootstrap/gen10/check_finite_recurrences.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:191:        run: python ../compiler/bootstrap/gen10/check_chain.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:194:        run: python ../compiler/bootstrap/gen10/check_guarded_loops.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:197:        run: python ../compiler/bootstrap/gen10/check_transforms.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:200:        run: python ../compiler/bootstrap/gen10/check_products.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:203:        run: python ../compiler/bootstrap/gen10/check_guarded_sequences.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:206:        run: python ../compiler/bootstrap/gen10/check_view_spans.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:209:        run: python ../compiler/bootstrap/gen10/check_access_success.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:212:        run: python ../compiler/bootstrap/gen10/check_guard_audit.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:216:          python ../compiler/bootstrap/gen10/check_nested.py target/debug/mncs.exe
+a83f649:.github/workflows/windows-publication.yml:218:          python ../compiler/bootstrap/gen10/check_chain.py target/debug/mncs.exe crossing
+a83f649:.github/workflows/windows-publication.yml:224:          python ../compiler/bootstrap/gen10/check_application_stdin.py target/debug/mncs.exe ../mncs-stdlib/library
+a83f649:.github/workflows/windows-publication.yml:227:        run: python ../compiler/bootstrap/gen10/verify.py ../bootstrap/target/debug/mncs.exe
+a83f649:.mncs/verification-obligations.json:24:        "tools/test_frontend.py"
+a83f649:.mncs/verification-obligations.json:29:        "entrypoint": "python3 tools/test_frontend.py",
+a83f649:.mncs/verification-obligations.json:32:          "tools/test_frontend.py"
+a83f649:.mncs/verification-obligations.json:69:        "tools/test_segment.py"
+a83f649:.mncs/verification-obligations.json:74:        "entrypoint": "python3 tools/test_segment.py",
+a83f649:.mncs/verification-obligations.json:77:          "tools/test_segment.py"
+a83f649:.mncs/verification-obligations.json:119:        "tools/test_decl.py",
+a83f649:.mncs/verification-obligations.json:120:        "tools/test_vm_decl_up_to_window.py",
+a83f649:.mncs/verification-obligations.json:126:        "entrypoint": "python3 tools/test_decl.py",
+a83f649:.mncs/verification-obligations.json:129:          "tools/test_decl.py"
+a83f649:.mncs/verification-obligations.json:171:        "tools/test_sem.py",
+a83f649:.mncs/verification-obligations.json:177:        "entrypoint": "python3 tools/test_sem.py",
+a83f649:.mncs/verification-obligations.json:180:          "tools/test_sem.py"
+a83f649:.mncs/verification-obligations.json:223:        "tools/test_flow.py",
+a83f649:.mncs/verification-obligations.json:229:        "entrypoint": "python3 tools/test_flow.py",
+a83f649:.mncs/verification-obligations.json:232:          "tools/test_flow.py"
+a83f649:.mncs/verification-obligations.json:272:        "tools/test_project.py",
+a83f649:.mncs/verification-obligations.json:273:        "tools/stage0-probe/src/main.rs",
+a83f649:.mncs/verification-obligations.json:281:        "entrypoint": "python3 tools/test_project.py resolution",
+a83f649:.mncs/verification-obligations.json:284:          "tools/test_project.py",
+a83f649:.mncs/verification-obligations.json:327:        "tools/test_project.py",
+a83f649:.mncs/verification-obligations.json:328:        "tools/stage0-probe/src/main.rs",
+a83f649:.mncs/verification-obligations.json:336:        "entrypoint": "python3 tools/test_project.py match-ssa",
+a83f649:.mncs/verification-obligations.json:339:          "tools/test_project.py",
+a83f649:.mncs/verification-obligations.json:380:        "tools/test_project.py",
+a83f649:.mncs/verification-obligations.json:381:        "tools/stage0-probe/src/main.rs",
+a83f649:.mncs/verification-obligations.json:389:        "entrypoint": "python3 tools/test_project.py imported-identity",
+a83f649:.mncs/verification-obligations.json:392:          "tools/test_project.py",
+a83f649:.mncs/verification-obligations.json:435:        "tools/test_project.py",
+a83f649:.mncs/verification-obligations.json:436:        "tools/stage0-probe/src/main.rs",
+a83f649:.mncs/verification-obligations.json:444:        "entrypoint": "python3 tools/test_project.py operations",
+a83f649:.mncs/verification-obligations.json:447:          "tools/test_project.py",
+a83f649:.mncs/verification-obligations.json:490:        "tools/test_project.py",
+a83f649:.mncs/verification-obligations.json:491:        "tools/stage0-probe/src/main.rs",
+a83f649:.mncs/verification-obligations.json:499:        "entrypoint": "python3 tools/test_project.py",
+a83f649:.mncs/verification-obligations.json:502:          "tools/test_project.py"
+a83f649:.mncs/verification-obligations.json:551:        "tools/test_cp0001.py",
+a83f649:.mncs/verification-obligations.json:552:        "tools/stage0-probe/src/main.rs",
+a83f649:.mncs/verification-obligations.json:560:        "entrypoint": "python3 tools/test_cp0001.py",
+a83f649:.mncs/verification-obligations.json:563:          "tools/test_cp0001.py"
+a83f649:.mncs/verification-obligations.json:599:        "tools/test_pressure.py",
+a83f649:.mncs/verification-obligations.json:605:        "entrypoint": "python3 tools/test_pressure.py",
+a83f649:.mncs/verification-obligations.json:608:          "tools/test_pressure.py"
+a83f649:.mncs/verification-obligations.json:650:        "tools/revalidate_profile_surface.py",
+a83f649:.mncs/verification-obligations.json:656:        "entrypoint": "python3 tools/revalidate_profile_surface.py",
+a83f649:.mncs/verification-obligations.json:659:          "tools/revalidate_profile_surface.py"
+a83f649:.mncs/verification-obligations.json:696:        "tools/revalidate_compile_cost.py",
+a83f649:.mncs/verification-obligations.json:702:        "entrypoint": "python3 tools/revalidate_compile_cost.py",
+a83f649:.mncs/verification-obligations.json:705:          "tools/revalidate_compile_cost.py"
+a83f649:.mncs/verification-obligations.json:738:        "tools/bootstrap.sh",
+a83f649:.mncs/verification-obligations.json:740:        "tools/stage0-probe/src/main.rs"
+a83f649:.mncs/verification-obligations.json:745:        "entrypoint": "bash tools/bootstrap.sh --stage0-reference",
+a83f649:.mncs/verification-obligations.json:748:          "tools/bootstrap.sh",
+a83f649:.mncs/verification-obligations.json:787:        "tools/test_imported_nominal_ssa.py",
+a83f649:.mncs/verification-obligations.json:788:        "tools/test_vm_project_imported_flow_ssa.py",
+a83f649:.mncs/verification-obligations.json:794:        "entrypoint": "python3 tools/test_imported_nominal_ssa.py",
+a83f649:.mncs/verification-obligations.json:797:          "tools/test_imported_nominal_ssa.py"
+a83f649:.mncs/verification-obligations.json:836:        "tools/application_build_provider.py",
+a83f649:.mncs/verification-obligations.json:837:        "tools/test_application_build_provider.py",
+a83f649:.mncs/verification-obligations.json:838:        "tools/test_vm_native_application_batch.py",
+a83f649:.mncs/verification-obligations.json:839:        "tools/test_vm_native_application.py",
+a83f649:.mncs/verification-obligations.json:840:        "tools/test_native_application_incremental.py",
+a83f649:.mncs/verification-obligations.json:841:        "tools/stage0-probe/src/main.rs",
+a83f649:.mncs/verification-obligations.json:844:        "tools/vm_emit.rs",
+a83f649:.mncs/verification-obligations.json:847:        "tools/stage0-probe/src/application.rs"
+a83f649:.mncs/verification-obligations.json:852:        "entrypoint": "python3 tools/test_application_build_provider.py",
+a83f649:.mncs/verification-obligations.json:855:          "tools/test_application_build_provider.py"
+a83f649:.mncs/verification-obligations.json:898:        "tools/stage0-probe/src/application.rs",
+a83f649:.mncs/verification-obligations.json:899:        "tools/test_vm_native_application.py",
+a83f649:.mncs/verification-obligations.json:900:        "tools/vm_emit.rs",
+a83f649:.mncs/verification-obligations.json:906:        "entrypoint": "python3 tools/test_vm_native_application.py",
+a83f649:.mncs/verification-obligations.json:909:          "tools/test_vm_native_application.py"
+a83f649:.mncs/verification-obligations.json:952:        "tools/stage0-probe/src/application.rs",
+a83f649:.mncs/verification-obligations.json:953:        "tools/test_native_application_incremental.py",
+a83f649:.mncs/verification-obligations.json:954:        "tools/test_vm_native_application.py",
+a83f649:.mncs/verification-obligations.json:956:        "tools/vm_emit.rs"
+a83f649:.mncs/verification-obligations.json:961:        "entrypoint": "python3 tools/test_native_application_incremental.py",
+a83f649:.mncs/verification-obligations.json:964:          "tools/test_native_application_incremental.py"
+a83f649:.mncs/verification-obligations.json:1012:        "tools/backend_policy.py",
+a83f649:.mncs/verification-obligations.json:1013:        "tools/test_frontend.py",
+a83f649:.mncs/verification-obligations.json:1014:        "tools/test_vm_emit.py",
+a83f649:.mncs/verification-obligations.json:1015:        "tools/test_vm_segment.py",
+a83f649:.mncs/verification-obligations.json:1016:        "tools/test_vm_native_application.py",
+a83f649:.mncs/verification-obligations.json:1017:        "tools/test_vm_parser_frontier.py"
+a83f649:.mncs/verification-obligations.json:1022:        "entrypoint": "python3 tools/test_vm_parser_frontier.py",
+a83f649:.mncs/verification-obligations.json:1025:          "tools/test_vm_parser_frontier.py"
+a83f649:.mncs/verification-obligations.json:1073:        "tools/backend_policy.py",
+a83f649:.mncs/verification-obligations.json:1074:        "tools/test_frontend.py",
+a83f649:.mncs/verification-obligations.json:1075:        "tools/test_vm_emit.py",
+a83f649:.mncs/verification-obligations.json:1076:        "tools/test_vm_segment.py",
+a83f649:.mncs/verification-obligations.json:1077:        "tools/test_vm_native_application.py",
+a83f649:.mncs/verification-obligations.json:1078:        "tools/test_vm_parser_frontier.py",
+a83f649:.mncs/verification-obligations.json:1079:        "tools/test_vm_parser_global_frontier.py"
+a83f649:.mncs/verification-obligations.json:1084:        "entrypoint": "python3 tools/test_vm_parser_global_frontier.py",
+a83f649:.mncs/verification-obligations.json:1087:          "tools/test_vm_parser_global_frontier.py"
+a83f649:.mncs/verification-obligations.json:1135:        "tools/backend_policy.py",
+a83f649:.mncs/verification-obligations.json:1136:        "tools/test_frontend.py",
+a83f649:.mncs/verification-obligations.json:1137:        "tools/test_vm_emit.py",
+a83f649:.mncs/verification-obligations.json:1138:        "tools/test_vm_segment.py",
+a83f649:.mncs/verification-obligations.json:1139:        "tools/test_vm_native_application.py",
+a83f649:.mncs/verification-obligations.json:1140:        "tools/test_vm_parser_module_frontier.py",
+a83f649:.mncs/verification-obligations.json:1141:        "tools/test_vm_parser_global_frontier.py"
+a83f649:.mncs/verification-obligations.json:1146:        "entrypoint": "python3 tools/test_vm_parser_module_frontier.py --ephemeral-output",
+a83f649:.mncs/verification-obligations.json:1149:          "tools/test_vm_parser_module_frontier.py",
+a83f649:.mncs/verification-obligations.json:1198:        "tools/backend_policy.py",
+a83f649:.mncs/verification-obligations.json:1199:        "tools/test_segment.py",
+a83f649:.mncs/verification-obligations.json:1200:        "tools/test_vm_segment.py",
+a83f649:.mncs/verification-obligations.json:1201:        "tools/test_vm_emit.py",
+a83f649:.mncs/verification-obligations.json:1202:        "tools/test_vm_native_application.py",
+a83f649:.mncs/verification-obligations.json:1203:        "tools/test_vm_global_segment_frontier.py"
+a83f649:.mncs/verification-obligations.json:1208:        "entrypoint": "python3 tools/test_vm_global_segment_frontier.py",
+a83f649:.mncs/verification-obligations.json:1211:          "tools/test_vm_global_segment_frontier.py"
+a83f649:.mncs/verification-obligations.json:1256:        "tools/stage0-probe/src/application.rs",
+a83f649:.mncs/verification-obligations.json:1259:        "tools/test_vm_native_digest_batch.py",
+a83f649:.mncs/verification-obligations.json:1260:        "tools/test_vm_test_digest_app.py",
+a83f649:.mncs/verification-obligations.json:1261:        "tools/test_vm_native_application.py",
+a83f649:.mncs/verification-obligations.json:1262:        "tools/vm_emit.rs"
+a83f649:.mncs/verification-obligations.json:1267:        "entrypoint": "python3 tools/test_vm_native_digest_batch.py",
+a83f649:.mncs/verification-obligations.json:1270:          "tools/test_vm_native_digest_batch.py"
+a83f649:.mncs/verification-obligations.json:1319:        "tools/test_sem.py",
+a83f649:.mncs/verification-obligations.json:1320:        "tools/test_vm_decl_proof_frontier.py",
+a83f649:.mncs/verification-obligations.json:1321:        "tools/test_vm_emit.py",
+a83f649:.mncs/verification-obligations.json:1322:        "tools/test_vm_segment.py",
+a83f649:.mncs/verification-obligations.json:1323:        "tools/vm_emit.rs",
+a83f649:.mncs/verification-obligations.json:1329:        "entrypoint": "python3 tools/test_vm_decl_proof_frontier.py",
+a83f649:.mncs/verification-obligations.json:1332:          "tools/test_vm_decl_proof_frontier.py"
+a83f649:.mncs/verification-obligations.json:1381:        "tools/test_flow.py",
+a83f649:.mncs/verification-obligations.json:1382:        "tools/test_vm_flow_proven_frontier.py",
+a83f649:.mncs/verification-obligations.json:1383:        "tools/test_vm_emit.py",
+a83f649:.mncs/verification-obligations.json:1384:        "tools/test_vm_segment.py",
+a83f649:.mncs/verification-obligations.json:1385:        "tools/vm_emit.rs",
+a83f649:.mncs/verification-obligations.json:1391:        "entrypoint": "python3 tools/test_vm_flow_proven_frontier.py",
+a83f649:.mncs/verification-obligations.json:1394:          "tools/test_vm_flow_proven_frontier.py"
+a83f649:.mncs/verification-obligations.json:1445:        "tools/test_flow.py",
+a83f649:.mncs/verification-obligations.json:1446:        "tools/test_vm_flow_ssa_frontier.py",
+a83f649:.mncs/verification-obligations.json:1447:        "tools/test_vm_emit.py",
+a83f649:.mncs/verification-obligations.json:1448:        "tools/test_vm_segment.py",
+a83f649:.mncs/verification-obligations.json:1449:        "tools/vm_emit.rs",
+a83f649:.mncs/verification-obligations.json:1455:        "entrypoint": "python3 tools/test_vm_flow_ssa_frontier.py",
+a83f649:.mncs/verification-obligations.json:1458:          "tools/test_vm_flow_ssa_frontier.py"
+a83f649:.mncs/verification-obligations.json:1509:        "tools/test_project.py",
+a83f649:.mncs/verification-obligations.json:1510:        "tools/stage0-probe/src/application.rs",
+a83f649:.mncs/verification-obligations.json:1511:        "tools/stage0-probe/src/main.rs",
+a83f649:.mncs/verification-obligations.json:1512:        "tools/test_vm_project_imported_flow_ssa.py",
+a83f649:.mncs/verification-obligations.json:1513:        "tools/test_vm_emit.py",
+a83f649:.mncs/verification-obligations.json:1514:        "tools/test_vm_segment.py",
+a83f649:.mncs/verification-obligations.json:1515:        "tools/vm_emit.rs",
+a83f649:.mncs/verification-obligations.json:1521:        "entrypoint": "python3 tools/test_vm_project_imported_flow_ssa.py",
+a83f649:.mncs/verification-obligations.json:1524:          "tools/test_vm_project_imported_flow_ssa.py"
+a83f649:.mncs/verification-obligations.json:1570:        "tools/stage0-probe/src/application.rs",
+a83f649:.mncs/verification-obligations.json:1571:        "tools/stage0-probe/src/main.rs",
+a83f649:.mncs/verification-obligations.json:1574:        "tools/test_vm_test_digest_app.py",
+a83f649:.mncs/verification-obligations.json:1575:        "tools/test_vm_native_application.py",
+a83f649:.mncs/verification-obligations.json:1576:        "tools/native_app_vm_runner.rs",
+a83f649:.mncs/verification-obligations.json:1577:        "tools/vm_emit.rs"
+a83f649:.mncs/verification-obligations.json:1582:        "entrypoint": "python3 tools/test_vm_test_digest_app.py",
+a83f649:.mncs/verification-obligations.json:1585:          "tools/test_vm_test_digest_app.py"
+a83f649:.mncs/verification-obligations.json:1638:        "tools/stage0-probe/src/application.rs",
+a83f649:.mncs/verification-obligations.json:1639:        "tools/stage0-probe/src/main.rs",
+a83f649:.mncs/verification-obligations.json:1642:        "tools/test_vm_test_digest_app.py",
+a83f649:.mncs/verification-obligations.json:1643:        "tools/test_vm_native_application.py",
+a83f649:.mncs/verification-obligations.json:1644:        "tools/native_app_vm_runner.rs",
+a83f649:.mncs/verification-obligations.json:1645:        "tools/vm_emit.rs",
+a83f649:.mncs/verification-obligations.json:1651:        "entrypoint": "python3 tools/test_vm_test_digest_app.py",
+a83f649:.mncs/verification-obligations.json:1654:          "tools/test_vm_test_digest_app.py"
+a83f649:.mncs/verification-obligations.json:1715:        "tools/stage0-probe/src/application.rs",
+a83f649:.mncs/verification-obligations.json:1716:        "tools/stage0-probe/src/main.rs",
+a83f649:.mncs/verification-obligations.json:1717:        "tools/test_vm_project_imported_flow_ssa.py",
+a83f649:.mncs/verification-obligations.json:1718:        "tools/test_vm_project_imported_ssa_incremental.py",
+a83f649:.mncs/verification-obligations.json:1719:        "tools/test_vm_emit.py",
+a83f649:.mncs/verification-obligations.json:1720:        "tools/test_vm_segment.py",
+a83f649:.mncs/verification-obligations.json:1721:        "tools/vm_emit.rs",
+a83f649:.mncs/verification-obligations.json:1728:        "entrypoint": "python3 tools/test_vm_project_imported_ssa_incremental.py",
+a83f649:.mncs/verification-obligations.json:1731:          "tools/test_vm_project_imported_ssa_incremental.py"
+a83f649:.mncs/verification-obligations.json:1780:        "tools/stage0-probe/src/application.rs",
+a83f649:.mncs/verification-obligations.json:1781:        "tools/stage0-probe/src/main.rs",
+a83f649:.mncs/verification-obligations.json:1782:        "tools/test_vm_project_imported_flow_ssa.py",
+a83f649:.mncs/verification-obligations.json:1783:        "tools/test_vm_application_cache_imported_nominal.py",
+a83f649:.mncs/verification-obligations.json:1784:        "tools/test_vm_emit.py",
+a83f649:.mncs/verification-obligations.json:1785:        "tools/test_vm_segment.py",
+a83f649:.mncs/verification-obligations.json:1791:        "entrypoint": "python3 tools/test_vm_application_cache_imported_nominal.py",
+a83f649:.mncs/verification-obligations.json:1794:          "tools/test_vm_application_cache_imported_nominal.py"
+a83f649:.mncs/verification-obligations.json:1834:        "tools/test_project_import_link_capacity.py",
+a83f649:.mncs/verification-obligations.json:1835:        "tools/test_project.py",
+a83f649:.mncs/verification-obligations.json:1836:        "tools/test_project_target_module.py",
+a83f649:.mncs/verification-obligations.json:1837:        "tools/stage0-probe/src/main.rs",
+a83f649:.mncs/verification-obligations.json:1844:        "entrypoint": "python3 tools/test_project_import_link_capacity.py",
+a83f649:.mncs/verification-obligations.json:1847:          "tools/test_project_import_link_capacity.py"
+a83f649:.mncs/verification-obligations.json:1890:        "tools/backend_policy.py",
+a83f649:.mncs/verification-obligations.json:1891:        "tools/test_cp0001.py",
+a83f649:.mncs/verification-obligations.json:1892:        "tools/test_vm_emit.py",
+a83f649:.mncs/verification-obligations.json:1893:        "tools/test_vm_segment.py",
+a83f649:.mncs/verification-obligations.json:1894:        "tools/test_vm_native_application.py",
+a83f649:.mncs/verification-obligations.json:1895:        "tools/test_vm_source_ascii_frontier.py",
+a83f649:.mncs/verification-obligations.json:1901:        "entrypoint": "python3 tools/test_vm_source_ascii_frontier.py --ephemeral-output",
+a83f649:.mncs/verification-obligations.json:1904:          "tools/test_vm_source_ascii_frontier.py",
+a83f649:.mncs/verification-obligations.json:1949:        "tools/backend_policy.py",
+a83f649:.mncs/verification-obligations.json:1950:        "tools/test_cp0001.py",
+a83f649:.mncs/verification-obligations.json:1951:        "tools/test_vm_emit.py",
+a83f649:.mncs/verification-obligations.json:1952:        "tools/test_vm_segment.py",
+a83f649:.mncs/verification-obligations.json:1953:        "tools/test_vm_native_application.py",
+a83f649:.mncs/verification-obligations.json:1954:        "tools/test_vm_source_fingerprint_frontier.py"
+a83f649:.mncs/verification-obligations.json:1959:        "entrypoint": "python3 tools/test_vm_source_fingerprint_frontier.py --ephemeral-output",
+a83f649:.mncs/verification-obligations.json:1962:          "tools/test_vm_source_fingerprint_frontier.py",
+a83f649:.mncs/verification-obligations.json:2009:        "tools/native_app_vm_runner.rs",
+a83f649:.mncs/verification-obligations.json:2010:        "tools/test_vm_native_test_provider_app_boundary.py",
+a83f649:.mncs/verification-obligations.json:2011:        "tools/test_vm_test_digest_app.py",
+a83f649:.mncs/verification-obligations.json:2012:        "tools/test_vm_native_application.py",
+a83f649:.mncs/verification-obligations.json:2013:        "tools/stage0-probe/src/application.rs",
+a83f649:.mncs/verification-obligations.json:2014:        "tools/stage0-probe/src/main.rs",
+a83f649:.mncs/verification-obligations.json:2015:        "tools/vm_emit.rs"
+a83f649:.mncs/verification-obligations.json:2020:        "entrypoint": "python3 tools/test_vm_native_test_provider_app_boundary.py",
+a83f649:.mncs/verification-obligations.json:2023:          "tools/test_vm_native_test_provider_app_boundary.py"
+a83f649:.mncs/verification-obligations.json:2072:        "tools/test_project_diagnostic_locations.py",
+a83f649:.mncs/verification-obligations.json:2073:        "tools/test_project.py",
+a83f649:.mncs/verification-obligations.json:2074:        "tools/probe_paths.py",
+a83f649:.mncs/verification-obligations.json:2075:        "tools/backend_policy.py",
+a83f649:.mncs/verification-obligations.json:2076:        "tools/stage0-probe/src/main.rs",
+a83f649:.mncs/verification-obligations.json:2083:        "entrypoint": "python3 tools/test_project_diagnostic_locations.py",
+a83f649:.mncs/verification-obligations.json:2086:          "tools/test_project_diagnostic_locations.py"
+a83f649:.mncs/verification-obligations.json:2131:        "tools/test_vm_source_line_col_frontier.py",
+a83f649:.mncs/verification-obligations.json:2132:        "tools/test_cp0001.py",
+a83f649:.mncs/verification-obligations.json:2133:        "tools/test_vm_emit.py",
+a83f649:.mncs/verification-obligations.json:2134:        "tools/test_vm_segment.py",
+a83f649:.mncs/verification-obligations.json:2135:        "tools/test_vm_native_application.py",
+a83f649:.mncs/verification-obligations.json:2136:        "tools/vm_emit.rs",
+a83f649:.mncs/verification-obligations.json:2137:        "tools/stage0-probe/src/main.rs",
+a83f649:.mncs/verification-obligations.json:2144:        "entrypoint": "python3 tools/test_vm_source_line_col_frontier.py --ephemeral-output",
+a83f649:.mncs/verification-obligations.json:2147:          "tools/test_vm_source_line_col_frontier.py",
+a83f649:.mncs/verification-obligations.json:2190:        "tools/backend_policy.py",
+a83f649:.mncs/verification-obligations.json:2191:        "tools/test_cp0001.py",
+a83f649:.mncs/verification-obligations.json:2192:        "tools/test_vm_emit.py",
+a83f649:.mncs/verification-obligations.json:2193:        "tools/test_vm_segment.py",
+a83f649:.mncs/verification-obligations.json:2194:        "tools/mncs_source.py",
+a83f649:.mncs/verification-obligations.json:2195:        "tools/test_vm_source_byte_at_global_frontier.py"
+a83f649:.mncs/verification-obligations.json:2200:        "entrypoint": "python3 tools/test_vm_source_byte_at_global_frontier.py --ephemeral-output",
+a83f649:.mncs/verification-obligations.json:2203:          "tools/test_vm_source_byte_at_global_frontier.py",
+a83f649:.mncs/verification-obligations.json:2244:        "tools/backend_policy.py",
+a83f649:.mncs/verification-obligations.json:2245:        "tools/test_backend_policy.py"
+a83f649:.mncs/verification-obligations.json:2250:        "entrypoint": "python3 tools/test_backend_policy.py",
+a83f649:.mncs/verification-obligations.json:2253:          "tools/test_backend_policy.py"
+a83f649:README.md:13:Run `tools/bootstrap.sh` to materialize the Gen 9 executable. This path
+a83f649:README.md:24:Use `tools/bootstrap.sh --stage0-reference` for the pinned probe and
+a83f649:README.md:29:`tools/bootstrap.sh` clears Cargo targets in validated archived Stage-0 source
+a83f649:README.md:35:`tools/bootstrap.sh --retire-archived-targets` performs this upkeep without
+a83f649:README.md:53:tools/bootstrap.sh
+a83f649:README.md:79:`tools/backend_policy.py` keeps typed invocation and the legacy Python
+a83f649:bootstrap/gen10/README.md:51:../compiler/bootstrap/gen10/check-linux.sh ../mncs-stdlib/library
+a83f649:bootstrap/gen10/README.md:83:`python3 bootstrap/gen10/check_media_readiness.py CLI MEDIA STDLIB`.
+a83f649:bootstrap/gen10/README.md:146:python3 ../compiler/bootstrap/gen10/check_application_stdin.py target/release/mncs ../mncs-stdlib/library
+a83f649:bootstrap/gen10/README.md:192:python3 ../compiler/bootstrap/gen10/check_static_proofs.py target/debug/mncs
+a83f649:bootstrap/gen10/README.md:193:python3 ../compiler/bootstrap/gen10/check_proof_joins.py target/debug/mncs
+a83f649:bootstrap/gen10/README.md:194:python3 ../compiler/bootstrap/gen10/check_interval_cases.py target/debug/mncs
+a83f649:bootstrap/gen10/README.md:195:python3 ../compiler/bootstrap/gen10/check_loop_bounds.py target/debug/mncs
+a83f649:bootstrap/gen10/README.md:196:python3 ../compiler/bootstrap/gen10/check_counted_ranges.py target/debug/mncs
+a83f649:bootstrap/gen10/README.md:197:python3 ../compiler/bootstrap/gen10/check_region_ranges.py target/debug/mncs
+a83f649:bootstrap/gen10/README.md:198:python3 ../compiler/bootstrap/gen10/check_guarded_ranges.py target/debug/mncs
+a83f649:bootstrap/gen10/README.md:199:python3 ../compiler/bootstrap/gen10/check_finite_guards.py target/debug/mncs
+a83f649:bootstrap/gen10/README.md:200:python3 ../compiler/bootstrap/gen10/check_branch_ranges.py target/debug/mncs
+a83f649:bootstrap/gen10/README.md:201:python3 ../compiler/bootstrap/gen10/check_finite_recurrences.py target/debug/mncs
+a83f649:bootstrap/gen10/README.md:202:python3 ../compiler/bootstrap/gen10/check_chain.py target/debug/mncs
+a83f649:bootstrap/gen10/README.md:203:python3 ../compiler/bootstrap/gen10/check_guarded_loops.py target/debug/mncs
+a83f649:bootstrap/gen10/README.md:204:python3 ../compiler/bootstrap/gen10/check_transforms.py target/debug/mncs
+a83f649:bootstrap/gen10/README.md:205:python3 ../compiler/bootstrap/gen10/check_products.py target/debug/mncs
+a83f649:bootstrap/gen10/README.md:206:python3 ../compiler/bootstrap/gen10/check_nested.py target/debug/mncs
+a83f649:bootstrap/gen10/README.md:207:python3 ../compiler/bootstrap/gen10/check_chain.py target/debug/mncs crossing
+a83f649:bootstrap/gen10/README.md:286:bootstrap/gen10/build-unix.sh x86_64-unknown-linux-musl /tmp/gen10.tgz
+a83f649:bootstrap/gen10/README.md:566:Run `python3 bootstrap/gen10/check_selected_suffix.py CLI` for 312 cases
+a83f649:bootstrap/gen10/README.md:569:`python3 bootstrap/gen10/check_web_bounds.py CLI WEB` with Web at
+a83f649:bootstrap/gen10/README.md:583:Run `python3 bootstrap/gen10/check_clamped_copy.py CLI` for 80 cases per
+a83f649:bootstrap/gen10/README.md:599:Run `python3 bootstrap/gen10/check_guarded_copy.py CLI` for seven guard
+a83f649:bootstrap/gen10/README.md:643:Run `python3 bootstrap/gen10/check_writer_capacity.py CLI STDLIB` with
+a83f649:bootstrap/gen10/README.md:674:`python3 bootstrap/gen10/check_media_budget.py CLI MEDIA STDLIB` with the
+a83f649:bootstrap/gen10/README.md:714:Run `python3 bootstrap/gen10/check_guard_audit.py CLI` to compare obligation
+a83f649:bootstrap/gen10/README.md:863:bash ../compiler/bootstrap/gen10/apply-unix.sh
+a83f649:bootstrap/gen10/README.md:883:Run `bash ../compiler/bootstrap/gen10/check-cold-cache.sh` from the patched
+a83f649:bootstrap/gen10/README.md:939:python3 bootstrap/gen10/check_finite_wire.py mncs-gen10 \
+a83f649:bootstrap/gen10/README.md:1060:Run `python3 bootstrap/gen10/check_llvm_selections.py MNCS LIFECYCLE`
+a83f649:bootstrap/gen10/README.md:1075:Run `python3 bootstrap/gen10/check_web_selections.py MNCS WEB LIFECYCLE`
+a83f649:bootstrap/gen10/README.md:1113:python3 bootstrap/gen10/check_literal_ranges.py mncs ../mncs-web/repro/literal-left-coercion.mncs
+a83f649:bootstrap/gen10/README.md:1126:`python3 bootstrap/gen10/check_aggregate_indices.py mncs` checks the
+a83f649:bootstrap/gen10/README.md:1154:python3 bootstrap/gen10/check_web_steps.py mncs ../mncs-web
+a83f649:bootstrap/gen10/README.md:1164:python3 bootstrap/gen10/check_import_steps.py mncs
+a83f649:bootstrap/gen10/README.md:1243:python3 bootstrap/gen10/check_pressure_steps.py mncs \
+a83f649:bootstrap/gen10/README.md:1255:Run `python3 bootstrap/gen10/check_iteration_steps.py MNCS LIFECYCLE`
+a83f649:bootstrap/gen10/README.md:1300:`python3 bootstrap/gen10/check_sequence_steps.py MNCS LIFECYCLE` whenever
+a83f649:bootstrap/gen10/README.md:1331:Run `python3 bootstrap/gen10/check_doctor_views.py MNCS DOCTOR STDLIB COMMONS`
+a83f649:bootstrap/gen10/README.md:1385:Run `python3 bootstrap/gen10/check_tcp_exchange.py /path/to/mncs /path/to/mncs-web /path/to/mncs-stdlib`
+a83f649:bootstrap/gen10/README.md:1417:Run `python3 bootstrap/gen10/check_terminal.py /path/to/mncs /path/to/mncs-stdlib`
+a83f649:bootstrap/gen10/README.md:1424:`bash /path/to/mncs-compiler/bootstrap/gen10/check_verified_reuse.sh`.
+a83f649:bootstrap/gen10/README.md:1441:python3 bootstrap/gen10/check_process_input.py /path/to/mncs ../mncs-stdlib/library
+a83f649:bootstrap/gen10/README.md:1471:python bootstrap/gen10/check_windows_terminal.py (Get-Command mncs-gen10).Source $env:MNCS_LIBRARY_PATH
+a83f649:bootstrap/gen10/README.md:1489:bash bootstrap/gen10/check-live-slots.sh "$prefix"
+a83f649:bootstrap/gen10/README.md:1490:bash bootstrap/gen10/check-rounds.sh "$prefix/bin/mncs-gen10" "$library" stream
+a83f649:bootstrap/gen10/README.md:1568:bash bootstrap/gen10/check-interactive.sh "$prefix/bin/mncs-gen10" "$library"
+a83f649:bootstrap/gen10/README.md:1589:python3 bootstrap/gen10/check_float_vectors.py /path/to/mncs /path/to/mncs-numerics/repros/P-010-float-vectors/repro.mncs
+a83f649:bootstrap/gen10/README.md:1661:python3 tools/check_library_priority.py "$CLI" ../mncs-environment ../mncs-stdlib
+a83f649:bootstrap/gen10/README.md:1695:python3 bootstrap/gen10/check_grid.py /path/to/mncs
+a83f649:bootstrap/gen10/README.md:1720:python3 bootstrap/gen10/check_generic_span.py /path/to/mncs /path/to/mncs-numerics
+a83f649:bootstrap/gen10/README.md:1739:python3 bootstrap/gen10/check_generic_index.py /path/to/mncs /path/to/mncs-numerics
+a83f649:bootstrap/gen10/README.md:1765:Run `python3 bootstrap/gen10/check_normalization.py /path/to/mncs` for
+a83f649:bootstrap/gen10/README.md:1806:python3 bootstrap/gen10/check_binary64_math.py /path/to/mncs /path/to/mncs-numerics/repros/P-017-exp-log-absence/repro.mncs
+a83f649:bootstrap/gen10/README.md:1818:python3 bootstrap/gen10/check_intrinsic_success.py /path/to/mncs
+a83f649:bootstrap/gen10/README.md:1836:python3 bootstrap/gen10/check_binary64_power.py /path/to/mncs
+a83f649:bootstrap/gen10/README.md:1837:python3 tools/check_math_surface.py /path/to/mncs | diff -u evidence/gen10-native/math-surface.json -
+a83f649:bootstrap/gen10/README.md:1847:`python3 bootstrap/gen10/check_view_inference.py /path/to/mncs /path/to/mncs-numerics`.
+a83f649:bootstrap/gen10/README.md:1866:Run `python3 bootstrap/gen10/check_converted_divisor.py CLI` to compare
+a83f649:bootstrap/gen10/README.md:1939:Run `python3 bootstrap/gen10/check_literal_dimensions.py /path/to/mncs /path/to/mncs-numerics`
+a83f649:bootstrap/gen10/README.md:1958:python3 bootstrap/gen10/check_prefix_view.py /path/to/mncs /path/to/mncs-numerics
+a83f649:bootstrap/gen10/README.md:1968:python3 bootstrap/gen10/check_family_views.py /path/to/mncs /path/to/mncs-store /path/to/mncs-web
+a83f649:bootstrap/gen10/README.md:2079:`python3 bootstrap/gen10/check_wasm_digest.py /path/to/mncs --object`
+a83f649:bootstrap/gen10/README.md:2103:Run `python3 bootstrap/gen10/check_wasm_digest.py /path/to/mncs --native`
+a83f649:bootstrap/gen10/README.md:2128:Run `python3 bootstrap/gen10/check_wasm_digest.py /path/to/mncs` to check
+a83f649:bootstrap/gen10/README.md:2148:bash bootstrap/gen10/check_index_admission.sh /path/to/baseline/mncs /path/to/candidate/mncs /path/to/projects 1
+a83f649:bootstrap/gen10/README.md:2149:bash bootstrap/gen10/check_index_admission.sh /path/to/baseline/mncs /path/to/candidate/mncs /path/to/projects 4
+a83f649:bootstrap/gen10/README.md:2247:Run `python3 bootstrap/gen10/check_pipe_capacity.py CLI WEB` with a Web
+a83f649:bootstrap/gen10/README.md:2263:Run `python3 bootstrap/gen10/check_digit_window.py CLI WEB` against the
+a83f649:bootstrap/gen10/README.md:2285:Run `python3 bootstrap/gen10/check_paired_lengths.py CLI` to compare the
+a83f649:bootstrap/gen10/README.md:2289:Run `python3 bootstrap/gen10/check_empty_reductions.py CLI NUMERICS`
+a83f649:bootstrap/gen10/README.md:2304:Run `python3 bootstrap/gen10/check_mixed_lengths.py CLI` to compare
+a83f649:tools/native_image/README.md:3:Run python3 -B tools/native_image/check.py "$FILES" "$VM_REPO" "$LANGUAGE_LIBRARY"
+a83f649:tools/native_image/README.md:96:python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" mix
+a83f649:tools/native_image/README.md:113:Run `python3 -B tools/native_image/check_staged.py "$FILES" "$VM_REPO" "$LANGUAGE_LIBRARY"`
+a83f649:tools/native_image/README.md:138:tools/native_image/construct.sh "$VM_REPO" "$STDLIB_REPO/library" \
+a83f649:tools/native_image/README.md:168:python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" reuse --application
+a83f649:tools/native_image/README.md:169:python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" reuse --application --wrong-pin
+a83f649:tools/native_image/README.md:188:python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" classify --application
+a83f649:tools/native_image/README.md:202:    python3 -B tools/build_full_image.py --compiler "$PARENT" --vm "$VM_CLI" \
+a83f649:tools/native_image/README.md:206:tools/native_image/link_standalone.sh exports ./constructor
+a83f649:tools/native_image/README.md:207:python3 -B tools/native_image/check_standalone.py ./constructor
+a83f649:tools/native_image/README.md:249:python3 -B tools/build_full_image.py --compiler "$PARENT" \
+a83f649:tools/native_image/README.md:252:python3 -B tools/native_image/check_nominals.py "$FILES"
+a83f649:tools/native_image/README.md:278:python3 -B tools/native_image/check_arity.py "$FILES" exports/emitter \
+a83f649:tools/native_image/README.md:293:Run `python3 -B tools/native_image/check_values.py "$FILES" exports/emitter ./constructor`
+a83f649:tools/native_image/README.md:332:python3 -B tools/native_image/check.py "$FILES" "$VM_REPO" "$LANGUAGE_LIBRARY" --emitter exports/emitter
+a83f649:tools/native_image/README.md:358:python3 -B tools/native_image/check_returns.py "$FILES" exports/emitter --constructor ./constructor
+a83f649:tools/native_image/README.md:450:python3 -B tools/native_image/check_returns.py "$FILES" "$EMITTER" \
+a83f649:tools/native_image/README.md:472:python3 -B tools/native_image/check_returns.py "$FILES" "$EMITTER" \
+a83f649:tools/native_image/README.md:558:bash tools/rebuild_source_export.sh exports/full.c.gz exports/files
+a83f649:tools/native_image/README.md:559:python3 -B tools/native_image/check_returns.py exports/files exports/emitter \
+a83f649:tools/native_image/README.md:572:python3 -B tools/build_full_image.py --compiler "$PAGED" --stdlib "$STD" \
+a83f649:tools/native_image/README.md:574:python3 -B tools/native_image/check_instruction_limit.py "$EMITTER"
+a83f649:tools/native_image/README.md:594:python3 -B tools/build_full_image.py --compiler "$PAGED" --stdlib "$STD" \
+a83f649:tools/native_image/README.md:596:python3 -B tools/native_image/check_predicates.py "$FILES" "$EMITTER" "$PREDICATE"
+a83f649:tools/native_image/README.md:619:tools/native_image/link_standalone.sh exports/ranges exports/ranges/constructor
+a83f649:tools/native_image/README.md:620:python3 -B tools/native_image/check_ranges.py exports/files exports/default \
+a83f649:tools/native_image/README.md:622:python3 -B tools/native_image/check_returns.py exports/files exports/default \
+a83f649:tools/native_image/README.md:701:python3 -B tools/build_full_image.py --compiler "$COMPILER" --stdlib "$STD" \
+a83f649:tools/native_image/README.md:703:python3 -B tools/build_full_image.py --compiler "$COMPILER" --stdlib "$STD" \
+a83f649:tools/native_image/README.md:705:python3 -B tools/native_image/check_binary64.py exports/fp-source exports/fp-emit
+a83f649:tools/native_image/README.md:709:`tools/compile_sources.sh --binary64 COMPILER TARGET NEW_IMAGE SOURCE...`.
+a83f649:tools/native_image/README.md:771:tools/rebuild_source_export.sh exports/full.c.gz exports/fp-files
+a83f649:tools/native_image/README.md:772:python3 -B tools/native_image/check_binary64.py --direct exports/fp-files exports/fp-emit
+a83f649:tools/native_image/README.md:788:python3 -B tools/build_full_image.py --compiler "$COMPILER" --stdlib "$STD" \
+a83f649:tools/native_image/README.md:791:tools/native_image/link_standalone.sh exports/fp exports/fp/constructor
+a83f649:tools/native_image/README.md:792:python3 -B tools/native_image/check_binary64_project.py exports/fp/constructor \
+a83f649:tools/native_image/README.md:854:python3 tools/rebuild_decimal.py --row-index --seed "$CHECKOUT_ELF" \
+a83f649:tools/native_image/README.md:887:python3 -B tools/rebuild_decimal.py --binary32 --seed "$SEED" --vm "$VM" --std "$STD" --work "$OUT/rebuild"
+a83f649:tools/native_image/README.md:889:python3 -B tools/check_float_input.py "$candidate"
+a83f649:tools/native_image/README.md:890:python3 -B tools/check_binary32.py "$candidate"
+a83f649:tools/native_image/README.md:891:python3 -B tools/build_binary32.py --seed "$SEED" --vm "$VM" --std "$STD" --library "$LIBRARY" --output "$OUT/constructor"
+a83f649:tools/native_image/README.md:892:python3 -B tools/native_image/check_binary32.py "$OUT/constructor"
+a83f649:tools/native_image/README.md:893:python3 -B tools/check_binary32.py "$candidate" --vm "$VM"
+a83f649:tools/native_image/README.md:934:python3 -B tools/check_binary32.py "$candidate" --vm "$VM" > "$OUT/differential.json"
+a83f649:tools/native_image/README.md:935:python3 -B tools/native_image/check_binary32.py "$BASELINE" --baseline --differential "$OUT/differential.json"
+a83f649:tools/native_image/README.md:936:python3 -B tools/native_image/check_binary32.py "$OUT/constructor" --differential "$OUT/differential.json"
+a83f649:tools/native_image/README.md:998:python3 -B tools/native_image/check_binary32_predicates.py --baseline "$PREVIOUS"
+a83f649:tools/native_image/README.md:999:python3 -B tools/native_image/check_binary32_predicates.py "$CURRENT"
+a83f649:tools/native_image/README.md:1021:python3 -B tools/native_image/check_binary32_signed.py --baseline "$BASELINE"
+a83f649:tools/native_image/README.md:1022:python3 -B tools/native_image/check_binary32_signed.py "$CURRENT"
+a83f649:tools/native_image/README.md:1039:`tools/bootstrap_gen9.py`. It compiles and admits 11 C11 helpers plus five artifact helpers from
+a83f649:tools/native_image/README.md:1050:python3 -B tools/rebuild_decimal.py --source-transport --seed "$SEED" --vm "$VM" --work "$OUT/helpers"
+a83f649:tools/native_image/README.md:1051:python3 -B tools/rebuild_decimal.py --self-rebuild --transport-dir "$OUT/helpers" --seed "$SEED" --vm "$VM" --work "$OUT/compiler"
+a83f649:tools/native_image/README.md:1052:python3 -B tools/build_binary32.py --transport-dir "$OUT/helpers" --seed "$SEED" --vm "$VM" --output "$OUT/constructor"
+a83f649:tools/native_image/README.md:1061:`tools/check_transport_renewal.sh "$SEED" "$VM" "$OUT/replay"`.
+a83f649:tools/native_image/README.md:1078:bash tools/check_cold_construction.sh "$VM" "$out/replay"
+a83f649:tools/native_image/README.md:1084:repositories. It runs `python3 -B -s tools/bootstrap_gen10.py --vm "$VM"
+a83f649:tools/native_image/README.md:1122:bash tools/check_cold_construction.sh --provider-stack "$VM" "$out/replay"
+a83f649:tools/native_image/README.md:1142:python3 -B tools/rebuild_decimal.py --provider-stack --seed "$PARENT" \
+a83f649:tools/native_image/README.md:1146:python3 -B tools/check_provider_stack.py --parent "$PARENT" --child "$child" \
+a83f649:tools/native_image/README.md:1148:python3 -B tools/build_full_image.py --compiler "$child" --stdlib "$STD" \
+a83f649:tools/native_image/README.md:1166:python3 -B tools/native_image/check_binary32_signed.py "$BASELINE" --products --baseline
+a83f649:tools/native_image/README.md:1167:python3 -B tools/native_image/check_binary32_signed.py "$CURRENT" --products
+a83f649:tools/native_image/README.md:1194:python3 -B tools/native_image/check_binary32_signed.py "$BASELINE" --orders --baseline
+a83f649:tools/native_image/README.md:1195:python3 -B tools/native_image/check_binary32_signed.py "$CURRENT" --orders
+a83f649:tools/native_image/README.md:1205:python3 -B tools/native_image/check_binary32_signed.py "$BASELINE" --differences --baseline
+a83f649:tools/native_image/README.md:1206:python3 -B tools/native_image/check_binary32_signed.py "$CURRENT" --differences
+a83f649:tools/native_image/README.md:1222:python3 -B tools/native_image/check_binary32_signed.py "$BASELINE" --pairs --baseline
+a83f649:tools/native_image/README.md:1223:python3 -B tools/native_image/check_binary32_signed.py "$CURRENT" --pairs
+a83f649:tools/native_image/README.md:1224:python3 -B tools/native_image/check_binary32.py "$BASELINE" --prior-pairs
+a83f649:tools/native_image/README.md:1225:python3 -B tools/native_image/check_binary32.py "$CURRENT"
+a83f649:tools/native_image/README.md:1245:bash tools/check_cold_ranges.sh "$VM" "$work/build"
+a83f649:tools/native_image/README.md:1252:bash tools/check_cold_ranges.sh --from-cold "$VM" "$existing_work"
+a83f649:tools/native_image/README.md:1279:to `tools/build_full_image.py` along with the usual compiler, VM, library
+a83f649:tools/native_image/README.md:1285:Build the Linux AMD64 constructor with `tools/build_binary32.py`, then run
+a83f649:tools/native_image/README.md:1286:`python3 -B tools/native_image/check_binary32_literals.py "$CURRENT"`.
+a83f649:tools/native_image/README.md:1313:python3 -B tools/native_image/check_binary32_powers.py "$BASELINE" --baseline
+a83f649:tools/native_image/README.md:1314:python3 -B tools/native_image/check_binary32_powers.py "$CURRENT"
+a83f649:tools/native_image/README.md:1333:python3 -B tools/native_image/check_binary32_intervals.py "$BASELINE" --baseline
+a83f649:tools/native_image/README.md:1334:python3 -B tools/native_image/check_binary32_intervals.py "$CURRENT"
+a83f649:tools/native_image/README.md:1351:python3 -B tools/native_image/check_binary32_chains.py "$BASELINE" --baseline
+a83f649:tools/native_image/README.md:1352:python3 -B tools/native_image/check_binary32_chains.py "$CURRENT"
