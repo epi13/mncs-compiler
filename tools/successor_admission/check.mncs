@@ -1,0 +1,137 @@
+mncs 0.19;
+module mncs.compiler.check_successor;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.hex.v1 as hex;
+use mncs.compiler.successor.v1 as approved;
+
+// Layout of the canonical checkout-rebuild/1 receipt emitted by the
+// qualified builder. The only variable regions are the twenty lowercase
+// SHA-256 fields per stage. Hash every remaining byte, including the ABI
+// labels, target, VM, paged parent receipt, toolchain text and final LF.
+fn position(stage: u64, field: u64) -> (result: u64) {
+    let offsets: [u64;20] = [317,401,494,638,769,898,1024,1152,1277,1403,1527,1657,1784,1908,2031,2158,2285,2433,2666,2754];
+    return stage*2545+offsets[field];
+}
+
+record Proof { rows: [[byte;64];124], ok: bool }
+
+fn read_proof() -> (result: Proof)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    let blank: [byte;64] = [0;64];
+    iterate i up_to 124 carrying data: [[byte;64];124] = [blank;124] {
+        let pos: u64 = i*64;
+        let n: u64 = select(i == 123,50,64);
+        let chunk: [byte; up_to 64] = fs_read_bytes_at(0,pos,n);
+        if chunk.len != n { return Proof { rows: data, ok: false }; }
+        next data = replace(data,i,copy_span(blank,0,chunk,0,n));
+    }
+    return Proof {rows:data,ok:true};
+}
+
+fn hash(data: Proof) -> (result: [byte;32]) {
+    iterate i up_to 124 carrying st: sha.DigestState = sha.init() {
+        let n: u64 = select(i == 123,50,64);
+        next st = sha.update_standard(st,data.rows[i][0..n],n);
+    }
+    return sha.finalize_standard(st);
+}
+
+fn skeleton(data: Proof) -> (result: bool) {
+    let zero: [byte;64] = [48;64];
+    iterate i up_to 60 carrying masked: Proof = data {
+        let pos: u64 = position(i/20,i%20);
+        let row: u64 = pos/64;
+        let at: u64 = pos%64;
+        let first: [byte;64] = copy_span(masked.rows[row],at,zero,0,64-at);
+        let second: [byte;64] = copy_span(masked.rows[row+1],0,zero,0,at);
+        next masked = Proof {rows:replace(replace(masked.rows,row,first),row+1,second),ok:true};
+    }
+    return hash(masked) == [243,13,217,114,199,8,223,130,202,120,245,176,115,252,208,112,
+        207,172,94,144,185,194,175,63,61,65,159,147,171,128,8,110];
+}
+
+fn field_hex(data: Proof, stage: u64, field: u64) -> (result: [byte; up_to 64]) {
+    let p: u64 = position(stage,field);
+    let row: u64 = p/64;
+    let at: u64 = p%64;
+    let blank: [byte;64] = [0;64];
+    return copy_span(copy_span(blank,0,data.rows[row],at,64-at),64-at,data.rows[row+1],0,at);
+}
+
+fn digest_at(grants: [byte; up_to 4096], row: u64) -> (result: [byte;32]) {
+    let blank: [byte;32] = [0;32];
+    return copy_span(blank,0,grants,row*32,32);
+}
+
+// Grant rows 20..28 are triples of compiler.json, stage3.c, stage3.elf.
+// The parent of each generation must be the actual preceding executable.
+fn consistent(data: Proof, grants: [byte; up_to 4096], stage: u64) -> (result: bool) {
+    let base: u64 = 20+3*stage;
+    let parent: u64 = select(stage == 0,17,base-1);
+    if field_hex(data,stage,1) != hex.encode_digest_64(digest_at(grants,base))
+        || field_hex(data,stage,2) != hex.encode_digest_64(digest_at(grants,parent))
+        || field_hex(data,stage,18) != hex.encode_digest_64(digest_at(grants,base+1))
+        || field_hex(data,stage,19) != hex.encode_digest_64(digest_at(grants,base+2)) { return false; }
+    if digest_at(grants,base+1) != digest_at(grants,21) || digest_at(grants,base+2) != digest_at(grants,16) { return false; }
+    iterate i up_to 15 carrying ok: bool = true {
+        if field_hex(data,stage,3+i) != hex.encode_digest_64(digest_at(grants,i)) { return false; }
+        next ok = ok;
+    }
+    return true;
+}
+
+// Compare the canonical VM's complete status trailer and its leading
+// artifact identity. Its local build observation in between is not an
+// independent attestation. Never accept a truncated or failed child.
+fn admitted(vm: [byte; up_to 1024], file: [byte; up_to 1024], id: [byte; up_to 64]) -> (result: bool)
+    capability process_capability effect process_run authorized_by process_capability
+{
+    let r: proc.ProcessCapture = proc.capture(proc.ProcessRequest {
+        program:vm,argv:[[97,100,109,105,116],[45,45,97,114,116,105,102,97,99,116],file],argv_count:3,current_dir:[46],
+        environment:[],environment_count:0,stdin:[],stdin_chunks:[],stdin_chunk_count:0,
+        resources:proc.ProcessResourceEnvelope {memory_high_bytes:0,memory_max_bytes:0,swap_max_bytes:0,has_swap_max:false,process_max:0},
+        stdout_limit:65536,stderr_limit:1024,deadline_ms:120000 });
+    if !r.success || !r.has_exit_code || r.exit_code != 0 || r.timed_out || r.stdout_truncated || r.stderr_truncated
+        || r.stderr.len != 0 || r.stdout.len == 0 { return false; }
+    let first: [byte; up_to 4096] = r.stdout[0];
+    let last: [byte; up_to 4096] = r.stdout[r.stdout.len-1];
+    if first.len < 89 || last.len < 61 { return false; }
+    if first[0..23] != [123,34,97,114,116,105,102,97,99,116,95,105,100,34,58,34,115,104,97,50,53,54,58]
+        || first[23..87] != id || first[87..89] != [34,44] { return false; }
+    return last[last.len-61..last.len] == [44,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,109,110,99,115,46,118,109,46,97,100,109,105,115,115,105,111,110,47,49,34,44,34,115,116,97,116,117,115,34,58,34,97,100,109,105,116,116,101,100,34,125,10];
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability inputs capability fs_root capability process_capability
+    effect host_read authorized_by inputs effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root effect process_run authorized_by process_capability
+{
+    let g: [byte; up_to 4096] = host_read();
+    if ctx.argv_count != 5 || ctx.stdin.len != 0 || g.len != 928 || fs_list_count() != 1 { return app.failure([65],2); }
+    if fs_entry_kind_at(0) != 0 || fs_entry_size_at(0) != 7922 || fs_entry_name_at(0) != [112,114,111,111,102,46,106,115,111,110] {
+        return app.failure([70],3);
+    }
+    let prior: bool = ctx.argv[0] == [114,111,108,108,98,97,99,107];
+    let fresh: bool = ctx.argv[0] == [99,97,110,100,105,100,97,116,101];
+    if !prior && !fresh { return app.failure([65],2); }
+    if prior && !approved.rollback(g[0..544]) { return app.failure([82],4); }
+    if fresh && !approved.candidate(g[0..544]) { return app.failure([67],4); }
+    if sha.digest_standard(g[544..640]) != [126,188,122,159,244,221,157,20,252,191,50,202,36,14,38,210,
+        112,234,226,70,210,81,246,226,144,141,70,88,113,166,125,84] { return app.failure([84],5); }
+    let data: Proof = read_proof();
+    if !data.ok { return app.failure([68],6); }
+    if hash(data) != digest_at(g,15) || !skeleton(data) { return app.failure([72],7); }
+    if field_hex(data,1,0) != field_hex(data,2,0) || digest_at(g,23) != digest_at(g,26) { return app.failure([73],8); }
+    iterate i up_to 3 carrying ok: bool = true {
+        if !consistent(data,g,i) { return app.failure([83,(48+i) as byte],9); }
+        next ok = ok;
+    }
+    iterate j up_to 3 carrying passed: bool = true {
+        if !admitted(ctx.argv[1],ctx.argv[2+j],field_hex(data,j,0)) { return app.failure([86,(48+j) as byte],10); }
+        next passed = passed;
+    }
+    return app.success(hex.encode_digest_64(digest_at(g,16)));
+}

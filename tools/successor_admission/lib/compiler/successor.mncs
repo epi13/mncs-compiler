@@ -1,0 +1,20 @@
+mncs 0.19;
+module mncs.compiler.successor.v1;
+use mncs.std.sha256.v1 as sha;
+
+// Bind the fifteen ordered producer inputs, the exact reviewed proof, and
+// the executable to one reviewed identity. Keep the parent independently
+// selectable. The dispatcher must grant the same immutable executable
+// for hashing and execution.
+fn matches(pin: [byte; up_to 4096], expected: [byte;32]) -> (result: bool) {
+    if pin.len != 544 { return false; }
+    return sha.digest_standard(pin[0..544]) == expected;
+}
+
+fn rollback(pin: [byte; up_to 4096]) -> (result: bool) {
+    return matches(pin,[118,154,181,175,124,234,66,30,71,185,49,164,169,134,195,57,132,185,88,81,136,122,221,191,211,250,155,141,224,49,19,205]);
+}
+
+fn candidate(pin: [byte; up_to 4096]) -> (result: bool) {
+    return matches(pin,[82,144,3,72,177,216,167,157,221,91,229,234,44,215,117,168,2,60,160,87,221,214,219,75,207,50,177,51,46,16,216,236]);
+}
