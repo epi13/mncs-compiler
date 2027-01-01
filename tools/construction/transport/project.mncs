@@ -1,0 +1,101 @@
+mncs 0.19;
+module mncs.compiler.transport_project;
+use mncs.std.application.v1 as app;
+use mncs.std.hex.v1 as hex;
+use mncs.std.sha256.v1 as sha;
+use mncs.compiler.c11_runtime.v1 as runtime;
+
+// Match the entire known printer including all nested shape and status
+// fields. No partial matches, no identifier substitution, no C scanning.
+fn printer(size:u64,length:u64) -> (result:bool)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    let begin:u64 = size-length;
+    iterate i up_to 17 carrying s:sha.DigestState = sha.init() {
+        let n:u64 = select(length-i*64 < 64,length-i*64,64);
+        let data:[byte;up_to 64] = fs_read_bytes_at(0,begin+i*64,n);
+        if data.len != n { return false; }
+        next s = sha.update_standard(s,data,n);
+    }
+    let digest:[byte;32] = sha.finalize_standard(s);
+    if length == 1033 {
+        return digest == [35,190,214,78,13,68,79,185,130,169,29,201,238,158,96,13,
+                          98,5,98,15,51,237,40,119,0,78,16,70,85,254,129,154];
+    }
+    return length == 1051 && digest == [51,133,35,29,79,230,1,98,114,193,253,130,91,149,79,143,
+                                      119,7,112,39,37,48,12,231,150,177,52,137,124,105,197,206];
+}
+fn prefix(size:u64) -> (result:bool)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    iterate j up_to 64 carrying pos:u64 = 0 {
+        iterate i up_to 1024 carrying at:u64 = pos {
+            if at == size { return true; }
+            let n:u64 = select(size-at < 64,size-at,64);
+            let data:[byte;up_to 64] = fs_read_bytes_at(0,at,n);
+            if data.len != n || fs_append_bytes_at(1,data) != n { return false; }
+            next at = at+n;
+        }
+        next pos = at;
+    }
+    return pos == size;
+}
+fn write(data:[byte;up_to 512]) -> (result:bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    iterate i up_to 8 carrying at:u64 = 0 {
+        if at == data.len { return true; }
+        let n:u64 = select(data.len-at < 64,data.len-at,64);
+        if fs_append_bytes_at(1,data[at..at+n]) != n { return false; }
+        next at = at+n;
+    }
+    return at == data.len;
+}
+// Offsets below are valid only for these exact runtime templates.
+fn templates(page:[byte;up_to 512],end:[byte;up_to 512]) -> (result:bool) {
+    return sha.digest_standard(page) == [186,232,80,143,184,246,161,149,59,225,54,49,185,142,83,113,
+        181,231,80,102,238,40,164,23,173,132,241,11,192,64,8,194] &&
+        sha.digest_standard(end) == [129,95,215,248,198,23,0,97,43,6,38,154,14,165,9,152,
+        8,132,171,57,128,77,87,131,251,98,164,95,53,46,198,126];
+}
+fn binary() -> (result:bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    let page:[byte;up_to 512] = runtime.byte_page().chunks[0];
+    let end:[byte;up_to 512] = runtime.checked_end().chunks[0];
+    // Single-shot transport. Reject incomplete pages before the first
+    // write, preserve the runtime's nested fwrite loops and checked flush.
+    return write(page[0..8]) && write(page[14..25]) && write(page[49..374]) && write(end[26..end.len]);
+}
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability inputs
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect host_read authorized_by inputs
+{
+    let digest:[byte;up_to 4096] = host_read();
+    let blank:[byte;32] = [0;32];
+    if digest.len != 32 || ctx.stdin.len != 64 { return app.failure([73],1); }
+    if ctx.stdin != hex.encode_digest_64(copy_span(blank,0,digest,0,32)) { return app.failure([73],1); }
+    if fs_list_count() != 1 || ctx.argv_count != 1 { return app.failure([65],2); }
+    let graph:bool = ctx.argv[0] == [103,114,97,112,104];
+    if !graph && ctx.argv[0] != [98,111,100,121] { return app.failure([65],2); }
+    let n:u64 = fs_entry_size_at(0);
+    let tail:u64 = select(graph,1033,1051);
+    if fs_entry_name_at(0) != [97] || fs_entry_kind_at(0) != 0 || n <= tail || n > 4194304 { return app.failure([70],3); }
+    if !printer(n,tail) { return app.failure([80],4); }
+    if !templates(runtime.byte_page().chunks[0],runtime.checked_end().chunks[0]) { return app.failure([84],7); }
+    let name:[byte;up_to 64] = [111,117,116,46,99];
+    let empty:[byte;up_to 64] = [];
+    if fs_create_file(name,empty) != 1 { return app.failure([67],5); }
+    if !prefix(n-tail) || !binary() { return app.failure([87],6); }
+    return app.success([79,75]);
+}
+fn controls(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
+    if ctx.argv_count != 0 || ctx.stdin.len != 0 { return app.failure([65],2); }
+    let page:[byte;up_to 512] = runtime.byte_page().chunks[0];
+    let end:[byte;up_to 512] = runtime.checked_end().chunks[0];
+    if !templates(page,end) || templates(page[1..page.len],end) || templates(page,end[0..end.len-1]) {
+        return app.failure([84],7);
+    }
+    return app.success([79,75]);
+}

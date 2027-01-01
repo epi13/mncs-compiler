@@ -1,0 +1,59 @@
+mncs 0.19;
+module mncs.compiler.transport_join;
+use mncs.std.application.v1 as app;
+use mncs.std.hex.v1 as hex;
+use mncs.std.sha256.v1 as sha;
+
+// Input order and partition boundaries matter. The trusted supervisor
+// grants each immutable file's measurement in directory order.
+fn copy(src:u64,dst:u64,n:u64) -> (result:bool)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    iterate i up_to 1024 carrying pos:u64 = 0 {
+        iterate j up_to 1024 carrying at:u64 = pos {
+            if at == n { return true; }
+            let size:u64 = select(n-at < 64,n-at,64);
+            let data:[byte;up_to 64] = fs_read_bytes_at(src,at,size);
+            if data.len != size || fs_append_bytes_at(dst,data) != size { return false; }
+            next at = at+size;
+        }
+        next pos = at;
+    }
+    return pos == n;
+}
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability inputs
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect host_read authorized_by inputs
+{
+    let n:u64 = fs_list_count();
+    if ctx.argv_count != 0 || n == 0 || n > 25 { return app.failure([65],1); }
+    let grants:[byte;up_to 4096] = host_read();
+    if grants.len != n*32 || ctx.stdin.len != 64 { return app.failure([73],2); }
+    if ctx.stdin != hex.encode_digest_64(sha.digest_standard(grants[0..grants.len])) { return app.failure([73],2); }
+    iterate i up_to 25 carrying size:u64 = 0 {
+        if i < n {
+            let name:[byte;1] = [(97+i) as byte];
+            if fs_entry_kind_at(i) != 0 || fs_entry_name_at(i) != name || fs_entry_size_at(i) == 0 { return app.failure([70],3); }
+        }
+        next size = count(i,n,size);
+    }
+    if size > 67108864 { return app.failure([83],4); }
+    let blank:[byte;up_to 64] = [];
+    let output:[byte;up_to 64] = [122];
+    if fs_create_file(output,blank) != n { return app.failure([67],5); }
+    iterate j up_to 25 carrying done:u64 = 0 {
+        if j == n { return app.success([79,75]); }
+        if !copy(j,n,fs_entry_size_at(j)) { return app.failure([87],6); }
+        next done = done+1;
+    }
+    return app.success([79,75]);
+}
+fn count(i:u64,n:u64,size:u64) -> (result:u64)
+    capability fs_root effect fs_list authorized_by fs_root
+{
+    if i >= n { return size; }
+    let add:u64 = fs_entry_size_at(i);
+    if add > 67108864 { return 67108865; }
+    return size+add;
+}

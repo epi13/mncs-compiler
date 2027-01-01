@@ -1,0 +1,24 @@
+mncs 0.19;
+module mncs.compiler.transport_body.v1;
+use mncs.compiler.reader.v1 as r;
+use mncs.compiler.body_stream.v1 as s;
+use mncs.compiler.bodies.v1 as body;
+
+record Slice { chunks:[[byte;up_to 256];512] }
+record Page { after:bool, blocks:[Slice;up_to 1024] }
+fn main(g:r.Graph,t:[r.Block;up_to 128],forms:[r.Block;up_to 128],start:u64,stop:u64) -> (result:Page) {
+    let result_set:body.Run = body.main(g,t,forms,start,stop);
+    if result_set.error != 0 || result_set.next_id != stop || result_set.batches.len == 0 {
+        return Page {after:true,blocks:[]};
+    }
+    let blank:[byte;up_to 256] = [];
+    let empty:Slice = Slice {chunks:[blank;512]};
+    iterate i over result_set.batches carrying a:[Slice;1024] = [empty;1024] {
+        let b:s.Batch = result_set.batches[i];
+        iterate j over b.pages carrying v:[[byte;up_to 256];512] = empty.chunks {
+            next v = copy_span(v,j*16,b.pages[j].rows,0,16);
+        }
+        next a = replace(a,i,Slice {chunks:v});
+    }
+    return Page {after:false,blocks:a[0..result_set.batches.len]};
+}

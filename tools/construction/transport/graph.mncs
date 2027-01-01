@@ -1,0 +1,35 @@
+mncs 0.19;
+module mncs.compiler.transport_graph.v1;
+use mncs.compiler.full_dag.v1 as dag;
+
+// Borrow chunk views from a single completed run. Each part contributes
+// at most sixteen chunks. Keep immutable copies inside one group.
+record Slice { chunks:[[byte;up_to 4096];up_to 512] }
+record Page { after:bool, blocks:[Slice;up_to 4096] }
+record Group { chunks:[[byte;up_to 4096];512], n:u64 }
+record Batch { blocks:[Slice;4096], n:u64 }
+fn group(g:dag.Group) -> (result:Slice) {
+    let empty:[byte;up_to 4096] = [];
+    iterate i over g.parts carrying s:Group = Group {chunks:[empty;512],n:0} {
+        let p:dag.Part = g.parts[i];
+        next s = Group {chunks:copy_span(s.chunks,s.n,p.chunks,0,p.chunks.len),n:s.n+p.chunks.len};
+    }
+    return Slice {chunks:s.chunks[0..s.n]};
+}
+fn main(data:[dag.Block;up_to 128]) -> (result:Page) {
+    let out:[dag.Batch;up_to 128] = dag.produce(data);
+    let bad:Page = Page {after:true,blocks:[]};
+    if out.len == 0 { return bad; }
+    let blank:Slice = Slice {chunks:[]};
+    iterate i over out carrying b:Batch = Batch {blocks:[blank;4096],n:0} {
+        let batch:dag.Batch = out[i];
+        if batch.groups.len == 0 || batch.groups.len > 4096-b.n { return bad; }
+        iterate j over batch.groups carrying rows:[Slice;4096] = b.blocks {
+            let row:Slice = group(batch.groups[j]);
+            if row.chunks.len == 0 { return bad; }
+            next rows = replace(rows,b.n+j,row);
+        }
+        next b = Batch {blocks:rows,n:b.n+batch.groups.len};
+    }
+    return Page {after:false,blocks:b.blocks[0..b.n]};
+}
