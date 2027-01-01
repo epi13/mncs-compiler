@@ -1,8 +1,185 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 71,
+  "revision": 72,
   "obligations": [
+    {
+      "identity": "mncs-compiler.raw-images",
+      "title": "Raw integer and binary64 image profile and seal validation",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.raw_source::verify"
+      ],
+      "invalidation_dependencies": [
+        "tools/raw_source/controls.json",
+        "tools/raw_source/app.mncs",
+        "tools/raw_source/app.json",
+        "tools/raw_source/controls.mncs",
+        "tools/native_image/publish/lib/compiler/publication.mncs",
+        "tools/offline_image/lib/compiler/image_reply.mncs",
+        "tools/construction/entry/entry.mncs",
+        "src/compiler/project_wire.mncs",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/raw_source/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/raw_source/controls.json",
+          "--no-cache",
+          "--library",
+          "src",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.dag-interning",
+      "title": "Postorder DAG row identity, block boundaries and syntax rejection",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.dag_producer::intern"
+      ],
+      "invalidation_dependencies": [
+        "tools/dag_producer/controls.json",
+        "tools/dag_producer/produce.mncs",
+        "tools/dag_producer/controls.mncs",
+        "src/compiler/artifact_stream.mncs",
+        "src/compiler/artifact_order.mncs",
+        "src/compiler/artifact_dag.mncs",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/dag_producer/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/dag_producer/controls.json",
+          "--no-cache",
+          "--library",
+          "src",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.typed-header",
+      "title": "Regenerate the complete Test header from incomplete typed metadata",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.native_seal::typed"
+      ],
+      "invalidation_dependencies": [
+        "tools/verification/typed/app.json",
+        "tools/verification/typed/check.mncs",
+        "tools/verification/typed/input/header",
+        "tools/verification/typed/input/module",
+        "tools/verification/typed/input/schema",
+        "tools/typed_fingerprint/schema",
+        "tools/native_seal/seal.mncs",
+        "tools/native_seal/lib/compiler/seal_dag.mncs",
+        "tools/native_seal/lib/compiler/typed_order.mncs",
+        "tools/native_seal/lib/compiler/seal_io.mncs",
+        "tools/offline_image/lib/compiler/image_reply.mncs",
+        "src/compiler/artifact_stream.mncs",
+        "src/compiler/artifact_order.mncs",
+        "src/compiler/artifact_graph.mncs",
+        "src/compiler/project_wire.mncs",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/verification/typed/app.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/verification/typed/app.json",
+          "--no-cache",
+          "--library",
+          "src",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000",
+          "--grant-fs",
+          "fs_root=tools/verification/typed/input",
+          "--grant-sha256",
+          "measured=tools/verification/typed/input/module"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
     {
       "identity": "mncs-compiler.offline-image-reply",
       "title": "Raw and JSON image replies must be bounded and payload verified",

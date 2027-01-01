@@ -1,0 +1,26 @@
+mncs 0.19;
+module mncs.compiler.test_typed_header;
+use mncs.std.application.v1 as app;
+use mncs.compiler.native_seal as seal;
+use mncs.compiler.seal_io.v1 as io;
+use mncs.compiler.project_wire.v1 as wire;
+use mncs.compiler.image_reply.v1 as image;
+
+// Frozen independent Test inputs and expected completed header. The
+// producer receives only the first two identities and an incomplete header.
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability measured effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root effect host_read authorized_by measured
+{
+    if ctx.argv_count != 0 || ctx.stdin.len != 0 { return app.failure([65],1); }
+    let header:[byte;32] = [55,34,185,221,81,9,161,122,108,70,72,148,48,224,5,172,194,33,65,23,22,98,231,98,205,163,12,224,199,22,220,105];
+    let source:[byte;32] = [206,47,108,214,158,229,214,252,232,226,168,129,87,48,142,216,248,67,140,98,175,239,52,238,205,22,227,31,210,255,200,155];
+    let expected:[byte;32] = [162,59,9,45,37,21,3,52,62,166,99,235,248,34,172,51,255,84,4,126,22,218,199,94,15,23,11,12,242,150,74,116];
+    let blank:[byte;128] = [0;128];
+    let pins:[byte;128] = copy_span(copy_span(blank,0,wire.hex(header),0,64),64,wire.hex(source),0,64);
+    let call:app.ApplicationContext = app.ApplicationContext {..ctx,argv:[[104,101,97,100,101,114]],argv_count:1,stdin:pins};
+    let out:io.PagedApplicationExit = seal.typed(call);
+    if out.exit_code != 0 || out.stderr.len != 0 || out.stdout.len != 1 { return app.failure([72],2); }
+    if image.hash(out.stdout[0]) != expected { return app.failure([80],3); }
+    return app.success([79,75,10]);
+}

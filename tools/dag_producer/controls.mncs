@@ -1,0 +1,31 @@
+mncs 0.19;
+module mncs.compiler.dag_producer_controls;
+use mncs.std.application.v1 as app;
+use mncs.compiler.dag_producer as dag;
+
+// Check first-occurrence ordinals through two 128-row block boundaries.
+// Start inside a container so repeated rows are recorded as references.
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
+    let init:dag.State = dag.start();
+    let array:dag.State = dag.State {..init,depth:1,stack:replace(init.stack,0,dag.frame(false))};
+    iterate i up_to 257 carrying state:dag.State = array {
+        let row:[byte;2] = [(i/256) as byte,(i%256) as byte];
+        let added:dag.State = dag.intern(state,row);
+        if !added.ok || added.table.n != i+1 || added.stack[0].refs[i] != i ||
+           added.table.blocks[i/128].rows[i%128] != row { return app.failure([66],1); }
+        next state = added;
+    }
+    let first:dag.State = dag.intern(state,[0,0]);
+    let last:dag.State = dag.intern(first,[1,0]);
+    if !last.ok || last.table.n != 257 || last.stack[0].refs[257] != 0 || last.stack[0].refs[258] != 256 {
+        return app.failure([68],2);
+    }
+    let duplicate:dag.Step = dag.page(init,[123,34,97,34,58,49,44,34,97,34,58,50,125],true);
+    let comma:dag.Step = dag.page(init,[123,34,97,34,58,91,49,44,93,125],true);
+    let bad:dag.Step = dag.page(init,[123,34,97,34,58,34,127,34,125],true);
+    let valid:dag.Step = dag.page(init,[123,34,97,34,58,91,49,44,49,93,125],true);
+    if duplicate.s.ok || comma.s.ok || bad.s.ok || !valid.s.ok || valid.s.depth != 0 || valid.s.table.n != 4 {
+        return app.failure([74],3);
+    }
+    return app.success([79,75,10]);
+}

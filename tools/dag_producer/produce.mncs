@@ -125,7 +125,7 @@ fn end_of(data:[byte;up_to 4096],at:u64) -> (result:u64) {
             if pos >= data.len { return at; }
             let b:byte = data[pos];
             if b == 34 { return pos+1; }
-            if b < 32 || b >= 128 || b == 92 { return at; }
+            if b < 32 || b >= 127 || b == 92 { return at; }
             next pos = pos+1;
         }
         return at;
