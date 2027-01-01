@@ -55,8 +55,6 @@ c3be9bc1d44e740b5d4d3e18e21dc88e9cf933c5a43ecfae7d0115cd2a2c61b7  magnitude201/e
 0b9db5f45c3e9079fd57c947845b640dcd9e67ca39f2acec42d7fe925451062d  inputs/process_live.mncs
 809249d91b1143dc5f270cf396df5a18e02ff59c9b9a3f33ba2b1753ad7120bf  inputs/fs_durable.mncs
 c7f471844c715477235b55d93f12576909dad5d2693407b6bb1f4512efef8083  tests/fixtures/gen10_process_pair.mncs
-fd1e024d67fbffc610dbbe298586455cc8cd10e47851160f9c541e34f8267c80  tools/source_qualification/app.json
-8b6cc09a37656c8a0514c162bc740df66c29fd4e63902757abb541364543a455  tools/source_qualification/check.mncs
 cf555defdcdb83812ff9267ae8852038b231e8c0c7d52b053d27bdb4ba3ca762  tools/source_qualification/pins.txt
 bc905d864ccd55be61cadb181ec158eec611fee4d5aa4351ac19486f902444b0  published/0
 e454d89689d47f6de7b1e11175c401a58ef7aaf4174e97e0cd4a974409e314f1  published/1
@@ -68,4 +66,38 @@ bd14cab69b4b1a2a3b2b7a84e98aaf6e546bc0d379955e1a09d4c544e6d4d231  published/5
 1b89b73d8168c8ec69203c6ae52bff80ff750a6ba6625c9de0ec9b906972be23  published/7
 1910f0b506adff87f6d94ec5e8406bce3370620214b003dc7b59757192f13a7d  published/8
 94100d33e760200667d64fe2411d0d7a92a585388734bb4eb140c0628ddf1310  published/9
+```
+
+## Compact literal gate
+
+The 48-line Python fixture generator and binary validator
+tools/check_compact_literals.py passed on the retained literals213/files
+before removal. Its replacement in compact.mncs imports the direct
+qualification module under lib/compiler to share the refusal and sealed
+image checks. No Python or shell driver was staged for either MNCS gate.
+The documented no-cache runs returned 4 passed and 10 passed with exit 0.
+The ten source images were identical to the earlier run. The four generated
+sources and three compact images were identical across two runs.
+
+The 64-addition results matched both prior-64 binary files byte for byte.
+The 65-distinct case returned 1 with no output. The 65-repeated case
+retained one literal and all 65 additions matched the expected compact
+instruction bytes. Using the older float143/default/files instead exposed
+an eager stdout index on refusal. The corrected gate checks length before
+indexing and exits 1 with diagnostic 2 for that compiler, with the third
+image absent. No comparison pins changed.
+
+```
+fe9ceb8ec15c3d145675abe39de1df18468ff70bc7a24dc301f24225de81d120  tools/source_qualification/app.json
+e6378c046e027fd89662e41d18e387139b848bd2710face0ebcb8e5ec28e9f39  tools/source_qualification/lib/compiler/source_qualification.mncs
+2d9a00c1950adde1d83807de160986eac77a377b804a2d6d67d0a68ea0f3d9d6  tools/source_qualification/compact.json
+350d15e7a11d37cdcef4fd833465ab54ba5167a5c84f8db2f7f6f5aaca38fd55  tools/source_qualification/compact.mncs
+a4846ed3498715321e24598fc6662a8cbf53e1cca563cc103d78550cd94d66ee  literals213/files
+613ff1e39a21d286e7ac73a81d315363cfc9c8a3cfbaad1bc4b1a1d981edbfae  compact/0
+42e66fb11f349af52d1b52671c00247ddc369dfeda0a5cd555f8e5ccb831d9c3  compact/1
+5adaf9109adedc8938eed0cccfff04efa94054674922609dd1a839fe7e3d5ebd  compact/2
+1fdca5a605c929458facaa197b5147c6d42429c21703ea28b4a6d459f3d187b1  compact/a.mncs
+a90077bf8fe33053d03fda19d47f3596465b7f3f1cfb14e397884ea2db9c0958  compact/b.mncs
+c003ebb21ddd7a721539204b67b4c677572e162b719447f5c7407826615cbf89  compact/c.mncs
+b1e5b4cb56ccc6b5f35cb4deeaf8d01379c07593a20a50bcb36686b8ab4bcd15  compact/d.mncs
 ```

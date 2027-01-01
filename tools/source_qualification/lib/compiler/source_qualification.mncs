@@ -14,7 +14,8 @@ fn prefix(i: u64) -> (result: [byte; up_to 64]) {
 
 fn space(data: [byte; up_to 1024], start: u64) -> (result: u64) {
     iterate j up_to 64 carrying offset: u64 = start {
-        if offset >= data.len || data[offset] == 32 { return offset; }
+        if offset >= data.len { return data.len; }
+        if data[offset] == 32 { return offset; }
         next offset = offset+1;
     }
     return data.len;
@@ -53,7 +54,8 @@ fn sealed(i: u64, expected: [byte; up_to 1024]) -> (result: bool)
     let n: u64 = fs_entry_size_at(i);
     if n < 52 || n > 4096 { return false; }
     let header: [byte; up_to 64] = fs_read_bytes_at(i,0,40);
-    if header.len != 40 || header[0..8] != [77,78,67,83,86,77,48,49] { return false; }
+    if header.len != 40 { return false; }
+    if header[0..8] != [77,78,67,83,86,77,48,49] { return false; }
     iterate j up_to 64 carrying st: sha.DigestState = sha.init() {
         let pos: u64 = 40+j*64;
         let size: u64 = select(n-pos < 64,n-pos,64);

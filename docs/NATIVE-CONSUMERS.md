@@ -229,8 +229,19 @@ operands, argument lists, branches and returns, and reset at each function.
 No effect, arithmetic check or branch is removed. The extra sizing pass
 runs only on overflow. An oversized result fails before publication.
 
-Run `python3 -B tools/check_compact_literals.py "$FILES"` against the
-newly built direct adapter. For the ten historical source-image pins in
+Use the absolute path to the newly built direct adapter as FILES. The
+MNCS gate generates four sources in a fresh private root, checks both
+historical 64-addition pins, requires refusal for 65 distinct literals
+and checks all redirected operands for 65 copies of the same literal.
+
+```sh
+work=$(mktemp -d)
+mncs-gen10 run-app tools/source_qualification/compact.json --no-cache --library "$STD_LIBRARY" \
+  --grant-process process_capability="$FILES" --grant-fs fs_root="$work" \
+  --step-budget 30000000 -- "$FILES" "$work"
+```
+
+For the ten historical source-image pins in
 the direct entry qualification above, use Platform revision `88eb5e0`.
 The sealed stream test also exercises combined
 checks on live stdout and stderr lengths.
