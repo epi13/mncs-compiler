@@ -1,0 +1,106 @@
+mncs 0.19;
+module mncs.compiler.ecosystem_cases;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.std.byte_writer.v1 as w;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.hex.v1 as hex;
+use mncs.compiler.view_cases as verify;
+
+fn feed(idx: u64, n: u64, initial: sha.DigestState) -> (result: sha.DigestState)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    iterate i up_to 128 carrying state: sha.DigestState = initial {
+        let at: u64 = i*64;
+        if at >= n { return state; }
+        let count: u64 = select(n-at > 64,64,n-at);
+        let part: [byte;up_to 64] = fs_read_bytes_at(idx,at,count);
+        if part.len != count { return sha.init(); }
+        next state = sha.update_standard(state,part,count);
+    }
+    return state;
+}
+fn absorb(state: sha.DigestState,page: [byte;up_to 4096]) -> (result: sha.DigestState) {
+    iterate i up_to 64 carrying s: sha.DigestState = state {
+        let at: u64 = i*64;
+        if at >= page.len { return s; }
+        let n: u64 = select(page.len-at > 64,64,page.len-at);
+        next s = sha.update_standard(s,page[at..at+n],n);
+    }
+    return s;
+}
+fn capture(r: proc.ProcessCapture) -> (result: [byte;64]) {
+    iterate i over r.stdout carrying state: sha.DigestState = sha.init() {
+        next state = absorb(state,r.stdout[i]);
+    }
+    return hex.encode_digest_64(sha.finalize_standard(state));
+}
+fn request(ctx: app.ApplicationContext,idx: u64,args: [[byte;up_to 1024];up_to 256]) -> (result: proc.ProcessRequest) {
+    let base: proc.ProcessRequest = verify.invoke(ctx,idx,args);
+    return proc.ProcessRequest { ..base,stdout_limit:262144 };
+}
+fn check(ctx: app.ApplicationContext,v: verify.Vocabulary,p: u64,i: u64,pin: [byte;up_to 64],m: [byte;4096]) -> (result: byte)
+    capability oracle capability vm effect process_run authorized_by oracle effect process_run authorized_by vm
+{
+    let arg: byte = (i+65) as byte;
+    // The reference expects record fields as a map, the VM expects ordered pairs.
+    let refarg: byte = select(i == 3,74,select(i == 8,75,arg));
+    let reference: proc.ProcessCapture = verify.reference_call(request(ctx,0,[
+        [99,97,108,108],v.rows[p],[45,45,109,111,100,117,108,101],v.rows[p+8],
+        [45,45,102,117,110,99,116,105,111,110],v.rows[p+16],[45,45,97,114,103,115],[refarg]]));
+    if !verify.complete(reference) { return 82; }
+    let cli: [byte;up_to 64] = capture(reference);
+    let expected_cli: [byte;up_to 64] = m[p*65..p*65+64];
+    if cli != expected_cli { return 67; }
+    let actual: proc.ProcessCapture = verify.machine_call(request(ctx,1,[
+        [114,117,110],[45,45,97,114,116,105,102,97,99,116],[(48+i) as byte],[45,45,99,97,108,108,97,98,108,101],
+        v.rows[p+24],[45,45,97,114,103,115],[arg],[45,45,116,121,112,101,45,97,114,103,115],[122]]));
+    let done: [byte;up_to 1024] = [34,111,117,116,99,111,109,101,34,58,123,34,107,105,110,100,34,58,34,99,111,109,112,108,101,116,101,100,34,125];
+    if !verify.complete(actual) || !verify.contains(actual,done,0,128) { return 86; }
+    let key: [byte;up_to 1024] = [34,97,114,116,105,102,97,99,116,95,105,100,34,58,34,115,104,97,50,53,54,58];
+    let bound: w.ByteWriter = w.put(w.append(w.append(w.open(),key),pin),34);
+    if !verify.contains(actual,w.finish(bound),0,16384) { return 73; }
+    let start: u64 = 520+p*65;
+    let expected: w.ByteWriter = w.put(w.append(w.append(w.open(),v.rows[32]),m[start..start+64]),34);
+    if !verify.contains(actual,w.finish(expected),0,16384) { return 68; }
+    return 0;
+}
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability oracle capability vm capability fs_root
+    effect process_run authorized_by oracle effect process_run authorized_by vm
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    if ctx.argv_count != 3 || fs_list_count() != 29 || ctx.stdin.len != 585 { return app.failure([65],2); }
+    let sizes: [u64;21] = [117,98,811,63,115,351,308,1476,797,1462,803,1040,5301,749,4853,736,4436,3365,1597,3981,2];
+    iterate i over sizes carrying state: sha.DigestState = sha.init() {
+        if fs_entry_kind_at(8+i) != 0 || fs_entry_size_at(8+i) != sizes[i] { return app.failure([70,(65+i) as byte],2); }
+        next state = feed(i+8,sizes[i],state);
+    }
+    if sha.finalize_standard(state) != [4,53,59,60,29,187,217,20,131,25,216,88,221,106,121,9,174,255,183,134,26,50,255,142,23,25,98,246,205,96,207,204] {
+        return app.failure([80],2);
+    }
+    let words: verify.Input = verify.read_file(18,803,sha.init());
+    let v: verify.Vocabulary = verify.vocabulary(words.data[0..803]);
+    let m: verify.Input = verify.read_file(19,1040,sha.init());
+    let producer: [byte;up_to 64] = ctx.stdin[520..584];
+    if ctx.stdin[584] != 10 { return app.failure([65],2); }
+    let images: [u64;8] = [0,2,3,4,5,6,7,8];
+    // A CLI call can create its local .mncs cache and shift directory indexes.
+    // Finish all indexed reads before launching any process.
+    iterate p over images carrying admitted: u64 = 0 {
+        let image: byte = (48+images[p]) as byte;
+        let digest: [byte;64] = hex.encode_digest_64(sha.finalize_standard(feed(20+p,sizes[p+12],sha.init())));
+        if fs_entry_kind_at(p) != 0 || !verify.metadata(v,p,digest,producer) { return app.failure([77,image],2); }
+        next admitted = admitted+1;
+    }
+    iterate p over images carrying report: w.ByteWriter = w.open() {
+        let image: byte = (48+images[p]) as byte;
+        let pin: [byte;up_to 64] = ctx.stdin[65*p..65*p+64];
+        if ctx.stdin[65*p+64] != 10 { return app.failure([65],2); }
+        let code: byte = check(ctx,v,p,images[p],pin,m.data);
+        if code != 0 { return app.failure([code,image],4); }
+        next report = w.put(w.append(w.put(w.put(report,image),32),pin),10);
+    }
+    if !report.ok || admitted != 8 { return app.failure([88],5); }
+    return app.success(w.finish(report));
+}
