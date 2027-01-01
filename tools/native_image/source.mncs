@@ -30,19 +30,17 @@ fn construct_project_proven(files: [wire.Input; up_to 64], pages: [[byte; up_to 
 
 // Source on stdin, logical key, callable identity and independently
 // reviewed image digest in argv. No filesystem or process authority.
-fn wide_source(ctx: app.ApplicationContext) -> (result: native.PagedApplicationExit) {
-    if !app.context_is_bounded(ctx) || ctx.argv_count != 3 || ctx.stdin.len == 0 {
-        return native.PagedApplicationExit { exit_code: 2, stderr: [65], stdout: [] };
-    }
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
+    if ctx.argv_count != 3 || ctx.stdin.len == 0 { return app.failure([65],2); }
     let key: [byte; up_to 1024] = ctx.argv[0];
     let target: [byte; up_to 1024] = ctx.argv[1];
     let expected: [byte; up_to 1024] = ctx.argv[2];
     if key.len == 0 || key.len > 256 || target.len == 0 || target.len > 512 || expected.len != 64 {
-        return native.PagedApplicationExit { exit_code: 2, stderr: [65], stdout: [] };
+        return app.failure([65],2);
     }
     iterate i up_to 32 carrying pin: [byte;32] = [0;32] {
         let pair: hex.HexByte = hex.decode_byte(expected[2*i],expected[2*i+1]);
-        if !pair.valid { return native.PagedApplicationExit { exit_code: 3, stderr: [80], stdout: [] }; }
+        if !pair.valid { return app.failure([80],3); }
         next pin = replace(pin,i,pair.value);
     }
     let kb: [byte;256] = [0;256];
@@ -50,16 +48,7 @@ fn wide_source(ctx: app.ApplicationContext) -> (result: native.PagedApplicationE
     let label: [byte;256] = copy_span(kb,0,key,0,key.len);
     let name: [byte;512] = copy_span(tb,0,target,0,target.len);
     let code: [byte; up_to 4096] = construct(label[0..key.len],ctx.stdin,name[0..target.len],pin);
-    if code.len == 0 { return native.PagedApplicationExit { exit_code: 4, stderr: [69], stdout: [] }; }
-    return native.PagedApplicationExit { exit_code: 0, stderr: [], stdout: [code] };
-}
-
-// Preserve the original flat exit contract. Never return a truncated ELF.
-fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
-    let page: native.PagedApplicationExit = wide_source(ctx);
-    if page.exit_code != 0 { return app.failure(page.stderr,page.exit_code); }
-    let code: [byte; up_to 4096] = page.stdout[0];
-    if code.len > 1024 { return app.failure([69],4); }
+    if code.len == 0 || code.len > 1024 { return app.failure([69],4); }
     let blank: [byte;1024] = [0;1024];
     let output: [byte;1024] = copy_span(blank,0,code,0,code.len);
     return app.success(output[0..code.len]);

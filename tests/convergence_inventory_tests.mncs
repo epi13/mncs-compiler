@@ -1,0 +1,123 @@
+mncs 0.19;
+module mncs.compiler.tests.convergence_inventory;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+// Authoritative primary classifications for a83f649, host.wc rows 1..451.
+// The final wc total is not a component. 'reuse' is a subset of policy,
+// never a second assignment. Each pair is inclusive, even for one row.
+// IDs: seed, fragment, archive, verify, runner, policy, pack, target,
+// oracle, coord, image, projection, lexer in order starting at 1.
+fn ranges(id: u64) -> (result: [[u64;2]; up_to 32]) {
+    if id == 1 { return [[1,1],[3,3],[88,90],[92,93],[95,96],[107,111],[112,114],[116,118],[120,120],[149,149],[151,152],[172,174],[177,177],[252,252],[256,256],[257,257],[259,262],[276,276],[277,277],[446,446]]; }
+    if id == 2 { return [[94,94],[99,99],[100,100]]; }
+    if id == 3 { return [[102,102],[105,105],[155,155],[156,156],[180,180],[251,251],[253,253],[255,255],[258,258],[263,266],[268,268],[274,274],[275,275],[443,443],[444,444],[451,451]]; }
+    if id == 4 { return [[2,2],[4,86],[91,91],[97,97],[98,98],[101,101],[119,119],[121,147],[164,168],[228,239],[254,254],[269,272],[280,280],[282,282],[287,287],[294,294],[298,300],[302,310],[312,318],[320,325],[328,361],[364,377]]; }
+    if id == 5 { return [[87,87],[104,104],[184,184],[450,450]]; }
+    if id == 6 { return [[106,106]]; }
+    if id == 7 { return [[103,103],[115,115],[158,158],[159,159],[181,181],[215,215],[447,447],[448,448]]; }
+    if id == 8 { return [[163,163],[169,171],[175,175],[207,207],[211,213],[226,226],[227,227],[240,250],[281,281],[283,286],[288,288],[295,297]]; }
+    if id == 9 { return [[148,148],[153,153],[160,160],[162,162],[214,214],[267,267],[278,278],[279,279],[289,293],[301,301],[311,311],[319,319],[362,362],[363,363],[378,442],[445,445],[449,449]]; }
+    if id == 10 { return [[150,150],[154,154],[157,157],[161,161],[176,176],[178,178],[179,179],[182,182],[183,183],[216,216],[218,225],[273,273]]; }
+    if id == 11 { return [[185,206],[208,210]]; }
+    if id == 12 { return [[217,217]]; }
+    if id == 13 { return [[326,326],[327,327]]; }
+    return [];
+}
+
+record Index { rows: [byte;452], error: u64, at: u64 }
+
+fn empty_index() -> (result: Index) {
+    return Index { rows: [0;452], error: 0, at: 0 };
+}
+
+fn assign(input: Index, id: u64, first: u64, last: u64) -> (result: Index) {
+    if input.error != 0 { return input; }
+    if first == 0 || last > 451 || first > last || id == 0 || id > 13 {
+        return Index { ..input, error: 1, at: first };
+    }
+    iterate i up_to 451 carrying state: Index = input {
+        let row: u64 = first + i;
+        if row > last { return state; }
+        if state.rows[row] != 0 { return Index { ..state, error: 2, at: row }; }
+        next state = Index { ..state, rows: replace(state.rows,row,id as byte) };
+    }
+    return state;
+}
+
+fn group(input: Index, id: u64) -> (result: Index) {
+    let spans: [[u64;2]; up_to 32] = ranges(id);
+    iterate i over spans carrying state: Index = input {
+        next state = assign(state,id,spans[i][0],spans[i][1]);
+    }
+    return state;
+}
+
+fn finish(input: Index) -> (result: Index) {
+    if input.error != 0 { return input; }
+    iterate i up_to 451 carrying state: Index = input {
+        if state.rows[i+1] == 0 { return Index { ..state, error: 3, at: i+1 }; }
+        next state = state;
+    }
+    return state;
+}
+
+fn inventory() -> (result: Index) {
+    iterate i up_to 13 carrying state: Index = empty_index() {
+        next state = group(state,i+1);
+    }
+    return finish(state);
+}
+
+test every_row_once() -> (result: TestResult) {
+    let s: Index = inventory();
+    return from_assertion(equals_bool(true,s.error == 0,19001));
+}
+
+test overlapping_and_missing() -> (result: TestResult) {
+    let a: Index = assign(empty_index(),1,1,225);
+    let dup: Index = finish(assign(a,2,225,451));
+    let gap: Index = finish(assign(a,2,227,451));
+    let same: Index = finish(assign(a,1,1,1));
+    return from_assertion(equals_bool(true,dup.error == 2 && dup.at == 225 && gap.error == 3
+        && gap.at == 226 && same.error == 2 && same.at == 1,19002));
+}
+
+test reject_invalid_bounds_and_classes() -> (result: TestResult) {
+    let s: Index = empty_index();
+    return from_assertion(equals_bool(true,assign(s,1,0,1).error == 1 && assign(s,1,451,452).error == 1
+        && assign(s,1,5,4).error == 1 && assign(s,0,1,1).error == 1 && assign(s,14,1,1).error == 1,19003));
+}
+
+// Independent row-order regression. Each pair ends a run of one class.
+// A balanced swap between groups must fail even if coverage remains total.
+fn expected_runs() -> (result: [[u64;2]; up_to 128]) {
+    return [[1,1],[2,4],[3,1],[86,4],[87,5],[90,1],[91,4],[93,1],[94,2],[96,1],
+        [98,4],[100,2],[101,4],[102,3],[103,7],[104,5],[105,3],[106,6],[114,1],[115,7],
+        [118,1],[119,4],[120,1],[147,4],[148,9],[149,1],[150,10],[152,1],[153,9],[154,10],
+        [156,3],[157,10],[159,7],[160,9],[161,10],[162,9],[163,8],[168,4],[171,8],[174,1],
+        [175,8],[176,10],[177,1],[179,10],[180,3],[181,7],[183,10],[184,5],[206,11],[207,8],
+        [210,11],[213,8],[214,9],[215,7],[216,10],[217,12],[225,10],[227,8],[239,4],[250,8],
+        [251,3],[252,1],[253,3],[254,4],[255,3],[257,1],[258,3],[262,1],[266,3],[267,9],
+        [268,3],[272,4],[273,10],[275,3],[277,1],[279,9],[280,4],[281,8],[282,4],[286,8],
+        [287,4],[288,8],[293,9],[294,4],[297,8],[300,4],[301,9],[310,4],[311,9],[318,4],
+        [319,9],[325,4],[327,13],[361,4],[363,9],[377,4],[442,9],[444,3],[445,9],[446,1],
+        [448,7],[449,9],[450,5],[451,3]];
+}
+
+fn matches(s: Index) -> (result: bool) {
+    if s.error != 0 { return false; }
+    let runs: [[u64;2]; up_to 128] = expected_runs();
+    iterate i up_to 451 carrying k: u64 = 0 {
+        if k >= runs.len { return false; }
+        if i + 1 > runs[k][0] || (s.rows[i+1] as u64) != runs[k][1] { return false; }
+        next k = k + select(i+1 == runs[k][0],1,0);
+    }
+    return k == runs.len;
+}
+
+test exact_primary_class_per_row() -> (result: TestResult) {
+    let s: Index = inventory();
+    let swapped: Index = Index { ..s, rows: replace(replace(s.rows,106,s.rows[217]),217,s.rows[106]) };
+    return from_assertion(equals_bool(true,matches(s) && !matches(swapped),19004));
+}
