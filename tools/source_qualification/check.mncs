@@ -1,0 +1,108 @@
+mncs 0.19;
+module mncs.compiler.source_qualification;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.hex.v1 as hex;
+
+// Ordered groups in pins.txt are durable files, live processes and VM children.
+fn prefix(i: u64) -> (result: [byte; up_to 64]) {
+    if i < 5 { return [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,109,110,99,115,46,112,108,97,116,102,111,114,109,46,102,115,95,100,117,114,97,98,108,101,46,118,49,58,58]; }
+    if i < 7 { return [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,109,110,99,115,46,112,108,97,116,102,111,114,109,46,112,114,111,99,101,115,115,95,108,105,118,101,46,118,49,58,58]; }
+    return [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,109,110,99,115,46,118,109,46,108,105,118,101,46,99,104,105,108,100,114,101,110,58,58];
+}
+
+fn space(data: [byte; up_to 1024], start: u64) -> (result: u64) {
+    iterate j up_to 64 carrying offset: u64 = start {
+        if offset >= data.len || data[offset] == 32 { return offset; }
+        next offset = offset+1;
+    }
+    return data.len;
+}
+
+fn invoke(ctx: app.ApplicationContext, i: u64, target: [byte; up_to 1024],
+          name: [byte; up_to 1024]) -> (result: proc.ProcessResult)
+    capability process_capability
+    effect process_run authorized_by process_capability
+{
+    let first: [byte; up_to 1024] = select(i < 5,ctx.argv[2],ctx.argv[3]);
+    let second: [byte; up_to 1024] = select(i < 7,ctx.argv[4],select(i == 9,ctx.argv[6],ctx.argv[5]));
+    let argv: [[byte; up_to 1024]; up_to 256] = [target,name,first,second];
+    let n: u64 = select(i < 5 || i == 10,3,4);
+    return proc.run(proc.ProcessRequest {
+        program: ctx.argv[0], argv: argv[0..n], argv_count: n, current_dir: ctx.argv[1],
+        environment: [], environment_count: 0,
+        resources: proc.ProcessResourceEnvelope { memory_high_bytes: 0, memory_max_bytes: 0,
+            swap_max_bytes: 0, has_swap_max: false, process_max: 0 },
+        stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 65, stderr_limit: 1024, deadline_ms: 10000 });
+}
+
+fn refused(r: proc.ProcessResult) -> (result: bool) {
+    return r.has_exit_code && r.exit_code == 1 && !r.success && !r.timed_out
+        && r.stdout.len == 0 && !r.stdout_truncated && !r.stderr_truncated;
+}
+
+// The compiler's printed pin alone cannot establish what it actually published.
+fn sealed(i: u64, expected: [byte; up_to 1024]) -> (result: bool)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    if fs_entry_name_at(i) != [(48+i) as byte] || fs_entry_kind_at(i) != 0 { return false; }
+    let n: u64 = fs_entry_size_at(i);
+    if n < 52 || n > 4096 { return false; }
+    let header: [byte; up_to 64] = fs_read_bytes_at(i,0,40);
+    if header.len != 40 || header[0..8] != [77,78,67,83,86,77,48,49] { return false; }
+    iterate j up_to 64 carrying st: sha.DigestState = sha.init() {
+        let pos: u64 = 40+j*64;
+        let size: u64 = select(n-pos < 64,n-pos,64);
+        let page: [byte; up_to 64] = fs_read_bytes_at(i,pos,size);
+        if page.len != size { return false; }
+        let updated: sha.DigestState = sha.update_standard(st,page,size);
+        if pos+size == n {
+            let pin: [byte;32] = sha.finalize_standard(updated);
+            return header[8..40] == pin && expected == hex.encode_digest_64(pin);
+        }
+        next st = updated;
+    }
+    return false;
+}
+
+// Bind fs_root and argv[1] to the same empty private directory.
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability process_capability
+    capability fs_root
+    effect process_run authorized_by process_capability
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    if ctx.argv_count != 7 || fs_list_count() != 0 { return app.failure([65],2); }
+    let data: [byte; up_to 1024] = ctx.stdin;
+    if sha.digest_standard(data) != [207,85,93,239,220,219,131,129,47,249,38,122,232,133,32,56,178,49,232,192,199,213,43,5,61,39,189,180,186,60,167,98] {
+        return app.failure([80],2);
+    }
+    let bad: proc.ProcessResult = invoke(ctx,10,[109,105,115,115,105,110,103],[98,97,100]);
+    if !refused(bad) || fs_list_count() != 0 { return app.failure([77],1); }
+    iterate i up_to 10 carrying start: u64 = 0 {
+        let end: u64 = space(data,start);
+        if end <= start || end+66 > data.len { return app.failure([70],1); }
+        let p: [byte; up_to 64] = prefix(i);
+        let empty: [byte;1024] = [0;1024];
+        let buf: [byte;1024] = copy_span(empty,0,p,0,p.len);
+        let key: [byte;1024] = copy_span(buf,p.len,data,start,end-start);
+        let target: [byte; up_to 1024] = key[0..p.len+(end-start)];
+        let name: [byte; up_to 1024] = [(48+i) as byte];
+        let r: proc.ProcessResult = invoke(ctx,i,target,name);
+        if !r.success || !r.has_exit_code || r.exit_code != 0 || r.timed_out
+            || r.stdout_truncated || r.stderr_truncated || r.stdout != data[end+1..end+66]
+            || fs_list_count() != i+1 { return app.failure(name,1); }
+        if (i == 7) {
+            let repeat: proc.ProcessResult = invoke(ctx,i,target,name);
+            if !refused(repeat) || fs_list_count() != i+1 { return app.failure([82],1); }
+        }
+        if !sealed(i,data[end+1..end+65]) { return app.failure([83,(48+i) as byte],1); }
+        next start = end+66;
+    }
+    return app.success([49,48,32,112,97,115,115,101,100,10]);
+}

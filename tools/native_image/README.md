@@ -699,14 +699,18 @@ The second takes an image and a separate 32-byte payload pin.
 
 ```bash
 python3 -B tools/build_full_image.py --compiler "$COMPILER" --stdlib "$STD" \
-    --vm "$VM" --cc clang --sources --raw --binary64 --output exports/fp-source
+    --vm "$VM" --cc clang --sources --raw --binary64 --output exports/fp-source \
+    --export-c exports/full.c
 python3 -B tools/build_full_image.py --compiler "$COMPILER" --stdlib "$STD" \
     --vm "$VM" --native-emitter "$VM_REPO" --raw --binary64 --output exports/fp-emit
-python3 -B tools/native_image/check_binary64.py exports/fp-source exports/fp-emit
+gzip -nc exports/full.c >exports/full.c.gz
+tools/rebuild_source_export.sh exports/full.c.gz exports/fp-files
+python3 -B tools/native_image/check_binary64.py --direct exports/fp-files exports/fp-emit
 ```
 
-`STD` points at Stdlib's `library/std`. The checked source transport accepts
-`tools/compile_sources.sh --binary64 COMPILER TARGET NEW_IMAGE SOURCE...`.
+`STD` points at Stdlib's `library/std`. The direct source transport accepts
+`exports/fp-files TARGET NEW_IMAGE SOURCE...`. Omitting `--direct` selects
+the historical raw compiler and shell serializer for independent replay.
 The emitter request contains a little-endian u64 image length, the image,
 a little-endian u64 equal to 32 and the expected digest. Empty output means
 refusal. Use an independently trusted pin for admission. The regression

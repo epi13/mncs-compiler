@@ -115,21 +115,15 @@ the typed project, verifies the closure and emits the sealed image.
 The driver checks the payload digest and uses an exclusive hard link to
 publish a new file. Grant effects only against an independent reviewed pin.
 
+Use the direct file entry below for live qualification. The historical
+raw descriptor replay in GENERATION-10.md retains the separately pinned
+shell serializer for comparison.
+
 ```sh
 python3 tools/build_full_image.py --compiler "$PARENT" --vm "$VM" \
-  --stdlib "$STD" --sources --raw --cc clang --output ./source-compiler
-tools/compile_sources.sh ./source-compiler \
-  mncs:0.2:function:mncs.platform.fs_durable.v1::fs_durable_replace \
-  ./replace.bin "$PLATFORM/fs_durable.mncs"
-tools/test_source_image.sh ./source-compiler "$PLATFORM" "$PROCESS" \
-  "$VM_REPO/tests/live/children.mncs"
+  --stdlib "$STD" --sources --raw --cc clang --output ./source-compiler \
+  --export-c DIR/full.c
 ```
-
-The last two commands need Bash and GNU core utilities. They require
-no Python, external project-input seed, archival VM, C compiler or JSON
-adapter. First construction still uses those bootstrap tools. The raw
-entry assumes trusted, bounded binary transport. Use the file driver for
-untrusted file contents. An output digest alone never confers authority.
 
 ### Direct file entry and producer readiness (Fedora experiment)
 
@@ -145,8 +139,6 @@ adapter tied to that generated ABI. Use a trusted, isolated include directory.
 clang -std=c11 -O1 -IDIR tools/source_files.c -o files -lm
 ./files mncs:0.2:function:mncs.vm.live.children::pair ./pair.bin \
   "$PROCESS" "$VM_REPO/tests/live/children.mncs"
-MNCS_DIRECT_FILES=1 tools/test_source_image.sh ./files "$PLATFORM" "$PROCESS" \
-  "$VM_REPO/tests/live/children.mncs"
 python3 tools/test_owned_compile.py ./files "$LANGUAGE_LIBRARY" \
   "$VM_REPO/tests/live/children.mncs"
 ```
@@ -189,9 +181,30 @@ before linking and refuses to replace the output.
 
 ```sh
 tools/link_source_object.sh files.o ./files
-MNCS_DIRECT_FILES=1 tools/test_source_image.sh ./files "$PLATFORM" \
-  "$PROCESS" "$VM_REPO/tests/live/children.mncs"
 ```
+
+### Qualify the direct entry
+
+Use absolute input paths, Platform revision `88eb5e0` and the paired
+historical Process and VM sources. Set STD_LIBRARY to the current Stdlib
+library directory. The application uses an empty private directory as
+both its filesystem grant and the child working directory. It leaves
+the ten images there for inspection.
+
+```sh
+work=$(mktemp -d)
+mncs-gen10 run-app tools/source_qualification/app.json --no-cache --library "$STD_LIBRARY" \
+  --grant-process process_capability="$PWD/files" --grant-fs fs_root="$work" \
+  --step-budget 30000000 -- "$PWD/files" "$work" "$PLATFORM/fs_durable.mncs" \
+  "$PROCESS" "$PLATFORM/process_live.mncs" "$VM_REPO/tests/live/children.mncs" \
+  "$PWD/tests/fixtures/gen10_process_pair.mncs" < tools/source_qualification/pins.txt
+```
+
+The MNCS application checks the table digest before launching any child.
+It verifies missing-target refusal, ten printed pins, exclusive publication
+and each published image's magic, length, embedded digest and payload.
+The unsplit pair in row ten exercises compact slots with 42 instructions
+and SSA IDs through 74. The file adapter still uses C for file I/O.
 
 The seed remains a compiled bootstrap input. To regenerate it from the
 pinned full.c export above, run clang -std=c11 -O1 -IDIR -c
@@ -218,8 +231,8 @@ runs only on overflow. An oversized result fails before publication.
 
 Run `python3 -B tools/check_compact_literals.py "$FILES"` against the
 newly built direct adapter. For the ten historical source-image pins in
-`tools/test_source_image.sh`, use Platform revision `88eb5e0` and set
-`MNCS_DIRECT_FILES=1`. The sealed stream test also exercises combined
+the direct entry qualification above, use Platform revision `88eb5e0`.
+The sealed stream test also exercises combined
 checks on live stdout and stderr lengths.
 
 ### Compact record updates

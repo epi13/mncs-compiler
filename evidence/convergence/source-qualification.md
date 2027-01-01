@@ -1,0 +1,71 @@
+# Direct source qualification on Fedora AMD64
+
+The MNCS application in tools/source_qualification replaces the 44-line
+tools/test_source_image.sh at ad1f5d171b6f75495d5c0383efe79c2b4c2f6091.
+Its ten-row pin table carries forward all original independent payload
+pins. The SHA-256 of that ordered table is embedded in the application.
+See the direct entry qualification in docs/NATIVE-CONSUMERS.md for replay.
+
+## Observed comparisons
+
+* The original shell gate passed all ten pins via both the raw descriptor
+  compiler and the direct files compiler in constructor-binary64.json
+  (default profile). Missing target and existing output both failed.
+* With neither shell script in the staged application tree the new gate
+  printed `10 passed` and exited 0. It refused the missing target with no
+  publication, refused the duplicate pair and verified the original pair
+  after the overwrite attempt. It checked each file's header, recomputed
+  the SHA-256 of its payload, compared this with both the embedded and
+  independent pins, and checked the compiler's printed pin. A second
+  successful run gave identical file hashes. Empty stdin returned 2 with
+  diagnostic P and an empty output directory.
+* The existing binary64 checker exercised the source profile from
+  constructor-binary64.json against the emitter from binary64-magnitude.json.
+  Its staged direct invocation with no shell driver present and the
+  original raw invocation produced identical output, including 90 pin
+  fields. SHA-256 of both reports was
+  986608728a52aac30fef892db85d3ae5daa0c67e1f11a8ea02fbd6a4288f9bb3.
+  SelfRebuild.test_binary64_constructor_profiles_and_guards passed.
+
+The retired shell gate's live route no longer requires the 69-line shell
+serializer. That file remains a historical input to the shallow-checkout
+lineage check, paged-index replay and the separately selectable raw
+binary64 comparison. The direct binary64 check itself still uses Python.
+The direct compiler still has a C file adapter. The MNCS application
+requires an explicitly granted executable, a fresh directory and a
+writable process gate. The read-only sandbox refused process startup.
+An approved run outside it used the same grants and a new private root.
+These are existing pinned executables, not a new producer build.
+
+## Inputs and results
+
+Stdlib was ad3b70085ac387d6e3eb2ab045fd172603ef7706. The independent
+fixture inputs are from the retained gen10-ready-20261227 inputs plus
+the tracked unsplit pair. All digests below are SHA-256.
+
+```
+e22230833c80c2d29c62f81110a5737aa885bcb06fb6d4c1c6b61e86a1f77af9  mncs-gen10
+4250d55d9ae17c3f38e6e14615c69d858e30654c7b10ec0d5908d27a339c8e08  float143/default/files
+6aad6625549168962bec107484b8f82cef071a809da7dba7960e43b6a2ba0712  float143/default/raw
+bbcbac26069b22ce29c8ae1cad58bb73a21c006dd7135496cdfa45f351188da8  float143/final/files
+08e89fbe2fda7f34298722ce23357ed58f3d1ec2c9809fd0c3168195783bfbd8  float143/final/raw
+c3be9bc1d44e740b5d4d3e18e21dc88e9cf933c5a43ecfae7d0115cd2a2c61b7  magnitude201/emit
+1f5772f81ae313ae2e7170348a86a6ac6604f3951cd91930c65a94f02aa17d64  inputs/children.mncs
+6043a3aa2be1c664fa7004cc68f1d28874df261cc4834c47b89d99dbba35b4f4  inputs/process.mncs
+0b9db5f45c3e9079fd57c947845b640dcd9e67ca39f2acec42d7fe925451062d  inputs/process_live.mncs
+809249d91b1143dc5f270cf396df5a18e02ff59c9b9a3f33ba2b1753ad7120bf  inputs/fs_durable.mncs
+c7f471844c715477235b55d93f12576909dad5d2693407b6bb1f4512efef8083  tests/fixtures/gen10_process_pair.mncs
+fd1e024d67fbffc610dbbe298586455cc8cd10e47851160f9c541e34f8267c80  tools/source_qualification/app.json
+8b6cc09a37656c8a0514c162bc740df66c29fd4e63902757abb541364543a455  tools/source_qualification/check.mncs
+cf555defdcdb83812ff9267ae8852038b231e8c0c7d52b053d27bdb4ba3ca762  tools/source_qualification/pins.txt
+bc905d864ccd55be61cadb181ec158eec611fee4d5aa4351ac19486f902444b0  published/0
+e454d89689d47f6de7b1e11175c401a58ef7aaf4174e97e0cd4a974409e314f1  published/1
+ef7fb7939f8eaddd152029e763cbbfdef2b9cbe5bd0a403d2d221d7cb080b960  published/2
+52c2f637513c5a6960f5ab122c26ff0e2dc08a02b4da80cd1a86f5e974ee63d9  published/3
+def3e1b9f1880020f178143690815b3057f68c2508d8af7584d7cfd4da193d64  published/4
+bd14cab69b4b1a2a3b2b7a84e98aaf6e546bc0d379955e1a09d4c544e6d4d231  published/5
+2ccf4cf6ec044fcea8bce08c45118981c18be836f8c484d7e19e5e0336b0d384  published/6
+1b89b73d8168c8ec69203c6ae52bff80ff750a6ba6625c9de0ec9b906972be23  published/7
+1910f0b506adff87f6d94ec5e8406bce3370620214b003dc7b59757192f13a7d  published/8
+94100d33e760200667d64fe2411d0d7a92a585388734bb4eb140c0628ddf1310  published/9
+```
