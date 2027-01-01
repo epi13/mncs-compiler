@@ -2,6 +2,7 @@ mncs 0.19;
 module mncs.compiler.artifact_graph.v1;
 use mncs.compiler.artifact_decode.v1 as decoder;
 use mncs.compiler.artifact_order.v1 as ordering;
+use mncs.compiler.artifact_admission.v1 as limits;
 
 // Typed observations from a parsed graph. Use the decoder field mask;
 // text contains the original UTF-8 bytes of S when string_value holds.
@@ -30,8 +31,39 @@ fn key_flags(nodes: [Node; up_to 4096], refs: [u64; up_to 4096], i: u64) -> (res
     return select(ordering.compare(prev.text, child.text) == 0, 30, 14);
 }
 
+// A uniform array adds the same summary for every occurrence. Only its
+// first edge can affect reachability or depth. The decoder checks that
+// edge before we consume its summary. The remaining positive charges are
+// monotonic and bounded by 4095 * max_nodes(), well within u64.
+fn repeated(start: Scan, child: u64, count: u64) -> (result: Scan) {
+    if child >= start.page.state.count || count == 0 || count > 4096 {
+        return Scan { ..start, page: decoder.refuse(start.page,4) };
+    }
+    let edge: u64 = (child << 8) | select(start.seen[child],33,1);
+    let page: decoder.Page = decoder.step(start.page,0,edge,0);
+    let state: decoder.State = page.state;
+    if state.status != 0 { return Scan { ..start, page: page }; }
+    let size: u64 = state.size + (count-1) * (page.rows[child] >> 8);
+    if !limits.bounded(state.depth,size) {
+        return Scan { ..start, page: decoder.refuse(page,3) };
+    }
+    let done: decoder.State = decoder.State { ..state, size: size };
+    return Scan { page: decoder.Page { ..page, state: done }, seen: replace(start.seen,child,true) };
+}
+
+fn uniform(refs: [u64; up_to 4096], child: u64) -> (result: bool) {
+    iterate i over refs carrying same: bool = true {
+        if refs[i] != child { return false; }
+        next same = same;
+    }
+    return same;
+}
+
 fn visit(nodes: [Node; up_to 4096], start: Scan, action: u64) -> (result: Scan) {
     let refs: [u64; up_to 4096] = nodes[start.page.state.count].refs;
+    if action == 7 && refs.len >= 64 {
+        if uniform(refs,refs[0]) { return repeated(start,refs[0],refs.len); }
+    }
     if action == 8 && refs.len % 2 != 0 {
         return Scan { ..start, page: decoder.refuse(start.page, 4) };
     }

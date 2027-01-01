@@ -62,6 +62,20 @@ test shared_edges_across_event_page() -> (result: TestResult) {
         && v.expanded == 4098 && v.actions.len == 3, 13905));
 }
 
+test uniform_and_mixed_arrays() -> (result: TestResult) {
+    let a: graph.Node = node(128,[]);
+    let zeros: [u64;4096] = [0;4096];
+    let other: [u64;4096] = replace(zeros,63,1);
+    let short: graph.Verdict = graph.admit([a,node(8,zeros[0..63])],1);
+    let full: graph.Verdict = graph.admit([a,node(8,zeros[0..4096])],1);
+    let mixed: graph.Verdict = graph.admit([a,node(8,[0]),node(8,other[0..64])],2);
+    let future: graph.Verdict = graph.admit([node(8,zeros[0..64])],0);
+    return from_assertion(equals_bool(true,short.status == 0 && short.expanded == 64
+        && full.status == 0 && full.expanded == 4097 && full.depth == 2
+        && mixed.status == 0 && mixed.expanded == 66 && mixed.depth == 3
+        && refused(future,4),13908));
+}
+
 test exact_expansion_limit() -> (result: TestResult) {
     let zeros: [u64; 3000] = [0; 3000];
     let ones: [u64; 3000] = [1; 3000];
