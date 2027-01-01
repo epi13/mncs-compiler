@@ -1,0 +1,7 @@
+# C11 schedule on Collamore02
+
+Control dispatched two independent development jobs on 2027-01-01 UTC to collamore02-windows (x86_64). See nodes.json for an availability observation only. Neither Worker-02 nor a RISC-V target was listed. No other worker received source.
+
+The bundle consisted solely of the existing 743-byte Fabric gen10-path/probe.py (SHA256 2f2b094861f8995f84c0353aa757982ad93927ceebd765c98748fd2eee9ea593) and probe.mncs (45b97e5c8c6037307ceb996590a2503f7af916682f76236c61bbcb31669c1589). To reproduce the latter, insert the mncs.test.assertions and mncs.test.suite use declarations after line two of src/compiler/c11_schedule.mncs (f06ab6dd6f5d76dec63f1065cfd1ccf20ba5668fadda7c35191f846b4717c11a), then append schedule.case. The single native test covers label windows, prior marks, invalid targets and nested regions.
+
+Control Python task, network requested off, outer timeout 85 s. Existing adapter checks Windows, hashes installed Gen 10, runs test with the worker Test and Stdlib libraries under 55 s and checks one passing test with fallback disabled. The two consumer results retain complete receipts and execution fields except node inventory. The record identity refers to the original record. Windows artifact hashes agree with each other and differ from Fedora local.json. Worker library closures were not independently pinned. No assertion of cross-tool byte identity, isolation, remote cancellation, direct native dispatch, reconstruction or platform conformance. A missing receipt is inconclusive.

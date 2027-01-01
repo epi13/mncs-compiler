@@ -1,0 +1,14 @@
+
+test cross_page_schedule() -> (result: TestResult) {
+    let prior: [bool;512] = [false;512];
+    let first: Page = emit(1024,0,0,prior,[],[511,512,1023]);
+    let next_page: Page = emit(1024,512,0,prior,[],[511,512,1023]);
+    let reuse: Page = emit(1024,512,0,next_page.marked,[],[900]);
+    let bad: Page = emit(1024,512,0,prior,[],[1024]);
+    let rs: [Region;3] = [Region {entry: 12, identity: 8},Region {entry: 19, identity: 9},Region {entry: 20, identity: 10}];
+    let nested: Page = emit(0,0,8,[false,false,true],rs,[12,19]);
+    return from_assertion(equals_bool(true, first.error == 0 && first.marked[0] && first.marked[511]
+        && !first.marked[1] && reuse.error == 0 && reuse.marked[0] && reuse.marked[388] && reuse.marked[511]
+        && bad.error == 1 && bad.marked.len == 0 && nested.error == 0 && !nested.marked[0]
+        && nested.marked[1] && nested.marked[2], 81440));
+}
