@@ -428,7 +428,7 @@ Choose one recovery input. Combining a parent directory with
 
 ### Replay the paged-index source compiler
 
-Use an empty output directory and a directory of 40 verified helpers.
+Use an absolute path for the empty output directory and a directory of 40 verified helpers.
 The builder checks each tool against its ELF receipt and disables archive
 fallback when `--transport` is supplied.
 
@@ -437,10 +437,16 @@ python3 -B tools/build_full_image.py --compiler .build/gen10/paged-index.elf \
   --stdlib bootstrap/stdlib --vm "$vm" --transport "$work/helpers" \
   --sources --raw --export-c "$out/full.c" --output "$out/compiler" > "$out/build.json"
 cmp "$out/build.json" evidence/gen10-native/paged-source-image.json
-bash tools/compile_sources.sh "$out/compiler" \
-  mncs:0.2:function:mncs.compiler.live.native_chain::reuse \
-  "$out/chain.img" tests/fixtures/native_chain.mncs
-echo "b7706016b7087841d6b0ebcf3b463110c9ba021521d58a31a18156b50680e62d  $out/chain.img" | sha256sum -c -
+root=$PWD
+mkdir -m700 "$out/raw-work"
+cp tests/fixtures/native_chain.mncs "$out/raw-work/00"
+(cd "$out/raw-work" && mncs-gen10 run-app "$root/tools/raw_source/app.json" --no-cache \
+  --library "$root/src" --library "$root/../mncs-stdlib/library" --step-budget 128000000 \
+  --grant-fs fs_root=. --grant-process process_capability="$out/compiler" \
+  --grant-process link_file=/usr/bin/ln --grant-sha256 producer="$out/compiler" -- \
+  "$out/compiler" 92d6bfb29e3a3cf99253d543ed9bfca0b23c9d8c506ddad0ce3e10ca91602935 vm \
+  mncs:0.2:function:mncs.compiler.live.native_chain::reuse native_chain.mncs)
+echo "b7706016b7087841d6b0ebcf3b463110c9ba021521d58a31a18156b50680e62d  $out/raw-work/image" | sha256sum -c -
 ```
 
 To start with the 11 parent helpers alone, use the following alternative

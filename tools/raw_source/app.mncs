@@ -1,0 +1,118 @@
+mncs 0.19;
+module mncs.compiler.raw_source;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.compiler.selected_wire as io;
+use mncs.compiler.image_reply.v1 as reply;
+use mncs.compiler.project_wire.v1 as wire;
+use mncs.compiler.publication.v1 as pub;
+
+// The raw compiler accepts a descriptor vector, then a page vector and
+// a length-prefixed target. Unlike project_wire it takes no project digest.
+fn word(i:u64, value:u64) -> (result:bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    let data:[byte;560] = wire.put([0;560],0,value);
+    return io.append(i,data[0..8]);
+}
+
+fn request(ctx:app.ApplicationContext, n:u64) -> (result:bool)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    let empty:[byte;up_to 64] = [];
+    let key:[byte;1] = [113];
+    let q:u64 = fs_create_file(key,empty);
+    if q != n || !word(q,n) { return false; }
+    let slots:[byte;64] = [0;64];
+    let used:[byte;up_to 64] = slots[0..n];
+    iterate i over used carrying pages:u64 = 0 {
+        let slot:[byte;2] = [(48+i/10) as byte,(48+i%10) as byte];
+        if fs_entry_name_at(i) != slot || fs_entry_kind_at(i) != 0 { return false; }
+        let size:u64 = fs_entry_size_at(i);
+        let name:[byte;up_to 1024] = ctx.argv[i+4];
+        if name.len == 0 || name.len > 253 || size == 0 || size > 1048576 { return false; }
+        iterate j over name carrying valid:bool = true {
+            if name[j] == 0 || name[j] == 47 { return false; }
+            next valid = valid;
+        }
+        let count:u64 = (size+1023)/1024;
+        if pages+count > 4096 { return false; }
+        if !word(q,name.len+3) { return false; }
+        if !io.append(q,[slot[0],slot[1],95]) { return false; }
+        if !io.append(q,name) { return false; }
+        if !word(q,size) { return false; }
+        next pages = pages+count;
+    }
+    if !word(q,pages) { return false; }
+    iterate f over used carrying done:u64 = 0 {
+        let length:u64 = fs_entry_size_at(f);
+        let all:[byte;1024] = [0;1024];
+        let active:[byte;up_to 1024] = all[0..(length+1023)/1024];
+        iterate p over active carrying pos:u64 = 0 {
+            let len:u64 = select(length-pos < 1024,length-pos,1024);
+            let part:[byte;up_to 1024] = io.read_page(f,pos,len);
+            if part.len != len { return false; }
+            if !word(q,len) { return false; }
+            if !io.append(q,part) { return false; }
+            next pos = pos+len;
+        }
+        next done = done+1;
+    }
+    if !word(q,ctx.argv[3].len) { return false; }
+    return io.append(q,ctx.argv[3]);
+}
+
+fn read(i:u64) -> (result:[byte;up_to 4096])
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    let n:u64 = fs_entry_size_at(i);
+    if fs_entry_kind_at(i) != 0 || fs_entry_name_at(i) != [114] || n < 52 || n > 4096 { return []; }
+    iterate j up_to 4 carrying data:[byte;4096] = [0;4096] {
+        let pos:u64 = j*1024;
+        if pos >= n { return data[0..n]; }
+        let size:u64 = select(n-pos < 1024,n-pos,1024);
+        let block:[byte;up_to 1024] = io.read_page(i,pos,size);
+        if block.len != size { return []; }
+        next data = copy_span(data,pos,block,0,size);
+    }
+    return data[0..n];
+}
+
+fn verify(data:[byte;up_to 4096], fp:bool) -> (result:bool) {
+    if data.len < 52 { return false; }
+    let magic:[byte;8] = select(fp,[77,78,67,83,70,80,48,49],[77,78,67,83,86,77,48,49]);
+    return data[0..8] == magic && data[8..40] == reply.hash(data[40..data.len]);
+}
+
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability process_capability capability producer capability link_file
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect process_run authorized_by process_capability effect host_read authorized_by producer effect process_run authorized_by link_file
+{
+    let n:u64 = fs_list_count();
+    if n == 0 || n > 64 || ctx.argv_count != n+4 || ctx.stdin.len != 0 { return app.failure([65],2); }
+    let pin:[byte;up_to 4096] = host_read();
+    if pin.len != 32 { return app.failure([80],2); }
+    let blank:[byte;32] = [0;32];
+    let expected:[byte;up_to 1024] = wire.hex(copy_span(blank,0,pin,0,32));
+    if expected != ctx.argv[1] { return app.failure([80],2); }
+    let fp:bool = ctx.argv[2] == [102,112];
+    if !fp && ctx.argv[2] != [118,109] { return app.failure([77],2); }
+    if ctx.argv[3].len == 0 || ctx.argv[3].len > 512 { return app.failure([84],2); }
+    if !request(ctx,n) { return app.failure([73],2); }
+    let r:proc.ProcessResult = proc.run(pub.request(ctx.argv[0],[[113],[114]],[],180000));
+    if !pub.clean(r) || r.stdout.len != 0 || fs_list_count() != n+2 { return app.failure([67],1); }
+    let data:[byte;up_to 4096] = read(n+1);
+    if !verify(data,fp) { return app.failure([105,109,97,103,101,32,114,101,102,117,115,101,100,10],1); }
+    if !publish() { return app.failure([76],1); }
+    let line:[byte;65] = [10;65];
+    return app.success(copy_span(line,0,wire.hex(reply.hash(data[40..data.len])),0,64));
+}
+
+fn publish() -> (result:bool)
+    capability link_file effect process_run authorized_by link_file
+{
+    let link:proc.ProcessResult = process_run(pub.request([47,117,115,114,47,98,105,110,47,108,110],
+        [[45,84],[45,45],[114],[105,109,97,103,101]],[],10000));
+    return pub.clean(link) && link.stdout.len == 0;
+}

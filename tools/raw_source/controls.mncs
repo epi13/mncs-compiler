@@ -1,0 +1,19 @@
+mncs 0.19;
+module mncs.compiler.raw_controls;
+use mncs.std.application.v1 as app;
+use mncs.compiler.raw_source as raw;
+use mncs.compiler.image_reply.v1 as reply;
+
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
+    let zero:[byte;4096] = [0;4096];
+    let vm:[byte;8] = [77,78,67,83,86,77,48,49];
+    let fp:[byte;8] = [77,78,67,83,70,80,48,49];
+    let sealed:[byte;4096] = copy_span(copy_span(zero,0,vm,0,8),8,reply.hash(zero[40..4096]),0,32);
+    let other:[byte;4096] = copy_span(sealed,0,fp,0,8);
+    if !raw.verify(sealed,false) || !raw.verify(other,true) { return app.failure([65],1); }
+    if raw.verify(sealed,true) || raw.verify(other,false) { return app.failure([77],1); }
+    if raw.verify(replace(sealed,4095,1),false) || raw.verify(replace(other,8,other[8] ^ 1),true) { return app.failure([67],1); }
+    let small:[byte;4096] = copy_span(sealed,8,reply.hash(zero[40..52]),0,32);
+    if !raw.verify(small[0..52],false) || raw.verify(small[0..51],false) { return app.failure([83],1); }
+    return app.success([79,75,10]);
+}

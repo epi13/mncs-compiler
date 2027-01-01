@@ -703,7 +703,8 @@ tools/rebuild_source_export.sh exports/full.c.gz exports/fp-files
 python3 -B tools/native_image/check_binary64.py --direct exports/fp-files exports/fp-emit
 ```
 
-`STD` points at Stdlib's `library/std`. The direct source transport accepts
+`STD` points at Stdlib's `library/std`. The [native raw transport](../raw_source/README.md) accepts binary64 inputs.
+The direct source transport accepts
 `exports/fp-files TARGET NEW_IMAGE SOURCE...`. Omitting `--direct` selects
 the historical raw compiler and shell serializer for independent replay.
 The emitter request contains a little-endian u64 image length, the image,
