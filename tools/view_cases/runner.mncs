@@ -1,0 +1,292 @@
+mncs 0.19;
+module mncs.compiler.view_cases;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.std.byte_writer.v1 as w;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.hex.v1 as hex;
+
+record Vocabulary { rows: [[byte;up_to 1024];35] }
+record Scan { start: u64, count: u64, words: Vocabulary }
+fn vocabulary(raw: [byte;up_to 4096]) -> (result: Vocabulary) {
+    let empty: [byte;up_to 1024] = [];
+    iterate i over raw carrying s: Scan = Scan { start: 0, count: 0, words: Vocabulary { rows: [empty;35] } } {
+        let end: bool = raw[i] == 10;
+        let word: [byte;up_to 1024] = raw[s.start..i];
+        let added: Vocabulary = Vocabulary { rows: replace(s.words.rows,s.count,word) };
+        next s = select(end,Scan { start: i+1, count: s.count+1, words: added },s);
+    }
+    return s.words;
+}
+
+fn limits() -> (result: proc.ProcessResourceEnvelope) {
+    return proc.ProcessResourceEnvelope { memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0 };
+}
+fn complete(r: proc.ProcessCapture) -> (result: bool) {
+    return r.success && r.has_exit_code && r.exit_code == 0 && !r.timed_out && !r.stdout_truncated && !r.stderr_truncated && r.stdout.len > 0;
+}
+
+// Match a compact field across capture page boundaries, accepting indentation.
+fn scan(r: proc.ProcessCapture, needle: [byte;up_to 1024], start: u64, stop: u64, anchored: bool) -> (result: u64) {
+    if needle.len == 0 { return 0; }
+    iterate block up_to 16 carrying prev: u64 = 0 {
+        iterate i up_to 1024 carrying matched: u64 = prev {
+            let pos: u64 = start+block*1024+i;
+            if pos >= stop || pos/4096 >= r.stdout.len { return 0; }
+            let page: [byte;up_to 4096] = r.stdout[pos/4096];
+            if pos%4096 >= page.len { return 0; }
+            let b: byte = page[pos%4096];
+            if anchored && b != 32 && b != 10 && b != needle[matched] { return 0; }
+            let n: u64 = select(b == needle[matched],matched+1,select(b == 32 || b == 10,matched,select(b == needle[0],1,0)));
+            if n == needle.len { return pos+1; }
+            next matched = n;
+        }
+        next prev = matched;
+    }
+    return 0;
+}
+fn append(idx: u64, page: [byte;up_to 4096], start: u64, end: u64) -> (result: bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    iterate i up_to 64 carrying at: u64 = start {
+        if at >= end { return true; }
+        let size: u64 = select(end-at > 64,64,end-at);
+        if fs_append_bytes_at(idx,page[at..at+size]) != size { return false; }
+        next at = at+size;
+    }
+    return at == end;
+}
+record Input { data: [byte;4096], digest: sha.DigestState }
+
+fn read_file(idx: u64, n: u64, initial: sha.DigestState) -> (result: Input)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    iterate i up_to 64 carrying f: Input = Input { data: [0;4096], digest: initial } {
+        let pos: u64 = i*64;
+        if pos >= n { return f; }
+        let size: u64 = select(n-pos > 64,64,n-pos);
+        let part: [byte;up_to 64] = fs_read_bytes_at(idx,pos,size);
+        if part.len != size { return f; }
+        next f = Input { data: copy_span(f.data,pos,part,0,size), digest: sha.update_standard(f.digest,part,size) };
+    }
+    return f;
+}
+fn contains(r: proc.ProcessCapture, needle: [byte;up_to 1024], start: u64, stop: u64) -> (result: bool) {
+    return scan(r,needle,start,stop,false) != 0;
+}
+
+record Sample {
+    left: [byte;up_to 32], right: [byte;up_to 16], expected: bool,
+    size: u64, prefix: u64, suffix: u64, omitted: u64
+}
+
+// Profiles a,c,e,f,h compare exact and bounded values. j,k exercise the
+// original Control module. Expected values use independent boundary data.
+fn sample(v: Vocabulary, p: u64, i: u64) -> (result: Sample) {
+    let blank: Sample = Sample { left:[], right:[], expected:false, size:0, prefix:0, suffix:0, omitted:0 };
+    if p == 5 {
+        let sizes: [u64;4] = [0,2048,2049,18446744073709551615];
+        let skipped: [u64;4] = [0,0,17,18446744073709549583];
+        let first: [u64;4] = [0,2048,1016,1016];
+        return Sample { ..blank, size:sizes[i], prefix:first[i], suffix:select(i < 2,0,1016), omitted:skipped[i] };
+    }
+    if p == 6 {
+        let text: [byte;32] = [0;32];
+        let joined: [byte;32] = replace(copy_span(text,0,v.rows[32],0,24),24,10);
+        if i == 0 { return Sample { ..blank,left:joined[0..25],expected:true }; }
+        if i == 1 { return Sample { ..blank,left:joined[0..24] }; }
+        if i == 2 { return Sample { ..blank,left:take_bytes(replace(joined,24,32),25) }; }
+        if i == 3 { return Sample { ..blank,left:take_bytes(replace(joined,15,0),25) }; }
+        if i == 4 { return Sample { ..blank,left:take_bytes(replace(joined,9,255),25) }; }
+        if i == 5 { return Sample { ..blank,left:take_bytes(copy_span(joined,12,joined,0,12),25) }; }
+        let reversed: [byte;32] = copy_span(copy_span(text,0,joined,12,12),12,joined,0,12);
+        return Sample { ..blank,left:take_bytes(replace(reversed,24,10),25),expected:true };
+    }
+    let high: [byte;16] = [0,255,128,127,4,5,6,7,8,9,10,11,12,13,14,255];
+    let n: u64 = select(p == 3 || (p == 1 && i >= 4),16,2);
+    let rhs: [byte;up_to 16] = high[0..n];
+    let invert: bool = p == 4;
+    if i == 0 { return Sample { ..blank,left:rhs,right:rhs,expected:!invert }; }
+    if i == 1 { return Sample { ..blank,left:take_bytes(replace(high,n-1,254),n),right:rhs,expected:invert }; }
+    if i == 2 { return Sample { ..blank,left:high[0..n-1],right:rhs,expected:invert }; }
+    if i == 3 { return Sample { ..blank,left:[],right:rhs,expected:invert }; }
+    if i == 4 {
+        if p == 1 || p == 2 { return Sample { ..blank,expected:true }; }
+        return Sample { ..blank,left:high,right:rhs,expected:(p == 3) == !invert };
+    }
+    if p == 1 { return Sample { ..blank,left:high,right:high,expected:true }; }
+    if p == 2 { return Sample { ..blank,left:high,right:high[0..2] }; }
+    return Sample { ..blank,left:take_bytes(replace(high,0,1),n),right:rhs,expected:invert };
+}
+
+fn bytes(v: Vocabulary, seed: w.ByteWriter, data: [byte;up_to 32]) -> (result: w.ByteWriter) {
+    iterate j over data carrying buf: w.ByteWriter = w.append(seed,v.rows[0]) {
+        let start: w.ByteWriter = select(j == 0,buf,w.put(buf,44));
+        next buf = w.append(w.put_u64(w.append(start,v.rows[1]),data[j] as u64),[125,125]);
+    }
+    return w.append(buf,[93,125,125]);
+}
+
+fn args(v: Vocabulary,p: u64,x: Sample) -> (result: w.ByteWriter) {
+    let open: w.ByteWriter = w.put(w.open(),91);
+    if p == 5 {
+        let first: w.ByteWriter = w.append(w.put_u64(w.append(open,v.rows[2]),x.size),v.rows[3]);
+        return w.put(w.append(w.put_u64(w.append(w.put(first,44),v.rows[2]),123),v.rows[3]),93);
+    }
+    let left: w.ByteWriter = bytes(v,open,x.left);
+    if p == 6 { return w.put(left,93); }
+    return w.put(bytes(v,w.put(left,44),x.right),93);
+}
+
+fn expected(v: Vocabulary,p: u64,x: Sample,vm: bool) -> (result: [byte;up_to 1024]) {
+    let k: u64 = select(vm,1,0);
+    if p != 5 { return v.rows[4+k*2+select(x.expected,0,1)]; }
+    let fields: [u64;4] = [x.omitted,123,x.prefix,x.suffix];
+    iterate i over fields carrying buf: w.ByteWriter = w.append(w.open(),v.rows[22+k]) {
+        let start: w.ByteWriter = select(i == 0,buf,w.put(buf,44));
+        let head: w.ByteWriter = w.append(w.append(start,v.rows[26+i]),v.rows[24+k]);
+        let tail: [byte;3] = [125,125,93];
+        next buf = w.append(w.put_u64(head,fields[i]),tail);
+    }
+    return w.finish(w.append(buf,v.rows[30+k]));
+}
+
+fn invoke(ctx: app.ApplicationContext,idx: u64,argv: [[byte;up_to 1024];up_to 256]) -> (result: proc.ProcessRequest) {
+    return proc.ProcessRequest { program:ctx.argv[idx], argv:argv,argv_count:argv.len,current_dir:ctx.argv[2],
+        environment:[],environment_count:0,resources:limits(),stdin:[],stdin_chunks:[],stdin_chunk_count:0,
+        stdout_limit:32768,stderr_limit:4096,deadline_ms:60000 };
+}
+
+fn check(ctx: app.ApplicationContext,v: Vocabulary,p: u64,i: u64,image: byte,pin: [byte;up_to 64]) -> (result: byte)
+    capability oracle capability vm capability fs_root
+    effect process_run authorized_by oracle effect process_run authorized_by vm effect fs_write authorized_by fs_root
+{
+    let x: Sample = sample(v,p,i);
+    let payload: w.ByteWriter = args(v,p,x);
+    let path: [byte;2] = [(48+p) as byte,(48+i) as byte];
+    let empty: [byte;up_to 64] = [];
+    let idx: u64 = fs_create_file(path,empty);
+    if !payload.ok || !append(idx,w.finish(payload),0,payload.len) { return 87; }
+    let m: u64 = p-select(p < 5,p,4);
+    let path_source: [byte;up_to 1024] = select(p < 5,[image,46,109,110,99,115],v.rows[21]);
+    let reference: proc.ProcessCapture = reference_call(invoke(ctx,0,[
+        [99,97,108,108],path_source,[45,45,109,111,100,117,108,101],v.rows[select(p < 5,13,14)],
+        [45,45,102,117,110,99,116,105,111,110],v.rows[15+m],[45,45,97,114,103,115],path]));
+    if !complete(reference) || !contains(reference,v.rows[8],0,4096)
+        || !contains(reference,expected(v,p,x,false),0,4096) { return 82; }
+    let actual: proc.ProcessCapture = machine_call(invoke(ctx,1,[
+        [114,117,110],[45,45,97,114,116,105,102,97,99,116],[image],[45,45,99,97,108,108,97,98,108,101],
+        v.rows[18+m],[45,45,97,114,103,115],path,[45,45,116,121,112,101,45,97,114,103,115],[122]]));
+    if !complete(actual) || !contains(actual,v.rows[9],0,128) { return 86; }
+    let bound: w.ByteWriter = w.put(w.append(w.append(w.open(),v.rows[10]),pin),34);
+    if !contains(actual,w.finish(bound),0,8192) { return 73; }
+    if !contains(actual,expected(v,p,x,true),0,16384) { return 67; }
+    if i == 0 && p < 5 {
+        let altered: Sample = Sample { ..x,expected:!x.expected };
+        if contains(actual,expected(v,p,altered,true),0,16384)
+            || contains(reference,expected(v,p,altered,false),0,4096) { return 78; }
+    }
+    return 0;
+}
+
+// These bytes pin all eight sources, the unchanged Control module,
+// the complete diagnostic replies b,d,g and the string table. Those
+// replies preserve the offending RHS spans and full callable identity.
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability oracle capability vm capability fs_root
+    effect process_run authorized_by oracle effect process_run authorized_by vm
+    effect fs_write authorized_by fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    if ctx.argv_count != 3 || fs_list_count() != 20 || ctx.stdin.len != 520 { return app.failure([65],2); }
+    let sizes: [u64;20] = [0,112,2750,112,0,119,3609,2750,113,0,118,0,113,2750,111,0,112,0,0,1240];
+    iterate i over sizes carrying state: sha.DigestState = sha.init() {
+        if fs_entry_kind_at(i) != 0 || (sizes[i] != 0 && fs_entry_size_at(i) != sizes[i]) { return app.failure([70,(65+i) as byte],2); }
+        let raw: Input = read_file(i,sizes[i],state);
+        next state = raw.digest;
+    }
+    if sha.finalize_standard(state) != [166,178,105,130,208,76,18,172,89,228,229,20,44,102,69,188,207,196,95,22,196,8,144,218,138,218,26,234,81,65,88,92] {
+        return app.failure([80],2);
+    }
+    let words: Input = read_file(19,1240,sha.init());
+    let v: Vocabulary = vocabulary(words.data[0..1240]);
+    let indexes: [u64;7] = [0,4,9,11,15,17,18];
+    let sources: [u64;7] = [1,5,10,12,16,6,6];
+    let producer: [byte;up_to 64] = ctx.stdin[455..519];
+    if ctx.stdin[519] != 10 { return app.failure([65],2); }
+    iterate t over indexes carrying checked: u64 = 0 {
+        let source: Input = read_file(sources[t],sizes[sources[t]],sha.init());
+        let digest: [byte;64] = hex.encode_digest_64(sha.finalize_standard(source.digest));
+        if !metadata(v,indexes[t],digest,producer) { return app.failure([77,(48+t) as byte],2); }
+        next checked = checked+1;
+    }
+    let rejected: [byte;3] = [98,100,103];
+    iterate r over rejected carrying count: u64 = 0 {
+        let ref: proc.ProcessCapture = reference_call(invoke(ctx,0,[
+            [99,111,109,112,105,108,101],[rejected[r],46,109,110,99,115],[45,45,101,109,105,116],[115,115,97]]));
+        if !ref.has_exit_code || ref.exit_code != 2 || ref.timed_out || ref.stdout_truncated || ref.stderr_truncated
+            || !contains(ref,v.rows[11],0,2048) || !contains(ref,v.rows[12],0,2048) {
+            return app.failure([68,rejected[r]],3);
+        }
+        next count = count+1;
+    }
+    let empty: [byte;2] = [91,93];
+    let name: [byte;1] = [122];
+    let types: u64 = fs_create_file(name,empty);
+    let images: [byte;7] = [97,99,101,102,104,106,107];
+    let cases: [u64;7] = [6,6,6,6,6,4,7];
+    iterate p over images carrying report: w.ByteWriter = w.open() {
+        let pin: [byte;up_to 64] = ctx.stdin[65*p..65*p+64];
+        if ctx.stdin[65*p+64] != 10 { return app.failure([65],2); }
+        let bounds: [byte;7] = [0;7];
+        let rows: [byte;up_to 7] = bounds[0..cases[p]];
+        iterate i over rows carrying line: w.ByteWriter = w.put(w.put(report,images[p]),32) {
+            let code: byte = check(ctx,v,p,i,images[p],pin);
+            if code != 0 { return app.failure([code,images[p],(48+i) as byte],4); }
+            next line = w.put(line,43);
+        }
+        next report = w.put(w.append(w.put(line,32),pin),10);
+    }
+    if !report.ok || count != 3 { return app.failure([88],5); }
+    return app.success(w.finish(report));
+}
+fn take_bytes(data: [byte;up_to 32], n: u64) -> (result: [byte;up_to 32]) { return data[0..n]; }
+fn reference_call(req: proc.ProcessRequest) -> (result: proc.ProcessCapture)
+    capability oracle effect process_run authorized_by oracle
+{
+    return process_run(req);
+}
+fn machine_call(req: proc.ProcessRequest) -> (result: proc.ProcessCapture)
+    capability vm effect process_run authorized_by vm
+{
+    return process_run(req);
+}
+
+// The real native packager emits compact sorted JSON. Require both
+// provenance fields in its trailing metadata, then demand VM admission
+// and the same independently supplied artifact identity in every call.
+fn metadata(v: Vocabulary,index: u64,digest: [byte;64],producer: [byte;up_to 64]) -> (result: bool)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    let n: u64 = fs_entry_size_at(index);
+    if n < 2048 { return false; }
+    iterate i up_to 32 carrying data: [byte;2048] = [0;2048] {
+        let chunk: [byte;up_to 64] = fs_read_bytes_at(index,n-2048+i*64,64);
+        if chunk.len != 64 { return false; }
+        next data = copy_span(data,i*64,chunk,0,64);
+    }
+    let a: w.ByteWriter = w.put(w.append(w.append(w.open(),v.rows[33]),digest),34);
+    let b: w.ByteWriter = w.put(w.append(w.append(w.open(),v.rows[34]),producer),34);
+    let first: [byte;up_to 1024] = w.finish(a);
+    let last: [byte;up_to 1024] = w.finish(b);
+    iterate block up_to 2 carrying seen: bool = false {
+      iterate k up_to 1024 carrying found: bool = seen {
+        let j: u64 = block*1024+k;
+        if j+b.len > 2048 { return false; }
+        if found && data[j..j+b.len] == last { return true; }
+
+        next found = found || data[j..j+a.len] == first;
+      }
+      next seen = found;
+    }
+    return false;
+}
