@@ -5,16 +5,20 @@ use mncs.compiler.body_stream.v1 as s;
 use mncs.compiler.body_layout.v1 as l;
 use mncs.compiler.body_flow.v1 as f;
 
-fn op(k:u64) -> (result:[byte;up_to 96]) {
-    if k == 3637 { return [60]; }
-    if k == 3776 { return [61,61]; }
-    if k == 1192 { return [33,61]; }
-    if k == 4138 { return [62,61]; }
-    if k == 4295 { return [62]; }
-    if k == 10192 { return [60,61]; }
-    if k == 3329 { return [38,38]; }
-    if k == 3785 { return [124,124]; }
+fn op(g:r.Graph,k:u64) -> (result:[byte;up_to 96]) {
+    if l.matches(g,k,[108,116]) { return [60]; }
+    if l.matches(g,k,[101,113]) { return [61,61]; }
+    if l.matches(g,k,[110,101]) { return [33,61]; }
+    if l.matches(g,k,[103,101]) { return [62,61]; }
+    if l.matches(g,k,[103,116]) { return [62]; }
+    if l.matches(g,k,[108,101]) { return [60,61]; }
+    if l.matches(g,k,[97,110,100]) { return [38,38]; }
+    if l.matches(g,k,[111,114]) { return [124,124]; }
     return [63];
+}
+fn predicate(g:r.Graph,id:u64,tag:u64) -> (result:u64) {
+    if l.matches(g,tag,[66,111,111,108,101,97,110,79,112]) { return l.field(g,id,[111,112,101,114,97,116,111,114]); }
+    return l.field(g,id,[112,114,101,100,105,99,97,116,101]);
 }
 fn boxed(ty:[byte;up_to 96]) -> (result:bool) {
     if ty.len < 4 { return false; }
@@ -25,6 +29,7 @@ fn convert(o:s.Out,x:[byte;up_to 96],a:[byte;up_to 96],ty:[byte;up_to 96],src:[b
     let both:[byte;up_to 96] = [40,117,105,110,116,54,52,95,116,41,40,105,110,116,54,52,95,116,41];
     if ty == [117,105,110,116,56,95,116] { return s.emit(s.emit(o,select(src[0]==105,61,62),[a]),66,[x,ty,[],a]); }
     if ty[0] == 105 { return s.emit(s.emit(o,64,[a]),66,[x,ty,u,a]); }
+    if ty == [117,105,110,116,49,54,95,116] { return s.emit(s.emit(o,67,[a]),66,[x,ty,u,a]); }
     if ty[4] == 51 { return s.emit(s.emit(o,63,[a]),66,[x,ty,u,a]); }
     if src[0] == 105 { return s.emit(s.emit(o,65,[a]),66,[x,ty,both,a]); }
     return s.emit(o,66,[x,ty,u,a]);
@@ -54,20 +59,25 @@ fn items(g:r.Graph,v:l.Layout,rule:u64,x:[byte;up_to 96],d:[byte;up_to 96],src:r
 fn construct(c:l.Context,v:l.Layout,id:u64,tag:u64,x:[byte;up_to 96],ty:[byte;up_to 96],src:r.Token,o:s.Out) -> (result:s.Out) {
     let g:r.Graph = c.g;
     let line:[byte;up_to 96] = s.decimal(o.line);
-    if tag == 300 {
-        let call:u64 = l.callee(c.f,r.field(g,id,2790));
+    if l.matches(g,tag,[67,97,108,108]) {
+        let call:u64 = l.callee(c.f,l.field(g,id,[102,117,110,99,116,105,111,110]));
+        if call >= c.f.n { return s.error(o,1200); }
         let start:s.Out = s.emit(o,23,[x,s.decimal(call)]);
         return s.emit(items(g,v,24,x,[],src,0,start),25,[]);
     }
-    if tag == 366 { return items(g,v,35,x,[],src,r.field(g,id,3538),s.emit(o,34,[x])); }
-    if tag == 61987 {
-        let n:[byte;up_to 96] = l.integer(g,r.field(g,id,1388));
-        let elem:[byte;up_to 96] = l.name(c.types,r.field(g,id,3733));
+    if l.matches(g,tag,[82,101,99,111,114,100,67,111,110,115,116,114,117,99,116]) { return items(g,v,35,x,[],src,l.field(g,id,[102,105,101,108,100,95,110,97,109,101,115]),s.emit(o,34,[x])); }
+    if l.matches(g,tag,[83,101,113,117,101,110,99,101,67,111,110,115,116,114,117,99,116]) {
+        let n:[byte;up_to 96] = l.integer(g,l.field(g,id,[108,101,110,103,116,104]));
+        let elem:[byte;up_to 96] = l.name(c.types,l.field(g,id,[101,108,101,109,101,110,116,95,116,121,112,101]));
+        if n == [48] {
+            if src.pos != 0 { return s.error(o,1201); }
+            return s.emit(s.emit(o,52,[x,n]),71,[x]);
+        }
         let start:s.Out = s.emit(s.emit(o,52,[x,n]),53,[elem,line,n]);
         return s.emit(items(g,v,54,line,[],src,0,start),55,[x,line]);
     }
-    let disc:[byte;up_to 96] = l.integer(g,r.field(g,id,6));
-    let fields:u64 = r.field(g,id,1085);
+    let disc:[byte;up_to 96] = l.integer(g,l.field(g,id,[100,105,115,99,114,105,109,105,110,97,110,116]));
+    let fields:u64 = l.field(g,id,[112,97,121,108,111,97,100,95,102,105,101,108,100,115]);
     if boxed(ty) {
         let start:s.Out = s.emit(s.emit(o,38,[ty[0..ty.len-4],line]),39,[line,disc]);
         return s.emit(items(g,v,40,line,disc,src,fields,start),41,[x,line]);
@@ -76,61 +86,67 @@ fn construct(c:l.Context,v:l.Layout,id:u64,tag:u64,x:[byte;up_to 96],ty:[byte;up
 }
 fn eval(c:l.Context,v:l.Layout,ins:u64,o:s.Out) -> (result:s.Out) {
     let g:r.Graph = c.g;
-    let k:u64 = r.field(g,ins,2789);
-    let dst:u64 = l.first(g,r.field(g,ins,2797)).val;
-    let x:[byte;up_to 96] = s.decimal(l.find(v,r.field(g,dst,1)));
-    let src:r.Token = l.first(g,r.field(g,ins,2783));
+    let k:u64 = l.field(g,ins,[107,105,110,100]);
+    let dst:u64 = l.first(g,l.field(g,ins,[111,117,116,112,117,116,115])).val;
+    let x:[byte;up_to 96] = s.decimal(l.find(v,l.field(g,dst,[105,100,101,110,116,105,116,121])));
+    let src:r.Token = l.first(g,l.field(g,ins,[105,110,112,117,116,115]));
     let slot:u64 = l.find(v,src.val);
     let a:[byte;up_to 96] = s.decimal(slot);
-    if k == 3403 { return s.emit(o,28,[x,a]); }
+    if l.matches(g,k,[66,111,111,108,101,97,110,78,111,116]) { return s.emit(o,28,[x,a]); }
     let pair:r.Token = l.pair(g,k);
     let tag:u64 = pair.val;
     let id:u64 = pair.pos;
-    let ty:[byte;up_to 96] = l.name(c.types,r.field(g,dst,206));
-    if tag == 300 || tag == 366 || tag == 61987 || tag == 4817 { return construct(c,v,id,tag,x,ty,src,o); }
-    if tag == 2903 { return s.emit(o,26,[x,a,l.word(g,r.field(g,id,2904))]); }
-    if tag == 3032 { return s.emit(o,27,[x,a]); }
-    if tag == 2949 {
-        let num:[byte;up_to 96] = l.integer(g,r.field(g,id,235));
+    let ty:[byte;up_to 96] = l.name(c.types,l.field(g,dst,[116,121]));
+    if l.matches(g,tag,[67,97,108,108]) || l.matches(g,tag,[82,101,99,111,114,100,67,111,110,115,116,114,117,99,116]) || l.matches(g,tag,[83,101,113,117,101,110,99,101,67,111,110,115,116,114,117,99,116]) || l.matches(g,tag,[70,105,110,105,116,101,67,111,110,115,116,114,117,99,116]) { return construct(c,v,id,tag,x,ty,src,o); }
+    if l.matches(g,tag,[82,101,99,111,114,100,80,114,111,106,101,99,116]) { return s.emit(o,26,[x,a,l.word(g,l.field(g,id,[102,105,101,108,100]))]); }
+    if l.matches(g,tag,[83,101,113,117,101,110,99,101,76,101,110,103,116,104]) { return s.emit(o,27,[x,a]); }
+    if l.matches(g,tag,[67,111,110,115,116,97,110,116]) {
+        let num:[byte;up_to 96] = l.integer(g,l.field(g,id,[118,97,108,117,101]));
         let signed:[byte;up_to 96] = [76,76];
         let unsigned:[byte;up_to 96] = [85,76,76];
         if ty[0] == 98 { return s.emit(o,31,[x,num]); }
         return s.emit(o,32,[x,ty,num,select(ty[0]==105,signed,unsigned)]);
     }
     let source:[byte;up_to 96] = l.name(c.types,l.slot(v,slot).ty);
-    if tag == 4198 { return convert(o,x,a,ty,source); }
-    if tag == 107009 || tag == 107036 {
-        let disc:[byte;up_to 96] = l.integer(g,r.field(g,id,6));
+    if l.matches(g,tag,[67,111,110,118,101,114,116]) { return convert(o,x,a,ty,source); }
+    if l.matches(g,tag,[70,105,110,105,116,101,73,115,86,97,114,105,97,110,116]) || l.matches(g,tag,[70,105,110,105,116,101,80,97,121,108,111,97,100,80,114,111,106,101,99,116]) {
+        let disc:[byte;up_to 96] = l.integer(g,l.field(g,id,[100,105,115,99,114,105,109,105,110,97,110,116]));
         let ptr:bool = boxed(source);
-        if tag == 107009 { return s.emit(o,select(ptr,43,42),[x,a,disc]); }
+        if l.matches(g,tag,[70,105,110,105,116,101,73,115,86,97,114,105,97,110,116]) { return s.emit(o,select(ptr,43,42),[x,a,disc]); }
         let arrow:[byte;up_to 96] = [45,62];
         let dot:[byte;up_to 96] = [46];
         let check:s.Out = s.emit(o,select(ptr,45,44),[a,disc]);
-        return s.emit(check,46,[x,a,select(ptr,arrow,dot),disc,l.word(g,r.field(g,id,2904))]);
+        return s.emit(check,46,[x,a,select(ptr,arrow,dot),disc,l.word(g,l.field(g,id,[102,105,101,108,100]))]);
     }
     let arg:r.Token = l.advance(g,src);
     let b:[byte;up_to 96] = s.decimal(l.find(v,arg.val));
-    if tag == 3327 || tag == 3634 || tag == 3933 || tag == 598620 {
-        let symbol:u64 = r.field(g,id,select(tag==3327,3328,3636));
-        return s.emit(o,29,[x,a,op(symbol),b]);
+    if l.matches(g,tag,[66,121,116,101,83,101,113,117,101,110,99,101,67,111,109,112,97,114,101]) {
+        let cmp:[byte;up_to 96] = op(g,predicate(g,id,tag));
+        let head:s.Out = s.emit(o,68,[a,b]);
+        let tail:s.Out = s.emit(head,69,[a,b]);
+        return s.emit(tail,70,[x,cmp,a,b]);
     }
-    if tag == 234 {
-        let mode:[byte;up_to 96] = l.word(g,r.field(g,id,3681));
-        let operator:[byte;up_to 96] = l.word(g,r.field(g,id,3328));
+    if l.matches(g,tag,[66,111,111,108,101,97,110,79,112]) || l.matches(g,tag,[73,110,116,101,103,101,114,67,111,109,112,97,114,101]) || l.matches(g,tag,[66,121,116,101,67,111,109,112,97,114,101]) || l.matches(g,tag,[66,111,111,108,101,97,110,67,111,109,112,97,114,101]) {
+        let symbol:u64 = predicate(g,id,tag);
+        return s.emit(o,29,[x,a,op(g,symbol),b]);
+    }
+    if l.matches(g,tag,[73,110,116,101,103,101,114]) {
+        let mode:[byte;up_to 96] = l.word(g,l.field(g,id,[105,110,116,101,110,116]));
+        let operator:[byte;up_to 96] = l.word(g,l.field(g,id,[111,112,101,114,97,116,111,114]));
         return s.emit(o,33,[x,ty,ty[0..1],mode,operator,a,b]);
     }
-    if tag == 3841 { return s.emit(s.emit(o,47,[b,a]),48,[x,a,b]); }
+    if l.matches(g,tag,[83,101,113,117,101,110,99,101,80,114,111,106,101,99,116]) { return s.emit(s.emit(o,47,[b,a]),48,[x,a,b]); }
     let d:[byte;up_to 96] = s.decimal(l.find(v,l.advance(g,arg).val));
-    if tag == 5156 { return s.emit(o,30,[x,a,b,d]); }
-    if tag == 5576 {
-        let cap:[byte;up_to 96] = l.integer(g,l.pair(g,r.field(g,id,5578)).pos);
+    if l.matches(g,tag,[83,101,108,101,99,116]) { return s.emit(o,30,[x,a,b,d]); }
+    if l.matches(g,tag,[86,105,101,119,67,111,110,115,116,114,117,99,116]) {
+        let cap:[byte;up_to 96] = l.integer(g,l.pair(g,l.field(g,id,[118,105,101,119,95,98,111,117,110,100])).pos);
         let guard:s.Out = s.emit(o,49,[b,d,a,cap]);
         return s.emit(s.emit(guard,50,[x,d,b]),51,[x,a,b]);
     }
-    if tag == 283452 {
+    if l.matches(g,tag,[83,101,113,117,101,110,99,101,82,101,112,108,97,99,101]) {
         let line:[byte;up_to 96] = s.decimal(o.line);
-        let cap:[byte;up_to 96] = l.integer(g,l.pair(g,r.field(g,id,2833)).pos);
-        let elem:[byte;up_to 96] = l.name(c.types,r.field(g,id,3733));
+        let cap:[byte;up_to 96] = l.integer(g,l.pair(g,l.field(g,id,[98,111,117,110,100])).pos);
+        let elem:[byte;up_to 96] = l.name(c.types,l.field(g,id,[101,108,101,109,101,110,116,95,116,121,112,101]));
         let guard:s.Out = s.emit(o,56,[b,a,cap]);
         let alloc:s.Out = s.emit(guard,57,[elem,line,a]);
         let copy:s.Out = s.emit(alloc,58,[elem,line,a]);

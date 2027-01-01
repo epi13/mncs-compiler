@@ -13,7 +13,7 @@ fn block(c:l.Context,frame:f.Frame,b:u64,o:s.Out) -> (result:s.Out) {
     let g:r.Graph = c.g;
     let id:u64 = l.slot(frame.blocks,b).ty;
     let start:s.Out = f.begin(g,frame,b,o);
-    let first:r.Token = l.first(g,r.field(g,id,2774));
+    let first:r.Token = l.first(g,l.field(g,id,[105,110,115,116,114,117,99,116,105,111,110,115]));
     iterate i up_to 1024 carrying z:Block = Block {t:first,out:start} {
         if z.t.pos == 0 { return f.end(c,frame,id,z.out); }
         if z.out.error != 0 { return z.out; }
@@ -37,9 +37,10 @@ fn body(c:l.Context,i:u64,o:s.Out) -> (result:s.Out) {
     return s.error(a,1026);
 }
 fn main(g:r.Graph,t:[r.Block;up_to 128],forms:[r.Block;up_to 128],start:u64,stop:u64) -> (result:Run) {
-    if start >= stop || stop > 3169 || stop-start > 1024 { return Run {next_id:start,error:3,batches:[]}; }
+    if start >= stop || stop > 4096 || stop-start > 1024 { return Run {next_id:start,error:3,batches:[]}; }
     let c:l.Context = l.Context {g:g,types:l.types(t),f:l.functions(g)};
-    if c.types.n != 917 { return Run {next_id:start,error:4,batches:[]}; }
+    if stop > c.f.n || c.f.t.pos != 0 { return Run {next_id:start,error:3,batches:[]}; }
+    if c.types.n == 0 { return Run {next_id:start,error:4,batches:[]}; }
     iterate k up_to 1024 carrying o:s.Out = s.empty(s.catalogue(forms)) {
         let i:u64 = start+k;
         if i == stop { return Run {next_id:i,error:0,batches:s.finish(o)}; }

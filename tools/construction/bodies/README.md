@@ -1,10 +1,10 @@
 # Lower Gen 10 function bodies from the compact DAG
 
-The checkout-specific entry `mncs:0.2:function:mncs.compiler.bodies.v1::main` renders a half-open range of functions in the reviewed compiler graph. It consumes the measured DAG, a native offset directory, the native C type table, a formatting catalogue and two ordinals. It has no filesystem access or general-purpose host callbacks. No rendered function, prototype, C file, ELF or lowering trace is an input.
+The entry `mncs:0.2:function:mncs.compiler.bodies.v1::main` renders a half-open range of functions in a reviewed SSA graph. It consumes the measured DAG, a native offset directory, the native C type table, a formatting catalogue and two ordinals. It has no filesystem access or general-purpose host callbacks. No rendered function, prototype, C file, ELF or lowering trace is an input.
 
-This is a restricted backend for a single authenticated representation. Check input and output identities against [the measurements](../../../evidence/convergence/scale/bodies/checks.sha256). Use a new private directory with immutable regular files for every filesystem operation. Bind the SHA-256 grants to those same files. Do not accept user-provided unverified graphs, offset directories, type tables or templates. Renew review for another graph, dictionary, compiler, target or template set.
+The graph dictionary is resolved at execution time. The [four-graph validation](../../../evidence/convergence/onward/bodies/README.md) covers the compiler and three independent modules. Each new input requires an authenticated graph, matching index and matching type table. Use a new private directory with immutable regular files for every filesystem operation. Bind the SHA-256 grants to those same files. Do not accept user-provided unverified graphs, offset directories, type tables or templates. Renew review for another graph, dictionary, compiler, target or template set.
 
-## Index
+## Checkout index example
 
 For each letter a through x, place only the 79,568,401-byte section b into a fresh directory. Run this application once per directory with the letter as the sole argument. ROOT, CLI, LIB, CACHE and WORK denote absolute compiler, runner, Stdlib library, runner cache and private directory paths. The cache must be outside the private directory.
 
@@ -27,7 +27,7 @@ Use these ordered project sources with the same qualified bootstrap as the other
 5. [instruction.mncs](instruction.mncs) selects scalar, aggregate, finite, sequence, conversion and call rules for this artifact. Temporary names use the logical line before the first emitted instruction fragment.
 6. [bodies.mncs](bodies.mncs) drives function and block traversal and reports the next ordinal and failure code.
 
-Use the existing gen9._compile_snapshot API with retained SSA and the qualified checkout ELF. Project the admitted helper with the existing C11Emitter bootstrap compatibility mode and emit_runtime_binary with strict input, then build with GCC using -std=c11 -O1 and -lm. This step still requires the existing bootstrap. The projected executable accepts the binary input path as its sole argument.
+Use the existing gen9._compile_snapshot API with retained SSA and the qualified checkout ELF. Project the admitted helper with the existing C11Emitter bootstrap compatibility mode and emit_runtime_binary with strict input, then build with GCC using -std=c11 -O1 and -lm. This step still requires the existing bootstrap. The projected executable accepts a binary input path and an optional JSON output path.
 
 The input is the output of [graph framing](../registration/frame.json) followed by [suffix framing](../registration/suffix.json). The first operation uses b and i as the ordered digest grants. The second uses t and forms in that grant order, with the decimal first and exclusive end ordinals as arguments. Both use the same runner flags as the index. Each produces z in a separate private directory. Each of b, i, t and forms is a sequence of blocks with up to 4,096 pages of up to 4,096 bytes. All counts and ordinals are little-endian u64. The last two words contain the requested function range.
 
@@ -40,4 +40,17 @@ jq -j '.value.batches[].pages[].rows[]|implode' answer.json >first.final.out
 
 Use the contiguous ranges in [the execution record](../../../evidence/convergence/scale/bodies/README.md). Concatenate only in ordinal order. Every nonzero function ordinal owns its two leading line feeds. Compare p5 to the full 31,517,517-byte reference digest before handing it to [construction](../chain/README.md). A worker can retry independently with identical inputs. Discard partial results after interruption, any trap, an unsuccessful range or a digest mismatch. The graph, index, table, source closure, templates, bootstrap identity and range jointly determine reuse.
 
-The profile has room for 4,096 functions, 8,192 local slots, 1,024 blocks and 1,024 instructions per block. The driver accepts at most 1,024 functions and 524,287 output fragments per invocation. The qualified ranges keep the projected arena bounded. The closed dictionary, type layout, known operation set, printable identifiers, unique definitions and exact final measurement are necessary assumptions. The helper does not validate arbitrary SSA or confer authority to change the compiler.
+The profile has room for 4,096 functions, 8,192 local slots, 1,024 blocks and 1,024 instructions per block. The driver accepts at most 1,024 functions and 524,287 output fragments per invocation. The qualified ranges keep the projected arena bounded. The authenticated type layout, known operation set, printable identifiers, unique definitions and exact final measurement are necessary assumptions. The helper does not validate arbitrary SSA or confer authority to change the compiler.
+
+## Dynamic dictionary
+
+The index must contain a little-endian u32 start for every node in order and a final exclusive sentinel. The root object is the last node. Field lookup compares the exact length, string kind and every byte of the referenced key. In the checkout the root key functions occurs at node 2,769. In the interner modules it occurs at node zero. Zero is a valid key. Only a zero cursor denotes the exhausted position when iterating children.
+
+Function count is obtained by walking the root functions array. Each callee is resolved by its semantic identity and the runtime type table carries its own row lengths. Up to 1,024 type rows with nonempty names up to 96 bytes are supported. A partial row, an out-of-range endpoint or an unbound callee causes refusal. Only complete nonempty outputs passing the requested end, error and independent digest checks are usable. The scalar extension adds checked unsigned 16-bit narrowing and lexicographic byte-sequence comparison. Empty sequence construction uses a null data pointer. The base forms file stays byte-identical.
+
+This is a bounded lowering profile. It assumes trusted compact SSA 0.5, postorder nodes, object fields fitting the 32-entry search, short unescaped names, a single result per callable and supported scalar, record, finite, sequence and control operations. Integer arithmetic here uses the 64-bit form. A distinct target, width or operation set needs further qualification. Run the dictionary regression without a process grant from the Compiler checkout.
+
+```
+"$CLI" run-app tools/construction/bodies/controls.json --no-cache \
+  --library "$LIB" --step-budget 128000000
+```

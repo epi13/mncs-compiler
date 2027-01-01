@@ -1,0 +1,26 @@
+mncs 0.19;
+module mncs.compiler.body_controls;
+use mncs.std.application.v1 as app;
+use mncs.compiler.reader.v1 as r;
+use mncs.compiler.body_layout.v1 as l;
+
+// Six-node projection with functions at ordinal zero. The indexed
+// function has the sole field semantic_identity, referring to f.
+fn page(data:[byte;up_to 4096]) -> (result:r.Block) {
+    return r.Block {pages:[data]};
+}
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
+    if ctx.argv_count != 0 || ctx.stdin.len != 0 { return app.failure([65],1); }
+    let data:r.Block = page([123,34,110,111,100,101,115,34,58,91,123,34,83,34,58,34,102,117,110,99,116,105,111,110,115,34,125,44,123,34,83,34,58,34,115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121,34,125,44,123,34,83,34,58,34,102,34,125,44,123,34,79,34,58,91,91,49,44,50,93,93,125,44,123,34,65,34,58,91,51,93,125,44,123,34,79,34,58,91,91,48,44,52,93,93,125,93,44,34,114,111,111,116,34,58,53,125]);
+    let index:r.Block = page([10,0,0,0,28,0,0,0,54,0,0,0,64,0,0,0,78,0,0,0,88,0,0,0,102,0,0,0]);
+    let g:r.Graph = r.Graph {data:[data],index:[index]};
+    if l.root(g) != 5 || !l.matches(g,0,[102,117,110,99,116,105,111,110,115]) { return app.failure([82],2); }
+    if l.matches(g,0,[102,117,110,99,116,105,111,110]) || l.matches(g,0,[102,117,110,99,116,105,111,110,120]) { return app.failure([83],3); }
+    let f:l.Functions = l.functions(g);
+    if f.n != 1 || f.t.pos != 0 || f.nodes[0] != 3 || f.ids[0] != 2 { return app.failure([70],4); }
+    if l.callee(f,2) != 0 || l.callee(f,0) != 4096 { return app.failure([67],5); }
+    let t:l.Names = l.types([page([2,0,0,0,4,98,111,111,108])]);
+    if t.n != 1 || l.name(t,2) != [98,111,111,108] { return app.failure([84],6); }
+    if l.types([page([2,0,0,0,4,98])]).n != 0 { return app.failure([76],7); }
+    return app.success([79,75]);
+}

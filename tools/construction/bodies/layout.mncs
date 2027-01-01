@@ -3,9 +3,35 @@ module mncs.compiler.body_layout.v1;
 use mncs.compiler.reader.v1 as r;
 use mncs.compiler.body_stream.v1 as s;
 
-// All dictionary keys and field positions refer to the measured DAG.
-// A zero cursor marks the end of an array. Node zero is the
-// finite_types field name and can occur inside a record constructor.
+// Discover identifiers through the actual compact string nodes. The
+// directory holds one offset per node plus an exclusive sentinel.
+fn root(g:r.Graph) -> (result:u64) {
+    let i:u64 = g.index.len-1;
+    let j:u64 = g.index[i].pages.len-1;
+    let count:u64 = (i<<22)+(j<<10)+g.index[i].pages[j].len/4;
+    return count-2;
+}
+fn matches(g:r.Graph,id:u64,key:[byte;up_to 32]) -> (result:bool) {
+    let p:u64 = r.offset(g,id);
+    if r.offset(g,id+1) != p+9+key.len || r.oct(g,p+2) != 83 { return false; }
+    iterate i over key carrying same:bool = true {
+        if r.oct(g,p+6+i) != (key[i] as u64) { return false; }
+        next same = same;
+    }
+    return same;
+}
+fn field(g:r.Graph,id:u64,key:[byte;up_to 32]) -> (result:u64) {
+    iterate i up_to 32 carrying p:u64 = r.offset(g,id)+6 {
+        if r.oct(g,p) != 91 { return 0; }
+        let k:r.Token = r.num(g,p+1);
+        let v:r.Token = r.num(g,k.pos+1);
+        if matches(g,k.val,key) { return v.val; }
+        next p = v.pos+2;
+    }
+    return 0;
+}
+// Zero cursor marks the end of an array. Zero can also be a string
+// node used as a value, such as a key in a record constructor.
 fn at(g:r.Graph,p:u64) -> (result:r.Token) {
     if r.oct(g,p) == 93 { return r.Token {val:0,pos:0}; }
     return r.num(g,p);
@@ -40,19 +66,23 @@ fn types(raw:[r.Block;up_to 128]) -> (result:Names) {
     let d:r.Graph = r.Graph {data:raw,index:raw};
     let nil:[byte;up_to 96] = [];
     let blank:Names = Names {ids:[0;1024],names:[nil;1024],n:0};
+    if raw.len != 1 || raw[0].pages.len == 0 { return blank; }
     let last:u64 = raw[0].pages.len-1;
     let total:u64 = last*4096+raw[0].pages[last].len;
     iterate i up_to 1024 carrying z:TypeScan = TypeScan {m:blank,p:0} {
         let p:u64 = z.p;
         if p == total { return z.m; }
+        if total-p < 5 { return blank; }
         let id:u64 = r.oct(d,p)+(r.oct(d,p+1)<<8)+(r.oct(d,p+2)<<16)+(r.oct(d,p+3)<<24);
         let n:u64 = r.oct(d,p+4);
+        if n == 0 || n > 96 || n > total-p-5 { return blank; }
         iterate j up_to 96 carrying row:[byte;96] = [0;96] {
             next row = replace(row,j,r.oct(d,p+5+select(j<n,j,0)) as byte);
         }
         let m:Names = Names {ids:replace(z.m.ids,i,id),names:replace(z.m.names,i,row[0..n]),n:i+1};
         next z = TypeScan {m:m,p:p+5+n};
     }
+    if z.p != total { return blank; }
     return z.m;
 }
 fn name(m:Names,ty:u64) -> (result:[byte;up_to 96]) {
@@ -63,17 +93,18 @@ fn name(m:Names,ty:u64) -> (result:[byte;up_to 96]) {
     }
     return missing;
 }
-record Functions {ids:[u64;4096],nodes:[u64;4096],t:r.Token}
+record Functions {ids:[u64;4096],nodes:[u64;4096],n:u64,t:r.Token}
 fn functions(g:r.Graph) -> (result:Functions) {
-    let start:Functions = Functions {ids:[0;4096],nodes:[0;4096],t:first(g,1049643)};
+    let start:Functions = Functions {ids:[0;4096],nodes:[0;4096],n:0,t:first(g,field(g,root(g),[102,117,110,99,116,105,111,110,115]))};
     iterate i over start.ids carrying f:Functions = start {
         if f.t.pos == 0 { return f; }
-        next f = Functions {ids:replace(f.ids,i,r.field(g,f.t.val,2801)),nodes:replace(f.nodes,i,f.t.val),t:advance(g,f.t)};
+        next f = Functions {ids:replace(f.ids,i,field(g,f.t.val,[115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121])),nodes:replace(f.nodes,i,f.t.val),n:i+1,t:advance(g,f.t)};
     }
     return f;
 }
 fn callee(f:Functions,id:u64) -> (result:u64) {
     iterate i over f.ids carrying miss:u64 = 4096 {
+        if i >= f.n { return miss; }
         if f.ids[i] == id { return i; }
         next miss = miss;
     }
@@ -117,31 +148,31 @@ fn collect(g:r.Graph,a:Layout,id:u64) -> (result:Layout) {
     iterate i up_to 1024 carrying z:Scan = Scan {a:a,t:first(g,id)} {
         if z.t.pos == 0 { return z.a; }
         let v:u64 = z.t.val;
-        next z = Scan {a:add(z.a,r.field(g,v,1),r.field(g,v,206)),t:advance(g,z.t)};
+        next z = Scan {a:add(z.a,field(g,v,[105,100,101,110,116,105,116,121]),field(g,v,[116,121])),t:advance(g,z.t)};
     }
     return z.a;
 }
 fn locals(g:r.Graph,id:u64,blocks:Layout) -> (result:Layout) {
-    let args:Layout = collect(g,blank(),r.field(g,id,2783));
+    let args:Layout = collect(g,blank(),field(g,id,[105,110,112,117,116,115]));
     iterate i up_to 1024 carrying a:Layout = args {
         if i >= blocks.n { return a; }
         let b:u64 = slot(blocks,i).ty;
-        let pars:Layout = collect(g,a,r.field(g,b,2810));
-        next a = outputs(g,pars,r.field(g,b,2774));
+        let pars:Layout = collect(g,a,field(g,b,[112,97,114,97,109,101,116,101,114,115]));
+        next a = outputs(g,pars,field(g,b,[105,110,115,116,114,117,99,116,105,111,110,115]));
     }
     return a;
 }
 fn labels(g:r.Graph,id:u64) -> (result:Layout) {
     iterate i up_to 1024 carrying z:Scan = Scan {a:blank(),t:first(g,id)} {
         if z.t.pos == 0 { return z.a; }
-        next z = Scan {a:add(z.a,r.field(g,z.t.val,1),z.t.val),t:advance(g,z.t)};
+        next z = Scan {a:add(z.a,field(g,z.t.val,[105,100,101,110,116,105,116,121]),z.t.val),t:advance(g,z.t)};
     }
     return z.a;
 }
 fn outputs(g:r.Graph,a:Layout,id:u64) -> (result:Layout) {
     iterate j up_to 1024 carrying z:Scan = Scan {a:a,t:first(g,id)} {
         if z.t.pos == 0 { return z.a; }
-        next z = Scan {a:collect(g,z.a,r.field(g,z.t.val,2797)),t:advance(g,z.t)};
+        next z = Scan {a:collect(g,z.a,field(g,z.t.val,[111,117,116,112,117,116,115])),t:advance(g,z.t)};
     }
     return z.a;
 }
