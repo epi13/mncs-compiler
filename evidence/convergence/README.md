@@ -54,3 +54,37 @@ printf '%s' '{"nodes":[{"S":"a"},{"N":{"I":"7"}},{"O":[[0,1]]}],"root":2}' | env
 ```
 
 The dedicated Test session was denied by Environment scope checks. The stdlib session checkpoint is chk_89489eead7a95475. No foreign checkout was modified.
+
+## Final source and producer replay
+
+The accepted source is 8d478d228e004926fa2986e91e9fa1cd3b6e22db. T2 adds a whole-function rewrite with staging, refusal without mutation and a second closure and fixed-point check. The seven suites under 8d478d2/ passed 53 of 53 cases at the default budget with zero fallback or host subprocesses. These supersede the earlier 48-case run. Their wall times sum to 37.78 seconds. Peak individual RSS was 793,604 KiB. The unchanged six receipts match the corresponding earlier run, and T2 matches final/T2.json byte for byte. The standalone T2.json includes an additional terminal newline from JSON stdout formatting.
+
+One serialized three-stage reconstruction ran on Fedora 44 x86-64. The checkout route consumed the authenticated paged-index parent deadbf9a4fcff244866feed5c5508586675cc7e900cf5eddfe713dd5f8aa204e and the verified 40-helper transport directory. The work directory name records the checkout when the run started. Its 15 producer inputs never changed during the campaign. Later independent edits were outside this closure. The output proof is byte-identical to evidence/gen10-native/checkout-rebuild.json. This verifies exactly the producer closure, not the patched Rust CLI, a clean bootstrap from archives, the new modules or a default operational switch. Full helper renewals were zero. The run consumed 931.88 wall seconds, 748.63 user and 180.90 system CPU seconds, 6,555,632 KiB peak process RSS. The fixture application ran concurrently, without another full producer. Aggregate memory and worker scheduling overhead were not measured.
+
+Use the command in rebuild.time with a fresh absent work directory. Preserve the original seed and transport directory. The Python orchestrator, canonical VM, artifact packaging, C11 emitter and GCC remain required. Compare the complete proof and compare stage C and ELF bytes. Compare second and third compiler.json and receipt.json as well. The first artifact correctly differs because its producer is the parent.
+
+The new additions were exercised separately using the second rebuilt ELF. Follow native-T.time and native-G.time with new output names. The existing gen9.py driver selects lineage by actual compiler digest. Both native artifacts were independently VM-admitted. The canonical VM completed a leaf DAG with status 0, depth and expansion 1 and binding 1. A function without an entry block returned error 1 with no removal. These are narrow consumer executions. The full direct test suites used the patched CLI.
+
+```
+/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm run --artifact ../G-admit.json --callable mncs.compiler.artifact_graph.v1::admit --args evidence/convergence/leaf.json
+/home/epi13/Documents/Projects/mncs-vm/target/release/mncs-vm run --artifact ../T-rewrite.json --callable mncs.compiler.parameter_projection.v1::rewrite --args evidence/convergence/no-entry.json
+```
+
+The fresh recovery check at chk_34d4d2888b5c8e98 recovered two immutable evidence references and verified the ledger at 1403288 against its digest. Remote availability was neither requested nor established. The isolated Git bundles require the corresponding baseline commits. No shared branch was changed.
+
+### Isolated W fixture results
+
+On branch convergence/wide-source, stage a copy of tools/native_image/emit.mncs as ../lib/mncs/compiler/native_image.mncs and compare the files before use. Execute the exact mix.time or literal.time command with the matching tests/fixtures/native_chain.mncs or tests/fixtures/native_literal_gap.mncs on stdin. Capture stdout privately and compare the recorded digest before execution. The small filter matched its 366-byte pin and returned 110 for little-endian u64 arguments 1 and 2. With the host search path disabled the wider filter matched its independent 1931-byte pin and returned 97 for the same arguments. No evidence of general compiler construction, wrong-pin behavior through this new entry, or admission as a cold successor is claimed. This branch still fails the historical closure guards.
+
+### Owner gates
+
+| Gate | Status | Evidence or outstanding requirement |
+| --- | --- | --- |
+| Native implementation and host convergence | BLOCKED | New callable paths pass focused checks. Operational adapters remain. |
+| Bootstrap and operational route | BLOCKED | Explicit verified parent and helper reuse. Python, GCC and patched Rust still required. |
+| Pressure | BLOCKED | Fixed array grammar locally. Test launcher, live Platform dependency, and W succession remain open. |
+| Correctness and consumers | UNKNOWN | Focused and differential results above. Full conformance, hardware matrix and proof obligations remain open. |
+| Checkout self-host and determinism | PASS for the 15-input closure | Three stages with byte-identical C and ELF, stable successor receipts. |
+| Environment | Partial | Store reference recovery passed. Delegation, worktree ownership and integration were manual. |
+| Cost | UNKNOWN | Recorded timings and RSS, no approved aggregate threshold or unbatched comparison. |
+| Provenance and recovery | Partial | Verified producer receipt and existing parent hashes. No full disaster-recovery drill or alternate platform replay. |
