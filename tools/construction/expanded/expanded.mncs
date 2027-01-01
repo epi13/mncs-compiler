@@ -1,0 +1,69 @@
+mncs 0.19;
+module mncs.compiler.expanded_frame;
+use mncs.std.application.v1 as app;
+use mncs.std.hex.v1 as hex;
+use mncs.compiler.c11_frame_graph as binary;
+
+// One group contains at most 4096 pages of 4096 bytes each.
+// A full request is the concatenation of its ordered groups. Group
+// zero uniquely owns the initial u64 count, even in partitioned mode.
+fn groups(size:u64) -> (result:u64) {
+    if size == 0 || size > 268435456 { return 0; }
+    return (size+16777215)/16777216;
+}
+fn write_group(index:u64,size:u64) -> (result:bool)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    let start:u64 = index*16777216;
+    let count:u64 = (size-start+4095)/4096;
+    if index == 0 {
+        if !binary.word(1,groups(size)) { return false; }
+    }
+    if !binary.word(1,select(count < 4096,count,4096)) { return false; }
+    iterate quarter up_to 4 carrying pos:u64 = start {
+        iterate j up_to 1024 carrying base:u64 = pos {
+            if base == size { return true; }
+            let span:u64 = select(size-base < 4096,size-base,4096);
+            if !binary.word(1,span) || !binary.copy_page(0,1,base,span) { return false; }
+            next base = base+span;
+        }
+        next pos = base;
+    }
+    return true;
+}
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability inputs
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect host_read authorized_by inputs
+{
+    let g:[byte;up_to 4096] = host_read();
+    if g.len != 32 || ctx.stdin.len != 64 { return app.failure([73],1); }
+    let blank:[byte;32] = [0;32];
+    if ctx.stdin != hex.encode_digest_64(copy_span(blank,0,g,0,32)) { return app.failure([73],1); }
+    if ctx.argv_count > 1 || fs_list_count() != 1 { return app.failure([65],2); }
+    let size:u64 = fs_entry_size_at(0);
+    let n:u64 = groups(size);
+    if n == 0 || fs_entry_kind_at(0) != 0 || fs_entry_name_at(0) != [97] { return app.failure([70],3); }
+    let part:u64 = shard(ctx);
+    if part >= n && part != 16 { return app.failure([82],4); }
+    let name:[byte;up_to 64] = [122];
+    let empty:[byte;up_to 64] = [];
+    if fs_create_file(name,empty) != 1 { return app.failure([67],5); }
+    iterate i up_to 16 carrying completed:u64 = 0 {
+        if i < n && (part == 16 || i == part) {
+            if !write_group(i,size) {
+                let removed:u64 = fs_delete_at(1);
+                return app.failure([87],6);
+            }
+        }
+        next completed = completed+1;
+    }
+    return app.success([79,75,10]);
+}
+fn shard(ctx:app.ApplicationContext) -> (result:u64) {
+    if ctx.argv_count == 0 { return 16; }
+    if ctx.argv[0].len != 1 { return 17; }
+    let c:u64 = ctx.argv[0][0] as u64;
+    if c < 97 || c > 112 { return 17; }
+    return c-97;
+}

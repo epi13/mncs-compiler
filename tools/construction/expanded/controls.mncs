@@ -1,0 +1,18 @@
+mncs 0.19;
+module mncs.compiler.expanded_controls;
+use mncs.std.application.v1 as app;
+use mncs.compiler.expanded_frame as frame;
+
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
+    if ctx.argv_count != 0 || ctx.stdin.len != 0 { return app.failure([65],1); }
+    if frame.groups(0) != 0 || frame.groups(1) != 1 || frame.groups(16777216) != 1 ||
+       frame.groups(16777217) != 2 || frame.groups(182443394) != 11 ||
+       frame.groups(268435456) != 16 || frame.groups(268435457) != 0 ||
+       frame.groups(18446744073709551615) != 0 { return app.failure([71],2); }
+    if frame.shard(ctx) != 16 ||
+       frame.shard(app.ApplicationContext {..ctx,argv:[[97]],argv_count:1}) != 0 ||
+       frame.shard(app.ApplicationContext {..ctx,argv:[[112]],argv_count:1}) != 15 ||
+       frame.shard(app.ApplicationContext {..ctx,argv:[[113]],argv_count:1}) != 17 ||
+       frame.shard(app.ApplicationContext {..ctx,argv:[[97,98]],argv_count:1}) != 17 { return app.failure([82],3); }
+    return app.success([79,75,10]);
+}
