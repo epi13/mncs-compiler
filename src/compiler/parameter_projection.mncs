@@ -1,0 +1,186 @@
+mncs 0.19;
+module mncs.compiler.parameter_projection.v1;
+use mncs.compiler.parameter_liveness.v1 as live;
+
+// Logical order, after VM verification. Collect the result IDs and every
+// instruction input for one function. Type, dominance and effect checks
+// remain the VM verifier's responsibility. Never truncate an oversized row.
+record Arm { target: u64, args: [u64; up_to 128] }
+record Block {
+    id: u64, params: [u64; up_to 128], error_path: bool,
+    has_failure: bool, failure: u64,
+    // 0 return, 1 jump, 2 conditional, 3 failure. Use zeroed absent arms.
+    tag: u64, operand: u64, first: Arm, second: Arm
+}
+record Loop {
+    header_block: u64, preheader_block: u64, body_entry_block: u64,
+    backedge_block: u64, exit_block: u64
+}
+record Function {
+    blocks: [Block; up_to 128], loops: [Loop; up_to 128],
+    results: [u64; up_to 4096], inputs: [u64; up_to 4096]
+}
+// No keep decisions on refusal. 1 invalid graph, 2 capacity, 3 propagation
+// budget, 4 incomplete closure. On success use the same target row for
+// parameters and each incoming arm. Invalidate on any function change.
+record Projection { error: u64, mask: [byte; up_to 1024], removed: u64 }
+record Set { ids: [u64;4096], count: u64, seen: live.Live, error: u64 }
+record Edges { ids: [u64;4096], count: u64, error: u64 }
+
+fn failed(code: u64) -> (result: Projection) {
+    return Projection { error: code, mask: [], removed: 0 };
+}
+
+fn index(blocks: [Block; up_to 128], id: u64) -> (result: u64) {
+    iterate i over blocks carrying missing: u64 = blocks.len {
+        if blocks[i].id == id { return i; }
+        next missing = missing;
+    }
+    return missing;
+}
+
+fn add(s: Set, id: u64, defs: live.Live) -> (result: Set) {
+    if s.error != 0 { return s; }
+    if id >= 8192 { return Set { ..s, error: 2 }; }
+    if !live.has(defs,id) { return Set { ..s, error: 1 }; }
+    if live.has(s.seen,id) { return s; }
+    if s.count == 4096 { return Set { ..s, error: 2 }; }
+    return Set { ids: replace(s.ids,s.count,id), count: s.count+1, seen: live.mark(s.seen,id), error: 0 };
+}
+
+fn transfer(blocks: [Block; up_to 128], arm: Arm, prior: Edges, defs: live.Live) -> (result: Edges) {
+    if prior.error != 0 { return prior; }
+    let at: u64 = index(blocks,arm.target);
+    if at == blocks.len { return Edges { ..prior, error: 1 }; }
+    let params: [u64; up_to 128] = blocks[at].params;
+    if params.len != arm.args.len { return Edges { ..prior, error: 1 }; }
+    if params.len > 4096-prior.count { return Edges { ..prior, error: 2 }; }
+    iterate i over params carrying out: Edges = prior {
+        let src: u64 = arm.args[i];
+        if src >= 8192 { return Edges { ..out, error: 2 }; }
+        if !live.has(defs,src) { return Edges { ..out, error: 1 }; }
+        next out = Edges { ids: replace(out.ids,out.count,params[i]*8192+src), count: out.count+1, error: 0 };
+    }
+    return out;
+}
+
+fn present(mask: [byte; up_to 1024], id: u64) -> (result: bool) {
+    if mask.len != 1024 || id >= 8192 { return false; }
+    return (((mask[id/8] as u64) >> (id%8)) & 1) == 1;
+}
+
+fn closed(mask: [byte; up_to 1024], roots: [u64; up_to 4096], edges: [u64; up_to 4096]) -> (result: bool) {
+    if mask.len != 1024 { return false; }
+    iterate i over roots carrying valid: bool = true {
+        if !present(mask,roots[i]) { return false; }
+        next valid = valid;
+    }
+    iterate j over edges carrying ok: bool = true {
+        let dst: u64 = edges[j]/8192;
+        if dst >= 8192 || (present(mask,dst) && !present(mask,edges[j]%8192)) { return false; }
+        next ok = ok;
+    }
+    return ok;
+}
+
+fn project(f: Function) -> (result: Projection) {
+    let blocks: [Block; up_to 128] = f.blocks;
+    let entry: u64 = index(blocks,0);
+    if entry == blocks.len { return failed(1); }
+    let empty: live.Live = live.Live { bits: [0;128], changed: false, ok: true };
+    iterate r over f.results carrying produced: live.Live = empty {
+        let value: u64 = f.results[r];
+        if value >= 8192 { return failed(2); }
+        if live.has(produced,value) { return failed(1); }
+        next produced = live.mark(produced,value);
+    }
+    iterate i over blocks carrying defs: live.Live = produced {
+        let b: Block = blocks[i];
+        if index(blocks,b.id) != i || b.tag > 3 { return failed(1); }
+        if (b.tag == 0 || b.tag == 3) && (b.first.args.len != 0 || b.first.target != 0) { return failed(1); }
+        if b.tag != 2 && (b.second.args.len != 0 || b.second.target != 0) { return failed(1); }
+        iterate j over b.params carrying row: live.Live = defs {
+            let id: u64 = b.params[j];
+            if id >= 8192 { return failed(2); }
+            if live.has(row,id) { return failed(1); }
+            next row = live.mark(row,id);
+        }
+        next defs = row;
+    }
+    iterate l over f.loops carrying roles: live.Live = live.mark(empty,entry) {
+        let loop: Loop = f.loops[l];
+        let ids: [u64;5] = [loop.header_block,loop.preheader_block,loop.body_entry_block,loop.backedge_block,loop.exit_block];
+        iterate j up_to 5 carrying more: live.Live = roles {
+            let pos: u64 = index(blocks,ids[j]);
+            if pos == blocks.len { return failed(1); }
+            next more = live.mark(more,pos);
+        }
+        next roles = more;
+    }
+    iterate i over blocks carrying fixed: live.Live = roles {
+        let block: Block = blocks[i];
+        let target: u64 = index(blocks,block.failure);
+        if block.has_failure && target == blocks.len { return failed(1); }
+        next fixed = match block.has_failure { true => live.mark(fixed,target), false => fixed };
+    }
+    let init: Set = Set { ids: [0;4096], count: 0, seen: empty, error: 0 };
+    iterate k over f.inputs carrying used: Set = init {
+        next used = add(used,f.inputs[k],defs);
+    }
+    iterate i over blocks carrying roots: Set = used {
+        let b: Block = blocks[i];
+        let keep: bool = b.error_path || live.has(fixed,i);
+        iterate j over b.params carrying params: Set = roots {
+            next params = match keep { true => add(params,b.params[j],defs), false => params };
+        }
+        next roots = match b.tag == 0 || b.tag == 2 { true => add(params,b.operand,defs), false => params };
+    }
+    if roots.error != 0 { return failed(roots.error); }
+    iterate i over blocks carrying edges: Edges = Edges { ids: [0;4096], count: 0, error: 0 } {
+        let b: Block = blocks[i];
+        let a: Edges = match b.tag == 1 || b.tag == 2 { true => transfer(blocks,b.first,edges,defs), false => edges };
+        next edges = match b.tag == 2 { true => transfer(blocks,b.second,a,defs), false => a };
+    }
+    if edges.error != 0 { return failed(edges.error); }
+    // The host leaves functions without dependency edges untouched.
+    if edges.count == 0 { return Projection { error: 0, mask: [255;1024], removed: 0 }; }
+    let root_ids: [u64;4096] = roots.ids;
+    let links: [u64;4096] = edges.ids;
+    let mask: [byte; up_to 1024] = live.mask(root_ids[0..roots.count],links[0..edges.count]);
+    if mask.len == 0 { return failed(3); }
+    if !closed(mask,root_ids[0..roots.count],links[0..edges.count]) { return failed(4); }
+    iterate i over blocks carrying removed: u64 = 0 {
+        let params: [u64; up_to 128] = blocks[i].params;
+        iterate j over params carrying count: u64 = removed {
+            next count = count + select(present(mask,params[j]),0,1);
+        }
+        next removed = count;
+    }
+    return Projection { error: 0, mask: mask, removed: removed };
+}
+
+// Supply parameters in logical order. Packed argument spines present the
+// last argument first, while linked spines traverse in logical order.
+fn keep_at(plan: Projection, target: Block, position: u64, packed: bool) -> (result: bool) {
+    if plan.error != 0 || position >= target.params.len { return false; }
+    let i: u64 = select(packed,target.params.len-1-position,position);
+    return present(plan.mask,target.params[i]);
+}
+
+// Filter a parameter-ID or argument-ID row atomically. An invalid result is
+// never an empty successful row. Supply only the target from this function.
+record Row { ok: bool, values: [u64; up_to 128] }
+record Buffer { data: [u64;128], count: u64 }
+fn filter_row(plan: Projection, target: Block, values: [u64; up_to 128], packed: bool) -> (result: Row) {
+    let bad: Row = Row { ok: false, values: [] };
+    if plan.error != 0 || plan.mask.len != 1024 || values.len != target.params.len { return bad; }
+    iterate i over values carrying out: Buffer = Buffer { data: [0;128], count: 0 } {
+        if target.params[i] >= 8192 || values[i] >= 8192 { return bad; }
+        next out = match keep_at(plan,target,i,packed) {
+            true => Buffer { data: replace(out.data,out.count,values[i]), count: out.count+1 },
+            false => out
+        };
+    }
+    let data: [u64;128] = out.data;
+    return Row { ok: true, values: data[0..out.count] };
+}

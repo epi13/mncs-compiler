@@ -1,0 +1,1688 @@
+{
+  "artifacts": [],
+  "classification": "passed",
+  "execution": {
+    "artifact_bytes": 14443196,
+    "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+    "artifact_sha256": "d39e4dddeb3abe8e95841c3e5a29c9e861fdf0018b2f253a90485e21fd27e731",
+    "backend": "mncs-research-bytecode",
+    "batch_size": 7,
+    "canonical_path": true,
+    "compiled_function_count": 33,
+    "compiler_owned_inventory": true,
+    "fallback": false,
+    "host_subprocesses": 0,
+    "inventory_identity": "286ab792a02cb87ef08b56a2314437b9b7252687768ae43033b0067d96931371",
+    "mode": "native-toolchain-embed",
+    "native_batch_calls": 1,
+    "native_session_calls": 23,
+    "original_function_count": 41,
+    "resolution_closure": {
+      "closure_digest": "sha256:9b2b18517f6b76d853867e4418e4c968eb985ff1d328f78d562bd31ed3431c5a",
+      "compile_configuration": "sha256:1d24b49e100d4aef1c2ca495a15390ac7d80e7242c000cb69ca024a909c597d6",
+      "complete": true,
+      "modules": [
+        {
+          "artifact_identity": "sha256:8e609815a5609f8c7e8de11755456666543b494cad8239011f5019cc2dc59d96",
+          "module": "mncs.compiler.parameter_liveness.v1",
+          "source_path": "mncs.compiler.parameter_liveness.v1"
+        },
+        {
+          "artifact_identity": "sha256:351d65d3f8ade8e0d3366038bf63003d8db00f43fbddb3ef4a44c3da50e5e5ea",
+          "module": "mncs.compiler.parameter_projection.v1",
+          "source_path": "mncs.compiler.parameter_projection.v1"
+        },
+        {
+          "artifact_identity": "sha256:6618d1feb897f325b68cd60862c9ec319ef376d2861aee71d3911cb389e7cc81",
+          "module": "mncs.compiler.tests.parameter_projection",
+          "source_path": "root"
+        },
+        {
+          "artifact_identity": "sha256:9456ccc069591b3dc2a53af64d3a196e98162d2f8d640410ae50f5487570919b",
+          "module": "mncs.test.assertions",
+          "source_path": "mncs.test.assertions"
+        },
+        {
+          "artifact_identity": "sha256:d538b418262610a14242404dc6094bc8daac2746fa3f58c04b8cb807d5f61199",
+          "module": "mncs.test.suite",
+          "source_path": "mncs.test.suite"
+        }
+      ],
+      "schema_version": "mncs.compiler.resolution-closure/1"
+    },
+    "reused_session": true,
+    "run_identity": "d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c",
+    "runner_version": "0.1.0",
+    "step_budget": 5000000,
+    "test_case_identities": [
+      "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order::57f60bc4d4fb425f2bd2f53d72eb88df06f1f8d8665ab773aeea867ddcfdcf40",
+      "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::closure_checks::52734858d9f0edae95c2132c4c0124fb8195b95d1134d9810b62f7fce331cd36",
+      "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal::d09cdfc835a65849d59d40a1629377585bcf8deff4993fd4b45074bccdccf107",
+      "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::malformed_graph::23668d4727540614f3c4e61a3b6896a97cd46ce3a56a6aa12690cfa59e75f2a8",
+      "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop::21c46c0922866c30d0a65717656bb9550cfcbd0a33aa7e2054c26a10ee6e030e",
+      "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses::89fd62f8ac22eb7db517f67c72d9e904d12f66129962302ae5e792983e964589",
+      "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms::5db10ffc99967636842c77b5aead522702fba65c9e4c4f5c49f0766525a7ae66"
+    ]
+  },
+  "exit_code": 0,
+  "failure_class": "none",
+  "id": "mncs-test",
+  "native_suite_summary": {
+    "assertion_count": 7,
+    "assertion_failures": 0,
+    "compile_failures": 0,
+    "failed": 0,
+    "failure_count": 0,
+    "infrastructure_failures": 0,
+    "passed": 7,
+    "runtime_failures": 0,
+    "setup_failures": 0,
+    "skipped": 0,
+    "timeout_failures": 0,
+    "total": 7,
+    "unsupported": 0,
+    "verdict": "PASS",
+    "verdict_code": 0
+  },
+  "protocol_version": 1,
+  "provenance": {
+    "inventory_identity": "286ab792a02cb87ef08b56a2314437b9b7252687768ae43033b0067d96931371",
+    "runner": {
+      "host": "mncs-toolchain",
+      "language": "mncs",
+      "name": "mncs.test.runner"
+    },
+    "source": {
+      "path": "tests/parameter_projection_tests.mncs",
+      "sha256": "6618d1feb897f325b68cd60862c9ec319ef376d2861aee71d3911cb389e7cc81"
+    }
+  },
+  "provider": "mncs-test",
+  "reproduction": {
+    "command": "mncs test tests/parameter_projection_tests.mncs",
+    "run_id": "d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c",
+    "step_budget": 5000000
+  },
+  "run_id": "d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c",
+  "schema_version": "mncs.test-result/1",
+  "scope": {
+    "discovery": "compiler-inventory",
+    "module": "mncs.compiler.tests.parameter_projection",
+    "source": "tests/parameter_projection_tests.mncs"
+  },
+  "selection": {
+    "available_test_count": 7,
+    "exact": [],
+    "filters": [],
+    "level": "repository_canonical",
+    "selected_test_count": 7,
+    "selected_test_identities": [
+      "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order::57f60bc4d4fb425f2bd2f53d72eb88df06f1f8d8665ab773aeea867ddcfdcf40",
+      "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::closure_checks::52734858d9f0edae95c2132c4c0124fb8195b95d1134d9810b62f7fce331cd36",
+      "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal::d09cdfc835a65849d59d40a1629377585bcf8deff4993fd4b45074bccdccf107",
+      "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::malformed_graph::23668d4727540614f3c4e61a3b6896a97cd46ce3a56a6aa12690cfa59e75f2a8",
+      "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop::21c46c0922866c30d0a65717656bb9550cfcbd0a33aa7e2054c26a10ee6e030e",
+      "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses::89fd62f8ac22eb7db517f67c72d9e904d12f66129962302ae5e792983e964589",
+      "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms::5db10ffc99967636842c77b5aead522702fba65c9e4c4f5c49f0766525a7ae66"
+    ]
+  },
+  "summary": {
+    "authority": "native_suite",
+    "failed": 0,
+    "passed": 7,
+    "skipped": 0,
+    "total": 7,
+    "unsupported": 0,
+    "verdict": "PASS"
+  },
+  "tests": [
+    {
+      "callable_invocation": {
+        "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+        "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order",
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order",
+        "signature_identity": "sha256:305f37990dd7e03379e07223554552e4707bd6f37e356e33f915d70ce1124254",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order::57f60bc4d4fb425f2bd2f53d72eb88df06f1f8d8665ab773aeea867ddcfdcf40"
+      },
+      "entry": "both_arms_and_storage_order",
+      "execution": {
+        "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+        "artifact_sha256": "d39e4dddeb3abe8e95841c3e5a29c9e861fdf0018b2f253a90485e21fd27e731",
+        "backend": "mncs-research-bytecode",
+        "invoked_callable": {
+          "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+          "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order",
+          "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order",
+          "signature_identity": "sha256:305f37990dd7e03379e07223554552e4707bd6f37e356e33f915d70ce1124254",
+          "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order::57f60bc4d4fb425f2bd2f53d72eb88df06f1f8d8665ab773aeea867ddcfdcf40"
+        },
+        "returned": [
+          {
+            "record": {
+              "fields": [
+                [
+                  "actual",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": true
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "assertion_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 18201
+                    }
+                  }
+                ],
+                [
+                  "assertions",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "expected",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": true
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "failure_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ],
+                [
+                  "failure_kind",
+                  {
+                    "finite": {
+                      "discriminant": 0,
+                      "type_identity": "mncs:0.2:finite-type:mncs.test.assertions::FailureKind",
+                      "variant_identity": "mncs:0.2:finite-variant:mncs.test.assertions::FailureKind::NoFailure"
+                    }
+                  }
+                ],
+                [
+                  "failures",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ],
+                [
+                  "verdict",
+                  {
+                    "finite": {
+                      "discriminant": 0,
+                      "type_identity": "mncs:0.2:finite-type:mncs.test.assertions::Verdict",
+                      "variant_identity": "mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS"
+                    }
+                  }
+                ],
+                [
+                  "verdict_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ]
+              ],
+              "name": "TestResult",
+              "type_identity": "mncs:0.2:record-type:mncs.test.assertions::TestResult::actual%3Ai64%3Bassertion_code%3Au64%3Bassertions%3Au64%3Bexpected%3Ai64%3Bfailure_code%3Au64%3Bfailure_kind%3AFailureKind%3Bfailures%3Au64%3Bverdict%3AVerdict%3Bverdict_code%3Au64%3B"
+            }
+          }
+        ],
+        "reused_session": true,
+        "status": "returned",
+        "steps": 23883
+      },
+      "execution_lineage": {
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order",
+        "execution_identity": "mncs:language:experiment-run:d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c:execution:f8efb0cc5703916871a140d55db4972161a28ab5f7ae785f0d9ded6e6f10dd7c",
+        "function_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order",
+        "module": "mncs.compiler.tests.parameter_projection",
+        "observation_identity": "mncs:language:experiment-run:d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c:observation:734f14d69f7fe6f8065150227b1778704f8e830ce2cd1576a77786fd3333eb82",
+        "request": {
+          "artifact": null,
+          "schema_version": "0.1",
+          "sha256": null
+        },
+        "source": {
+          "path": "tests/parameter_projection_tests.mncs",
+          "sha256": "6618d1feb897f325b68cd60862c9ec319ef376d2861aee71d3911cb389e7cc81",
+          "span": {
+            "column": 1,
+            "end": 1333,
+            "line": 28,
+            "start": 926
+          }
+        },
+        "subject_identity": "mncs:0.2:program:mncs.compiler.tests.parameter_projection",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order::57f60bc4d4fb425f2bd2f53d72eb88df06f1f8d8665ab773aeea867ddcfdcf40"
+      },
+      "id": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order::57f60bc4d4fb425f2bd2f53d72eb88df06f1f8d8665ab773aeea867ddcfdcf40",
+      "kind": "unit",
+      "native_result": {
+        "actual": 1,
+        "assertion_code": 18201,
+        "assertions": 1,
+        "authority": "native_suite",
+        "expected": 1,
+        "failure_code": 0,
+        "failure_kind": "nofailure",
+        "failure_kind_code": 0,
+        "failures": 0,
+        "verdict": "PASS",
+        "verdict_code": 0
+      },
+      "projection": {
+        "classification": "passed",
+        "failure_kind": "nofailure",
+        "status": "passed",
+        "verdict": "PASS"
+      },
+      "request": {
+        "arguments": [],
+        "callable_reference": {
+          "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+          "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order",
+          "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order",
+          "signature_identity": "sha256:305f37990dd7e03379e07223554552e4707bd6f37e356e33f915d70ce1124254",
+          "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order::57f60bc4d4fb425f2bd2f53d72eb88df06f1f8d8665ab773aeea867ddcfdcf40"
+        },
+        "schema_version": "0.1",
+        "step_budget": 5000000,
+        "target": {
+          "function": "both_arms_and_storage_order",
+          "module": "mncs.compiler.tests.parameter_projection"
+        }
+      },
+      "semantic": {
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order",
+        "function_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order",
+        "module": "mncs.compiler.tests.parameter_projection",
+        "profile": "0.19",
+        "qualified_name": "mncs.compiler.tests.parameter_projection::both_arms_and_storage_order",
+        "semantic_fingerprint": "57f60bc4d4fb425f2bd2f53d72eb88df06f1f8d8665ab773aeea867ddcfdcf40",
+        "signature_identity": "sha256:305f37990dd7e03379e07223554552e4707bd6f37e356e33f915d70ce1124254",
+        "subject_fingerprint": "345cc47dddf03f6210617e19cc2f927d32c22d24bd60beea24c9d3d8739232d7",
+        "subject_identity": "mncs:0.2:program:mncs.compiler.tests.parameter_projection",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::both_arms_and_storage_order::57f60bc4d4fb425f2bd2f53d72eb88df06f1f8d8665ab773aeea867ddcfdcf40"
+      },
+      "source": "tests/parameter_projection_tests.mncs",
+      "source_span": {
+        "column": 1,
+        "end": 1333,
+        "line": 28,
+        "start": 926
+      },
+      "status": "passed",
+      "verdict": "PASS"
+    },
+    {
+      "callable_invocation": {
+        "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+        "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::closure_checks",
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::closure_checks",
+        "signature_identity": "sha256:5c9816a2b60a1ff951820807eb099392f46e46ffb19beeed6df0553c6f47d31f",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::closure_checks::52734858d9f0edae95c2132c4c0124fb8195b95d1134d9810b62f7fce331cd36"
+      },
+      "entry": "closure_checks",
+      "execution": {
+        "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+        "artifact_sha256": "d39e4dddeb3abe8e95841c3e5a29c9e861fdf0018b2f253a90485e21fd27e731",
+        "backend": "mncs-research-bytecode",
+        "invoked_callable": {
+          "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+          "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::closure_checks",
+          "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::closure_checks",
+          "signature_identity": "sha256:5c9816a2b60a1ff951820807eb099392f46e46ffb19beeed6df0553c6f47d31f",
+          "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::closure_checks::52734858d9f0edae95c2132c4c0124fb8195b95d1134d9810b62f7fce331cd36"
+        },
+        "returned": [
+          {
+            "record": {
+              "fields": [
+                [
+                  "actual",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": true
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "assertion_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 18205
+                    }
+                  }
+                ],
+                [
+                  "assertions",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "expected",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": true
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "failure_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ],
+                [
+                  "failure_kind",
+                  {
+                    "finite": {
+                      "discriminant": 0,
+                      "type_identity": "mncs:0.2:finite-type:mncs.test.assertions::FailureKind",
+                      "variant_identity": "mncs:0.2:finite-variant:mncs.test.assertions::FailureKind::NoFailure"
+                    }
+                  }
+                ],
+                [
+                  "failures",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ],
+                [
+                  "verdict",
+                  {
+                    "finite": {
+                      "discriminant": 0,
+                      "type_identity": "mncs:0.2:finite-type:mncs.test.assertions::Verdict",
+                      "variant_identity": "mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS"
+                    }
+                  }
+                ],
+                [
+                  "verdict_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ]
+              ],
+              "name": "TestResult",
+              "type_identity": "mncs:0.2:record-type:mncs.test.assertions::TestResult::actual%3Ai64%3Bassertion_code%3Au64%3Bassertions%3Au64%3Bexpected%3Ai64%3Bfailure_code%3Au64%3Bfailure_kind%3AFailureKind%3Bfailures%3Au64%3Bverdict%3AVerdict%3Bverdict_code%3Au64%3B"
+            }
+          }
+        ],
+        "reused_session": true,
+        "status": "returned",
+        "steps": 24039
+      },
+      "execution_lineage": {
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::closure_checks",
+        "execution_identity": "mncs:language:experiment-run:d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c:execution:bcbc33a789870f2f6f8117c9194d2fcb3c1c3114622f128a58b699a384f658cf",
+        "function_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::closure_checks",
+        "module": "mncs.compiler.tests.parameter_projection",
+        "observation_identity": "mncs:language:experiment-run:d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c:observation:daa29ba83451f257aaf6df799d150acb1c328fda7598fecab1d851fc411169d3",
+        "request": {
+          "artifact": null,
+          "schema_version": "0.1",
+          "sha256": null
+        },
+        "source": {
+          "path": "tests/parameter_projection_tests.mncs",
+          "sha256": "6618d1feb897f325b68cd60862c9ec319ef376d2861aee71d3911cb389e7cc81",
+          "span": {
+            "column": 1,
+            "end": 4506,
+            "line": 86,
+            "start": 4167
+          }
+        },
+        "subject_identity": "mncs:0.2:program:mncs.compiler.tests.parameter_projection",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::closure_checks::52734858d9f0edae95c2132c4c0124fb8195b95d1134d9810b62f7fce331cd36"
+      },
+      "id": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::closure_checks::52734858d9f0edae95c2132c4c0124fb8195b95d1134d9810b62f7fce331cd36",
+      "kind": "unit",
+      "native_result": {
+        "actual": 1,
+        "assertion_code": 18205,
+        "assertions": 1,
+        "authority": "native_suite",
+        "expected": 1,
+        "failure_code": 0,
+        "failure_kind": "nofailure",
+        "failure_kind_code": 0,
+        "failures": 0,
+        "verdict": "PASS",
+        "verdict_code": 0
+      },
+      "projection": {
+        "classification": "passed",
+        "failure_kind": "nofailure",
+        "status": "passed",
+        "verdict": "PASS"
+      },
+      "request": {
+        "arguments": [],
+        "callable_reference": {
+          "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+          "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::closure_checks",
+          "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::closure_checks",
+          "signature_identity": "sha256:5c9816a2b60a1ff951820807eb099392f46e46ffb19beeed6df0553c6f47d31f",
+          "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::closure_checks::52734858d9f0edae95c2132c4c0124fb8195b95d1134d9810b62f7fce331cd36"
+        },
+        "schema_version": "0.1",
+        "step_budget": 5000000,
+        "target": {
+          "function": "closure_checks",
+          "module": "mncs.compiler.tests.parameter_projection"
+        }
+      },
+      "semantic": {
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::closure_checks",
+        "function_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::closure_checks",
+        "module": "mncs.compiler.tests.parameter_projection",
+        "profile": "0.19",
+        "qualified_name": "mncs.compiler.tests.parameter_projection::closure_checks",
+        "semantic_fingerprint": "52734858d9f0edae95c2132c4c0124fb8195b95d1134d9810b62f7fce331cd36",
+        "signature_identity": "sha256:5c9816a2b60a1ff951820807eb099392f46e46ffb19beeed6df0553c6f47d31f",
+        "subject_fingerprint": "345cc47dddf03f6210617e19cc2f927d32c22d24bd60beea24c9d3d8739232d7",
+        "subject_identity": "mncs:0.2:program:mncs.compiler.tests.parameter_projection",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::closure_checks::52734858d9f0edae95c2132c4c0124fb8195b95d1134d9810b62f7fce331cd36"
+      },
+      "source": "tests/parameter_projection_tests.mncs",
+      "source_span": {
+        "column": 1,
+        "end": 4506,
+        "line": 86,
+        "start": 4167
+      },
+      "status": "passed",
+      "verdict": "PASS"
+    },
+    {
+      "callable_invocation": {
+        "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+        "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal",
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal",
+        "signature_identity": "sha256:c07eb6ba1ce6e2533e98a81f192813a26ce3c7adc3b75076c82d54cd9c3ba27b",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal::d09cdfc835a65849d59d40a1629377585bcf8deff4993fd4b45074bccdccf107"
+      },
+      "entry": "filtered_rows_and_refusal",
+      "execution": {
+        "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+        "artifact_sha256": "d39e4dddeb3abe8e95841c3e5a29c9e861fdf0018b2f253a90485e21fd27e731",
+        "backend": "mncs-research-bytecode",
+        "invoked_callable": {
+          "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+          "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal",
+          "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal",
+          "signature_identity": "sha256:c07eb6ba1ce6e2533e98a81f192813a26ce3c7adc3b75076c82d54cd9c3ba27b",
+          "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal::d09cdfc835a65849d59d40a1629377585bcf8deff4993fd4b45074bccdccf107"
+        },
+        "returned": [
+          {
+            "record": {
+              "fields": [
+                [
+                  "actual",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": true
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "assertion_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 18207
+                    }
+                  }
+                ],
+                [
+                  "assertions",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "expected",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": true
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "failure_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ],
+                [
+                  "failure_kind",
+                  {
+                    "finite": {
+                      "discriminant": 0,
+                      "type_identity": "mncs:0.2:finite-type:mncs.test.assertions::FailureKind",
+                      "variant_identity": "mncs:0.2:finite-variant:mncs.test.assertions::FailureKind::NoFailure"
+                    }
+                  }
+                ],
+                [
+                  "failures",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ],
+                [
+                  "verdict",
+                  {
+                    "finite": {
+                      "discriminant": 0,
+                      "type_identity": "mncs:0.2:finite-type:mncs.test.assertions::Verdict",
+                      "variant_identity": "mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS"
+                    }
+                  }
+                ],
+                [
+                  "verdict_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ]
+              ],
+              "name": "TestResult",
+              "type_identity": "mncs:0.2:record-type:mncs.test.assertions::TestResult::actual%3Ai64%3Bassertion_code%3Au64%3Bassertions%3Au64%3Bexpected%3Ai64%3Bfailure_code%3Au64%3Bfailure_kind%3AFailureKind%3Bfailures%3Au64%3Bverdict%3AVerdict%3Bverdict_code%3Au64%3B"
+            }
+          }
+        ],
+        "reused_session": true,
+        "status": "returned",
+        "steps": 24768
+      },
+      "execution_lineage": {
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal",
+        "execution_identity": "mncs:language:experiment-run:d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c:execution:9ff612251f34722ca555f5286430899d38156b7195340ac386e1075a38b8a0e6",
+        "function_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal",
+        "module": "mncs.compiler.tests.parameter_projection",
+        "observation_identity": "mncs:language:experiment-run:d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c:observation:566cf34c6da24c84e5c5e0bec7d660a67609ccf3ea68039a57ce67abbc8f6dab",
+        "request": {
+          "artifact": null,
+          "schema_version": "0.1",
+          "sha256": null
+        },
+        "source": {
+          "path": "tests/parameter_projection_tests.mncs",
+          "sha256": "6618d1feb897f325b68cd60862c9ec319ef376d2861aee71d3911cb389e7cc81",
+          "span": {
+            "column": 1,
+            "end": 5952,
+            "line": 103,
+            "start": 5076
+          }
+        },
+        "subject_identity": "mncs:0.2:program:mncs.compiler.tests.parameter_projection",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal::d09cdfc835a65849d59d40a1629377585bcf8deff4993fd4b45074bccdccf107"
+      },
+      "id": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal::d09cdfc835a65849d59d40a1629377585bcf8deff4993fd4b45074bccdccf107",
+      "kind": "unit",
+      "native_result": {
+        "actual": 1,
+        "assertion_code": 18207,
+        "assertions": 1,
+        "authority": "native_suite",
+        "expected": 1,
+        "failure_code": 0,
+        "failure_kind": "nofailure",
+        "failure_kind_code": 0,
+        "failures": 0,
+        "verdict": "PASS",
+        "verdict_code": 0
+      },
+      "projection": {
+        "classification": "passed",
+        "failure_kind": "nofailure",
+        "status": "passed",
+        "verdict": "PASS"
+      },
+      "request": {
+        "arguments": [],
+        "callable_reference": {
+          "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+          "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal",
+          "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal",
+          "signature_identity": "sha256:c07eb6ba1ce6e2533e98a81f192813a26ce3c7adc3b75076c82d54cd9c3ba27b",
+          "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal::d09cdfc835a65849d59d40a1629377585bcf8deff4993fd4b45074bccdccf107"
+        },
+        "schema_version": "0.1",
+        "step_budget": 5000000,
+        "target": {
+          "function": "filtered_rows_and_refusal",
+          "module": "mncs.compiler.tests.parameter_projection"
+        }
+      },
+      "semantic": {
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal",
+        "function_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal",
+        "module": "mncs.compiler.tests.parameter_projection",
+        "profile": "0.19",
+        "qualified_name": "mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal",
+        "semantic_fingerprint": "d09cdfc835a65849d59d40a1629377585bcf8deff4993fd4b45074bccdccf107",
+        "signature_identity": "sha256:c07eb6ba1ce6e2533e98a81f192813a26ce3c7adc3b75076c82d54cd9c3ba27b",
+        "subject_fingerprint": "345cc47dddf03f6210617e19cc2f927d32c22d24bd60beea24c9d3d8739232d7",
+        "subject_identity": "mncs:0.2:program:mncs.compiler.tests.parameter_projection",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::filtered_rows_and_refusal::d09cdfc835a65849d59d40a1629377585bcf8deff4993fd4b45074bccdccf107"
+      },
+      "source": "tests/parameter_projection_tests.mncs",
+      "source_span": {
+        "column": 1,
+        "end": 5952,
+        "line": 103,
+        "start": 5076
+      },
+      "status": "passed",
+      "verdict": "PASS"
+    },
+    {
+      "callable_invocation": {
+        "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+        "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::malformed_graph",
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::malformed_graph",
+        "signature_identity": "sha256:c16d5af4f54d4d701abfef7f265e4b322a402aea03ef5f60a79ab4a2aa2b7cf3",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::malformed_graph::23668d4727540614f3c4e61a3b6896a97cd46ce3a56a6aa12690cfa59e75f2a8"
+      },
+      "entry": "malformed_graph",
+      "execution": {
+        "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+        "artifact_sha256": "d39e4dddeb3abe8e95841c3e5a29c9e861fdf0018b2f253a90485e21fd27e731",
+        "backend": "mncs-research-bytecode",
+        "invoked_callable": {
+          "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+          "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::malformed_graph",
+          "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::malformed_graph",
+          "signature_identity": "sha256:c16d5af4f54d4d701abfef7f265e4b322a402aea03ef5f60a79ab4a2aa2b7cf3",
+          "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::malformed_graph::23668d4727540614f3c4e61a3b6896a97cd46ce3a56a6aa12690cfa59e75f2a8"
+        },
+        "returned": [
+          {
+            "record": {
+              "fields": [
+                [
+                  "actual",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": true
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "assertion_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 18204
+                    }
+                  }
+                ],
+                [
+                  "assertions",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "expected",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": true
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "failure_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ],
+                [
+                  "failure_kind",
+                  {
+                    "finite": {
+                      "discriminant": 0,
+                      "type_identity": "mncs:0.2:finite-type:mncs.test.assertions::FailureKind",
+                      "variant_identity": "mncs:0.2:finite-variant:mncs.test.assertions::FailureKind::NoFailure"
+                    }
+                  }
+                ],
+                [
+                  "failures",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ],
+                [
+                  "verdict",
+                  {
+                    "finite": {
+                      "discriminant": 0,
+                      "type_identity": "mncs:0.2:finite-type:mncs.test.assertions::Verdict",
+                      "variant_identity": "mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS"
+                    }
+                  }
+                ],
+                [
+                  "verdict_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ]
+              ],
+              "name": "TestResult",
+              "type_identity": "mncs:0.2:record-type:mncs.test.assertions::TestResult::actual%3Ai64%3Bassertion_code%3Au64%3Bassertions%3Au64%3Bexpected%3Ai64%3Bfailure_code%3Au64%3Bfailure_kind%3AFailureKind%3Bfailures%3Au64%3Bverdict%3AVerdict%3Bverdict_code%3Au64%3B"
+            }
+          }
+        ],
+        "reused_session": true,
+        "status": "returned",
+        "steps": 8674
+      },
+      "execution_lineage": {
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::malformed_graph",
+        "execution_identity": "mncs:language:experiment-run:d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c:execution:5c9da0b880b63b9e172bed3a939beea40fb81fc6c829f6bfe36526c4cc7bf584",
+        "function_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::malformed_graph",
+        "module": "mncs.compiler.tests.parameter_projection",
+        "observation_identity": "mncs:language:experiment-run:d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c:observation:b97efe04e5d0bdb6f847ba8fd9781873fb8235eb4025599b0717ed547143275f",
+        "request": {
+          "artifact": null,
+          "schema_version": "0.1",
+          "sha256": null
+        },
+        "source": {
+          "path": "tests/parameter_projection_tests.mncs",
+          "sha256": "6618d1feb897f325b68cd60862c9ec319ef376d2861aee71d3911cb389e7cc81",
+          "span": {
+            "column": 1,
+            "end": 4165,
+            "line": 69,
+            "start": 3258
+          }
+        },
+        "subject_identity": "mncs:0.2:program:mncs.compiler.tests.parameter_projection",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::malformed_graph::23668d4727540614f3c4e61a3b6896a97cd46ce3a56a6aa12690cfa59e75f2a8"
+      },
+      "id": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::malformed_graph::23668d4727540614f3c4e61a3b6896a97cd46ce3a56a6aa12690cfa59e75f2a8",
+      "kind": "unit",
+      "native_result": {
+        "actual": 1,
+        "assertion_code": 18204,
+        "assertions": 1,
+        "authority": "native_suite",
+        "expected": 1,
+        "failure_code": 0,
+        "failure_kind": "nofailure",
+        "failure_kind_code": 0,
+        "failures": 0,
+        "verdict": "PASS",
+        "verdict_code": 0
+      },
+      "projection": {
+        "classification": "passed",
+        "failure_kind": "nofailure",
+        "status": "passed",
+        "verdict": "PASS"
+      },
+      "request": {
+        "arguments": [],
+        "callable_reference": {
+          "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+          "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::malformed_graph",
+          "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::malformed_graph",
+          "signature_identity": "sha256:c16d5af4f54d4d701abfef7f265e4b322a402aea03ef5f60a79ab4a2aa2b7cf3",
+          "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::malformed_graph::23668d4727540614f3c4e61a3b6896a97cd46ce3a56a6aa12690cfa59e75f2a8"
+        },
+        "schema_version": "0.1",
+        "step_budget": 5000000,
+        "target": {
+          "function": "malformed_graph",
+          "module": "mncs.compiler.tests.parameter_projection"
+        }
+      },
+      "semantic": {
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::malformed_graph",
+        "function_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::malformed_graph",
+        "module": "mncs.compiler.tests.parameter_projection",
+        "profile": "0.19",
+        "qualified_name": "mncs.compiler.tests.parameter_projection::malformed_graph",
+        "semantic_fingerprint": "23668d4727540614f3c4e61a3b6896a97cd46ce3a56a6aa12690cfa59e75f2a8",
+        "signature_identity": "sha256:c16d5af4f54d4d701abfef7f265e4b322a402aea03ef5f60a79ab4a2aa2b7cf3",
+        "subject_fingerprint": "345cc47dddf03f6210617e19cc2f927d32c22d24bd60beea24c9d3d8739232d7",
+        "subject_identity": "mncs:0.2:program:mncs.compiler.tests.parameter_projection",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::malformed_graph::23668d4727540614f3c4e61a3b6896a97cd46ce3a56a6aa12690cfa59e75f2a8"
+      },
+      "source": "tests/parameter_projection_tests.mncs",
+      "source_span": {
+        "column": 1,
+        "end": 4165,
+        "line": 69,
+        "start": 3258
+      },
+      "status": "passed",
+      "verdict": "PASS"
+    },
+    {
+      "callable_invocation": {
+        "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+        "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop",
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop",
+        "signature_identity": "sha256:b3af7c81110cb9d146dff3e961bd8cce69f86a107848ad6b2044e9af43a71a0e",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop::21c46c0922866c30d0a65717656bb9550cfcbd0a33aa7e2054c26a10ee6e030e"
+      },
+      "entry": "no_edges_and_invalid_loop",
+      "execution": {
+        "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+        "artifact_sha256": "d39e4dddeb3abe8e95841c3e5a29c9e861fdf0018b2f253a90485e21fd27e731",
+        "backend": "mncs-research-bytecode",
+        "invoked_callable": {
+          "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+          "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop",
+          "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop",
+          "signature_identity": "sha256:b3af7c81110cb9d146dff3e961bd8cce69f86a107848ad6b2044e9af43a71a0e",
+          "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop::21c46c0922866c30d0a65717656bb9550cfcbd0a33aa7e2054c26a10ee6e030e"
+        },
+        "returned": [
+          {
+            "record": {
+              "fields": [
+                [
+                  "actual",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": true
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "assertion_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 18206
+                    }
+                  }
+                ],
+                [
+                  "assertions",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "expected",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": true
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "failure_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ],
+                [
+                  "failure_kind",
+                  {
+                    "finite": {
+                      "discriminant": 0,
+                      "type_identity": "mncs:0.2:finite-type:mncs.test.assertions::FailureKind",
+                      "variant_identity": "mncs:0.2:finite-variant:mncs.test.assertions::FailureKind::NoFailure"
+                    }
+                  }
+                ],
+                [
+                  "failures",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ],
+                [
+                  "verdict",
+                  {
+                    "finite": {
+                      "discriminant": 0,
+                      "type_identity": "mncs:0.2:finite-type:mncs.test.assertions::Verdict",
+                      "variant_identity": "mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS"
+                    }
+                  }
+                ],
+                [
+                  "verdict_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ]
+              ],
+              "name": "TestResult",
+              "type_identity": "mncs:0.2:record-type:mncs.test.assertions::TestResult::actual%3Ai64%3Bassertion_code%3Au64%3Bassertions%3Au64%3Bexpected%3Ai64%3Bfailure_code%3Au64%3Bfailure_kind%3AFailureKind%3Bfailures%3Au64%3Bverdict%3AVerdict%3Bverdict_code%3Au64%3B"
+            }
+          }
+        ],
+        "reused_session": true,
+        "status": "returned",
+        "steps": 1119
+      },
+      "execution_lineage": {
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop",
+        "execution_identity": "mncs:language:experiment-run:d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c:execution:cf89d3be949c0e36d79e7581388ea2ea830bc4f73b0d5eae09d5684542a4f15e",
+        "function_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop",
+        "module": "mncs.compiler.tests.parameter_projection",
+        "observation_identity": "mncs:language:experiment-run:d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c:observation:c68b0442b54a4253aa4ec023302522afdacb51737adcab168c5bab860bf00349",
+        "request": {
+          "artifact": null,
+          "schema_version": "0.1",
+          "sha256": null
+        },
+        "source": {
+          "path": "tests/parameter_projection_tests.mncs",
+          "sha256": "6618d1feb897f325b68cd60862c9ec319ef376d2861aee71d3911cb389e7cc81",
+          "span": {
+            "column": 1,
+            "end": 5074,
+            "line": 93,
+            "start": 4508
+          }
+        },
+        "subject_identity": "mncs:0.2:program:mncs.compiler.tests.parameter_projection",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop::21c46c0922866c30d0a65717656bb9550cfcbd0a33aa7e2054c26a10ee6e030e"
+      },
+      "id": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop::21c46c0922866c30d0a65717656bb9550cfcbd0a33aa7e2054c26a10ee6e030e",
+      "kind": "unit",
+      "native_result": {
+        "actual": 1,
+        "assertion_code": 18206,
+        "assertions": 1,
+        "authority": "native_suite",
+        "expected": 1,
+        "failure_code": 0,
+        "failure_kind": "nofailure",
+        "failure_kind_code": 0,
+        "failures": 0,
+        "verdict": "PASS",
+        "verdict_code": 0
+      },
+      "projection": {
+        "classification": "passed",
+        "failure_kind": "nofailure",
+        "status": "passed",
+        "verdict": "PASS"
+      },
+      "request": {
+        "arguments": [],
+        "callable_reference": {
+          "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+          "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop",
+          "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop",
+          "signature_identity": "sha256:b3af7c81110cb9d146dff3e961bd8cce69f86a107848ad6b2044e9af43a71a0e",
+          "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop::21c46c0922866c30d0a65717656bb9550cfcbd0a33aa7e2054c26a10ee6e030e"
+        },
+        "schema_version": "0.1",
+        "step_budget": 5000000,
+        "target": {
+          "function": "no_edges_and_invalid_loop",
+          "module": "mncs.compiler.tests.parameter_projection"
+        }
+      },
+      "semantic": {
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop",
+        "function_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop",
+        "module": "mncs.compiler.tests.parameter_projection",
+        "profile": "0.19",
+        "qualified_name": "mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop",
+        "semantic_fingerprint": "21c46c0922866c30d0a65717656bb9550cfcbd0a33aa7e2054c26a10ee6e030e",
+        "signature_identity": "sha256:b3af7c81110cb9d146dff3e961bd8cce69f86a107848ad6b2044e9af43a71a0e",
+        "subject_fingerprint": "345cc47dddf03f6210617e19cc2f927d32c22d24bd60beea24c9d3d8739232d7",
+        "subject_identity": "mncs:0.2:program:mncs.compiler.tests.parameter_projection",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::no_edges_and_invalid_loop::21c46c0922866c30d0a65717656bb9550cfcbd0a33aa7e2054c26a10ee6e030e"
+      },
+      "source": "tests/parameter_projection_tests.mncs",
+      "source_span": {
+        "column": 1,
+        "end": 5074,
+        "line": 93,
+        "start": 4508
+      },
+      "status": "passed",
+      "verdict": "PASS"
+    },
+    {
+      "callable_invocation": {
+        "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+        "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses",
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses",
+        "signature_identity": "sha256:939e7d720ed815670ffbdb2e001bb8eec871f2f0d5861b115f689ab82f148f7a",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses::89fd62f8ac22eb7db517f67c72d9e904d12f66129962302ae5e792983e964589"
+      },
+      "entry": "preserved_roles_and_instruction_uses",
+      "execution": {
+        "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+        "artifact_sha256": "d39e4dddeb3abe8e95841c3e5a29c9e861fdf0018b2f253a90485e21fd27e731",
+        "backend": "mncs-research-bytecode",
+        "invoked_callable": {
+          "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+          "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses",
+          "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses",
+          "signature_identity": "sha256:939e7d720ed815670ffbdb2e001bb8eec871f2f0d5861b115f689ab82f148f7a",
+          "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses::89fd62f8ac22eb7db517f67c72d9e904d12f66129962302ae5e792983e964589"
+        },
+        "returned": [
+          {
+            "record": {
+              "fields": [
+                [
+                  "actual",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": true
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "assertion_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 18202
+                    }
+                  }
+                ],
+                [
+                  "assertions",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "expected",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": true
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "failure_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ],
+                [
+                  "failure_kind",
+                  {
+                    "finite": {
+                      "discriminant": 0,
+                      "type_identity": "mncs:0.2:finite-type:mncs.test.assertions::FailureKind",
+                      "variant_identity": "mncs:0.2:finite-variant:mncs.test.assertions::FailureKind::NoFailure"
+                    }
+                  }
+                ],
+                [
+                  "failures",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ],
+                [
+                  "verdict",
+                  {
+                    "finite": {
+                      "discriminant": 0,
+                      "type_identity": "mncs:0.2:finite-type:mncs.test.assertions::Verdict",
+                      "variant_identity": "mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS"
+                    }
+                  }
+                ],
+                [
+                  "verdict_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ]
+              ],
+              "name": "TestResult",
+              "type_identity": "mncs:0.2:record-type:mncs.test.assertions::TestResult::actual%3Ai64%3Bassertion_code%3Au64%3Bassertions%3Au64%3Bexpected%3Ai64%3Bfailure_code%3Au64%3Bfailure_kind%3AFailureKind%3Bfailures%3Au64%3Bverdict%3AVerdict%3Bverdict_code%3Au64%3B"
+            }
+          }
+        ],
+        "reused_session": true,
+        "status": "returned",
+        "steps": 96002
+      },
+      "execution_lineage": {
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses",
+        "execution_identity": "mncs:language:experiment-run:d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c:execution:cf5e37375147488f4168c898ac9777ebe41d3e0a5e6c0f0ea0b30bf0a9010f0b",
+        "function_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses",
+        "module": "mncs.compiler.tests.parameter_projection",
+        "observation_identity": "mncs:language:experiment-run:d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c:observation:0f05b50ff22a31940250d0b37b4d3d7668481d7ab06ab5c1b6957e9822c51e83",
+        "request": {
+          "artifact": null,
+          "schema_version": "0.1",
+          "sha256": null
+        },
+        "source": {
+          "path": "tests/parameter_projection_tests.mncs",
+          "sha256": "6618d1feb897f325b68cd60862c9ec319ef376d2861aee71d3911cb389e7cc81",
+          "span": {
+            "column": 1,
+            "end": 2219,
+            "line": 37,
+            "start": 1335
+          }
+        },
+        "subject_identity": "mncs:0.2:program:mncs.compiler.tests.parameter_projection",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses::89fd62f8ac22eb7db517f67c72d9e904d12f66129962302ae5e792983e964589"
+      },
+      "id": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses::89fd62f8ac22eb7db517f67c72d9e904d12f66129962302ae5e792983e964589",
+      "kind": "unit",
+      "native_result": {
+        "actual": 1,
+        "assertion_code": 18202,
+        "assertions": 1,
+        "authority": "native_suite",
+        "expected": 1,
+        "failure_code": 0,
+        "failure_kind": "nofailure",
+        "failure_kind_code": 0,
+        "failures": 0,
+        "verdict": "PASS",
+        "verdict_code": 0
+      },
+      "projection": {
+        "classification": "passed",
+        "failure_kind": "nofailure",
+        "status": "passed",
+        "verdict": "PASS"
+      },
+      "request": {
+        "arguments": [],
+        "callable_reference": {
+          "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+          "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses",
+          "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses",
+          "signature_identity": "sha256:939e7d720ed815670ffbdb2e001bb8eec871f2f0d5861b115f689ab82f148f7a",
+          "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses::89fd62f8ac22eb7db517f67c72d9e904d12f66129962302ae5e792983e964589"
+        },
+        "schema_version": "0.1",
+        "step_budget": 5000000,
+        "target": {
+          "function": "preserved_roles_and_instruction_uses",
+          "module": "mncs.compiler.tests.parameter_projection"
+        }
+      },
+      "semantic": {
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses",
+        "function_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses",
+        "module": "mncs.compiler.tests.parameter_projection",
+        "profile": "0.19",
+        "qualified_name": "mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses",
+        "semantic_fingerprint": "89fd62f8ac22eb7db517f67c72d9e904d12f66129962302ae5e792983e964589",
+        "signature_identity": "sha256:939e7d720ed815670ffbdb2e001bb8eec871f2f0d5861b115f689ab82f148f7a",
+        "subject_fingerprint": "345cc47dddf03f6210617e19cc2f927d32c22d24bd60beea24c9d3d8739232d7",
+        "subject_identity": "mncs:0.2:program:mncs.compiler.tests.parameter_projection",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::preserved_roles_and_instruction_uses::89fd62f8ac22eb7db517f67c72d9e904d12f66129962302ae5e792983e964589"
+      },
+      "source": "tests/parameter_projection_tests.mncs",
+      "source_span": {
+        "column": 1,
+        "end": 2219,
+        "line": 37,
+        "start": 1335
+      },
+      "status": "passed",
+      "verdict": "PASS"
+    },
+    {
+      "callable_invocation": {
+        "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+        "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms",
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms",
+        "signature_identity": "sha256:1a09846e458429606165fbe164882a18b4b3fe8f01f1747d6845dbb8c149d5e0",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms::5db10ffc99967636842c77b5aead522702fba65c9e4c4f5c49f0766525a7ae66"
+      },
+      "entry": "transitive_dependencies_on_both_arms",
+      "execution": {
+        "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+        "artifact_sha256": "d39e4dddeb3abe8e95841c3e5a29c9e861fdf0018b2f253a90485e21fd27e731",
+        "backend": "mncs-research-bytecode",
+        "invoked_callable": {
+          "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+          "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms",
+          "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms",
+          "signature_identity": "sha256:1a09846e458429606165fbe164882a18b4b3fe8f01f1747d6845dbb8c149d5e0",
+          "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms::5db10ffc99967636842c77b5aead522702fba65c9e4c4f5c49f0766525a7ae66"
+        },
+        "returned": [
+          {
+            "record": {
+              "fields": [
+                [
+                  "actual",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": true
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "assertion_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 18203
+                    }
+                  }
+                ],
+                [
+                  "assertions",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "expected",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": true
+                      },
+                      "value": 1
+                    }
+                  }
+                ],
+                [
+                  "failure_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ],
+                [
+                  "failure_kind",
+                  {
+                    "finite": {
+                      "discriminant": 0,
+                      "type_identity": "mncs:0.2:finite-type:mncs.test.assertions::FailureKind",
+                      "variant_identity": "mncs:0.2:finite-variant:mncs.test.assertions::FailureKind::NoFailure"
+                    }
+                  }
+                ],
+                [
+                  "failures",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ],
+                [
+                  "verdict",
+                  {
+                    "finite": {
+                      "discriminant": 0,
+                      "type_identity": "mncs:0.2:finite-type:mncs.test.assertions::Verdict",
+                      "variant_identity": "mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS"
+                    }
+                  }
+                ],
+                [
+                  "verdict_code",
+                  {
+                    "integer": {
+                      "type": {
+                        "bits": 64,
+                        "signed": false
+                      },
+                      "value": 0
+                    }
+                  }
+                ]
+              ],
+              "name": "TestResult",
+              "type_identity": "mncs:0.2:record-type:mncs.test.assertions::TestResult::actual%3Ai64%3Bassertion_code%3Au64%3Bassertions%3Au64%3Bexpected%3Ai64%3Bfailure_code%3Au64%3Bfailure_kind%3AFailureKind%3Bfailures%3Au64%3Bverdict%3AVerdict%3Bverdict_code%3Au64%3B"
+            }
+          }
+        ],
+        "reused_session": true,
+        "status": "returned",
+        "steps": 25796
+      },
+      "execution_lineage": {
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms",
+        "execution_identity": "mncs:language:experiment-run:d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c:execution:8821546a98c273588f3b5bbf52a98eb9777b9dd3e19f091b85dc98cf00faec0c",
+        "function_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms",
+        "module": "mncs.compiler.tests.parameter_projection",
+        "observation_identity": "mncs:language:experiment-run:d9c853e8db4ef1d7eefa6b4519f3a67cce999c9579d39d30f6d731369dd98e4c:observation:cee3543f019074f10e5c43b93d2bc84552a294f12d7cbf5b29d9ce3d207b29fc",
+        "request": {
+          "artifact": null,
+          "schema_version": "0.1",
+          "sha256": null
+        },
+        "source": {
+          "path": "tests/parameter_projection_tests.mncs",
+          "sha256": "6618d1feb897f325b68cd60862c9ec319ef376d2861aee71d3911cb389e7cc81",
+          "span": {
+            "column": 1,
+            "end": 3116,
+            "line": 51,
+            "start": 2221
+          }
+        },
+        "subject_identity": "mncs:0.2:program:mncs.compiler.tests.parameter_projection",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms::5db10ffc99967636842c77b5aead522702fba65c9e4c4f5c49f0766525a7ae66"
+      },
+      "id": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms::5db10ffc99967636842c77b5aead522702fba65c9e4c4f5c49f0766525a7ae66",
+      "kind": "unit",
+      "native_result": {
+        "actual": 1,
+        "assertion_code": 18203,
+        "assertions": 1,
+        "authority": "native_suite",
+        "expected": 1,
+        "failure_code": 0,
+        "failure_kind": "nofailure",
+        "failure_kind_code": 0,
+        "failures": 0,
+        "verdict": "PASS",
+        "verdict_code": 0
+      },
+      "projection": {
+        "classification": "passed",
+        "failure_kind": "nofailure",
+        "status": "passed",
+        "verdict": "PASS"
+      },
+      "request": {
+        "arguments": [],
+        "callable_reference": {
+          "artifact_identity": "mncs:compiler:backend-artifact:2c0fdb2a1474f27a9fb7837ba77369070e9f8a4b36a303bcce501aec007445dd",
+          "callable_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms",
+          "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms",
+          "signature_identity": "sha256:1a09846e458429606165fbe164882a18b4b3fe8f01f1747d6845dbb8c149d5e0",
+          "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms::5db10ffc99967636842c77b5aead522702fba65c9e4c4f5c49f0766525a7ae66"
+        },
+        "schema_version": "0.1",
+        "step_budget": 5000000,
+        "target": {
+          "function": "transitive_dependencies_on_both_arms",
+          "module": "mncs.compiler.tests.parameter_projection"
+        }
+      },
+      "semantic": {
+        "declaration_identity": "mncs:0.2:test:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms",
+        "function_identity": "mncs:0.2:function:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms",
+        "module": "mncs.compiler.tests.parameter_projection",
+        "profile": "0.19",
+        "qualified_name": "mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms",
+        "semantic_fingerprint": "5db10ffc99967636842c77b5aead522702fba65c9e4c4f5c49f0766525a7ae66",
+        "signature_identity": "sha256:1a09846e458429606165fbe164882a18b4b3fe8f01f1747d6845dbb8c149d5e0",
+        "subject_fingerprint": "345cc47dddf03f6210617e19cc2f927d32c22d24bd60beea24c9d3d8739232d7",
+        "subject_identity": "mncs:0.2:program:mncs.compiler.tests.parameter_projection",
+        "test_case_identity": "mncs:0.2:test-case:mncs.compiler.tests.parameter_projection::transitive_dependencies_on_both_arms::5db10ffc99967636842c77b5aead522702fba65c9e4c4f5c49f0766525a7ae66"
+      },
+      "source": "tests/parameter_projection_tests.mncs",
+      "source_span": {
+        "column": 1,
+        "end": 3116,
+        "line": 51,
+        "start": 2221
+      },
+      "status": "passed",
+      "verdict": "PASS"
+    }
+  ],
+  "verdict": "PASS"
+}

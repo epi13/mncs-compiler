@@ -1,0 +1,117 @@
+mncs 0.19;
+module mncs.compiler.tests.parameter_projection;
+use mncs.compiler.parameter_projection.v1 as p;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+fn block(id: u64, values: [u64; up_to 128]) -> (result: p.Block) {
+    let none: p.Arm = p.Arm { target: 0, args: [] };
+    return p.Block { id: id, params: values, error_path: false, has_failure: false, failure: 0,
+        tag: 3, operand: 0, first: none, second: none };
+}
+
+fn branch() -> (result: p.Block) {
+    let base: p.Block = block(0,[0,1,2,3]);
+    return p.Block { ..base, tag: 2, first: p.Arm { target: 1, args: [1,2] },
+        second: p.Arm { target: 1, args: [2,1] } };
+}
+
+fn terminal() -> (result: p.Block) {
+    let base: p.Block = block(1,[4,5]);
+    return p.Block { ..base, tag: 0, operand: 5 };
+}
+
+fn pair(a: p.Block, b: p.Block) -> (result: p.Projection) {
+    return p.project(p.Function { blocks: [a,b], results: [], inputs: [], loops: [] });
+}
+
+test both_arms_and_storage_order() -> (result: TestResult) {
+    let b: p.Block = terminal();
+    let plan: p.Projection = pair(branch(),b);
+    return from_assertion(equals_bool(true,plan.error == 0 && plan.removed == 1
+        && !p.keep_at(plan,b,0,false) && p.keep_at(plan,b,1,false)
+        && p.keep_at(plan,b,0,true) && !p.keep_at(plan,b,1,true)
+        && p.keep_at(plan,branch(),3,false),18201));
+}
+
+test preserved_roles_and_instruction_uses() -> (result: TestResult) {
+    let a: p.Block = branch();
+    let b: p.Block = terminal();
+    let failure: p.Projection = pair(p.Block { ..a, has_failure: true, failure: 1 },b);
+    let error: p.Projection = pair(a,p.Block { ..b, error_path: true });
+    let loop: p.Loop = p.Loop { header_block: 0, preheader_block: 0, body_entry_block: 0,
+        backedge_block: 0, exit_block: 1 };
+    let role: p.Projection = p.project(p.Function { blocks: [b,a], loops: [loop], results: [], inputs: [] });
+    let read: p.Projection = p.project(p.Function { blocks: [a,b], loops: [], results: [8191], inputs: [4,4,8191] });
+    return from_assertion(equals_bool(true,failure.error + error.error + role.error + read.error == 0
+        && failure.removed + error.removed + role.removed + read.removed == 0
+        && p.present(read.mask,8191),18202));
+}
+
+test transitive_dependencies_on_both_arms() -> (result: TestResult) {
+    let a: p.Block = branch();
+    let b: p.Block = block(1,[4,5,6,7]);
+    let jump: p.Block = p.Block { ..a, tag: 1, first: p.Arm { target: 1, args: [0,1,2,3] }, second: b.second };
+    let split: p.Block = p.Block { ..b, tag: 2, operand: 6,
+        first: p.Arm { target: 2, args: [7,4] }, second: p.Arm { target: 2, args: [7,5] } };
+    let c: p.Block = terminal();
+    let ret: p.Block = p.Block { ..c, id: 2, params: [8,9], operand: 9 };
+    let plan: p.Projection = p.project(p.Function { blocks: [jump,split,ret], results: [], inputs: [], loops: [] });
+    return from_assertion(equals_bool(true,plan.error == 0 && plan.removed == 2
+        && p.present(plan.mask,4) && p.present(plan.mask,5) && p.present(plan.mask,6)
+        && !p.present(plan.mask,7) && !p.present(plan.mask,8) && p.present(plan.mask,9),18203));
+}
+
+fn rejected(plan: p.Projection, code: u64) -> (result: bool) {
+    return plan.error == code && plan.mask.len == 0 && plan.removed == 0;
+}
+
+test malformed_graph() -> (result: TestResult) {
+    let a: p.Block = branch();
+    let b: p.Block = terminal();
+    let missing: p.Arm = p.Arm { target: 8, args: [1,2] };
+    let short: p.Arm = p.Arm { target: 1, args: [0] };
+    let unknown: p.Arm = p.Arm { target: 1, args: [0,9] };
+    return from_assertion(equals_bool(true,rejected(pair(a,a),1) && rejected(pair(b,block(2,[])),1)
+        && rejected(pair(a,p.Block { ..b, tag: 4 }),1)
+        && rejected(pair(p.Block { ..a, second: missing },b),1)
+        && rejected(pair(p.Block { ..a, first: short },b),1)
+        && rejected(pair(p.Block { ..a, second: unknown },b),1)
+        && rejected(pair(p.Block { ..a, has_failure: true, failure: 7 },b),1)
+        && rejected(pair(a,p.Block { ..b, params: [0,5] }),1)
+        && rejected(pair(a,p.Block { ..b, operand: 8192 }),2)
+        && rejected(pair(a,p.Block { ..b, params: [8192,5] }),2),18204));
+}
+
+test closure_checks() -> (result: TestResult) {
+    let plan: p.Projection = pair(branch(),terminal());
+    return from_assertion(equals_bool(true,p.closed(plan.mask,[5],[40961,40962])
+        && !p.closed(plan.mask,[4],[]) && !p.closed(plan.mask,[5],[40964])
+        && !p.closed(plan.mask,[],[67108864]) && !p.closed([],[],[]),18205));
+}
+
+test no_edges_and_invalid_loop() -> (result: TestResult) {
+    let f: p.Function = p.Function { blocks: [block(0,[]),block(7,[12])], results: [], inputs: [], loops: [] };
+    let plan: p.Projection = p.project(f);
+    let loop: p.Loop = p.Loop { header_block: 0, preheader_block: 0, body_entry_block: 0,
+        backedge_block: 3, exit_block: 7 };
+    let bad: p.Projection = p.project(p.Function { ..f, loops: [loop] });
+    return from_assertion(equals_bool(true,plan.error == 0 && plan.removed == 0
+        && p.present(plan.mask,12) && rejected(bad,1),18206));
+}
+
+test filtered_rows_and_refusal() -> (result: TestResult) {
+    let a: p.Block = branch();
+    let b: p.Block = terminal();
+    let plan: p.Projection = pair(a,b);
+    let params: p.Row = p.filter_row(plan,b,b.params,false);
+    let left: p.Row = p.filter_row(plan,b,a.first.args,false);
+    let right: p.Row = p.filter_row(plan,b,a.second.args,false);
+    let packed: p.Row = p.filter_row(plan,b,[2,1],true);
+    let bad: p.Row = p.filter_row(plan,b,[1],false);
+    let refused: p.Row = p.filter_row(pair(a,a),b,b.params,false);
+    return from_assertion(equals_bool(true,params.ok && left.ok && right.ok && packed.ok
+        && params.values.len == 1 && params.values[0] == 5
+        && left.values.len == 1 && left.values[0] == 2 && right.values.len == 1 && right.values[0] == 1
+        && packed.values.len == 1 && packed.values[0] == 2 && !bad.ok && !refused.ok,18207));
+}
