@@ -1,6 +1,8 @@
 # Generation 10 native compiler
 
-See [full compiler DAG generation, native type and body lowering and host retirements](../evidence/convergence/scale/README.md) for the current checkout results and remaining host dependencies.
+See [standalone graph and C11 lowering](../tools/construction/portable/README.md) for execution and [four-graph qualification](../evidence/convergence/onward/README.md) for current results and remaining dependencies.
+
+The [full compiler DAG generation, native type and body lowering and host retirements](../evidence/convergence/scale/README.md) report documents the earlier range-based construction.
 
 See [native fingerprinting, component DAGs and two-input C11 construction](../evidence/convergence/advance/README.md) for the earlier handoffs.
 

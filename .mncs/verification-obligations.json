@@ -1,8 +1,220 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 74,
+  "revision": 75,
   "obligations": [
+    {
+      "identity": "mncs-compiler.construction-bodies",
+      "title": "C11 body keys, opcodes and stream bounds",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.body_layout.v1::functions"
+      ],
+      "invalidation_dependencies": [
+        "tools/construction/bodies/controls.json",
+        "tools/construction/bodies/controls.mncs",
+        "tools/construction/bodies/layout.mncs",
+        "tools/construction/bodies/stream.mncs",
+        "tools/construction/registration/reader.mncs",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/construction/bodies/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/construction/bodies/controls.json",
+          "--no-cache",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.construction-transport",
+      "title": "C11 binary writer projection and template checks",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.transport_project::templates"
+      ],
+      "invalidation_dependencies": [
+        "tools/construction/transport/controls.json",
+        "tools/construction/transport/project.mncs",
+        "tools/construction/transport/app.json",
+        "tools/construction/transport/graph.mncs",
+        "tools/construction/transport/body.mncs",
+        "tools/construction/transport/join.mncs",
+        "src/compiler/c11_runtime.mncs",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/construction/transport/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/construction/transport/controls.json",
+          "--no-cache",
+          "--library",
+          "src",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.construction-expanded",
+      "title": "Expanded SSA framing and group boundaries",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.expanded_frame::groups"
+      ],
+      "invalidation_dependencies": [
+        "tools/construction/expanded/controls.json",
+        "tools/construction/expanded/expanded.mncs",
+        "tools/construction/expanded/controls.mncs",
+        "tools/construction/expanded/app.json",
+        "tools/construction/registration/frame.mncs",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/construction/expanded/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/construction/expanded/controls.json",
+          "--no-cache",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.construction-portable",
+      "title": "Embedded C11 body forms match the source catalogue",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.body_catalogue.v1::bytes"
+      ],
+      "invalidation_dependencies": [
+        "tools/construction/portable/controls.json",
+        "tools/construction/portable/catalogue.mncs",
+        "tools/construction/portable/controls.mncs",
+        "tools/construction/portable/whole.mncs",
+        "tools/construction/portable/raw_types.mncs",
+        "tools/construction/portable/wire.mncs",
+        "tools/construction/bodies/forms",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/construction/portable/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/construction/portable/controls.json",
+          "--no-cache",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000",
+          "--grant-fs",
+          "fs_root=tools/construction/bodies"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
     {
       "identity": "mncs-compiler.full-dag",
       "title": "Wide DAG containers, interning collisions and chunk bounds",
