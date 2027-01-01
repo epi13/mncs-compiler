@@ -55,12 +55,22 @@ test duplicate_object_key() -> (result: TestResult) {
 }
 
 test strict_input() -> (result: TestResult) {
-    // Invalid syntax, escaped text, unknown tag, mixed fields, malformed pair.
+    // Invalid syntax, unknown tag, mixed fields, malformed pair.
     return from_assertion(equals_bool(true,fails([34,78,34,44],48,7)
-        && fails([123,34,83,34,58,34,92,110,34,125],48,7)
         && fails([123,34,88,34,58,49,125],48,8)
         && fails([123,34,83,34,58,34,97,34,44,34,83,34,58,34,98,34,125],48,8)
         && fails([123,34,79,34,58,91,91,48,93,93,125],48,8),19106));
+}
+
+test decoded_key_identity() -> (result: TestResult) {
+    // A newline, an escaped S tag and two spellings of the same key.
+    let nl: graph.Verdict = input.admit(doc([123,34,83,34,58,34,92,110,34,125],48));
+    let tag: graph.Verdict = input.admit(doc([123,34,92,117,48,48,53,51,34,58,34,97,34,125],48));
+    let alias: graph.Verdict = input.admit(doc([123,34,83,34,58,34,97,34,125,44,
+        123,34,83,34,58,34,92,117,48,48,54,49,34,125,44,
+        123,34,79,34,58,91,91,48,44,49,93,44,91,49,44,48,93,93,125],50));
+    return from_assertion(equals_bool(true,nl.status == 0 && tag.status == 0 && tag.actions[0] == 2
+        && alias.status == 2 && alias.actions.len == 0,19111));
 }
 
 test no_numeric_coercion() -> (result: TestResult) {

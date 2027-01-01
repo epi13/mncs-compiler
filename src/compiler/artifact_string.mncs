@@ -55,12 +55,26 @@ fn encode(code: u64) -> (result: [byte; up_to 4]) {
     return [(240 + code/262144) as byte,(128 + (code/4096)%64) as byte,third,last];
 }
 
+// Printable unescaped ASCII is already its own canonical byte string.
+fn plain_prefix(text: [byte; up_to 1024]) -> (result: u64) {
+    iterate i over text carrying n: u64 = 0 {
+        let b: byte = text[i];
+        if b < 32 || b == 34 || b == 92 || b >= 128 { return i; }
+        next n = n+1;
+    }
+    return n;
+}
+
 // The input excludes surrounding quotes. Every step consumes at least one
 // byte and writes at most the consumed width. Never expose a partial key
 // or normalize distinct scalar sequences during artifact identity checks.
 fn unescape(text: [byte; up_to 1024]) -> (result: Decoded) {
     let bad: Decoded = Decoded { ok: false, bytes: [] };
-    iterate i up_to 1024 carrying out: Buffer = Buffer { data: [0;1024], count: 0, at: 0 } {
+    let start: u64 = plain_prefix(text);
+    if start == text.len { return Decoded { ok: true, bytes: text }; }
+    let blank: [byte;1024] = [0;1024];
+    let prefix: [byte;1024] = copy_span(blank,0,text,0,start);
+    iterate i up_to 1024 carrying out: Buffer = Buffer { data: prefix, count: start, at: start } {
         if out.at == text.len {
             let data: [byte;1024] = out.data;
             return Decoded { ok: true, bytes: data[0..out.count] };

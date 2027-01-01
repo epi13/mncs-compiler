@@ -3,10 +3,10 @@ module mncs.compiler.artifact_graph_input.v1;
 use mncs.std.application.v1 as app;
 use mncs.std.json_cursor.v1 as json;
 use mncs.compiler.artifact_graph.v1 as graph;
+use mncs.compiler.artifact_string.v1 as strings;
 
 // A single bare DAG, not an artifact seal or a VM authorization.
-// Only unescaped UTF-8 is accepted: comparing escape spellings instead
-// of decoded keys could admit aliases or change object order. Strict JSON
+// Compare decoded keys so that escapes cannot hide aliases. Strict JSON
 // syntax, UTF-8 and token boundaries belong to the stdlib cursor.
 record Token { kind: byte, start: u64, end: u64 }
 record Tokens { items: [Token;1024], n: u64 }
@@ -31,7 +31,6 @@ fn scan(data: [byte; up_to 1024]) -> (result: Tokens) {
     let none: Tokens = Tokens { items: [blank();1024], n: 0 };
     let begin: Read = Read { state: json.strict_init(), tokens: none, comma: false };
     iterate i over data carrying r: Read = begin {
-        if data[i] == 92 { return none; }
         let s: json.StrictCursor = json.strict_feed_byte(r.state,data[i]);
         if !s.cursor.valid || !s.syntax.valid { return none; }
         // Each token consumes at least one separate input byte.
@@ -50,7 +49,8 @@ fn get(t: Tokens, i: u64) -> (result: Token) {
 }
 fn name(data: [byte; up_to 1024], t: Token, kind: byte, text: [byte; up_to 1024]) -> (result: bool) {
     if t.kind != kind { return false; }
-    return data[t.start+1..t.end-1] == text;
+    let key: strings.Decoded = strings.unescape(data[t.start+1..t.end-1]);
+    return key.ok && key.bytes == text;
 }
 // Only ordinals. A large integer is invalid before any shift or indexing.
 fn ordinal(data: [byte; up_to 1024], t: Token) -> (result: u64) {
@@ -65,12 +65,12 @@ fn ordinal(data: [byte; up_to 1024], t: Token) -> (result: u64) {
 }
 fn decimal(data: [byte; up_to 1024], t: Token) -> (result: bool) {
     if t.kind != 2 || t.end-t.start <= 2 { return false; }
-    let start: u64 = t.start+1;
-    let digits: u64 = start + select(data[start] == 45,1,0);
-    if digits >= t.end-1 { return false; }
-    iterate i over data carrying valid: bool = true {
-        if i >= t.end-1 { return valid; }
-        if i >= digits && (data[i] < 48 || data[i] > 57) { return false; }
+    let value: strings.Decoded = strings.unescape(data[t.start+1..t.end-1]);
+    if !value.ok || value.bytes.len == 0 { return false; }
+    let digits: u64 = select(value.bytes[0] == 45,1,0);
+    if digits >= value.bytes.len { return false; }
+    iterate i over value.bytes carrying valid: bool = true {
+        if i >= digits && (value.bytes[i] < 48 || value.bytes[i] > 57) { return false; }
         next valid = valid;
     }
     return valid;
@@ -126,15 +126,25 @@ fn parse_node(data: [byte; up_to 1024], t: Tokens, p: u64) -> (result: Parsed) {
     if name(data,key,1,[78]) && value.kind == 3 { return scalar(2,p+4); }
     if name(data,key,1,[66]) && (value.kind == 4 || value.kind == 5) { return scalar(4,p+4); }
     if name(data,key,1,[83]) && value.kind == 2 {
+        let decoded: strings.Decoded = strings.unescape(data[value.start+1..value.end-1]);
+        if !decoded.ok { return bad; }
         let node: graph.Node = graph.Node { mask: 1, string_value: true,
-            text: data[value.start+1..value.end-1], refs: [] };
+            text: decoded.bytes, refs: [] };
         return Parsed { node: node, pos: p+4 };
     }
     return bad;
 }
 
 record Arena { nodes: [graph.Node;256], pos: u64 }
-fn admit(data: [byte; up_to 1024]) -> (result: graph.Verdict) {
+fn admit(raw: [byte; up_to 1024]) -> (result: graph.Verdict) {
+    iterate i over raw carrying padding: u64 = 0 {
+        if !json.is_json_space(raw[i]) { return parse(raw[i..raw.len]); }
+        next padding = padding+1;
+    }
+    return graph.rejected(7);
+}
+
+fn parse(data: [byte; up_to 1024]) -> (result: graph.Verdict) {
     let t: Tokens = scan(data);
     if t.n == 0 { return graph.rejected(7); }
     let bad: graph.Verdict = graph.rejected(8);
@@ -162,7 +172,7 @@ fn admit(data: [byte; up_to 1024]) -> (result: graph.Verdict) {
 }
 
 // One ASCII binding digit per node, only on complete graph success.
-// Status 1..6 follows artifact_decode. 7 rejects syntax or escapes,
+// Status 1..6 follows artifact_decode. 7 rejects invalid syntax,
 // 8 rejects unsupported structure, 9 rejects invocation.
 fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
     if !app.context_is_bounded(ctx) || ctx.argv_count != 0 || ctx.environment_count != 0 {

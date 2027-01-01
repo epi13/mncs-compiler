@@ -1,8 +1,48 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 64,
+  "revision": 65,
   "obligations": [
+    {
+      "identity": "mncs-compiler.artifact-graph-input-native",
+      "title": "Bounded JSON DAG input rejects malformed syntax and aliases before exposing bindings",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": ["mncs:0.2:function:mncs.compiler.artifact_graph_input.v1::admit"],
+      "invalidation_dependencies": ["tests/artifact_graph_input_tests.mncs", "src/compiler/artifact_graph_input.mncs", "src/compiler/artifact_graph_input.json", "src/compiler/artifact_string.mncs", "src/compiler/artifact_graph.mncs", "src/compiler/artifact_decode.mncs", "src/compiler/artifact_admission.mncs", "src/compiler/artifact_order.mncs"],
+      "executor": {
+        "provider": "mncs-test", "kind": "native_first_class_test", "entrypoint": "mncs-test run",
+        "source_paths": ["tests/artifact_graph_input_tests.mncs"], "library_paths": ["src"],
+        "declaration_identities": ["*"], "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": ["repository_fingerprint", "subject_fingerprint"],
+        "definition_fields": ["obligation_identity", "definition_identity"],
+        "execution_fields": ["test_case_identity", "executor_identity", "verifier_identity", "invalidation_identity"]
+      }
+    },
+    {
+      "identity": "mncs-compiler.artifact-string-native",
+      "title": "JSON strings decode Unicode scalars and reject malformed sequences without partial output",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": ["mncs:0.2:function:mncs.compiler.artifact_string.v1::unescape"],
+      "invalidation_dependencies": ["tests/artifact_string_tests.mncs", "src/compiler/artifact_string.mncs"],
+      "executor": {
+        "provider": "mncs-test", "kind": "native_first_class_test", "entrypoint": "mncs-test run",
+        "source_paths": ["tests/artifact_string_tests.mncs"], "library_paths": ["src"],
+        "declaration_identities": ["*"], "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": ["repository_fingerprint", "subject_fingerprint"],
+        "definition_fields": ["obligation_identity", "definition_identity"],
+        "execution_fields": ["test_case_identity", "executor_identity", "verifier_identity", "invalidation_identity"]
+      }
+    },
     {
       "identity": "mncs-compiler.parameter-projection-native",
       "title": "SSA parameter projection preserves implicit roots and filters matching transfer rows",
