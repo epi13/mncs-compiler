@@ -1,5 +1,10 @@
 # Generation 10 native compiler
 
+See the [integrated succession ledger](../evidence/convergence/integrated/README.md)
+for the current local qualification, [native Test replay](../tools/qualification/README.md)
+and [versioned source constructor](../tools/native_image/successor/README.md).
+The pinned historical closure remains independently selectable.
+
 Gen 10 starts with the compiler change required by three tooling consumers.
 The acceptance criterion for retiring a host path is an equivalent MNCS
 implementation, tests included, with observable failure behavior preserved.
