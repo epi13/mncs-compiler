@@ -1,0 +1,118 @@
+mncs 0.19;
+module mncs.compiler.standframe;
+use mncs.compiler.elf64_leaf.v1 as elf;
+use mncs.std.application.v1 as app;
+use mncs.std.sha256.v1 as sha;
+
+// Single RX segment. The program reads a seekable stdin and writes stdout.
+// The only dynamic data is one page on the non-executable stack.
+// rbx holds remaining bytes, rbp holds pages left in this group.
+// rsi is the buffer address. Syscalls clobber rax, rcx and r11.
+record Image { bytes:[byte;576], pc:u64, ok:bool }
+fn emit(x:Image,code:[byte;up_to 16]) -> (result:Image) {
+    if !x.ok || code.len > 576-x.pc { return Image {..x,ok:false}; }
+    return Image {bytes:copy_span(x.bytes,x.pc,code,0,code.len),pc:x.pc+code.len,ok:true};
+}
+fn word(n:u64) -> (result:[byte;4]) {
+    return [(n&255) as byte,((n>>8)&255) as byte,((n>>16)&255) as byte,((n>>24)&255) as byte];
+}
+// 32-bit destinations clear the high half, including syscall arguments.
+fn set(x:Image,reg:u64,n:u64) -> (result:Image) {
+    if reg > 7 || reg == 4 || n > 4294967295 { return Image {..x,ok:false}; }
+    return emit(emit(x,[(184+reg) as byte]),word(n));
+}
+fn branch(x:Image,condition:byte,target:u64) -> (result:Image) {
+    if target < 176 || target >= 576 { return Image {..x,ok:false}; }
+    let next_pc:u64 = x.pc+6;
+    return emit(emit(x,[15,condition]),word(4294967296+target-next_pc));
+}
+// read, write, close, lseek and exit only. No file discovery or process grants.
+fn call(x:Image,number:u64,fd:u64) -> (result:Image) {
+    if fd > 1 || (number != 0 && number != 1 && number != 3 && number != 8 && number != 60) {
+        return Image {..x,ok:false};
+    }
+    return emit(set(set(x,7,fd),0,number),[15,5]);
+}
+fn transfer(x:Image,write:bool) -> (result:Image) {
+    let n:u64 = select(write,1,0);
+    // cmp rax,rdx. Error and short I/O both fail closed.
+    return branch(emit(call(x,n,n),[72,57,208]),133,560);
+}
+fn count(x:Image) -> (result:Image) {
+    // mov [rsi],rax then write one little-endian u64.
+    return transfer(set(emit(x,[72,137,6]),2,8),true);
+}
+fn ceil(x:Image,shift:u64) -> (result:Image) {
+    // eax = (ebx + (1 << shift) - 1) >> shift
+    let a:Image = emit(emit(x,[137,216,5]),word(((1 as u64)<<shift)-1));
+    return emit(a,[193,232,shift as byte]);
+}
+fn page_size(x:Image) -> (result:Image) {
+    // eax = min(ebx,4096) via cmp ebx,eax and cmovb eax,ebx.
+    return emit(set(x,0,4096),[57,195,15,66,195]);
+}
+fn image() -> (result:Image) {
+    let h:[byte;216] = elf.linux_header(576);
+    let blank:[byte;576] = [0;576];
+    let start:Image = Image {bytes:copy_span(blank,0,h,0,176),pc:176,ok:true};
+    // lseek(0,0,SEEK_END). Unsigned compare also rejects negative errors.
+    let end:Image = call(set(set(start,6,0),2,2),8,0);
+    let checked:Image = branch(emit(end,[72,61,0,0,0,16]),135,560);
+    let nonempty:Image = branch(emit(checked,[72,133,192]),132,560);
+    let rewind:Image = call(set(emit(nonempty,[137,195]),2,0),8,0);
+    let ready:Image = branch(emit(rewind,[72,133,192]),133,560);
+    // sub rsp,4096 and mov rsi,rsp
+    let buffer:Image = emit(ready,[72,129,236,0,16,0,0,72,137,230]);
+    let groups:Image = count(ceil(buffer,24));
+    // min(ceil(bytes/4096),4096) saved in ebp.
+    let pages:Image = emit(set(ceil(groups,12),5,4096),[57,232,15,71,197,137,197]);
+    let group:Image = count(pages);
+    let header:Image = count(page_size(group));
+    let size:Image = emit(page_size(header),[137,194]);
+    let payload:Image = transfer(transfer(size,false),true);
+    // sub ebx,edx and dec ebp. Branch back to the first instruction of
+    // the page or group computation, never to a hardcoded loop offset.
+    let more:Image = branch(emit(payload,[41,211,255,205]),133,group.pc);
+    let rest:Image = branch(emit(more,[133,219]),133,groups.pc);
+    let eof:Image = call(set(rest,2,1),0,0);
+    let done:Image = branch(emit(eof,[72,133,192]),133,560);
+    let close:Image = branch(emit(call(done,3,1),[72,133,192]),133,560);
+    let success:Image = call(close,60,0);
+    if success.pc > 560 { return Image {..success,ok:false}; }
+    return call(Image {..success,pc:560},60,1);
+}
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    if fs_list_count() != 0 || ctx.argv_count != 0 || ctx.stdin.len != 0 { return app.failure([65],1); }
+    let product:Image = image();
+    if !product.ok || product.pc != 572 { return app.failure([66],2); }
+    let empty:[byte;up_to 64] = [];
+    let name:[byte;up_to 64] = [102];
+    if fs_create_file(name,empty) != 0 { return app.failure([67],3); }
+    iterate i up_to 9 carrying n:u64 = 0 {
+        if fs_append_bytes_at(0,product.bytes[n..n+64]) != 64 {
+            let discarded:u64 = fs_delete_at(0);
+            return app.failure([87],4);
+        }
+        next n = n+64;
+    }
+    return app.success([79,75,10]);
+}
+
+// Bind changes to instruction selection or the shared ELF header to an
+// independent review and a fresh full-size differential.
+fn controls(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
+    if ctx.argv_count != 0 || ctx.stdin.len != 0 { return app.failure([65],1); }
+    let product:Image = image();
+    if !product.ok || product.pc != 572 { return app.failure([66],2); }
+    let data:[byte;up_to 1024] = product.bytes[0..576];
+    if sha.digest_standard(data) != [55,110,125,139,19,208,77,130,254,121,41,185,249,129,215,26,
+                                    59,228,4,156,171,206,232,234,128,158,250,177,16,106,135,150] {
+        return app.failure([72],3);
+    }
+    let room:Image = Image {..product,pc:176};
+    if call(room,2,0).ok || set(room,4,0).ok || branch(room,133,0).ok ||
+       emit(product,[0,0,0,0,0]).ok { return app.failure([82],4); }
+    return app.success([79,75,10]);
+}
