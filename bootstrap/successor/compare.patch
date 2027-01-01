@@ -1,0 +1,106 @@
+diff --git a/src/compiler/ssa.mncs b/src/compiler/ssa.mncs
+index ad7331f7c8ed1bdf81ff88d56f8835956ab3db63..df20c39c798f9ac848fd670faa74f3956e5cb430 100644
+--- a/src/compiler/ssa.mncs
++++ b/src/compiler/ssa.mncs
+@@ -2335,7 +2335,21 @@ fn lower_binary_left<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
+ }
++// Kind 21 records a directional byte comparison with a whole-view RHS.
++// Keep both original definitions and their actual bounds. The VM emitter
++// materializes the conversion using the right operand's logical length.
++fn comparison_view<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, op: u64, left: decl.SemType, right: decl.SemType, ty: decl.SemType) -> (result: bool) {
++    if decl.op_class(op) != 2 || !(decl.is_bool_ty(ty)) { return false; }
++    if !(decl.op_is_byte_seq(left)) || !(decl.op_is_byte_seq(right)) { return false; }
++    if decl.sem_eq<P, N>(pages, stride, total, left, right) { return false; }
++    return decl.seq_borrow_ok<P, N>(pages, stride, total, right, left)
++        || decl.view_widen_ok_profile<P, N>(pages, stride, total, right, left);
++}
+ fn emit_binary<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, st: ExprBuild, rest: decl.TOpList, op: u64, ty: decl.SemType, start: u64, end: u64, right: Value, left: Value, tail: ValueStack) -> (result: ExprBuild) {
++    let equal: bool = decl.sem_eq<P, N>(pages, stride, total, decl.bin_right_expected(op, left.ty), right.ty);
++    if !(equal) && !(comparison_view<P, N>(pages, stride, total, op, left.ty, right.ty, ty)) {
++        return ExprBuild { ..st, rest: rest, ok: false };
++    }
+     let value: Value = Value { id: st.next_value, ty: ty, owner_block: st.block, kind: 2, index: st.sequence };
+     let args: IdList = IdList.ICons { head: Id { value: left.id }, tail: IdList.ICons { head: Id { value: right.id }, tail: IdList.INil } };
+-    let inst: Instruction = Instruction { id: st.next_instruction, sequence: st.sequence, kind: 2, operator: op, result: value.id, ty: ty, inputs: args, argc: 2, params: decl.BindList.BNil, identity: st.empty_id, nominal_identity: st.empty_id, variant_start: 0, variant_end: 0, binding_start: 0, binding_end: 0, effects: decl.EffectIdentityList.EINil, capabilities: decl.CapabilityIdentityList.CINil, start: start, end: end };
+-    return ExprBuild { rest: rest, env: st.env, stack: ValueStack.WCons { head: value, tail: tail }, instructions: InstructionList.QCons { head: inst, tail: st.instructions }, values: ValueList.VCons { head: value, tail: st.values }, next_value: st.next_value + 1, next_instruction: st.next_instruction + 1, sequence: st.sequence + 1, block: st.block, parameters: st.parameters, generated_blocks: st.generated_blocks, next_block_id: st.next_block_id, nominals: st.nominals, empty_id: st.empty_id, ok: st.ok && (scalar_type(left.ty) || (decl.op_class(op) == 2 && decl.op_is_byte_seq(left.ty))) && decl.sem_eq<P, N>(pages, stride, total, decl.bin_right_expected(op, left.ty), right.ty) && scalar_type(ty), failure_op: st.failure_op };
++    let inst: Instruction = Instruction { id: st.next_instruction, sequence: st.sequence, kind: select(equal, 2, 21), operator: op, result: value.id, ty: ty, inputs: args, argc: 2, params: decl.BindList.BNil, identity: st.empty_id, nominal_identity: st.empty_id, variant_start: 0, variant_end: 0, binding_start: 0, binding_end: 0, effects: decl.EffectIdentityList.EINil, capabilities: decl.CapabilityIdentityList.CINil, start: start, end: end };
++    return ExprBuild { rest: rest, env: st.env, stack: ValueStack.WCons { head: value, tail: tail }, instructions: InstructionList.QCons { head: inst, tail: st.instructions }, values: ValueList.VCons { head: value, tail: st.values }, next_value: st.next_value + 1, next_instruction: st.next_instruction + 1, sequence: st.sequence + 1, block: st.block, parameters: st.parameters, generated_blocks: st.generated_blocks, next_block_id: st.next_block_id, nominals: st.nominals, empty_id: st.empty_id, ok: st.ok && (scalar_type(left.ty) || (decl.op_class(op) == 2 && decl.op_is_byte_seq(left.ty))) && scalar_type(ty), failure_op: st.failure_op };
+ }
+@@ -3393,2 +3407,14 @@ fn verify_instruction<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
+     if inst.kind == 1 { return id_list_empty(inst.inputs) && scalar_type(inst.ty); }
++    if inst.kind == 21 {
++        if inst.argc != 2 || inst.start >= inst.end || inst.end > total || inst.identity.valid || inst.nominal_identity.valid
++            || inst.binding_start != 0 || inst.binding_end != 0 || inst.variant_start != 0 || inst.variant_end != 0
++            || !(decl.bind_list_empty(inst.params)) || !(effect_identities_empty(inst.effects)) || !(capability_identities_empty(inst.capabilities)) { return false; }
++        return match inst.inputs {
++            INil => false,
++            ICons { head: lhs, tail: args } => match args {
++                INil => false,
++                ICons { head: rhs, tail: more } => verify_comparison_view<P, N>(pages, stride, total, vctx, function.values, lhs, rhs, more, inst)
++            }
++        };
++    }
+     if inst.kind == 2 { return verify_binary_instruction<P, N>(pages, stride, total, function, inst, vctx); }
+@@ -4069,2 +4095,8 @@ fn verify_not_operand<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride:
+ }
++fn verify_comparison_view<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, vctx: VerifyCtx, values: ValueList, lhs: Id, rhs: Id, more: IdList, inst: Instruction) -> (result: bool) {
++    let a: LookupValue = find_value_ctx<P, N>(pages, stride, total, vctx, values, lhs.value);
++    let b: LookupValue = find_value_ctx<P, N>(pages, stride, total, vctx, values, rhs.value);
++    if !(a.found) || !(b.found) || !(id_list_empty(more)) { return false; }
++    return comparison_view<P, N>(pages, stride, total, inst.operator, a.value.ty, b.value.ty, inst.ty);
++}
+ fn verify_binary_instruction<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride: u64, total: u64, function: Function, inst: Instruction, vctx: VerifyCtx) -> (result: bool) {
+diff --git a/src/compiler/vm_emit.mncs b/src/compiler/vm_emit.mncs
+index bfb02cd1e2242de8bd84abd9612d2d3cfc30e92b..54324fc591e1551c46f1444457b49dd31e8a0b53 100644
+--- a/src/compiler/vm_emit.mncs
++++ b/src/compiler/vm_emit.mncs
+@@ -3492,2 +3492,43 @@ fn lower_vm_cast_one(val_types: VmValueList, inst: ssa.Instruction, res_ty: VmTy
+
++// Comparison coercion is directional. The verified SSA operands still
++// identify their original definitions. Allocate fresh VM values for the
++// entire RHS view, then let the ordinary equal-type comparator check it.
++fn lower_view_comparison(st: SpecInstListWalk, inst: ssa.Instruction, rest: ssa.InstructionList, res_ty: VmType) -> (result: SpecInstListWalk) {
++    let bad: SpecInstListWalk = SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 7, error_inst: inst.id };
++    if inst.argc != 2 || res_ty.kind != 1 || compare_predicate_code(inst.operator) == 0 { return bad; }
++    return match inst.inputs {
++        ssa.IdList.INil => bad,
++        ssa.IdList.ICons { head: left, tail: args } => match args {
++            ssa.IdList.INil => bad,
++            ssa.IdList.ICons { head: right, tail: more } => emit_view_comparison(st, inst, rest, res_ty, left, right, more)
++        }
++    };
++}
++fn emit_view_comparison(st: SpecInstListWalk, inst: ssa.Instruction, rest: ssa.InstructionList, res_ty: VmType, lhs: ssa.Id, rhs: ssa.Id, more: ssa.IdList) -> (result: SpecInstListWalk) {
++    let a: VmValTypeLookup = lookup_vm_value_type(st.val_types, lhs.value);
++    let b: VmValTypeLookup = lookup_vm_value_type(st.val_types, rhs.value);
++    let bad: SpecInstListWalk = SpecInstListWalk { ..st, rest: rest, ok: false, error_code: 7, error_inst: inst.id };
++    if !(id_list_empty(more)) || !(a.found) || !(b.found) || !(a.ty.valid) || !(b.ty.valid)
++        || a.ty.kind != 4 || a.ty.bits != 0 || a.ty.bound_value > 65536
++        || !(vm_type_seq_borrow_ok(b.ty, a.ty)) || vm_type_equal(a.ty, b.ty) { return bad; }
++    let z: u64 = st.next_val_id;
++    let n: u64 = z + 1;
++    let v: u64 = z + 2;
++    let word: VmType = u64_vm_type();
++    let zero: VmInstruction = make_scalar_const_inst(st.next_inst_id, z, word, 0);
++    let len: VmInstruction = VmInstruction { ..zero, id: st.next_inst_id + 1, result: n, opcode: 14, from_ty: b.ty,
++        inputs: ssa.IdList.ICons { head: rhs, tail: ssa.IdList.INil } };
++    let range: ssa.IdList = ssa.IdList.ICons { head: ssa.Id { value: z }, tail: ssa.IdList.ICons { head: ssa.Id { value: n }, tail: ssa.IdList.INil } };
++    let view: VmInstruction = VmInstruction { ..zero, id: st.next_inst_id + 2, result: v, opcode: 17, from_ty: b.ty, ty: a.ty,
++        inputs: ssa.IdList.ICons { head: rhs, tail: range } };
++    let words: VmValueList = VmValueList.VVCons { head: VmValue { id: n, ty: word }, tail: VmValueList.VVCons { head: VmValue { id: z, ty: word }, tail: st.val_types } };
++    let vals: VmValueList = VmValueList.VVCons { head: VmValue { id: v, ty: a.ty }, tail: words };
++    let args: ssa.IdList = ssa.IdList.ICons { head: lhs, tail: ssa.IdList.ICons { head: ssa.Id { value: v }, tail: more } };
++    let cmp: InstLowerResult = lower_vm_binary(vals, ssa.Instruction { ..inst, kind: 2, inputs: args }, res_ty);
++    if !(cmp.ok) { return bad; }
++    let prefix: VmInstructionList = VmInstructionList.VICons { head: len, tail: VmInstructionList.VICons { head: zero, tail: st.acc } };
++    let acc: VmInstructionList = VmInstructionList.VICons { head: cmp.inst, tail: VmInstructionList.VICons { head: view, tail: prefix } };
++    return SpecInstListWalk { ..st, rest: rest, val_types: vals, acc: acc, count: st.count + 4,
++        next_val_id: z + 3, next_inst_id: st.next_inst_id + 3 };
++}
+ fn lower_vm_binary(val_types: VmValueList, inst: ssa.Instruction, res_ty: VmType) -> (result: InstLowerResult) {
+@@ -5845,2 +5886,5 @@ fn lower_spec_inst_one<P: Nat, N: Nat>(pages: [[byte; up_to N]; up_to P], stride
+     }
++    if inst.kind == 21 {
++        return lower_view_comparison(st, inst, rest, res_ty);
++    }
+     if inst.kind == 15 {
