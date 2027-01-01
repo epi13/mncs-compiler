@@ -184,3 +184,40 @@ fn filter_row(plan: Projection, target: Block, values: [u64; up_to 128], packed:
     let data: [u64;128] = out.data;
     return Row { ok: true, values: data[0..out.count] };
 }
+
+// Atomic rewrite of one verified logical function. All targets refer to
+// the original parameter layout, including backedges and repeated targets.
+// The caller must check error before using removed or publishing a result.
+record Rewrite { error: u64, removed: u64, function: Function }
+
+fn arguments(plan: Projection, blocks: [Block; up_to 128], arm: Arm, active: bool) -> (result: Row) {
+    if !active { return Row { ok: true, values: arm.args }; }
+    let pos: u64 = index(blocks,arm.target);
+    if pos == blocks.len { return Row { ok: false, values: [] }; }
+    return filter_row(plan,blocks[pos],arm.args,false);
+}
+
+fn rewrite(f: Function) -> (result: Rewrite) {
+    let plan: Projection = project(f);
+    let original: Rewrite = Rewrite { error: plan.error, removed: 0, function: f };
+    if plan.error != 0 || plan.removed == 0 { return original; }
+    let blocks: [Block; up_to 128] = f.blocks;
+    let refused: Rewrite = Rewrite { ..original, error: 4 };
+    if blocks.len == 0 { return refused; }
+    let seed: Block = blocks[0];
+    iterate i over blocks carrying staged: [Block;128] = [seed;128] {
+        let b: Block = blocks[i];
+        let params: Row = filter_row(plan,b,b.params,false);
+        let left: Row = arguments(plan,blocks,b.first,b.tag == 1 || b.tag == 2);
+        let right: Row = arguments(plan,blocks,b.second,b.tag == 2);
+        if !params.ok || !left.ok || !right.ok { return refused; }
+        let first: Arm = Arm { target: b.first.target, args: left.values };
+        let second: Arm = Arm { target: b.second.target, args: right.values };
+        next staged = replace(staged,i,Block { ..b, params: params.values, first: first, second: second });
+    }
+    let candidate: Function = Function { ..f, blocks: staged[0..blocks.len] };
+    // Refuse residual dangling uses or a non-fixed point before publishing.
+    let checked: Projection = project(candidate);
+    if checked.error != 0 || checked.removed != 0 { return refused; }
+    return Rewrite { error: 0, removed: plan.removed, function: candidate };
+}

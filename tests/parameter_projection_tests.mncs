@@ -115,3 +115,91 @@ test filtered_rows_and_refusal() -> (result: TestResult) {
         && left.values.len == 1 && left.values[0] == 2 && right.values.len == 1 && right.values[0] == 1
         && packed.values.len == 1 && packed.values[0] == 2 && !bad.ok && !refused.ok,18207));
 }
+
+fn compact_pair(f: p.Function) -> (result: bool) {
+    if f.blocks.len != 2 { return false; }
+    let b: p.Block = f.blocks[0];
+    let a: p.Block = f.blocks[1];
+    return b.id == 1 && b.params.len == 1 && b.params[0] == 5 && b.tag == 0 && b.operand == 5
+        && a.id == 0 && a.params.len == 4 && a.tag == 2 && a.operand == 0
+        && a.first.target == 1 && a.second.target == 1
+        && a.first.args.len == 1 && a.first.args[0] == 2
+        && a.second.args.len == 1 && a.second.args[0] == 1;
+}
+
+test rewrite_backwards_targets_and_repeat() -> (result: TestResult) {
+    let f: p.Function = p.Function { blocks: [terminal(),branch()], loops: [], results: [], inputs: [] };
+    let once: p.Rewrite = p.rewrite(f);
+    let twice: p.Rewrite = p.rewrite(once.function);
+    return from_assertion(equals_bool(true,once.error == 0 && once.removed == 1 && compact_pair(once.function)
+        && twice.error == 0 && twice.removed == 0 && compact_pair(twice.function)
+        && f.blocks[0].params.len == 2 && f.blocks[1].first.args.len == 2,18208));
+}
+
+test rewrite_distinct_arms_and_metadata() -> (result: TestResult) {
+    let root: p.Block = branch();
+    let a: p.Block = p.Block { ..root, has_failure: true, failure: 9,
+        second: p.Arm { target: 8, args: [2,3] } };
+    let b: p.Block = terminal();
+    let c: p.Block = p.Block { ..b, id: 8, params: [6,7], operand: 6 };
+    let fallback: p.Block = block(9,[10]);
+    let err: p.Block = p.Block { ..fallback, error_path: true };
+    let loop: p.Loop = p.Loop { header_block: 0, preheader_block: 0, body_entry_block: 0,
+        backedge_block: 0, exit_block: 9 };
+    let f: p.Function = p.Function { blocks: [a,b,c,err], loops: [loop], results: [8191], inputs: [8191,3] };
+    let output: p.Rewrite = p.rewrite(f);
+    let g: p.Function = output.function;
+    let split: p.Block = g.blocks[0];
+    return from_assertion(equals_bool(true,output.error == 0 && output.removed == 2
+        && split.has_failure && split.failure == 9 && split.first.target == 1 && split.second.target == 8
+        && split.first.args.len == 1 && split.first.args[0] == 2
+        && split.second.args.len == 1 && split.second.args[0] == 2
+        && g.blocks[1].params.len == 1 && g.blocks[1].params[0] == 5
+        && g.blocks[2].params.len == 1 && g.blocks[2].params[0] == 6
+        && g.blocks[3].error_path && g.blocks[3].params[0] == 10
+        && g.loops.len == 1 && g.loops[0].exit_block == 9 && g.loops[0].header_block == 0
+        && g.results.len == 1 && g.results[0] == 8191 && g.inputs.len == 2
+        && g.inputs[0] == 8191 && g.inputs[1] == 3,18209));
+}
+
+test rewrite_transitive_jump_closure() -> (result: TestResult) {
+    let base: p.Block = block(0,[0,1]);
+    let a: p.Block = p.Block { ..base, tag: 1, first: p.Arm { target: 7, args: [0,1] } };
+    let b: p.Block = p.Block { ..base, id: 7, params: [2,3], tag: 1, first: p.Arm { target: 1, args: [3,2] } };
+    let f: p.Function = p.Function { blocks: [a,b,terminal()], loops: [], results: [], inputs: [] };
+    let output: p.Rewrite = p.rewrite(f);
+    let g: p.Function = output.function;
+    let verified: p.Projection = p.project(g);
+    return from_assertion(equals_bool(true,output.error == 0 && output.removed == 2
+        && g.blocks[0].first.args.len == 1 && g.blocks[0].first.args[0] == 0
+        && g.blocks[1].params.len == 1 && g.blocks[1].params[0] == 2
+        && g.blocks[1].first.args.len == 1 && g.blocks[1].first.args[0] == 2
+        && verified.error == 0 && verified.removed == 0 && p.present(verified.mask,2)
+        && !p.present(verified.mask,3) && !p.present(verified.mask,4),18210));
+}
+
+test rewrite_empty_transfer() -> (result: TestResult) {
+    let f: p.Function = p.Function { blocks: [branch(),block(1,[4,5])], loops: [], results: [], inputs: [] };
+    let output: p.Rewrite = p.rewrite(f);
+    let g: p.Function = output.function;
+    let again: p.Rewrite = p.rewrite(g);
+    return from_assertion(equals_bool(true,output.error == 0 && output.removed == 2
+        && g.blocks[0].first.args.len == 0 && g.blocks[0].second.args.len == 0
+        && g.blocks[1].params.len == 0 && g.blocks[1].tag == 3
+        && again.error == 0 && again.removed == 0,18211));
+}
+
+test rewrite_atomic_refusal() -> (result: TestResult) {
+    let a: p.Block = branch();
+    let broken: p.Block = p.Block { ..a, second: p.Arm { target: 1, args: [2] } };
+    let f: p.Function = p.Function { blocks: [terminal(),broken], loops: [], results: [11], inputs: [11] };
+    let refusal: p.Rewrite = p.rewrite(f);
+    let g: p.Function = refusal.function;
+    let beyond: p.Rewrite = p.rewrite(p.Function { ..f, blocks: [terminal(),a], results: [8192] });
+    return from_assertion(equals_bool(true,refusal.error == 1 && refusal.removed == 0
+        && g.blocks[0].params.len == 2 && g.blocks[0].params[0] == 4 && g.blocks[0].params[1] == 5
+        && g.blocks[1].first.args.len == 2 && g.blocks[1].first.args[0] == 1
+        && g.blocks[1].second.args.len == 1 && g.blocks[1].second.args[0] == 2
+        && g.results[0] == 11 && g.inputs[0] == 11 && beyond.error == 2 && beyond.removed == 0
+        && beyond.function.results[0] == 8192 && beyond.function.blocks[0].params.len == 2,18212));
+}
