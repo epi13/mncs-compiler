@@ -1,6 +1,8 @@
 # Construct the checkout compiler from two lowered groups
 
-Run the [unit controller’s chain entry](../unit/chain.json) in a fresh private directory containing only p1 and p5 from the [reviewed lowering](../../../evidence/convergence/wave/c11/bridge.md). The controller generates the other nine groups, measures all eleven, assembles C, checks its digest, invokes GCC and validates the executable. It returns the existing 202-byte stage receipt only on success. No intermediate copying or host grouping script is required.
+Generate both inputs from the reviewed compiler graph using [registration](../registration/README.md) and [function lowering](../bodies/README.md). See the [full checkout replay](../../../evidence/convergence/scale/README.md) for the measurements and remaining bootstrap requirements.
+
+Run the [unit controller’s chain entry](../unit/chain.json) in a fresh private directory containing only generated p1 and p5 matching the [independent lowering](../../../evidence/convergence/wave/c11/bridge.md). The controller generates the other nine groups, measures all eleven, assembles C, checks its digest, invokes GCC and validates the executable. It returns the existing 202-byte stage receipt only on success. No intermediate copying or host grouping script is required.
 
 ## Invocation
 

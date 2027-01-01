@@ -1,8 +1,159 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 73,
+  "revision": 74,
   "obligations": [
+    {
+      "identity": "mncs-compiler.full-dag",
+      "title": "Wide DAG containers, interning collisions and chunk bounds",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.full_dag.v1::produce"
+      ],
+      "invalidation_dependencies": [
+        "tools/dag_producer/scale_controls.json",
+        "tools/dag_producer/scale_controls.mncs",
+        "tools/dag_producer/full_dag.mncs",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/dag_producer/scale_controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/dag_producer/scale_controls.json",
+          "--no-cache",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-registration",
+      "title": "C11 sequence interning and recursive type reservation",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.registration.v1::registry"
+      ],
+      "invalidation_dependencies": [
+        "tools/construction/registration/controls.json",
+        "tools/construction/registration/registration.mncs",
+        "tools/construction/registration/reader.mncs",
+        "tools/construction/registration/controls.mncs",
+        "tools/construction/registration/frame.mncs",
+        "tools/construction/registration/frame.json",
+        "tools/construction/registration/suffix.json",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/construction/registration/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/construction/registration/controls.json",
+          "--no-cache",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-unpack",
+      "title": "Registration return syntax and byte bounds",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.construction.unpack::parse"
+      ],
+      "invalidation_dependencies": [
+        "tools/construction/unpack/controls.json",
+        "tools/construction/unpack/unpack.mncs",
+        "tools/construction/unpack/app.json",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/construction/unpack/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/construction/unpack/controls.json",
+          "--no-cache",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
     {
       "identity": "mncs-compiler.source-export",
       "title": "Source compiler export catalogue admission and row selection",

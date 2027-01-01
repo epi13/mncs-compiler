@@ -1,6 +1,8 @@
 # Generation 10 native compiler
 
-See [native fingerprinting, DAG generation and two-input C11 construction](../evidence/convergence/advance/README.md) for the current upstream handoffs, measured limits and release decisions.
+See [full compiler DAG generation, native type and body lowering and host retirements](../evidence/convergence/scale/README.md) for the current checkout results and remaining host dependencies.
+
+See [native fingerprinting, component DAGs and two-input C11 construction](../evidence/convergence/advance/README.md) for the earlier handoffs.
 
 See [native sealing, packaging and host retirements](../evidence/convergence/wave/README.md) for the 9/9 result, compiler-scale envelope, C11 reproduction and remaining dependencies.
 
