@@ -18,3 +18,21 @@ The upstream host still decodes the artifact, registers types and lowers functio
 ## Downstream check
 
 The [unchanged controller](../../../../tools/construction/unit/README.md) ran in a new group directory with the original compiler.json, proof and GCC grants. No C or ELF was present. The 254.05-second run used 783,864 KiB peak runner RSS, with child costs potentially accounted separately. Both the 32,149,296-byte C file and the 3,832,544-byte executable passed direct byte comparison with the third stage. The entire [202-byte receipt](../../wave/c11/result.row) matched. The resulting ELF processed all nine [reviewed binary requests](../../successor/selected/reviewed.sha256) y0 through y8 and reproduced all nine [reply hashes](../../wave/c11/replies.sha256).
+
+## Automated handoff
+
+The [chain entry](../../../../tools/construction/chain/README.md) began with a fresh working directory containing p1 and p5 only. One invocation generated all nine missing groups. All eleven files passed the same independent manifest comparison as above. The original five measurements cover p1, p5, compiler.json, proof.json and GCC. The measurement child rereads all eleven group files through the runner’s SHA-256 grants. The original fourteen-measurement verifier admits the result before assembly.
+
+An experimental single evaluator exhausted its 128 million steps during the body scan, leaving partial prototypes and no C file. The controller uses two successive preparation calls with independent budgets. The second call sees p1, p3 and p5. An externally supplied three-file directory is refused by the top-level entry. No partial directory from the failed experiment was reused.
+
+| Negative control | Exit | Diagnostic |
+|---|---:|---|
+| Replace the stage row with the manifest | 2 | A |
+| Substitute p3 for the p5 measurement | 3 | I |
+| Substitute third/receipt.json for proof.json | 3 | I |
+| Start with p1, p3 and p5 | 5 | F |
+| Overwrite one byte of p4 at offset 300 in a complete group directory | 3 | I |
+
+All five returned empty stdout and left no C or executable. The complete warm chain remeasured a previously qualified directory and returned the exact stage receipt in 2.30 seconds with 174,584 KiB peak runner RSS. The original fourteen-grant entry also returned the same receipt. The isolated prototype application still produced the exact p3 after extracting its shared generation function.
+
+The fresh automated run completed in 184.71 seconds with 787,548 KiB reported peak runner RSS. Separate process-provider children may be accounted independently. The C file, executable and receipt were byte-identical to the reviewed third stage and stage row. This independently built ELF again compiled the nine original y requests. Each response matched both the corresponding reference digest and the raw reply from the previous handoff. The new entry removes manual intermediate staging after p1 and p5. Upstream generation of those two inputs remains outside the entry.

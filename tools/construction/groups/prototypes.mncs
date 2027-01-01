@@ -80,6 +80,12 @@ fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
     let blank: [byte;up_to 64] = [];
     let dst: u64 = fs_create_file(name,blank);
     let src: u64 = select(dst == 0,1,0);
+    return generate(src,dst);
+}
+
+fn generate(src: u64,dst: u64) -> (result: app.ApplicationExit)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
     if !prototype(src,dst,0) { return app.failure([80],4); }
     iterate i up_to 514 carrying count: u64 = 1 {
         iterate j up_to 1024 carrying n: u64 = count {

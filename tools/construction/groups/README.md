@@ -1,5 +1,7 @@
 # Produce the checkout compiler’s C11 groups
 
+For a single invocation starting with p1 and p5, use the [two-input controller](../chain/README.md). The separate applications below support isolated checks.
+
 Two MNCS applications reduce the [unit controller](../unit/README.md) handoff to two upstream groups. They target the reviewed Gen 10 compiler entry only. The lowerer still supplies type definitions and function bodies. Neither application reads an assembled C file, an executable, an expected output group, or a list of offsets.
 
 | Input | Native operation | Output |

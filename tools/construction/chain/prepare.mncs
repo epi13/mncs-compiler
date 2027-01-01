@@ -1,0 +1,32 @@
+mncs 0.19;
+module mncs.compiler.c11_prepare;
+use mncs.std.application.v1 as app;
+use mncs.compiler.c11_groups as types;
+use mncs.compiler.c11_prototypes as declarations;
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability fs_root capability inputs
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect host_read authorized_by inputs
+{
+    let grants: [byte;up_to 4096] = host_read();
+    let count: u64 = fs_list_count();
+    if grants.len != 64 || ctx.argv_count != 0 || (count != 2 && count != 3) { return app.failure([65],2); }
+    if grants[0..32] != [4,137,228,39,106,235,163,231,79,38,142,83,104,184,89,224,45,201,229,152,86,232,236,20,197,4,186,153,7,8,113,88] { return app.failure([73],3); }
+    if grants[32..64] != [55,201,144,57,167,170,135,136,66,19,168,246,31,74,49,58,141,86,156,146,29,114,6,71,220,80,36,144,117,96,89,189] { return app.failure([73],3); }
+    if fs_entry_name_at(0) != [112,49] || fs_entry_kind_at(0) != 0 || fs_entry_size_at(0) != 164626 { return app.failure([70],4); }
+    if fs_entry_name_at(count-1) != [112,53] || fs_entry_kind_at(count-1) != 0 || fs_entry_size_at(count-1) != 31517517 { return app.failure([70],4); }
+    // Separate evaluator budgets for the body scan and the codec graph.
+    if count == 2 {
+        let dst: u64 = types.create([112,51]);
+        let src: u64 = select(dst == 1,2,1);
+        if fs_entry_name_at(src) != [112,53] { return app.failure([70],4); }
+        return declarations.generate(src,dst);
+    }
+    if fs_entry_name_at(1) != [112,51] || fs_entry_kind_at(1) != 0 || fs_entry_size_at(1) != 388563 { return app.failure([70],4); }
+    let s: types.Schema = types.schema();
+    if !s.done { return app.failure([83],5); }
+    if !types.forward(s) { return app.failure([80],6); }
+    if !types.codecs(s) { return app.failure([67],7); }
+    return app.success([79,75]);
+}

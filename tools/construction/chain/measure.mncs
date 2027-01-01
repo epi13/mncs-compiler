@@ -1,0 +1,12 @@
+mncs 0.19;
+module mncs.compiler.construction.measure;
+use mncs.std.application.v1 as app;
+
+// Return the runner's ordered measurements of all eleven group files.
+fn run(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability inputs effect host_read authorized_by inputs
+{
+    let page: [byte;up_to 4096] = host_read();
+    if ctx.argv_count != 0 || page.len != 352 { return app.failure([68],2); }
+    return app.success(page[0..352]);
+}
