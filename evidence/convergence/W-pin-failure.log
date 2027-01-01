@@ -1,0 +1,33 @@
+test_native_divisor_guards_and_successor_bounds (test_self_rebuild.SelfRebuild.test_native_divisor_guards_and_successor_bounds) ... FAIL
+test_cold_range_source_closures (test_self_rebuild.ColdConstruction.test_cold_range_source_closures) ... ERROR
+
+======================================================================
+ERROR: test_cold_range_source_closures (test_self_rebuild.ColdConstruction.test_cold_range_source_closures)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/epi13/.codex/.chatgpt-projects/g-p-6a667d3cb05881919d2202db526e7abd/candidate/tools/test_self_rebuild.py", line 519, in test_cold_range_source_closures
+    cold.check_sources(std, modules, ranges)
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/epi13/.codex/.chatgpt-projects/g-p-6a667d3cb05881919d2202db526e7abd/candidate/tools/build_cold_ranges.py", line 22, in check_sources
+    bootstrap_sources.pin(project, ranges["project"]["closure"], "range project")
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/epi13/.codex/.chatgpt-projects/g-p-6a667d3cb05881919d2202db526e7abd/candidate/tools/bootstrap_sources.py", line 20, in pin
+    raise ValueError(label + " source drift")
+ValueError: range project source drift
+
+======================================================================
+FAIL: test_native_divisor_guards_and_successor_bounds (test_self_rebuild.SelfRebuild.test_native_divisor_guards_and_successor_bounds)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/epi13/.codex/.chatgpt-projects/g-p-6a667d3cb05881919d2202db526e7abd/candidate/tools/test_self_rebuild.py", line 2497, in test_native_divisor_guards_and_successor_bounds
+    self.assertEqual(gen9.digest((gen9.ROOT / path).read_bytes()), expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'a462dfa481663631d7ec038045bf4ef0813d60e810b07860a17a28ff604ec6d3' != '5e7e807a8e5b2d898f8a32f6621e1a48f3eb110679229c41715affb143bc3370'
+- a462dfa481663631d7ec038045bf4ef0813d60e810b07860a17a28ff604ec6d3
++ 5e7e807a8e5b2d898f8a32f6621e1a48f3eb110679229c41715affb143bc3370
+
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.019s
+
+FAILED (failures=1, errors=1)

@@ -8,8 +8,36 @@
  ["L","tests","lexer","tests/global_lexer_suite.mncs"],
  ["G","artifact","graph","src/compiler/artifact_graph.mncs","tests/artifact_graph_tests.mncs"],
  ["P","production","policy","src/compiler/backend_selection.mncs","tests/backend_selection_tests.mncs"],
- ["I","lead","candidate","evidence/convergence","tools/convergence","verification integration"]
+ ["I","lead","candidate","evidence/convergence","verification integration"],
+ ["T","production","policy","src/compiler/parameter_projection.mncs","tests/parameter_projection_tests.mncs"],
+ ["W","lead","wide","tools/native_image/emit.mncs","tools/native_image/source.mncs","tools/native_image/wide_source.json"],
+ ["A","artifact","graph","tests/convergence_inventory_tests.mncs"]
  ],
  "schedule":"L G P independent additive interfaces on baseline. Lead owns registration. Require nonempty focused pass then repeat on combined tree. Isolate by file pair. No seed changes. Rebuild required for producer or reachable closure changes. Keep independent host oracles.",
- "qualification":"UNKNOWN"
+ "environment":{"session":"ses_ad65df2ff76add42","intent":"int_f8d518af0bc6118c","persistence":"store","checkpoints":["chk_1e7f559b5a98407c","chk_0eabc9c9ac226fe3"],"resume_first":"PASS","slice_assignment":"local only"},
+ "dependencies":{
+  "language_lock":"6a3f6907e4acd4a98afd4a9421548a978ff266e6",
+  "gen10_export":"f06513c35583ab74258b360ca4a903d9b487f14f",
+  "test":"6c13679604719bc8b52f3b169e2e4f18dcd2d2a4",
+  "stdlib":"4c2ef56a957034255593ece3708bcb50e77f3570",
+  "vm":"ca2666682315892c5f38ec2b9f04093af2e60111",
+  "vm_binary":"94dddf6d10d20c743722994479959485e0bfeea64bf5c6d3988ba5802f102233",
+  "stage0_probe":"c6072aa943027aab089892f6505994a1e0f8f0dfed6c5c538c81b2f7ccd22757",
+  "gen9_parent":"a00c5d03dbacbfdfa6af3f7529ee86f281c68802372d9aa41fe33afe1b147b5d",
+  "environment_checkout":"fdd8b55ab370e6608e0a5e531399e6872cbcbac4","installed_environment_path_revision":"f20c5337dcfd"
+ },
+ "batches":[
+  ["7b1f3e5","P G","PASS",13,84,44585],
+  ["4017956","L","PASS",5,84,44585],
+  ["2fc7263","T and obligation revision 64","PASS",7,85,44771],
+  ["560a662","W cold pins","FAIL",0,85,44771],
+  ["c13bd1e","A and W isolation","PASS",4,85,44771]
+ ],
+ "batch_fields":["commit","change","focused_status","new_passing_tests","compiler_modules","compiler_lines"],
+ "source_candidate":"c13bd1ec179ea39ffe42871e228c1df595c5a7da",
+ "source_tree":"0ec2968490ae76f6f0780f6ff3dbb78e51f7c02f",
+ "native_all_before_after":[[388,66987],[396,67814]],
+ "every_batch":{"host_excluding_native_includes":[448,149705],"historical_exact_count":"UNKNOWN","active_exact_count":"UNKNOWN","retired":[],"helper_rebuilds":0},
+ "direct_tests":{"L":"PASS","P":"PASS","T":"PASS","G_200000":"FAIL","G_100000000":"PASS","A":"PASS","cold_pin_guards_after_isolation":"PASS","launcher":"FAIL","stage0_lexer_differential":"PASS"},
+ "qualification":"BLOCKED"
 }
