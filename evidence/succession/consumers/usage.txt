@@ -1,0 +1,65 @@
+MNCS language research tools
+
+Usage:
+  mncs validate <manifest.json>
+  mncs language-inventory
+  mncs declaration-inventory <program.mncs> [--syntax-only]
+  mncs test-inventory <program.mncs>
+  mncs impact <program.mncs> --include-test-inventory --root <semantic-id>
+  mncs test <program.mncs> [--library ROOT ...] [--filter SELECTOR ...] [--test-identity ID ... | --verification-plan FILE] [--step-budget N] [--result FILE] [--check-result FILE] [--artifacts DIR] [--format json|text|receipt]
+  mncs call <program.mncs> --module MODULE --function FUNCTION --args FILE [--library ROOT ...] [--step-budget N] [--result FILE] [--grant-process capability=executable] [--grant-structured capability] [--grant-fs capability=root-path]
+  mncs run-structured ENTRY ARTIFACT ...
+  mncs run-launcher TRUSTED-EXECUTABLE [ARG ...]
+  mncs run-app DESCRIPTOR [--library ROOT ...] [--grant-read capability=path] [--grant-time capability] [--grant-process capability=executable] [--grant-structured capability] [--grant-fs capability=root-path] [--step-budget N] [-- APP_ARG ...]
+  mncs run-app <program.mncs> --module MODULE --function FUNCTION --args FILE  (compatibility route)
+  mncs process PROGRAM [--arg ARG ...] [--cwd DIR] [--env KEY=VALUE ...] [--stdin FILE] [--stdout-limit N] [--stderr-limit N] [--deadline-ms N] [--result FILE]
+  mncs canonicalize <manifest.json>
+  mncs identity <manifest.json>
+  mncs graph <manifest.json>
+  mncs evidence-manifest <manifest.json>
+  mncs ir <manifest.json>
+  mncs ssa <manifest.json>
+  mncs obligations <program.mncs|manifest.json> [--library ROOT ...]
+  mncs iteration-steps <program.mncs|manifest.json> [--library ROOT ...]
+  mncs verify <manifest.json>
+  mncs diagnose <manifest.json>
+  mncs body <manifest.json>
+  mncs trace <manifest.json>
+  mncs verifier-request <manifest.json>
+  mncs execute <program.json> <execution-request.json>
+  mncs observe <program.mncs|program.json> <execution-request.json> [--capture none|failure-only|selected|bounded|diagnostic] [--max-events N] [--max-values N] [--max-value-bytes N] [--operation ID]
+  mncs execute-ssa <program.json> <execution-request.json>
+  mncs compare-execution <baseline.json> <candidate.json> <corpus.json>
+  mncs check-lowering-execution <program.json> <corpus.json>
+  mncs compile <program.json|program.mncs> [--include-tests|--exclude-tests] [--emit semantic,hir,ssa,evidence,target-plan,backend] [--output-dir DIR] [--target TARGET] [--quiet] [--omit-result]
+  mncs compile <program> --proof <artifact.json> [--proof-operation OP]  (RFC 0007 tranche-0.2 proof ingestion)
+  mncs abi <program.mncs|program.json>
+  mncs execute-backend <program.json> <execution-request.json>
+  mncs emit-native-ssa-c11 <normalized-native-ssa.json>
+  mncs check-backend-execution <program.json> <corpus.json>
+  mncs conformance <program.mncs|program.json> [--seed N] [--cases N] [--backends a,b,c] [--step-budget N] [--predicate NAME] [--output FILE] [--emit-corpus FILE] [--attach-evidence PROGRAM.json]
+  mncs validate-translation <kind> <program.json> [corpus.json]
+  mncs compiler-architecture
+  mncs compiler-study <program.json> [--node-id NODE] [--target TARGET] [--family-reference]
+  mncs source-study <program.mncs> [--node-id NODE]
+  mncs experiment plan <program.mncs> --backend BACKEND --corpus CORPUS [--output-dir DIR]
+  mncs experiment run <program.mncs> --backend BACKEND --corpus CORPUS [--output-dir DIR] [--node-id NODE]
+  mncs experiment execute <backend-artifact.json> <corpus.json> [--baseline RESULT.json --output-dir DIR]
+  mncs experiment inspect <result.json>
+  mncs experiment compare <left-result.json> <right-result.json>
+  mncs experiment refine <baseline-result.json> <candidate-result.json>... [--budget N]
+  mncs experiment rust-control <result.json> <equivalent-control.rs>
+  mncs experiment matrix
+  mncs corpus lint <program.mncs|program.json> <corpus.json>
+  mncs bundle generate --library DIR --output FILE [--commit HASH]
+  mncs bundle verify <bundle.json>
+  mncs diff <before.json> <after.json>
+  mncs compare <before.json> <after.json>
+  mncs slice <manifest.json> <semantic-identity>
+  mncs impact <manifest.json> --root <semantic-identity> [--root <identity> ...] [--max-depth N] [--max-nodes N]
+  mncs evaluate-candidate <baseline.json> <proposal.json>
+  mncs verify-result <manifest.json> <request.json> <result.json>
+  mncs verify-issuance <envelope.json> <trust-roots.json>
+  mncs evidence-check <evidence.json> <current.json>
+  mncs syntax-metrics <source> [source ...]
+  mncs syntax-tournament <tournament.json>
