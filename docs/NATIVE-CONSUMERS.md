@@ -6,8 +6,8 @@ and VM emitter. It walks the resulting typed function list directly.
 No host-side instruction map, target-specific literal wrapper or second
 implementation of the source language is involved. The compiler uses its
 normal binary input ABI. With --raw the driver writes sealed bytes directly.
-The offline adapter accepts these bytes and the original JSON envelope,
-checks the payload digest and writes a new image.
+The MNCS qualification application constructs the project wire requests,
+checks all seven sealed images and emits the original JSON report.
 
 ## Reproduction
 
@@ -15,17 +15,29 @@ Run in the compiler checkout. Set PARENT to the candidate.elf from the
 indexed qualification, VM to the archival admission executable, STD to
 mncs-stdlib/library/std and PLATFORM to the directory containing
 fs_durable.mncs and process_live.mncs. Set PROCESS to the qualified
-mncs-language/library/std/process.mncs. Choose new output paths.
+mncs-language/library/std/process.mncs. Set STD_LIBRARY to mncs-stdlib/library.
+Use a new private directory containing only the three named input files.
 
 ```sh
 python3 tools/build_full_image.py --compiler "$PARENT" --vm "$VM" \
   --stdlib "$STD" --output ./image-compiler --cc clang --raw --export-c full.c
-python3 tools/test_full_image.py --compiler ./image-compiler \
-  --platform "$PLATFORM" --process "$PROCESS"
-python3 tools/emit_full_image.py --compiler ./image-compiler \
-  --target mncs:0.2:function:mncs.platform.fs_durable.v1::fs_durable_create \
-  --output ./create.bin "$PLATFORM/fs_durable.mncs"
+work=$(mktemp -d)
+cp "$PLATFORM/fs_durable.mncs" "$PROCESS" "$PLATFORM/process_live.mncs" "$work/"
+mncs-gen10 run-app tools/source_qualification/full.json --no-cache \
+  --library src --library "$STD_LIBRARY" --step-budget 60000000 \
+  --grant-process process_capability="$PWD/image-compiler" --grant-fs fs_root="$work" \
+  -- "$PWD/image-compiler" "$work" < tools/source_qualification/pins.txt
 ```
+
+The first seven names in pins.txt identify images 0 through 6 and their
+corresponding requests r0 through r6. Image 0 is fs_durable_create. The
+application snapshots each source once, allows 16 pages per fixture
+closure and invokes only the granted raw compiler. It checks the payload
+pins and table shapes, instruction widths, compact argument ranges,
+internal call targets, capability slots and the exact operation sequence.
+Only a complete run emits a report. Discard the private working directory
+on failure. The original JSON envelope and ad hoc single-target export
+remain available separately through `tools/emit_full_image.py`.
 
 First construction uses the snapshot and packaging tools, Python, the
 archival admission executable, the C11 emitter and a C compiler. To repeat

@@ -1,0 +1,236 @@
+mncs 0.19;
+module mncs.compiler.full_qualification;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.compiler.source_qualification as check;
+use mncs.compiler.project_wire.v1 as wire;
+use mncs.std.byte_writer.v1 as writer;
+use mncs.std.sha256.v1 as sha;
+
+record PagedApplicationExit { exit_code: i64, stderr: [byte; up_to 1024], stdout: [[byte; up_to 4096]; up_to 1] }
+record SourceSet { files: [wire.Input; up_to 2], pages: [[byte; up_to 1024]; up_to 16] }
+record Group { files: SourceSet, project: wire.Snapshot }
+record Spec { tables: [u64;6], operations: [u64; up_to 16] }
+record Report { data: [byte;4096], n: u64, pos: u64 }
+
+fn reject(code: byte) -> (result: PagedApplicationExit) {
+    return PagedApplicationExit { exit_code: 1, stderr: [code], stdout: [] };
+}
+
+// The private input root initially holds exactly three ordinary source files.
+// Read a whole closure once. Both its SHA receipts and requests use these bytes.
+fn read_page(index: u64, pos: u64, size: u64) -> (result: [byte; up_to 1024])
+    capability fs_root
+    effect fs_read authorized_by fs_root
+{
+    iterate j up_to 16 carrying buf: [byte;1024] = [0;1024] {
+        let at: u64 = j*64;
+        if at >= size { return buf[0..size]; }
+        let len: u64 = select(size-at < 64,size-at,64);
+        let part: [byte; up_to 64] = fs_read_bytes_at(index,pos+at,len);
+        if part.len != len { return []; }
+        next buf = copy_span(buf,at,part,0,len);
+    }
+    return buf[0..size];
+}
+
+fn read_files(process: bool) -> (result: SourceSet)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    let bad: SourceSet = SourceSet { files: [], pages: [] };
+    let fs: wire.Input = wire.Input { key: [48,48,95,102,115,95,100,117,114,97,98,108,101,46,109,110,99,115], size: fs_entry_size_at(0) };
+    let std: wire.Input = wire.Input { key: [48,48,95,112,114,111,99,101,115,115,46,109,110,99,115], size: fs_entry_size_at(1) };
+    let live: wire.Input = wire.Input { key: [48,49,95,112,114,111,99,101,115,115,95,108,105,118,101,46,109,110,99,115], size: fs_entry_size_at(2) };
+    let first: wire.Input = select(process,std,fs);
+    let files: [wire.Input;2] = [first,live];
+    let n: u64 = select(process,2,1);
+    if first.size == 0 || first.size > 16384 || live.size == 0 || live.size > 16384 { return bad; }
+    let split: u64 = (first.size+1023)/1024;
+    let count: u64 = split+select(process,(live.size+1023)/1024,0);
+    if count > 16 { return bad; }
+    let blank: [byte; up_to 1024] = [];
+    iterate k up_to 16 carrying pages: [[byte; up_to 1024];16] = [blank;16] {
+        if k >= count { return SourceSet { files: files[0..n], pages: pages[0..count] }; }
+        let slot: u64 = select(k < split,0,1);
+        let idx: u64 = select(process,1,0)+slot;
+        let key: [byte; up_to 256] = files[slot].key;
+        let file: [byte; up_to 64] = fs_entry_name_at(idx);
+        if fs_entry_kind_at(idx) != 0 || key[3..key.len] != file { return bad; }
+        let pos: u64 = (k-select(slot == 0,0,split))*1024;
+        let remaining: u64 = files[slot].size-pos;
+        let size: u64 = select(remaining < 1024,remaining,1024);
+        let data: [byte; up_to 1024] = read_page(idx,pos,size);
+        if data.len != size { return bad; }
+        next pages = replace(pages,k,data);
+    }
+    return SourceSet { files: files[0..n], pages: pages };
+}
+
+fn group(s: SourceSet) -> (result: Group) {
+    // Only the target field differs between requests in one group.
+    return Group { files: s, project: wire.snapshot(s.files,[1],s.pages) };
+}
+
+fn append(idx: u64, data: [byte; up_to 1024]) -> (result: bool)
+    capability fs_root
+    effect fs_write authorized_by fs_root
+{
+    iterate j up_to 16 carrying pos: u64 = 0 {
+        if pos >= data.len { return true; }
+        let count: u64 = select(data.len-pos < 64,data.len-pos,64);
+        let blank: [byte;64] = [0;64];
+        let buf: [byte;64] = copy_span(blank,0,data,pos,count);
+        if fs_append_bytes_at(idx,buf[0..count]) != count { return false; }
+        next pos = pos+count;
+    }
+    return true;
+}
+
+fn stage(g: Group, name: [byte; up_to 64], target: [byte; up_to 512]) -> (result: bool)
+    capability fs_root
+    effect fs_write authorized_by fs_root
+{
+    let plan: wire.Plan = g.project.plan;
+    let empty: [byte; up_to 64] = [];
+    let idx: u64 = fs_create_file(name,empty);
+    if !append(idx,plan.header) { return false; }
+    iterate i over g.files.files carrying ok: bool = true {
+        if !append(idx,plan.rows[i]) { return false; }
+        next ok = ok;
+    }
+    if !append(idx,plan.page_count) { return false; }
+    iterate j over g.files.pages carrying done: bool = true {
+        let page: [byte; up_to 1024] = g.files.pages[j];
+        let length: [byte;560] = wire.put([0;560],0,page.len);
+        if !append(idx,length[0..8]) { return false; }
+        if !append(idx,page) { return false; }
+        next done = done;
+    }
+    return append(idx,wire.identity(target,g.files.files.len-1));
+}
+
+// Independent Platform fixtures. Preserve call order as well as multiplicity.
+fn spec(i: u64) -> (result: Spec) {
+    if i == 0 { return Spec { tables: [3,18,36,79,1,1], operations: [24,14,15,31,24] }; }
+    if i == 1 { return Spec { tables: [5,37,51,105,1,2], operations: [0,3,31,31,23,30] }; }
+    if i == 2 { return Spec { tables: [5,46,96,276,1,2], operations: [24,0,3,14,31,17,24,15,16,15,31,24,23,30] }; }
+    if i == 3 { return Spec { tables: [6,42,90,185,1,2], operations: [24,0,3,19,15,3,24,24,14,15,31,24,23,30] }; }
+    if i == 4 { return Spec { tables: [5,37,98,169,1,2], operations: [24,0,3,31,31,23,30] }; }
+    if i == 5 { return Spec { tables: [3,6,19,21,1,0], operations: [32] }; }
+    return Spec { tables: [5,13,28,43,1,0], operations: [33,35,36] };
+}
+
+fn word(data: [byte; up_to 64], pos: u64) -> (result: u64) {
+    return (data[pos] as u64)+256*(data[pos+1] as u64);
+}
+
+fn verify(i: u64, s: Spec) -> (result: bool)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    let t: [u64;6] = s.tables;
+    let compact: bool = t[2] > 64;
+    let width: u64 = select(compact,18,32);
+    let start: u64 = 52+14*t[0]+24*t[1];
+    if start+width*t[2]+2*t[3]+24*t[4]+8*t[5] != fs_entry_size_at(i) { return false; }
+    let header: [byte; up_to 64] = fs_read_bytes_at(i,40,12);
+    if header.len != 12 { return false; }
+    iterate k up_to 6 carrying valid: bool = true {
+        if word(header,k*2) != t[k]+select(k == 2 && compact,32768,0) { return false; }
+        next valid = valid;
+    }
+    iterate j up_to 128 carrying count: u64 = 0 {
+        if j == t[2] { return count == s.operations.len; }
+        let row: [byte; up_to 64] = fs_read_bytes_at(i,start+j*width,width);
+        if row.len != width { return false; }
+        if compact && word(row,12)+(row[7] as u64) > t[3] { return false; }
+        let op: u64 = select(compact,row[0] as u64,word(row,0));
+        let aux: u64 = word(row,select(compact,8,14));
+        if op == 13 && aux >= t[0] { return false; }
+        if (op == 31) {
+            if aux != select(i < 5,7,8) || count >= s.operations.len { return false; }
+            if word(row,select(compact,10,16)) != s.operations[count] { return false; }
+        }
+        next count = count+select(op == 31,1,0);
+    }
+    return false;
+}
+
+// Preserve the prior indented JSON report. All labels and keys are from
+// the pinned ASCII table or the fixed source list. Digests are lowercase hex.
+fn list(w: writer.ByteWriter, values: [u64; up_to 16]) -> (result: writer.ByteWriter) {
+    iterate i over values carrying out: writer.ByteWriter = w {
+        let prefix: writer.ByteWriter = select(i == 0,out,writer.put(out,44));
+        next out = writer.put_u64(writer.append(prefix,[10,32,32,32,32,32,32]),values[i]);
+    }
+    return writer.append(out,[10,32,32,32,32,93]);
+}
+
+fn receipt(i: u64, name: [byte; up_to 1024], pin: [byte; up_to 1024], g: Group, s: Spec)
+    -> (result: [byte; up_to 1024])
+{
+    let w: writer.ByteWriter = writer.append(writer.open(),[(select(i == 0,123,44)) as byte,10,32,32,34]);
+    let a: writer.ByteWriter = writer.append(writer.append(w,name),[34,58,32,123,10,32,32,32,32,34,112,97,121,108,111,97,100,34,58,32,34]);
+    let b: writer.ByteWriter = writer.append(writer.append(a,pin),[34,44,10,32,32,32,32,34,115,111,117,114,99,101,115,34,58,32,91]);
+    iterate k over g.files.files carrying out: writer.ByteWriter = b {
+        let prefix: writer.ByteWriter = select(k == 0,out,writer.put(out,44));
+        let c: writer.ByteWriter = writer.append(prefix,[10,32,32,32,32,32,32,91,10,32,32,32,32,32,32,32,32,34]);
+        let d: writer.ByteWriter = writer.append(writer.append(c,g.files.files[k].key),[34,44,10,32,32,32,32,32,32,32,32,34]);
+        next out = writer.append(writer.append(d,wire.hex(g.project.hashes[k])),[34,10,32,32,32,32,32,32,93]);
+    }
+    let tables: writer.ByteWriter = list(writer.append(out,[10,32,32,32,32,93,44,10,32,32,32,32,34,116,97,98,108,101,115,34,58,32,91]),s.tables);
+    let ops: writer.ByteWriter = list(writer.append(tables,[44,10,32,32,32,32,34,111,112,101,114,97,116,105,111,110,115,34,58,32,91]),s.operations);
+    let row: writer.ByteWriter = writer.append(ops,[10,32,32,125]);
+    if i == 6 { return writer.finish(writer.append(row,[10,125,10])); }
+    return writer.finish(row);
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: PagedApplicationExit)
+    capability process_capability
+    capability fs_root
+    effect process_run authorized_by process_capability
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    if ctx.argv_count != 2 || fs_list_count() != 3 { return reject(65); }
+    let data: [byte; up_to 1024] = ctx.stdin;
+    if sha.digest_standard(data) != [207,85,93,239,220,219,131,129,47,249,38,122,232,133,32,56,178,49,232,192,199,213,43,5,61,39,189,180,186,60,167,98] {
+        return reject(80);
+    }
+    let fs: Group = group(read_files(false));
+    let live: Group = group(read_files(true));
+    if fs.project.plan.error != 0 || live.project.plan.error != 0 { return reject(71); }
+    let init: Report = Report { data: [0;4096], n: 0, pos: 0 };
+    iterate i up_to 7 carrying r: Report = init {
+        let stop: u64 = check.space(data,r.pos);
+        if stop <= r.pos || stop+66 > data.len { return reject(70); }
+        let p: [byte; up_to 64] = check.prefix(i);
+        let empty: [byte;512] = [0;512];
+        let key: [byte;512] = copy_span(copy_span(empty,0,p,0,p.len),p.len,data,r.pos,stop-r.pos);
+        let g: Group = select(i < 5,fs,live);
+        let req: [byte; up_to 64] = [114,(48+i) as byte];
+        let output: [byte; up_to 1024] = [(48+i) as byte];
+        if !stage(g,req,key[0..p.len+(stop-r.pos)]) { return reject(87); }
+        let run: proc.ProcessResult = proc.run(proc.ProcessRequest {
+            program: ctx.argv[0], argv: [req,output], argv_count: 2, current_dir: ctx.argv[1],
+            environment: [], environment_count: 0,
+            resources: proc.ProcessResourceEnvelope { memory_high_bytes: 0, memory_max_bytes: 0,
+                swap_max_bytes: 0, has_swap_max: false, process_max: 0 },
+            stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+            stdout_limit: 1024, stderr_limit: 1024, deadline_ms: 180000 });
+        if !run.success || !run.has_exit_code || run.exit_code != 0 || run.timed_out
+            || run.stdout_truncated || run.stderr_truncated || fs_list_count() != 5+2*i { return reject(67); }
+        let pin: [byte; up_to 1024] = data[stop+1..stop+65];
+        if !check.sealed(i,pin) { return reject(83); }
+        let s: Spec = spec(i);
+        if !verify(i,s) { return reject((48+i) as byte); }
+        let row: [byte; up_to 1024] = receipt(i,data[r.pos..stop],pin,g,s);
+        if row.len == 0 || row.len+r.n > 4096 { return reject(74); }
+        next r = Report { data: copy_span(r.data,r.n,row,0,row.len), n: r.n+row.len, pos: stop+66 };
+    }
+    return PagedApplicationExit { exit_code: 0, stderr: [], stdout: [r.data[0..r.n]] };
+}

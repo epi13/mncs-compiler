@@ -101,3 +101,59 @@ a90077bf8fe33053d03fda19d47f3596465b7f3f1cfb14e397884ea2db9c0958  compact/b.mncs
 c003ebb21ddd7a721539204b67b4c677572e162b719447f5c7407826615cbf89  compact/c.mncs
 b1e5b4cb56ccc6b5f35cb4deeaf8d01379c07593a20a50bcb36686b8ab4bcd15  compact/d.mncs
 ```
+
+## Raw snapshot construction and admission
+
+The 58-line tools/test_full_image.py previously invoked emit_full_image.emit,
+gen9.project_snapshot and the project_input.elf helper. Its replacement
+full.mncs invokes the existing project_wire.snapshot, project_wire.identity
+and artifact_digest code in process. Two source snapshots supply the
+seven requests. It checks all former table and operation conditions,
+requires exact operation order and verifies every payload against the
+independent pins. The JSON report binds each file digest to the same
+bytes used to construct the request. The raw compiler is the only program
+granted to this application.
+
+The prior Python gate ran at 593c306 with the verified project_input.elf
+and the journal image compiler. Its 3,278-byte stdout and both no-cache
+MNCS runs matched full-image-report.json byte for byte. All seven request
+files and all seven images also matched the retained gen10-journal-20261227
+requests and images by cmp. The private roots matched between the two
+MNCS runs. Request indices follow the same order as images 0 through 6
+above. See the first reproduction command in docs/NATIVE-CONSUMERS.md.
+
+The isolated tree held only full.json, full.mncs, the shared qualification
+module, pins.txt, project_wire.mncs and artifact_digest.mncs. Stdlib was
+supplied separately. No Python adapter, helper ELF, archive, shell driver
+or C toolchain was staged. A missing PATH stopped the runtime at systemd-run.
+A launcher PATH limited to systemd-run, systemctl, env and cat passed.
+The raw compiler itself received an empty environment. The process gate
+still requires a writable private runtime directory.
+
+A renamed process_live input returned 1 (G) without staging requests.
+The older JSON-envelope compiler returned an envelope for the first case.
+The new raw-only gate rejected it with exit 1 (S). Neither failure
+published a partial report. The old Python suite also failed to complete
+against this older compiler. The independent emit_full_image.py command
+and JSON transport tests remain available for other profiles. This change
+does not retire general artifact packaging or the initial compiler build.
+The fixture gate accepts at most sixteen 1 KiB pages per source group.
+A failed run can leave diagnostic artifacts in its private directory.
+
+```
+dc8d0f3359d3029b56e9cacb129a19ea8cd078986e87101b229ce6e9f50f604f  tools/source_qualification/full.json
+b1e4a3f5b86143233ffc3ba89fd4fdb24742af6d01efa9015cae10d002d78b30  tools/source_qualification/full.mncs
+37560a439cde95b0e7ef6c88cf54742a5b0c200b526ff20ae4b1caa5a9cd43e4  src/compiler/artifact_digest.mncs
+632730c534bb1de1d9553b40c9034444139b60ea240e87c15174335490a7dab0  src/compiler/project_wire.mncs
+69498f81241d6fa0ce4cfb4e3ce41cd79769b89094c2c0563d2d54cc95b69fdb  .build/gen9/project_input.elf
+90ab6efd17f3c13567ae728f2fa2eae85d9737fa6d9d7361fb47f288bdda129b  gen10-journal-20261227/image-compiler
+fc3e7d7ed57307ec2da2a7476e7aad9c6639c7c2fa5b623b9a62aa23b4b34a36  gen10-full-consumers-20261227/bin/image-compiler
+e3c769e9b3ab1758590de60aa20847661dcda051e88a19226710a72d1e0c6899  evidence/convergence/full-image-report.json
+0732001fd1be4aef4287d1d0bf0c19e6f5d871f7ce09b8424cf912eb7d3d69ac  requests/r0
+46d6bfa05532c6dc1924d0be05ef409972b181bdb986488da0c410be83b4fc41  requests/r1
+4518fbbc8966d698828717c748f19685cb838346a53aebd4a74d927cbde9cfbd  requests/r2
+8677e461161246fa75f353eb54bdfc33277808287bdae679fb27be41edf5d2ce  requests/r3
+9729a3008780a95b92a1976ae422d6c4cc55c60f47cf5631572968d60a26955d  requests/r4
+b6826fcf87e26a2bde4d565aae6704e2f4e8b35eb72e9331221a0a8e0e3d33a3  requests/r5
+5b1537d6536828048a9d0d33b43ade25a9420ba4d236d8855c576cb72b79e4da  requests/r6
+```
