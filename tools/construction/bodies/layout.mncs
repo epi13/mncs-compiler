@@ -1,0 +1,147 @@
+mncs 0.19;
+module mncs.compiler.body_layout.v1;
+use mncs.compiler.reader.v1 as r;
+use mncs.compiler.body_stream.v1 as s;
+
+// All dictionary keys and field positions refer to the measured DAG.
+// A zero cursor marks the end of an array. Node zero is the
+// finite_types field name and can occur inside a record constructor.
+fn at(g:r.Graph,p:u64) -> (result:r.Token) {
+    if r.oct(g,p) == 93 { return r.Token {val:0,pos:0}; }
+    return r.num(g,p);
+}
+fn first(g:r.Graph,id:u64) -> (result:r.Token) {
+    if id == 0 { return r.Token {val:0,pos:0}; }
+    return at(g,r.offset(g,id)+6);
+}
+fn advance(g:r.Graph,t:r.Token) -> (result:r.Token) {
+    if t.pos == 0 { return t; }
+    if r.oct(g,t.pos) == 93 { return r.Token {val:0,pos:0}; }
+    return at(g,t.pos+1);
+}
+fn pair(g:r.Graph,id:u64) -> (result:r.Token) {
+    let k:r.Token = r.num(g,r.offset(g,id)+7);
+    return r.Token {val:k.val,pos:r.num(g,k.pos+1).val};
+}
+fn value(g:r.Graph,id:u64,skip:u64) -> (result:[byte;up_to 96]) {
+    let p:u64 = r.offset(g,id)+skip;
+    let size:u64 = r.offset(g,id+1)-p-select(skip == 6,3,2);
+    iterate i up_to 96 carrying b:[byte;96] = [0;96] {
+        if i == size { return b[0..i]; }
+        next b = replace(b,i,r.oct(g,p+i) as byte);
+    }
+    return b;
+}
+fn word(g:r.Graph,id:u64) -> (result:[byte;up_to 96]) { return value(g,id,6); }
+fn integer(g:r.Graph,id:u64) -> (result:[byte;up_to 96]) { return value(g,id,5); }
+record Names {ids:[u64;1024],names:[[byte;up_to 96];1024],n:u64}
+record TypeScan {m:Names,p:u64}
+fn types(raw:[r.Block;up_to 128]) -> (result:Names) {
+    let d:r.Graph = r.Graph {data:raw,index:raw};
+    let nil:[byte;up_to 96] = [];
+    let blank:Names = Names {ids:[0;1024],names:[nil;1024],n:0};
+    let last:u64 = raw[0].pages.len-1;
+    let total:u64 = last*4096+raw[0].pages[last].len;
+    iterate i up_to 1024 carrying z:TypeScan = TypeScan {m:blank,p:0} {
+        let p:u64 = z.p;
+        if p == total { return z.m; }
+        let id:u64 = r.oct(d,p)+(r.oct(d,p+1)<<8)+(r.oct(d,p+2)<<16)+(r.oct(d,p+3)<<24);
+        let n:u64 = r.oct(d,p+4);
+        iterate j up_to 96 carrying row:[byte;96] = [0;96] {
+            next row = replace(row,j,r.oct(d,p+5+select(j<n,j,0)) as byte);
+        }
+        let m:Names = Names {ids:replace(z.m.ids,i,id),names:replace(z.m.names,i,row[0..n]),n:i+1};
+        next z = TypeScan {m:m,p:p+5+n};
+    }
+    return z.m;
+}
+fn name(m:Names,ty:u64) -> (result:[byte;up_to 96]) {
+    iterate i over m.ids carrying missing:[byte;up_to 96] = [63] {
+        if i >= m.n { return missing; }
+        if m.ids[i] == ty { return m.names[i]; }
+        next missing = missing;
+    }
+    return missing;
+}
+record Functions {ids:[u64;4096],nodes:[u64;4096],t:r.Token}
+fn functions(g:r.Graph) -> (result:Functions) {
+    let start:Functions = Functions {ids:[0;4096],nodes:[0;4096],t:first(g,1049643)};
+    iterate i over start.ids carrying f:Functions = start {
+        if f.t.pos == 0 { return f; }
+        next f = Functions {ids:replace(f.ids,i,r.field(g,f.t.val,2801)),nodes:replace(f.nodes,i,f.t.val),t:advance(g,f.t)};
+    }
+    return f;
+}
+fn callee(f:Functions,id:u64) -> (result:u64) {
+    iterate i over f.ids carrying miss:u64 = 4096 {
+        if f.ids[i] == id { return i; }
+        next miss = miss;
+    }
+    return miss;
+}
+record Context {g:r.Graph,types:Names,f:Functions}
+record Slot {id:u64,ty:u64}
+record Group {slots:[Slot;32]}
+record Layout {groups:[Group;256],tail:Group,n:u64}
+fn blank() -> (result:Layout) {
+    let row:Slot = Slot {id:0,ty:0};
+    let tail:Group = Group {slots:[row;32]};
+    return Layout {groups:[tail;256],tail:tail,n:0};
+}
+fn slot(a:Layout,i:u64) -> (result:Slot) {
+    if i >= a.n { return Slot {id:0,ty:0}; }
+    if (i>>5) == (a.n>>5) { return a.tail.slots[i&31]; }
+    return a.groups[i>>5].slots[i&31];
+}
+fn find(a:Layout,id:u64) -> (result:u64) {
+    iterate i up_to 256 carrying miss:u64 = 8192 {
+        if i*32 >= a.n { return miss; }
+        iterate j up_to 32 carrying skip:u64 = miss {
+            let k:u64 = i*32+j;
+            if k >= a.n { return skip; }
+            if slot(a,k).id == id { return k; }
+            next skip = skip;
+        }
+        next miss = skip;
+    }
+    return miss;
+}
+fn add(a:Layout,id:u64,ty:u64) -> (result:Layout) {
+    let row:Slot = Slot {id:id,ty:ty};
+    let tail:Group = Group {slots:replace(a.tail.slots,a.n&31,row)};
+    if (a.n&31) != 31 { return Layout {..a,tail:tail,n:a.n+1}; }
+    return Layout {..a,groups:replace(a.groups,a.n>>5,tail),n:a.n+1};
+}
+record Scan {a:Layout,t:r.Token}
+fn collect(g:r.Graph,a:Layout,id:u64) -> (result:Layout) {
+    iterate i up_to 1024 carrying z:Scan = Scan {a:a,t:first(g,id)} {
+        if z.t.pos == 0 { return z.a; }
+        let v:u64 = z.t.val;
+        next z = Scan {a:add(z.a,r.field(g,v,1),r.field(g,v,206)),t:advance(g,z.t)};
+    }
+    return z.a;
+}
+fn locals(g:r.Graph,id:u64,blocks:Layout) -> (result:Layout) {
+    let args:Layout = collect(g,blank(),r.field(g,id,2783));
+    iterate i up_to 1024 carrying a:Layout = args {
+        if i >= blocks.n { return a; }
+        let b:u64 = slot(blocks,i).ty;
+        let pars:Layout = collect(g,a,r.field(g,b,2810));
+        next a = outputs(g,pars,r.field(g,b,2774));
+    }
+    return a;
+}
+fn labels(g:r.Graph,id:u64) -> (result:Layout) {
+    iterate i up_to 1024 carrying z:Scan = Scan {a:blank(),t:first(g,id)} {
+        if z.t.pos == 0 { return z.a; }
+        next z = Scan {a:add(z.a,r.field(g,z.t.val,1),z.t.val),t:advance(g,z.t)};
+    }
+    return z.a;
+}
+fn outputs(g:r.Graph,a:Layout,id:u64) -> (result:Layout) {
+    iterate j up_to 1024 carrying z:Scan = Scan {a:a,t:first(g,id)} {
+        if z.t.pos == 0 { return z.a; }
+        next z = Scan {a:collect(g,z.a,r.field(g,z.t.val,2797)),t:advance(g,z.t)};
+    }
+    return z.a;
+}

@@ -1,0 +1,101 @@
+mncs 0.19;
+module mncs.compiler.body_stream.v1;
+use mncs.compiler.reader.v1 as r;
+
+record Page { rows: [[byte;up_to 256];16] }
+record Batch { pages: [Page;32] }
+record Out {
+    batches: [Batch;1024], batch: Batch, page: Page,
+    count: u64, line: u64, error: u64,
+    forms: [[byte;up_to 256];128]
+}
+record Span { buf: [byte;256], size: u64, pos: u64 }
+
+record Digits { d: [byte;20], n: u64 }
+fn decimal(x: u64) -> (result: [byte;up_to 96]) {
+    let blank: [byte;20] = [0;20];
+    iterate i up_to 20 carrying s: Digits = Digits {d:blank,n:x} {
+        let n: u64 = s.n;
+        let full: [byte;20] = replace(s.d,19-i,(48+n%10) as byte);
+        if n < 10 { return full[19-i..20]; }
+        next s = Digits {d:full,n:n/10};
+    }
+    return [];
+}
+fn empty(forms: [[byte;up_to 256];128]) -> (result: Out) {
+    let nil: [byte;up_to 256] = [];
+    let page: Page = Page {rows:[nil;16]};
+    let batch: Batch = Batch {pages:[page;32]};
+    return Out {batches:[batch;1024],batch:batch,page:page,count:0,line:0,error:0,forms:forms};
+}
+fn error(o: Out, code: u64) -> (result: Out) {
+    if o.error != 0 { return o; }
+    return Out {..o,error:code};
+}
+fn append(o: Out, row: [byte;up_to 256], end: bool) -> (result: Out) {
+    if o.count >= 524287 { return error(o,201); }
+    let k: u64 = o.count;
+    let p: Page = Page {rows:replace(o.page.rows,k&15,row)};
+    let s: Out = Out {..o,count:k+1,line:o.line+select(end,1,0),page:p};
+    if (k&15) != 15 { return s; }
+    let b: Batch = Batch {pages:replace(o.batch.pages,(k>>4)&31,p)};
+    if (k&511) != 511 { return Out {..s,batch:b}; }
+    return Out {..s,batches:replace(o.batches,k>>9,b)};
+}
+fn finish(o: Out) -> (result: [Batch;up_to 1024]) {
+    let nil: [byte;up_to 256] = [];
+    let p: Page = Page {rows:[nil;16]};
+    let b: Batch = Batch {pages:[p;32]};
+    let k: u64 = o.count;
+    let tail: Page = Page {rows:copy_span(p.rows,0,o.page.rows,0,k&15)};
+    let partial: Batch = Batch {pages:copy_span(b.pages,0,o.batch.pages,0,(k>>4)&31)};
+    let last: Batch = Batch {pages:replace(partial.pages,(k>>4)&31,tail)};
+    let all: [Batch;1024] = replace(o.batches,k>>9,last);
+    return all[0..(k>>9)+1];
+}
+fn emit(o: Out, form: u64, values: [[byte;up_to 96];up_to 8]) -> (result: Out) {
+    let text: [byte;up_to 256] = o.forms[form];
+    if text.len == 0 { return error(o,300+form); }
+    let blank: Span = Span {buf:[0;256],size:0,pos:0};
+    iterate i over text carrying s: Span = blank { next s = expand(s,text,i,values); }
+    let end: bool = text[text.len-1] != 64;
+    let n: u64 = text.len-select(end,0,1)-s.pos;
+    let size: u64 = s.size+n;
+    if size >= 256 { return error(o,900+form); }
+    let data: [byte;256] = copy_span(s.buf,s.size,text,s.pos,n);
+    if !end { return append(o,data[0..size],false); }
+    let row: [byte;256] = replace(data,size,10);
+    return append(o,row[0..size+1],true);
+}
+fn catalogue(raw: [r.Block;up_to 128]) -> (result: [[byte;up_to 256];128]) {
+    let nil: [byte;up_to 256] = [];
+    iterate i up_to 128 carrying state: Table = Table {table:[nil;128],pos:0} {
+        let pos: u64 = state.pos;
+        let a: u64 = raw[0].pages[pos>>12][pos&4095] as u64;
+        if a == 33 { return state.table; }
+        let b: u64 = raw[0].pages[(pos+1)>>12][(pos+1)&4095] as u64;
+        let key: u64 = (a-48)*10+b-48;
+        let line: [byte;up_to 256] = read(raw,pos+3);
+        next state = Table {table:replace(state.table,key,line),pos:pos+4+line.len};
+    }
+    return state.table;
+}
+record Table { table: [[byte;up_to 256];128], pos: u64 }
+fn read(raw: [r.Block;up_to 128], start: u64) -> (result: [byte;up_to 256]) {
+    iterate j up_to 256 carrying line: [byte;256] = [0;256] {
+        let x: u64 = start+j;
+        let c: byte = raw[0].pages[x>>12][x&4095];
+        if c == 10 { return line[0..j]; }
+        next line = replace(line,j,c);
+    }
+    return [];
+}
+fn expand(s: Span,text: [byte;up_to 256],i: u64,values: [[byte;up_to 96];up_to 8]) -> (result: Span) {
+    if text[i] != 36 { return s; }
+    let a: u64 = (text[i+1] as u64)-48;
+    let v: [byte;up_to 96] = values[a];
+    let mid: u64 = s.size+i-s.pos;
+    let head: [byte;256] = copy_span(s.buf,s.size,text,s.pos,i-s.pos);
+    let body: [byte;256] = copy_span(head,mid,v,0,v.len);
+    return Span {buf:body,size:mid+v.len,pos:i+2};
+}

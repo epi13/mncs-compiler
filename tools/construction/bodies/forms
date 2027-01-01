@@ -1,0 +1,68 @@
+00 static $0 mncs_fn_$1(@
+01 $0$1 arg_$2@
+02 void@
+03 ) {
+04     $0 v_$1; memset(&v_$1, 0, sizeof(v_$1));
+05     v_$0 = arg_$0;
+06     uint64_t iter_$0 = 0; (void)iter_$0;
+07     goto blk_0;
+08 blk_$0:;
+09     iter_$0 = 0;
+10     iter_$0 += 1; if (iter_$0 > $1ULL) mncs_trap("iteration bound exceeded");
+11     return v_$0;
+12     mncs_trap("failure terminator reached");
+13     if (v_$0) {
+14     } else {
+15     }
+16 $0    {
+17 $0        $1 _b_$2 = v_$3;
+18 $0        v_$1 = _b_$2;
+19 $0    }
+20 $0    goto blk_$1;
+21 }@
+22 $0
+23     v_$0 = mncs_fn_$1(@
+24 $0v_$1@
+25 );
+26     v_$0 = v_$1.f_$2;
+27     v_$0 = v_$1.len;
+28     v_$0 = !(v_$1);
+29     v_$0 = (v_$1 $2 v_$3);
+30     v_$0 = v_$1 ? v_$2 : v_$3;
+31     v_$0 = $1;
+32     v_$0 = ($1)$2$3;
+33     v_$0 = ($1)mncs_$2_op_$3("$4", ($1)v_$5, ($1)v_$6, 64);
+34     memset(&v_$0, 0, sizeof(v_$0));
+35     v_$0.f_$1 = v_$2;
+36     v_$0.tag = $1U;
+37     v_$0.u.v_$1.f_$2 = v_$3;
+38     struct $0 *_fp_$1 = (struct $0 *)mncs_arena_alloc(sizeof(struct $0));
+39     _fp_$0->tag = $1U;
+40     _fp_$0->u.v_$1.f_$2 = v_$3;
+41     v_$0 = _fp_$1;
+42     v_$0 = (v_$1.tag == $2U);
+43     v_$0 = (v_$1 != NULL && v_$1->tag == $2U);
+44     if (v_$0.tag != $1U) mncs_trap("variant mismatch");
+45     if (v_$0 == NULL || v_$0->tag != $1U) mncs_trap("variant mismatch");
+46     v_$0 = v_$1$2u.v_$3.f_$4;
+47     if ((int64_t)v_$0 < 0 || (uint64_t)v_$0 >= v_$1.len) mncs_trap("sequence index out of bounds");
+48     v_$0 = v_$1.data[(uint64_t)v_$2];
+49     if ((int64_t)v_$0 < 0 || (int64_t)v_$1 < 0 || (uint64_t)v_$1 < (uint64_t)v_$0 || (uint64_t)v_$1 > v_$2.len || ((uint64_t)v_$1 - (uint64_t)v_$0) > $3ULL) mncs_trap("invalid view range");
+50     v_$0.len = (uint64_t)v_$1 - (uint64_t)v_$2;
+51     v_$0.data = (v_$0.len > 0) ? (v_$1.data + (uint64_t)v_$2) : NULL;
+52     v_$0.len = $1ULL;
+53     $0 *_sd_$1 = ($0 *)mncs_arena_alloc($2ULL * sizeof($0));
+54     _sd_$0[$1] = v_$2;
+55     v_$0.data = _sd_$1;
+56     if ((int64_t)v_$0 < 0 || (uint64_t)v_$0 >= v_$1.len || (uint64_t)v_$0 >= $2ULL) mncs_trap("sequence replace out of bounds");
+57     $0 *_sr_$1 = ($0 *)mncs_arena_alloc(v_$2.len * sizeof($0));
+58     if (v_$2.len > 0) memcpy(_sr_$1, v_$2.data, v_$2.len * sizeof($0));
+59     _sr_$0[(uint64_t)v_$1] = v_$2;
+60     v_$0.len = v_$1.len; v_$0.data = _sr_$2;
+61     if ((int64_t)v_$0 < 0 || (int64_t)v_$0 > 255) mncs_trap("convert to byte out of range");
+62     if ((uint64_t)v_$0 > 255ULL) mncs_trap("convert to byte out of range");
+63     if ((uint64_t)v_$0 > 4294967295ULL) mncs_trap("uint convert out of range");
+64     if ((uint64_t)v_$0 > 9223372036854775807ULL) mncs_trap("uint to int convert out of range");
+65     if ((int64_t)v_$0 < 0) mncs_trap("int to uint convert out of range");
+66     v_$0 = ($1)$2v_$3;
+!

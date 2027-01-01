@@ -1,0 +1,136 @@
+mncs 0.19;
+module mncs.compiler.body_flow.v1;
+use mncs.compiler.reader.v1 as r;
+use mncs.compiler.body_stream.v1 as s;
+use mncs.compiler.body_layout.v1 as l;
+
+record Frame {args:l.Layout,blocks:l.Layout,regions:l.Layout,vars:l.Layout,live:[bool;1024]}
+fn marks(g:r.Graph,b:l.Layout) -> (result:[bool;1024]) {
+    let none:[bool;1024] = [false;1024];
+    iterate i up_to 1024 carrying a:[bool;1024] = replace(none,0,true) {
+        if i >= b.n { return a; }
+        let k:r.Token = l.pair(g,r.field(g,l.slot(b,i).ty,2812));
+        next a = mark(g,b,a,k);
+    }
+    return a;
+}
+fn mark(g:r.Graph,b:l.Layout,a:[bool;1024],k:r.Token) -> (result:[bool;1024]) {
+    if k.val == 2277 { return replace(a,l.find(b,r.field(g,k.pos,2292)),true); }
+    if k.val != 3652 { return a; }
+    let x:[bool;1024] = replace(a,l.find(b,r.field(g,k.pos,2734)),true);
+    return replace(x,l.find(b,r.field(g,k.pos,2738)),true);
+}
+fn frame(g:r.Graph,id:u64) -> (result:Frame) {
+    let blocks:l.Layout = l.labels(g,r.field(g,id,2770));
+    return Frame {args:l.collect(g,l.blank(),r.field(g,id,2783)),blocks:blocks,
+        regions:l.labels(g,r.field(g,id,3721)),vars:l.locals(g,id,blocks),live:marks(g,blocks)};
+}
+fn comma(i:u64) -> (result:[byte;up_to 96]) {
+    if i == 0 { return []; }
+    return [44,32];
+}
+fn params(c:l.Context,f:Frame,o:s.Out) -> (result:s.Out) {
+    if f.args.n == 0 { return s.emit(o,2,[]); }
+    iterate i up_to 1024 carrying a:s.Out = o {
+        if i >= f.args.n { return a; }
+        next a = s.emit(a,1,[comma(i),l.name(c.types,l.slot(f.args,i).ty),s.decimal(i)]);
+    }
+    return a;
+}
+fn declarations(c:l.Context,f:Frame,o:s.Out) -> (result:s.Out) {
+    iterate j up_to 8 carrying start:s.Out = o {
+        iterate i up_to 1024 carrying a:s.Out = start {
+            let n:u64 = j*1024+i;
+            if n >= f.vars.n { return a; }
+            next a = s.emit(a,4,[l.name(c.types,l.slot(f.vars,n).ty),s.decimal(n)]);
+        }
+        next start = a;
+    }
+    return start;
+}
+fn init(o:s.Out,n:u64,k:u64) -> (result:s.Out) {
+    iterate i up_to 1024 carrying a:s.Out = o {
+        if i >= n { return a; }
+        next a = s.emit(a,k,[s.decimal(i)]);
+    }
+    return a;
+}
+fn open(c:l.Context,f:Frame,i:u64,o:s.Out) -> (result:s.Out) {
+    let result_id:u64 = l.first(c.g,r.field(c.g,c.f.nodes[i],2797)).val;
+    let ty:[byte;up_to 96] = l.name(c.types,r.field(c.g,result_id,206));
+    let start:s.Out = s.emit(s.Out {..o,line:0},0,[ty,s.decimal(i)]);
+    let sign:s.Out = s.emit(params(c,f,start),3,[]);
+    let store:s.Out = declarations(c,f,sign);
+    let args:s.Out = init(store,f.args.n,5);
+    return s.emit(init(args,f.regions.n,6),7,[]);
+}
+fn contains(g:r.Graph,id:u64,v:u64) -> (result:bool) {
+    iterate i up_to 1024 carrying t:r.Token = l.first(g,id) {
+        if t.pos == 0 { return false; }
+        if t.val == v { return true; }
+        next t = l.advance(g,t);
+    }
+    return false;
+}
+fn reset(g:r.Graph,f:Frame,i:u64,j:u64,body:u64,o:s.Out) -> (result:s.Out) {
+    if i == j { return o; }
+    if !contains(g,body,r.field(g,l.slot(f.regions,j).ty,3725)) { return o; }
+    return s.emit(o,9,[s.decimal(j)]);
+}
+fn region(g:r.Graph,f:Frame,i:u64,block:u64,o:s.Out) -> (result:s.Out) {
+    let id:u64 = l.slot(f.regions,i).ty;
+    if r.field(g,id,3725) != block { return o; }
+    let body:u64 = r.field(g,id,3723);
+    iterate j up_to 1024 carrying a:s.Out = o {
+        if j >= f.regions.n { return s.emit(a,10,[s.decimal(i),l.integer(g,r.field(g,id,2833))]); }
+        next a = reset(g,f,i,j,body,a);
+    }
+    return s.error(a,1);
+}
+fn begin(g:r.Graph,f:Frame,b:u64,o:s.Out) -> (result:s.Out) {
+    iterate i up_to 1024 carrying a:s.Out = s.emit(o,8,[s.decimal(b)]) {
+        if i >= f.regions.n { return a; }
+        next a = region(g,f,i,l.slot(f.blocks,b).id,a);
+    }
+    return a;
+}
+record Move {out:s.Out,src:r.Token,dst:r.Token}
+fn transfer(c:l.Context,f:Frame,pad:[byte;up_to 96],src:u64,dst:u64,o:s.Out,read:bool) -> (result:s.Out) {
+    let g:r.Graph = c.g;
+    iterate i up_to 1024 carrying a:Move = Move {out:o,src:l.first(g,src),dst:l.first(g,dst)} {
+        if a.src.pos == 0 { return a.out; }
+        let dest:u64 = r.field(g,a.dst.val,1);
+        let ty:u64 = r.field(g,a.dst.val,206);
+        let n:u64 = l.find(f.vars,select(read,a.src.val,dest));
+        next a = Move {out:move_line(c,pad,a.out,i,ty,n,read),src:l.advance(g,a.src),dst:l.advance(g,a.dst)};
+    }
+    return s.error(a.out,2);
+}
+fn move_line(c:l.Context,pad:[byte;up_to 96],o:s.Out,i:u64,ty:u64,n:u64,read:bool) -> (result:s.Out) {
+    if read { return s.emit(o,17,[pad,l.name(c.types,ty),s.decimal(i),s.decimal(n)]); }
+    return s.emit(o,18,[pad,s.decimal(n),s.decimal(i)]);
+}
+fn edge(c:l.Context,f:Frame,x:u64,args:u64,pad:[byte;up_to 96],o:s.Out) -> (result:s.Out) {
+    let target:u64 = l.find(f.blocks,x);
+    let label:[byte;up_to 96] = s.decimal(target);
+    if args == 11 { return s.emit(o,20,[pad,label]); }
+    let dst:u64 = r.field(c.g,l.slot(f.blocks,target).ty,2810);
+    let opened:s.Out = s.emit(o,16,[pad]);
+    let capture:s.Out = transfer(c,f,pad,args,dst,opened,true);
+    let write:s.Out = transfer(c,f,pad,args,dst,capture,false);
+    return s.emit(s.emit(write,19,[pad]),20,[pad,label]);
+}
+fn end(c:l.Context,f:Frame,b:u64,o:s.Out) -> (result:s.Out) {
+    let g:r.Graph = c.g;
+    let k:r.Token = l.pair(g,r.field(g,b,2812));
+    let id:u64 = k.pos;
+    if k.val == 1455 { return s.emit(o,11,[s.decimal(l.find(f.vars,l.first(g,r.field(g,id,2813)).val))]); }
+    if k.val == 2819 { return s.emit(o,12,[]); }
+    if k.val == 2277 { return edge(c,f,r.field(g,id,2292),r.field(g,id,2294),[],o); }
+    if k.val != 3652 { return s.error(o,k.val); }
+    let test:s.Out = s.emit(o,13,[s.decimal(l.find(f.vars,r.field(g,id,2278)))]);
+    let indent:[byte;up_to 96] = [32,32,32,32];
+    let yes:s.Out = edge(c,f,r.field(g,id,2734),r.field(g,id,2736),indent,test);
+    let no:s.Out = edge(c,f,r.field(g,id,2738),r.field(g,id,2740),indent,s.emit(yes,14,[]));
+    return s.emit(no,15,[]);
+}

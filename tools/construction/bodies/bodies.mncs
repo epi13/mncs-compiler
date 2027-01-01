@@ -1,0 +1,51 @@
+mncs 0.19;
+module mncs.compiler.bodies.v1;
+use mncs.compiler.reader.v1 as r;
+use mncs.compiler.body_stream.v1 as s;
+use mncs.compiler.body_layout.v1 as l;
+use mncs.compiler.body_flow.v1 as f;
+use mncs.compiler.body_instruction.v1 as ins;
+
+record Run {next_id:u64,error:u64,batches:[s.Batch;up_to 1024]}
+record Block {t:r.Token,out:s.Out}
+fn block(c:l.Context,frame:f.Frame,b:u64,o:s.Out) -> (result:s.Out) {
+    if !frame.live[b] { return o; }
+    let g:r.Graph = c.g;
+    let id:u64 = l.slot(frame.blocks,b).ty;
+    let start:s.Out = f.begin(g,frame,b,o);
+    let first:r.Token = l.first(g,r.field(g,id,2774));
+    iterate i up_to 1024 carrying z:Block = Block {t:first,out:start} {
+        if z.t.pos == 0 { return f.end(c,frame,id,z.out); }
+        if z.out.error != 0 { return z.out; }
+        next z = Block {t:l.advance(g,z.t),out:ins.eval(c,frame.vars,z.t.val,z.out)};
+    }
+    if z.t.pos != 0 { return s.error(z.out,1025); }
+    return f.end(c,frame,id,z.out);
+}
+fn gap(i:u64,o:s.Out) -> (result:s.Out) {
+    if i == 0 { return o; }
+    return s.emit(s.emit(o,22,[[]]),22,[[]]);
+}
+fn body(c:l.Context,i:u64,o:s.Out) -> (result:s.Out) {
+    let frame:f.Frame = f.frame(c.g,c.f.nodes[i]);
+    let start:s.Out = f.open(c,frame,i,gap(i,o));
+    iterate j up_to 1024 carrying a:s.Out = start {
+        if a.error != 0 { return a; }
+        if j == frame.blocks.n { return s.emit(a,21,[]); }
+        next a = block(c,frame,j,a);
+    }
+    return s.error(a,1026);
+}
+fn main(g:r.Graph,t:[r.Block;up_to 128],forms:[r.Block;up_to 128],start:u64,stop:u64) -> (result:Run) {
+    if start >= stop || stop > 3169 || stop-start > 1024 { return Run {next_id:start,error:3,batches:[]}; }
+    let c:l.Context = l.Context {g:g,types:l.types(t),f:l.functions(g)};
+    if c.types.n != 917 { return Run {next_id:start,error:4,batches:[]}; }
+    iterate k up_to 1024 carrying o:s.Out = s.empty(s.catalogue(forms)) {
+        let i:u64 = start+k;
+        if i == stop { return Run {next_id:i,error:0,batches:s.finish(o)}; }
+        let a:s.Out = body(c,i,o);
+        if a.error != 0 { return Run {next_id:i,error:a.error,batches:[]}; }
+        next o = a;
+    }
+    return Run {next_id:stop,error:0,batches:s.finish(o)};
+}
