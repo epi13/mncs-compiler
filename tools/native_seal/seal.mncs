@@ -1,0 +1,156 @@
+mncs 0.19;
+module mncs.compiler.native_seal;
+use mncs.std.application.v1 as app;
+use mncs.std.json_cursor.v1 as json;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.project_wire.v1 as wire;
+use mncs.compiler.artifact_stream.v1 as stream;
+use mncs.compiler.artifact_graph_input.v1 as input;
+use mncs.compiler.artifact_layout.v1 as layout;
+use mncs.compiler.seal_io.v1 as io;
+use mncs.compiler.seal_dag.v1 as dag;
+
+record Header { rows:[[byte;up_to 1024];8], n:u64, start:u64 }
+record Read { parser:dag.Parser, hash:sha.DigestState }
+record Stage { out:stream.Buffer, from:u64 }
+
+// Only the reference replay may retain the legacy codec attribution.
+// The new product must identify the actual native sealer in both places.
+fn attribute(raw:[byte;up_to 1024]) -> (result:[byte;up_to 1024]) {
+    let old:[byte;up_to 1024] = [116,111,111,108,115,47,110,97,116,105,118,101,95,118,109,95,97,114,116,105,102,97,99,116,46,112,121];
+    let current:[byte;up_to 1024] = [109,110,99,115,46,99,111,109,112,105,108,101,114,46,110,97,116,105,118,101,95,115,101,97,108];
+    iterate i over raw carrying at:u64 = 1024 {
+        let p:u64 = i as u64;
+        let end:u64 = select(p+old.len <= raw.len,p+old.len,p);
+        let found:bool = raw[p..end] == old;
+        if found && at != 1024 { return []; }
+        next at = select(found,p,at);
+    }
+    if at == 1024 { return []; }
+    return w.finish(w.append(w.append(w.append(w.open(),raw[0..at]),current),raw[at+old.len..raw.len]));
+}
+fn native_header(h:Header) -> (result:Header) {
+    let r:[byte;up_to 1024] = h.rows[4];
+    let tokens:input.Tokens = input.scan(r);
+    let entry:input.Token = input.get(tokens,3);
+    if r[entry.start..entry.end] != [34,116,114,97,110,115,112,111,114,116,45,99,111,100,101,99,58,116,111,111,108,115,47,110,97,116,105,118,101,95,118,109,95,97,114,116,105,102,97,99,116,46,112,121,34] {
+        return Header {..h,n:0};
+    }
+    let refs:[byte;up_to 1024] = attribute(r);
+    let target:[byte;up_to 1024] = attribute(h.rows[7]);
+    if refs.len == 0 || target.len == 0 { return Header {..h,n:0}; }
+    return Header {..h,rows:replace(replace(h.rows,4,refs),7,target)};
+}
+fn field(raw:[byte;up_to 1024],i:u64) -> (result:bool) {
+    if i == 7 { return raw == layout.target(true) || raw == layout.target(false); }
+    let t:input.Tokens = input.scan(raw);
+    if i == 4 {
+        if t.n < 3 || t.items[0].kind != 8 || t.items[t.n-1].kind != 10 { return false; }
+        iterate j up_to 1024 carrying ok:bool = true {
+            if j+2 >= t.n { return true; }
+            if t.items[j+1].kind != 2 { return false; }
+            next ok = ok;
+        }
+        return false;
+    }
+    if t.n != 1 || t.items[0].kind != 2 || raw.len < 3 { return false; }
+    if i != 5 { return true; }
+    if raw.len != 66 { return false; }
+    iterate j up_to 64 carrying good:bool = true {
+        let b:byte = raw[j+1];
+        if !(b >= 48 && b <= 57) && !(b >= 97 && b <= 102) { return false; }
+        next good = good;
+    }
+    return good;
+}
+fn header(data:[byte;up_to 4096]) -> (result:Header) {
+    let empty:[byte;up_to 1024] = [];
+    let bad:Header = Header {rows:[empty;8],n:0,start:0};
+    iterate i over data carrying h:Header = bad {
+        let pos:u64 = i as u64;
+        if pos-h.start > 1024 { return bad; }
+        let line:[byte;up_to 1024] = data[h.start..pos];
+        let end:bool = data[i] == 10;
+        if end {
+            if h.n == 8 || !field(line,h.n) { return bad; }
+        }
+        let n:u64 = select(end,h.n+1,h.n);
+        let index:u64 = select(h.n < 8,h.n,0);
+        next h = select(end,Header {rows:replace(h.rows,index,line),n:n,start:pos+1},h);
+    }
+    return h;
+}
+fn digest(out:stream.Buffer,k:[u32;64]) -> (result:[byte;64]) {
+    iterate i up_to 1024 carrying hash:sha.DigestState = sha.init() {
+        let at:u64 = i%4*1024;
+        let page:[byte;up_to 4096] = select(i/4 == out.n,out.data[0..out.used],out.pages[i/4]);
+        if i/4 > out.n || at >= page.len { return wire.hex(sha.finalize_standard(hash)); }
+        let end:u64 = select(at+1024 > page.len,page.len,at+1024);
+        next hash = wire.absorb(hash,page[at..end],k);
+    }
+    return wire.hex(sha.finalize_standard(hash));
+}
+// Templates are immutable, digest-bound schema order and file order. Only
+// scan the template itself. Payload strings cannot be interpreted as slots.
+fn compose(pattern:[byte;up_to 1024],h:Header,t:dag.Table,id:[byte;64]) -> (result:stream.Buffer) {
+    iterate i over pattern carrying s:Stage = Stage {out:io.empty(),from:0} {
+        let pos:u64 = i as u64;
+        let marker:bool = pattern[i] == 36;
+        let code:byte = pattern[select(marker,pos+1,pos)];
+        let prefix:stream.Buffer = stream.put(s.out,pattern[s.from..select(marker,pos,s.from)]);
+        let buf:stream.Buffer = match select(marker,code as u64,0) {
+            0 => s.out, 77 => dag.render(prefix,t), 68 => stream.put(prefix,id),
+            _ => stream.put(prefix,h.rows[(code as u64)-48])
+        };
+        next s = Stage {out:buf,from:select(marker,pos+2,s.from)};
+    }
+    return stream.put(s.out,pattern[s.from..pattern.len]);
+}
+fn main(ctx:app.ApplicationContext) -> (result:io.PagedApplicationExit)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    if ctx.argv_count != 1 || ctx.stdin.len != 128 || fs_list_count() != 3 { return io.reject(65); }
+    let fresh:bool = ctx.argv[0] == [110,97,116,105,118,101];
+    if !fresh && ctx.argv[0] != [114,101,112,108,97,121] { return io.reject(65); }
+    if fs_entry_name_at(0) != [104,101,97,100,101,114] || fs_entry_name_at(1) != [109,111,100,117,108,101] ||
+        fs_entry_name_at(2) != [116,101,109,112,108,97,116,101,115] { return io.reject(70); }
+    let size:u64 = fs_entry_size_at(1);
+    let len:u64 = fs_entry_size_at(0);
+    if fs_entry_kind_at(0) != 0 || fs_entry_kind_at(1) != 0 || fs_entry_kind_at(2) != 0 ||
+        size == 0 || size > 131072 || len > 4096 || fs_entry_size_at(2) != 1290 { return io.reject(76); }
+    let k:[u32;64] = sha.standard_round_constants();
+    let body:[byte;up_to 1024] = io.read_page(2,0,632);
+    let file:[byte;up_to 1024] = io.read_page(2,632,658);
+    let trust:[byte;32] = sha.finalize_standard(wire.absorb(wire.absorb(sha.init(),body,k),file,k));
+    if trust != [174,151,105,86,102,125,89,19,90,5,97,208,146,172,35,74,116,53,7,253,80,43,17,240,7,161,12,197,3,221,228,112] { return io.reject(84); }
+    iterate i up_to 4 carrying data:stream.Buffer = io.empty() {
+        let at:u64 = i*1024;
+        let n:u64 = select(at < len,select(len-%at < 1024,len-%at,1024),0);
+        let page:[byte;up_to 1024] = io.read_page(0,at,n);
+        if page.len != n { return io.reject(82); }
+        next data = stream.put(data,page);
+    }
+    if ctx.stdin[0..64] != digest(data,k) { return io.reject(80); }
+    let source:Header = header(data.data[0..len]);
+    if source.n != 8 || source.start != len { return io.reject(72); }
+    let h:Header = match select(fresh,1,0) { 1 => native_header(source), _ => source };
+    if h.n != 8 { return io.reject(78); }
+    iterate j up_to 128 carrying r:Read = Read {parser:dag.start(),hash:sha.init()} {
+        let offset:u64 = j*1024;
+        let count:u64 = select(offset < size,select(size-%offset < 1024,size-%offset,1024),0);
+        let part:[byte;up_to 1024] = io.read_page(1,offset,count);
+        if part.len != count { return io.reject(82); }
+        let result_page:dag.Parser = dag.page(r.parser,part);
+        if !result_page.tree.ok { return io.reject(71); }
+        next r = Read {parser:result_page,hash:wire.absorb(r.hash,part,k)};
+    }
+    if ctx.stdin[64..128] != wire.hex(sha.finalize_standard(r.hash)) { return io.reject(80); }
+    let t:dag.Table = r.parser.tree.table;
+    if t.n == 0 || r.parser.tree.depth != 0 || !json.strict_is_complete(r.parser.cursor) { return io.reject(74); }
+    let c:dag.Claims = r.parser.tree.claims;
+    if !c.schema || c.identity != h.rows[6] || c.fun != h.rows[0] || c.semantic != h.rows[3] { return io.reject(67); }
+    let unsigned:stream.Buffer = compose(body[0..631],h,t,[0;64]);
+    if unsigned.n >= 256 { return io.reject(88); }
+    return io.done(compose(file[0..657],h,t,digest(unsigned,k)));
+}

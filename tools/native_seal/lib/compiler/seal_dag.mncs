@@ -1,0 +1,149 @@
+mncs 0.19;
+module mncs.compiler.seal_dag.v1;
+use mncs.std.json_cursor.v1 as json;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.artifact_stream.v1 as stream;
+use mncs.compiler.artifact_order.v1 as order;
+use mncs.compiler.artifact_dag.v1 as dag;
+
+// Ordinals are first occurrences in postorder. Child IDs are final before
+// their parent enters a collision chain. The bucket is never an identity.
+record Table { rows:[[byte;up_to 1024];1024], links:[u64;1024], heads:[u64;1024], n:u64 }
+record Frame { obj:bool, refs:[u64;512], n:u64, last:[byte;up_to 1024] }
+record Claims { schema:bool, identity:[byte;up_to 1024], fun:[byte;up_to 1024], semantic:[byte;up_to 1024] }
+record State { table:Table, stack:[Frame;64], depth:u64, ok:bool, claims:Claims }
+record Parser { cursor:json.StrictCursor, tree:State, previous:[byte;up_to 1024] }
+
+fn frame(obj:bool) -> (result:Frame) { return Frame {obj:obj,refs:[0;512],n:0,last:[]}; }
+fn start() -> (result:Parser) {
+    let empty:[byte;up_to 1024] = [];
+    let t:Table = Table {rows:[empty;1024],links:[0;1024],heads:[0;1024],n:0};
+    let s:State = State {table:t,stack:[frame(false);64],depth:0,ok:true,
+        claims:Claims {schema:false,identity:[],fun:[],semantic:[]}};
+    return Parser {cursor:json.strict_init(),tree:s,previous:[]};
+}
+fn invalid(s:State) -> (result:State) { return State {..s,ok:false}; }
+fn link(s:State,index:u64) -> (result:State) {
+    if s.depth == 0 { return s; }
+    let f:Frame = s.stack[s.depth-1];
+    if f.n >= 512 { return invalid(s); }
+    let g:Frame = Frame {..f,refs:replace(f.refs,f.n,index),n:f.n+1};
+    return State {..s,stack:replace(s.stack,s.depth-1,g)};
+}
+fn intern(s:State,row:[byte;up_to 1024]) -> (result:State) {
+    if row.len == 0 { return invalid(s); }
+    let t:Table = s.table;
+    let slot:u64 = dag.fold(row,14695981039346656037)%1024;
+    iterate i up_to 1024 carrying id:u64 = t.heads[slot] {
+        if id == 0 {
+            if t.n >= 1024 { return invalid(s); }
+            let updated:Table = Table {rows:replace(t.rows,t.n,row),links:replace(t.links,t.n,t.heads[slot]),
+                heads:replace(t.heads,slot,t.n+1),n:t.n+1};
+            return link(State {..s,table:updated},t.n);
+        }
+        if t.rows[id-1] == row { return link(s,id-1); }
+        next id = t.links[id-1];
+    }
+    return invalid(s);
+}
+fn container(f:Frame) -> (result:[byte;up_to 1024]) {
+    let tag:byte = select(f.obj,79,65) as byte;
+    let prefix:w.ByteWriter = w.append(w.open(),[123,34,tag,34,58,91]);
+    iterate i up_to 512 carrying out:w.ByteWriter = prefix {
+        if i >= f.n { return w.finish(w.append(out,[93,125])); }
+        let sep:w.ByteWriter = select(i == 0,out,w.put(out,44));
+        let start:w.ByteWriter = select(f.obj && i%2 == 0,w.put(sep,91),sep);
+        let number:w.ByteWriter = w.put_u64(start,f.refs[i]);
+        next out = select(f.obj && i%2 == 1,w.put(number,93),number);
+    }
+    return [];
+}
+fn close(s:State) -> (result:State) {
+    if s.depth == 0 { return invalid(s); }
+    if s.depth == 2 && s.stack[0].last == [102,117,110,99,116,105,111,110,115] {
+        if s.stack[1].obj || s.stack[1].n != 1 { return invalid(s); }
+    }
+    return intern(State {..s,depth:s.depth-1},container(s.stack[s.depth-1]));
+}
+fn note(s:State,raw:[byte;up_to 1024]) -> (result:State) {
+    let f:Frame = s.stack[s.depth-1];
+    let c:Claims = s.claims;
+    let identity:bool = f.last == [105,100,101,110,116,105,116,121];
+    if s.depth == 1 {
+        if identity { return State {..s,claims:Claims {..c,identity:raw}}; }
+        if f.last == [115,99,104,101,109,97,95,118,101,114,115,105,111,110] {
+            return State {..s,claims:Claims {..c,schema:raw == [34,48,46,53,34]}};
+        }
+    }
+    if s.depth == 3 && s.stack[0].last == [102,117,110,99,116,105,111,110,115] {
+        if identity { return State {..s,claims:Claims {..c,fun:raw}}; }
+        if f.last == [115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121] {
+            return State {..s,claims:Claims {..c,semantic:raw}};
+        }
+    }
+    return s;
+}
+// Accept only the unescaped subset of canonical strings. A second spelling
+// of the same text must never receive a separate ordinal.
+fn simple(raw:[byte;up_to 1024]) -> (result:bool) {
+    iterate i over raw carrying ok:bool = true {
+        if raw[i] == 92 { return false; }
+        next ok = ok;
+    }
+    return ok;
+}
+fn scalar(s:State,kind:byte,raw:[byte;up_to 1024]) -> (result:State) {
+    if raw.len == 0 || s.depth == 0 { return invalid(s); }
+    if kind == 6 { return intern(s,[34,78,34]); }
+    if kind == 3 && (!stream.integer(raw) || raw == [45,48]) { return invalid(s); }
+    if kind <= 2 && !simple(raw) { return invalid(s); }
+    let tag:byte = select(kind <= 2,83,select(kind == 3,73,66)) as byte;
+    let row:[byte;up_to 1024] = w.finish(w.put(w.append(w.append(w.open(),[123,34,tag,34,58]),raw),125));
+    if kind == 2 { return intern(note(s,raw),row); }
+    if kind != 1 { return intern(s,row); }
+    let f:Frame = s.stack[s.depth-1];
+    let key:[byte;up_to 1024] = raw[1..raw.len-1];
+    if f.n > 0 && order.compare(f.last,key) != 0 { return invalid(s); }
+    let g:Frame = Frame {..f,last:key};
+    return intern(State {..s,stack:replace(s.stack,s.depth-1,g)},row);
+}
+fn token(s:State,c:json.Cursor,prev:[byte;up_to 1024],data:[byte;up_to 1024],base:u64) -> (result:State) {
+    let k:byte = c.token_kind;
+    if k >= 9 { return close(s); }
+    if k >= 7 {
+        if s.depth == 64 || (s.depth == 0 && k != 7) { return invalid(s); }
+        return State {..s,stack:replace(s.stack,s.depth,frame(k == 7)),depth:s.depth+1};
+    }
+    if c.token_end-c.token_start > 1024 { return invalid(s); }
+    let end:u64 = c.token_end-base;
+    if c.token_start < base {
+        let prefix:[byte;up_to 1024] = prev[prev.len-(base-c.token_start)..prev.len];
+        return scalar(s,k,w.finish(w.append(w.append(w.open(),prefix),data[0..end])));
+    }
+    return scalar(s,k,data[c.token_start-base..end]);
+}
+fn page(p:Parser,data:[byte;up_to 1024]) -> (result:Parser) {
+    let base:u64 = p.cursor.cursor.position;
+    iterate i over data carrying a:Parser = p {
+        let q:json.StrictCursor = json.strict_feed_byte(a.cursor,data[i]);
+        let c:json.Cursor = q.cursor;
+        if !q.syntax.valid || !c.valid { return Parser {..a,tree:invalid(a.tree)}; }
+        let s:State = match select(c.token_event,1,0) {
+            1 => token(a.tree,c,p.previous,data,base), _ => a.tree
+        };
+        if !s.ok { return Parser {..a,tree:s}; }
+        let dual:bool = c.token_event && c.token_kind == 3 && (c.event == 7 || c.event == 8);
+        let updated:State = match select(dual,1,0) { 1 => close(s), _ => s };
+        next a = Parser {..a,cursor:q,tree:updated};
+    }
+    return Parser {..a,previous:data};
+}
+fn render(initial:stream.Buffer,t:Table) -> (result:stream.Buffer) {
+    let prefix:stream.Buffer = stream.put(initial,[123,34,110,111,100,101,115,34,58,91]);
+    iterate i up_to 1024 carrying out:stream.Buffer = prefix {
+        if i >= t.n { return stream.put(out,w.finish(w.put(w.put_u64(w.append(w.open(),[93,44,34,114,111,111,116,34,58]),t.n-1),125))); }
+        let sep:stream.Buffer = select(i == 0,out,stream.put(out,[44]));
+        next out = stream.put(sep,t.rows[i]);
+    }
+    return stream.put(out,[93,44,34,114,111,111,116,34,58,49,48,50,51,125]);
+}

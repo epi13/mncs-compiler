@@ -1,0 +1,31 @@
+mncs 0.19;
+module mncs.compiler.seal_io.v1;
+use mncs.compiler.artifact_stream.v1 as stream;
+
+record PagedApplicationExit { exit_code: i64, stderr: [byte; up_to 1024], stdout: [[byte; up_to 4096]; up_to 256] }
+fn reject(reason: byte) -> (result: PagedApplicationExit) {
+    return PagedApplicationExit {exit_code:1,stderr:[reason],stdout:[]};
+}
+fn done(out: stream.Buffer) -> (result: PagedApplicationExit) {
+    if out.n >= 256 { return reject(88); }
+    let pages: [[byte; up_to 4096];256] = replace(out.pages,out.n,out.data[0..out.used]);
+    return PagedApplicationExit {exit_code:0,stderr:[],stdout:pages[0..out.n+1]};
+}
+fn empty() -> (result: stream.Buffer) {
+    let blank: [byte; up_to 4096] = [];
+    return stream.Buffer {pages:[blank;256],n:0,data:[0;4096],used:0};
+}
+fn read_page(index: u64, pos: u64, size: u64) -> (result: [byte; up_to 1024])
+    capability fs_root
+    effect fs_read authorized_by fs_root
+{
+    iterate j up_to 16 carrying buf: [byte;1024] = [0;1024] {
+        let at: u64 = j*64;
+        if at >= size { return buf[0..size]; }
+        let len: u64 = select(size-at < 64,size-at,64);
+        let part: [byte; up_to 64] = fs_read_bytes_at(index,pos+at,len);
+        if part.len != len { return []; }
+        next buf = copy_span(buf,at,part,0,len);
+    }
+    return buf[0..size];
+}

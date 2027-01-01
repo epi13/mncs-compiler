@@ -1,0 +1,104 @@
+mncs 0.19;
+module mncs.compiler.seal_projection;
+use mncs.std.application.v1 as app;
+use mncs.std.json_cursor.v1 as json;
+use mncs.std.sha256.v1 as sha;
+use mncs.compiler.project_wire.v1 as wire;
+use mncs.compiler.artifact_stream.v1 as stream;
+use mncs.compiler.seal_io.v1 as io;
+
+// Fixture projection only. The native encoder never receives the old DAG,
+// its ordinals, or the envelope's artifact identity. The pre-DAG typed
+// module fingerprint is a distinct value from the VM transport seal.
+record Meta { scan: json.StrictCursor, out: stream.Buffer, n:u64, pending:bool, collecting:bool, depth:byte, valid:bool }
+
+fn wanted(i:u64) -> (result: [byte;up_to 32]) {
+    if i == 0 { return [102,117,110,99,116,105,111,110]; }
+    if i == 1 { return [109,111,100,117,108,101]; }
+    if i == 2 { return [110,97,109,101]; }
+    if i == 3 { return [115,101,109,97,110,116,105,99]; }
+    if i == 4 { return [108,111,119,101,114,105,110,103,95,114,101,102,115]; }
+    if i == 5 { return [115,101,108,101,99,116,101,100,95,115,115,97,95,102,105,110,103,101,114,112,114,105,110,116]; }
+    if i == 6 { return [115,101,108,101,99,116,101,100,95,115,115,97,95,105,100,101,110,116,105,116,121]; }
+    return [116,97,114,103,101,116];
+}
+fn consume(m:Meta,b:byte) -> (result:Meta) {
+    let q:json.StrictCursor = json.strict_feed_byte(m.scan,b);
+    let c:json.Cursor = q.cursor;
+    let st:Meta = Meta {..m,scan:q};
+    if !q.syntax.valid || !c.valid { return Meta {..st,valid:false}; }
+    if m.collecting {
+        let end:bool = (c.event == 4 || c.event == 7 || c.event == 8) && c.depth == m.depth;
+        let o:stream.Buffer = stream.put(m.out,[b]);
+        if end { return Meta {..st,out:stream.put(o,[10]),n:m.n+1,collecting:false}; }
+        return Meta {..st,out:o};
+    }
+    if m.pending {
+        if c.event == 9 { return st; }
+        if c.event != 3 && c.event != 5 && c.event != 6 { return Meta {..st,valid:false}; }
+        return Meta {..st,out:stream.put(m.out,[b]),collecting:true,pending:false};
+    }
+    if m.n < 8 && c.event == 2 && c.depth == select(m.n < 4,3,2) && c.key_length <= 32 {
+        if c.key[0..c.key_length] == wanted(m.n) { return Meta {..st,pending:true,depth:c.depth}; }
+    }
+    return st;
+}
+fn feed(m:Meta,data:[byte;up_to 1024]) -> (result:Meta) {
+    iterate i over data carrying s:Meta = m {
+        if !s.valid { return s; }
+        next s = consume(s,data[i]);
+    }
+    return s;
+}
+
+fn normalize(s:stream.Stream) -> (result: stream.Arena) {
+    iterate i up_to 1024 carrying a:stream.Arena = s.arena {
+        if i >= a.count { return a; }
+        let v:[byte;up_to 1024] = a.values[i];
+        let raw:bool = a.nodes[i].mask == 0;
+        let empty:bool = raw && v == [34,78,34];
+        let number:bool = raw && !empty;
+        let left:u64 = select(number,5,0);
+        let right:u64 = v.len-select(number,1,0);
+        let null_value:[byte;up_to 1024] = [110,117,108,108];
+        let text:[byte;up_to 1024] = select(empty,null_value,v[left..right]);
+        next a = stream.Arena {..a,values:replace(a.values,i,text)};
+    }
+    return a;
+}
+
+record State { meta:Meta, product:stream.Stream, hash:sha.DigestState }
+fn main(ctx:app.ApplicationContext) -> (result:io.PagedApplicationExit)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    if ctx.argv_count != 1 || fs_list_count() != 1 || ctx.stdin.len != 64 { return io.reject(65); }
+    if fs_entry_kind_at(0) != 0 || fs_entry_name_at(0) != [112,114,111,100,117,99,116] { return io.reject(70); }
+    let size:u64 = fs_entry_size_at(0);
+    let metadata:bool = ctx.argv[0] == [104,101,97,100,101,114];
+    if !metadata && ctx.argv[0] != [109,111,100,117,108,101] { return io.reject(65); }
+    if size == 0 || size > 262144 { return io.reject(76); }
+    let meta:Meta = Meta {scan:json.strict_init(),out:io.empty(),n:0,pending:false,collecting:false,depth:0,valid:true};
+    let k:[u32;64] = sha.standard_round_constants();
+    iterate i up_to 256 carrying s:State = State {meta:meta,product:stream.start(),hash:sha.init()} {
+        let at:u64 = i*1024;
+        let n:u64 = select(at < size,select(size-%at < 1024,size-%at,1024),0);
+        let data:[byte;up_to 1024] = io.read_page(0,at,n);
+        if data.len != n { return io.reject(82); }
+        next s = advance(s,metadata,data,k);
+    }
+    if ctx.stdin != wire.hex(sha.finalize_standard(s.hash)) { return io.reject(80); }
+    if metadata {
+        if !s.meta.valid || s.meta.n != 8 || !json.strict_is_complete(s.meta.scan) { return io.reject(77); }
+        return io.done(s.meta.out);
+    }
+    if s.product.arena.count > 1024 { return io.reject(76); }
+    let result_pages:[[byte;up_to 4096];up_to 256] = stream.expand(stream.Stream {..s.product,arena:normalize(s.product)});
+    if result_pages.len == 0 { return io.reject(71); }
+    return io.PagedApplicationExit {exit_code:0,stderr:[],stdout:result_pages};
+}
+fn advance(s:State,metadata:bool,data:[byte;up_to 1024],k:[u32;64]) -> (result:State) {
+    if data.len == 0 { return s; }
+    let h:sha.DigestState = wire.absorb(s.hash,data,k);
+    if metadata { return State {..s,hash:h,meta:feed(s.meta,data)}; }
+    return State {..s,hash:h,product:stream.page(s.product,data)};
+}

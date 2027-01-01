@@ -1,0 +1,32 @@
+# Bounded selected-SSA sealer
+
+`seal.json` is an MNCS application with one read-only filesystem root. It takes a sorted expanded module and typed metadata. It builds a fresh, compacted DAG, writes the envelope in schema order for its SHA-256 identity, and writes a complete artifact in sorted file order. The native path has no old DAG, artifact identifier, process capability, or Python codec. Run the independent VM on the result before use.
+
+## Input and invocation
+
+Use a private directory containing exactly three regular files. The checked-in Harness example has the first two under `evidence/convergence/successor/seal/lane`. Copy them and `tools/native_seal/templates` to that directory. The two lines of `templates` are fixed schema and sorted-file layouts. The application checks the exact template digest before reading any substitution.
+
+* `module` is expanded JSON with object keys in strictly increasing UTF-8 order, exactly one SSA 0.5 function, unescaped strings, integer literals, booleans, null, arrays and objects. There is no DAG wrapper.
+* `header` is eight LF-terminated JSON values in order. Supply the SSA function identity, module name, function name, semantic function identity, lowering reference array, typed selected SSA fingerprint, SSA module identity, and target object. Use the upstream 0.1 target and lowering metadata. The native mode updates both transport attributions after checking the legacy codec reference at index two and matching the complete target layout.
+* Supply exactly 128 lowercase ASCII bytes on stdin, the SHA-256 of the header followed by the SHA-256 of the module, with no LF. These are integrity inputs. Their authority comes from the caller. A digest computed from an untrusted file does not establish provenance.
+
+With `APP` the absolute Gen 10 runner, `STD` the standard library and `INPUT` the three-file directory, the example invocation from the compiler checkout is
+
+```text
+printf %s aff32ebc8b91cca6ab0005fde6d14021ba8e758f76220bd65e0562b08149f2c1be68ba9b779ecde57a8854e7668685d6efa868caa12f11627a62afdfd5127e35 | \
+  env PATH=/nonexistent "$APP" run-app tools/native_seal/seal.json --library src --library "$STD" \
+    --no-cache --step-budget 128000000 --grant-fs fs_root="$INPUT" -- native >lane.json
+"$VM" admit --artifact lane.json
+"$VM" run --artifact lane.json --callable mncs.harness.routing.v1::select_lane \
+  --args evidence/convergence/successor/seal/lane-args.json
+```
+
+Use `replay` only for exact comparison to legacy artifacts. This mode preserves the old Python attribution in the reference bytes. Use `native` for a newly attributed product. The new provenance changes its seal. The verifier must check the returned status and identity before execution.
+
+The separate `project.json` application prepares differential inputs from a previously admitted product. Its directory contains only `product`. Supply the product SHA-256 as 64 lowercase ASCII bytes on stdin. Use the same library and budget options with `-- module` or `-- header` to write the corresponding input. The projector shares the existing bounded graph reader with the transport checks. It does not supply ordinals, node rows or the old seal to the encoder. It is not needed when the expanded inputs already exist.
+
+## Boundary
+
+This implementation admits up to 131,072 input bytes for the module, 4,096 for the header and 1,024 for each header line. It supports one exported callable, no capabilities or generic entrypoints, a stack of 64 containers, at most 1,024 distinct rows, and a 1,024-byte encoded row limit. The encoder compares whole tagged rows on hash collisions. It fails closed on overflow, malformed structure, duplicate or unordered keys, mismatched module/function identities, unsupported target layouts, and incorrect grants. No output is released on rejection.
+
+The typed fingerprint covers the producer's original field order. Sorted JSON alone cannot recover it. The caller still supplies this fingerprint, source references, and the upstream expanded SSA. The independent VM remains responsible for semantic admission. Existing compiler construction still uses the historical packager, which does not expose a live expanded-module handoff. Compiler-scale paging, general escaped strings, multi-function export tables, a typed fingerprint writer and a direct producer handoff remain open.
