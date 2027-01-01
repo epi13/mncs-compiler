@@ -1,0 +1,15 @@
+# Selected-call transport
+
+See [the invocation and bounds](../../../../tools/selected/README.md). The inputs and targets are unchanged from [historical construction](../../clusters/construction/README.md). The old c664adb2 review still passes all 27 hashes including its specific Control rejection. The new 83159e74 review covers 47 inputs including all nine positive packages. Substituting the historical Control z1 returned 3 with empty stdout. Neither review replaces an independent semantic check.
+
+The private development controller bound the 15 source hashes, first-stage receipt and first ELF. That run took 200.44 s and 168,796 KiB for nine roots, 6.87 s and 168,496 KiB for a,c,e,f,h, and 36.92 s and 838,552 KiB for valid_help. The committed candidate selector requires the full three-stage proof. The CLI rejected a 512 million step request. All successful runs used its supported 128 million ceiling. The evidence digest uses two updates because a single standard-digest view accepts at most 1,024 bytes.
+
+## Independent transport comparison
+
+1. Run gen9._compile_snapshot for each single source named 00_ plus its basename with the selected semantic target, ELF bytes and SHA-256, canonical VM and the producer entry recorded as target in the reconstruction receipt. Keep all admitted artifacts. Compare raw results with direct replay of each original request against the same ELF. Check requested semantic membership.
+2. In a separate disposable consumer tree keep the original native_vm_artifact, bootstrap_gen9 and mncs_c11_backend modules. Omit the project_bytes, project_snapshot, decode and read_wire definitions from its gen9 copy. Omit project_input.elf and project_wire.elf from the helper directory. Use only this tools directory for the packaging call. Run the selected application on the original files outside the consumer tree. Discard all outputs unless the complete batch succeeds.
+3. Pass the normalized JSON object and exact original bytes to package_native_vm_artifact with allow_multi_module true, closure_source_digests containing the ordered label and hex digest, producer_entry as above, ssa_producer_entry equal to mncs.compiler.project.v1::compile_project_target_with_context, and producer_identity equal to sha256 followed by a colon and the executable digest. Serialize with artifact_bytes and sort_keys true. Require byte equality to step 1 and independent mncs-vm admit on every artifact.
+
+All 15 successful products matched and were independently admitted. The nine rows in observed.tsv give raw file, functions, blocks, instructions, ok and error_code. The secondary ledger covers the five positive pressure cases and valid_help. Three cases retained the old refusal. See [execution evidence](../comparison/README.md).
+
+This exercises a real packaging consumer with the replaced operations unavailable. Handoff to its API still uses external JSON loading. Normalization does not validate the complete VM schema. Historical and general callers of gen9 remain installed. No automatic routing, compiler-sized streaming, default CLI replacement or host file retirement is claimed.

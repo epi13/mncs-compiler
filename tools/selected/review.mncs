@@ -1,0 +1,23 @@
+mncs 0.19;
+module mncs.compiler.review_selected;
+use mncs.std.application.v1 as app;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.hex.v1 as hex;
+use mncs.compiler.project_wire.v1 as wire;
+
+// Count and order matter. Producer, targets, then nine sources, requests,
+// raw successful replies, normalized records and VM-admitted packages.
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability inputs effect host_read authorized_by inputs
+{
+    let page: [byte; up_to 4096] = host_read();
+    if ctx.argv_count != 0 || page.len != 1504 { return app.failure([68],2); }
+    let k: [u32;64] = sha.standard_round_constants();
+    let prefix: sha.DigestState = wire.absorb(sha.init(),page[0..1024],k);
+    let pin: [byte;32] = sha.finalize_standard(wire.absorb(prefix,page[1024..1504],k));
+    if pin != [131,21,158,116,160,178,29,34,19,121,147,183,230,154,169,149,
+        204,28,100,95,113,172,21,161,199,154,132,87,92,192,254,69] {
+        return app.failure([80],3);
+    }
+    return app.success(hex.encode_digest_64(pin));
+}

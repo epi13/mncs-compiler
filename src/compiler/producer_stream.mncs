@@ -10,13 +10,15 @@ use mncs.compiler.artifact_stream.v1 as stream;
 record Frame { kind: u64, key: [byte; up_to 64], keys: [[byte; up_to 64];32], count: u64 }
 record Parser {
     stack: [Frame;4096], depth: u64, mode: u64,
-    token: [byte;64], n: u64, out: stream.Buffer, has_ok: bool
+    token: [byte;64], n: u64, out: stream.Buffer, has_ok: bool,
+    emitted: bool, zero_error: bool
 }
 fn start() -> (result: Parser) {
     let blank: Frame = empty_frame(0);
     let empty: [byte; up_to 4096] = [];
     let out: stream.Buffer = stream.Buffer { pages: [empty;256], n: 0, data: [0;4096], used: 0 };
-    return Parser { stack: [blank;4096], depth: 0, mode: 0, token: [0;64], n: 0, out: out, has_ok: false };
+    return Parser { stack: [blank;4096], depth: 0, mode: 0, token: [0;64], n: 0, out: out,
+        has_ok: false, emitted: false, zero_error: false };
 }
 fn bad(p: Parser) -> (result: Parser) { return Parser { ..p, mode: 99 }; }
 fn append(p: Parser, b: byte) -> (result: Parser) {
@@ -55,7 +57,10 @@ fn atom(p: Parser, b: byte) -> (result: Parser) {
     let f: Frame = p.stack[p.depth-1];
     if boolean && f.kind == 2 { return bad(p); }
     let ok: bool = p.depth == 1 && f.key == [111,107] && boolean;
-    return delimiter(Parser { ..p, n: 0, out: stream.put(p.out,text), has_ok: p.has_ok || ok },b);
+    let code: bool = p.depth == 1 && f.key == [101,114,114,111,114,95,99,111,100,101];
+    return delimiter(Parser { ..p, n: 0, out: stream.put(p.out,text), has_ok: p.has_ok || ok,
+        emitted: p.emitted || (ok && text == [116,114,117,101]),
+        zero_error: p.zero_error || (code && text == [48]) },b);
 }
 fn value(p: Parser, b: byte) -> (result: Parser) {
     if b == 123 || b == 91 {
@@ -112,6 +117,12 @@ fn finish(p: Parser) -> (result: [[byte; up_to 4096]; up_to 256]) {
     if (p.mode != 9 && p.mode != 10) || !p.has_ok || p.out.n >= 256 { return []; }
     let rows: [[byte; up_to 4096];256] = replace(p.out.pages,p.out.n,p.out.data[0..p.out.used]);
     return rows[0..p.out.n+1];
+}
+
+// Normalization preserves failures for diagnostics. Only the execution
+// boundary requires an explicitly successful, complete producer result.
+fn succeeded(p: Parser) -> (result: bool) {
+    return (p.mode == 9 || p.mode == 10) && p.has_ok && p.emitted && p.zero_error && p.out.n < 256;
 }
 
 fn empty_frame(kind: u64) -> (result: Frame) {

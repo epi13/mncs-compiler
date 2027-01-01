@@ -1,0 +1,118 @@
+mncs 0.19;
+module mncs.compiler.selected;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.compiler.selected_wire as source;
+use mncs.compiler.project_wire.v1 as wire;
+use mncs.compiler.producer_stream.v1 as stream;
+use mncs.compiler.successor.v1 as admitted;
+
+record PagedApplicationExit { exit_code: i64, stderr: [byte; up_to 1024], stdout: [[byte; up_to 4096]; up_to 256] }
+
+fn reject(code: i64, detail: [byte; up_to 1024]) -> (result: PagedApplicationExit) {
+    return PagedApplicationExit { exit_code: code, stderr: detail, stdout: [] };
+}
+
+// Private directory containing only the input sources in bytewise order.
+// The supervisor binds the same immutable executable for digest and execution.
+fn main(ctx: app.ApplicationContext) -> (result: PagedApplicationExit)
+    capability process_capability capability fs_root capability producer
+    effect process_run authorized_by process_capability effect host_read authorized_by producer
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    let single: bool = ctx.argv_count == 3;
+    let count: u64 = fs_list_count();
+    if !single && ctx.argv_count != 2 { return reject(2,[65]); }
+    if count == 0 || count > 10 || (single && (ctx.stdin.len != 64 || count != 1)) { return reject(2,[65]); }
+    let grants: [byte; up_to 4096] = host_read();
+    if grants.len != 544+select(single,0,count*32) { return reject(3,[80]); }
+    let pin: [byte; up_to 4096] = grants[0..544];
+    let candidate: bool = ctx.argv[1] == [99,97,110,100,105,100,97,116,101] && admitted.candidate(pin);
+    let prior: bool = ctx.argv[1] == [114,111,108,108,98,97,99,107] && admitted.rollback(pin);
+    if !candidate && !prior { return reject(3,[80]); }
+    if single { return compile_one(ctx.argv[0],0,1,ctx.argv[2],ctx.stdin); }
+    iterate i up_to 10 carrying pos: u64 = 0 {
+        let stop: u64 = source.line(ctx.stdin,pos);
+        if stop <= pos || stop >= ctx.stdin.len { return reject(4,[84]); }
+        let at: u64 = 544+32*i;
+        let blank: [byte;32] = [0;32];
+        let digest: [byte;32] = copy_span(blank,0,grants,at,32);
+        let file: [byte; up_to 64] = fs_entry_name_at(i);
+        if file.len == 0 { return reject(5,[70]); }
+        if file[0] >= 120 { return reject(5,file); }
+        let result: PagedApplicationExit = compile_one(ctx.argv[0],i,count+3*i,ctx.stdin[pos..stop],wire.hex(digest));
+        if result.exit_code != 0 { return result; }
+        if !publish(i,result.stdout) { return reject(15,file); }
+        if i+1 == count {
+            if stop+1 != ctx.stdin.len { return reject(4,[84]); }
+            let receipt: [byte; up_to 4096] = ctx.stdin;
+            return PagedApplicationExit {exit_code:0,stderr:[],stdout:[receipt]};
+        }
+        next pos = stop+1;
+    }
+    return reject(16,[88]);
+}
+
+fn publish(index: u64, pages: [[byte; up_to 4096]; up_to 256]) -> (result: bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    let name: [byte;2] = [120,(48+index) as byte];
+    let empty: [byte; up_to 64] = [];
+    let idx: u64 = fs_create_file(name,empty);
+    iterate i over pages carrying ok: bool = true {
+        let block: [byte; up_to 4096] = pages[i];
+        iterate j up_to 4 carrying done: bool = true {
+            let start: u64 = j*1024;
+            if start < block.len {
+                let stop: u64 = select(start+1024 < block.len,start+1024,block.len);
+                if !source.append(idx,block[start..stop]) { return false; }
+            }
+            next done = done;
+        }
+        next ok = ok;
+    }
+    return pages.len > 0;
+}
+
+fn compile_one(program: [byte; up_to 1024], index: u64, before: u64, target: [byte; up_to 1024],
+    expected: [byte; up_to 1024]) -> (result: PagedApplicationExit)
+    capability process_capability capability fs_root
+    effect process_run authorized_by process_capability effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    if target.len == 0 || target.len > 512 { return reject(4,[84]); }
+    let files: source.SourceSet = source.load_source(index);
+    if files.files.len != 1 { return reject(5,[70]); }
+    let g: source.Group = source.group(files);
+    if g.project.plan.error != 0 || expected != wire.hex(g.project.hashes[0]) { return reject(6,[72]); }
+    let req: [byte;2] = [121,(48+index) as byte];
+    let output: [byte;2] = [122,(48+index) as byte];
+    if !source.stage(g,req,target[0..target.len]) { return reject(7,req); }
+    let child: proc.ProcessResult = proc.run(proc.ProcessRequest {
+        program:program,argv:[req,output],argv_count:2,current_dir:[46],
+        environment:[],environment_count:0,stdin:[],stdin_chunks:[],stdin_chunk_count:0,
+        resources:proc.ProcessResourceEnvelope {memory_high_bytes:0,memory_max_bytes:0,swap_max_bytes:0,has_swap_max:false,process_max:0},
+        stdout_limit:1024,stderr_limit:1024,deadline_ms:180000 });
+    if !child.success || !child.has_exit_code || child.exit_code != 0 || child.timed_out || child.stdout_truncated
+        || child.stderr_truncated || child.stderr.len != 0 || child.stdout.len != 0 || fs_list_count() != before+2 { return reject(8,output); }
+    let slot: u64 = before+1;
+    if fs_entry_name_at(slot) != output || fs_entry_kind_at(slot) != 0 { return reject(9,output); }
+    let size: u64 = fs_entry_size_at(slot);
+    if size == 0 || size > 524288 { return reject(10,output); }
+    iterate i up_to 512 carrying p: stream.Parser = stream.start() {
+        let at: u64 = i*1024;
+        let n: u64 = select(size-at < 1024,size-at,1024);
+        let block: [byte; up_to 1024] = source.read_page(slot,at,n);
+        if block.len != n { return reject(11,output); }
+        let decoded: stream.Parser = stream.page(p,block);
+        if decoded.mode == 99 { return reject(12,output); }
+        if at+n == size {
+            let pages: [[byte; up_to 4096]; up_to 256] = stream.finish(decoded);
+            if pages.len == 0 { return reject(12,output); }
+            if !stream.succeeded(decoded) { return reject(13,target); }
+            return PagedApplicationExit {exit_code:0,stderr:[],stdout:pages};
+        }
+        next p = decoded;
+    }
+    return reject(14,output);
+}

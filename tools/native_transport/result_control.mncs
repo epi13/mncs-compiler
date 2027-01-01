@@ -16,6 +16,18 @@ fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
     // constructor key across pages. A nullary finite gets an empty payload.
     let first: producer.Parser = producer.page(ok,[44,34,120,34,58,91,50,44,49,93,44,34,121,34,58,123,34,100,105]);
     let done: producer.Parser = producer.page(first,[115,99,34,58,51,125,125,125,10]);
+    // Decoder success is independent of compiler success. A missing,
+    // nonzero or nested error_code cannot authorize publication.
+    let yes: producer.Parser = producer.page(start,[34,111,107,34,58,116,114,117,101]);
+    let code: [byte;14] = [44,34,101,114,114,111,114,95,99,111,100,101,34,58];
+    let tagged: producer.Parser = producer.page(yes,code);
+    if producer.succeeded(done) || producer.succeeded(producer.page(yes,[125,125]))
+        || producer.succeeded(producer.page(tagged,[49,125,125]))
+        || producer.succeeded(producer.page(producer.page(ok,code),[48,125,125]))
+        || producer.succeeded(producer.page(tagged,[48,125]))
+        || !producer.succeeded(producer.page(tagged,[48,125,125])) { return app.failure([74],1); }
+    let nested: producer.Parser = producer.page(yes,[44,34,120,34,58,123,34,101,114,114,111,114,95,99,111,100,101,34,58,48,125,125,125]);
+    if producer.succeeded(nested) { return app.failure([75],1); }
     let pages: [[byte; up_to 4096]; up_to 256] = producer.finish(done);
     if pages.len != 1 { return app.failure([65],1); }
     if pages[0] != [123,34,111,107,34,58,102,97,108,115,101,44,34,120,34,58,91,50,44,49,93,44,34,121,34,58,123,34,36,118,34,58,51,44,34,36,112,34,58,123,125,125,125] { return app.failure([66],1); }
