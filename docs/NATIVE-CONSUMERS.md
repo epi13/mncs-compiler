@@ -185,15 +185,11 @@ The new fixture does not establish mixed-effect lowering on every backend.
 
 ### Relocatable seed, Fedora x86-64
 
-The qualified direct file entry can be reconstructed with GNU ld and
-glibc startup files, without invoking Python, GCC, Clang, the archival VM
-or a previous compiler executable. Use the reviewed files.o in the live
-Gen-10 evidence bundle. The script snapshots and verifies that input
-before linking and refuses to replace the output.
-
-```sh
-tools/link_source_object.sh files.o ./files
-```
+Use the [native object command](../tools/source_export/README.md#link-a-reviewed-object)
+with the reviewed files.o in the live Gen-10 evidence bundle. The controller
+checks the object, runs GNU ld with the glibc startup files, measures the
+executable and publishes it exclusively. This path requires the Gen 10
+application runner. It does not invoke Python, GCC, Clang or the archival VM.
 
 ### Qualify the direct entry
 

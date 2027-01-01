@@ -550,8 +550,13 @@ checkout executable as PARENT. To rebuild the matching file adapter:
 ```sh
 build_stage --sources --export-c exports/full.c --output exports/raw
 gzip -nc exports/full.c > exports/full.c.gz
-bash tools/rebuild_source_export.sh exports/full.c.gz exports/files
-python3 -B tools/native_image/check_returns.py exports/files exports/emitter \
+```
+
+Run the [native export command](../source_export/README.md#rebuild-from-a-compressed-export)
+with this archive and WORK set to an empty private directory. Then run
+
+```sh
+python3 -B tools/native_image/check_returns.py "$WORK/files" exports/emitter \
     --constructor ./constructor
 ```
 
@@ -699,13 +704,18 @@ python3 -B tools/build_full_image.py --compiler "$COMPILER" --stdlib "$STD" \
 python3 -B tools/build_full_image.py --compiler "$COMPILER" --stdlib "$STD" \
     --vm "$VM" --native-emitter "$VM_REPO" --raw --binary64 --output exports/fp-emit
 gzip -nc exports/full.c >exports/full.c.gz
-tools/rebuild_source_export.sh exports/full.c.gz exports/fp-files
-python3 -B tools/native_image/check_binary64.py --direct exports/fp-files exports/fp-emit
+```
+
+Use the [native export command](../source_export/README.md#rebuild-from-a-compressed-export)
+with this archive and a new private WORK directory. Test its binary64 adapter directly.
+
+```bash
+python3 -B tools/native_image/check_binary64.py --direct "$WORK/files" exports/fp-emit
 ```
 
 `STD` points at Stdlib's `library/std`. The [native raw transport](../raw_source/README.md) accepts binary64 inputs.
 The direct source transport accepts
-`exports/fp-files TARGET NEW_IMAGE SOURCE...`. Omitting `--direct` selects
+`"$WORK/files" TARGET NEW_IMAGE SOURCE...`. Omitting `--direct` selects
 the historical raw compiler and shell serializer for independent replay.
 The emitter request contains a little-endian u64 image length, the image,
 a little-endian u64 equal to 32 and the expected digest. Empty output means
@@ -768,9 +778,14 @@ The reader and emitter run with an empty PATH in this test.
 
 ```bash
 gzip -nc exports/full.c >exports/full.c.gz
-tools/rebuild_source_export.sh exports/full.c.gz exports/fp-files
-python3 -B tools/native_image/check_binary64.py --direct exports/fp-files exports/fp-emit
-exports/fp-files mncs:0.2:function:mncs.compiler.live.native_binary64::half \
+```
+
+Use the [native export command](../source_export/README.md#rebuild-from-a-compressed-export)
+with the archive and a new private WORK directory. Continue with its output.
+
+```bash
+python3 -B tools/native_image/check_binary64.py --direct "$WORK/files" exports/fp-emit
+"$WORK/files" mncs:0.2:function:mncs.compiler.live.native_binary64::half \
     exports/half.image tests/fixtures/native_binary64.mncs
 ```
 

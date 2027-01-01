@@ -1,8 +1,69 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 72,
+  "revision": 73,
   "obligations": [
+    {
+      "identity": "mncs-compiler.source-export",
+      "title": "Source compiler export catalogue admission and row selection",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.source_export::lookup"
+      ],
+      "invalidation_dependencies": [
+        "tools/source_export/files.mncs",
+        "tools/source_export/object.json",
+        "tools/source_export/export.json",
+        "tools/source_export/controls.mncs",
+        "tools/source_export/controls.json",
+        "tools/source_export/pins/objects",
+        "tools/source_export/pins/translations",
+        "tools/construction/controller/build.mncs",
+        "tools/construction/controller/digest.mncs",
+        "tools/construction/controller/digest.json",
+        "tools/native_image/publish/lib/compiler/publication.mncs",
+        "tools/source_files.c",
+        "tools/process_runtime/release.h",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/source_export/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/source_export/controls.json",
+          "--no-cache",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000",
+          "--grant-fs",
+          "fs_root=tools/source_export/pins"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
     {
       "identity": "mncs-compiler.raw-images",
       "title": "Raw integer and binary64 image profile and seal validation",

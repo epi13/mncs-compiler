@@ -2107,8 +2107,8 @@ class SelfRebuild(unittest.TestCase):
         tools = gen9.ROOT / "tools"
         for path, pin in (
             ("native_image/link_standalone.sh", current["translation_unit"]),
-            ("rebuild_source_export.sh", current["files"]["translation_unit"]),
-            ("link_source_object.sh", current["files"]["object_sha256"]),
+            ("source_export/pins/translations", current["files"]["translation_unit"]),
+            ("source_export/pins/objects", current["files"]["object_sha256"]),
         ):
             self.assertRegex(pin, r"^[0-9a-f]{64}$")
             self.assertIn(pin, (tools / path).read_text())
@@ -2292,8 +2292,8 @@ class SelfRebuild(unittest.TestCase):
         for stage in (files, default, emitter):
             self.assertEqual(stage["parent"], gen9.CHECKOUT_SHA256)
         for stage in (files, default):
-            for name, key in [("rebuild_source_export.sh", "translation_unit"),
-                              ("link_source_object.sh", "file_object")]:
+            for name, key in [("source_export/pins/translations", "translation_unit"),
+                              ("source_export/pins/objects", "file_object")]:
                 self.assertIn(stage[key], (gen9.ROOT / "tools" / name).read_text())
         for name in ("full_image", "source_image"):
             path = gen9.ROOT / "src/compiler" / (name + ".mncs")

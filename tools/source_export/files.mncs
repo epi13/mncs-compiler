@@ -1,0 +1,134 @@
+mncs 0.19;
+module mncs.compiler.source_export;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.std.sha256.v1 as sha;
+use mncs.compiler.construction.build as build;
+use mncs.compiler.publication.v1 as pub;
+
+// Ask the independently granted digest application to measure the current
+// bytes. Pinned input identity is checked again after generation, before ld.
+fn digest(ctx: app.ApplicationContext, name: [byte;up_to 64]) -> (result: [byte;up_to 64])
+    capability reader effect process_run authorized_by reader
+{
+    let child: proc.ProcessResult = process_run(build.request(ctx.argv[0],[
+        [114,117,110,45,97,112,112],ctx.argv[1],[45,45,110,111,45,99,97,99,104,101],[45,45,108,105,98,114,97,114,121],ctx.argv[2],
+        [45,45,103,114,97,110,116,45,115,104,97,50,53,54],build.join([105,110,112,117,116,115,61],name)]));
+    if !pub.clean(child) || child.stdout.len != 64 { return []; }
+    return child.stdout[0..64];
+}
+
+// Both allowlists are read in full and authenticated before the first lookup.
+// Each row consists of 64 lowercase hex digits and a line feed.
+fn lookup(rows: [byte;up_to 1024], hash: [byte;up_to 64]) -> (result:u64) {
+    if hash.len != 64 { return 0; }
+    iterate i up_to 14 carrying pos:u64 = 0 {
+        if pos+65 > rows.len { return 0; }
+        if hash == rows[pos..pos+64] { return i+1; }
+        next pos = pos+65;
+    }
+    return 0;
+}
+
+fn objects(rows:[byte;up_to 1024]) -> (result:bool) {
+    return rows.len == 845 && sha.digest_standard(rows) ==
+        [55,252,95,51,241,35,235,187,224,64,184,79,213,250,83,90,12,25,211,39,164,97,116,101,91,152,209,151,52,200,31,180];
+}
+
+// The generated object and supplied object go through exactly the same linker.
+fn link(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability reader capability linker capability protect_file capability link_file
+    effect process_run authorized_by reader effect process_run authorized_by linker
+    effect process_run authorized_by protect_file effect process_run authorized_by link_file
+{
+    if lookup(ctx.stdin,digest(ctx,[102,105,108,101,115,46,111])) == 0 { return app.failure([79],6); }
+    if !link_object() { return app.failure([76],7); }
+    let hash:[byte;up_to 64] = digest(ctx,[46,115,116,97,103,101]);
+    if hash.len != 64 || !pub.protect() || !pub.commit([102,105,108,101,115]) { return app.failure([80],8); }
+    return app.success(hash);
+}
+
+fn link_object() -> (result:bool)
+    capability linker effect process_run authorized_by linker
+{
+    // GNU ld, fixed Fedora x86-64 startup files and dynamic loader.
+    let r:proc.ProcessResult = process_run(build.request([47,117,115,114,47,98,105,110,47,108,100],[
+        [45,45,104,97,115,104,45,115,116,121,108,101,61,103,110,117],[45,45,98,117,105,108,100,45,105,100],[45,45,101,104,45,102,114,97,109,101,45,104,100,114],[45,109],[101,108,102,95,120,56,54,95,54,52],
+        [45,100,121,110,97,109,105,99,45,108,105,110,107,101,114],[47,108,105,98,54,52,47,108,100,45,108,105,110,117,120,45,120,56,54,45,54,52,46,115,111,46,50],[45,111],[46,115,116,97,103,101],
+        [47,117,115,114,47,108,105,98,54,52,47,99,114,116,49,46,111],[47,117,115,114,47,108,105,98,54,52,47,99,114,116,105,46,111],[102,105,108,101,115,46,111],[45,76,47,117,115,114,47,108,105,98,54,52],[45,108,109],[45,108,99],[47,117,115,114,47,108,105,98,54,52,47,99,114,116,110,46,111]]));
+    return build.accepted(r,[]);
+}
+
+fn object(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability reader capability linker capability protect_file capability link_file
+    effect fs_list authorized_by fs_root effect process_run authorized_by reader effect process_run authorized_by linker
+    effect process_run authorized_by protect_file effect process_run authorized_by link_file
+{
+    if ctx.argv_count != 3 || !objects(ctx.stdin) || fs_list_count() != 1 { return app.failure([65],2); }
+    if fs_entry_kind_at(0) != 0 || fs_entry_name_at(0) != [102,105,108,101,115,46,111] { return app.failure([70],2); }
+    return link(ctx);
+}
+
+fn translations() -> (result:[byte;up_to 1024])
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    if fs_entry_size_at(1) != 910 { return []; }
+    iterate i up_to 15 carrying buf:[byte;1024] = [0;1024] {
+        let pos:u64 = i*64;
+        let n:u64 = select(i == 14,14,64);
+        let block:[byte;up_to 64] = fs_read_bytes_at(1,pos,n);
+        if block.len != n { return []; }
+        next buf = copy_span(buf,pos,block,0,n);
+    }
+    let rows:[byte;up_to 1024] = buf[0..910];
+    if sha.digest_standard(rows) !=
+        [55,227,22,130,193,64,54,98,2,149,192,48,2,118,37,83,122,50,180,183,22,163,95,174,255,68,105,204,218,89,219,8] { return []; }
+    return rows;
+}
+
+fn expand() -> (result:bool)
+    capability unpack effect process_run authorized_by unpack
+{
+    // Bound the decompressor's file size to one byte above the largest
+    // reviewed full.c. Oversized streams cannot reach the compiler.
+    let r:proc.ProcessResult = process_run(build.request([47,117,115,114,47,98,105,110,47,112,114,108,105,109,105,116],[
+        [45,45,102,115,105,122,101,61,51,50,56,49,57,55,50,54],[45,45],[47,117,115,114,47,98,105,110,47,103,122,105,112],[45,100,107],[45,45],[102,117,108,108,46,99,46,103,122]]));
+    return build.accepted(r,[]);
+}
+
+fn compile(adapter:[byte;up_to 1024], row:u64) -> (result:bool)
+    capability compiler effect process_run authorized_by compiler
+{
+    let clang:[byte;up_to 64] = [47,117,115,114,47,98,105,110,47,99,108,97,110,103];
+    let flags:[byte;up_to 64] = [45,68,77,78,67,83,95,80,82,79,70,73,76,69,95,68,73,83,80,65,84,67,72];
+    if row <= 3 {
+        return build.accepted(process_run(build.request(clang,[
+            [45,115,116,100,61,99,49,49],[45,79,49],flags,[45,68,77,78,67,83,95,66,73,78,65,82,89,54,52],[45,73,46],[45,99],adapter,[45,111],[102,105,108,101,115,46,111]])),[]);
+    }
+    if row <= 6 {
+        return build.accepted(process_run(build.request(clang,[
+            [45,115,116,100,61,99,49,49],[45,79,49],flags,[45,73,46],[45,99],adapter,[45,111],[102,105,108,101,115,46,111]])),[]);
+    }
+    return build.accepted(process_run(build.request(clang,[
+        [45,115,116,100,61,99,49,49],[45,79,49],[45,73,46],[45,99],adapter,[45,111],[102,105,108,101,115,46,111]])),[]);
+}
+
+fn rebuild(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability reader capability linker capability protect_file capability link_file capability compiler capability unpack
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+    effect process_run authorized_by reader effect process_run authorized_by linker
+    effect process_run authorized_by protect_file effect process_run authorized_by link_file
+    effect process_run authorized_by compiler effect process_run authorized_by unpack
+{
+    if ctx.argv_count != 4 || !objects(ctx.stdin) || fs_list_count() != 2 { return app.failure([65],2); }
+    if ctx.argv[3].len == 0 || ctx.argv[3][0] != 47 { return app.failure([65],2); }
+    if fs_entry_kind_at(0) != 0 || fs_entry_kind_at(1) != 0 ||
+        fs_entry_name_at(0) != [102,117,108,108,46,99,46,103,122] || fs_entry_name_at(1) != [116,114,97,110,115,108,97,116,105,111,110,115] { return app.failure([70],2); }
+    let rows:[byte;up_to 1024] = translations();
+    if rows.len != 910 { return app.failure([84],2); }
+    if !expand() { return app.failure([71],3); }
+    let row:u64 = lookup(rows,digest(ctx,[102,117,108,108,46,99]));
+    if row == 0 { return app.failure([67],4); }
+    if !compile(ctx.argv[3],row) { return app.failure([66],5); }
+    return link(ctx);
+}

@@ -1,0 +1,40 @@
+mncs 0.19;
+module mncs.compiler.source_export_controls;
+use mncs.std.application.v1 as app;
+use mncs.compiler.source_export as source;
+
+fn check(rows:[byte;up_to 1024]) -> (result:bool) {
+    iterate i up_to 14 carrying pos:u64 = 0 {
+        if pos == rows.len { return true; }
+        if pos+65 > rows.len || rows[pos+64] != 10 { return false; }
+        let key:[byte;up_to 64] = rows[pos..pos+64];
+        if source.lookup(rows,key) != i+1 { return false; }
+        if source.lookup(rows,key[1..64]) != 0 { return false; }
+        let blank:[byte;64] = [0;64];
+        let bad:[byte;64] = replace(copy_span(blank,0,key,0,64),63,0);
+        if source.lookup(rows,bad) != 0 { return false; }
+        next pos = pos+65;
+    }
+    return rows.len == 910;
+}
+
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    if ctx.argv_count != 0 || ctx.stdin.len != 0 || fs_list_count() != 2 { return app.failure([65],2); }
+    if fs_entry_size_at(0) != 845 { return app.failure([83],2); }
+    iterate i up_to 14 carrying buf:[byte;1024] = [0;1024] {
+        let pos:u64 = i*64;
+        let n:u64 = select(i == 13,13,64);
+        let chunk:[byte;up_to 64] = fs_read_bytes_at(0,pos,n);
+        if chunk.len != n { return app.failure([82],2); }
+        next buf = copy_span(buf,pos,chunk,0,n);
+    }
+    let objects:[byte;up_to 1024] = buf[0..845];
+    let changed:[byte;1024] = replace(buf,0,0);
+    if !source.objects(objects) || source.objects(changed[0..845]) || source.objects(buf[0..844]) { return app.failure([79],1); }
+    let units:[byte;up_to 1024] = source.translations();
+    if units.len != 910 || !check(units) || !check(objects) { return app.failure([84],1); }
+    if source.lookup(units,objects[0..64]) != 0 || source.lookup(objects,units[0..64]) != 0 { return app.failure([77],1); }
+    return app.success([79,75,10]);
+}
