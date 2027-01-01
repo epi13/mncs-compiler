@@ -111,3 +111,119 @@ test cursor_and_unterminated_comment() -> (result: TestResult) {
         eof.kind == 0 && eof.start == 4 && eof.end == 4 && eof.diagnostic == 0 &&
         bad.kind == 0 && bad.start == 4 && bad.end == 4 && bad.diagnostic == 4, 12405));
 }
+
+// Aggregate regression for the original 31,188-byte Stage-0 comparison.
+// Use wire codes here so the fixture order stays independent of the lexer.
+fn seam_order() -> (result: [u64; 30]) {
+    return [10,16,17,27,34,35,38,11,13,24,29,12,15,36,14,
+            28,18,21,33,19,20,31,22,23,25,26,30,32,37,39];
+}
+
+record TailPage { data: [byte; 1024], used: u64 }
+
+fn identifiers(last: [byte; up_to 13]) -> (result: TailPage) {
+    let words: [[byte; up_to 13]; 30] = vocabulary();
+    let order: [u64; 30] = seam_order();
+    let pad: [byte; 1024] = [32; 1024];
+    let suffix: [byte; 1024] = copy_span(pad, 0, last, 1, last.len - 1);
+    iterate i up_to 60 carrying page: TailPage = TailPage { data: suffix, used: last.len - 1 } {
+        let word: [byte; up_to 13] = words[order[i % 30] - 10];
+        let start: u64 = page.used + 1;
+        let body: [byte; 1024] = copy_span(page.data, start + select(i < 30, 0, 1), word, 0, word.len);
+        let data: [byte; 1024] = replace(body, start + select(i < 30, word.len, 0), 120 as byte);
+        next page = TailPage { data: data, used: start + word.len + 1 };
+    }
+    return page;
+}
+
+fn keyword_pages() -> (result: [[byte; up_to 1024]; up_to 64]) {
+    let words: [[byte; up_to 13]; 30] = vocabulary();
+    let order: [u64; 30] = seam_order();
+    let pad: [byte; 1024] = [32; 1024];
+    let blank: [byte; up_to 1024] = pad[0..1024];
+    iterate i up_to 30 carrying pages: [[byte; up_to 1024]; 31] = [blank; 31] {
+        let word: [byte; up_to 13] = words[order[i] - 10];
+        let prev: [byte; up_to 13] = words[order[(i + 29) % 30] - 10];
+        let base: [byte; 1024] = copy_span(pad, 0, prev, 1, select(i == 0, 0, prev.len - 1));
+        let left: [byte; 1024] = replace(base, 1023, word[0]);
+        next pages = replace(pages, i, left[0..1024]);
+    }
+    let tail: TailPage = identifiers(words[order[29] - 10]);
+    let complete: [[byte; up_to 1024]; 31] = replace(pages, 30, tail.data[0..tail.used]);
+    return complete[0..31];
+}
+
+fn matches_token(tokens: lex.TokenList, code: u64, start: u64, end: u64) -> (result: bool) {
+    return match tokens {
+        TNil => false,
+        TCons { head: h, tail: t } => h.kind == code && h.start == start && h.end == end && h.diagnostic == 0
+    };
+}
+
+fn remaining(tokens: lex.TokenList) -> (result: lex.TokenList) {
+    return match tokens { TNil => tokens, TCons { head: h, tail: t } => t };
+}
+
+record Stream { tokens: lex.TokenList, cursor: u64 }
+
+fn full_replay() -> (result: bool) {
+    let pages: [[byte; up_to 1024]; up_to 64] = keyword_pages();
+    if pages.len != 31 || pages[30].len != 468 { return false; }
+    let batch: lex.BatchResult = lex.lex_tokens_from<64,1024>(pages, 1024, 31188, 0);
+    if !batch.eof || batch.next != 31188 || batch.count != 181 { return false; }
+    let words: [[byte; up_to 13]; 30] = vocabulary();
+    let order: [u64; 30] = seam_order();
+    iterate i up_to 90 carrying st: Stream = Stream { tokens: batch.tokens, cursor: 0 } {
+        let code: u64 = order[i % 30];
+        let start: u64 = select(i < 30, (i + 1) * 1024 - 1, st.cursor + 1);
+        let end: u64 = start + words[code - 10].len + select(i < 30, 0, 1);
+        if !matches_token(st.tokens, 1, st.cursor, start) { return false; }
+        let body: lex.TokenList = remaining(st.tokens);
+        if !matches_token(body, select(i < 30, code, 4), start, end) { return false; }
+        next st = Stream { tokens: remaining(body), cursor: end };
+    }
+    if st.cursor != 31188 || !matches_token(st.tokens, 0, 31188, 31188) { return false; }
+    return match remaining(st.tokens) { TNil => true, TCons { head: h, tail: t } => false };
+}
+
+// The complete stream requires a larger budget. Also exercise every
+// boundary in the default test route, ending each window at a token edge.
+fn seam_window(first: u64, stop: u64) -> (result: bool) {
+    let words: [[byte; up_to 13]; 30] = vocabulary();
+    let order: [u64; 30] = seam_order();
+    let pages: [[byte; up_to 1024]; up_to 64] = keyword_pages();
+    let prior: u64 = words[order[(first + 29) % 30] - 10].len;
+    let start: u64 = select(first == 0, 0, first * 1024 + prior - 1);
+    let limit: u64 = stop * 1024 - 1 + words[order[stop - 1] - 10].len;
+    let batch: lex.BatchResult = lex.lex_tokens_from<64,1024>(pages, 1024, limit, start);
+    if !batch.eof || batch.next != limit || batch.count != 2 * (stop - first) + 1 { return false; }
+    iterate i up_to 6 carrying st: Stream = Stream { tokens: batch.tokens, cursor: start } {
+        let code: u64 = order[first + i];
+        let off: u64 = (first + i + 1) * 1024 - 1;
+        let end: u64 = off + words[code - 10].len;
+        let body: lex.TokenList = remaining(st.tokens);
+        if !matches_token(st.tokens, 1, st.cursor, off) || !matches_token(body, code, off, end) { return false; }
+        next st = Stream { tokens: remaining(body), cursor: end };
+    }
+    return st.cursor == limit && matches_token(st.tokens, 0, limit, limit);
+}
+
+test first_seams() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, seam_window(0, 6), 12406));
+}
+
+test second_seams() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, seam_window(6, 12), 12407));
+}
+
+test third_seams() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, seam_window(12, 18), 12408));
+}
+
+test fourth_seams() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, seam_window(18, 24), 12409));
+}
+
+test last_seams() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, seam_window(24, 30), 12410));
+}
