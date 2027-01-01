@@ -1,5 +1,7 @@
 # Generation 10 native compiler
 
+See [native sealing, packaging and host retirements](../evidence/convergence/wave/README.md) for the 9/9 result, compiler-scale envelope, C11 reproduction and remaining dependencies.
+
 See the [directional comparison successor](../evidence/convergence/successor/README.md) for the isolated corrected producer, three-stage proof and owner review.
 
 See the [integrated succession ledger](../evidence/convergence/integrated/README.md)
