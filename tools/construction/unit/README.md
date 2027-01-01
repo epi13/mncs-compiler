@@ -1,6 +1,6 @@
 # Construct the checkout compiler from lowered C11 groups
 
-Use this application for the reviewed four-input compiler entry from the Gen 10 comparison successor. It replaces the final Python driver and translation-unit builder on this path. It requires independently lowered groups, the admitted compiler.json and proof.json. The existing module, codec and statement helpers still produce the lowering inputs. Do not treat the application as an arbitrary SSA backend.
+Use this application for the reviewed four-input compiler entry from the Gen 10 comparison successor. It replaces the final Python driver and translation-unit builder on this path. It requires independently lowered groups, the admitted compiler.json and proof.json. The [native group producers](../groups/README.md) supply nine of those inputs from the lowered type definitions and function bodies. Do not treat the application as an arbitrary SSA backend.
 
 ## Handoff
 

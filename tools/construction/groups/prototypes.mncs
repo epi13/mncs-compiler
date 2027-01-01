@@ -1,0 +1,102 @@
+mncs 0.19;
+module mncs.compiler.c11_prototypes;
+use mncs.std.application.v1 as app;
+
+// A column-zero function close, then the empty line preceding "static".
+// Each possible boundary has a newline or closing brace at exactly one
+// four-byte probe. Check the complete delimiter only for matching probes.
+fn boundary(b: [byte;up_to 64], i: u64) -> (result: u64) {
+    let end: [byte;4] = [10,125,10,10];
+    if b[i-3..i+1] == end { return i+1; }
+    if b[i-2..i+2] == end { return i+2; }
+    if b[i-1..i+3] == end { return i+3; }
+    if b[i..i+4] == end { return i+4; }
+    return 0;
+}
+fn scan(b: [byte;up_to 64]) -> (result: u64) {
+    if b[3] == 125 || b[3] == 10 { let p: u64 = boundary(b,3); if p != 0 { return p; } }
+    if b[7] == 125 || b[7] == 10 { let p: u64 = boundary(b,7); if p != 0 { return p; } }
+    if b[11] == 125 || b[11] == 10 { let p: u64 = boundary(b,11); if p != 0 { return p; } }
+    if b[15] == 125 || b[15] == 10 { let p: u64 = boundary(b,15); if p != 0 { return p; } }
+    if b[19] == 125 || b[19] == 10 { let p: u64 = boundary(b,19); if p != 0 { return p; } }
+    if b[23] == 125 || b[23] == 10 { let p: u64 = boundary(b,23); if p != 0 { return p; } }
+    if b[27] == 125 || b[27] == 10 { let p: u64 = boundary(b,27); if p != 0 { return p; } }
+    if b[31] == 125 || b[31] == 10 { let p: u64 = boundary(b,31); if p != 0 { return p; } }
+    if b[35] == 125 || b[35] == 10 { let p: u64 = boundary(b,35); if p != 0 { return p; } }
+    if b[39] == 125 || b[39] == 10 { let p: u64 = boundary(b,39); if p != 0 { return p; } }
+    if b[43] == 125 || b[43] == 10 { let p: u64 = boundary(b,43); if p != 0 { return p; } }
+    if b[47] == 125 || b[47] == 10 { let p: u64 = boundary(b,47); if p != 0 { return p; } }
+    if b[51] == 125 || b[51] == 10 { let p: u64 = boundary(b,51); if p != 0 { return p; } }
+    if b[55] == 125 || b[55] == 10 { let p: u64 = boundary(b,55); if p != 0 { return p; } }
+    if b[59] == 125 || b[59] == 10 { let p: u64 = boundary(b,59); if p != 0 { return p; } }
+    return 0;
+}
+fn emit(dst: u64,raw: [byte;512],end: u64) -> (result: bool) capability fs_root effect fs_write authorized_by fs_root {
+    iterate k up_to 8 carrying at: u64 = 0 {
+        let size: u64 = select(end-1-at < 64,end-1-at,64);
+        let part: [byte;up_to 64] = raw[at..at+size];
+        if fs_append_bytes_at(dst,part) != size { return false; }
+        if at+size == end-1 { return true; }
+        next at = at+size;
+    }
+    return false;
+}
+fn prototype(src: u64,dst: u64,start: u64) -> (result: bool)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    let blank: [byte;512] = [0;512];
+    iterate i up_to 8 carrying data: [byte;512] = blank {
+        let page: [byte;up_to 64] = fs_read_bytes_at(src,start+i*64,64);
+        if page.len != 64 { return false; }
+        let block: [byte;512] = copy_span(data,i*64,page,0,64);
+        iterate j over page carrying done: bool = true {
+            if page[j] == 10 {
+                let end: u64 = i*64+j;
+                if end < 10 { return false; }
+                if block[0..7] != [115,116,97,116,105,99,32] || block[end-3..end] != [41,32,123] { return false; }
+                let raw: [byte;512] = replace(block,end-2,59);
+                let lf: [byte;up_to 64] = [10,10];
+                if start != 0 {
+                    if fs_append_bytes_at(dst,lf) != 2 { return false; }
+                }
+                return emit(dst,raw,end);
+            }
+            next done = done;
+        }
+        next data = block;
+    }
+    return false;
+}
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability fs_root capability inputs
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect host_read authorized_by inputs
+{
+    let grants: [byte;up_to 4096] = host_read();
+    if grants != [55,201,144,57,167,170,135,136,66,19,168,246,31,74,49,58,141,86,156,146,29,114,6,71,220,80,36,144,117,96,89,189] { return app.failure([73],1); }
+    if fs_list_count() != 1 || ctx.argv_count != 0 { return app.failure([65],2); }
+    if fs_entry_name_at(0) != [112,53] || fs_entry_kind_at(0) != 0 || fs_entry_size_at(0) != 31517517 { return app.failure([70],3); }
+    let name: [byte;up_to 64] = [112,51];
+    let blank: [byte;up_to 64] = [];
+    let dst: u64 = fs_create_file(name,blank);
+    let src: u64 = select(dst == 0,1,0);
+    if !prototype(src,dst,0) { return app.failure([80],4); }
+    iterate i up_to 514 carrying count: u64 = 1 {
+        iterate j up_to 1024 carrying n: u64 = count {
+            let pos: u64 = (i*1024+j)*60;
+            if pos+64 > 31517517 {
+                if n != 3169 { return app.failure([78],6); }
+                return app.success([79,75]);
+            }
+            let b: [byte;up_to 64] = fs_read_bytes_at(src,pos,64);
+            if b.len != 64 { return app.failure([66],7); }
+            let off: u64 = scan(b);
+            if off > 0 {
+                if !prototype(src,dst,pos+off) { return app.failure([80],5); }
+            }
+            next n = n+select(off > 0,1,0);
+        }
+        next count = n;
+    }
+    return app.failure([84],8);
+}

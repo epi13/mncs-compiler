@@ -1,0 +1,308 @@
+mncs 0.19;
+module mncs.compiler.c11_groups;
+use mncs.std.application.v1 as app;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.c11_types.v1 as types;
+use mncs.compiler.c11_render.v1 as render;
+use mncs.compiler.c11_codec_visit.v1 as visit;
+
+// The reviewed entry occupies type IDs 0..37. Scalars are interned once.
+// Separate arenas keep field, variant and payload siblings contiguous.
+record Schema {
+    rows: [visit.Node;512], names: [[byte;up_to 64];512],
+    boxed: [bool;1024], owner: u64, next_field: u64, next_value: u64,
+    cursor: u64, done: bool
+}
+fn node(kind: [byte;up_to 24]) -> (result: visit.Node) {
+    return visit.Node {kind:kind,base:0,count:0,target:0,boxed:false,published:false};
+}
+fn empty() -> (result: Schema) {
+    let blank: [byte;up_to 64] = [];
+    let rows: [visit.Node;512] = [node([]);512];
+    let u: visit.Node = node([117,110,115,105,103,110,101,100]);
+    let b: visit.Node = node([98,111,111,108]);
+    let octet: visit.Node = node([98,121,116,101]);
+    let names: [[byte;up_to 64];512] = [blank;512];
+    let ct: [byte;up_to 64] = [117,105,110,116,54,52,95,116];
+    return Schema {rows:replace(replace(replace(rows,38,u),39,b),40,octet),names:replace(names,38,ct),
+        boxed:[false;1024],owner:0,next_field:41,next_value:384,cursor:0,done:false};
+}
+fn type_id(name: [byte;up_to 64]) -> (result: u64) {
+    if name == [98,111,111,108] { return 39; }
+    if name == [117,105,110,116,56,95,116] { return 40; }
+    if name == [117,105,110,116,54,52,95,116] { return 38; }
+    let start: u64 = 9;
+    iterate i up_to 4 carrying n: u64 = 0 {
+        if start+i >= name.len { return n; }
+        let c: byte = name[start+i];
+        if c < 48 || c > 57 { return n; }
+        next n = n*10+(c as u64)-48;
+    }
+    return n;
+}
+fn stop(data: [byte;up_to 64], start: u64, delim: byte) -> (result: u64) {
+    iterate i over data carrying end: u64 = data.len {
+        if i >= start && data[i] == delim { return i; }
+        next end = end;
+    }
+    return end;
+}
+fn header(s: Schema, line: [byte;up_to 64]) -> (result: Schema) {
+    let ptr: bool = line[0] == 115;
+    let start: u64 = select(ptr,7,15);
+    let name: [byte;up_to 64] = line[start..line.len-2];
+    let id: u64 = type_id(name);
+    let found: Schema = Schema {..s,owner:id,boxed:replace(s.boxed,id,ptr)};
+    if id > 37 { return found; }
+    let kind: [byte;up_to 24] = select(name[5] == 114,[114,101,99,111,114,100],
+        select(name[5] == 115,[115,101,113,117,101,110,99,101],[102,105,110,105,116,101]));
+    let row: visit.Node = visit.Node {..node(kind),boxed:ptr,base:s.next_field};
+    return Schema {..found,rows:replace(s.rows,id,row),names:replace(s.names,id,name)};
+}
+fn member(s: Schema, line: [byte;up_to 64]) -> (result: Schema) {
+    let id: u64 = s.owner;
+    if id > 37 || line[0] != 32 { return s; }
+    let row: visit.Node = s.rows[id];
+    if line[4] == 99 {
+        let ct: [byte;up_to 64] = line[10..line.len-7];
+        return Schema {..s,rows:replace(s.rows,id,visit.Node {..row,target:type_id(ct)}),names:replace(s.names,id,ct)};
+    }
+    if line[4] == 32 {
+        if line[8] == 115 {
+            let v: visit.Node = visit.Node {..node([118,97,114,105,97,110,116]),base:s.next_value};
+            let parent: visit.Node = visit.Node {..row,count:row.count+1};
+            return Schema {..s,rows:replace(replace(s.rows,id,parent),s.next_field,v),next_field:s.next_field+1};
+        }
+        if line[8] == 125 {
+            let d: [byte;up_to 64] = line[12..line.len-1];
+            return Schema {..s,names:replace(s.names,s.next_field-1,d)};
+        }
+    }
+    let payload: bool = line[4] == 32;
+    let pos: u64 = select(payload,12,4);
+    let at: u64 = stop(line,pos,32);
+    if at+3 >= line.len { return s; }
+    if line[at+1] != 102 { return s; }
+    let field: [byte;up_to 64] = line[at+3..line.len-1];
+    let key: u64 = select(payload,s.next_field-1,id);
+    let parent: visit.Node = visit.Node {..s.rows[key],count:s.rows[key].count+1};
+    let kind: [byte;up_to 24] = select(payload,[112,97,121,108,111,97,100],[102,105,101,108,100]);
+    let edge: visit.Node = visit.Node {..node(kind),target:type_id(line[pos..at])};
+    let idx: u64 = select(payload,s.next_value,s.next_field);
+    return Schema {..s,rows:replace(replace(s.rows,key,parent),idx,edge),names:replace(s.names,idx,field),
+        next_value:s.next_value+select(payload,1,0),next_field:s.next_field+select(payload,0,1)};
+}
+fn row_step(s: Schema, data: [byte;up_to 64], lf: u64) -> (result: Schema) {
+    let after: Schema = Schema {..s,cursor:s.cursor+lf+1};
+    if s.cursor == 0 || data[0] == 30 { return header(after,data[select(s.cursor == 0,0,1)..lf]); }
+    return member(after,data[0..lf]);
+}
+fn schema() -> (result: Schema)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    iterate page up_to 8 carrying state: Schema = empty() {
+        iterate k up_to 1024 carrying s: Schema = state {
+            if s.cursor == 164626 { return Schema {..s,done:true}; }
+            let size: u64 = select(s.cursor+64 > 164626,164626-s.cursor,64);
+            let data: [byte;up_to 64] = fs_read_bytes_at(0,s.cursor,size);
+            let lf: u64 = stop(data,0,10);
+            if lf == 0 || lf == data.len { return s; }
+            next s = row_step(s,data,lf);
+        }
+        next state = s;
+    }
+    return state;
+}
+fn append(dst: u64, bytes: [byte;up_to 2048]) -> (result: bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    iterate i up_to 32 carrying pos: u64 = 0 {
+        if pos >= bytes.len { return true; }
+        let n: u64 = select(bytes.len-pos < 64,bytes.len-pos,64);
+        let part: [byte;up_to 64] = bytes[pos..pos+n];
+        if fs_append_bytes_at(dst,part) != n { return false; }
+        next pos = pos+n;
+    }
+    return true;
+}
+fn bind(text: [byte;up_to 1024], bindings: [render.Span;up_to 16]) -> (result: [byte;up_to 2048]) {
+    return render.render(render.Statement {part:7,text:text,indent:false,bindings:bindings,
+        spans:[],items:[],moves:[],out:[],ty:[],a:[],b:[]});
+}
+fn small(text: [byte;up_to 2048]) -> (result: [byte;up_to 256]) {
+    if text.len == 0 || text.len > 257 { return []; }
+    return text[0..text.len-1];
+}
+fn number(i: u64) -> (result: [byte;up_to 256]) {
+    let num: [byte;up_to 1024] = w.finish(w.put_u64(w.open(),i));
+    return num[0..num.len];
+}
+fn forward(s: Schema) -> (result: bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    let output: [byte;up_to 64] = [112,48];
+    let blank: [byte;up_to 64] = [];
+    let dst: u64 = fs_create_file(output,blank);
+    let cat: types.Catalogue = types.catalogue();
+    iterate i over s.boxed carrying count: u64 = 0 {
+        if s.boxed[i] {
+            let name: [byte;up_to 256] = small(bind(cat.forms[1].text,[render.Span {key:[105],text:number(i)}]));
+            let tag: render.Span = render.Span {key:[110,97,109,101],text:name};
+            let ptr: [byte;up_to 256] = small(bind(cat.forms[3].text,[tag]));
+            let line: [byte;up_to 256] = small(bind(cat.forms[4].text,[tag,render.Span {key:[112,116,114],text:ptr}]));
+            if count > 0 {
+                if !append(dst,[10,10]) { return false; }
+            }
+            if line.len == 0 { return false; }
+            if !append(dst,line) { return false; }
+        }
+        next count = count+select(s.boxed[i],1,0);
+    }
+    return count == 106;
+}
+
+// A helper opens in discovery order and closes in dependency order.
+// Keep suspended bodies separate, including across visitor page breaks.
+record Body { lines: [[byte;up_to 256];256], size: u64, start: u64, bad: bool }
+record Slot { text: [byte;up_to 256], index: u64 }
+record Emit {
+    bodies: [Body;39], slots: [Slot;32], rows: [visit.Node;512],
+    protos: u64, closed: u64, bad: bool, frames: [visit.Frame;up_to 256]
+}
+record Lines { body: Body, pos: u64 }
+fn lines(b: Body, raw: [byte;up_to 2048], margin: u64) -> (result: Body) {
+    if raw.len == 0 { return Body {..b,bad:true}; }
+    iterate i over raw carrying s: Lines = Lines {body:b,pos:0} {
+        let end: bool = raw[i] == 10;
+        let n: u64 = select(end,i-s.pos,0);
+        if margin+n > 256 || s.body.size >= 256 { return Body {..b,bad:true}; }
+        let blank: [byte;256] = [32;256];
+        let text: [byte;256] = copy_span(blank,margin,raw,s.pos,n);
+        let line: [byte;up_to 256] = text[0..margin+n];
+        let added: Body = Body {..s.body,lines:replace(s.body.lines,s.body.size,line),size:s.body.size+1};
+        next s = Lines {body:select(end,added,s.body),pos:select(end,i+1,s.pos)};
+    }
+    return s.body;
+}
+fn flush(dst: u64, b: Body, prior: u64) -> (result: bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    if b.bad || b.size == 0 { return false; }
+    if prior > 0 {
+        if !append(dst,[10,10]) { return false; }
+    }
+    let data: [[byte;up_to 256];up_to 256] = b.lines[0..b.size];
+    iterate i over data carrying done: bool = true {
+        if i > 0 {
+            if !append(dst,[10]) { return false; }
+        }
+        if !append(dst,data[i]) { return false; }
+        next done = done;
+    }
+    return done;
+}
+fn event(s: Emit, names: [[byte;up_to 64];512], e: visit.Event, proto: u64, helpers: u64) -> (result: Emit)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    let c: visit.Context = e.context;
+    let b: Body = s.bodies[c.body];
+    let bad: Emit = Emit {..s,bad:true};
+    if e.op == 7 {
+        if !flush(helpers,b,s.closed) { return bad; }
+        return Emit {..s,closed:s.closed+1};
+    }
+    let slot: Slot = s.slots[c.slot];
+    let x: render.Span = render.Span {key:[120],text:slot.text};
+    let box: bool = s.rows[c.owner].boxed;
+    let tag: render.Span = render.Span {key:[115],text:names[c.owner]};
+    let helper: [byte;up_to 256] = small(bind([109,110,99,115,95,112,114,105,110,116,95,123,115,125],[tag]));
+    let base: [byte;up_to 256] = select(box,[118,97,108,45,62],small(bind([40,123,120,125,41,46],[x])));
+    let ct: [byte;up_to 256] = select(box,small(bind([123,115,125,95,112,116,114],[tag])),names[c.owner]);
+    let vars: [render.Span;9] = [x,tag,render.Span {key:[105],text:number(slot.index)},
+        render.Span {key:[98,97,115,101],text:base},render.Span {key:[99,116],text:ct},
+        render.Span {key:[104,101,108,112,101,114],text:helper},render.Span {key:[100],text:names[c.variant]},
+        render.Span {key:[102,105,101,108,100],text:names[c.field]},render.Span {key:[99,104,105,108,100],text:[]}];
+    if e.op == 2 {
+        let child: Slot = Slot {text:small(bind(e.text,vars)),index:b.start+b.size};
+        if child.text.len == 0 { return bad; }
+        return Emit {..s,slots:replace(s.slots,c.slot+1,child)};
+    }
+    let extra: [byte;up_to 256] = small(bind(e.auxiliary,vars));
+    let args: [render.Span;up_to 16] = replace(vars,8,render.Span {key:[99,104,105,108,100],text:extra});
+    let updated: Body = lines(b,bind(e.text,args),c.margin+select(c.absolute,0,4));
+    if updated.bad { return bad; }
+    let out: Emit = Emit {..s,bodies:replace(s.bodies,c.body,updated)};
+    if e.op == 6 {
+        if s.protos > 0 {
+            if !append(proto,[10,10]) { return bad; }
+        }
+        if extra.len == 0 { return bad; }
+        if !append(proto,extra) { return bad; }
+        let published: visit.Node = visit.Node {..s.rows[c.owner],published:true};
+        let local: Slot = Slot {..slot,index:updated.size};
+        return Emit {..out,protos:s.protos+1,slots:replace(s.slots,c.slot,local),rows:replace(s.rows,c.owner,published)};
+    }
+    return out;
+}
+fn codec(schema_data: Schema, id: u64, x: [byte;up_to 256], start: u64, read: bool, dst: u64, proto: u64, helpers: u64) -> (result: u64)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    let blank: [byte;up_to 256] = [];
+    let b: Body = Body {lines:[blank;256],size:0,start:0,bad:false};
+    let bodies: [Body;39] = [b;39];
+    let slot: Slot = Slot {text:x,index:start};
+    let init: Emit = Emit {bodies:replace(bodies,0,Body {..b,start:start}),slots:[slot;32],rows:schema_data.rows,
+        protos:0,closed:0,bad:false,frames:[visit.root(id,read)]};
+    iterate p up_to 64 carrying state: Emit = init {
+        let page: visit.Page = visit.emit([state.rows],state.frames);
+        if page.error { return 0; }
+        iterate i over page.events carrying s: Emit = state {
+            if s.bad { return 0; }
+            next s = event(s,schema_data.names,page.events[i],proto,helpers);
+        }
+        if s.bad { return 0; }
+        if page.frames.len == 0 {
+            if s.closed != s.protos || s.closed != select(read,0,14) { return 0; }
+            if !flush(dst,s.bodies[0],0) { return 0; }
+            return start+s.bodies[0].size;
+        }
+        next state = Emit {..s,frames:page.frames};
+    }
+    return 0;
+}
+fn create(name: [byte;up_to 64]) -> (result: u64)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    let blank: [byte;up_to 64] = [];
+    return fs_create_file(name,blank);
+}
+fn codecs(s: Schema) -> (result: bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    let proto: u64 = create([112,50]);
+    let helpers: u64 = create([112,52]);
+    let args: [u64;4] = [3,4,38,5];
+    iterate i over args carrying start: u64 = 19 {
+        let dst: u64 = create([114,(48+i) as byte]);
+        let end: u64 = codec(s,args[i],[97,95,(48+i) as byte],start,true,dst,proto,helpers);
+        if end == 0 { return false; }
+        next start = end+1;
+    }
+    let out: u64 = create([115,48]);
+    return codec(s,37,[114,101,115],start+1,false,out,proto,helpers) != 0;
+}
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability fs_root capability inputs
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect host_read authorized_by inputs
+{
+    let grants: [byte;up_to 4096] = host_read();
+    if grants != [4,137,228,39,106,235,163,231,79,38,142,83,104,184,89,224,45,201,229,152,86,232,236,20,197,4,186,153,7,8,113,88] { return app.failure([73],1); }
+    if fs_list_count() != 1 || ctx.argv_count != 0 { return app.failure([65],2); }
+    if fs_entry_name_at(0) != [112,49] || fs_entry_kind_at(0) != 0 || fs_entry_size_at(0) != 164626 { return app.failure([70],3); }
+    let s: Schema = schema();
+    if !s.done { return app.failure([83],4); }
+    if !forward(s) { return app.failure([80],5); }
+    if !codecs(s) { return app.failure([67],6); }
+    return app.success([79,75]);
+}
