@@ -1,0 +1,161 @@
+mncs 0.19;
+module mncs.compiler.tests.provider_retention;
+use mncs.compiler.decl.v1 as decl;
+use mncs.compiler.project.v1 as project;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+// mncs 0.18; module demo.dep; record Value { value: u64 }
+// fn id(x: Value) -> (r: Value) { let copy: Value = x; return copy; }
+fn provider(many: bool, malformed: bool) -> (result: [byte; up_to 1024]) {
+    let head: [byte; up_to 128] = [
+        109,110,99,115,32,48,46,49,56,59,32,109,111,100,117,108,101,32,100,101,109,111,46,100,101,112,59,32,
+        114,101,99,111,114,100,32,86,97,108,117,101,32,123,32,118,97,108,117,101,58,32,117,54,52,32,125,32,
+        102,110,32,105,100,40,120,58,32,86,97,108,117,101,41,32,45,62,32,40,114,58,32,86,97,108,117,101,41,32,123,32
+    ];
+    let blank: [byte; 1024] = [32; 1024];
+    let base: [byte; 1024] = copy_span(blank, 0, head, 0, head.len);
+    let one: [byte; up_to 40] = [108,101,116,32,99,111,112,121,58,32,86,97,108,117,101,32,61,32,120,59,32,114,101,116,117,114,110,32,99,111,112,121,59,32,125];
+    if !many {
+        let good: [byte; 1024] = copy_span(base, head.len, one, 0, one.len);
+        if !malformed { return good[0..head.len + one.len]; }
+        let bad: [byte; up_to 16] = [59,32,114,101,116,117,114,110,32,120,59,32,125];
+        let data: [byte; 1024] = copy_span(good, 106, bad, 0, bad.len);
+        return data[0..106 + bad.len];
+    }
+    let binding: [byte; up_to 32] = [108,101,116,32,99,111,112,121,48,58,32,86,97,108,117,101,32,61,32,120,59,32];
+    iterate i up_to 8 carrying buf: [byte; 1024] = base {
+        let start: u64 = head.len + i * binding.len;
+        let data: [byte; 1024] = copy_span(buf, start, binding, 0, binding.len);
+        next buf = replace(data, start + 8, (48 + i) as byte);
+    }
+    let ret: [byte; up_to 16] = [114,101,116,117,114,110,32,99,111,112,121,55,59,32,125];
+    let end: u64 = head.len + 8 * binding.len;
+    let good: [byte; 1024] = copy_span(buf, end, ret, 0, ret.len);
+    if !malformed { return good[0..end + ret.len]; }
+    let bad: [byte; 1024] = copy_span(good, 107, good, 108, end + ret.len - 108);
+    return bad[0..end + ret.len - 1];
+}
+
+test malformed_project() -> (result: TestResult) {
+    let src: [byte; up_to 1024] = provider(true, true);
+    let unit: decl.Unit = project.parse_project_unit<1024,1024>([src],1024,src.len,0,1,true);
+    return from_assertion(equals_bool(true, !unit.ok && unit.err_start == 107 && unit.err_end == 108, 12501));
+}
+
+fn single_field(fields: decl.FieldList, name: u64, width: u64, ty: u64, end: u64, kind: u64) -> (result: bool) {
+    return match fields {
+        FNil => false,
+        FCons { head: h, tail: t } => h.name_start == name && h.name_end == name + width &&
+            h.type_start == ty && h.type_end == end && h.type_kind == kind && decl.field_list_empty(t)
+    };
+}
+
+fn body_count(body: decl.FnBody, count: u64) -> (result: bool) {
+    if body.has_ret != (count != 0) { return false; }
+    iterate i up_to 8 carrying rest: decl.StmtList = body.body {
+        if decl.stmt_list_empty(rest) { return count == i; }
+        next rest = match rest { SNil => rest, SCons { head: h, tail: t } => t };
+    }
+    return count == 8 && decl.stmt_list_empty(rest);
+}
+
+fn exact_function(f: decl.FnDecl, size: u64, count: u64) -> (result: bool) {
+    let s: decl.FnSig = f.sig;
+    return f.ok && f.fn_start == 56 && f.fn_end == size && s.name_start == 59 && s.name_end == 61 &&
+        decl.generic_list_empty(s.generics) && decl.clause_list_empty(s.contracts) &&
+        decl.effect_list_empty(s.effects) && decl.cap_list_empty(s.capabilities) &&
+        single_field(s.params, 62, 1, 65, 70, 5) && single_field(s.results, 76, 1, 79, 84, 5) &&
+        body_count(f.body, count);
+}
+
+fn retained(unit: decl.Unit, size: u64, count: u64) -> (result: bool) {
+    if !unit.ok { return false; }
+    return match unit.fns {
+        DNil => false,
+        DCons { head: h, tail: t } => decl.declared_fn_list_empty(t) && exact_function(h, size, count)
+    };
+}
+
+test declaration_retention() -> (result: TestResult) {
+    let src: [byte; up_to 1024] = provider(false, false);
+    let full: decl.Unit = decl.parse_unit<1024,1024>([src],1024,src.len);
+    let sig: decl.Unit = decl.parse_unit_signatures<1024,1024>([src],1024,src.len);
+    return from_assertion(equals_bool(true, full.err_start == sig.err_start && full.err_end == sig.err_end &&
+        retained(full, src.len, 1) && retained(sig, src.len, 0), 12502));
+}
+
+test malformed_declaration() -> (result: TestResult) {
+    let src: [byte; up_to 1024] = provider(false, true);
+    let full: decl.Unit = decl.parse_unit<1024,1024>([src],1024,src.len);
+    let sig: decl.Unit = decl.parse_unit_signatures<1024,1024>([src],1024,src.len);
+    return from_assertion(equals_bool(true, !full.ok && !sig.ok && full.err_start == 106 &&
+        full.err_end == 107 && sig.err_start == 106 && sig.err_end == 107, 12503));
+}
+
+fn mode(index: u64, target_only: bool, count: u64) -> (result: bool) {
+    let src: [byte; up_to 1024] = provider(true, false);
+    let unit: decl.Unit = project.parse_project_unit<1024,1024>([src],1024,src.len,index,1,target_only);
+    return retained(unit, src.len, count);
+}
+
+test provider_signatures() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, mode(0, true, 0), 12504));
+}
+
+test target_body() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, mode(1, true, 8), 12505));
+}
+
+test whole_project_body() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, mode(0, false, 8), 12506));
+}
+
+// Parse 64 unit variants followed by a payload across the old fast-path limit.
+fn enum_source(valid: bool) -> (result: [byte; up_to 1024]) {
+    let head: [byte; up_to 32] = [109,110,99,115,32,48,46,49,56,59,32,109,111,100,117,108,101,32,116,59,32,101,110,117,109,32,69,32,123,32];
+    let blank: [byte; 1024] = [32; 1024];
+    let base: [byte; 1024] = copy_span(blank, 0, head, 0, head.len);
+    iterate i up_to 64 carrying buf: [byte; 1024] = base {
+        let token: [byte; 6] = [86,48,(48 + i / 10) as byte,(48 + i % 10) as byte,44,32];
+        next buf = copy_span(buf, head.len + i * 6, token, 0, 6);
+    }
+    let end: [byte; up_to 32] = [86,48,54,52,32,123,32,118,97,108,117,101,58,32,117,54,52,32,125,32,125];
+    let complete: [byte; 1024] = copy_span(buf, 414, end, 0, end.len);
+    if valid { return complete[0..435]; }
+    let bad: [byte; 1024] = copy_span(complete, 428, end, 18, 3);
+    return bad[0..431];
+}
+
+fn variants(list: decl.VariantList) -> (result: bool) {
+    iterate i up_to 65 carrying rest: decl.VariantList = list {
+        let start: u64 = 30 + 6 * i;
+        let ok: bool = match rest {
+            VNil => false,
+            VCons { head: h, tail: t } => h.name_start == start && h.name_end == start + 4 &&
+                ((i < 64 && decl.field_list_empty(h.fields)) ||
+                 (i == 64 && single_field(h.fields, 421, 5, 428, 431, 1)))
+        };
+        if !ok { return false; }
+        next rest = match rest { VNil => rest, VCons { head: h, tail: t } => t };
+    }
+    return decl.variant_list_empty(rest);
+}
+
+test enum_payload() -> (result: TestResult) {
+    let src: [byte; up_to 1024] = enum_source(true);
+    let unit: decl.Unit = decl.parse_unit<1024,1024>([src],1024,src.len);
+    let good: bool = match unit.enums {
+        GNil => false,
+        GCons { head: h, tail: t } => h.name_start == 26 && h.name_end == 27 &&
+            decl.enum_list_empty(t) && variants(h.variants)
+    };
+    return from_assertion(equals_bool(true, unit.ok && good && decl.use_list_empty(unit.uses) &&
+        decl.record_list_empty(unit.records) && decl.declared_fn_list_empty(unit.fns), 12507));
+}
+
+test missing_payload_type() -> (result: TestResult) {
+    let src: [byte; up_to 1024] = enum_source(false);
+    let unit: decl.Unit = decl.parse_unit<1024,1024>([src],1024,src.len);
+    return from_assertion(equals_bool(true, !unit.ok && unit.err_start == 428 && unit.err_end == 429, 12508));
+}

@@ -1,8 +1,28 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 66,
+  "revision": 67,
   "obligations": [
+    {
+      "identity": "mncs-compiler.provider-retention-native",
+      "title": "Provider body retention and enum variant boundaries",
+      "guarantee_domain": "parser_front_end",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": ["mncs:0.2:function:mncs.compiler.decl.v1::parse_unit", "mncs:0.2:function:mncs.compiler.decl.v1::parse_unit_signatures", "mncs:0.2:function:mncs.compiler.project.v1::parse_project_unit"],
+      "invalidation_dependencies": ["tests/provider_retention_tests.mncs", "src/compiler/decl.mncs", "src/compiler/decl_lex.mncs", "src/compiler/project.mncs", "src/compiler/parser.mncs", "src/compiler/lexer.mncs", "src/compiler/source.mncs"],
+      "executor": {
+        "provider": "mncs-test", "kind": "native_first_class_test", "entrypoint": "mncs-test run",
+        "source_paths": ["tests/provider_retention_tests.mncs"], "library_paths": ["src"],
+        "declaration_identities": ["*"], "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": ["repository_fingerprint", "subject_fingerprint"],
+        "definition_fields": ["obligation_identity", "definition_identity"],
+        "execution_fields": ["test_case_identity", "executor_identity", "verifier_identity", "invalidation_identity"]
+      }
+    },
     {
       "identity": "mncs-compiler.artifact-graph-input-native",
       "title": "Bounded JSON DAG input rejects malformed syntax and aliases before exposing bindings",
