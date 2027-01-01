@@ -233,18 +233,32 @@ fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
     effect host_read authorized_by inputs
 {
     let grants: [byte;up_to 4096] = host_read();
-    return verified(ctx,grants);
+    return verified(ctx,grants,false);
 }
 
-fn verified(ctx: app.ApplicationContext, grants: [byte;up_to 4096]) -> (result: app.ApplicationExit)
+fn compile_llvm(c: [byte;up_to 64], elf: [byte;up_to 64]) -> (result: bool)
+    capability compiler effect process_run authorized_by compiler
+{
+    // Clang C11, O0, LLD and compiler-rt. Keep this profile separate from GCC.
+    let child: proc.ProcessResult = process_run(build.request([47,117,115,114,47,98,105,110,47,99,108,97,110,103],[
+        [45,115,116,100,61,99,49,49],
+        [45,79,48],
+        [45,102,117,115,101,45,108,100,61,108,108,100],
+        [45,114,116,108,105,98,61,99,111,109,112,105,108,101,114,45,114,116],
+        [45,117,110,119,105,110,100,108,105,98,61,110,111,110,101],
+        c,[45,111],elf,[45,108,109]]));
+    return build.accepted(child,[]);
+}
+
+fn verified(ctx: app.ApplicationContext, grants: [byte;up_to 4096], llvm: bool) -> (result: app.ApplicationExit)
     capability reader capability compiler capability fs_root
     effect process_run authorized_by reader effect process_run authorized_by compiler
     effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
 {
     let count: u64 = fs_list_count();
-    if ctx.argv_count != 3 || ctx.stdin.len != 202 || count < 11 || count > 13 || grants.len != 448 { return app.failure([65],2); }
-    if sha.digest_standard(grants[0..448]) != [150,172,196,165,91,217,29,197,114,142,1,150,195,146,245,198,135,188,124,243,40,109,114,38,44,158,219,56,222,133,119,200] { return app.failure([73],3); }
-    if sha.digest_standard(ctx.stdin) != [254,148,165,190,125,125,71,27,112,226,1,241,170,243,117,80,8,94,230,72,143,22,94,227,119,247,6,232,203,199,33,61] { return app.failure([80],4); }
+    if ctx.argv_count != 3 || ctx.stdin.len != 202 || count < 11 || count > 13 || grants.len != select(llvm,480,448) { return app.failure([65],2); }
+    if sha.digest_standard(grants[0..grants.len]) != select(llvm,[162,233,125,186,226,53,92,2,69,60,79,235,185,104,159,49,185,252,143,144,43,187,199,174,105,231,252,148,144,55,192,76],[150,172,196,165,91,217,29,197,114,142,1,150,195,146,245,198,135,188,124,243,40,109,114,38,44,158,219,56,222,133,119,200]) { return app.failure([73],3); }
+    if sha.digest_standard(ctx.stdin) != select(llvm,[77,5,122,224,187,125,131,244,245,84,121,205,139,41,152,245,254,226,211,94,176,243,255,209,47,132,97,16,155,125,113,117],[254,148,165,190,125,125,71,27,112,226,1,241,170,243,117,80,8,94,230,72,143,22,94,227,119,247,6,232,203,199,33,61]) { return app.failure([80],4); }
     iterate i up_to 13 carrying done: bool = true {
         if i < count {
             if fs_entry_kind_at(i) != 0 || fs_entry_name_at(i) != file_name(i) { return app.failure([70],5); }
@@ -263,9 +277,13 @@ fn verified(ctx: app.ApplicationContext, grants: [byte;up_to 4096]) -> (result: 
     }
     if !build.matches(ctx,c,ctx.stdin[72..136]) { return app.failure(c,8); }
     if count < 13 {
-        if !build.compile_c([[45,115,116,100,61,99,49,49],[45,79,49],[45,87,97,108,108],[45,87,101,120,116,114,97],
-            [45,87,110,111,45,117,110,117,115,101,100,45,102,117,110,99,116,105,111,110],[45,87,101,114,114,111,114],
-            c,[45,111],elf,[45,108,109]]) { return app.failure(elf,9); }
+        if llvm {
+            if !compile_llvm(c,elf) { return app.failure(elf,9); }
+        } else {
+            if !build.compile_c([[45,115,116,100,61,99,49,49],[45,79,49],[45,87,97,108,108],[45,87,101,120,116,114,97],
+                [45,87,110,111,45,117,110,117,115,101,100,45,102,117,110,99,116,105,111,110],[45,87,101,114,114,111,114],
+                c,[45,111],elf,[45,108,109]]) { return app.failure(elf,9); }
+        }
     }
     if !build.matches(ctx,elf,ctx.stdin[137..201]) { return app.failure(elf,10); }
     return app.success(ctx.stdin);
@@ -312,11 +330,29 @@ fn chain(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
     effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
     effect host_read authorized_by inputs
 {
+    return construct(ctx,false);
+}
+
+fn llvm_chain(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability reader capability compiler capability fs_root capability inputs
+    effect process_run authorized_by reader effect process_run authorized_by compiler
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect host_read authorized_by inputs
+{
+    return construct(ctx,true);
+}
+
+fn construct(ctx: app.ApplicationContext, llvm: bool) -> (result: app.ApplicationExit)
+    capability reader capability compiler capability fs_root capability inputs
+    effect process_run authorized_by reader effect process_run authorized_by compiler
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect host_read authorized_by inputs
+{
     let initial: [byte;up_to 4096] = host_read();
     let count: u64 = fs_list_count();
-    if ctx.argv_count != 6 || ctx.stdin.len != 202 || initial.len != 160 { return app.failure([65],2); }
-    if sha.digest_standard(initial[0..160]) != [144,72,43,167,188,228,204,197,69,19,113,234,58,135,1,254,253,234,90,75,44,71,181,191,79,134,202,202,161,233,21,1] { return app.failure([73],3); }
-    if sha.digest_standard(ctx.stdin) != [254,148,165,190,125,125,71,27,112,226,1,241,170,243,117,80,8,94,230,72,143,22,94,227,119,247,6,232,203,199,33,61] { return app.failure([80],4); }
+    if ctx.argv_count != 6 || ctx.stdin.len != 202 || initial.len != select(llvm,192,160) { return app.failure([65],2); }
+    if sha.digest_standard(initial[0..initial.len]) != select(llvm,[113,157,192,255,177,228,193,153,100,57,197,201,23,51,55,192,101,168,191,214,111,17,43,224,31,251,107,216,34,61,46,227],[144,72,43,167,188,228,204,197,69,19,113,234,58,135,1,254,253,234,90,75,44,71,181,191,79,134,202,202,161,233,21,1]) { return app.failure([73],3); }
+    if sha.digest_standard(ctx.stdin) != select(llvm,[77,5,122,224,187,125,131,244,245,84,121,205,139,41,152,245,254,226,211,94,176,243,255,209,47,132,97,16,155,125,113,117],[254,148,165,190,125,125,71,27,112,226,1,241,170,243,117,80,8,94,230,72,143,22,94,227,119,247,6,232,203,199,33,61]) { return app.failure([80],4); }
     if count == 2 {
         if fs_entry_kind_at(0) != 0 || fs_entry_kind_at(1) != 0 || fs_entry_name_at(0) != file_name(1)
             || fs_entry_name_at(1) != file_name(5) { return app.failure([70],5); }
@@ -329,8 +365,8 @@ fn chain(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
     }
     let groups: [byte;up_to 352] = measured(ctx);
     if groups.len != 352 { return app.failure([77],12); }
-    let blank: [byte;448] = [0;448];
-    let grants: [byte;448] = copy_span(copy_span(blank,0,groups,0,352),352,initial,64,96);
+    let blank: [byte;480] = [0;480];
+    let grants: [byte;480] = copy_span(copy_span(blank,0,groups,0,352),352,initial,64,initial.len-64);
     let unit: app.ApplicationContext = app.ApplicationContext {..ctx,argv:ctx.argv[0..3],argv_count:3};
-    return verified(unit,grants);
+    return verified(unit,grants[0..288+initial.len],llvm);
 }
