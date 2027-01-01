@@ -1,0 +1,44 @@
+mncs 0.19;
+module mncs.compiler.full_dag_controls;
+use mncs.std.application.v1 as app;
+use mncs.compiler.full_dag.v1 as dag;
+
+// Synthesize a wide root from repeated 0 values. The final child crosses
+// two 4096-byte page boundaries. Keep the prefix and tail independent.
+fn wide(extra:bool) -> (result:[dag.Block;up_to 128]) {
+    let prefix:[byte;14] = [123,34,102,117,110,99,116,105,111,110,115,34,58,91];
+    let suffix:[byte;40] = [93,44,34,105,100,101,110,116,105,116,121,34,58,34,105,100,34,44,
+        34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,48,46,53,34];
+    let blank:[byte;4096] = [44;4096];
+    iterate i over blank carrying page:[byte;4096] = blank {
+        next page = replace(page,i,select(i%2 == 0,48,44) as byte);
+    }
+    let first:[byte;4096] = copy_span(page,0,prefix,0,14);
+    let end:u64 = select(extra,15,13);
+    let last:[byte;4096] = replace(copy_span(page,end,suffix,0,40),end+40,125 as byte);
+    return [dag.Block {pages:[first,page,last[0..end+41]]}];
+}
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
+    if dag.digits(1052083) != [49,48,53,50,48,56,51] || dag.digits(0) != [48] {
+        return app.failure([68],1);
+    }
+    let good:[dag.Block;up_to 128] = wide(false);
+    let src:dag.Source = dag.Source {blocks:good,size:dag.size(good)};
+    let parsed:dag.State = dag.parse(src);
+    if !parsed.ok || parsed.depth != 0 || parsed.functions != 4096 || parsed.table.n != 8 {
+        return app.failure([80],2);
+    }
+    let out:[dag.Batch;up_to 128] = dag.produce(good);
+    if out.len == 0 || dag.produce(wide(true)).len != 0 { return app.failure([87],3); }
+    // Two different scalar spans in the same bucket, with an identical hash.
+    let a:dag.Node = dag.Node {tag:73,at:14,n:1,refs:dag.Edges.End,h:0};
+    let b:dag.Node = dag.Node {..a,at:8243};
+    let t:dag.Table = dag.Table {index:dag.empty(),rows:dag.Rows.Empty,n:0};
+    let first:dag.Result = dag.intern(src,t,a);
+    let second:dag.Result = dag.intern(src,first.table,b);
+    let again:dag.Result = dag.intern(src,second.table,a);
+    if first.id != 0 || second.id != 1 || again.id != 0 || again.table.n != 2 { return app.failure([67],4); }
+    let bad:dag.Block = dag.Block {pages:[[123],[125]]};
+    if dag.produce([bad]).len != 0 { return app.failure([70],5); }
+    return app.success([79,75,10]);
+}

@@ -1,0 +1,420 @@
+mncs 0.19;
+module mncs.compiler.full_dag.v1;
+
+// The compiler C11 target permits 4,096 elements per sequence. Two
+// levels of input pages allow tokens to span both paging boundaries.
+record Block { pages:[[byte;up_to 4096];up_to 4096] }
+record Source { blocks:[Block;up_to 128], size:u64 }
+fn get(src:Source,pos:u64) -> (result:byte) {
+    return src.blocks[pos/16777216].pages[pos/4096%4096][pos%4096];
+}
+enum Edges { End, Ref { id:u64, tail:Edges } }
+record Node { tag:u64, at:u64, n:u64, refs:Edges, h:u64 }
+enum Chain { Nil, Entry { node:Node, id:u64, tail:Chain } }
+// Four radix-16 levels update one bucket without copying a flat table.
+// Hashes only select candidates. Every successful lookup compares all
+// ordered edges or every byte of the scalar spelling.
+record Leaf { buckets:[Chain;16] }
+record Branch { leaves:[Leaf;16] }
+record Tree { branches:[Branch;16] }
+record Index { trees:[Tree;16] }
+fn empty() -> (result:Index) {
+    let leaf:Leaf = Leaf {buckets:[Chain.Nil;16]};
+    let branch:Branch = Branch {leaves:[leaf;16]};
+    let tree:Tree = Tree {branches:[branch;16]};
+    return Index {trees:[tree;16]};
+}
+fn put(t:Index,h:u64,chain:Chain) -> (result:Index) {
+    let a:Tree = t.trees[h%16];
+    let b:Branch = a.branches[h/16%16];
+    let c:Leaf = b.leaves[h/256%16];
+    let d:Leaf = Leaf {buckets:replace(c.buckets,h/4096%16,chain)};
+    let e:Branch = Branch {leaves:replace(b.leaves,h/256%16,d)};
+    let f:Tree = Tree {branches:replace(a.branches,h/16%16,e)};
+    return Index {trees:replace(t.trees,h%16,f)};
+}
+// Preserve order separately from the collision chains. All saved spans
+// refer to the immutable input and all references precede their parent.
+enum Rows { Empty, Push { node:Node, prev:Rows } }
+record Table { index:Index, rows:Rows, n:u64 }
+record Result { table:Table, id:u64 }
+record Pair { l:Edges, r:Edges }
+fn edge_id(e:Edges) -> (result:u64) {
+    return match e { End => 9999999, Ref {id:i,tail:t} => i };
+}
+fn rest(e:Edges) -> (result:Edges) {
+    return match e { End => e, Ref {id:i,tail:t} => t };
+}
+fn equal(src:Source,a:Node,b:Node) -> (result:bool) {
+    if a.tag != b.tag || a.n != b.n || a.h != b.h { return false; }
+    if a.tag == 65 || a.tag == 79 {
+        iterate z up_to 4 carrying pair:Pair = Pair {l:a.refs,r:b.refs} {
+            iterate i up_to 1024 carrying p:Pair = pair {
+                if z*1024+i >= a.n { return true; }
+                if edge_id(p.l) != edge_id(p.r) { return false; }
+                next p = Pair {l:rest(p.l),r:rest(p.r)};
+            }
+            next pair = p;
+        }
+        return true;
+    }
+    iterate z up_to 4 carrying x:u64 = 0 {
+        iterate i up_to 1024 carrying j:u64 = x {
+            if j >= a.n { return true; }
+            if get(src,a.at+j) != get(src,b.at+j) { return false; }
+            next j = j+1;
+        }
+        next x = j;
+    }
+    return true;
+}
+// All valid ordinals are below 2,000,000. 9999999 is a vacant slot,
+// 9999998 continues a chain, and 9999997 refuses an exhausted probe.
+fn lookup(src:Source,key:Node,head:Chain) -> (result:u64) {
+    iterate i up_to 1024 carrying c:Chain = head {
+        let r:u64 = match c {
+            Nil => 9999999,
+            Entry {node:v,id:k,tail:t} => select(equal(src,key,v),k,9999998)
+        };
+        if r != 9999998 { return r; }
+        next c = match c { Nil => c, Entry {node:v,id:k,tail:t} => t };
+    }
+    return 9999997;
+}
+fn intern(src:Source,t:Table,key:Node) -> (result:Result) {
+    let h:u64 = key.h ^ (key.h >> 32);
+    let chain:Chain = t.index.trees[h%16].branches[h/16%16].leaves[h/256%16].buckets[h/4096%16];
+    let id:u64 = lookup(src,key,chain);
+    if id != 9999999 || t.n >= 2000000 { return Result {table:t,id:id}; }
+    let link:Chain = Chain.Entry {node:key,id:t.n,tail:chain};
+    let out:Table = Table {index:put(t.index,h,link),rows:Rows.Push {node:key,prev:t.rows},n:t.n+1};
+    return Result {table:out,id:t.n};
+}
+fn fold(h:u64,v:u64) -> (result:u64) { return (h ^ v) *% 1099511628211; }
+record Frame { node:Node, last:u64, len:u64 }
+enum Stack { Root, Parent { frame:Frame, tail:Stack } }
+record State { table:Table, frame:Frame, stack:Stack, depth:u64, ready:bool, at:u64,
+               schema:bool, named:bool, functions:u64, ok:bool }
+fn frame(tag:u64) -> (result:Frame) {
+    let node:Node = Node {tag:tag,at:0,n:0,refs:Edges.End,h:fold(14695981039346656037,tag)};
+    return Frame {node:node,last:0,len:0};
+}
+fn bad(s:State) -> (result:State) { return State {..s,ok:false}; }
+fn literal(src:Source,at:u64,n:u64,expected:[byte;up_to 32]) -> (result:bool) {
+    if n != expected.len { return false; }
+    iterate i over expected carrying ok:bool = true {
+        if get(src,at+i) != expected[i] { return false; }
+        next ok = ok;
+    }
+    return true;
+}
+fn ordered(src:Source,f:Frame,key:Node) -> (result:bool) {
+    if f.node.n == 0 { return true; }
+    iterate z up_to 4 carrying index:u64 = 1 {
+        iterate i up_to 1024 carrying j:u64 = index {
+            if j+1 >= f.len || j+1 >= key.n { return f.len < key.n; }
+            let x:byte = get(src,f.last+j);
+            let y:byte = get(src,key.at+j);
+            if x != y { return x < y; }
+            next j = j+1;
+        }
+        next index = j;
+    }
+    return false;
+}
+fn link(src:Source,s:State,node:Node,key:bool) -> (result:State) {
+    let item:Result = intern(src,s.table,node);
+    if item.id >= item.table.n { return bad(s); }
+    if s.depth == 0 { return State {..s,table:item.table,ready:false,ok:item.id+1 == item.table.n}; }
+    let f:Frame = s.frame;
+    let a:Node = f.node;
+    if a.n >= 4096 { return bad(s); }
+    let edges:Edges = Edges.Ref {id:item.id,tail:a.refs};
+    let b:Node = Node {..a,n:a.n+1,refs:edges,h:fold(a.h,item.id)};
+    let g:Frame = Frame {node:b,last:select(key,node.at,f.last),len:select(key,node.n,f.len)};
+    let out:State = State {..s,frame:g,table:item.table,ready:false};
+    if s.depth != 1 || key { return out; }
+    if literal(src,f.last,f.len,[34,102,117,110,99,116,105,111,110,115,34]) {
+        return State {..out,functions:node.n,ok:node.tag == 65 && node.n > 0};
+    }
+    if literal(src,f.last,f.len,[34,105,100,101,110,116,105,116,121,34]) {
+        return State {..out,named:node.tag == 83 && node.n > 2};
+    }
+    if literal(src,f.last,f.len,[34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34]) {
+        return State {..out,schema:node.tag == 83 && literal(src,node.at,node.n,[34,48,46,53,34])};
+    }
+    return out;
+}
+record Scan { pos:u64, h:u64, mag:u64 }
+fn scalar(src:Source,s:State,key:bool,b:byte) -> (result:State) {
+    let quoted:bool = b == 34;
+    if key && !quoted { return bad(s); }
+    let tag:u64 = select(quoted,83,select(b == 110,78,select(b == 102 || b == 116,66,73)));
+    let initial:Scan = Scan {pos:s.at+1,h:fold(fold(14695981039346656037,tag),b as u64),mag:0};
+    if quoted {
+        iterate z up_to 4 carrying start:Scan = initial {
+            iterate i up_to 1024 carrying st:Scan = start {
+                if st.pos >= src.size || st.pos-s.at >= 4096 { return bad(s); }
+                let c:byte = get(src,st.pos);
+                if c == 34 {
+                    let node:Node = Node {tag:tag,at:s.at,n:st.pos+1-s.at,refs:Edges.End,h:st.h};
+                    if key && !ordered(src,s.frame,node) { return bad(s); }
+                    return link(src,State {..s,at:st.pos+1},node,key);
+                }
+                if c < 32 || c >= 127 || c == 92 { return bad(s); }
+                next st = Scan {pos:st.pos+1,h:fold(st.h,c as u64),mag:0};
+            }
+            next start = st;
+        }
+        return bad(s);
+    }
+    if tag != 73 {
+        let n:u64 = select(b == 102,5,4);
+        if s.at+n > src.size { return bad(s); }
+        if b == 102 && !literal(src,s.at,n,[102,97,108,115,101]) { return bad(s); }
+        if b == 116 && !literal(src,s.at,n,[116,114,117,101]) { return bad(s); }
+        if b == 110 && !literal(src,s.at,n,[110,117,108,108]) { return bad(s); }
+        let node:Node = Node {tag:tag,at:s.at,n:n,refs:Edges.End,h:initial.h};
+        return link(src,State {..s,at:s.at+n},node,false);
+    }
+    let at:u64 = s.at+select(b == 45,1,0);
+    if at >= src.size { return bad(s); }
+    let zero:bool = get(src,at) == 48;
+    iterate i up_to 21 carrying st:Scan = Scan {..initial,pos:at} {
+        if st.pos >= src.size || st.pos-s.at >= 4096 { return bad(s); }
+        let c:byte = get(src,st.pos);
+        if c == 44 || c == 93 || c == 125 {
+            if i == 0 || (zero && (i != 1 || b == 45)) { return bad(s); }
+            let node:Node = Node {tag:tag,at:s.at,n:st.pos-s.at,refs:Edges.End,h:st.h};
+            return link(src,State {..s,at:st.pos},node,false);
+        }
+        if c < 48 || c > 57 { return bad(s); }
+        let d:u64 = (c as u64)-48;
+        if st.mag > (18446744073709551615-d)/10 { return bad(s); }
+        next st = Scan {pos:st.pos+1,h:fold(st.h,d),mag:st.mag*10+d};
+    }
+    return bad(s);
+}
+fn token(src:Source,s:State) -> (result:State) {
+    let b:byte = get(src,s.at);
+    let f:Frame = s.frame;
+    let obj:bool = f.node.tag == 79;
+    let odd:bool = f.node.n%2 == 1;
+    if s.depth == 0 { return bad(s); }
+    if b == 125 || b == 93 {
+        if (b == 125) != obj || (obj && odd) || (s.ready && f.node.n > 0) { return bad(s); }
+        let parent:Frame = match s.stack { Root => f, Parent {frame:p,tail:t} => p };
+        let tail:Stack = match s.stack { Root => s.stack, Parent {frame:p,tail:t} => t };
+        return link(src,State {..s,at:s.at+1,frame:parent,stack:tail,depth:s.depth-1},f.node,false);
+    }
+    if !s.ready {
+        if b != (select(obj && odd,58,44) as byte) { return bad(s); }
+        return State {..s,at:s.at+1,ready:true};
+    }
+    let key:bool = obj && !odd;
+    if b == 123 || b == 91 {
+        if key || s.depth >= 64 { return bad(s); }
+        let stack:Stack = Stack.Parent {frame:f,tail:s.stack};
+        return State {..s,at:s.at+1,frame:frame(select(b == 123,79,65)),stack:stack,depth:s.depth+1};
+    }
+    return scalar(src,s,key,b);
+}
+// The native profile bounds explicit loops at 1,024 iterations. A call
+// boundary between the inner and outer walks keeps the loops bounded.
+fn batch(src:Source,b:State) -> (result:State) {
+    iterate k up_to 1024 carrying s:State = b {
+        if !s.ok || s.at >= src.size { return s; }
+        next s = token(src,s);
+    }
+    return s;
+}
+fn parse(src:Source) -> (result:State) {
+    let table:Table = Table {index:empty(),rows:Rows.Empty,n:0};
+    let init:State = State {table:table,frame:frame(79),stack:Stack.Root,depth:1,ready:true,
+        at:1,schema:false,named:false,functions:0,ok:true};
+    if src.size == 0 || get(src,0) != 123 { return bad(init); }
+    iterate i up_to 1024 carrying a:State = init {
+        iterate j up_to 1024 carrying b:State = a {
+            if !b.ok || b.at >= src.size { return b; }
+            next b = batch(src,b);
+        }
+        next a = b;
+    }
+    return bad(a);
+}
+fn size(blocks:[Block;up_to 128]) -> (result:u64) {
+    iterate i over blocks carrying count:u64 = 0 {
+        let pages:[[byte;up_to 4096];up_to 4096] = blocks[i].pages;
+        if pages.len == 0 || pages.len > 4096 || (i+1 < blocks.len && pages.len != 4096) { return 0; }
+        iterate j over pages carrying n:u64 = count {
+            let m:u64 = pages[j].len;
+            if m == 0 || m > 4096 || ((j+1 < pages.len || i+1 < blocks.len) && m != 4096) { return 0; }
+            next n = n+m;
+        }
+        next count = n;
+    }
+    return count;
+}
+
+// The rows and their child lists are both newest-first. Prepending into a
+// bounded page chain restores both orders without seeking or re-interning.
+enum Stream { Done, Chunk { bytes:[byte;up_to 4096], tail:Stream } }
+record Writer { chunks:Stream, bytes:[byte;64], used:u64 }
+fn piece(data:[byte;up_to 4096],tail:Stream) -> (result:Stream) {
+    return Stream.Chunk {bytes:data,tail:tail};
+}
+fn flush(w:Writer) -> (result:Writer) {
+    if w.used == 0 { return w; }
+    let data:[byte;up_to 64] = w.bytes[64-w.used..64];
+    return Writer {..w,used:0,chunks:piece(data,w.chunks)};
+}
+fn reserve(w:Writer,n:u64) -> (result:Writer) {
+    if w.used+n > 64 { return flush(w); }
+    return w;
+}
+fn prepend(w:Writer,span:[byte;up_to 4096]) -> (result:Writer) {
+    if span.len > 64 {
+        let x:Writer = flush(w);
+        return Writer {..x,chunks:Stream.Chunk {bytes:span,tail:x.chunks}};
+    }
+    let x:Writer = reserve(w,span.len);
+    let n:u64 = x.used+span.len;
+    return Writer {..x,bytes:copy_span(x.bytes,64-n,span,0,span.len),used:n};
+}
+fn digits(id:u64) -> (result:[byte;up_to 7]) {
+    let b:[byte;7] = [(48+id/1000000) as byte,(48+id/100000%10) as byte,(48+id/10000%10) as byte,
+        (48+id/1000%10) as byte,(48+id/100%10) as byte,(48+id/10%10) as byte,(48+id%10) as byte];
+    let skip:u64 = select(id < 10,6,select(id < 100,5,select(id < 1000,4,select(id < 10000,3,
+        select(id < 100000,2,select(id < 1000000,1,0))))));
+    return b[skip..7];
+}
+fn scalar_row(src:Source,w:Writer,node:Node) -> (result:Writer) {
+    if node.tag == 78 { return prepend(w,[34,78,34]); }
+    let end:u64 = node.at+node.n;
+    let offset:u64 = node.at%4096;
+    let p:[byte;up_to 4096] = src.blocks[node.at/16777216].pages[node.at/4096%4096];
+    let out:Writer = prepend(w,[125]);
+    let prefix:[byte;5] = [123,34,node.tag as byte,34,58];
+    if offset+node.n <= 4096 {
+        return prepend(prepend(out,p[offset..offset+node.n]),prefix);
+    }
+    let q:[byte;up_to 4096] = src.blocks[(end-1)/16777216].pages[(end-1)/4096%4096];
+    let tail:Writer = prepend(out,q[0..offset+node.n-4096]);
+    return prepend(prepend(tail,p[offset..4096]),prefix);
+}
+record ListWriter { w:Writer, refs:Edges, left:u64 }
+fn punct(w:Writer,yes:bool,b:byte) -> (result:Writer) {
+    if yes { return prepend(w,[b]); }
+    return w;
+}
+fn array_row(w:Writer,node:Node) -> (result:Writer) {
+    let init:ListWriter = ListWriter {w:prepend(w,[93,125]),refs:node.refs,left:node.n};
+    let prefix:[byte;6] = [123,34,node.tag as byte,34,58,91];
+    iterate i up_to 4 carrying block:ListWriter = init {
+        iterate j up_to 1024 carrying t:ListWriter = block {
+            if t.left == 0 { return prepend(t.w,prefix); }
+            let k:u64 = t.left-1;
+            let n:u64 = edge_id(t.refs);
+            let a:Writer = punct(t.w,node.tag == 79 && k%2 == 1,93);
+            let b:Writer = prepend(a,digits(n));
+            let c:Writer = punct(b,node.tag == 79 && k%2 == 0,91);
+            let d:Writer = punct(c,k > 0,44);
+            next t = ListWriter {w:d,refs:rest(t.refs),left:k};
+        }
+        next block = t;
+    }
+    return prepend(block.w,prefix);
+}
+record Cursor { w:Writer, rows:Rows, left:u64 }
+fn emit_row(src:Source,t:Cursor,node:Node,prev:Rows) -> (result:Cursor) {
+    if node.tag == 79 || node.tag == 65 {
+        let out:Writer = array_row(t.w,node);
+        return Cursor {w:punct(out,t.left > 1,44),rows:prev,left:t.left-1};
+    }
+    let out:Writer = scalar_row(src,t.w,node);
+    return Cursor {w:punct(out,t.left > 1,44),rows:prev,left:t.left-1};
+}
+fn emit_batch(src:Source,init:Cursor) -> (result:Cursor) {
+    iterate i up_to 1024 carrying c:Cursor = init {
+        if c.left == 0 { return c; }
+        next c = match c.rows {
+            Empty => c,
+            Push {node:v,prev:p} => emit_row(src,c,v,p)
+        };
+    }
+    return c;
+}
+fn render(src:Source,t:Table) -> (result:Stream) {
+    let blank:Writer = Writer {chunks:Stream.Done,bytes:[0;64],used:0};
+    let last:Writer = prepend(prepend(blank,[125]),digits(t.n-1));
+    let suffix:Writer = prepend(last,[93,44,34,114,111,111,116,34,58]);
+    let init:Cursor = Cursor {w:suffix,rows:t.rows,left:t.n};
+    iterate i up_to 2 carrying first:Cursor = init {
+        iterate j up_to 1024 carrying c:Cursor = first {
+            if c.left == 0 { return flush(prepend(c.w,[123,34,110,111,100,101,115,34,58,91])).chunks; }
+            next c = emit_batch(src,c);
+        }
+        next first = c;
+    }
+    return Stream.Done;
+}
+
+// Bound the total cost of immutable sequence updates by grouping the
+// output into small arrays. A truncated result never escapes as success.
+record Part { chunks:[[byte;up_to 4096];up_to 16] }
+record Group { parts:[Part;up_to 32] }
+record Batch { groups:[Group;up_to 128] }
+record PartResult { value:Part, tail:Stream }
+record GroupResult { value:Group, tail:Stream }
+record BatchResult { value:Batch, tail:Stream }
+record Small { buf:[[byte;up_to 4096];16], tail:Stream }
+record Medium { buf:[Part;32], tail:Stream }
+record Large { buf:[Group;128], tail:Stream }
+record Output { buf:[Batch;128], tail:Stream }
+fn done(s:Stream) -> (result:bool) {
+    return match s { Done => true, Chunk {bytes:b,tail:t} => false };
+}
+fn part(s:Stream) -> (result:PartResult) {
+    let blank:[byte;up_to 4096] = [];
+    iterate i up_to 16 carrying x:Small = Small {buf:[blank;16],tail:s} {
+        if done(x.tail) { return PartResult {value:Part {chunks:x.buf[0..i]},tail:x.tail}; }
+        next x = match x.tail {
+            Done => x,
+            Chunk {bytes:b,tail:t} => Small {buf:replace(x.buf,i,b),tail:t}
+        };
+    }
+    return PartResult {value:Part {chunks:x.buf},tail:x.tail};
+}
+fn group(s:Stream) -> (result:GroupResult) {
+    let blank:Part = Part {chunks:[]};
+    iterate i up_to 32 carrying x:Medium = Medium {buf:[blank;32],tail:s} {
+        if done(x.tail) { return GroupResult {value:Group {parts:x.buf[0..i]},tail:x.tail}; }
+        let p:PartResult = part(x.tail);
+        next x = Medium {buf:replace(x.buf,i,p.value),tail:p.tail};
+    }
+    return GroupResult {value:Group {parts:x.buf},tail:x.tail};
+}
+fn pack(s:Stream) -> (result:BatchResult) {
+    let blank:Group = Group {parts:[]};
+    iterate i up_to 128 carrying x:Large = Large {buf:[blank;128],tail:s} {
+        if done(x.tail) { return BatchResult {value:Batch {groups:x.buf[0..i]},tail:x.tail}; }
+        let g:GroupResult = group(x.tail);
+        next x = Large {buf:replace(x.buf,i,g.value),tail:g.tail};
+    }
+    return BatchResult {value:Batch {groups:x.buf},tail:x.tail};
+}
+fn produce(blocks:[Block;up_to 128]) -> (result:[Batch;up_to 128]) {
+    if blocks.len == 0 || blocks.len > 128 { return []; }
+    let src:Source = Source {blocks:blocks,size:size(blocks)};
+    let s:State = parse(src);
+    if !s.ok || s.depth != 0 || !s.named || !s.schema || s.functions == 0 || s.at != src.size { return []; }
+    let stream:Stream = render(src,s.table);
+    let blank:Batch = Batch {groups:[]};
+    iterate i up_to 128 carrying x:Output = Output {buf:[blank;128],tail:stream} {
+        if done(x.tail) { return x.buf[0..i]; }
+        let p:BatchResult = pack(x.tail);
+        next x = Output {buf:replace(x.buf,i,p.value),tail:p.tail};
+    }
+    if !done(x.tail) { return []; }
+    return x.buf;
+}
