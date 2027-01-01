@@ -1,0 +1,1480 @@
+mncs 0.19;
+module mncs.compiler.native_image.v1;
+use mncs.std.application.v1 as app;
+use mncs.compiler.elf64_leaf.v1 as elf;
+use mncs.vm.loader.v1 as loader;
+use mncs.vm.bytecode.v1 as bc;
+
+// Standalone Linux AMD64 filter. The host grants a fixed record of little-endian u64
+// operands on stdin and one u64 result on stdout. No guest effects.
+record Code { prove_ranges: bool, short_arithmetic: bool, compact: bool, mapping: [byte;256], bytes: [byte;4096], n: u64, live: [byte;64], ok: bool,
+    used: u64, fields: [byte;48], layouts: [Layout;64] }
+
+fn append(s: Code, data: [byte; up_to 64]) -> (result: Code) {
+    if !s.ok || s.n > 4096 - data.len { return Code { ..s, ok: false }; }
+    return Code { ..s, bytes: copy_span(s.bytes,s.n,data,0,data.len), n: s.n + data.len };
+}
+
+// Stack slots are at rsp + 8*id. Only caller-saved registers are used.
+fn slot(s: Code, action: byte, reg: byte, id: u64) -> (result: Code) {
+    if id >= 128 { return Code { ..s, ok: false }; }
+    let off: u64 = 8 * id;
+    return append(s,[72,action,reg,36,(off & 255) as byte,(off >> 8) as byte,0,0]);
+}
+
+// For long arithmetic chains select ModRM mod=01 (signed disp8) in
+// place of mod=10. Slot 16 starts at +128 and still requires disp32.
+// Keep the original encoding for previously qualified short images.
+fn arithmetic_slot(s: Code, action: byte, reg: byte, id: u64) -> (result: Code) {
+    if s.short_arithmetic && id < 16 {
+        return append(s,[72,action,((reg as u64)-64) as byte,36,(8*id) as byte]);
+    }
+    return slot(s,action,reg,id);
+}
+
+// Slots 64..79 hold simultaneous transfers (the loader admits at most
+// 16 operands). Slots 80..127 retain immutable scalar fields in this block.
+// Aggregate metadata is compile-time only and cannot escape as an address.
+record Layout { base: u64, count: u64, repeated: bool }
+
+fn scalar_type(x: bc.InstrDef, tag: byte) -> (result: bool) {
+    if x.result_ty.signed || x.result_ty.kind != tag as u64 { return false; }
+    return (tag == 1 && x.result_ty.bits == 1) || (tag == 2 && x.result_ty.bits == 8)
+        || (tag == 3 && x.result_ty.bits == 64);
+}
+
+fn save_scalar(s: Code, dst: u64, tag: byte) -> (result: Code) {
+    return slot(Code { ..s, live: replace(s.live,dst,tag) },137,132,dst);
+}
+
+fn construct(s: Code, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    if x.dst >= slots || x.arg_count > 16 || x.arg_start+x.arg_count > p.arg_slot_count
+        || s.used+x.arg_count > 48 || x.result_ty.signed || x.result_ty.bits != 0 { return bad; }
+    let seq: bool = x.opcode == 19;
+    let repeated: bool = seq && x.op_code == 1;
+    let n: u64 = select(repeated,x.imm_u64,x.arg_count);
+    if seq {
+        if x.result_ty.kind == 8 || x.result_ty.kind == 6 { return construct_rows(s,p,x,slots,n); }
+        if x.result_ty.kind != 4 || x.aux != 2 || x.op_code > 1 || n > x.aux2 || x.aux2 > 4096
+            || (repeated && (n == 0 || x.arg_count != 1)) { return bad; }
+    } else {
+        if x.result_ty.kind != 5 || x.op_code != 0 { return bad; }
+    }
+    // Record layouts count physical words. A nested field has a header
+    // followed by its immutable payload, so a projection needs no pointer.
+    let layout: Layout = Layout { base: s.used, count: n, repeated: repeated };
+    let init: Code = Code { ..s, layouts: replace(s.layouts,x.dst,layout),
+        live: replace(s.live,x.dst,select(seq,7,5) as byte) };
+    iterate i up_to 16 carrying buf: Code = init {
+        if !buf.ok || i >= x.arg_count { return buf; }
+        let src: u64 = local_slot(s,p.arg_slots[x.arg_start+i]);
+        if src >= slots { return bad; }
+        let tag: byte = s.live[src];
+        if tag == 0 || (seq && tag != 2) { return bad; }
+        next buf = capture_field(buf,x.dst,src,tag,s.layouts[src]);
+    }
+    return buf;
+}
+
+// Record and byte-sequence rows have a two-word header followed by captured rows.
+// The layout count is physical, so existing transfers preserve every
+// nested field. The header carries logical length and repeat mode.
+fn construct_rows(s: Code, p: bc.VmProgram, x: bc.InstrDef, slots: u64, n: u64) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    let outer: byte = x.result_ty.kind as byte;
+    let inner: byte = select(outer == 6,7,5) as byte;
+    if x.aux != inner as u64 || x.op_code > 1 || n > x.aux2 || x.aux2 > 4096 || (n != 0 && s.used+2+x.arg_count > 48)
+        || (x.op_code == 1 && (n == 0 || x.arg_count != 1)) { return bad; }
+    // A zero-operand image can use the small entry frame. Its empty
+    // sequence has no snapshot or header and cannot be indexed.
+    if n == 0 {
+        let empty: Layout = Layout { base: s.used, count: 0, repeated: false };
+        return Code { ..s, live: replace(s.live,x.dst,outer), layouts: replace(s.layouts,x.dst,empty) };
+    }
+    let header: byte = select(x.op_code == 1,160+(n >> 8),145) as byte;
+    let tags: [byte;48] = replace(replace(s.fields,s.used,header),s.used+1,(n & 255) as byte);
+    let blank: Code = slot(slot(append(s,[49,192]),137,132,80+s.used),137,132,81+s.used);
+    let layout: Layout = Layout { base: s.used, count: 2+x.arg_count, repeated: false };
+    let init: Code = Code { ..blank, used: s.used+2, fields: tags, live: replace(s.live,x.dst,outer),
+        layouts: replace(s.layouts,x.dst,layout) };
+    iterate i up_to 16 carrying buf: Code = init {
+        if !buf.ok || i >= x.arg_count { return buf; }
+        let src: u64 = local_slot(s,p.arg_slots[x.arg_start+i]);
+        if src >= slots { return bad; }
+        if s.live[src] != inner { return bad; }
+        if i > 0 {
+            let first: u64 = local_slot(s,p.arg_slots[x.arg_start]);
+            if !same_row(s,s.layouts[first],s.layouts[src]) { return bad; }
+        }
+        next buf = capture_field(buf,x.dst,src,inner,s.layouts[src]);
+    }
+    return buf;
+}
+
+fn same_row(s: Code, a: Layout, b: Layout) -> (result: bool) {
+    if a.count != b.count || a.repeated != b.repeated { return false; }
+    if a.repeated { return true; }
+    iterate k up_to 48 carrying ok: bool = true {
+        if k >= a.count { return ok; }
+        if s.fields[a.base+k] != s.fields[b.base+k] { return false; }
+        next ok = true;
+    }
+    return ok;
+}
+
+fn row_layout(s: Code, a: Layout) -> (result: Layout) {
+    if a.count == 0 { return a; }
+    let header: u64 = s.fields[a.base] as u64;
+    let high: u64 = select(header >= 160,header-%160,0);
+    let n: u64 = high*256+(s.fields[a.base+1] as u64);
+    return Layout { base: a.base+2, count: n, repeated: header >= 160 };
+}
+
+// rax has passed the unsigned logical bounds check. A row header
+// precedes each payload. Repeated byte strings store one word even
+// when their logical length is thousands of bytes.
+fn load_row(s: Code, x: bc.InstrDef, a: Layout) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    let bytes: bool = s.live[x.src0] == 6;
+    let tag: byte = select(bytes,7,5) as byte;
+    if x.result_ty.kind != select(bytes,4,5) || x.result_ty.signed || x.result_ty.bits != 0 || a.count == 0 { return bad; }
+    let payload: Layout = nested_layout(s,a.base,s.fields[a.base] as u64);
+    let width: u64 = select(payload.repeated,1,payload.count);
+    let first: u64 = payload.base;
+    if a.repeated || a.count == 1 || width == 0 {
+        return Code { ..s, live: replace(s.live,x.dst,tag), layouts: replace(s.layouts,x.dst,payload) };
+    }
+    if s.used+width > 48 { return bad; }
+    let off: u64 = (80+first)*8;
+    let stride: u64 = width+(first-a.base);
+    // imul rax,rax,stride ; lea rsi,[rsp+8*rax+off] ; rep movsq
+    let from: Code = append(s,[72,107,192,stride as byte,72,141,180,196,
+        (off & 255) as byte,(off >> 8) as byte,0,0]);
+    let copied: Code = append(slot(from,141,188,80+s.used),[185,width as byte,0,0,0,243,72,165]);
+    let row: Layout = Layout { ..payload, base: s.used };
+    return Code { ..copied, used: s.used+width, fields: copy_span(s.fields,s.used,s.fields,first,width),
+        live: replace(s.live,x.dst,tag), layouts: replace(s.layouts,x.dst,row) };
+}
+
+// Header tags 8..55 encode record payload widths, 64..80 literal
+// byte lengths, and 128..144 the high byte of a compact repeat count.
+// Compact repeats carry the low byte in a second header. Header words
+// are zeroed since transfers copy the entire initialized snapshot.
+fn capture_field(s: Code, dst: u64, src: u64, tag: byte, a: Layout) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    let pos: u64 = s.used;
+    if pos >= 48 { return bad; }
+    if tag <= 3 {
+        let copy: Code = slot(slot(s,139,132,src),137,132,80+pos);
+        return Code { ..copy, used: pos+1, fields: replace(s.fields,pos,tag) };
+    }
+    let n: u64 = select(a.repeated,1,a.count);
+    let headers: u64 = select(a.repeated,2,1);
+    let base: u64 = pos+headers;
+    if (tag < 5 || tag > 8) || a.base+n > pos || base+n > 48 { return bad; }
+    // Matrix payloads use 81..127 for 1..47 words and 56 for empty.
+    let matrix: u64 = select(a.count == 0,56,80);
+    let prefix: u64 = select(tag == 6,matrix,select(tag == 5,8,select(tag == 8,192,64)));
+    let marker: byte = select(a.repeated,128+(a.count >> 8),prefix+a.count) as byte;
+    let blank: Code = slot(append(s,[49,192]),137,132,80+pos);
+    let tagged: Code = second_header(Code { ..blank, fields: replace(s.fields,pos,marker) },a);
+    let fields: [byte;48] = copy_span(tagged.fields,base,s.fields,a.base,n);
+    let parent: Layout = s.layouts[dst];
+    let wider: Layout = Layout { ..parent, count: parent.count+headers+n-1 };
+    let ready: Code = Code { ..tagged, used: base+n, fields: fields, layouts: replace(s.layouts,dst,wider) };
+    if n == 0 { return ready; }
+    let both: Code = slot(slot(ready,141,180,80+a.base),141,188,80+base);
+    return append(both,[185,n as byte,0,0,0,243,72,165]);
+}
+
+fn second_header(s: Code, a: Layout) -> (result: Code) {
+    if !a.repeated { return s; }
+    let low: byte = (a.count & 255) as byte;
+    return slot(Code { ..s, fields: replace(s.fields,s.used+1,low) },137,132,81+s.used);
+}
+
+fn field_position(s: Code, a: Layout, index: u64) -> (result: u64) {
+    let end: u64 = a.base+a.count;
+    iterate i up_to 16 carrying pos: u64 = a.base {
+        if pos >= end || i == index { return pos; }
+        let marker: u64 = s.fields[pos] as u64;
+        let payload: u64 = marker & 63;
+        let ordinary: u64 = select(marker >= 192,1+payload,select(marker >= 128,3,select(marker >= 64,1+payload,select(marker >= 8,marker-%7,1))));
+        let width: u64 = select(marker == 56,1,select(marker > 80 && marker < 128,marker-%79,ordinary));
+        next pos = pos+width;
+    }
+    return end;
+}
+
+fn project_nested(s: Code, x: bc.InstrDef, pos: u64, marker: u64) -> (result: Code) {
+    if marker == 56 || (marker > 80 && marker < 128) {
+        if x.result_ty.signed || x.result_ty.bits != 0 || x.result_ty.kind != 6 { return Code { ..s, ok: false }; }
+        let matrix: Layout = Layout { base: pos+1, count: select(marker == 56,0,marker-%80), repeated: false };
+        return Code { ..s, live: replace(s.live,x.dst,6), layouts: replace(s.layouts,x.dst,matrix) };
+    }
+    if marker >= 192 {
+        if x.result_ty.signed || x.result_ty.bits != 0 || x.result_ty.kind != 8 { return Code { ..s, ok: false }; }
+        let rows: Layout = Layout { base: pos+1, count: marker-192, repeated: false };
+        return Code { ..s, live: replace(s.live,x.dst,8), layouts: replace(s.layouts,x.dst,rows) };
+    }
+    let seq: bool = marker >= 64;
+    if x.result_ty.signed || x.result_ty.bits != 0 || x.result_ty.kind != select(seq,4,5) {
+        return Code { ..s, ok: false };
+    }
+    let a: Layout = nested_layout(s,pos,marker);
+    return Code { ..s, live: replace(s.live,x.dst,select(seq,7,5) as byte),
+        layouts: replace(s.layouts,x.dst,a) };
+}
+
+fn nested_layout(s: Code, pos: u64, marker: u64) -> (result: Layout) {
+    if marker >= 128 {
+        let n: u64 = (marker-128)*256+(s.fields[pos+1] as u64);
+        return Layout { base: pos+2, count: n, repeated: true };
+    }
+    let prefix: u64 = select(marker >= 64,64,8);
+    return Layout { base: pos+1, count: marker-prefix, repeated: false };
+}
+
+fn project(s: Code, x: bc.InstrDef, slots: u64, bound: u64) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    if x.dst >= slots || x.src0 >= slots || x.arg_count != 0 { return bad; }
+    let tag: byte = s.live[x.src0];
+    let layout: Layout = s.layouts[x.src0];
+    if x.opcode == 18 {
+        if tag != 5 || x.aux >= layout.count { return bad; }
+        let pos: u64 = field_position(s,layout,x.aux);
+        if pos >= layout.base+layout.count { return bad; }
+        let field: byte = s.fields[pos];
+        if field >= 8 { return project_nested(s,x,pos,field as u64); }
+        if !scalar_type(x,field) { return bad; }
+        return save_scalar(slot(s,139,132,80+pos),x.dst,field);
+    }
+    if tag == 6 || tag == 8 { return sequence_project(s,x,slots,row_layout(s,layout),true,bound); }
+    if tag != 7 { return bad; }
+    return sequence_project(s,x,slots,layout,false,bound);
+}
+
+fn guard_index(index: Code, bound: u64, count: u64, lo: byte, hi: byte) -> (result: Code) {
+    if bound < count { return index; }
+    return append(index,[72,61,lo,hi,0,0,114,12,191,2,0,0,0,184,60,0,0,0,15,5]);
+}
+
+fn sequence_project(s: Code, x: bc.InstrDef, slots: u64, layout: Layout, rows: bool, bound: u64) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    let lo: byte = (layout.count & 255) as byte;
+    let hi: byte = (layout.count >> 8) as byte;
+    if x.opcode == 14 {
+        if !scalar_type(x,3) { return bad; }
+        return save_scalar(append(s,[184,lo,hi,0,0]),x.dst,3);
+    }
+    if (!rows && !scalar_type(x,2)) || x.src1 >= slots { return bad; }
+    if s.live[x.src1] != 3 { return bad; }
+    // cmp rax,length ; jb valid ; exit(2) before any indexed load.
+    let index: Code = slot(s,139,132,x.src1);
+    let checked: Code = guard_index(index,bound,layout.count,lo,hi);
+    if rows { return load_row(checked,x,layout); }
+    if layout.repeated { return save_scalar(slot(checked,139,132,80+layout.base),x.dst,2); }
+    let offset: u64 = (80+layout.base)*8;
+    let load: Code = append(checked,[72,139,132,196,(offset & 255) as byte,(offset >> 8) as byte,0,0]);
+    return save_scalar(load,x.dst,2);
+}
+
+fn convert(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    if x.src0 >= slots { return bad; }
+    let tag: byte = s.live[x.src0];
+    if tag < 1 || tag > 3 { return bad; }
+    let value: Code = slot(s,139,132,x.src0);
+    if scalar_type(x,3) { return save_scalar(value,x.dst,3); }
+    if scalar_type(x,2) { return save_scalar(append(value,[15,182,192]),x.dst,2); }
+    return bad;
+}
+
+fn lower(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    if x.dst >= slots || x.arg_count != 0 { return bad; }
+    if x.opcode == 11 { return convert(s,x,slots); }
+    if x.opcode == 1 && scalar_type(x,2) {
+        if x.imm_u64 > 255 { return bad; }
+        return save_scalar(append(s,[184,x.imm_u64 as byte,0,0,0]),x.dst,2);
+    }
+    if x.opcode == 2 || x.opcode == 8 || x.opcode == 10 {
+        return boolean(s,x,slots);
+    }
+    if x.opcode == 4 || x.opcode == 5 {
+        if x.result_ty.kind != 1 || x.result_ty.bits != 1 || x.result_ty.signed
+            || x.src0 >= slots || x.src1 >= slots || x.op_code < 1 || x.op_code > 6 { return bad; }
+        let operand: byte = select(x.opcode == 5,2,3) as byte;
+        if s.live[x.src0] != operand || s.live[x.src1] != operand { return bad; }
+        // cmp rdi,rsi then setcc al and zero extend to a canonical bool.
+        let cc: [byte;6] = [148,149,146,150,151,147];
+        let args: Code = slot(slot(s,139,188,x.src0),139,180,x.src1);
+        let cmp: Code = append(args,[72,57,247,15,cc[x.op_code-1],192,15,182,192]);
+        return slot(Code { ..cmp, live: replace(s.live,x.dst,1) },137,132,x.dst);
+    }
+    if x.result_ty.kind != 3 || x.result_ty.bits != 64 || x.result_ty.signed { return bad; }
+    if x.opcode == 12 {
+        if x.src0 >= slots || x.src1 >= slots || x.src2 >= slots { return bad; }
+        if s.live[x.src0] != 1 || s.live[x.src1] != 3 || s.live[x.src2] != 3 { return bad; }
+        // Start with the false value, then cmovne rax,rdi.
+        let args: Code = slot(slot(slot(s,139,180,x.src0),139,188,x.src1),139,132,x.src2);
+        let chosen: Code = append(args,[72,133,246,72,15,69,199]);
+        return slot(Code { ..chosen, live: replace(s.live,x.dst,3) },137,132,x.dst);
+    }
+    if x.opcode == 1 {
+        let blank: [byte;216] = [0;216];
+        let imm: [byte;216] = elf.immediate(blank,0,x.imm_u64);
+        let mov: Code = append(append(s,[72,184]),imm[0..8]);
+        return slot(Code { ..mov, live: replace(s.live,x.dst,3) },137,132,x.dst);
+    }
+    if x.opcode != 3 || x.src0 >= slots || x.src1 >= slots { return bad; }
+    if s.live[x.src0] != 3 || s.live[x.src1] != 3 { return bad; }
+    let args: Code = arithmetic_slot(arithmetic_slot(s,139,188,x.src0),139,180,x.src1);
+    let body: Code = arithmetic(args,x.op_code,x.intent);
+    return arithmetic_slot(Code { ..body, live: replace(s.live,x.dst,3) },137,132,x.dst);
+}
+
+fn boolean(s: Code, x: bc.InstrDef, slots: u64) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    if x.result_ty.kind != 1 || x.result_ty.bits != 1 || x.result_ty.signed { return bad; }
+    let out: Code = Code { ..s, live: replace(s.live,x.dst,1) };
+    if x.opcode == 2 {
+        let value: byte = select(x.imm_bool,1,0) as byte;
+        return slot(append(out,[184,value,0,0,0]),137,132,x.dst);
+    }
+    if x.src0 >= slots { return bad; }
+    if s.live[x.src0] != 1 { return bad; }
+    let lhs: Code = slot(out,139,132,x.src0);
+    if x.opcode == 10 {
+        return slot(append(lhs,[72,131,240,1]),137,132,x.dst);
+    }
+    if x.src1 >= slots { return bad; }
+    if s.live[x.src1] != 1 || x.op_code < 11 || x.op_code > 13 { return bad; }
+    let ops: [byte;3] = [33,9,49];
+    let args: Code = slot(lhs,139,180,x.src1);
+    return slot(append(args,[72,ops[x.op_code-11],240]),137,132,x.dst);
+}
+
+fn arithmetic(s: Code, op: u64, intent: u64) -> (result: Code) {
+    let bad: Code = Code { ..s, ok: false };
+    if intent == 2 {
+        let ins: [byte; up_to 9] = elf.instruction(op);
+        if ins.len == 0 { return bad; }
+        return append(s,ins[0..ins.len-1]);
+    }
+    if intent != 1 && intent != 3 { return bad; }
+    if op == 4 || op == 5 {
+        if intent != 1 { return bad; }
+        // Test divisor before div rsi. A zero high half prevents quotient overflow.
+        let nz: Code = append(s,[72,133,246,117,12,191,2,0,0,0,184,60,0,0,0,15,5]);
+        let divided: Code = append(nz,[72,137,248,49,210,72,247,246]);
+        if op == 5 { return append(divided,[72,137,208]); }
+        return divided;
+    }
+    if op < 1 || op > 3 { return bad; }
+    // Unsigned mul sets carry iff the high half is nonzero. The wrapping
+    // leaf uses imul, whose signed overflow flag would be wrong here.
+    let opcodes: [byte;3] = [1,41,247];
+    let c: Code = append(s,[72,137,248,72,opcodes[op-1],select(op == 3,230,240) as byte]);
+    if intent == 1 { return append(c,[115,12,191,2,0,0,0,184,60,0,0,0,15,5]); }
+    // On carry, saturate subtraction to zero and addition/product to MAX.
+    let fill: byte = select(op == 2,0,255) as byte;
+    return append(c,[115,7,72,199,192,fill,fill,fill,fill]);
+}
+
+// r8d counts remaining header entries, including the final condition test.
+// Scalar instructions and helpers preserve r8d.
+fn budget(s: Code, p: bc.VmProgram) -> (result: Code) {
+    if p.iter_count == 0 { return s; }
+    let region: bc.IterRegionDef = p.iters[0];
+    let n: u64 = region.max_iterations;
+    if region.has_parent || region.header_block == 0 || n == 0 || n > 65535 {
+        return Code { ..s, ok: false };
+    }
+    return append(s,[65,184,(n & 255) as byte,(n >> 8) as byte,0,0]);
+}
+
+fn enter(s: Code, p: bc.VmProgram, i: u64) -> (result: Code) {
+    if p.iter_count == 0 || p.iters[0].header_block != i { return s; }
+    // sub r8d,1, jnc past exit(3)
+    return append(s,[65,131,232,1,115,12,191,3,0,0,0,184,60,0,0,0,15,5]);
+}
+
+// One exact-length read. Retain the compact signed imm8 comparison
+// through 120 bytes and use imm32 for larger records.
+fn read_inputs(s: Code, high: byte, count: u64) -> (result: Code) {
+    let frame: Code = append(s,[72,129,236,0,high,0,0]);
+    if count == 0 { return frame; }
+    let n: u64 = count*8;
+    let lo: byte = (n & 255) as byte;
+    let hi: byte = (n >> 8) as byte;
+    let read: Code = append(frame,[49,192,49,255,72,137,230,186,lo,hi,0,0,15,5]);
+    let check: Code = select(n < 128,append(read,[72,131,248,lo]),append(read,[72,61,lo,hi,0,0]));
+    return append(check,[116,12,191,1,0,0,0,184,60,0,0,0,15,5]);
+}
+
+fn emit(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
+    return emit_scalar(image,pin,3,false);
+}
+
+// Separate admission contract. The Linux wire transports a Boolean
+// as one canonical zero or one word, never an arbitrary u64.
+fn emit_predicate(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
+    return emit_scalar(image,pin,1,false);
+}
+
+fn emit_proven(image: [byte; up_to 4096], pin: [byte;32]) -> (result: [byte; up_to 4096]) {
+    return emit_scalar(image,pin,3,true);
+}
+
+fn emit_scalar(image: [byte; up_to 4096], pin: [byte;32], kind: byte, prove_ranges: bool) -> (result: [byte; up_to 4096]) {
+    if kind != 1 && kind != 3 { return []; }
+    let d: loader.DecodeResult = loader.decode_bytecode(image);
+    let p: bc.VmProgram = d.program;
+    if !d.ok || p.artifact_digest != pin || p.function_count == 0 || p.function_count > 8 || p.callable_count != 1
+        || p.callables[0].is_generic || p.callables[0].fn_index != 0 || p.callables[0].fn_id_hash != 42
+        || p.required_cap_count != 0 || p.iter_count > 1 || p.arg_slot_count > 512 { return []; }
+    let f: bc.FunctionDef = p.functions[0];
+    if f.iter_start != 0 || f.iter_count != p.iter_count || f.param_count > f.slot_count || f.slot_count == 0 || f.param_count > 64 || (f.slot_count > 64 && f.slot_count != 256) || f.entry_block != 0
+        || f.block_start != 0 || f.block_count > p.block_count || p.block_count == 0 || p.block_count > 64 { return []; }
+    if p.iter_count == 1 && p.iters[0].header_block >= f.block_count { return []; }
+    let block: bc.BlockDef = p.blocks[0];
+    if block.param_count != f.param_count || block.param_slot_start != 0 || block.instr_start != 0
+        || p.instr_count > 128 { return []; }
+    let start: Code = Code { prove_ranges: prove_ranges, short_arithmetic: p.instr_count > 110, compact: false, mapping: [255;256], bytes: [0;4096], n: 176, ok: true, live: [0;64], used: 0, fields: [0;48],
+        layouts: [Layout { base: 0, count: 0, repeated: false };64] };
+    // Reserve a second set of 64 slots for simultaneous edge transfers.
+    let high: byte = select(p.arg_slot_count == 0,2,4) as byte;
+    let prologue: Code = read_inputs(start,high,f.param_count);
+    let reachable: [bool;64] = [false;64];
+    let blank: [byte;97] = [0;97];
+    let root: [byte;97] = replace(blank,0,kind);
+    let initial_results: [[byte;97];8] = [blank;8];
+    let init: Flow = Flow { incoming: [[unknown_range();16];64], results: replace(initial_results,0,root), pending: 0, shapes: [[0;97];64], code: budget(prologue,p), labels: [0;64], reached: replace(reachable,0,true),
+        patches: [0;128], targets: [0;128], count: 0, next_inst: 0, owner: 0 };
+    // A call carries a result kind but no field layout. On first use of
+    // an aggregate result, run its body with the actual argument shape,
+    // discard that code and restart with the verified result shape.
+    // Calls strictly increase the function index. Each completed probe
+    // resolves a new helper, so eight functions need at most 8*8 passes.
+    iterate pass up_to 64 carrying task: Flow = init {
+        let id: u64 = task.owner;
+        let done: Flow = render(task,p);
+        if done.pending == 0 {
+            if !done.code.ok { return []; }
+            if id == 0 { return complete(done,p); }
+            if done.results[id][0] == 0 { return []; }
+        }
+        next task = resume(init,done,p);
+    }
+    return [];
+}
+
+fn resume(init: Flow, done: Flow, p: bc.VmProgram) -> (result: Flow) {
+    if done.pending != 0 { return probe(init,done,p); }
+    return Flow { ..init, results: done.results };
+}
+
+fn render(task: Flow, p: bc.VmProgram) -> (result: Flow) {
+    let g: bc.FunctionDef = p.functions[task.owner];
+    let end: u64 = select(task.owner == 0,p.block_count,g.block_start+g.block_count);
+    if end > p.block_count || g.block_start >= end { return reject(task); }
+    iterate j up_to 64 carrying flow: Flow = task {
+        let i: u64 = g.block_start+j;
+        if !flow.code.ok || i >= end { return flow; }
+        next flow = dispatch_block(flow,p,i);
+    }
+    return flow;
+}
+
+fn probe(init: Flow, done: Flow, p: bc.VmProgram) -> (result: Flow) {
+    let id: u64 = done.pending;
+    let g: bc.FunctionDef = p.functions[id];
+    let i: u64 = g.entry_block;
+    if i == 0 || i >= p.block_count || i != g.block_start || (g.slot_count > 64 && g.slot_count != 256)
+        || g.param_count > g.slot_count || p.blocks[i].param_count != g.param_count
+        || p.blocks[i].param_slot_start != 0 { return reject(init); }
+    return Flow { ..init, owner: id, results: done.results, next_inst: p.blocks[i].instr_start,
+        shapes: replace(init.shapes,i,done.shapes[i]), reached: replace(init.reached,i,true) };
+}
+
+record Flow {
+    incoming: [[Interval;16];64],
+    results: [[byte;97];8], pending: u64,
+    shapes: [[byte;97];64],
+    code: Code, labels: [u64;64], reached: [bool;64],
+    patches: [u64;128], targets: [u64;128], count: u64, next_inst: u64, owner: u64
+}
+
+fn reject(f: Flow) -> (result: Flow) {
+    return Flow { ..f, code: Code { ..f.code, ok: false } };
+}
+
+fn complete(f: Flow, p: bc.VmProgram) -> (result: [byte; up_to 4096]) {
+    if f.owner+1 != p.function_count { return []; }
+    return seal(f,p.instr_count);
+}
+
+// Function bodies partition the block table in declaration order. Only a
+// call can enter a helper, so its first label includes the frame setup.
+fn dispatch_block(f: Flow, p: bc.VmProgram, i: u64) -> (result: Flow) {
+    let current: bc.FunctionDef = p.functions[f.owner];
+    if i < current.block_start+current.block_count { return emit_block(f,p,i,current.slot_count); }
+    let id: u64 = f.owner+1;
+    if id >= p.function_count || !f.reached[i] { return reject(f); }
+    let g: bc.FunctionDef = p.functions[id];
+    let b: bc.BlockDef = p.blocks[i];
+    if g.block_start != i || g.entry_block != i || g.block_count == 0 || g.iter_count != 0
+        || g.param_count > g.slot_count || g.slot_count == 0 || (g.slot_count > 64 && g.slot_count != 256)
+        || b.param_count != g.param_count || b.param_slot_start != 0 { return reject(f); }
+    let ready: Code = helper_frame(f.code,g.param_count);
+    let done: Flow = emit_block(Flow { ..f, owner: id, code: receive(ready,f.shapes[i][96] as u64,true) },p,i,g.slot_count);
+    return Flow { ..done, labels: replace(done.labels,i,f.code.n) };
+}
+
+// Two-argument calls retain their register ABI. Other arities copy
+// the caller's staged arguments into a disjoint 1024-byte callee frame.
+// Linux enters with DF clear and no emitted instruction sets it.
+fn helper_frame(s: Code, count: u64) -> (result: Code) {
+    if count == 2 { return append(s,[72,129,236,240,3,0,0,86,87]); }
+    let frame: Code = append(s,[72,129,236,0,4,0,0]);
+    if count == 0 { return frame; }
+    // mov rdi,rsp ; mov ecx,count ; rep movsq
+    return append(frame,[72,137,231,185,count as byte,0,0,0,243,72,165]);
+}
+
+// Canonical per-block shape. Bytes 0..15 are parameter tags, 16..47
+// encode little-endian lengths (bit 15 marks a compact repeat), 48..95
+// are flattened field tags, and byte 96 is the physical snapshot count.
+// Only compiler-known offsets cross this boundary, never guest addresses.
+record Staged { code: Code, shape: [byte;97] }
+
+fn stage(s: Code, p: bc.VmProgram, at: u64, count: u64, slots: u64) -> (result: Staged) {
+    let bad: Staged = Staged { code: Code { ..s, ok: false }, shape: [0;97] };
+    if count > 16 || at+count > p.arg_slot_count { return bad; }
+    iterate i up_to 16 carrying state: Staged = Staged { code: s, shape: [0;97] } {
+        if i >= count { return state; }
+        let src: u64 = local_slot(s,p.arg_slots[at+i]);
+        if src >= slots { return bad; }
+        let tag: byte = s.live[src];
+        if tag == 0 { return bad; }
+        let tagged: Staged = Staged { ..state, shape: replace(state.shape,i,tag) };
+        next state = stage_one(tagged,src,tag,i);
+    }
+    return state;
+}
+
+fn stage_one(t: Staged, src: u64, tag: byte, i: u64) -> (result: Staged) {
+    if tag <= 3 { return t; }
+    let a: Layout = t.code.layouts[src];
+    let base: u64 = t.shape[96] as u64;
+    let n: u64 = select(a.repeated,1,a.count);
+    if (tag < 5 || tag > 8) || base+n > 48 || a.base+n > t.code.used {
+        return Staged { ..t, code: Code { ..t.code, ok: false } };
+    }
+    let hi: u64 = (a.count >> 8)+select(a.repeated,128,0);
+    let lo: [byte;97] = replace(t.shape,16+2*i,(a.count & 255) as byte);
+    let size: [byte;97] = replace(lo,17+2*i,hi as byte);
+    let tags: [byte;97] = copy_span(size,48+base,t.code.fields,a.base,n);
+    // rdx holds the pre-push stack base throughout the transfer.
+    let init: Code = stack_base(t.code,base,n);
+    iterate k up_to 48 carrying buf: Code = init {
+        if k >= n { return Staged { code: buf, shape: replace(tags,96,(base+n) as byte) }; }
+        let off: u64 = (80+a.base+k)*8;
+        next buf = append(buf,[255,178,(off & 255) as byte,(off >> 8) as byte,0,0]);
+    }
+    return Staged { code: buf, shape: replace(tags,96,(base+n) as byte) };
+}
+
+fn stack_base(s: Code, base: u64, n: u64) -> (result: Code) {
+    if base == 0 && n != 0 { return append(s,[72,137,226]); }
+    return s;
+}
+
+// Branches pop into the original frame using rdx. Helpers read the
+// caller's immutable pushes below rdx and write into their own frame.
+fn receive(s: Code, count: u64, helper: bool) -> (result: Code) {
+    iterate k up_to 48 carrying buf: Code = s {
+        if k >= count { return buf; }
+        next buf = receive_one(buf,count-1-k,helper);
+    }
+    return buf;
+}
+
+fn receive_one(s: Code, i: u64, helper: bool) -> (result: Code) {
+    if helper {
+        let d: u64 = 65536-8*(i+1);
+        return slot(append(s,[72,139,130,(d & 255) as byte,(d >> 8) as byte,255,255]),137,132,80+i);
+    }
+    let off: u64 = (80+i)*8;
+    return append(s,[143,130,(off & 255) as byte,(off >> 8) as byte,0,0]);
+}
+
+fn release(s: Code, count: u64) -> (result: Code) {
+    if count == 0 { return s; }
+    return append(s,[72,129,196,((8*count) & 255) as byte,((8*count) >> 8) as byte,0,0]);
+}
+
+fn bind_params(s: Code, shape: [byte;97], start: u64, count: u64) -> (result: Code) {
+    let fields: [byte;48] = copy_span(s.fields,0,shape,48,48);
+    iterate k up_to 16 carrying buf: Code = Code { ..s, fields: fields } {
+        if k >= count { return buf; }
+        let hi: u64 = shape[17+2*k] as u64;
+        let n: u64 = (shape[16+2*k] as u64)+256*(hi & 127);
+        let a: Layout = Layout { base: buf.used, count: n, repeated: hi >= 128 };
+        next buf = Code { ..buf, live: replace(buf.live,start+k,shape[k]),
+            layouts: replace(buf.layouts,start+k,a), used: buf.used+select(a.repeated,1,n) };
+    }
+    return buf;
+}
+
+fn arguments(s: Code, p: bc.VmProgram, x: bc.InstrDef, slots: u64) -> (result: Code) {
+    iterate i up_to 64 carrying buf: Code = s {
+        if i >= x.arg_count { return argument_base(buf,x.arg_count); }
+        let src: u64 = local_slot(s,p.arg_slots[x.arg_start+i]);
+        if src >= slots { return Code { ..s, ok: false }; }
+        if s.live[src] == 0 { return Code { ..s, ok: false }; }
+        next buf = marshal(buf,src,i,x.arg_count);
+    }
+    return argument_base(buf,x.arg_count);
+}
+
+fn marshal(s: Code, src: u64, i: u64, count: u64) -> (result: Code) {
+    if s.live[src] > 3 {
+        if count == 2 {
+            if i == 0 { return append(s,[49,255]); }
+            return append(s,[49,246]);
+        }
+        return slot(append(s,[49,192]),137,132,64+i);
+    }
+    if count == 2 { return slot(s,139,select(i == 0,188,180) as byte,src); }
+    return slot(slot(s,139,132,src),137,132,64+i);
+}
+
+fn argument_base(s: Code, count: u64) -> (result: Code) {
+    if count == 0 || count == 2 { return s; }
+    return slot(s,141,180,64);
+}
+
+// Caller-owned result words are reserved below the staged arguments.
+// rep movsq never exposes either frame address as an MNCS value.
+fn reserve_result(s: Code, n: u64) -> (result: Code) {
+    if n == 0 { return s; }
+    if n+s.used > 48 { return Code { ..s, ok: false }; }
+    return append(s,[72,129,236,((8*n) & 255) as byte,((8*n) >> 8) as byte,0,0]);
+}
+
+fn accept_result(s: Code, dst: u64, shape: [byte;97], args: u64) -> (result: Code) {
+    let tag: byte = shape[0];
+    if tag <= 3 { return save_scalar(release(s,args),dst,tag); }
+    let n: u64 = shape[96] as u64;
+    if s.used+n > 48 { return Code { ..s, ok: false }; }
+    let hi: u64 = shape[17] as u64;
+    let a: Layout = Layout { base: s.used, count: (shape[16] as u64)+256*(hi & 127), repeated: hi >= 128 };
+    let ready: Code = Code { ..s, used: s.used+n, live: replace(s.live,dst,tag),
+        layouts: replace(s.layouts,dst,a), fields: copy_span(s.fields,s.used,shape,48,n) };
+    if n == 0 { return release(ready,args); }
+    // Copy while the result buffer remains allocated. The caller's
+    // snapshot area starts above both the arguments and the buffer.
+    let off: u64 = 8*(80+s.used+args+n);
+    let out: Code = append(ready,[72,137,230,72,141,188,36,(off & 255) as byte,(off >> 8) as byte,0,0,
+        185,n as byte,0,0,0,243,72,165]);
+    return release(out,args+n);
+}
+
+fn result_shape(s: Code, src: u64) -> (result: [byte;97]) {
+    let tag: byte = s.live[src];
+    let empty: [byte;97] = [0;97];
+    let blank: [byte;97] = replace(empty,0,tag);
+    if tag <= 3 { return blank; }
+    let a: Layout = s.layouts[src];
+    let n: u64 = select(a.repeated,1,a.count);
+    let hi: u64 = (a.count >> 8)+select(a.repeated,128,0);
+    let lo: [byte;97] = replace(blank,16,(a.count & 255) as byte);
+    let size: [byte;97] = replace(lo,17,hi as byte);
+    return replace(copy_span(size,48,s.fields,a.base,n),96,n as byte);
+}
+
+fn helper_result(f: Flow, src: u64) -> (result: Flow) {
+    let shape: [byte;97] = result_shape(f.code,src);
+    let prior: [byte;97] = f.results[f.owner];
+    if shape[0] == 0 || (prior[0] != 0 && shape != prior) { return reject(f); }
+    let value: Code = send_result(f.code,src,shape);
+    return Flow { ..f, results: replace(f.results,f.owner,shape),
+        code: append(value,[72,129,196,0,4,0,0,195]) };
+}
+
+fn send_result(s: Code, src: u64, shape: [byte;97]) -> (result: Code) {
+    if shape[0] <= 3 { return slot(s,139,132,src); }
+    if shape[96] == 0 { return s; }
+    let value: Code = slot(s,141,180,80+s.layouts[src].base);
+    // rsp+1032 skips the 1024-byte helper frame and return address.
+    return append(value,[72,141,188,36,8,4,0,0,185,shape[96],0,0,0,243,72,165]);
+}
+
+fn instruction(f: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64, result_base: u64, bound: u64) -> (result: Flow) {
+    if x.opcode == 16 || x.opcode == 19 {
+        let built: Code = construct(Code { ..f.code, used: result_base },p,x,slots);
+        // A literal placed below another live view must not lower the
+        // high-water mark for the next allocation or transfer.
+        let high: u64 = select(built.used < f.code.used,f.code.used,built.used);
+        return Flow { ..f, code: Code { ..built, used: high } };
+    }
+    if x.opcode == 14 || x.opcode == 15 || x.opcode == 18 { return Flow { ..f, code: project(f.code,x,slots,bound) }; }
+    if x.opcode != 13 { return Flow { ..f, code: lower(f.code,x,slots) }; }
+    if x.aux <= f.owner || x.aux >= p.function_count || x.arg_count > 64
+        || x.arg_start+x.arg_count > p.arg_slot_count || f.count >= 128 || x.dst >= slots
+        || x.result_ty.signed || x.result_ty.kind == 0 || (x.result_ty.kind > 6 && x.result_ty.kind != 8) { return reject(f); }
+    let tag: byte = select(x.result_ty.kind == 4,7,x.result_ty.kind as byte);
+    if (tag <= 3 && !scalar_type(x,tag)) || (tag > 3 && x.result_ty.bits != 0) { return reject(f); }
+    let target: u64 = p.functions[x.aux].entry_block;
+    if target >= p.block_count || p.functions[x.aux].param_count != x.arg_count { return reject(f); }
+    let args: Code = arguments(f.code,p,x,slots);
+    let staged: Staged = stage(args,p,x.arg_start,x.arg_count,slots);
+    if f.reached[target] && f.shapes[target] != staged.shape { return reject(f); }
+    if !staged.code.ok { return reject(f); }
+    let known: [byte;97] = f.results[x.aux];
+    if known[0] != 0 && known[0] != tag { return reject(f); }
+    if tag > 3 && known[0] == 0 {
+        return reject(Flow { ..f, pending: x.aux, shapes: replace(f.shapes,target,staged.shape) });
+    }
+    let shape: [byte;97] = replace(known,0,tag);
+    // Stage arguments against the full live extent before selecting the
+    // destination. Only the returned words may occupy the interior gap.
+    let reserved: Code = reserve_result(Code { ..staged.code, used: result_base },shape[96] as u64);
+    let call: Code = append(reserved,[232,0,0,0,0]);
+    if !call.ok { return reject(f); }
+    let copied: Code = accept_result(call,x.dst,shape,staged.shape[96] as u64);
+    let result_code: Code = Code { ..copied, used: select(copied.used < f.code.used,f.code.used,copied.used) };
+    return Flow { ..f, results: replace(f.results,x.aux,shape), shapes: replace(f.shapes,target,staged.shape), code: result_code, reached: replace(f.reached,target,true),
+        patches: replace(f.patches,f.count,call.n-4), targets: replace(f.targets,f.count,target), count: f.count+1 };
+}
+
+// Compact wire IDs are function-wide. At a block boundary only the
+// parameters survive, in transfer order. Assign one physical word to
+// each distinct destination after those parameters. A mapped source
+// still has to pass the instruction's live/type check before use.
+record Allocation { ids: [byte;256], used: u64 }
+fn bind_id(ids: [byte;256], b: bc.BlockDef, k: u64) -> (result: [byte;256]) {
+    if k >= b.param_count { return ids; }
+    return replace(ids,b.param_slot_start+k,k as byte);
+}
+
+fn block_map(compact: bool, b: bc.BlockDef, p: bc.VmProgram) -> (result: Allocation) {
+    if !compact { return Allocation { ids: [255;256], used: 0 }; }
+    iterate k up_to 64 carrying ids: [byte;256] = [255;256] {
+        next ids = bind_id(ids,b,k);
+    }
+    iterate j up_to 128 carrying a: Allocation = Allocation { ids: ids, used: b.param_count } {
+        if a.used > 64 { return reuse_map(b,p); }
+        if j >= b.instr_count { return a; }
+        let dst: u64 = p.instrs[b.instr_start+j].dst;
+        let fresh: bool = a.ids[dst] == 255;
+        next a = Allocation { ids: replace(a.ids,dst,select(fresh,a.used as byte,a.ids[dst])),
+            used: a.used+select(fresh,1,0) };
+    }
+    if a.used > 64 { return reuse_map(b,p); }
+    return a;
+}
+
+// The fast map above preserves existing binaries. If it overflows,
+// prove each use follows its definition before sharing physical words.
+// 255 means undefined, 0 means defined but unused, 1..128 number the
+// instructions and 129 keeps a value through both outgoing transfers.
+record Lifetimes { ends: [byte;256], ok: bool }
+record Placement { ids: [byte;256], busy: [byte;64] }
+
+fn touch(t: Lifetimes, id: u64, at: byte) -> (result: Lifetimes) {
+    if t.ends[id] == 255 { return Lifetimes { ..t, ok: false }; }
+    return Lifetimes { ..t, ends: replace(t.ends,id,at) };
+}
+
+fn touch_args(t: Lifetimes, p: bc.VmProgram, start: u64, n: u64, at: byte) -> (result: Lifetimes) {
+    if n > 16 || start+n > p.arg_slot_count { return Lifetimes { ..t, ok: false }; }
+    iterate i up_to 16 carrying state: Lifetimes = t {
+        if i >= n { return state; }
+        next state = touch(state,p.arg_slots[start+i],at);
+    }
+    return state;
+}
+
+fn reads(t: Lifetimes, p: bc.VmProgram, x: bc.InstrDef, at: byte) -> (result: Lifetimes) {
+    let op: u64 = x.opcode;
+    if op == 1 || op == 2 { return t; }
+    if op == 13 || op == 16 || op == 19 { return touch_args(t,p,x.arg_start,x.arg_count,at); }
+    let a: Lifetimes = touch(t,x.src0,at);
+    if op == 10 || op == 11 || op == 14 || op == 18 { return a; }
+    let pair: Lifetimes = touch(a,x.src1,at);
+    if op == 12 { return touch(pair,x.src2,at); }
+    if op == 3 || op == 4 || op == 5 || op == 8 || op == 15 { return pair; }
+    return Lifetimes { ..t, ok: false };
+}
+
+fn last_uses(b: bc.BlockDef, p: bc.VmProgram) -> (result: Lifetimes) {
+    iterate k up_to 256 carrying initial: [byte;256] = [255;256] {
+        let param: bool = k >= b.param_slot_start && k < b.param_slot_start+b.param_count;
+        next initial = replace(initial,k,select(param,0,255) as byte);
+    }
+    iterate j up_to 128 carrying t: Lifetimes = Lifetimes { ends: initial, ok: true } {
+        if !t.ok || j >= b.instr_count { return terminal_uses(t,b,p); }
+        let x: bc.InstrDef = p.instrs[b.instr_start+j];
+        if t.ends[x.dst] != 255 { return Lifetimes { ..t, ok: false }; }
+        let seen: Lifetimes = reads(t,p,x,(j+1) as byte);
+        next t = Lifetimes { ..seen, ends: replace(seen.ends,x.dst,0) };
+    }
+    return terminal_uses(t,b,p);
+}
+
+fn terminal_uses(t: Lifetimes, b: bc.BlockDef, p: bc.VmProgram) -> (result: Lifetimes) {
+    if b.term_kind == 0 { return touch(t,b.term_cond,129); }
+    let yes: Lifetimes = touch_args(t,p,b.term_arg_start,b.term_arg_count,129);
+    if b.term_kind == 1 { return yes; }
+    if b.term_kind != 2 { return Lifetimes { ..t, ok: false }; }
+    return touch_args(touch(yes,b.term_cond,129),p,b.term_else_arg_start,b.term_else_arg_count,129);
+}
+
+fn free_word(busy: [byte;64], at: u64) -> (result: u64) {
+    iterate k up_to 64 carrying pos: u64 = 0 {
+        if (busy[k] as u64) < at { return k; }
+        next pos = k+1;
+    }
+    return pos;
+}
+
+fn initial_end(t: Lifetimes, b: bc.BlockDef, k: u64) -> (result: byte) {
+    if k >= b.param_count { return 0; }
+    return t.ends[b.param_slot_start+k];
+}
+
+fn reuse_map(b: bc.BlockDef, p: bc.VmProgram) -> (result: Allocation) {
+    let bad: Allocation = Allocation { ids: [255;256], used: 65 };
+    let t: Lifetimes = last_uses(b,p);
+    if !t.ok { return bad; }
+    iterate k up_to 64 carrying init: Placement = Placement { ids: [255;256], busy: [0;64] } {
+        next init = Placement { ..init, ids: bind_id(init.ids,b,k), busy: replace(init.busy,k,initial_end(t,b,k)) };
+    }
+    iterate j up_to 128 carrying state: Placement = init {
+        if j >= b.instr_count { return Allocation { ids: state.ids, used: 64 }; }
+        let dst: u64 = p.instrs[b.instr_start+j].dst;
+        // Reserve every current operand until the instruction completes.
+        let word: u64 = free_word(state.busy,j+1);
+        if word >= 64 { return bad; }
+        next state = Placement { ..state, ids: replace(state.ids,dst,word as byte),
+            busy: replace(state.busy,word,t.ends[dst]) };
+    }
+    return Allocation { ids: state.ids, used: 64 };
+}
+
+fn local_slot(s: Code, id: u64) -> (result: u64) {
+    if !s.compact { return id; }
+    return s.mapping[id] as u64;
+}
+
+fn local_instruction(s: Code, x: bc.InstrDef) -> (result: bc.InstrDef) {
+    if !s.compact { return x; }
+    return bc.InstrDef { ..x, dst: local_slot(s,x.dst), src0: local_slot(s,x.src0),
+        src1: local_slot(s,x.src1), src2: local_slot(s,x.src2) };
+}
+
+// Each block starts with only its explicitly transferred parameters.
+// No branch can read a value produced exclusively on another path.
+fn emit_block(f: Flow, p: bc.VmProgram, i: u64, capacity: u64) -> (result: Flow) {
+    let wire: bc.BlockDef = p.blocks[i];
+    let compact: bool = capacity == 256;
+    let slots: u64 = select(compact,64,capacity);
+    let b: bc.BlockDef = bc.BlockDef { ..wire, param_slot_start: select(compact,0,wire.param_slot_start) };
+    if b.instr_start != f.next_inst || b.instr_start+b.instr_count > p.instr_count
+        || b.param_slot_start+b.param_count > slots { return reject(f); }
+    if !f.reached[i] {
+        if b.term_kind == 3 && b.instr_count == 0 && b.param_count == 0 { return f; }
+        return reject(f);
+    }
+    iterate k up_to 64 carrying live: [byte;64] = [0;64] {
+        next live = replace(live,k,select(k >= b.param_slot_start && k < b.param_slot_start+b.param_count,3,0) as byte);
+    }
+    let head: Flow = Flow { ..f, labels: replace(f.labels,i,f.code.n), next_inst: b.instr_start+b.instr_count };
+    let map: Allocation = block_map(compact,wire,p);
+    if map.used > slots { return reject(f); }
+    let blank: Code = Code { ..enter(f.code,p,i), live: live, used: 0, compact: compact, mapping: map.ids };
+    let start: Code = block_params(blank,f.shapes[i],i,b);
+    let initial: Flow = Flow { ..head, code: start };
+    let plain: Lifetimes = Lifetimes { ends: [255;256], ok: false };
+    let first: Flow = block_body(initial,p,i,slots,plain);
+    // Preserve admitted output and the result-shape probing protocol.
+    // Restart from the original block state, never partially emitted code.
+    if first.code.ok || first.pending != 0 { return first; }
+    let t: Lifetimes = last_uses(wire,p);
+    if !t.ok { return first; }
+    return block_body(initial,p,i,slots,t);
+}
+
+// A projected field may outlive its enclosing snapshot. Retain the
+// physical extent of each live view, including the current operands.
+// Empty views keep their base and a compact repeat occupies one word.
+fn retain_end(s: Code, t: Lifetimes, id: u64, at: u64, high: u64) -> (result: u64) {
+    if (t.ends[id] as u64) < at { return high; }
+    let word: u64 = local_slot(s,id);
+    if word >= 64 { return s.used; }
+    if s.live[word] <= 3 { return high; }
+    let a: Layout = s.layouts[word];
+    let end: u64 = a.base+select(a.repeated,1,a.count);
+    return select(high >= end,high,end);
+}
+
+fn tail_start(s: Code, t: Lifetimes, b: bc.BlockDef, p: bc.VmProgram, j: u64) -> (result: u64) {
+    // Only parameters and already emitted definitions own storage.
+    // Future wire IDs can map to the same scalar slot as an expired ID.
+    iterate k up_to 64 carrying high: u64 = 0 {
+        next high = retain_param(s,t,b,k,j+1,high);
+    }
+    iterate k up_to 128 carrying end: u64 = high {
+        if k >= j || end >= s.used { return end; }
+        next end = retain_end(s,t,p.instrs[b.instr_start+k].dst,j+1,end);
+    }
+    return end;
+}
+
+fn retain_param(s: Code, t: Lifetimes, b: bc.BlockDef, k: u64, at: u64, high: u64) -> (result: u64) {
+    if k >= b.param_count { return high; }
+    return retain_end(s,t,b.param_slot_start+k,at,high);
+}
+
+fn trim_tail(s: Code, t: Lifetimes, b: bc.BlockDef, p: bc.VmProgram, j: u64, op: u64) -> (result: Code) {
+    if !t.ok || s.used == 0 || (op != 13 && op != 15 && op != 16 && op != 19) { return s; }
+    let end: u64 = tail_start(s,t,b,p,j);
+    if end > s.used { return Code { ..s, ok: false }; }
+    return Code { ..s, used: end };
+}
+
+// Reserve the entire view of every live operand, even when the parent
+// record is dead. Unknown mappings conservatively occupy the whole frame.
+fn occupied(s: Code, t: Lifetimes, id: u64, at: u64) -> (result: u64) {
+    if (t.ends[id] as u64) < at { return 0; }
+    let word: u64 = local_slot(s,id);
+    if word >= 64 { return 281474976710655; }
+    if s.live[word] <= 3 { return 0; }
+    let a: Layout = s.layouts[word];
+    let n: u64 = select(a.repeated,1,a.count);
+    if n == 0 { return 0; }
+    if n > 48 || a.base+n > s.used { return 281474976710655; }
+    let one: u64 = 1;
+    return ((one << n)-1) << a.base;
+}
+
+// A nested capture copies forward from an earlier immutable payload.
+// Reserve its complete physical width and keep the destination above
+// each source end, even if that source dies at this instruction.
+record CaptureSpan { words: u64, floor: u64 }
+
+fn destination_span(f: Flow, p: bc.VmProgram, x: bc.InstrDef) -> (result: CaptureSpan) {
+    let none: CaptureSpan = CaptureSpan { words: 0, floor: 0 };
+    if x.opcode == 13 && x.aux < 8 { return CaptureSpan { ..none, words: f.results[x.aux][96] as u64 }; }
+    if x.opcode == 19 && x.result_ty.kind == 4 { return CaptureSpan { ..none, words: x.arg_count }; }
+    let rows: bool = x.opcode == 19 && (x.result_ty.kind == 6 || x.result_ty.kind == 8);
+    if (!rows && x.opcode != 16) || x.arg_count == 0 || x.arg_count > 16
+        || x.arg_start+x.arg_count > p.arg_slot_count { return none; }
+    let start: CaptureSpan = CaptureSpan { ..none, words: select(rows,2,0) };
+    iterate i up_to 16 carrying span: CaptureSpan = start {
+        if i >= x.arg_count { return span; }
+        let id: u64 = p.arg_slots[x.arg_start+i];
+        if id >= 256 { return none; }
+        let src: u64 = local_slot(f.code,id);
+        if src >= 64 { return none; }
+        let tag: byte = f.code.live[src];
+        if tag == 0 || tag == 4 || tag > 8 { return none; }
+        let a: Layout = f.code.layouts[src];
+        let nested: bool = tag >= 5;
+        let n: u64 = select(nested,select(a.repeated,1,a.count),0);
+        let end: u64 = select(nested,a.base+n,0);
+        if end > f.code.used { return none; }
+        let width: u64 = select(nested && a.repeated,2,1)+n;
+        next span = CaptureSpan { words: span.words+width, floor: select(end > span.floor,end,span.floor) };
+    }
+    return span;
+}
+
+fn aggregate_destination(f: Flow, t: Lifetimes, b: bc.BlockDef, p: bc.VmProgram, j: u64, x: bc.InstrDef) -> (result: u64) {
+    let s: Code = f.code;
+    if !t.ok || !s.ok { return s.used; }
+    let span: CaptureSpan = destination_span(f,p,x);
+    let n: u64 = span.words;
+    if n == 0 || n > 48 || s.used+n <= 48 { return s.used; }
+    let one: u64 = 1;
+    iterate k up_to 64 carrying params: u64 = (one << span.floor)-1 {
+        next params = params | occupied_param(s,t,b,k,j+1);
+    }
+    iterate k up_to 128 carrying mask: u64 = params {
+        if k >= j { return first_gap(mask,n,s.used); }
+        next mask = mask | occupied(s,t,p.instrs[b.instr_start+k].dst,j+1);
+    }
+    return s.used;
+}
+
+fn occupied_param(s: Code, t: Lifetimes, b: bc.BlockDef, k: u64, at: u64) -> (result: u64) {
+    if k >= b.param_count { return 0; }
+    return occupied(s,t,b.param_slot_start+k,at);
+}
+
+fn first_gap(mask: u64, n: u64, fallback: u64) -> (result: u64) {
+    let one: u64 = 1;
+    iterate k up_to 48 carrying span: u64 = (one << n)-1 {
+        if k+n > 48 { return fallback; }
+        if (span & mask) == 0 { return k; }
+        next span = span << 1;
+    }
+    return fallback;
+}
+
+// Inclusive unsigned facts belong to physical slots for this block only.
+// A reused destination always replaces the previous fact, including on calls.
+record Interval { low: u64, high: u64 }
+record RangeState { flow: Flow, facts: [Interval;64] }
+
+fn unknown_range() -> (result: Interval) {
+    return Interval { low: 0, high: 18446744073709551615 };
+}
+
+fn within_word(op: u64, a: Interval, b: Interval) -> (result: bool) {
+    let maximum: u64 = 18446744073709551615;
+    if op == 1 { return a.high <= maximum - b.high; }
+    if op == 2 { return a.low >= b.high; }
+    if op != 3 { return false; }
+    if b.high == 0 { return true; }
+    return a.high <= maximum / b.high;
+}
+
+// For n = q*d + r with r < d, restrict d before bounding r.
+// Check q before division and clamp products before subtraction. Select
+// evaluates both arms, including on the maximum u64 input.
+fn remainder_bucket(a: Interval, minimum: u64, maximum: u64, q: u64, acc: Interval) -> (result: Interval) {
+    if q == 18446744073709551615 { return Interval { low: 0, high: acc.high }; }
+    let floor_value: u64 = a.low / (q + 1);
+    if floor_value >= maximum { return acc; }
+    let left: u64 = select(minimum > floor_value,minimum,floor_value + 1);
+    let cap: u64 = a.high / select(q == 0,1,q);
+    let right: u64 = select(q == 0 || maximum < cap,maximum,cap);
+    if left > right { return acc; }
+    let product: u64 = q * right;
+    let lower: u64 = a.low - select(product < a.low,product,a.low);
+    let rest: u64 = a.high - q * left;
+    let upper: u64 = select(rest < right,rest,right - 1);
+    return Interval { low: select(lower < acc.low,lower,acc.low),
+                      high: select(upper > acc.high,upper,acc.high) };
+}
+
+fn remainder_interval(a: Interval, minimum: u64, maximum: u64) -> (result: Interval) {
+    let first: u64 = a.low / maximum;
+    let last: u64 = a.high / minimum;
+    if last - first >= 16 {
+        return Interval { low: 0, high: select(a.high < maximum,a.high,maximum - 1) };
+    }
+    iterate i up_to 16 carrying acc: Interval = Interval { low: 18446744073709551615, high: 0 } {
+        if i > last - first { return acc; }
+        next acc = remainder_bucket(a,minimum,maximum,first + i,acc);
+    }
+    return acc;
+}
+
+// Evaluate monotone endpoints without overflowing the proof calculation.
+// A checked instruction either traps or agrees with saturation, so this
+// enclosure also holds at its successors. Wrapping needs a separate proof.
+fn clamped_endpoint(op: u64, a: u64, b: u64) -> (result: u64) {
+    let maximum: u64 = 18446744073709551615;
+    if op == 1 {
+        if a > maximum - b { return maximum; }
+        return a + b;
+    }
+    if op == 2 {
+        if a < b { return 0; }
+        return a - b;
+    }
+    if b == 0 { return 0; }
+    if a > maximum / b { return maximum; }
+    return a * b;
+}
+
+fn result_range(facts: [Interval;64], x: bc.InstrDef) -> (result: Interval) {
+    if !scalar_type(x,3) { return unknown_range(); }
+    if x.opcode == 1 { return Interval { low: x.imm_u64, high: x.imm_u64 }; }
+    if x.opcode == 12 && x.src1 < 64 && x.src2 < 64 {
+        let yes: Interval = facts[x.src1];
+        let no: Interval = facts[x.src2];
+        return Interval { low: select(yes.low < no.low,yes.low,no.low),
+                          high: select(yes.high > no.high,yes.high,no.high) };
+    }
+    if x.opcode != 3 || x.src0 >= 64 || x.src1 >= 64 { return unknown_range(); }
+    let a: Interval = facts[x.src0];
+    let b: Interval = facts[x.src1];
+    let op: u64 = x.op_code;
+    if op == 6 { return Interval { low: 0, high: select(a.high < b.high,a.high,b.high) }; }
+    if op == 4 || op == 5 {
+        // The emitted zero check dominates every use of the result.
+        if b.high == 0 { return unknown_range(); }
+        if x.src0 == x.src1 {
+            let exact: u64 = select(op == 4,1,0);
+            return Interval { low: exact, high: exact };
+        }
+        let minimum: u64 = select(b.low == 0,1,b.low);
+        if op == 4 { return Interval { low: a.low/b.high, high: a.high/minimum }; }
+        if a.high < minimum { return a; }
+        return remainder_interval(a,minimum,b.high);
+    }
+    if op < 1 || op > 3 { return unknown_range(); }
+    if op == 2 && x.src0 == x.src1 { return Interval { low: 0, high: 0 }; }
+    if x.intent == 2 && !within_word(op,a,b) { return unknown_range(); }
+    return Interval { low: clamped_endpoint(op,a.low,select(op == 2,b.high,b.low)),
+                      high: clamped_endpoint(op,a.high,select(op == 2,b.low,b.high)) };
+}
+
+// Only a successful checked operation constrains its original inputs.
+// Keep the trap on the operation itself. Record the destination last,
+// since compact instructions may recycle an operand slot.
+fn upper_limit(a: Interval, cap: u64) -> (result: Interval) {
+    if cap < a.low || cap >= a.high { return a; }
+    return Interval { ..a, high: cap };
+}
+
+fn operand_cap(op: u64, other: u64) -> (result: u64) {
+    let maximum: u64 = 18446744073709551615;
+    if op == 1 { return maximum-other; }
+    if other == 0 { return maximum; }
+    return maximum/other;
+}
+
+fn surviving_inputs(facts: [Interval;64], x: bc.InstrDef) -> (result: [Interval;64]) {
+    if x.opcode != 3 || x.intent != 1 || !scalar_type(x,3) || x.src0 >= 64 || x.src1 >= 64 { return facts; }
+    let op: u64 = x.op_code;
+    let a: Interval = facts[x.src0];
+    let b: Interval = facts[x.src1];
+    if op == 4 || op == 5 {
+        if b.low != 0 || b.high == 0 { return facts; }
+        return replace(facts,x.src1,Interval { ..b, low: 1 });
+    }
+    if op == 2 { return ordered_edge(facts,x.src1,x.src0,false); }
+    if op != 1 && op != 3 { return facts; }
+    if x.src0 == x.src1 {
+        // floor(MAX/2) and floor(sqrt(MAX)) for a doubled or squared word.
+        let cap: u64 = select(op == 1,9223372036854775807,4294967295);
+        return replace(facts,x.src0,upper_limit(a,cap));
+    }
+    let l: Interval = upper_limit(a,operand_cap(op,b.low));
+    let r: Interval = upper_limit(b,operand_cap(op,a.low));
+    return replace(replace(facts,x.src0,l),x.src1,r);
+}
+
+fn range_step(state: RangeState, ready: Flow, p: bc.VmProgram, x: bc.InstrDef, slots: u64, base: u64) -> (result: RangeState) {
+    let facts: [Interval;64] = state.facts;
+    let on: bool = ready.code.prove_ranges;
+    let bound: u64 = index_limit(on,facts,x);
+    let body: Flow = instruction(ready,p,proven_instruction(on,facts,x),slots,base,bound);
+    if !on || !body.code.ok || x.dst >= 64 { return RangeState { ..state, flow: body }; }
+    let after: [Interval;64] = surviving_inputs(facts,x);
+    return RangeState { flow: body, facts: replace(after,x.dst,result_range(after,x)) };
+}
+
+fn index_limit(on: bool, facts: [Interval;64], x: bc.InstrDef) -> (result: u64) {
+    if on && x.opcode == 15 && x.src1 < 64 { return facts[x.src1].high; }
+    return 18446744073709551615;
+}
+
+fn proven_instruction(on: bool, facts: [Interval;64], x: bc.InstrDef) -> (result: bc.InstrDef) {
+    if !on || x.opcode != 3 || x.intent != 1 || x.src0 >= 64 || x.src1 >= 64 { return x; }
+    if x.op_code == 2 && x.src0 == x.src1 { return bc.InstrDef { ..x, intent: 2 }; }
+    if !within_word(x.op_code,facts[x.src0],facts[x.src1]) { return x; }
+    // The low word is exact on the proven interval. Preserve checked
+    // semantics everywhere else, including division and remainder.
+    return bc.InstrDef { ..x, intent: 2 };
+}
+
+// Forward predecessors are emitted in order. Merge corresponding arguments
+// by position, before the target assigns its own physical slots.
+fn edge_ranges(f: Flow, p: bc.VmProgram, target: u64, at: u64, count: u64,
+               facts: [Interval;64]) -> (result: [Interval;16]) {
+    let old: [Interval;16] = f.incoming[target];
+    if !f.code.prove_ranges { return old; }
+    iterate k up_to 16 carrying merged: [Interval;16] = old {
+        if k >= count { return merged; }
+        let src: u64 = local_slot(f.code,p.arg_slots[at+k]);
+        if src >= 64 { return [unknown_range();16]; }
+        let a: Interval = old[k];
+        let b: Interval = facts[src];
+        let hull: Interval = Interval { low: select(a.low < b.low,a.low,b.low),
+                                       high: select(a.high > b.high,a.high,b.high) };
+        next merged = replace(merged,k,select(f.reached[target],hull,b));
+    }
+    return merged;
+}
+
+fn entry_ranges(f: Flow, p: bc.VmProgram, i: u64) -> (result: [Interval;64]) {
+    let empty: [Interval;64] = [unknown_range();64];
+    // A later back edge may carry any value. Calls likewise have no
+    // single dominating argument tuple shared by all invocations.
+    if !f.code.prove_ranges || i == p.functions[f.owner].entry_block { return empty; }
+    if p.iter_count != 0 && p.iters[0].header_block == i { return empty; }
+    let b: bc.BlockDef = p.blocks[i];
+    let dst: u64 = select(f.code.compact,0,b.param_slot_start);
+    if b.param_count > 16 || dst+b.param_count > 64 { return empty; }
+    return copy_span(empty,dst,f.incoming[i],0,b.param_count);
+}
+
+// On a strict edge x < y, x cannot exceed y.high-1 and y cannot
+// be below x.low+1. A contradictory edge supplies no extra evidence.
+fn ordered_edge(facts: [Interval;64], left: u64, right: u64, strict: bool) -> (result: [Interval;64]) {
+    let a: Interval = facts[left];
+    let b: Interval = facts[right];
+    if a.low > b.high || (strict && a.low == b.high) { return facts; }
+    let delta: u64 = select(strict,1,0);
+    let hi: u64 = b.high-delta;
+    let lo: u64 = a.low+delta;
+    let x: Interval = Interval { ..a, high: select(a.high < hi,a.high,hi) };
+    let y: Interval = Interval { ..b, low: select(b.low > lo,b.low,lo) };
+    return replace(replace(facts,left,x),right,y);
+}
+
+// A disequality removes a singleton only at an endpoint. A hole in
+// the middle cannot be represented by a single interval.
+fn exclude_endpoint(a: Interval, b: Interval) -> (result: Interval) {
+    if a.low >= a.high || b.low != b.high { return a; }
+    if a.low == b.low { return Interval { ..a, low: a.low + 1 }; }
+    if a.high == b.low { return Interval { ..a, high: a.high - 1 }; }
+    return a;
+}
+
+fn equality_edge(facts: [Interval;64], left: u64, right: u64, equal: bool) -> (result: [Interval;64]) {
+    let a: Interval = facts[left];
+    let b: Interval = facts[right];
+    if !equal {
+        return replace(replace(facts,left,exclude_endpoint(a,b)),right,exclude_endpoint(b,a));
+    }
+    let low: u64 = select(a.low > b.low,a.low,b.low);
+    let high: u64 = select(a.high < b.high,a.high,b.high);
+    if low > high { return facts; }
+    let both: Interval = Interval { low: low, high: high };
+    return replace(replace(facts,left,both),right,both);
+}
+
+fn branch_ranges(f: Flow, p: bc.VmProgram, b: bc.BlockDef, facts: [Interval;64], yes: bool) -> (result: [Interval;64]) {
+    if !f.code.prove_ranges || b.instr_count == 0 { return facts; }
+    // Only use the final unsigned comparison. Earlier inputs may have
+    // been overwritten when compact register allocation recycled slots.
+    let x: bc.InstrDef = p.instrs[b.instr_start+b.instr_count-1];
+    if x.opcode != 4 || x.dst != b.term_cond || x.op_code < 1 || x.op_code > 6 { return facts; }
+    let a: u64 = local_slot(f.code,x.src0);
+    let c: u64 = local_slot(f.code,x.src1);
+    let dst: u64 = local_slot(f.code,x.dst);
+    if a >= 64 || c >= 64 || a == c || a == dst || c == dst { return facts; }
+    if x.op_code <= 2 { return equality_edge(facts,a,c,(x.op_code == 1) == yes); }
+    let forward: bool = (x.op_code <= 4) == yes;
+    let strict: bool = (x.op_code == 3 || x.op_code == 5) == yes;
+    return ordered_edge(facts,select(forward,a,c),select(forward,c,a),strict);
+}
+
+fn block_body(initial: Flow, p: bc.VmProgram, i: u64, slots: u64, t: Lifetimes) -> (result: Flow) {
+    let b: bc.BlockDef = p.blocks[i];
+    let start: RangeState = RangeState { flow: initial, facts: entry_ranges(initial,p,i) };
+    iterate j up_to 128 carrying step: RangeState = start {
+        let state: Flow = step.flow;
+        if !state.code.ok { return state; }
+        if j >= b.instr_count { return terminate(state,p,i,slots,step.facts); }
+        let x: bc.InstrDef = local_instruction(state.code,p.instrs[b.instr_start+j]);
+        let trimmed: Code = trim_tail(state.code,t,b,p,j,x.opcode);
+        let ready: Flow = Flow { ..state, code: trimmed };
+        next step = range_step(step,ready,p,x,slots,aggregate_destination(ready,t,b,p,j,x));
+    }
+    return terminate(step.flow,p,i,slots,step.facts);
+}
+
+fn block_params(s: Code, shape: [byte;97], i: u64, b: bc.BlockDef) -> (result: Code) {
+    if i == 0 { return s; }
+    return bind_params(s,shape,b.param_slot_start,b.param_count);
+}
+
+fn terminate(f: Flow, p: bc.VmProgram, i: u64, slots: u64, facts: [Interval;64]) -> (result: Flow) {
+    let wire: bc.BlockDef = p.blocks[i];
+    let b: bc.BlockDef = bc.BlockDef { ..wire, term_cond: local_slot(f.code,wire.term_cond) };
+    if !f.code.ok { return reject(f); }
+    if b.term_kind == 1 {
+        return edge(f,p,i,b.term_target0,b.term_arg_start,b.term_arg_count,slots,facts);
+    }
+    if b.term_cond >= slots { return reject(f); }
+    if b.term_kind == 0 && b.term_has_value {
+        if f.owner != 0 { return helper_result(f,b.term_cond); }
+        if f.code.live[b.term_cond] != f.results[0][0] { return reject(f); }
+        return Flow { ..f, code: finish(f.code,b.term_cond) };
+    }
+    if b.term_kind != 2 || f.code.live[b.term_cond] != 1 { return reject(f); }
+    // test rax,rax, jz over the true transfer and its unconditional jump.
+    let test: Code = append(slot(f.code,139,132,b.term_cond),[72,133,192,15,132,0,0,0,0]);
+    if !test.ok { return reject(f); }
+    let yes: Flow = edge(Flow { ..f, code: test },p,i,b.term_target0,b.term_arg_start,b.term_arg_count,slots,branch_ranges(f,p,wire,facts,true));
+    if !yes.code.ok { return reject(f); }
+    let patched: Code = fix(yes.code,test.n-4,yes.code.n);
+    return edge(Flow { ..yes, code: patched },p,i,b.term_target1,b.term_else_arg_start,b.term_else_arg_count,slots,branch_ranges(f,p,wire,facts,false));
+}
+
+fn edge(f: Flow, p: bc.VmProgram, i: u64, target: u64, at: u64, count: u64, slots: u64, facts: [Interval;64]) -> (result: Flow) {
+    let g: bc.FunctionDef = p.functions[f.owner];
+    if target < g.block_start || target >= g.block_start+g.block_count { return reject(f); }
+    if target <= i && (p.iter_count != 1 || p.iters[0].header_block != target || !f.reached[target]) { return reject(f); }
+    if at+count > p.arg_slot_count || f.count >= 128 { return reject(f); }
+    let b: bc.BlockDef = p.blocks[target];
+    let dst: u64 = select(f.code.compact,0,b.param_slot_start);
+    if count != b.param_count || dst+count > slots { return reject(f); }
+    let moved: Code = transfer(f.code,p,at,count,dst,slots);
+    let staged: Staged = stage(moved,p,at,count,slots);
+    if f.reached[target] && f.shapes[target] != staged.shape { return reject(f); }
+    let restored: Code = receive(staged.code,staged.shape[96] as u64,false);
+    let jump: Code = append(restored,[233,0,0,0,0]);
+    if !jump.ok { return reject(f); }
+    let ranges: [Interval;16] = edge_ranges(f,p,target,at,count,facts);
+    return Flow { ..f, incoming: replace(f.incoming,target,ranges), shapes: replace(f.shapes,target,staged.shape), code: jump, reached: replace(f.reached,target,true),
+        patches: replace(f.patches,f.count,jump.n-4), targets: replace(f.targets,f.count,target), count: f.count+1 };
+}
+
+// Compact successors bind arguments to slots 0..count. Snapshot
+// scalar sources before restoring any destination, including cycles.
+// Aggregate payloads travel separately through stage and receive.
+fn compact_transfer(s: Code, p: bc.VmProgram, at: u64, count: u64, slots: u64) -> (result: Code) {
+    if count == 0 { return s; }
+    let base: Code = append(s,[72,137,226]);
+    iterate i up_to 16 carrying saved: Code = base {
+        if i >= count { return compact_restore(saved,count); }
+        let src: u64 = local_slot(s,p.arg_slots[at+i]);
+        if src >= slots { return Code { ..s, ok: false }; }
+        if s.live[src] == 0 { return Code { ..s, ok: false }; }
+        next saved = push_argument(saved,src);
+    }
+    return compact_restore(saved,count);
+}
+
+fn push_argument(s: Code, src: u64) -> (result: Code) {
+    if s.live[src] > 3 { return append(s,[106,0]); }
+    let off: u64 = 8*src;
+    return append(s,[255,178,(off & 255) as byte,(off >> 8) as byte,0,0]);
+}
+
+fn compact_restore(s: Code, count: u64) -> (result: Code) {
+    iterate i up_to 16 carrying buf: Code = s {
+        if i >= count { return buf; }
+        let off: u64 = 8*(count-1-i);
+        next buf = append(buf,[143,66,off as byte]);
+    }
+    return buf;
+}
+
+fn transfer(s: Code, p: bc.VmProgram, at: u64, count: u64, dst: u64, slots: u64) -> (result: Code) {
+    if s.compact { return compact_transfer(s,p,at,count,slots); }
+    iterate k up_to 64 carrying snapshot: Code = s {
+        if k >= count { return restore(snapshot,dst,count); }
+        let src: u64 = local_slot(s,p.arg_slots[at+k]);
+        if src >= slots { return Code { ..s, ok: false }; }
+        if s.live[src] == 0 { return Code { ..s, ok: false }; }
+        next snapshot = marshal(snapshot,src,k,0);
+    }
+    return restore(snapshot,dst,count);
+}
+
+fn restore(s: Code, dst: u64, count: u64) -> (result: Code) {
+    iterate k up_to 64 carrying code: Code = s {
+        if k >= count { return code; }
+        next code = slot(slot(code,139,132,64+k),137,132,dst+k);
+    }
+    return code;
+}
+
+// Patch signed rel32 offsets in either direction within the output buffer.
+fn fix(s: Code, at: u64, dest: u64) -> (result: Code) {
+    if at+4 > s.n || dest > s.n { return Code { ..s, ok: false }; }
+    let rel: u64 = dest -% (at+4);
+    let lo: [byte;4096] = replace(s.bytes,at,(rel & 255) as byte);
+    let mid: [byte;4096] = replace(lo,at+1,((rel >> 8) & 255) as byte);
+    let hi: [byte;4096] = replace(mid,at+2,((rel >> 16) & 255) as byte);
+    return Code { ..s, bytes: replace(hi,at+3,((rel >> 24) & 255) as byte) };
+}
+
+fn seal(f: Flow, instructions: u64) -> (result: [byte; up_to 4096]) {
+    if !f.code.ok || f.next_inst != instructions { return []; }
+    iterate i up_to 128 carrying code: Code = f.code {
+        if !code.ok { return []; }
+        if i >= f.count { return executable(code); }
+        next code = fix(code,f.patches[i],f.labels[f.targets[i]]);
+    }
+    return executable(code);
+}
+
+fn executable(code: Code) -> (result: [byte; up_to 4096]) {
+    if !code.ok { return []; }
+    let bytes: [byte;4096] = copy_span(code.bytes,0,elf.linux_header(code.n),0,176);
+    return bytes[0..code.n];
+}
+
+fn finish(s: Code, id: u64) -> (result: Code) {
+    // lea rsi,[rsp+id*8], write(1,rsi,8), exit(bytes_written != 8).
+    let tail: [byte; up_to 64] = [184,1,0,0,0,191,1,0,0,0,186,8,0,0,0,15,5,
+        49,255,72,131,248,8,64,15,149,199,184,60,0,0,0,15,5];
+    return append(slot(s,141,180,id),tail);
+}
+
+// Binary application entry. The independently supplied lowercase pin is
+// checked before decoding. Loader verifies the payload digest. No grants.
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
+    if ctx.argv_count != 1 || ctx.stdin.len < 52 { return app.failure([65],2); }
+    let expected: [byte; up_to 1024] = ctx.argv[0];
+    if expected.len != 64 { return app.failure([80],2); }
+    let source: [byte; up_to 1024] = ctx.stdin;
+    let digits: [byte;16] = [48,49,50,51,52,53,54,55,56,57,97,98,99,100,101,102];
+    iterate i up_to 32 carrying pin: [byte;32] = [0;32] {
+        let x: u64 = source[8+i] as u64;
+        if digits[x >> 4] != expected[2*i] || digits[x & 15] != expected[2*i+1] {
+            return app.failure([80],3);
+        }
+        next pin = replace(pin,i,x as byte);
+    }
+    let code: [byte; up_to 4096] = emit(source,pin);
+    if code.len == 0 || code.len > 1024 { return app.failure([69],4); }
+    let blank: [byte;1024] = [0;1024];
+    let buf: [byte;1024] = copy_span(blank,0,code,0,code.len);
+    return app.success(buf[0..code.len]);
+}
+
+// Opt in to a single whole sealed image. The standard application
+// context and the old filter keep their 1024-byte contract.
+record ApplicationContext {
+    application_identity: [byte;32],
+    argv: [[byte; up_to 1024]; up_to 256],
+    argv_count: u64,
+    environment: [app.EnvironmentEntry; up_to 256],
+    environment_count: u64,
+    current_dir: [byte; up_to 1024],
+    stdin: [byte; up_to 4096]
+}
+
+record PagedApplicationExit {
+    exit_code: i64,
+    stderr: [byte; up_to 1024],
+    stdout: [[byte; up_to 4096]; up_to 1]
+}
+
+fn wide_filter(ctx: ApplicationContext) -> (result: PagedApplicationExit) {
+    if ctx.argv_count != 1 || ctx.stdin.len < 52 {
+        return PagedApplicationExit { exit_code: 2, stderr: [65], stdout: [] };
+    }
+    let expected: [byte; up_to 1024] = ctx.argv[0];
+    if expected.len != 64 {
+        return PagedApplicationExit { exit_code: 2, stderr: [80], stdout: [] };
+    }
+    let digits: [byte;16] = [48,49,50,51,52,53,54,55,56,57,97,98,99,100,101,102];
+    iterate i up_to 32 carrying pin: [byte;32] = [0;32] {
+        let x: u64 = ctx.stdin[8+i] as u64;
+        if digits[x >> 4] != expected[2*i] || digits[x & 15] != expected[2*i+1] {
+            return PagedApplicationExit { exit_code: 3, stderr: [80], stdout: [] };
+        }
+        next pin = replace(pin,i,x as byte);
+    }
+    let code: [byte; up_to 4096] = emit(ctx.stdin,pin);
+    if code.len == 0 {
+        return PagedApplicationExit { exit_code: 4, stderr: [69], stdout: [] };
+    }
+    return PagedApplicationExit { exit_code: 0, stderr: [], stdout: [code] };
+}
