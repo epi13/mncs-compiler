@@ -1,0 +1,26 @@
+mncs 0.19;
+module mncs.compiler.policy_work;
+use mncs.std.application.v1 as app;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.hex.v1 as hex;
+
+// The worker owns the immutable paths, platform check and job lease.
+// Submission and observed completion are separate decisions. Empty
+// completion data must never be interpreted as a new submission.
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability inputs effect host_read authorized_by inputs
+{
+    let page: [byte; up_to 4096] = host_read();
+    if ctx.argv_count != 1 || page.len != 448 { return app.failure([65],2); }
+    let batch: [byte;32] = sha.digest_standard(page[0..448]);
+    if batch != [248,120,195,217,132,48,162,145,105,121,234,172,59,131,58,23,197,38,206,5,176,234,49,70,158,205,121,156,6,90,141,109] {
+        return app.failure([73],3);
+    }
+    if ctx.argv[0] == [98,97,116,99,104] && ctx.stdin.len == 0 { return app.success(hex.encode_digest_64(batch)); }
+    if ctx.argv[0] != [114,101,115,117,108,116] || ctx.stdin.len != 737 { return app.failure([82],4); }
+    let reply: [byte;32] = sha.digest_standard(ctx.stdin);
+    if reply != [92,225,27,104,130,223,60,213,198,195,252,41,254,75,169,146,28,222,166,196,154,9,110,255,149,172,254,236,122,118,143,186] {
+        return app.failure([80],5);
+    }
+    return app.success(hex.encode_digest_64(reply));
+}

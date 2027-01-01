@@ -1,8 +1,70 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 68,
+  "revision": 69,
   "obligations": [
+    {
+      "identity": "mncs-compiler.backend-resolution-contract",
+      "title": "Native catalogue, unknown suites, class and environment override behavior",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.backend_resolution.v1::lookup",
+        "mncs:0.2:function:mncs.compiler.backend_resolution.v1::valid"
+      ],
+      "invalidation_dependencies": [
+        "src/compiler/backend_policy.mncs", "src/compiler/backend_resolution.mncs",
+        "src/compiler/backend_selection.mncs", "tools/verification/backend/verify.mncs",
+        "tools/verification/backend/app.json", "tools/verification/backend/expected.tsv",
+        "tools/backend_policy.py", "tools/test_backend_policy.py", "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler", "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/verification/backend/app.json",
+        "argv": ["mncs-gen10","run-app","tools/verification/backend/app.json","--no-cache",
+          "--library","src","--library","../mncs-stdlib/library","--step-budget","8000000"],
+        "working_directory": ".", "timeout_seconds": 120
+      },
+      "evidence_identity": {
+        "subject_fields": ["subject_identity","subject_fingerprint"],
+        "definition_fields": ["obligation_identity","definition_identity"],
+        "execution_fields": ["executor_identity","verifier_identity","invalidation_identity"]
+      }
+    },
+    {
+      "identity": "mncs-compiler.producer-wire-controls",
+      "title": "Native producer wire preserves diagnostics and rejects malformed constructors",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.producer_stream.v1::page",
+        "mncs:0.2:function:mncs.compiler.producer_stream.v1::finish"
+      ],
+      "invalidation_dependencies": [
+        "src/compiler/producer_stream.mncs", "src/compiler/artifact_stream.mncs",
+        "src/compiler/artifact_graph.mncs", "src/compiler/artifact_graph_input.mncs",
+        "src/compiler/artifact_string.mncs", "src/compiler/artifact_admission.mncs",
+        "src/compiler/artifact_decode.mncs", "src/compiler/artifact_order.mncs",
+        "tools/native_transport/result_control.json", "tools/native_transport/result_control.mncs",
+        "tools/native_transport/result.json", "tools/native_transport/result.mncs", "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler", "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/native_transport/result_control.json",
+        "argv": ["mncs-gen10","run-app","tools/native_transport/result_control.json","--no-cache",
+          "--library","src","--library","../mncs-stdlib/library","--step-budget","128000000"],
+        "working_directory": ".", "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": ["subject_identity","subject_fingerprint"],
+        "definition_fields": ["obligation_identity","definition_identity"],
+        "execution_fields": ["executor_identity","verifier_identity","invalidation_identity"]
+      }
+    },
     {
       "identity": "mncs-compiler.provider-retention-native",
       "title": "Provider body retention and enum variant boundaries",
