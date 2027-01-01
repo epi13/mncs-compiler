@@ -1,0 +1,151 @@
+mncs 0.19;
+module mncs.compiler.construction.unpack;
+use mncs.std.application.v1 as app;
+
+record Line { data:[byte;64], size:u64, end:u64 }
+record Cursor { data:[byte;64], pos:u64 }
+record Position { offset:u64, written:u64, group:u64, line:u64 }
+
+// One complete producer row plus its delimiter fits in four reads. Leave
+// trailing bytes zero for lookahead. Zero cannot occur in the JSON grammar.
+fn window(at:u64, size:u64) -> (result:[byte;256])
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    iterate p up_to 4 carrying buf:[byte;256] = [0;256] {
+        let off:u64 = at+p*64;
+        if off >= size { return buf; }
+        let n:u64 = select(size-off < 64,size-off,64);
+        let part:[byte;up_to 64] = fs_read_bytes_at(0,off,n);
+        if part.len != n { return [0;256]; }
+        next buf = copy_span(buf,p*64,part,0,n);
+    }
+    return buf;
+}
+
+fn bad() -> (result:Line) { return Line {data:[0;64],size:0,end:0}; }
+fn digit(c:byte) -> (result:bool) { return c >= 48 && c <= 57; }
+
+// The opening bracket is consumed by the caller. Reject empty rows,
+// non-canonical decimal, signs, out-of-range bytes and missing separators.
+fn parse(b:[byte;256], table:bool, marker:bool) -> (result:Line) {
+    iterate i up_to 54 carrying c:Cursor = Cursor {data:[0;64],pos:0} {
+        let p:u64 = c.pos;
+        let x:byte = b[p];
+        if !digit(x) { return bad(); }
+        let y:byte = b[p+1];
+        let z:byte = b[p+2];
+        let two:bool = digit(y);
+        let three:bool = two && digit(z);
+        if two && x == 48 { return bad(); }
+        let a:u64 = (x as u64)-48;
+        let v:u64 = select(two,10*a+(y as u64),48+a)-48;
+        let n:u64 = select(three,10*v+(z as u64),48+v)-48;
+        if n > 255 { return bad(); }
+        let q:u64 = p+select(three,3,select(two,2,1));
+        let last:bool = b[q] == 93;
+        if !last && b[q] != 44 { return bad(); }
+        if table {
+            if i >= 21 { return bad(); }
+            if i == 3 {
+                let node:u64 = (c.data[0] as u64)+(c.data[1] as u64)*256+(c.data[2] as u64)*65536+n*16777216;
+                if node >= 1052084 { return bad(); }
+            }
+            if i >= 5 && !(n >= 97 && n <= 122) && n != 95 && !(n >= 48 && n <= 57) { return bad(); }
+            if last && (i < 8 || (c.data[4] as u64)+5 != i+1) { return bad(); }
+        } else {
+            if (i == 0 && marker) != (n == 30) || last != (n == 10) { return bad(); }
+            if n != 10 && n != 30 && (n < 32 || n > 126) { return bad(); }
+            if last && i < 2 { return bad(); }
+        }
+        let data:[byte;64] = replace(c.data,i,n as byte);
+        if last { return Line {data:data,size:i+1,end:q+1}; }
+        next c = Cursor {data:data,pos:q+1};
+    }
+    return bad();
+}
+
+fn unpack(dst:u64, size:u64, table:bool) -> (result:bool)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    let start:[byte;256] = window(0,size);
+    if start[0..24] != [123,34,115,116,97,116,117,115,34,58,34,111,107,34,44,34,118,97,108,117,101,34,58,91] { return false; }
+    if table {
+        if start[24] != 91 { return false; }
+    } else {
+        if start[24..35] != [123,34,108,105,110,101,115,34,58,91,91] { return false; }
+    }
+    let count:u64 = select(table,917,6677);
+    let limit:u64 = select(table,15855,164626);
+    let first:Position = Position {offset:select(table,25,35),written:0,group:0,line:0};
+    iterate page up_to 7 carrying state:Position = first {
+        iterate i up_to 1024 carrying s:Position = state {
+            if s.offset >= size { return false; }
+            let b:[byte;256] = window(s.offset,size);
+            let row:Line = parse(b,table,s.group != 0 && s.line == 0);
+            let total:u64 = s.written+row.size;
+            if row.size == 0 || total > limit { return false; }
+            let q:u64 = row.end;
+            let more:bool = b[q..q+2] == [44,91];
+            let group:bool = !table && b[q..q+14] == [93,125,44,123,34,108,105,110,101,115,34,58,91,91];
+            if table && !more && b[q..q+3] != [93,125,10] { return false; }
+            if !table {
+                if s.line >= 356 || (!more && s.line < 2) || s.group >= 893 { return false; }
+                if !more && !group && b[q..q+5] != [93,125,93,125,10] { return false; }
+            }
+            if fs_append_bytes_at(dst,row.data[0..row.size]) != row.size { return false; }
+            if !more && !group {
+                return page*1024+i+1 == count && total == limit && (table || s.group == 892)
+                    && s.offset+q+select(table,3,5) == size;
+            }
+            next s = Position {offset:s.offset+q+select(group,14,2),written:total,
+                group:s.group+select(group,1,0),line:select(group,0,s.line+1)};
+        }
+        next state = s;
+    }
+    return false;
+}
+
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability inputs effect host_read authorized_by inputs
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    if fs_list_count() != 1 || ctx.argv_count != 0 || ctx.stdin.len != 0 { return app.failure([65],2); }
+    if fs_entry_kind_at(0) != 0 || fs_entry_name_at(0) != [97] { return app.failure([70],2); }
+    let grant:[byte;up_to 4096] = host_read();
+    let table:bool = grant == [173,46,237,73,106,23,44,176,103,139,54,78,210,116,14,47,29,252,66,42,215,122,110,72,52,147,184,104,190,52,206,44];
+    if !table && grant != [99,81,32,14,248,109,215,34,61,12,128,23,213,176,163,173,87,13,209,59,136,144,100,197,120,163,150,115,131,45,50,74] { return app.failure([73],3); }
+    let size:u64 = fs_entry_size_at(0);
+    if size != select(table,53600,593099) { return app.failure([83],3); }
+    let empty:[byte;up_to 64] = [];
+    let t:[byte;up_to 64] = [116];
+    let p1:[byte;up_to 64] = [112,49];
+    let dst:u64 = fs_create_file(select(table,t,p1),empty);
+    if dst != 1 { return app.failure([68],4); }
+    if !unpack(dst,size,table) {
+        let discarded:u64 = fs_delete_at(dst);
+        return app.failure([82],5);
+    }
+    return app.success([79,75,10]);
+}
+
+fn sample(data:[byte;up_to 256], table:bool, marker:bool) -> (result:Line) {
+    let blank:[byte;256] = [0;256];
+    return parse(copy_span(blank,0,data,0,data.len),table,marker);
+}
+
+fn controls(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
+    if ctx.argv_count != 0 || ctx.stdin.len != 0 { return app.failure([65],2); }
+    let table:Line = sample([50,53,53,44,48,44,48,44,48,44,52,44,57,56,44,49,49,49,44,49,49,49,44,49,48,56,93],true,false);
+    if table.size != 9 || table.data[0..9] != [255,0,0,0,4,98,111,111,108] { return app.failure([84],1); }
+    if sample([50,53,54,44,48,44,48,44,48,44,52,44,57,56,44,49,49,49,44,49,49,49,44,49,48,56,93],true,false).size != 0 { return app.failure([66],1); }
+    if sample([48,44,48,44,48,44,49,44,52,44,57,56,44,49,49,49,44,49,49,49,44,49,48,56,93],true,false).size != 0 { return app.failure([78],1); }
+    if sample([48,44,48,44,48,44,48,44,53,44,57,56,44,49,49,49,44,49,49,49,44,49,48,56,93],true,false).size != 0 { return app.failure([76],1); }
+    if sample([48,44,48,44,48,44,48,44,52,44,57,56,44,49,49,49,44,49,49,49,44,51,50,93],true,false).size != 0 { return app.failure([67],1); }
+    let text:Line = sample([51,48,44,49,49,54,44,49,48,93],false,true);
+    if text.size != 3 || text.data[0..3] != [30,116,10] { return app.failure([68],1); }
+    if sample([51,48,44,49,49,54,44,49,48,93],false,false).size != 0 || sample([51,50,44,49,49,54,44,49,48,93],false,true).size != 0 { return app.failure([77],1); }
+    if sample([51,50,44,49,49,54,44,51,50,93],false,false).size != 0 || sample([51,50,44,49,48,44,49,48,93],false,false).size != 0 { return app.failure([69],1); }
+    if sample([48,51,50,44,49,49,54,44,49,48,93],false,false).size != 0 || sample([51,50,44,49,49,54,44,49,48],false,false).size != 0 { return app.failure([83],1); }
+    if sample([51,50,44,49,49,54,44,44,49,48,93],false,false).size != 0 || sample([51,50,44,45,49,44,49,48,93],false,false).size != 0 { return app.failure([74],1); }
+    return app.success([79,75,10]);
+}
