@@ -1,0 +1,94 @@
+mncs 0.19;
+module mncs.compiler.typed_order.v1;
+use mncs.compiler.artifact_order.v1 as order;
+use mncs.compiler.artifact_graph.v1 as graph;
+use mncs.compiler.artifact_stream.v1 as stream;
+use mncs.compiler.seal_io.v1 as io;
+
+// Each line specifies insertion order for a complete object shape. Compute
+// each field's rank in the lexically sorted source exactly once per schema.
+record Shape { names:[[byte;up_to 32];16], ranks:[u64;16], n:u64 }
+record Dictionary { rows:[Shape;25], n:u64, start:u64, current:Shape }
+fn blank() -> (result:Shape) {
+    let empty:[byte;up_to 32] = [];
+    return Shape {names:[empty;16],ranks:[0;16],n:0};
+}
+fn rank(s:Shape,i:u64) -> (result:u64) {
+    iterate j over s.names carrying n:u64 = 0 {
+        if j >= s.n { return n; }
+        let before:bool = order.compare(s.names[j],s.names[i]) == 0;
+        next n = select(before,n+1,n);
+    }
+    return n;
+}
+fn ranked(s:Shape) -> (result:Shape) {
+    iterate i over s.names carrying out:Shape = s {
+        if i >= s.n { return out; }
+        next out = Shape {..out,ranks:replace(out.ranks,i,rank(s,i))};
+    }
+    return out;
+}
+fn dictionary(data:[byte;4096],size:u64) -> (result:Dictionary) {
+    let empty:Dictionary = Dictionary {rows:[blank();25],n:0,start:0,current:blank()};
+    iterate i over data carrying d:Dictionary = empty {
+        if i >= size { return d; }
+        let p:u64 = i as u64;
+        let end:bool = data[i] == 10;
+        let token:bool = end || data[i] == 44;
+        let s:Shape = d.current;
+        let key:[byte;32] = [0;32];
+        let text:[byte;32] = copy_span(key,0,data,d.start,p-d.start);
+        let current:Shape = Shape {..s,n:s.n+1,names:replace(s.names,s.n,text[0..p-d.start])};
+        let updated:Dictionary = Dictionary {..d,start:p+1,current:current};
+        next d = match select(end,2,select(token,1,0)) {
+            2 => Dictionary {rows:replace(d.rows,d.n,ranked(current)),n:d.n+1,start:p+1,current:blank()},
+            1 => updated, _ => d
+        };
+    }
+    return empty;
+}
+fn permute(a:stream.Arena,node:graph.Node,s:Shape) -> (result:graph.Node) {
+    iterate i over s.names carrying refs:[u64;32] = [0;32] {
+        if i >= s.n { return graph.Node {..node,refs:refs[0..2*s.n]}; }
+        let j:u64 = s.ranks[i]*2;
+        let key:[byte;up_to 1024] = a.values[node.refs[j]];
+        if key.len < 2 { return graph.Node {..node,mask:0}; }
+        if key[1..key.len-1] != s.names[i] { return graph.Node {..node,mask:0}; }
+        let index:u64 = (i as u64)*2;
+        next refs = replace(replace(refs,index,node.refs[j]),index+1,node.refs[j+1]);
+    }
+    return graph.Node {..node,mask:0};
+}
+fn resolve(a:stream.Arena,node:graph.Node,d:Dictionary) -> (result:graph.Node) {
+    iterate i over d.rows carrying ok:bool = true {
+        let s:Shape = d.rows[i];
+        if s.n*2 == node.refs.len {
+            let out:graph.Node = permute(a,node,s);
+            if out.mask == 16 { return out; }
+        }
+        next ok = ok;
+    }
+    return graph.Node {..node,mask:0};
+}
+fn reorder(a:stream.Arena,d:Dictionary) -> (result:stream.Arena) {
+    iterate i over a.nodes carrying out:stream.Arena = a {
+        if i >= a.count { return out; }
+        let row:graph.Node = a.nodes[i];
+        let multi:bool = row.mask == 16 && row.refs.len > 2;
+        let ordered:graph.Node = match select(multi,1,0) { 1 => resolve(a,row,d), _ => row };
+        if multi && ordered.mask != 16 { return stream.Arena {..a,count:0}; }
+        next out = stream.Arena {..out,nodes:replace(out.nodes,i,ordered)};
+    }
+    return out;
+}
+// Only the strict expanded-input parser builds this arena. Every container
+// refers to earlier nodes and depth is bounded by the original parser.
+fn write(a:stream.Arena) -> (result:stream.Buffer) {
+    let root:stream.Frame = stream.Frame {node:a.count-1,edge:0};
+    let initial:stream.Walk = stream.Walk {frames:[root;128],depth:1,out:io.empty()};
+    iterate i up_to 1024 carrying walk:stream.Walk = initial {
+        if walk.depth == 0 || walk.out.n >= 256 { return walk.out; }
+        next walk = stream.block(a,walk);
+    }
+    return stream.Buffer {..walk.out,n:256};
+}

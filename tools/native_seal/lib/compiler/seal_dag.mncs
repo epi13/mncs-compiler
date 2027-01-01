@@ -3,6 +3,7 @@ module mncs.compiler.seal_dag.v1;
 use mncs.std.json_cursor.v1 as json;
 use mncs.std.byte_writer.v1 as w;
 use mncs.compiler.artifact_stream.v1 as stream;
+use mncs.compiler.artifact_graph.v1 as graph;
 use mncs.compiler.artifact_order.v1 as order;
 use mncs.compiler.artifact_dag.v1 as dag;
 
@@ -11,7 +12,7 @@ use mncs.compiler.artifact_dag.v1 as dag;
 record Table { rows:[[byte;up_to 4096];4096], links:[u64;4096], heads:[u64;4096], n:u64 }
 record Frame { obj:bool, refs:[u64;512], n:u64, last:[byte;up_to 1024] }
 record Claims { schema:bool, identity:[byte;up_to 1024], fun:[[byte;up_to 1024];8], semantic:[[byte;up_to 1024];8], count:u64 }
-record State { table:Table, stack:[Frame;64], depth:u64, ok:bool, claims:Claims }
+record State { table:Table, stack:[Frame;64], depth:u64, ok:bool, claims:Claims, capture:bool, arena:stream.Arena }
 record Parser { cursor:json.StrictCursor, tree:State, previous:[byte;up_to 1024] }
 
 fn frame(obj:bool) -> (result:Frame) { return Frame {obj:obj,refs:[0;512],n:0,last:[]}; }
@@ -19,11 +20,27 @@ fn start() -> (result:Parser) {
     let empty:[byte;up_to 1024] = [];
     let blank:[byte;up_to 4096] = [];
     let t:Table = Table {rows:[blank;4096],links:[0;4096],heads:[0;4096],n:0};
-    let s:State = State {table:t,stack:[frame(false);64],depth:0,ok:true,
+    let s:State = State {table:t,stack:[frame(false);64],depth:0,ok:true,capture:false,arena:stream.start().arena,
         claims:Claims {schema:false,identity:[],fun:[empty;8],semantic:[empty;8],count:0}};
     return Parser {cursor:json.strict_init(),tree:s,previous:[]};
 }
 fn invalid(s:State) -> (result:State) { return State {..s,ok:false}; }
+// A second traversal can use the actual child ordinals before the frame
+// is reused. Only a newly interned row consumes an arena entry. Values
+// carry their original compact scalar spelling, without a transport tag.
+fn remember(s:State,row:[byte;up_to 4096]) -> (result:stream.Arena) {
+    let a:stream.Arena = s.arena;
+    let i:u64 = a.count;
+    if row[2] == 65 || row[2] == 79 {
+        let f:Frame = s.stack[s.depth];
+        let node:graph.Node = graph.Node {mask:select(f.obj,16,8),string_value:false,text:[],refs:f.refs[0..f.n]};
+        return stream.Arena {..a,count:i+1,nodes:replace(a.nodes,i,node)};
+    }
+    if row.len == 3 { return stream.Arena {..a,count:i+1,values:replace(a.values,i,[110,117,108,108])}; }
+    let raw:[byte;1024] = [0;1024];
+    let value:[byte;1024] = copy_span(raw,0,row,5,row.len-6);
+    return stream.Arena {..a,count:i+1,values:replace(a.values,i,value[0..row.len-6])};
+}
 fn link(s:State,index:u64) -> (result:State) {
     if s.depth == 0 { return s; }
     let f:Frame = s.stack[s.depth-1];
@@ -40,6 +57,7 @@ fn intern(s:State,row:[byte;up_to 4096]) -> (result:State) {
             if t.n >= 4096 { return invalid(s); }
             let updated:Table = Table {rows:replace(t.rows,t.n,row),links:replace(t.links,t.n,t.heads[slot]),
                 heads:replace(t.heads,slot,t.n+1),n:t.n+1};
+            if s.capture { return link(State {..s,table:updated,arena:remember(s,row)},t.n); }
             return link(State {..s,table:updated},t.n);
         }
         if t.rows[id-1] == row { return link(s,id-1); }

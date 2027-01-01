@@ -10,6 +10,7 @@ use mncs.compiler.artifact_graph_input.v1 as input;
 use mncs.compiler.artifact_layout.v1 as layout;
 use mncs.compiler.seal_io.v1 as io;
 use mncs.compiler.seal_dag.v1 as dag;
+use mncs.compiler.typed_order.v1 as typed_order;
 
 record Header { rows:[[byte;up_to 1024];8], n:u64, start:u64 }
 record Read { parser:dag.Parser, hash:sha.DigestState }
@@ -65,6 +66,9 @@ fn field(raw:[byte;up_to 1024],i:u64) -> (result:bool) {
     return good;
 }
 fn header(data:[byte;up_to 4096]) -> (result:Header) {
+    return parse_header(data,false);
+}
+fn parse_header(data:[byte;up_to 4096],omit:bool) -> (result:Header) {
     let empty:[byte;up_to 1024] = [];
     let bad:Header = Header {rows:[empty;8],n:0,start:0};
     iterate i over data carrying h:Header = bad {
@@ -73,7 +77,10 @@ fn header(data:[byte;up_to 4096]) -> (result:Header) {
         let line:[byte;up_to 1024] = data[h.start..pos];
         let end:bool = data[i] == 10;
         if end {
-            if h.n == 8 || !field(line,h.n) { return bad; }
+            if h.n == 8 { return bad; }
+            if omit && h.n == 5 {
+                if line != [110,117,108,108] { return bad; }
+            } else { if !field(line,h.n) { return bad; } }
         }
         let n:u64 = select(end,h.n+1,h.n);
         let index:u64 = select(h.n < 8,h.n,0);
@@ -261,4 +268,119 @@ fn indexed_layout(pattern:[byte;up_to 1024],slot:u64,h:Header,id:[byte;64],packe
         next result_page = stream.put(result_page,page[start..end]);
     }
     return expand(result_page,pattern[slot+2..pattern.len],h,empty,id);
+}
+
+// The supplied metadata contains a literal null in the fingerprint slot.
+// Compute the missing value over the typed, pre-transport field order.
+fn typed(ctx:app.ApplicationContext) -> (result:io.PagedApplicationExit)
+    capability fs_root capability measured effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root effect host_read authorized_by measured
+{
+    let files:u64 = fs_list_count();
+    if ctx.argv_count != 1 || ctx.stdin.len != 128 || (files != 3 && files != 4) { return io.reject(65); }
+    // The orchestrator may stage templates for the downstream seal. Their
+    // contents are never read during fingerprinting.
+    if files == 4 {
+        if fs_entry_kind_at(3) != 0 || fs_entry_name_at(3) != [116,101,109,112,108,97,116,101,115] { return io.reject(70); }
+    }
+    let preimage:bool = ctx.argv[0] == [111,114,100,101,114];
+    if !preimage && ctx.argv[0] != [104,101,97,100,101,114] { return io.reject(65); }
+    if fs_entry_name_at(0) != [104,101,97,100,101,114] || fs_entry_name_at(1) != [109,111,100,117,108,101] ||
+        fs_entry_name_at(2) != [115,99,104,101,109,97] { return io.reject(70); }
+    let size:u64 = fs_entry_size_at(1);
+    let len:u64 = fs_entry_size_at(0);
+    if fs_entry_kind_at(0) != 0 || fs_entry_kind_at(1) != 0 || fs_entry_kind_at(2) != 0 ||
+        size == 0 || size > 524288 || len > 4096 || fs_entry_size_at(2) != 1298 { return io.reject(76); }
+    let measured_bytes:[byte;up_to 4096] = host_read();
+    let blank:[byte;32] = [0;32];
+    if measured_bytes.len != 32 { return io.reject(80); }
+    if ctx.stdin[64..128] != wire.hex(copy_span(blank,0,measured_bytes,0,32)) { return io.reject(80); }
+    let k:[u32;64] = sha.standard_round_constants();
+    let schema:stream.Buffer = stream.put(stream.put(io.empty(),io.read_page(2,0,1024)),io.read_page(2,1024,274));
+    if schema.used != 1298 { return io.reject(84); }
+    if sha.finalize_standard(wire.absorb(wire.absorb(sha.init(),schema.data[0..1024],k),schema.data[1024..1298],k)) !=
+        [93,44,129,71,100,65,154,160,195,59,160,127,99,187,75,245,203,203,82,0,183,247,183,234,118,123,90,128,160,147,219,12] { return io.reject(84); }
+    iterate i up_to 4 carrying data:stream.Buffer = io.empty() {
+        let at:u64 = i*1024;
+        let n:u64 = select(at < len,select(len-%at < 1024,len-%at,1024),0);
+        let page:[byte;up_to 1024] = io.read_page(0,at,n);
+        if page.len != n { return io.reject(82); }
+        next data = stream.put(data,page);
+    }
+    if ctx.stdin[0..64] != digest(data,k) { return io.reject(80); }
+    let h:Header = parse_header(data.data[0..len],true);
+    if h.n != 8 || h.start != len { return io.reject(72); }
+    let init:dag.Parser = dag.start();
+    let parser:dag.Parser = dag.Parser {..init,tree:dag.State {..init.tree,capture:true}};
+    iterate j up_to 512 carrying p:dag.Parser = parser {
+        let offset:u64 = j*1024;
+        let count:u64 = select(offset < size,select(size-%offset < 1024,size-%offset,1024),0);
+        let part:[byte;up_to 1024] = io.read_page(1,offset,count);
+        if part.len != count { return io.reject(82); }
+        let q:dag.Parser = dag.page(p,part);
+        if !q.tree.ok { return io.reject(71); }
+        next p = q;
+    }
+    let a:stream.Arena = p.tree.arena;
+    if a.count == 0 || a.count != p.tree.table.n || p.tree.depth != 0 || !json.strict_is_complete(p.cursor) { return io.reject(74); }
+    let c:dag.Claims = p.tree.claims;
+    if !c.schema || c.identity != h.rows[6] || c.count == 0 { return io.reject(67); }
+    iterate j up_to 8 carrying ok:bool = true {
+        if j < c.count && binding(h,c,j).n != 8 { return io.reject(67); }
+        next ok = ok;
+    }
+    let d:typed_order.Dictionary = typed_order.dictionary(schema.data,schema.used);
+    let ordered:stream.Arena = typed_order.reorder(a,d);
+    if ordered.count == 0 { return io.reject(79); }
+    let bytes:stream.Buffer = typed_order.write(ordered);
+    if bytes.n >= 256 { return io.reject(88); }
+    if preimage { return io.done(bytes); }
+    return completed(h,digest(bytes,k));
+}
+fn completed(h:Header,id:[byte;64]) -> (result:io.PagedApplicationExit) {
+    let fingerprint:[byte;up_to 1024] = quoted(id);
+    iterate i up_to 8 carrying out:stream.Buffer = io.empty() {
+        next out = stream.put(stream.put(out,select(i == 5,fingerprint,h.rows[i])),[10]);
+    }
+    return io.done(out);
+}
+
+// Split path for large modules. Only accept a private preimage handed off
+// from a successful typed order pass and measured independently by its
+// supervisor. The sealer still checks the original sorted module.
+fn typed_hash(ctx:app.ApplicationContext) -> (result:io.PagedApplicationExit)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    let files:u64 = fs_list_count();
+    if ctx.argv_count != 0 || ctx.stdin.len != 128 || (files != 2 && files != 4) { return io.reject(65); }
+    if files == 4 {
+        if fs_entry_kind_at(1) != 0 || fs_entry_kind_at(3) != 0 || fs_entry_name_at(1) != [109,111,100,117,108,101] ||
+            fs_entry_name_at(3) != [116,101,109,112,108,97,116,101,115] { return io.reject(70); }
+    }
+    let index:u64 = select(files == 4,2,1);
+    if fs_entry_name_at(0) != [104,101,97,100,101,114] || fs_entry_name_at(index) != [111,114,100,101,114] { return io.reject(70); }
+    let size:u64 = fs_entry_size_at(index);
+    let len:u64 = fs_entry_size_at(0);
+    if fs_entry_kind_at(0) != 0 || fs_entry_kind_at(index) != 0 || size == 0 || size > 524288 || len > 4096 { return io.reject(76); }
+    let k:[u32;64] = sha.standard_round_constants();
+    iterate i up_to 4 carrying data:stream.Buffer = io.empty() {
+        let at:u64 = i*1024;
+        let n:u64 = select(at < len,select(len-%at < 1024,len-%at,1024),0);
+        let page:[byte;up_to 1024] = io.read_page(0,at,n);
+        if page.len != n { return io.reject(82); }
+        next data = stream.put(data,page);
+    }
+    if ctx.stdin[0..64] != digest(data,k) { return io.reject(80); }
+    let h:Header = parse_header(data.data[0..len],true);
+    if h.n != 8 || h.start != len { return io.reject(72); }
+    iterate j up_to 512 carrying state:sha.DigestState = sha.init() {
+        let offset:u64 = j*1024;
+        let count:u64 = select(offset < size,select(size-%offset < 1024,size-%offset,1024),0);
+        let part:[byte;up_to 1024] = io.read_page(index,offset,count);
+        if part.len != count { return io.reject(82); }
+        next state = match select(count == 0,0,1) { 1 => wire.absorb(state,part,k), _ => state };
+    }
+    let result_hash:[byte;64] = wire.hex(sha.finalize_standard(state));
+    if ctx.stdin[64..128] != result_hash { return io.reject(80); }
+    return completed(h,result_hash);
 }
