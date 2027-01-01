@@ -58,7 +58,7 @@ fn put(out:u64, data:[byte;up_to 1024]) -> (result:bool)
     return at == data.len;
 }
 
-fn field(k:byte, out:u64, seal:[byte;up_to 64], native:bool) -> (result:bool)
+fn field(k:byte, out:u64, seal:[byte;up_to 64], native:bool, produced:bool) -> (result:bool)
     capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
 {
     if k == 68 { return seal.len == 64 && put(out,seal); }
@@ -71,6 +71,13 @@ fn field(k:byte, out:u64, seal:[byte;up_to 64], native:bool) -> (result:bool)
         let target:[byte;up_to 1024] = layout.target(true);
         if !native { return put(out,target); }
         let note:[byte;up_to 1024] = read(6,1234,88);
+        if produced {
+            // Replace only the historical encoder path in the measured note.
+            let encoder:[byte;26] = [109,110,99,115,46,99,111,109,112,105,108,101,114,46,100,97,103,95,112,114,111,100,117,99,101,114];
+            if note.len != 88 || target.len <= 537 { return false; }
+            return put(out,target[0..456]) && put(out,note[0..15]) && put(out,encoder)
+                && put(out,note[42..88]) && put(out,target[537..target.len]);
+        }
         return note.len == 88 && target.len > 537 && put(out,target[0..456]) && put(out,note) && put(out,target[537..target.len]);
     }
     if k == 101 && native {
@@ -84,13 +91,13 @@ fn field(k:byte, out:u64, seal:[byte;up_to 64], native:bool) -> (result:bool)
     return splice(file,out,0,fs_entry_size_at(file));
 }
 
-fn assemble(out:u64, data:[byte;up_to 1024], seal:[byte;up_to 64], native:bool) -> (result:bool)
+fn assemble(out:u64, data:[byte;up_to 1024], seal:[byte;up_to 64], native:bool, produced:bool) -> (result:bool)
     capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
 {
     iterate i over data carrying start:u64 = 0 {
         let insert:bool = data[i] == 36;
         if insert {
-            if i+1 >= data.len || i < start || !put(out,data[start..i]) || !field(data[i+1],out,seal,native) { return false; }
+            if i+1 >= data.len || i < start || !put(out,data[start..i]) || !field(data[i+1],out,seal,native,produced) { return false; }
         }
         next start = select(insert,i+2,start);
     }
@@ -103,7 +110,8 @@ fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
 {
     if ctx.argv_count != 2 || ctx.stdin.len != 64 { return app.failure([65],2); }
     let wire:bool = ctx.argv[0] == [119,105,114,101];
-    let native:bool = ctx.argv[1] == [110,97,116,105,118,101];
+    let produced:bool = ctx.argv[1] == [112,114,111,100,117,99,101,100];
+    let native:bool = produced || ctx.argv[1] == [110,97,116,105,118,101];
     if (!wire && ctx.argv[0] != [99,111,110,116,101,110,116]) || (!native && ctx.argv[1] != [114,101,112,108,97,121]) { return app.failure([65],2); }
     let grants:[byte;up_to 4096] = host_read();
     if grants.len != select(wire,320,288) || fs_list_count() != select(wire,10,9) { return app.failure([67],3); }
@@ -124,7 +132,7 @@ fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
     let out:u64 = fs_create_file(name,empty);
     let size:u64 = select(wire,629,603);
     let data:[byte;up_to 1024] = read(6,select(wire,604,0),size);
-    if data.len != size || !assemble(out,data,digest,native) { return app.failure([87],7); }
+    if data.len != size || !assemble(out,data,digest,native,produced) { return app.failure([87],7); }
     if wire { return app.success(digest); }
     return app.success(hex.encode_digest_64(pin));
 }

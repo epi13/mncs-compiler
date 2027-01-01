@@ -1,0 +1,30 @@
+mncs 0.19;
+module mncs.compiler.dag_check;
+use mncs.compiler.artifact_dag.v1 as dag;
+
+// Exercise prefix, collision-chain and spill behavior through the compiler's
+// actual interner, including a pair of concrete generic specializations.
+fn check<N: Nat>(x:dag.Key, y:dag.Key, total:u64, depth:u64, expected:[u16;N]) -> (result:bool) {
+    let plan:dag.Plan = dag.intern([x,y,x,y],depth,total,[0;257]);
+    let first:dag.Output = plan.blocks[0];
+    if first.rows.len < expected.len { return false; }
+    iterate i over expected carrying valid:bool = true {
+        if first.rows[i] != expected[i] { return false; }
+        next valid = valid;
+    }
+    if total <= 4096 { return valid && first.positions.len == 0 && plan.depth == depth; }
+    if first.positions.len != 2 { return false; }
+    return valid && first.positions.len == 2 && first.positions[0] == 0 && first.positions[1] == 1
+        && plan.depth == depth+select(total > 4096,1,0);
+}
+
+fn verify() -> (result:bool) {
+    let a:dag.Key = dag.Key {chunks:[[0,243]]};
+    let b:dag.Key = dag.Key {chunks:[[1,0]]};
+    let c:dag.Key = dag.Key {chunks:[[65]]};
+    let d:dag.Key = dag.Key {chunks:[[65,0]]};
+    let e:dag.Key = dag.Key {chunks:[[65,1]]};
+    return check<4>(a,b,4,0,[0,1,0,1])
+        && check<3>(c,d,5000,8,[0,1,0])
+        && check<4>(d,e,5000,9,[0,1,0,1]);
+}

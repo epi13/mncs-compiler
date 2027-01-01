@@ -1,0 +1,247 @@
+mncs 0.19;
+module mncs.compiler.dag_producer;
+use mncs.std.application.v1 as app;
+use mncs.std.hex.v1 as hex;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.artifact_order.v1 as order;
+use mncs.compiler.artifact_stream.v1 as stream;
+use mncs.compiler.artifact_dag.v1 as dag;
+
+// Source is the expanded, sorted module. An interned row is a complete
+// scalar or the typed list of previously assigned child IDs. One-based
+// links make a zero bucket unambiguous even for the first node.
+record Block { rows:[[byte;up_to 4096];128], links:[u64;128] }
+record Table { blocks:[Block;512], heads:[u64;4096], n:u64 }
+record Frame { obj:bool, refs:[u64;512], n:u64, last:[byte;up_to 1024] }
+record State { table:Table, stack:[Frame;64], depth:u64, ok:bool, ready:bool, count:u64, schema:bool, name:bool }
+record Step { s:State, at:u64 }
+fn frame(obj:bool) -> (result:Frame) { return Frame {obj:obj,refs:[0;512],n:0,last:[]}; }
+fn start() -> (result:State) {
+    let blank:[byte;up_to 4096] = [];
+    let block:Block = Block {rows:[blank;128],links:[0;128]};
+    let t:Table = Table {blocks:[block;512],heads:[0;4096],n:0};
+    return State {table:t,stack:[frame(false);64],depth:0,ok:true,ready:true,count:0,schema:false,name:false};
+}
+fn invalid(s:State) -> (result:State) { return State {..s,ok:false}; }
+fn link(s:State,id:u64) -> (result:State) {
+    if s.depth == 0 { return State {..s,ready:false,ok:id+1 == s.table.n}; }
+    let f:Frame = s.stack[s.depth-1];
+    if f.n >= 512 { return invalid(s); }
+    let g:Frame = Frame {..f,refs:replace(f.refs,f.n,id),n:f.n+1};
+    return State {..s,stack:replace(s.stack,s.depth-1,g),ready:false};
+}
+fn intern(s:State,row:[byte;up_to 4096]) -> (result:State) {
+    if row.len == 0 { return invalid(s); }
+    let t:Table = s.table;
+    let slot:u64 = dag.fold(row,14695981039346656037)%4096;
+    iterate i over t.heads carrying id:u64 = t.heads[slot] {
+        if id == 0 {
+            if t.n >= 65536 { return invalid(s); }
+            let b:Block = t.blocks[t.n/128];
+            let updated:Block = Block {rows:replace(b.rows,t.n%128,row),links:replace(b.links,t.n%128,t.heads[slot])};
+            let next_table:Table = Table {blocks:replace(t.blocks,t.n/128,updated),
+                heads:replace(t.heads,slot,t.n+1),n:t.n+1};
+            return link(State {..s,table:next_table},t.n);
+        }
+        let old:Block = t.blocks[(id-1)/128];
+        if old.rows[(id-1)%128] == row { return link(s,id-1); }
+        next id = old.links[(id-1)%128];
+    }
+    return invalid(s);
+}
+// Same compact row grammar as native_seal. A capacity overflow is fatal.
+record Row { bytes:[byte;4096], n:u64 }
+fn container(f:Frame) -> (result:[byte;up_to 4096]) {
+    let tag:byte = select(f.obj,79,65) as byte;
+    let prefix:[byte;6] = [123,34,tag,34,58,91];
+    let blank:[byte;4096] = [0;4096];
+    iterate i up_to 513 carrying out:Row = Row {bytes:copy_span(blank,0,prefix,0,6),n:6} {
+        if i >= f.n {
+            let end:[byte;2] = [93,125];
+            let final:[byte;4096] = copy_span(out.bytes,out.n,end,0,2);
+            return final[0..out.n+2];
+        }
+        let id:u64 = f.refs[i];
+        let digits:[byte;5] = [(48+id/10000) as byte,(48+id/1000%10) as byte,
+            (48+id/100%10) as byte,(48+id/10%10) as byte,(48+id%10) as byte];
+        let skip:u64 = select(id < 10,4,select(id < 100,3,select(id < 1000,2,select(id < 10000,1,0))));
+        let comma:u64 = select(i == 0,0,1);
+        let left:u64 = select(f.obj && i%2 == 0,1,0);
+        let right:u64 = select(f.obj && i%2 == 1,1,0);
+        let from:u64 = out.n+comma+left;
+        let end:u64 = from+5-skip;
+        if end+right > 4094 { return []; }
+        let punct:[byte;2] = [44,91];
+        let close_pair:[byte;1] = [93];
+        let l:[byte;4096] = copy_span(out.bytes,out.n,punct,1-comma,comma+left);
+        let d:[byte;4096] = copy_span(l,from,digits,skip,5-skip);
+        next out = Row {bytes:copy_span(d,end,close_pair,0,right),n:end+right};
+    }
+    return [];
+}
+fn close(s:State,b:byte) -> (result:State) {
+    if s.depth == 0 { return invalid(s); }
+    let f:Frame = s.stack[s.depth-1];
+    if (b == 125) != f.obj || (f.obj && f.n%2 != 0) || (s.ready && f.n != 0) { return invalid(s); }
+    let functions:bool = s.depth == 2 && s.stack[0].last == [102,117,110,99,116,105,111,110,115];
+    if functions && (f.obj || f.n == 0) { return invalid(s); }
+    return intern(State {..s,depth:s.depth-1,count:select(functions,f.n,s.count)},container(f));
+}
+fn scalar(s:State,key:bool,raw:[byte;up_to 1024]) -> (result:State) {
+    if raw.len == 0 { return invalid(s); }
+    let f:Frame = s.stack[s.depth-1];
+    let string:bool = raw[0] == 34;
+    if key && !string { return invalid(s); }
+    if raw == [110,117,108,108] { return intern(s,[34,78,34]); }
+    let boolean:bool = raw == [102,97,108,115,101] || raw == [116,114,117,101];
+    if !string && !boolean {
+        if !stream.integer(raw) || (raw.len > 1 && raw[0] == 48) || raw == [45,48] { return invalid(s); }
+        if raw.len > 2 { if raw[0] == 45 && raw[1] == 48 { return invalid(s); } }
+    }
+    let tag:byte = select(string,83,select(boolean,66,73)) as byte;
+    let blank:[byte;1024] = [0;1024];
+    let prefix:[byte;5] = [123,34,tag,34,58];
+    let bytes:[byte;1024] = replace(copy_span(copy_span(blank,0,prefix,0,5),5,raw,0,raw.len),raw.len+5,125 as byte);
+    let row:[byte;up_to 1024] = bytes[0..raw.len+6];
+    if key {
+        let name:[byte;up_to 1024] = raw[1..raw.len-1];
+        if f.n > 0 && order.compare(f.last,name) != 0 { return invalid(s); }
+        let g:Frame = Frame {..f,last:name};
+        return intern(State {..s,stack:replace(s.stack,s.depth-1,g)},row);
+    }
+    if s.depth == 1 && f.last == [105,100,101,110,116,105,116,121] {
+        return intern(State {..s,name:string && raw.len > 2},row);
+    }
+    if s.depth == 1 && f.last == [115,99,104,101,109,97,95,118,101,114,115,105,111,110] {
+        return intern(State {..s,schema:raw == [34,48,46,53,34]},row);
+    }
+    return intern(s,row);
+}
+// Every token starts with at least 1024 bytes of lookahead or at EOF.
+// The next read resumes at a token boundary, independent of FS read size.
+fn end_of(data:[byte;up_to 4096],at:u64) -> (result:u64) {
+    if data[at] == 34 {
+        iterate j up_to 1017 carrying pos:u64 = at+1 {
+            if pos >= data.len { return at; }
+            let b:byte = data[pos];
+            if b == 34 { return pos+1; }
+            if b < 32 || b >= 128 || b == 92 { return at; }
+            next pos = pos+1;
+        }
+        return at;
+    }
+    iterate j up_to 22 carrying pos:u64 = at {
+        if pos >= data.len { return at; }
+        let b:byte = data[pos];
+        if b == 44 || b == 93 || b == 125 { return pos; }
+        next pos = pos+1;
+    }
+    return at;
+}
+fn token(s:State,data:[byte;up_to 4096],at:u64) -> (result:Step) {
+    let b:byte = data[at];
+    let reject:Step = Step {s:invalid(s),at:at};
+    if b == 125 || b == 93 { return Step {s:close(s,b),at:at+1}; }
+    if s.depth == 0 {
+        if !s.ready || b != 123 { return reject; }
+        return Step {s:State {..s,stack:replace(s.stack,0,frame(true)),depth:1},at:at+1};
+    }
+    let f:Frame = s.stack[s.depth-1];
+    if !s.ready {
+        let sep:byte = select(f.obj && f.n%2 == 1,58,44) as byte;
+        if b != sep { return reject; }
+        return Step {s:State {..s,ready:true},at:at+1};
+    }
+    let key:bool = f.obj && f.n%2 == 0;
+    if b == 123 || b == 91 {
+        if key || s.depth == 64 { return reject; }
+        let child:Frame = frame(b == 123);
+        return Step {s:State {..s,stack:replace(s.stack,s.depth,child),depth:s.depth+1},at:at+1};
+    }
+    let end:u64 = end_of(data,at);
+    if end <= at { return reject; }
+    return Step {s:scalar(s,key,data[at..end]),at:end};
+}
+fn page(s:State,data:[byte;up_to 4096],last:bool) -> (result:Step) {
+    iterate i over data carrying step:Step = Step {s:s,at:0} {
+        if !step.s.ok || step.at >= data.len || (!last && step.at > 3072) { return step; }
+        next step = token(step.s,data,step.at);
+    }
+    return step;
+}
+fn read(from:u64,n:u64) -> (result:[byte;up_to 4096])
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    iterate j up_to 64 carrying data:[byte;4096] = [0;4096] {
+        let at:u64 = j*64;
+        if at >= n { return data[0..n]; }
+        let size:u64 = select(n-at < 64,n-at,64);
+        let chunk:[byte;up_to 64] = fs_read_bytes_at(0,from+at,size);
+        if chunk.len != size { return []; }
+        next data = copy_span(data,at,chunk,0,size);
+    }
+    return data[0..n];
+}
+fn parse(size:u64) -> (result:State)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    iterate i up_to 1024 carrying cursor:Step = Step {s:start(),at:0} {
+        if !cursor.s.ok || cursor.at == size { return cursor.s; }
+        let n:u64 = select(size-cursor.at < 4096,size-cursor.at,4096);
+        let bytes:[byte;up_to 4096] = read(cursor.at,n);
+        if bytes.len != n { return invalid(cursor.s); }
+        let p:Step = page(cursor.s,bytes,cursor.at+n == size);
+        if p.at == 0 { return invalid(cursor.s); }
+        next cursor = Step {s:p.s,at:cursor.at+p.at};
+    }
+    return invalid(cursor.s);
+}
+fn emit(out:u64,row:[byte;up_to 4096]) -> (result:bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    iterate j up_to 64 carrying at:u64 = 0 {
+        if at == row.len { return true; }
+        let n:u64 = select(row.len-at < 64,row.len-at,64);
+        if fs_append_bytes_at(out,row[at..at+n]) != n { return false; }
+        next at = at+n;
+    }
+    return at == row.len;
+}
+fn render(t:Table) -> (result:bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    let prefix:[byte;up_to 64] = [123,34,110,111,100,101,115,34,58,91];
+    let name:[byte;1] = [98];
+    let out:u64 = fs_create_file(name,prefix);
+    iterate i over t.blocks carrying start:u64 = 0 {
+        let b:Block = t.blocks[i];
+        let rows:[[byte;up_to 4096];128] = b.rows;
+        iterate j over rows carrying pos:u64 = start {
+            if pos < t.n {
+                if pos != 0 { if !emit(out,[44]) { return false; } }
+                if !emit(out,b.rows[j]) { return false; }
+            }
+            next pos = pos+1;
+        }
+        if pos >= t.n {
+            return emit(out,w.finish(w.put(w.put_u64(w.append(w.open(),[93,44,34,114,111,111,116,34,58]),t.n-1),125)));
+        }
+        next start = pos;
+    }
+    return false;
+}
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability inputs capability fs_root effect host_read authorized_by inputs
+    effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root effect fs_list authorized_by fs_root
+{
+    if ctx.argv_count != 0 || ctx.stdin.len != 64 || fs_list_count() != 1 { return app.failure([65],2); }
+    if fs_entry_kind_at(0) != 0 || fs_entry_name_at(0) != [109,111,100,117,108,101] { return app.failure([70],3); }
+    let grants:[byte;up_to 4096] = host_read();
+    let blank:[byte;32] = [0;32];
+    if grants.len != 32 { return app.failure([71],4); }
+    if ctx.stdin != hex.encode_digest_64(copy_span(blank,0,grants,0,32)) { return app.failure([80],5); }
+    let tree:State = parse(fs_entry_size_at(0));
+    if !tree.ok || tree.depth != 0 || tree.ready || !tree.schema || !tree.name || tree.count == 0 { return app.failure([83],6); }
+    if !render(tree.table) { return app.failure([87],7); }
+    return app.success(w.finish(w.put_u64(w.put(w.put_u64(w.open(),tree.count),32),tree.table.n)));
+}

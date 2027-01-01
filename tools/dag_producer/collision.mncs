@@ -1,0 +1,19 @@
+mncs 0.19;
+module mncs.compiler.dag_collision;
+use mncs.compiler.artifact_dag.v1 as dag;
+
+// A shared hash slot must not merge unequal keys.
+fn distinct<N: Nat>(expected:[u16;N]) -> (result:bool) {
+    let a:dag.Key = dag.Key {chunks:[[0,243]]};
+    let b:dag.Key = dag.Key {chunks:[[1,0]]};
+    let plan:dag.Plan = dag.intern([a,b,a,b],0,4,[0;257]);
+    let row:dag.Output = plan.blocks[0];
+    iterate i over expected carrying valid:bool = true {
+        if row.rows[i] != expected[i] { return false; }
+        next valid = valid;
+    }
+    return valid;
+}
+fn verify() -> (result:bool) {
+    return distinct<4>([0,1,0,1]);
+}

@@ -60,7 +60,7 @@ fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
     effect process_run authorized_by assembler effect process_run authorized_by process_capability
 {
     if ctx.argv_count != 6 || ctx.stdin.len != 64 || fs_list_count() != 7 { return app.failure([65],2); }
-    if ctx.argv[5] != [110,97,116,105,118,101] && ctx.argv[5] != [114,101,112,108,97,121] { return app.failure([77],2); }
+    if ctx.argv[5] != [112,114,111,100,117,99,101,100] && ctx.argv[5] != [110,97,116,105,118,101] && ctx.argv[5] != [114,101,112,108,97,121] { return app.failure([77],2); }
     iterate i up_to 7 carrying count:u64 = 0 {
         let name:[byte;1] = [(97+i) as byte];
         if fs_entry_name_at(i) != name || fs_entry_kind_at(i) != 0 { return app.failure([70],3); }
