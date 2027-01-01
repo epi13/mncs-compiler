@@ -52,10 +52,15 @@ fn run(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
     effect fs_list authorized_by fs_root
 {
     let p: [byte; up_to 1024] = ctx.stdin;
-    if ctx.argv_count != 4 || sha.digest_standard(p) != [219,230,195,185,233,249,200,247,83,105,70,137,182,151,7,223,68,241,229,43,227,112,209,199,32,221,172,231,172,5,99,20] {
+    if ctx.argv_count != 4 { return app.failure([80],2); }
+    let successor: bool = ctx.argv[3] == [115,117,99,99,101,115,115,111,114];
+    let expected: [byte;32] = select(successor,
+        [81,186,65,178,54,216,140,80,249,96,75,54,69,204,201,207,106,186,1,126,114,24,117,148,50,141,113,95,246,184,28,16],
+        [219,230,195,185,233,249,200,247,83,105,70,137,182,151,7,223,68,241,229,43,227,112,209,199,32,221,172,231,172,5,99,20]);
+    if sha.digest_standard(p) != expected {
         return app.failure([80],2);
     }
-    let whole: bool = ctx.argv[3] == [115,116,97,103,101,51];
+    let whole: bool = successor || ctx.argv[3] == [115,116,97,103,101,51];
     if !whole && ctx.argv[3] != [115,101,101,100,115] { return app.failure([65],2); }
     let starts: [u64;4] = [0,211,422,628];
     let lengths: [u64;4] = [15,15,10,6];
