@@ -33,7 +33,7 @@ data. This pass reports semantic evidence only.
 
 The six JSON reports here were generated **before** retirement using each
 original driver with its original SSA and transformation assertions. The
-ordered identities in input 8 are those exact reviewed artifacts, including
+first eight identities in input 8 are those exact reviewed artifacts, including
 the duplicate image for A and F from distinct source paths. The current
 controller requires fresh verified compiler entries, exact artifact IDs, VM
 admission and a matching execution record on every call. Changes to lowering,
@@ -77,4 +77,20 @@ across process capture pages.
 - Installed selector SHA-256 e22230833c80c2d29c62f81110a5737aa885bcb06fb6d4c1c6b61e86a1f77af9
 - Probe SHA-256 c6072aa943027aab089892f6505994a1e0f8f0dfed6c5c538c81b2f7ccd22757
 - VM SHA-256 94dddf6d10d20c743722994479959485e0bfeea64bf5c6d3988ba5802f102233
-- Ordered fixture SHA-256 0f7b22324b4f910aa4a16927d3ecf95f037fada257c6ebac146d49a2dd4f6e64
+- Ordered fixture SHA-256 5eaa3c255a1c631f25b1ad2e2bd0e315cdd0920fcb9c8a114c0d0789b0758ff0
+
+## Provisioned compiler checkout
+
+The initial integrated reproduction failed with BA. The probe adds the
+lowering reference `stage0-provisioned:6a3f6907e4acd4a98afd4a9421548a978ff266e6`
+when run in the provisioned Compiler checkout. Each image grows by exactly
+62 bytes, including the JSON delimiter and quotes. Direct comparison of all
+eight canonical artifacts found only that reference and the resulting
+artifact ID changed. Keeping the same toolchain identity root while switching
+the probe working directory reproduced the difference.
+
+The last eight rows of input 8 pin this second complete set. The first
+build selects one set for all eight builds. Mixed sets and unknown identities
+cannot pass. Each VM still admits the unmodified compiler output and each
+receipt must carry the exact selected ID. Compare stdout to provisioned.txt
+for the provisioned checkout or results.txt for the source-only checkout.

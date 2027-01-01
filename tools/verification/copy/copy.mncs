@@ -175,12 +175,12 @@ fn append(idx: u64, page: [byte;up_to 4096], start: u64, end: u64) -> (result: b
     return at == end;
 }
 
-fn stage(v: Vocabulary, r: proc.ProcessCapture, p: u64, pin: [byte;up_to 4096], image: byte) -> (result: bool)
+fn stage(v: Vocabulary, r: proc.ProcessCapture, p: u64, pin: [byte;up_to 4096], provisioned: bool, image: byte) -> (result: bool)
     capability fs_root effect fs_write authorized_by fs_root
 {
     if !complete(r) { return false; }
     let lengths: [u64;8] = [17143,12841,14457,16216,16192,17143,64000,302618];
-    let end: u64 = 852+lengths[p];
+    let end: u64 = 852+lengths[p]+select(provisioned,62,0);
     let n: u64 = proc.captured_length(r.stdout);
     if n < end+100 || r.stdout[0].len != 4096 { return false; }
     let id: [byte;up_to 1024] = pin[p*65..p*65+64];
@@ -222,25 +222,33 @@ fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
 {
     if ctx.argv_count != 5 || fs_list_count() != 10 { return app.failure([65],2); }
     let empty: [byte;up_to 4096] = [];
-    let sizes: [u64;10] = [686,691,633,665,669,679,580,1026,520,941];
+    let sizes: [u64;10] = [686,691,633,665,669,679,580,1026,1040,941];
     iterate i up_to 10 carrying files: Files = Files { requests: [empty;10], digest: sha.init() } {
         if fs_entry_kind_at(i) != 0 || fs_entry_size_at(i) != sizes[i] || fs_entry_name_at(i) != [(48+i) as byte] { return app.failure([70,(48+i) as byte],2); }
         let f: Input = read_file(i,sizes[i],files.digest);
         next files = Files { requests: replace(files.requests,i,f.data[0..sizes[i]]), digest: f.digest };
     }
-    if sha.finalize_standard(files.digest) != [15,123,34,50,75,79,145,10,164,161,105,39,211,236,249,95,3,127,173,162,87,198,235,172,20,109,73,162,221,79,110,100] {
+    if sha.finalize_standard(files.digest) != [94,170,60,37,90,28,99,31,37,177,173,46,43,208,227,21,205,208,146,15,203,156,138,17,76,13,7,137,176,117,143,240] {
         return app.failure([80],2);
     }
     let v: Vocabulary = vocabulary(files.requests[9]);
     let type_name: [byte;1] = [122];
     let type_args: [byte;2] = [91,93];
     let types: u64 = fs_create_file(type_name,type_args);
+    // A provisioned Stage-0 adds one 62-byte lowering reference. Select
+    // one complete reviewed identity set for the whole run using image A.
+    let first: proc.ProcessCapture = probe_run(ctx,files.requests[0]);
+    if !complete(first) { return app.failure([66,65],3); }
+    if first.stdout[0].len < 96 { return app.failure([66,65],3); }
+    let provisioned: bool = first.stdout[0][32..96] == files.requests[8][520..584];
+    let base: u64 = select(provisioned,520,0);
+    let pins: [byte;up_to 4096] = files.requests[8][base..base+520];
     let starts: [u64;8] = [0,6,12,16,18,20,27,29];
     iterate p up_to 7 carrying report: w.ByteWriter = w.open() {
         let request: [byte;up_to 4096] = files.requests[p];
-        let built: proc.ProcessCapture = probe_run(ctx,request);
+        let built: proc.ProcessCapture = build(ctx,p,request,first);
         let image: byte = (65+p) as byte;
-        if !stage(v,built,p,files.requests[8],image) { return app.failure([66,image],3); }
+        if !stage(v,built,p,pins,provisioned,image) { return app.failure([66,image],3); }
         let indices: [byte;7] = [0;7];
         let rows: [byte;up_to 7] = indices[0..starts[p+1]-starts[p]];
         iterate j over rows carrying row: w.ByteWriter = w.put(w.put(report,image),32) {
@@ -256,12 +264,12 @@ fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
             let reference: proc.ProcessCapture = probe_run(ctx,oracle(v,p,request,w.finish(args)));
             if !agrees(v,reference,check,false) { return app.failure([82,image,name],4); }
             let actual: proc.ProcessCapture = vm_run(ctx,v.rows[select(p == 6,18,17)],image,name);
-            if !bound(v,actual,files.requests[8],p) { return app.failure([73,image,name],5); }
+            if !bound(v,actual,pins,p) { return app.failure([73,image,name],5); }
             if !agrees(v,actual,check,true) { return app.failure([86,image,name],5); }
             // Check the comparison itself against live, correctly admitted responses.
             if k == 0 {
                 let altered: Check = Check { valid: true, expected: [0,1,10,12,13,5,6,7] };
-                if agrees(v,reference,altered,false) || agrees(v,actual,altered,true) || bound(v,actual,files.requests[8],1) {
+                if agrees(v,reference,altered,false) || agrees(v,actual,altered,true) || bound(v,actual,pins,1) {
                     return app.failure([78,image,name],6);
                 }
             }
@@ -271,14 +279,14 @@ fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
             }
             next row = w.put(row,select(check.valid,43,45));
         }
-        next report = w.put(w.append(w.put(row,32),files.requests[8][p*65..p*65+64]),10);
+        next report = w.put(w.append(w.put(row,32),pins[p*65..p*65+64]),10);
     }
     let static_build: proc.ProcessCapture = probe_run(ctx,files.requests[7]);
-    if !stage(v,static_build,7,files.requests[8],72) { return app.failure([66,72],3); }
+    if !stage(v,static_build,7,pins,provisioned,72) { return app.failure([66,72],3); }
     if !static_inputs(v) { return app.failure([87,72],3); }
     let large: proc.ProcessCapture = vm_run(ctx,v.rows[19],72,108);
-    if !bound(v,large,files.requests[8],7) || !static_output(v,large) { return app.failure([86,72],5); }
-    let last: w.ByteWriter = w.append(w.append(report,[72,32,43,32]),files.requests[8][455..520]);
+    if !bound(v,large,pins,7) || !static_output(v,large) { return app.failure([86,72],5); }
+    let last: w.ByteWriter = w.append(w.append(report,[72,32,43,32]),pins[455..520]);
     return app.success(w.finish(last));
 }
 
@@ -345,4 +353,11 @@ fn static_output(v: Vocabulary, r: proc.ProcessCapture) -> (result: bool) {
         next pos = after;
     }
     return scan(r,v.rows[26],pos,65536,true) != 0;
+}
+
+fn build(ctx: app.ApplicationContext, p: u64, request: [byte;up_to 4096], first: proc.ProcessCapture) -> (result: proc.ProcessCapture)
+    capability probe effect process_run authorized_by probe
+{
+    if p == 0 { return first; }
+    return probe_run(ctx,request);
 }
