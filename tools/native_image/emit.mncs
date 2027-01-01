@@ -450,7 +450,8 @@ fn emit_scalar(image: [byte; up_to 4096], pin: [byte;32], kind: byte, prove_rang
     let reachable: [bool;64] = [false;64];
     let blank: [byte;97] = [0;97];
     let root: [byte;97] = replace(blank,0,kind);
-    let init: Flow = Flow { incoming: [[unknown_range();16];64], results: replace([blank;8],0,root), pending: 0, shapes: [[0;97];64], code: budget(prologue,p), labels: [0;64], reached: replace(reachable,0,true),
+    let initial_results: [[byte;97];8] = [blank;8];
+    let init: Flow = Flow { incoming: [[unknown_range();16];64], results: replace(initial_results,0,root), pending: 0, shapes: [[0;97];64], code: budget(prologue,p), labels: [0;64], reached: replace(reachable,0,true),
         patches: [0;128], targets: [0;128], count: 0, next_inst: 0, owner: 0 };
     // A call carries a result kind but no field layout. On first use of
     // an aggregate result, run its body with the actual argument shape,
