@@ -1,0 +1,32 @@
+mncs 0.19;
+module mncs.compiler.frozen_batch;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+
+// One bounded child per 64 KiB. A successful window by itself is never
+// a successful archive check. All ten positions must reply in order.
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability process_capability
+    effect process_run authorized_by process_capability
+{
+    if ctx.argv_count != 5 || ctx.stdin.len != 875 { return app.failure([65],2); }
+    iterate i up_to 10 carrying passed: u64 = 0 {
+        let digit: [byte; up_to 1024] = [(48+i) as byte];
+        let args: [[byte; up_to 1024]; up_to 256] = [
+            [114,117,110,45,97,112,112],ctx.argv[2],[45,45,110,111,45,99,97,99,104,101],
+            [45,45,108,105,98,114,97,114,121],ctx.argv[3],[45,45,103,114,97,110,116,45,102,115],ctx.argv[4],
+            [45,45,115,116,101,112,45,98,117,100,103,101,116],[49,50,56,48,48,48,48,48,48],[45,45],digit];
+        let r: proc.ProcessResult = proc.run(proc.ProcessRequest {
+            program: ctx.argv[0], argv: args, argv_count: args.len, current_dir: ctx.argv[1],
+            environment: [], environment_count: 0,
+            resources: proc.ProcessResourceEnvelope { memory_high_bytes: 0, memory_max_bytes: 0,
+                swap_max_bytes: 0, has_swap_max: false, process_max: 0 },
+            stdin: ctx.stdin, stdin_chunks: [], stdin_chunk_count: 0,
+            stdout_limit: 2, stderr_limit: 1024, deadline_ms: 60000 });
+        if !r.success || !r.has_exit_code || r.exit_code != 0 || r.timed_out || r.stdout_truncated
+            || r.stderr_truncated || r.stdout != digit { return app.failure(digit,3); }
+        next passed = passed+1;
+    }
+    if passed != 10 { return app.failure([70],4); }
+    return app.success([49,49,32,112,97,115,115,101,100,10]);
+}

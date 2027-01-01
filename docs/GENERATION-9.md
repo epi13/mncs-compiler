@@ -894,7 +894,15 @@ explicitly. The stored evidence check reads only the committed JSON.
 
 ```sh
 set -e
-python3 tools/check_gen9_native_evidence.py
+# Stage only the eleven frozen inputs in an empty private directory.
+snapshot=$(mktemp -d)
+cp evidence/gen9-native-20261225/{receipt,stage{1,2,3}.artifact.provenance,core,rest,baseline,diagnostics,ecosystem,rollback}.json evidence/phase3-gen8-ecosystem-expansion-20261224.json "$snapshot/"
+cli=$(realpath "$(command -v mncs-gen10)")
+std=$(realpath ../mncs-stdlib/library)
+"$cli" run-app tools/frozen_evidence/batch.json --no-cache --library "$std" \
+  --grant-process process_capability="$cli" --step-budget 2000000 -- \
+  "$cli" "$PWD" tools/frozen_evidence/app.json "$std" fs_root="$snapshot" \
+  <tools/frozen_evidence/windows
 python3 tools/qualify_gen9_native.py
 w=.build/gen9-native-b54e6748bacb
 python3 tools/replay_gen8_cohort.py "$w"

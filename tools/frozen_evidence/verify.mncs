@@ -1,0 +1,64 @@
+mncs 0.19;
+module mncs.compiler.frozen_evidence;
+use mncs.std.application.v1 as app;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.hex.v1 as hex;
+
+// Digest only this window's intersection with each receipt. File lengths
+// and names are pinned separately so moving a boundary cannot pass.
+fn absorb(index: u64, initial: sha.DigestState, begin: u64, end: u64) -> (result: sha.DigestState)
+    capability fs_root
+    effect fs_read authorized_by fs_root
+{
+    iterate j up_to 1024 carrying st: sha.DigestState = initial {
+        let pos: u64 = begin+j*64;
+        if pos >= end { return st; }
+        let size: u64 = select(end-pos < 64,end-pos,64);
+        let data: [byte; up_to 64] = fs_read_bytes_at(index,pos,size);
+        if data.len != size { return sha.init(); }
+        next st = sha.update_standard(st,data,size);
+    }
+    return st;
+}
+
+record Cursor { start: u64, offset: u64, st: sha.DigestState }
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    let table: [byte; up_to 1024] = ctx.stdin;
+    if ctx.argv_count != 1 { return app.failure([65],2); }
+    if ctx.argv[0].len != 1 { return app.failure([65],2); }
+    if ctx.argv[0][0] < 48 || ctx.argv[0][0] > 57
+        || sha.digest_standard(table) != [225,141,61,252,170,247,110,137,81,78,173,185,109,70,79,221,156,196,222,231,224,35,59,184,84,222,115,128,22,225,236,87] {
+        return app.failure([80],2);
+    }
+    if fs_list_count() != 11 { return app.failure([67],3); }
+    let sizes: [u64;11] = [206060,25970,11424,116829,116994,6477,140342,1430,641,641,641];
+    let window: u64 = (ctx.argv[0][0] as u64)-48;
+    let lo: u64 = window*65536;
+    let hi: u64 = select(window == 9,627449,lo+65536);
+    iterate i up_to 11 carrying c: Cursor = Cursor { start: 640, offset: 0, st: sha.init() } {
+        let start: u64 = c.start;
+        let offset: u64 = c.offset;
+        let st: sha.DigestState = c.st;
+        let name: [byte; up_to 64] = fs_entry_name_at(i);
+        let end: u64 = start+name.len;
+        if end >= table.len { return app.failure([78],4); }
+        if table[end] != 10 || table[start..end] != name
+            || fs_entry_kind_at(i) != 0 || fs_entry_size_at(i) != sizes[i] { return app.failure([78],4); }
+        let limit: u64 = offset+sizes[i];
+        let left: u64 = select(lo > offset,lo,offset);
+        let right: u64 = select(hi < limit,hi,limit);
+        let updated: sha.DigestState = absorb(i,st,left-offset,select(left < right,right,left)-offset);
+        if left < right && updated.total != right-% lo { return app.failure([82],5); }
+        next c = Cursor { start: end+1, offset: limit, st: updated };
+    }
+    let at: u64 = window*64;
+    if c.start != table.len || c.st.total != hi-lo || table[at..at+64] != hex.encode_digest_64(sha.finalize_standard(c.st)) {
+        return app.failure([68],6);
+    }
+    return app.success(ctx.argv[0]);
+}
