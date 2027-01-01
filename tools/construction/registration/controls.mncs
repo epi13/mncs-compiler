@@ -1,19 +1,42 @@
 mncs 0.19;
 module mncs.compiler.registration_controls;
 use mncs.compiler.registration.v1 as reg;
+use mncs.compiler.reader.v1 as r;
 use mncs.std.application.v1 as app;
 
+// Compact nodes "functions", [], "schema_version", "0.5", object.
+// Key zero is present. Its absence must not be inferred from its ordinal.
+fn fixture(last:byte) -> (result:r.Graph) {
+    let raw:[byte;up_to 4096] = [
+        123,34,110,111,100,101,115,34,58,91,123,34,83,34,58,34,
+        102,117,110,99,116,105,111,110,115,34,125,44,123,34,65,34,
+        58,91,93,125,44,123,34,83,34,58,34,115,99,104,101,109,
+        97,95,118,101,114,115,105,111,110,34,125,44,123,34,83,34,
+        58,34,48,46,53,34,125,44,123,34,79,34,58,91,91,48,
+        44,49,93,44,91,50,44,51,93,93,125,93,44,34,114,111,
+        111,116,34,58,last,125];
+    let ix:[byte;up_to 4096] = [10,0,0,0,28,0,0,0,37,0,0,0,60,0,0,0,72,0,0,0,92,0,0,0];
+    return r.Graph {data:[r.Block {pages:[raw]}],index:[r.Block {pages:[ix]}]};
+}
 fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
     if ctx.argv_count != 0 || ctx.stdin.len != 0 { return app.failure([65],1); }
+    let g:r.Graph = fixture(52);
+    if !reg.ready(g) || reg.root(g) != 4 || reg.ready(fixture(51)) { return app.failure([82],5); }
+    if reg.get(g,4,[102,117,110,99,116,105,111,110,115]) != 1 ||
+       reg.get(g,4,[102,117,110,99,116,105,111,110]) != 2000000 { return app.failure([75],6); }
+    if reg.storage(64,false) != 3 || reg.storage(64,true) != 4 ||
+       reg.storage(16,true) != 8 || reg.storage(12,false) != 7 ||
+       reg.storage(0,true) != 0 || reg.storage(65,false) != 0 { return app.failure([73],7); }
     let start:reg.Registry = reg.Registry {seen:reg.blank(),ids:[0;2048],definitions:reg.blank(),seq:[0;1024],count:0};
     let scalar:reg.Registry = reg.assign(start,100,3);
-    let ty:reg.Type = reg.Type {kind:2832,members:100};
+    if reg.valid(reg.assign(start,100,0)) || reg.valid(start) || !reg.valid(scalar) { return app.failure([86],8); }
+    let ty:reg.Type = reg.Type {kind:8,members:100};
     let a:reg.Registry = reg.finish(scalar,200,ty);
     let b:reg.Registry = reg.finish(a,300,ty);
     if b.count != 1 || b.definitions.count != 1 || reg.code(b,300) != reg.code(b,200) { return app.failure([83],2); }
     let early:reg.Registry = reg.reserve(b,400,4);
-    let rec:reg.Registry = reg.finish(early,500,reg.Type {kind:17,members:0});
-    let end:reg.Registry = reg.finish(rec,400,reg.Type {kind:24,members:0});
+    let rec:reg.Registry = reg.finish(early,500,reg.Type {kind:6,members:0});
+    let end:reg.Registry = reg.finish(rec,400,reg.Type {kind:7,members:0});
     if end.count != 3 || end.definitions.ids[1] != 500 || end.definitions.ids[2] != 400 { return app.failure([68],3); }
     if reg.wire(400,reg.code(end,400)) != [144,1,0,0,14,109,110,99,115,95,102,105,110,95,49,95,112,116,114] { return app.failure([80],4); }
     return app.success([79,75]);
