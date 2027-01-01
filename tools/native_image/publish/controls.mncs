@@ -1,0 +1,25 @@
+mncs 0.19;
+module mncs.compiler.publish_controls;
+use mncs.std.application.v1 as app;
+use mncs.compiler.publication.v1 as pub;
+
+// Deliberately non-executable test data. Exercise the bounded file protocol
+// without invoking the expensive producer or granting an arbitrary process.
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability fs_root capability protect_file capability link_file
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect process_run authorized_by protect_file effect process_run authorized_by link_file
+{
+    let name: [byte; up_to 1024] = [112,114,111,98,101];
+    if fs_list_count() != 0 || ctx.argv_count != 0 { return app.failure([70],2); }
+    if pub.free_name([]) || pub.free_name([46,46]) || pub.free_name([97,47,98])
+        || pub.free_name([46,115,116,97,103,101]) { return app.failure([78],1); }
+    let blank: [byte;1024] = [0;1024];
+    if pub.publish(name,blank).exit_code != 4 || fs_list_count() != 0 { return app.failure([69],1); }
+    let prefix: [byte;7] = [127,69,76,70,2,1,1];
+    let code: [byte;1024] = replace(copy_span(blank,0,prefix,0,7),18,62);
+    if pub.publish(name,code).exit_code != 0 { return app.failure([80],1); }
+    if pub.publish(name,code[0..64]).exit_code != 2 { return app.failure([79],1); }
+    if fs_list_count() != 1 || fs_entry_name_at(0) != name || fs_entry_size_at(0) != 1024 { return app.failure([83],1); }
+    return app.success([79,75,10]);
+}

@@ -1,0 +1,95 @@
+mncs 0.19;
+module mncs.compiler.publication.v1;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+
+// The process working directory and the private fs_root must coincide.
+// Never select a caller-controlled process or a shell.
+fn request(program: [byte; up_to 1024], args: [[byte; up_to 1024]; up_to 256],
+    data: [byte; up_to 1024], limit: u64) -> (result: proc.ProcessRequest) {
+    return proc.ProcessRequest {
+        program:program,argv:args,argv_count:args.len,current_dir:[46],
+        environment:[],environment_count:0,stdin:data,stdin_chunks:[],stdin_chunk_count:0,
+        resources:proc.ProcessResourceEnvelope {memory_high_bytes:0,memory_max_bytes:0,swap_max_bytes:0,has_swap_max:false,process_max:0},
+        stdout_limit:1024,stderr_limit:1024,deadline_ms:limit };
+}
+
+fn clean(r: proc.ProcessResult) -> (result: bool) {
+    return r.success && r.has_exit_code && r.exit_code == 0 && !r.timed_out
+        && !r.stdout_truncated && !r.stderr_truncated && r.stderr.len == 0;
+}
+
+fn free_name(name: [byte; up_to 1024]) -> (result: bool)
+    capability fs_root effect fs_list authorized_by fs_root
+{
+    if name.len == 0 || name.len > 64 || name == [46] || name == [46,46] || name == [46,115,116,97,103,101] { return false; }
+    iterate i over name carrying valid: bool = true {
+        if name[i] == 0 || name[i] == 47 { return false; }
+        next valid = valid;
+    }
+    let count: u64 = fs_list_count();
+    if count > 1024 { return false; }
+    iterate i up_to 1024 carrying ok: bool = true {
+        if i == count { return true; }
+        let key: [byte; up_to 64] = fs_entry_name_at(i);
+        if key == name || key == [46,115,116,97,103,101] { return false; }
+        next ok = ok;
+    }
+    return true;
+}
+
+fn protect() -> (result: bool)
+    capability protect_file effect process_run authorized_by protect_file
+{
+    let r: proc.ProcessResult = process_run(request([47,117,115,114,47,98,105,110,47,99,104,109,111,100],
+        [[53,48,48],[45,45],[46,115,116,97,103,101]],[],10000));
+    return clean(r) && r.stdout.len == 0;
+}
+fn commit(name: [byte; up_to 1024]) -> (result: bool)
+    capability link_file effect process_run authorized_by link_file
+{
+    let r: proc.ProcessResult = process_run(request([47,117,115,114,47,98,105,110,47,108,110],
+        [[45,84],[45,45],[46,115,116,97,103,101],name],[],10000));
+    return clean(r) && r.stdout.len == 0;
+}
+
+fn write_all(idx: u64, code: [byte; up_to 1024]) -> (result: bool)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    iterate i up_to 16 carrying pos: u64 = 0 {
+        if pos == code.len { return true; }
+        let size: u64 = select(code.len-pos < 64,code.len-pos,64);
+        let blank: [byte;64] = [0;64];
+        let block: [byte;64] = copy_span(blank,0,code,pos,size);
+        if fs_append_bytes_at(idx,block[0..size]) != size { return false; }
+        if fs_read_bytes_at(idx,pos,size) != block[0..size] { return false; }
+        next pos = pos+size;
+    }
+    return true;
+}
+
+fn publish(name: [byte; up_to 1024], code: [byte; up_to 1024]) -> (result: app.ApplicationExit)
+    capability fs_root capability protect_file capability link_file
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect process_run authorized_by protect_file effect process_run authorized_by link_file
+{
+    if !free_name(name) { return app.failure([70],2); }
+    if code.len < 64 { return app.failure([69],4); }
+    if code[0..7] != [127,69,76,70,2,1,1] || code[18..20] != [62,0] { return app.failure([69],4); }
+    let empty: [byte; up_to 64] = [];
+    let stage: [byte;6] = [46,115,116,97,103,101];
+    let idx: u64 = fs_create_file(stage,empty);
+    if !write_all(idx,code) || fs_entry_size_at(idx) != code.len {
+        let discarded: u64 = fs_delete_at(idx);
+        return app.failure([87],6);
+    }
+    if !protect() {
+        let abandoned: u64 = fs_delete_at(idx);
+        return app.failure([77],6);
+    }
+    let linked: bool = commit(name);
+    let kind: u64 = fs_delete_at(idx);
+    if kind != 0 { return app.failure([68],7); }
+    if !linked { return app.failure([76],6); }
+    return app.success([]);
+}

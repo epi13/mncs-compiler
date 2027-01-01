@@ -62,8 +62,7 @@ header can be the target of a backward edge. Every visit charges the
 The fold fixture requires eight visits for seven updates. The executable
 exits with status 3 on budget exhaustion and 2 on unsigned addition
 overflow. Both paths leave stdout empty. The checked fixture now builds
-successfully and tests both outcomes. Run check_source.py with fold
-and --application for the direct loop experiment.
+successfully and tests both outcomes. Run check_source.py with fold for the direct loop experiment.
 
 ## Grant-free binary application
 
@@ -127,48 +126,44 @@ two-source grant retained its 2056-byte image. The staged mode depends
 on a reviewed compiler executable. It does not reduce the monolithic
 source entry's measured cost or establish bootstrap independence.
 
-## Grant-free source application
+## Source construction and exclusive publication
 
-On Linux AMD64, use the current Stdlib and VM checkouts and a trusted
-Gen-10 application runner. Run one construction at a time with a memory
-limit. From the compiler root, the following example compiles a source
-unit and publishes an executable at a fresh path.
-
-```sh
-tools/native_image/construct.sh "$VM_REPO" "$STDLIB_REPO/library" \
-    tests/fixtures/native_chain.mncs \
-    mncs:0.2:function:mncs.compiler.live.native_chain::reuse \
-    e490e726bf8176ab96605608cb89df3fbed1b91200e8a7b680613f53869c42d3 \
-    ./reuse
-```
-
-The application takes source bytes on stdin (1–1024 bytes) and three
-arguments, the logical basename, callable identity and reviewed image
-digest. The digest binds the compiled bytecode payload. The operator
-must independently approve the input arity, u64 argument types and u64 result. The
-application refuses a malformed pin before compilation, and rejects a
-different payload or unsupported lowering before writing any ELF bytes.
-The binary application output is limited to 1024 bytes. The shell script
-supplies the emitter library and publishes the completed ELF through an
-exclusive hard link in a trusted output directory. It leaves an existing
-destination alone. No guest filesystem or process grants are requested.
-
-This entry uses the project compiler, serializer, VM loader and native
-emitter in one MNCS application. It needs no files compiler, generated
-C translation unit, assembler, external linker or intermediate image.
-The installed Gen-10 runner still elaborates and executes the application.
-This is a bounded source compiler for the scalar profile above.
-
-For differential qualification, run the following commands serially.
-The harness checks the ELF digest before executing it, compares 144
-boundary pairs and 1024 seeded full-width pairs, checks all 16 short record
-lengths, and verifies refusal to replace the output.
+The grant-free source.json entry compiles a single source and returns ELF bytes.
+The publish/construct.json entry calls that same function directly and publishes
+the result. Use a trusted Linux AMD64 Gen 10 runner with the current Stdlib and
+VM sources. Set ROOT, VM_REPO and STDLIB_REPO to absolute checkout paths.
+Run in a new private directory with no concurrent writers. The process working
+directory and fs_root must be the same directory.
 
 ```sh
-python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" reuse --application
-python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" reuse --application --wrong-pin
+mncs-gen10 run-app "$ROOT/tools/native_image/publish/construct.json" --no-cache \
+  --library "$ROOT/tools/native_image/successor" --library "$ROOT/src" \
+  --library "$VM_REPO/src" --library "$STDLIB_REPO/library" \
+  --grant-fs fs_root=. --grant-process protect_file=/usr/bin/chmod \
+  --grant-process link_file=/usr/bin/ln --step-budget 128000000 -- \
+  native_chain.mncs mncs:0.2:function:mncs.compiler.live.native_chain::reuse \
+  e490e726bf8176ab96605608cb89df3fbed1b91200e8a7b680613f53869c42d3 reuse \
+  <"$ROOT/tests/fixtures/native_chain.mncs"
 ```
 
+The first three arguments are the logical basename, callable identity and
+reviewed bytecode digest. Supply 1–1024 source bytes on stdin. The operator
+must independently approve the argument count, u64 inputs and u64 result.
+The constructor rejects unsupported lowering or a different payload before
+publication. It uses the successor emitter's explicit type binding. The fourth
+argument is a new filename of at most 64 bytes in the private directory.
+The publisher checks each block of the at-most-1024-byte ELF in .stage,
+applies mode 0500 and uses an exclusive hard link. It emits no success bytes.
+An interrupted provider may leave .stage or a linked result. Inspect the
+destination before retrying in a fresh directory. This is exclusive creation
+without a power-loss durability guarantee.
+
+The installed runner elaborates and executes this bounded scalar compiler.
+It needs no separate files compiler, generated C unit, assembler or external
+linker. For grant-free stdout, select source.json in the parent directory,
+omit the grants and fourth argument and redirect binary stdout separately.
+See the [publication checks](../../evidence/convergence/wave/publish/README.md)
+for refusal tests and the independent execution oracle.
 
 ## Conditional regression cases
 
@@ -185,7 +180,7 @@ To repeat direct source construction for the three-way classifier, use
 the isolated resource settings described in pressure/0040 and run
 
 ```sh
-python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" classify --application
+python3 -B tools/native_image/check_source.py "$VM_REPO" "$STDLIB_REPO/library" classify
 ```
 
 ## Standalone source-to-ELF constructor (Linux AMD64)

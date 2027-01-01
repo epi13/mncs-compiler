@@ -1,0 +1,27 @@
+mncs 0.19;
+module mncs.compiler.publish_source;
+use mncs.std.application.v1 as app;
+use mncs.compiler.native_source.v1 as source;
+use mncs.compiler.publication.v1 as pub;
+
+// The compiler itself has no grants. Only the completed output reaches
+// the file and process capabilities in the publication module.
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability fs_root capability protect_file capability link_file
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect process_run authorized_by protect_file effect process_run authorized_by link_file
+{
+    if ctx.argv_count != 4 || ctx.stdin.len == 0 { return app.failure([70],2); }
+    if !pub.free_name(ctx.argv[3]) { return app.failure([70],2); }
+    let pin: [byte; up_to 1024] = ctx.argv[2];
+    if pin.len != 64 { return app.failure([80],3); }
+    iterate i over pin carrying good: bool = true {
+        let b: byte = pin[i];
+        if !((b >= 48 && b <= 57) || (b >= 97 && b <= 102)) { return app.failure([80],3); }
+        next good = good;
+    }
+    let compiler: app.ApplicationContext = app.ApplicationContext { ..ctx,argv:[ctx.argv[0],ctx.argv[1],pin],argv_count:3 };
+    let result: app.ApplicationExit = source.main(compiler);
+    if result.exit_code != 0 { return result; }
+    return pub.publish(ctx.argv[3],result.stdout);
+}

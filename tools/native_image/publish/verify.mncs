@@ -1,0 +1,54 @@
+mncs 0.19;
+module mncs.compiler.verify_published;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+
+fn little(word: u64) -> (result: [byte;8]) {
+    iterate i up_to 8 carrying octets: [byte;8] = [0;8] {
+        next octets = replace(octets,i,((word >> (8*i)) & 255) as byte);
+    }
+    return octets;
+}
+
+fn run(path: [byte;up_to 1024], data: [byte;up_to 16]) -> (result: proc.ProcessResult)
+    capability process_capability effect process_run authorized_by process_capability
+{
+    return proc.run(proc.ProcessRequest {
+        program:path,argv:[],argv_count:0,current_dir:[46],environment:[],environment_count:0,
+        stdin:data,stdin_chunks:[],stdin_chunk_count:0,
+        resources:proc.ProcessResourceEnvelope {memory_high_bytes:0,memory_max_bytes:0,swap_max_bytes:0,has_swap_max:false,process_max:0},
+        stdout_limit:16,stderr_limit:64,deadline_ms:3000 });
+}
+
+fn complete(r: proc.ProcessResult) -> (result: bool) {
+    return r.has_exit_code && !r.timed_out && !r.stderr_truncated && !r.stdout_truncated && r.stderr.len == 0;
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability executable capability process_capability
+    effect host_read authorized_by executable effect process_run authorized_by process_capability
+{
+    let digest: [byte;up_to 4096] = host_read();
+    if ctx.argv_count != 1 || ctx.stdin.len != 0 ||
+        digest != [232,107,13,209,150,232,47,189,147,183,192,252,129,124,27,93,21,240,190,153,30,49,158,44,226,87,46,243,128,145,227,184] {
+        return app.failure([80],2);
+    }
+    let words: [u64;12] = [0,1,2,19,37,255,256,65535,4294967296,9223372036854775807,9223372036854775808,18446744073709551615];
+    let blank: [byte;16] = [0;16];
+    iterate n up_to 144 carrying passed: u64 = 0 {
+        let a: u64 = words[n/12];
+        let b: u64 = words[n%12];
+        let data: [byte;16] = copy_span(copy_span(blank,0,little(a),0,8),8,little(b),0,8);
+        let r: proc.ProcessResult = run(ctx.argv[0],data);
+        let d: u64 = a -% b;
+        let expected: u64 = d *% d *% d +% b *% d +% 19 *% d;
+        if !complete(r) || !r.success || r.exit_code != 0 || r.stdout != little(expected) { return app.failure([86,n as byte],3); }
+        next passed = passed+1;
+    }
+    iterate k up_to 16 carrying refused: u64 = 0 {
+        let r: proc.ProcessResult = run(ctx.argv[0],blank[0..k]);
+        if !complete(r) || r.exit_code != 1 || r.stdout.len != 0 { return app.failure([83,k as byte],4); }
+        next refused = refused+1;
+    }
+    return app.success([49,52,52,43,49,54,10]);
+}

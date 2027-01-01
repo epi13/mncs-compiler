@@ -1,13 +1,12 @@
 """Construct a static filter in one native-language call without the files compiler."""
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 
-from check import HERE, ROOT, IMAGES, fixture, EXPECTED, qualify, seq
+from check import HERE, ROOT, IMAGES, fixture, qualify, seq
 
 
 def main():
@@ -15,40 +14,16 @@ def main():
     parser.add_argument("vm", type=Path)
     parser.add_argument("stdlib", type=Path)
     parser.add_argument("name", choices=IMAGES)
-    parser.add_argument("--application", action="store_true",
-                        help="use the grant-free source application and exclusive output transport")
-    parser.add_argument("--wrong-pin", action="store_true")
     args = parser.parse_args()
-    if args.wrong_pin and not args.application:
-        parser.error("--wrong-pin requires --application and an otherwise supported operation")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         name = args.name
         stem = fixture(name)
         source = ROOT / "tests/fixtures" / (stem+".mncs")
         target = f"mncs:0.2:function:mncs.compiler.live.{stem}::{name}"
-        if args.application:
-            output = root / "filter"
-            pin = "0"*64 if args.wrong_pin else IMAGES[name]
-            command = [HERE / "construct.sh", args.vm, args.stdlib, source, target, pin, output]
-            result = subprocess.run(command, capture_output=True, timeout=1200)
-            if result.stdout:
-                raise ValueError("transport emitted unexpected stdout")
-            if args.wrong_pin:
-                if result.returncode != 4 or result.stderr != b"E" or output.exists():
-                    raise ValueError((result.returncode, result.stderr[:500]))
-                print("foreign pin refused")
-                return
-            if result.returncode:
-                raise ValueError((result.returncode, result.stderr[:500]))
-            qualify(name, output.read_bytes(), root)
-            again = subprocess.run(command, capture_output=True, timeout=5)
-            if again.returncode != 2 or hashlib.sha256(output.read_bytes()).hexdigest() != EXPECTED[name]:
-                raise ValueError("existing output was not preserved")
-            return
         modules = root / "lib/mncs/compiler"
         modules.mkdir(parents=True)
-        shutil.copyfile(HERE / "emit.mncs", modules / "native_image.mncs")
+        shutil.copyfile(HERE / "successor/mncs/compiler/native_image.mncs", modules / "native_image.mncs")
         values = [source.name.encode(), source.read_bytes(), target.encode(), bytes.fromhex(IMAGES[name])]
         inputs = root / "args"
         inputs.write_text(json.dumps(list(map(seq, values))))
