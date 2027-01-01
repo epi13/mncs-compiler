@@ -1,0 +1,53 @@
+mncs 0.19;
+module mncs.compiler.backend_selection.v1;
+use mncs.compiler.backend_policy.v1 as policy;
+use mncs.std.application.v1 as app;
+
+// Pure selection. Cache only with the complete suite, explicit value and
+// policy source identity. Overrides do not classify unknown suites.
+record Selection {
+    known: bool,
+    overridden: bool,
+    backend: [byte; up_to 4096]
+}
+
+fn choose(suite: [byte; up_to 1024], explicit: [byte; up_to 4096]) -> (result: Selection) {
+    // A name beyond the policy ABI is unknown. Never match a prefix.
+    let empty: [byte;64] = [0;64];
+    let n: u64 = select(suite.len <= 64, suite.len, 0);
+    let key: [byte;64] = copy_span(empty,0,suite,0,n);
+    let decision: policy.PolicyDecision = policy.resolve(key[0..n],explicit.len != 0);
+    if decision.overridden {
+        return Selection { known: decision.known, overridden: true, backend: explicit };
+    }
+    if !decision.known {
+        return Selection { known: false, overridden: false, backend: [] };
+    }
+    let out: [byte;4096] = [0;4096];
+    let value: [byte;4096] = copy_span(out,0,decision.backend,0,decision.backend.len);
+    return Selection { known: true, overridden: false, backend: value[0..decision.backend.len] };
+}
+
+// Exactly one suite argument. Refuse ambiguous environment projections and
+// outputs that cannot be transported intact by the standard application ABI.
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
+    if !app.context_is_bounded(ctx) || ctx.argv_count != 1 || ctx.environment_count > 1 {
+        return app.failure([117,115,97,103,101],2);
+    }
+    let key: [byte; up_to 64] = [77,78,67,83,95,80,82,79,66,69,95,66,65,67,75,69,78,68];
+    iterate i over ctx.environment carrying explicit: [byte; up_to 4096] = [] {
+        let env: app.EnvironmentEntry = ctx.environment[i];
+        if env.key != key { return app.failure([101,110,118],2); }
+        next explicit = env.value;
+    }
+    let choice: Selection = choose(ctx.argv[0],explicit);
+    if !choice.known && !choice.overridden {
+        return app.failure([117,110,107,110,111,119,110,32,115,117,105,116,101],3);
+    }
+    if choice.backend.len > 1024 {
+        return app.failure([111,118,101,114,114,105,100,101,32,116,111,111,32,108,111,110,103],4);
+    }
+    let out: [byte;1024] = [0;1024];
+    let value: [byte;1024] = copy_span(out,0,choice.backend,0,choice.backend.len);
+    return app.success(value[0..choice.backend.len]);
+}

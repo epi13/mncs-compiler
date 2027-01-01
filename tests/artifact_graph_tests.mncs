@@ -1,0 +1,84 @@
+mncs 0.19;
+module mncs.compiler.tests.artifact_graph;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.artifact_graph.v1 as graph;
+
+fn node(mask: u64, refs: [u64; up_to 4096]) -> (result: graph.Node) {
+    return graph.Node { mask: mask, string_value: false, text: [], refs: refs };
+}
+
+fn key(text: [byte; up_to 4096]) -> (result: graph.Node) {
+    return graph.Node { mask: 1, string_value: true, text: text, refs: [] };
+}
+
+test shared_object_edges() -> (result: TestResult) {
+    let v: graph.Verdict = graph.admit([key([97]),key([97,98]),node(16,[0,1,1,0])], 2);
+    return from_assertion(equals_bool(true, v.status == 0 && v.depth == 2 && v.expanded == 5
+        && v.actions.len == 3 && v.actions[2] == 8, 13900));
+}
+
+fn refused(v: graph.Verdict, status: u64) -> (result: bool) {
+    return v.status == status && v.actions.len == 0 && v.expanded == 0 && v.depth == 0;
+}
+
+test root_and_reachability() -> (result: TestResult) {
+    let a: graph.Node = node(128, []);
+    return from_assertion(equals_bool(true, refused(graph.admit([], 0), 5)
+        && refused(graph.admit([a,a], 0), 5)
+        && refused(graph.admit([a], 18446744073709551615), 5)
+        && refused(graph.admit([a,a,node(8,[0,0])], 2), 6), 13901));
+}
+
+test backward_and_malformed_references() -> (result: TestResult) {
+    let a: graph.Node = key([97]);
+    return from_assertion(equals_bool(true, refused(graph.admit([a,node(8,[1])], 1), 4)
+        && refused(graph.admit([a,node(8,[4096])], 1), 4)
+        && refused(graph.admit([a,node(16,[0])], 1), 4)
+        && refused(graph.admit([node(256,[])], 0), 4), 13902));
+}
+
+test key_type_and_order() -> (result: TestResult) {
+    let a: graph.Node = key([97]);
+    let b: graph.Node = key([98]);
+    let map: graph.Node = node(16,[0,1,1,0]);
+    return from_assertion(equals_bool(true, refused(graph.admit([a,a,map], 2), 2)
+        && refused(graph.admit([b,a,map], 2), 2)
+        && refused(graph.admit([node(4,[]),a,map], 2), 1)
+        && refused(graph.admit([node(1,[]),a,map], 2), 1), 13903));
+}
+
+test binding_precedence_before_edge_visit() -> (result: TestResult) {
+    let v: graph.Verdict = graph.admit([node(128,[]),node(0,[]),node(9,[99]),node(98,[]),
+        node(66,[]),node(20,[7,0]),node(2,[]),node(24,[0,1,2,3,4,5,6])], 7);
+    let expected: [byte; up_to 4096] = [1,0,2,4,5,6,3,7];
+    return from_assertion(equals_bool(true, v.status == 0 && v.actions == expected, 13904));
+}
+
+test shared_edges_across_event_page() -> (result: TestResult) {
+    let zeros: [u64; 4096] = [0; 4096];
+    let v: graph.Verdict = graph.admit([key([97]),node(8,zeros[0..4095]),node(8,[1,0])], 2);
+    return from_assertion(equals_bool(true, v.status == 0 && v.depth == 3
+        && v.expanded == 4098 && v.actions.len == 3, 13905));
+}
+
+test exact_expansion_limit() -> (result: TestResult) {
+    let zeros: [u64; 3000] = [0; 3000];
+    let ones: [u64; 3000] = [1; 3000];
+    let a: graph.Node = node(128,[]);
+    let b: graph.Node = node(8,zeros[0..3000]);
+    let v: graph.Verdict = graph.admit([a,b,node(8,ones[0..2999])], 2);
+    let excess: graph.Verdict = graph.admit([a,b,node(8,ones[0..3000])], 2);
+    return from_assertion(equals_bool(true, v.status == 0 && v.expanded == 9000000
+        && v.depth == 3 && refused(excess, 3), 13906));
+}
+
+test exact_depth_limit() -> (result: TestResult) {
+    iterate i up_to 128 carrying chain: [graph.Node; 129] = [node(128,[]); 129] {
+        next chain = replace(chain, i + 1, node(8,[i]));
+    }
+    let v: graph.Verdict = graph.admit(chain[0..128], 127);
+    let excess: graph.Verdict = graph.admit(chain[0..129], 128);
+    return from_assertion(equals_bool(true, v.status == 0 && v.expanded == 128
+        && v.depth == 128 && refused(excess, 3), 13907));
+}

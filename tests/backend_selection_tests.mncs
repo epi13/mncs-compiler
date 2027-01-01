@@ -1,0 +1,74 @@
+mncs 0.19;
+module mncs.compiler.tests.backend_selection;
+use mncs.compiler.backend_selection.v1 as selector;
+use mncs.std.application.v1 as app;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+fn default_native(name: [byte; up_to 1024]) -> (result: bool) {
+    let actual: selector.Selection = selector.choose(name,[]);
+    let expected: [byte; up_to 4096] = [99,114,97,110,101,108,105,102,116];
+    return actual.known && !actual.overridden && actual.backend == expected;
+}
+
+test defaults() -> (result: TestResult) {
+    let flow: selector.Selection = selector.choose([102,108,111,119],[]);
+    let expected: [byte; up_to 4096] = [114,101,115,101,97,114,99,104,45,98,121,116,101,99,111,100,101];
+    return from_assertion(equals_bool(true,flow.known && !flow.overridden && flow.backend == expected
+        && default_native([100,101,99,108]) && default_native([115,101,109])
+        && default_native([102,114,111,110,116,101,110,100])
+        && default_native([115,101,103,109,101,110,116])
+        && default_native([99,112,48,48,48,49])
+        && default_native([112,114,111,102,105,108,101,45,115,117,114,102,97,99,101])
+        && default_native([112,114,111,106,101,99,116]),18101));
+}
+
+fn refused(name: [byte; up_to 1024]) -> (result: bool) {
+    let value: selector.Selection = selector.choose(name,[]);
+    return !value.known && !value.overridden && value.backend.len == 0;
+}
+
+test unknown_names() -> (result: TestResult) {
+    let large: [byte;1024] = [120;1024];
+    return from_assertion(equals_bool(true,refused([]) && refused([68,101,99,108])
+        && refused([102,108,111,119,0]) && refused([195,169]) && refused(large[0..64])
+        && refused(large[0..65]) && refused(large[0..1024]),18102));
+}
+
+test explicit_bytes_preserved() -> (result: TestResult) {
+    let token: [byte; up_to 4096] = [114,101,102,101,114,101,110,99,101,95,105,110,116,101,114,112,114,101,116,101,114];
+    let known: selector.Selection = selector.choose([100,101,99,108],token);
+    let long_name: [byte;65] = [120;65];
+    let unknown: selector.Selection = selector.choose(long_name[0..65],token);
+    return from_assertion(equals_bool(true,known.known && known.overridden && known.backend == token
+        && !unknown.known && unknown.overridden && unknown.backend == token,18103));
+}
+
+fn context(value: [byte; up_to 4096]) -> (result: app.ApplicationContext) {
+    let env: app.EnvironmentEntry = app.EnvironmentEntry {
+        key: [77,78,67,83,95,80,82,79,66,69,95,66,65,67,75,69,78,68], value: value
+    };
+    return app.ApplicationContext { application_identity: [0;32], argv: [[120]], argv_count: 1,
+        environment: [env], environment_count: 1, current_dir: [], stdin: [] };
+}
+
+test output_bound() -> (result: TestResult) {
+    let data: [byte;4096] = [120;4096];
+    let fits: app.ApplicationExit = selector.main(context(data[0..1024]));
+    let excess: app.ApplicationExit = selector.main(context(data[0..1025]));
+    let empty: app.ApplicationExit = selector.main(context([]));
+    return from_assertion(equals_bool(true,fits.exit_code == 0 && fits.stdout.len == 1024
+        && fits.stdout[1023] == 120 && excess.exit_code == 4 && excess.stdout.len == 0
+        && empty.exit_code == 3 && empty.stdout.len == 0,18104));
+}
+
+test malformed_context() -> (result: TestResult) {
+    let ctx: app.ApplicationContext = context([120]);
+    let mismatch: app.ApplicationExit = selector.main(app.ApplicationContext { ..ctx, argv_count: 0 });
+    let wrong: app.EnvironmentEntry = app.EnvironmentEntry { key: [120], value: [120] };
+    let unrelated: app.ApplicationExit = selector.main(app.ApplicationContext { ..ctx, environment: [wrong] });
+    let item: app.EnvironmentEntry = ctx.environment[0];
+    let repeated: app.ApplicationExit = selector.main(app.ApplicationContext { ..ctx, environment: [item,item], environment_count: 2 });
+    return from_assertion(equals_bool(true,mismatch.exit_code == 2 && unrelated.exit_code == 2
+        && repeated.exit_code == 2 && mismatch.stdout.len + unrelated.stdout.len + repeated.stdout.len == 0,18105));
+}
