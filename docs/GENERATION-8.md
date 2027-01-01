@@ -68,12 +68,8 @@ Canonical Stage-0 authority remains in place.
 
 ## Restore
 
-From the compiler checkout:
-
-```bash
-python3 tools/restore_gen8_artifact.py restore
-python3 tools/archive_gen8_corpus.py restore
-```
+Follow the [native custody guide](../tools/custody/README.md) for both the
+compiler artifact and Stage-0 corpus. Use a separate directory for each pair.
 
 The archives and provenance are checked by SHA-256 before restoration. The
 fixed-point receipt retains the original host paths; the resolver can also use

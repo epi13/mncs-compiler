@@ -1,0 +1,108 @@
+mncs 0.19;
+module mncs.compiler.custody;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.hex.v1 as hex;
+use mncs.compiler.construction.build as build;
+
+// Frozen compiler and Stage-0 corpus manifests. Only read field offsets
+// after authenticating the entire manifest, including the output names.
+fn profile(manifest:[byte;up_to 1024]) -> (result:u64) {
+    let h:[byte;32] = sha.digest_standard(manifest);
+    if h == [78,58,199,4,141,229,140,10,91,20,181,230,169,86,33,162,123,79,93,245,93,215,80,11,29,227,208,11,142,133,247,20] { return 1; }
+    if h == [250,155,97,40,81,206,244,232,161,9,187,248,205,26,238,20,241,30,241,6,2,187,193,200,24,121,132,161,169,237,36,181] { return 2; }
+    return 0;
+}
+
+fn measured(ctx:app.ApplicationContext, name:[byte;up_to 64], expected:[byte;up_to 64]) -> (result:bool)
+    capability reader effect process_run authorized_by reader
+{
+    let blank:[byte;128] = [0;128];
+    let prefix:[byte;7] = [105,110,112,117,116,115,61];
+    let key:[byte;128] = copy_span(copy_span(blank,0,prefix,0,7),7,name,0,name.len);
+    return build.accepted(process_run(build.request(ctx.argv[0],[
+        [114,117,110,45,97,112,112],ctx.argv[1],[45,45,110,111,45,99,97,99,104,101],[45,45,108,105,98,114,97,114,121],ctx.argv[2],
+        [45,45,103,114,97,110,116,45,115,104,97,50,53,54],key[0..7+name.len]])),expected);
+}
+
+// 0 means absent, 1 regular file, 2 unsuitable or unbounded directory.
+fn state(name:[byte;up_to 64]) -> (result:u64)
+    capability fs_root effect fs_list authorized_by fs_root
+{
+    let count:u64 = fs_list_count();
+    if count > 1024 { return 2; }
+    iterate i up_to 1024 carrying scanned:u64 = 0 {
+        if i >= count { return 0; }
+        if fs_entry_name_at(i) == name { return select(fs_entry_kind_at(i) == 0,1,2); }
+        next scanned = scanned+1;
+    }
+    return 0;
+}
+
+fn stage(path:[byte;up_to 1024],name:[byte;up_to 64]) -> (result:bool)
+    capability copier effect process_run authorized_by copier
+{
+    return build.accepted(process_run(build.request([47,117,115,114,47,98,105,110,47,99,112],
+        [[45,45,117,112,100,97,116,101,61,110,111,110,101,45,102,97,105,108],[45,84],[45,45],path,name])),[]);
+}
+
+fn publish(stage_name:[byte;up_to 64],name:[byte;up_to 64]) -> (result:bool)
+    capability mover effect process_run authorized_by mover
+{
+    return build.accepted(process_run(build.request([47,117,115,114,47,98,105,110,47,109,118],
+        [[45,45,117,112,100,97,116,101,61,110,111,110,101,45,102,97,105,108],[45,84],[45,45],stage_name,name])),[]);
+}
+
+fn expand(limit:[byte;up_to 64]) -> (result:bool)
+    capability unpack effect process_run authorized_by unpack
+{
+    return build.accepted(process_run(build.request([47,117,115,114,47,98,105,110,47,112,114,108,105,109,105,116],[
+        limit,[45,45],[47,117,115,114,47,98,105,110,47,103,122,105,112],[45,100],[45,45],[46,99,117,115,116,111,100,121,46,103,122]])),[]);
+}
+
+fn restore(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability inputs capability reader capability copier capability mover capability unpack
+    effect fs_list authorized_by fs_root effect host_read authorized_by inputs
+    effect process_run authorized_by reader effect process_run authorized_by copier
+    effect process_run authorized_by mover effect process_run authorized_by unpack
+{
+    let m:[byte;up_to 1024] = ctx.stdin;
+    let mode:u64 = profile(m);
+    if mode == 0 || ctx.argv_count != 5 { return app.failure([109,97,110,105,102,101,115,116],2); }
+    let compiler:bool = mode == 1;
+    let archive_at:u64 = select(compiler,394,171);
+    let proof_at:u64 = select(compiler,513,291);
+    let output_at:u64 = select(compiler,79,83);
+    let archive_hash:[byte;up_to 64] = m[archive_at..archive_at+64];
+    let proof_hash:[byte;up_to 64] = m[proof_at..proof_at+64];
+    let output_hash:[byte;up_to 64] = m[output_at..output_at+64];
+    let grants:[byte;up_to 4096] = host_read();
+    if grants.len != 64 { return app.failure([105,110,112,117,116,115],3); }
+    let blank:[byte;32] = [0;32];
+    if archive_hash != hex.encode_digest_64(copy_span(blank,0,grants,0,32)) ||
+       proof_hash != hex.encode_digest_64(copy_span(blank,0,grants,32,32)) { return app.failure([105,110,112,117,116,115],3); }
+    let name:[byte;up_to 64] = select(compiler,[118,109,95,101,109,105,116,95,52,48,57,54,95,49,48,50,52,95,103,101,110,95,56,51,57,97,49,56,101,55,49,49,49,57,46,97,114,116,105,102,97,99,116,46,106,115,111,110],[103,101,110,56,45,115,116,97,103,101,48,45,99,111,114,112,117,115,46,106,115,111,110]);
+    let proof:[byte;up_to 64] = select(compiler,[118,109,95,101,109,105,116,95,52,48,57,54,95,49,48,50,52,95,103,101,110,95,56,51,57,97,49,56,101,55,49,49,49,57,46,97,114,116,105,102,97,99,116,46,112,114,111,118,101,110,97,110,99,101,46,106,115,111,110],[103,101,110,56,45,115,116,97,103,101,48,45,99,111,114,112,117,115,46,115,111,117,114,99,101,115,46,106,115,111,110]);
+    let item:u64 = state(name);
+    let witness:u64 = state(proof);
+    if item == 2 || witness == 2 || state([46,99,117,115,116,111,100,121,46,103,122]) != 0 || state([46,99,117,115,116,111,100,121]) != 0 || state([46,119,105,116,110,101,115,115]) != 0 {
+        return app.failure([100,105,114,101,99,116,111,114,121],4);
+    }
+    if item == 1 && !measured(ctx,name,output_hash) { return app.failure(name,5); }
+    if witness == 1 && !measured(ctx,proof,proof_hash) { return app.failure(proof,5); }
+
+    // Nothing becomes visible under a final name until both are verified.
+    if witness == 0 {
+        if !stage(ctx.argv[4],[46,119,105,116,110,101,115,115]) || !measured(ctx,[46,119,105,116,110,101,115,115],proof_hash) { return app.failure([112,114,111,111,102],6); }
+    }
+    if item == 0 {
+        if !stage(ctx.argv[3],[46,99,117,115,116,111,100,121,46,103,122]) || !measured(ctx,[46,99,117,115,116,111,100,121,46,103,122],archive_hash) { return app.failure([97,114,99,104,105,118,101],7); }
+        let limit:[byte;up_to 64] = select(compiler,[45,45,102,115,105,122,101,61,55,57,54,49,52,51,48,56],[45,45,102,115,105,122,101,61,50,50,57,50,54,53,53,53]);
+        if !expand(limit) { return app.failure([103,122,105,112],8); }
+        if !measured(ctx,[46,99,117,115,116,111,100,121],output_hash) { return app.failure([111,117,116,112,117,116],9); }
+    }
+    if witness == 0 && !publish([46,119,105,116,110,101,115,115],proof) { return app.failure(proof,10); }
+    if item == 0 && !publish([46,99,117,115,116,111,100,121],name) { return app.failure(name,11); }
+    return app.success(output_hash);
+}
