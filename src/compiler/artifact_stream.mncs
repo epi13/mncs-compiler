@@ -1,0 +1,222 @@
+mncs 0.19;
+module mncs.compiler.artifact_stream.v1;
+use mncs.std.json_cursor.v1 as json;
+use mncs.compiler.artifact_graph.v1 as graph;
+use mncs.compiler.artifact_graph_input.v1 as input;
+
+// The envelope and each complete node have separate strict cursors. The
+// envelope sees an empty array. No delimiter inside a string splits a row.
+record Arena { nodes: [graph.Node;4096], values: [[byte; up_to 1024];4096], count: u64 }
+record Row { data: [byte;1024], size: u64, scan: json.StrictCursor, tokens: input.Tokens }
+record Stream { wide: Wide, outer: json.StrictCursor, arena: Arena, row: Row, mode: u64, section: u64, root: u64, digits: u64 }
+
+fn empty_row() -> (result: Row) {
+    return Row { data: [0;1024], size: 0, scan: json.strict_init(),
+        tokens: input.Tokens { items: [input.blank();1024], n: 0 } };
+}
+fn start() -> (result: Stream) {
+    let empty: [byte; up_to 1024] = [];
+    let a: Arena = Arena { nodes: [input.scalar(0,0).node;4096], values: [empty;4096], count: 0 };
+    return Stream { wide: empty_wide(), outer: json.strict_init(), arena: a, row: empty_row(), mode: 0, section: 0, root: 0, digits: 0 };
+}
+fn bad(s: Stream) -> (result: Stream) { return Stream { ..s, mode: 9 }; }
+
+// Ordered keys on the path to the module. Never search through quoted
+// metadata for a delimiter or silently accept a second module.
+fn key(i: u64) -> (result: [byte; up_to 32]) {
+    if i == 0 { return [97,114,116,105,102,97,99,116,95,105,100]; }
+    if i == 1 { return [97,115,115,117,109,112,116,105,111,110,115]; }
+    if i == 2 { return [99,97,108,108,97,98,108,101,115]; }
+    if i == 3 { return [99,111,100,101]; }
+    if i == 4 { return [109,110,99,115,45,115,101,108,101,99,116,101,100,45,115,115,97]; }
+    if i == 5 { return [109,111,100,117,108,101]; }
+    if i == 6 { return [110,111,100,101,115]; }
+    if i == 7 { return [114,111,111,116]; }
+    if i == 8 { return [115,115,97,95,115,99,104,101,109,97]; }
+    if i == 9 { return [101,120,112,111,114,116,115]; }
+    if i == 10 { return [114,101,113,117,105,114,101,109,101,110,116,115]; }
+    if i == 11 { return [115,99,104,101,109,97,95,118,101,114,115,105,111,110]; }
+    if i == 12 { return [115,111,117,114,99,101]; }
+    return [117,110,115,117,112,112,111,114,116,101,100];
+}
+fn envelope(s: Stream, b: byte) -> (result: Stream) {
+    let j: json.StrictCursor = json.strict_feed_byte(s.outer,b);
+    let c: json.Cursor = j.cursor;
+    if !c.valid || !j.syntax.valid { return bad(s); }
+    let t: Stream = Stream { ..s, outer: j };
+    let i: u64 = s.section;
+    if c.event == 2 && (c.depth == 1 || (i >= 4 && i <= 9)) {
+        let levels: [byte;14] = [1,1,1,1,2,3,4,4,3,1,1,1,1,1];
+        if i >= 14 || c.key_length > 32 { return bad(s); }
+        if c.depth != levels[i] || c.key[0..c.key_length] != key(i) { return bad(s); }
+        return Stream { ..t, section: i+1 };
+    }
+    if i >= 4 && i <= 6 && c.event == 6 { return bad(s); }
+    if i == 7 && c.event == 6 && c.depth == 5 && s.mode == 0 {
+        return Stream { ..t, mode: 1 };
+    }
+    if i == 8 && s.mode == 4 {
+        if b == 58 { return Stream { ..t, mode: 5 }; }
+    }
+    if s.mode == 5 {
+        if b == 125 && s.digits > 0 && s.root+1 == s.arena.count { return Stream { ..t, mode: 6 }; }
+        if b < 48 || b > 57 || s.digits >= 4 { return bad(s); }
+        return Stream { ..t, digits: s.digits+1, root: s.root*10+((b as u64)-48) };
+    }
+    return t;
+}
+
+// C11 transport binds bare "N" and {"I":n} as raw values. S and B
+// unwrap to their JSON scalars. A and O bind from admitted edges.
+fn finish_row(s: Stream, r: Row) -> (result: Stream) {
+    if !json.strict_is_complete(r.scan) || s.arena.count >= 4096 { return bad(s); }
+    let raw: [byte; up_to 1024] = r.data[0..r.size];
+    let p: input.Parsed = input.parse_node(raw,r.tokens,0);
+    if p.pos == 0 || p.pos != r.tokens.n { return bad(s); }
+    let n: graph.Node = p.node;
+    if n.mask != 0 && n.mask != 1 && n.mask != 4 && n.mask != 8 && n.mask != 16 { return bad(s); }
+    let v: input.Token = input.get(r.tokens,2);
+    if n.mask == 0 && v.kind == 3 && !integer(raw[v.start..v.end]) { return bad(s); }
+    let wrapped: bool = n.mask == 1 || n.mask == 4;
+    let text: [byte; up_to 1024] = raw[select(wrapped,v.start,0)..select(wrapped,v.end,raw.len)];
+    let a: Arena = s.arena;
+    return Stream { ..s, mode: 3, row: empty_row(), arena: Arena { count: a.count+1,
+        nodes: replace(a.nodes,a.count,n), values: replace(a.values,a.count,text) } };
+}
+fn feed(s: Stream, b: byte) -> (result: Stream) {
+    if s.mode == 7 || s.mode == 8 { return wide_item(s,b); }
+    if s.mode == 3 {
+        if b == 44 { return Stream { ..s, mode: 1 }; }
+        if b == 93 { return envelope(Stream { ..s, mode: 4 },b); }
+        return bad(s);
+    }
+    if s.mode != 1 && s.mode != 2 { return envelope(s,b); }
+    if s.mode == 1 && b != 123 && b != 34 { return bad(s); }
+    let r: Row = s.row;
+    if r.size >= 1024 { return bad(s); }
+    let j: json.StrictCursor = json.strict_feed_byte(r.scan,b);
+    if !j.cursor.valid || !j.syntax.valid { return bad(s); }
+    let next_row: Row = Row { size: r.size+1, data: replace(r.data,r.size,b),
+        scan: j, tokens: input.collect(r.tokens,j.cursor) };
+    if next_row.size == 6 && next_row.data[0..6] == [123,34,65,34,58,91] {
+        return Stream { ..s, mode: 7, wide: empty_wide() };
+    }
+    if j.cursor.depth == 0 && !j.cursor.in_string { return finish_row(s,next_row); }
+    return Stream { ..s, mode: 2, row: next_row };
+}
+fn page(initial: Stream, data: [byte; up_to 1024]) -> (result: Stream) {
+    iterate i over data carrying s: Stream = initial {
+        if s.mode == 9 { return s; }
+        next s = feed(s,data[i]);
+    }
+    return s;
+}
+fn admit(s: Stream) -> (result: graph.Verdict) {
+    if s.mode != 6 || s.section != 14 || !json.strict_is_complete(s.outer) { return graph.rejected(7); }
+    return graph.admit(s.arena.nodes[0..s.arena.count],s.root);
+}
+
+// Iterative depth-first expansion with a bounded continuation per depth.
+// Output pages stay private until the final root and all its siblings close.
+record Buffer { pages: [[byte; up_to 4096];256], n: u64, data: [byte;4096], used: u64 }
+record Frame { node: u64, edge: u64 }
+record Walk { frames: [Frame;128], depth: u64, out: Buffer }
+
+fn put(out: Buffer, text: [byte; up_to 1024]) -> (result: Buffer) {
+    if out.n >= 256 { return out; }
+    if out.used+text.len <= 4096 {
+        return Buffer { ..out, data: copy_span(out.data,out.used,text,0,text.len), used: out.used+text.len };
+    }
+    let rest: u64 = 4096-out.used;
+    let full: [byte;4096] = copy_span(out.data,out.used,text,0,rest);
+    let blank: [byte;4096] = [0;4096];
+    return Buffer { n: out.n+1, pages: replace(out.pages,out.n,full),
+        data: copy_span(blank,0,text,rest,text.len-rest), used: text.len-rest };
+}
+fn visit(a: Arena, w: Walk) -> (result: Walk) {
+    let p: u64 = w.depth-1;
+    let f: Frame = w.frames[p];
+    let row: graph.Node = a.nodes[f.node];
+    let obj: bool = row.mask == 16;
+    if !obj && row.mask != 8 {
+        return Walk { ..w, depth: p, out: put(w.out,a.values[f.node]) };
+    }
+    let prefix: byte = select(obj,123,91) as byte;
+    let sep: byte = select(obj && f.edge%2 == 1,58,44) as byte;
+    if f.edge == row.refs.len {
+        let end: byte = select(obj,125,93) as byte;
+        if f.edge == 0 { return Walk { ..w, depth: p, out: put(w.out,[prefix,end]) }; }
+        return Walk { ..w, depth: p, out: put(w.out,[end]) };
+    }
+    let next_frame: Frame = Frame { node: row.refs[f.edge], edge: 0 };
+    let parent: Frame = Frame { ..f, edge: f.edge+1 };
+    let marker: byte = select(f.edge == 0,prefix,sep);
+    return Walk { depth: w.depth+1, frames: replace(replace(w.frames,p,parent),w.depth,next_frame),
+        out: put(w.out,[marker]) };
+}
+fn block(a: Arena, initial: Walk) -> (result: Walk) {
+    iterate i up_to 1024 carrying w: Walk = initial {
+        if w.depth == 0 || w.out.n >= 256 { return w; }
+        next w = visit(a,w);
+    }
+    return w;
+}
+fn expand(s: Stream) -> (result: [[byte; up_to 4096]; up_to 256]) {
+    let verdict: graph.Verdict = admit(s);
+    if verdict.status != 0 { return []; }
+    let empty: [byte; up_to 4096] = [];
+    let out: Buffer = Buffer { pages: [empty;256], n: 0, data: [0;4096], used: 0 };
+    let root: Frame = Frame { node: s.root, edge: 0 };
+    let initial: Walk = Walk { frames: [root;128], depth: 1, out: out };
+    iterate i up_to 1024 carrying w: Walk = initial {
+        if w.out.n >= 256 { return []; }
+        if w.depth == 0 {
+            let pages: [[byte; up_to 4096];256] = replace(w.out.pages,w.out.n,w.out.data[0..w.out.used]);
+            return pages[0..w.out.n+1];
+        }
+        next w = block(s.arena,w);
+    }
+    return [];
+}
+
+// JSON allows exponents and fractions. The native emitter integer event
+// carries a sign and an unsigned 64-bit magnitude.
+fn integer(text: [byte; up_to 1024]) -> (result: bool) {
+    if text.len == 0 { return false; }
+    let offset: u64 = select(text[0] == 45,1,0);
+    if offset == text.len || text.len-offset > 20 { return false; }
+    let maximum: [byte;20] = [49,56,52,52,54,55,52,52,48,55,51,55,48,57,53,53,49,54,49,53];
+    iterate i up_to 20 carrying below: bool = text.len-offset < 20 {
+        if offset+i >= text.len { return true; }
+        let digit: byte = text[offset+i];
+        if digit < 48 || digit > 57 || (!below && digit > maximum[i]) { return false; }
+        next below = below || digit < maximum[i];
+    }
+    return true;
+}
+
+// Array edges can span many input pages. The prefix is exactly {"A":[.
+// Only comma-separated canonical ordinals and the exact ]} end are legal.
+record Wide { refs: [u64;4096], n: u64, value: u64, digits: u64 }
+fn empty_wide() -> (result: Wide) {
+    return Wide { refs: [0;4096], n: 0, value: 0, digits: 0 };
+}
+fn wide_item(s: Stream, b: byte) -> (result: Stream) {
+    let w: Wide = s.wide;
+    if s.mode == 8 {
+        let a: Arena = s.arena;
+        if b != 125 || a.count >= 4096 { return bad(s); }
+        let node: graph.Node = graph.Node { mask: 8, string_value: false, text: [], refs: w.refs[0..w.n] };
+        return Stream { ..s, mode: 3, row: empty_row(),
+            arena: Arena { ..a, count: a.count+1, nodes: replace(a.nodes,a.count,node) } };
+    }
+    if w.n == 0 && w.digits == 0 && b == 93 { return Stream { ..s, mode: 8 }; }
+    if w.n >= 4096 { return bad(s); }
+    if b >= 48 && b <= 57 {
+        if w.digits >= 4 || (w.digits > 0 && w.value == 0) { return bad(s); }
+        return Stream { ..s, wide: Wide { ..w, digits: w.digits+1, value: w.value*10+((b as u64)-48) } };
+    }
+    if w.digits == 0 || (b != 44 && b != 93) || w.value >= s.arena.count { return bad(s); }
+    return Stream { ..s, mode: select(b == 93,8,7),
+        wide: Wide { refs: replace(w.refs,w.n,w.value), n: w.n+1, value: 0, digits: 0 } };
+}

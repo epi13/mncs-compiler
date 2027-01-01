@@ -1,0 +1,57 @@
+mncs 0.19;
+module mncs.compiler.native_transport;
+use mncs.std.application.v1 as app;
+use mncs.std.sha256.v1 as sha;
+use mncs.compiler.project_wire.v1 as wire;
+use mncs.compiler.artifact_stream.v1 as stream;
+
+record Read { scan: stream.Stream, digest: sha.DigestState }
+
+fn main(ctx: app.ApplicationContext) -> (result: PagedApplicationExit)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    if ctx.argv_count != 0 || ctx.stdin.len != 64 || fs_list_count() != 1 { return reject([65],1); }
+    if fs_entry_kind_at(0) != 0 || fs_entry_name_at(0) != [112,114,111,100,117,99,116] { return reject([70],1); }
+    let size: u64 = fs_entry_size_at(0);
+    if size == 0 || size > 262144 { return reject([76],1); }
+    let k: [u32;64] = sha.standard_round_constants();
+    let initial: Read = Read { scan: stream.start(), digest: sha.init() };
+    iterate i up_to 256 carrying read: Read = initial {
+        let offset: u64 = 1024*i;
+        if offset >= size { return finish(read,ctx.stdin); }
+        let n: u64 = select(size-offset > 1024,1024,size-offset);
+        let bytes: [byte; up_to 1024] = read_page(0,offset,n);
+        if bytes.len != n { return reject([82],1); }
+        let s: stream.Stream = stream.page(read.scan,bytes);
+        if s.mode == 9 { return reject([(65+s.section) as byte],2); }
+        next read = Read { scan: s, digest: wire.absorb(read.digest,bytes,k) };
+    }
+    return finish(read,ctx.stdin);
+}
+fn finish(r: Read, pin: [byte; up_to 1024]) -> (result: PagedApplicationExit) {
+    if pin != wire.hex(sha.finalize_standard(r.digest)) { return reject([80],1); }
+    let pages: [[byte; up_to 4096]; up_to 256] = stream.expand(r.scan);
+    if pages.len == 0 { return reject([71],3); }
+    return PagedApplicationExit { exit_code: 0, stderr: [], stdout: pages };
+}
+fn read_page(index: u64, pos: u64, size: u64) -> (result: [byte; up_to 1024])
+    capability fs_root
+    effect fs_read authorized_by fs_root
+{
+    iterate j up_to 16 carrying buf: [byte;1024] = [0;1024] {
+        let at: u64 = j*64;
+        if at >= size { return buf[0..size]; }
+        let len: u64 = select(size-at < 64,size-at,64);
+        let part: [byte; up_to 64] = fs_read_bytes_at(index,pos+at,len);
+        if part.len != len { return []; }
+        next buf = copy_span(buf,at,part,0,len);
+    }
+    return buf[0..size];
+}
+
+record PagedApplicationExit { exit_code: i64, stderr: [byte; up_to 1024], stdout: [[byte; up_to 4096]; up_to 256] }
+fn reject(reason: [byte; up_to 1024], code: i64) -> (result: PagedApplicationExit) {
+    return PagedApplicationExit { exit_code: code, stderr: reason, stdout: [] };
+}

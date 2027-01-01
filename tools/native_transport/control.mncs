@@ -1,0 +1,44 @@
+mncs 0.19;
+module mncs.compiler.transport_controls;
+use mncs.std.application.v1 as app;
+use mncs.compiler.artifact_stream.v1 as stream;
+
+// Synthetic envelopes only test transport shape. They carry no VM authority.
+fn split(data: [byte; up_to 1024]) -> (result: u64) {
+    iterate i over data carrying pos: u64 = 0 {
+        if data[i] == 124 { return i; }
+        next pos = pos+1;
+    }
+    return pos;
+}
+fn check(prefix: stream.Stream, suffix: [byte; up_to 1024], nodes: [byte; up_to 1024], root: byte) -> (result: stream.Stream) {
+    // Fracture the first scalar and the root field across page boundaries.
+    let a: stream.Stream = stream.page(prefix,nodes[0..7]);
+    let b: stream.Stream = stream.page(a,nodes[7..nodes.len]);
+    let c: stream.Stream = stream.page(b,[93,44,34,114,111,111,116,34,58]);
+    return stream.page(stream.page(c,[root]),suffix);
+}
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
+    let data: [byte; up_to 1024] = ctx.stdin;
+    let pos: u64 = split(data);
+    if pos >= data.len { return app.failure([69],1); }
+    let a: stream.Stream = stream.page(stream.start(),data[0..pos]);
+    let b: [byte; up_to 1024] = data[pos+1..data.len];
+    // {"S":"\u0061"},{"A":[0,0]}
+    let ok: stream.Stream = check(a,b,[123,34,83,34,58,34,92,117,48,48,54,49,34,125,44,123,34,65,34,58,91,48,44,48,93,125],49);
+    let pages: [[byte; up_to 4096]; up_to 256] = stream.expand(ok);
+    if pages.len != 1 { return app.failure([65],1); }
+    if pages[0] != [91,34,92,117,48,48,54,49,34,44,34,92,117,48,48,54,49,34,93] { return app.failure([66],1); }
+    // Forward edge, unreachable node, wrong root, duplicate decoded key.
+    if stream.admit(check(a,b,[123,34,65,34,58,91,48,93,125],48)).status == 0 { return app.failure([67],1); }
+    if stream.admit(check(a,b,[34,78,34,44,34,78,34],49)).status != 6 { return app.failure([68],1); }
+    if stream.admit(check(a,b,[34,78,34,44,34,78,34],48)).status == 0 { return app.failure([70],1); }
+    let dup: [byte; up_to 1024] = [123,34,83,34,58,34,97,34,125,44,123,34,83,34,58,34,92,117,48,48,54,49,34,125,44,123,34,79,34,58,91,91,48,44,49,93,44,91,49,44,48,93,93,125];
+    if stream.admit(check(a,b,dup,50)).status != 2 { return app.failure([71],1); }
+    // Unpaired surrogate, fractional integer, noncanonical ordinal, trailing bytes.
+    if stream.admit(check(a,b,[123,34,83,34,58,34,92,117,100,56,48,48,34,125],48)).status == 0 { return app.failure([72],1); }
+    if stream.admit(check(a,b,[123,34,73,34,58,49,46,53,125],48)).status == 0 { return app.failure([73],1); }
+    if stream.admit(check(a,b,[34,78,34,44,123,34,65,34,58,91,48,48,93,125],49)).status == 0 { return app.failure([74],1); }
+    if stream.admit(stream.page(ok,[123,125])).status == 0 { return app.failure([75],1); }
+    return app.success([79,75,10]);
+}
