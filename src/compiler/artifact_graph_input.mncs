@@ -10,7 +10,7 @@ use mncs.compiler.artifact_string.v1 as strings;
 // syntax, UTF-8 and token boundaries belong to the stdlib cursor.
 record Token { kind: byte, start: u64, end: u64 }
 record Tokens { items: [Token;1024], n: u64 }
-record Read { state: json.StrictCursor, tokens: Tokens, comma: bool }
+record Read { state: json.StrictCursor, tokens: Tokens }
 fn blank() -> (result: Token) {
     return Token { kind: 0, start: 0, end: 0 };
 }
@@ -29,16 +29,12 @@ fn collect(t: Tokens, c: json.Cursor) -> (result: Tokens) {
 }
 fn scan(data: [byte; up_to 1024]) -> (result: Tokens) {
     let none: Tokens = Tokens { items: [blank();1024], n: 0 };
-    let begin: Read = Read { state: json.strict_init(), tokens: none, comma: false };
+    let begin: Read = Read { state: json.strict_init(), tokens: none };
     iterate i over data carrying r: Read = begin {
         let s: json.StrictCursor = json.strict_feed_byte(r.state,data[i]);
         if !s.cursor.valid || !s.syntax.valid { return none; }
         // Each token consumes at least one separate input byte.
-        // The stdlib grammar currently permits closing an array immediately
-        // after a comma. Keep this boundary strict even across whitespace.
-        if r.comma && s.cursor.event == 8 { return none; }
-        let comma: bool = s.cursor.event == 11 || (r.comma && json.is_json_space(data[i]));
-        next r = Read { state: s, tokens: collect(r.tokens,s.cursor), comma: comma };
+        next r = Read { state: s, tokens: collect(r.tokens,s.cursor) };
     }
     if !json.strict_is_complete(r.state) { return none; }
     return r.tokens;
