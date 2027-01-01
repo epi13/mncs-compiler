@@ -50,22 +50,23 @@ rebuild or compiler-scale claim follows from helper regeneration.
 
 ## Live producer result normalization
 
-[Eight actual outputs](producer.tsv) from the integrated source probe run
+[Nine actual outputs](producer.tsv) from the integrated source probe runs
 used producer SHA-256
 c4c797ec0d32fdd62114f13703a100c4503f4b2d47be540ab8f8a0aa4a603d7d.
-Indices follow the original probe order. Each application received the
+Indices 0–7 use run1 order with Harness routing at index 4.
+Run3 index 4 adds Control residency limits. Each application received the
 measured digest of the producer output, a fresh read-only file root and
 128M steps. These pins check transport integrity within this experiment.
 They do not independently authenticate the producer. Timings include
 the installed run-app path with caching enabled and overlapping runs.
 
-All eight outputs matched compact JSON serialization of the ordinary
+All nine outputs matched compact JSON serialization of the ordinary
 gen9.decode object-hook value byte for byte. The Control diagnostic
-preserved ok=false, error_code=1 and the complete error detail. All seven
+preserved ok=false, error_code=1 and the complete error detail. All eight
 successful values went directly to the existing package_native_vm_artifact
 consumer with the original source and 00_ label, source digest, executable
 digest, producer and SSA entry names, multi-module enabled, no revision
-override. All seven sorted products passed canonical VM admission.
+override. All eight sorted products passed canonical VM admission.
 Harness select_lane matched the independent gen9.py product byte for byte,
 14,396 bytes, file digest
 451e5ac99adb5a0d118d52c917fe1382421bbb88c94bfbf446ad3265adea26f9.
