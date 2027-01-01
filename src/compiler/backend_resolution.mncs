@@ -1,0 +1,38 @@
+mncs 0.19;
+module mncs.compiler.backend_resolution.v1;
+use mncs.compiler.backend_selection.v1 as selection;
+use mncs.compiler.backend_policy.v1 as policy;
+
+// suite_class and resolve have different failure contracts. An explicit
+// backend can resolve an unclassified suite but never creates a class.
+record Resolution {
+    missing_class: bool,
+    missing_backend: bool,
+    overridden: bool,
+    backend: [byte;up_to 4096],
+    metadata: policy.PolicyDecision
+}
+
+fn lookup(suite: [byte;up_to 1024], explicit: [byte;up_to 4096]) -> (result: Resolution) {
+    let choice: selection.Selection = selection.choose(suite,explicit);
+    let n: u64 = select(suite.len <= 64,suite.len,0);
+    let key: [byte;up_to 64] = suite[0..n];
+    let row: policy.PolicyDecision = policy.resolve(key,choice.overridden);
+    return Resolution { missing_class: !row.known, missing_backend: !choice.known && !choice.overridden,
+        overridden: choice.overridden, backend: choice.backend, metadata: row };
+}
+
+fn valid(rows: [policy.SuitePolicy;8]) -> (result: bool) {
+    iterate i over rows carrying ok: bool = true {
+        let row: policy.SuitePolicy = rows[i];
+        if row.suite.len == 0 || row.classification.len != 1 || row.reason.len == 0 { return false; }
+        if row.classification[0] < 65 || row.classification[0] > 68 { return false; }
+        if row.backend != [99,114,97,110,101,108,105,102,116] && row.backend != [114,101,115,101,97,114,99,104,45,98,121,116,101,99,111,100,101] { return false; }
+        iterate j over rows carrying unique: bool = true {
+            if i != j && row.suite == rows[j].suite { return false; }
+            next unique = unique;
+        }
+        next ok = ok;
+    }
+    return ok;
+}

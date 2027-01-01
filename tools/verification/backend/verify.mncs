@@ -1,0 +1,57 @@
+mncs 0.19;
+module mncs.compiler.verify_backend;
+use mncs.compiler.backend_resolution.v1 as resolve;
+use mncs.compiler.backend_policy.v1 as policy;
+use mncs.compiler.backend_selection.v1 as selection;
+use mncs.std.application.v1 as app;
+use mncs.std.byte_writer.v1 as w;
+use mncs.std.sha256.v1 as sha;
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
+    let rows: [policy.SuitePolicy;8] = policy.catalogue();
+    if !resolve.valid(rows) || resolve.valid(replace(rows,1,rows[0])) { return app.failure([67],1); }
+    let explicit: [byte;21] = [114,101,102,101,114,101,110,99,101,95,105,110,116,101,114,112,114,101,116,101,114];
+    iterate i over rows carrying out: w.ByteWriter = w.open() {
+        let row: policy.SuitePolicy = rows[i];
+        let a: resolve.Resolution = resolve.lookup(row.suite,[]);
+        let b: resolve.Resolution = resolve.lookup(row.suite,explicit);
+        if a.missing_class || a.missing_backend || a.overridden || a.backend != row.backend
+            || a.metadata.classification != row.classification || a.metadata.reason != row.reason
+            || a.metadata.vm_driver != row.vm_driver || a.metadata.suite != row.suite
+            || b.missing_class || b.missing_backend || !b.overridden || b.backend != explicit
+            || b.metadata.classification != row.classification { return app.failure([82],1); }
+        let head: w.ByteWriter = w.put(w.append(w.put(w.append(out,row.suite),9),row.classification),9);
+        let body: w.ByteWriter = w.append(w.put(w.append(head,row.backend),9),row.reason);
+        next out = w.put(select(row.vm_driver.len == 0,body,w.append(w.put(body,9),row.vm_driver)),10);
+    }
+    iterate k up_to 80 carrying utf: [byte;80] = [0;80] {
+        next utf = replace(utf,k,select(k%2 == 0,195,169));
+    }
+    let names: [[byte;up_to 1024];9] = [[],[68,101,99,108],[70,76,79,87],[120;65],[108,101,120,101,114],[115,111,117,114,99,101],[120;1024],utf,[110,101,119,45,115,117,105,116,101]];
+    iterate j over names carrying ok: bool = true {
+        let x: resolve.Resolution = resolve.lookup(names[j],[]);
+        let y: resolve.Resolution = resolve.lookup(names[j],explicit);
+        if !x.missing_class || !x.missing_backend || x.backend.len != 0 || !y.missing_class
+            || y.missing_backend || y.backend != explicit || !y.overridden { return app.failure([85],1); }
+        next ok = ok;
+    }
+    let key: [byte;18] = [77,78,67,83,95,80,82,79,66,69,95,66,65,67,75,69,78,68];
+    let env: app.EnvironmentEntry = app.EnvironmentEntry { key: key, value: explicit };
+    let c: app.ApplicationContext = app.ApplicationContext { ..ctx, argv: [names[4]], argv_count: 1 };
+    let d: app.ApplicationContext = app.ApplicationContext { ..c, environment: [env], environment_count: 1 };
+    let e: app.ApplicationContext = app.ApplicationContext { ..c, environment: [env,env], environment_count: 2 };
+    let large: app.EnvironmentEntry = app.EnvironmentEntry { key: key, value: [120;1025] };
+    let f: app.ApplicationContext = app.ApplicationContext { ..d, environment: [large] };
+    if selection.main(c).exit_code != 3 || selection.main(d).stdout != explicit || selection.main(e).exit_code != 2
+        || selection.main(f).exit_code != 4 || !out.ok { return app.failure([69],1); }
+    let empty: app.EnvironmentEntry = app.EnvironmentEntry { key: key, value: [] };
+    let blank: app.ApplicationContext = app.ApplicationContext { ..d, environment: [empty] };
+    let other: app.EnvironmentEntry = app.EnvironmentEntry { key: [88], value: explicit };
+    let foreign: app.ApplicationContext = app.ApplicationContext { ..d, environment: [other] };
+    if selection.main(blank).exit_code != 3 || selection.main(foreign).exit_code != 2 { return app.failure([70],1); }
+    // Independent expected.tsv transcribes the host regression contract.
+    if sha.digest_standard(w.finish(out)) != [92,225,27,104,130,223,60,213,198,195,252,41,254,75,169,146,28,222,166,196,154,9,110,255,149,172,254,236,122,118,143,186] {
+        return app.failure([80],1);
+    }
+    return app.success(w.finish(out));
+}
