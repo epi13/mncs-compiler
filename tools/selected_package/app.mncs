@@ -1,0 +1,171 @@
+mncs 0.19;
+module mncs.compiler.selected_package;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.compiler.selected_wire as io;
+use mncs.compiler.image_reply.v1 as reply;
+use mncs.compiler.project_wire.v1 as wire;
+use mncs.compiler.package_driver as vm;
+
+// Children see only the private working directory. Pass 0 generates
+// the typed header, 1 seals directly, 2 indexes, 3 finishes, 4 measures the index,
+// 5 emits the typed preimage, 6 measures it and 7 builds the header.
+fn child(ctx:app.ApplicationContext, pass:u64, pins:[byte;up_to 1024]) -> (result:proc.ProcessCapture)
+    capability runner effect process_run authorized_by runner
+{
+    let init:[[byte;up_to 1024];up_to 256] = [
+        [114,117,110,45,97,112,112],ctx.argv[select(pass == 5,3,select(pass == 6,7,3+pass))],[45,45,110,111,45,99,97,99,104,101],
+        [45,45,108,105,98,114,97,114,121],ctx.argv[1],[45,45,108,105,98,114,97,114,121],ctx.argv[2],
+        [45,45,115,116,101,112,45,98,117,100,103,101,116],[49,50,56,48,48,48,48,48,48]];
+    let sha:[byte;up_to 1024] = [45,45,103,114,97,110,116,45,115,104,97,50,53,54];
+    let fs:[byte;up_to 1024] = [45,45,103,114,97,110,116,45,102,115];
+    let here:[byte;up_to 1024] = [102,115,95,114,111,111,116,61,46];
+    let module_pin:[byte;up_to 1024] = [109,101,97,115,117,114,101,100,61,109,111,100,117,108,101];
+    let native:[byte;up_to 1024] = [110,97,116,105,118,101];
+    let header:[byte;up_to 1024] = [104,101,97,100,101,114];
+    let order:[byte;up_to 1024] = [111,114,100,101,114];
+    let measured:[[byte;up_to 1024];up_to 6] = [fs,here,sha,module_pin,[45,45],select(pass == 0,header,select(pass == 5,order,native))];
+    let normal:[[byte;up_to 1024];up_to 6] = [fs,here,[45,45],native];
+    let digest:[[byte;up_to 1024];up_to 6] = [sha,[105,110,112,117,116,115,61,109,111,100,117,108,101]];
+    let order_digest:[[byte;up_to 1024];up_to 6] = [sha,[105,110,112,117,116,115,61,111,114,100,101,114]];
+    let root:[[byte;up_to 1024];up_to 6] = [fs,here];
+    let tail:[[byte;up_to 1024];up_to 6] = match pass {
+        4 => digest, 6 => order_digest, 7 => root, 1 => normal, 3 => normal, _ => measured
+    };
+    let blank:[byte;up_to 1024] = [];
+    let room:[[byte;up_to 1024];256] = [blank;256];
+    let args:[[byte;up_to 1024];256] = copy_span(copy_span(room,0,init,0,init.len),init.len,tail,0,tail.len);
+    let n:u64 = init.len+tail.len;
+    return process_run(proc.ProcessRequest {
+        program:ctx.argv[0],argv:args[0..n],argv_count:n,current_dir:[46],environment:[],environment_count:0,
+        stdin:pins,stdin_chunks:[],stdin_chunk_count:0,
+        resources:proc.ProcessResourceEnvelope {memory_high_bytes:0,memory_max_bytes:0,swap_max_bytes:0,has_swap_max:false,process_max:0},
+        stdout_limit:1048576,stderr_limit:1024,deadline_ms:300000 });
+}
+
+fn ok(c:proc.ProcessCapture) -> (result:bool) {
+    return c.success && c.has_exit_code && c.exit_code == 0 && !c.timed_out && !c.stdout_truncated
+        && !c.stderr_truncated && c.stderr.len == 0 && c.stdout.len > 0;
+}
+
+fn retain(name:[byte;up_to 64], c:proc.ProcessCapture) -> (result:bool)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root effect fs_list authorized_by fs_root
+{
+    let empty:[byte;up_to 64] = [];
+    let idx:u64 = fs_create_file(name,empty);
+    iterate i over c.stdout carrying pos:u64 = 0 {
+        let block:[byte;up_to 4096] = c.stdout[i];
+        iterate j up_to 4 carrying written:u64 = 0 {
+            let len:u64 = select(block.len-written < 1024,block.len-written,1024);
+            if len != 0 {
+                let piece:[byte;up_to 4096] = block[written..written+len];
+                let pad:[byte;1024] = [0;1024];
+                let buf:[byte;1024] = copy_span(pad,0,piece,0,len);
+                if !io.append(idx,buf[0..len]) { return false; }
+                if io.read_page(idx,pos+written,len) != buf[0..len] { return false; }
+            }
+            next written = written+len;
+        }
+        next pos = pos+block.len;
+    }
+    return pos != 0 && fs_entry_size_at(idx) == pos;
+}
+
+fn drop(name:[byte;up_to 64]) -> (result:bool)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    let n:u64 = fs_list_count();
+    iterate i up_to 4 carrying found:bool = false {
+        if i >= n { return false; }
+        if fs_entry_name_at(i) == name { return fs_delete_at(i) == 0; }
+        next found = found;
+    }
+    return false;
+}
+
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability runner capability process_capability
+    effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root effect fs_list authorized_by fs_root
+    effect process_run authorized_by runner effect process_run authorized_by process_capability
+{
+    if ctx.argv_count < 10 || ctx.stdin.len != 128 || fs_list_count() != 4 { return app.failure([65],2); }
+    let wide:bool = ctx.argv[9] == [119,105,100,101];
+    if !wide && ctx.argv[9] != [100,105,114,101,99,116] { return app.failure([77],2); }
+    if ctx.argv_count != select(wide,11,10) { return app.failure([65],2); }
+    let first:proc.ProcessCapture = child(ctx,select(wide,5,0),ctx.stdin);
+    if !ok(first) { return app.failure([72],3); }
+    if !drop([115,99,104,101,109,97]) { return app.failure([68],4); }
+    let h:proc.ProcessCapture = match select(wide,1,0) { 1 => complete(ctx,first), _ => first };
+    if !ok(h) || h.stdout.len != 1 { return app.failure([84],3); }
+    let key:[byte;up_to 64] = [104,101,97,100,101,114];
+    if !drop(key) { return app.failure([68],4); }
+    if !retain(key,h) { return app.failure([87],4); }
+    let hash:[byte;64] = wire.hex(reply.hash(h.stdout[0]));
+    let blank:[byte;192] = [0;192];
+    let pins:[byte;192] = copy_span(copy_span(blank,0,hash,0,64),64,ctx.stdin,64,64);
+    if wide { return indexed(ctx,pins); }
+    return finish(ctx,1,pins[0..128]);
+}
+
+// A separate trusted handoff can supply the completed header from typed.json.
+fn resume(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability runner capability process_capability
+    effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root effect fs_list authorized_by fs_root
+    effect process_run authorized_by runner effect process_run authorized_by process_capability
+{
+    if ctx.argv_count != 10 || ctx.argv[9] != [119,105,100,101] || ctx.stdin.len != 128 || fs_list_count() != 3 { return app.failure([65],2); }
+    let blank:[byte;192] = [0;192];
+    return indexed(ctx,copy_span(blank,0,ctx.stdin,0,128));
+}
+
+fn indexed(ctx:app.ApplicationContext, pins:[byte;192]) -> (result:app.ApplicationExit)
+    capability fs_root capability runner capability process_capability
+    effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root effect fs_list authorized_by fs_root
+    effect process_run authorized_by runner effect process_run authorized_by process_capability
+{
+    let index:proc.ProcessCapture = child(ctx,2,pins[0..128]);
+    if !ok(index) { return app.failure([73],5); }
+    let path:[byte;up_to 64] = [109,111,100,117,108,101];
+    if !drop(path) { return app.failure([68],5); }
+    if !retain(path,index) { return app.failure([87],5); }
+    let sum:proc.ProcessCapture = child(ctx,4,[]);
+    if !ok(sum) || sum.stdout.len != 1 || sum.stdout[0].len != 64 { return app.failure([80],5); }
+    return finish(ctx,3,copy_span(pins,128,sum.stdout[0],0,64));
+}
+
+fn finish(ctx:app.ApplicationContext, pass:u64, pins:[byte;up_to 1024]) -> (result:app.ApplicationExit)
+    capability fs_root capability runner capability process_capability
+    effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root effect fs_list authorized_by fs_root
+    effect process_run authorized_by runner effect process_run authorized_by process_capability
+{
+    let c:proc.ProcessCapture = child(ctx,pass,pins);
+    if !ok(c) || c.stdout[0].len < 89 { return app.failure([83],6); }
+    let first:[byte;up_to 4096] = c.stdout[0];
+    if first[0..23] != [123,34,97,114,116,105,102,97,99,116,95,105,100,34,58,34,115,104,97,50,53,54,58] || first[87..89] != [34,44] { return app.failure([74],6); }
+    let path:[byte;up_to 64] = [121];
+    if !retain(path,c) { return app.failure([87],7); }
+    if !vm.admitted(ctx.argv[8],path,first[23..87]) {
+        if !drop(path) { return app.failure([68],9); }
+        return app.failure([86],8);
+    }
+    return app.success(first[23..87]);
+}
+
+// The typed preimage is never accepted from the caller. It comes
+// directly from this invocation's checked parser and schema ordering.
+fn complete(ctx:app.ApplicationContext, pre:proc.ProcessCapture) -> (result:proc.ProcessCapture)
+    capability fs_root capability runner
+    effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root effect fs_list authorized_by fs_root
+    effect process_run authorized_by runner
+{
+    let failed:proc.ProcessCapture = proc.ProcessCapture {..pre,success:false};
+    let name:[byte;up_to 64] = [111,114,100,101,114];
+    if !retain(name,pre) { return failed; }
+    let sum:proc.ProcessCapture = child(ctx,6,[]);
+    if !ok(sum) || sum.stdout.len != 1 || sum.stdout[0].len != 64 { return failed; }
+    let blank:[byte;128] = [0;128];
+    let pins:[byte;128] = copy_span(copy_span(blank,0,ctx.stdin,0,64),64,sum.stdout[0],0,64);
+    let h:proc.ProcessCapture = child(ctx,7,pins);
+    if !drop(name) { return failed; }
+    return h;
+}

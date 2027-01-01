@@ -12,7 +12,7 @@ use mncs.compiler.artifact_dag.v1 as dag;
 record Table { rows:[[byte;up_to 4096];4096], links:[u64;4096], heads:[u64;4096], n:u64 }
 record Frame { obj:bool, refs:[u64;512], n:u64, last:[byte;up_to 1024] }
 record Claims { schema:bool, identity:[byte;up_to 1024], fun:[[byte;up_to 1024];8], semantic:[[byte;up_to 1024];8], count:u64 }
-record State { table:Table, stack:[Frame;64], depth:u64, ok:bool, claims:Claims, capture:bool, arena:stream.Arena }
+record State { table:Table, stack:[Frame;64], depth:u64, ok:bool, claims:Claims, arena:[stream.Arena;up_to 1] }
 record Parser { cursor:json.StrictCursor, tree:State, previous:[byte;up_to 1024] }
 
 fn frame(obj:bool) -> (result:Frame) { return Frame {obj:obj,refs:[0;512],n:0,last:[]}; }
@@ -20,7 +20,7 @@ fn start() -> (result:Parser) {
     let empty:[byte;up_to 1024] = [];
     let blank:[byte;up_to 4096] = [];
     let t:Table = Table {rows:[blank;4096],links:[0;4096],heads:[0;4096],n:0};
-    let s:State = State {table:t,stack:[frame(false);64],depth:0,ok:true,capture:false,arena:stream.start().arena,
+    let s:State = State {table:t,stack:[frame(false);64],depth:0,ok:true,arena:[],
         claims:Claims {schema:false,identity:[],fun:[empty;8],semantic:[empty;8],count:0}};
     return Parser {cursor:json.strict_init(),tree:s,previous:[]};
 }
@@ -29,7 +29,7 @@ fn invalid(s:State) -> (result:State) { return State {..s,ok:false}; }
 // is reused. Only a newly interned row consumes an arena entry. Values
 // carry their original compact scalar spelling, without a transport tag.
 fn remember(s:State,row:[byte;up_to 4096]) -> (result:stream.Arena) {
-    let a:stream.Arena = s.arena;
+    let a:stream.Arena = s.arena[0];
     let i:u64 = a.count;
     if row[2] == 65 || row[2] == 79 {
         let f:Frame = s.stack[s.depth];
@@ -57,7 +57,7 @@ fn intern(s:State,row:[byte;up_to 4096]) -> (result:State) {
             if t.n >= 4096 { return invalid(s); }
             let updated:Table = Table {rows:replace(t.rows,t.n,row),links:replace(t.links,t.n,t.heads[slot]),
                 heads:replace(t.heads,slot,t.n+1),n:t.n+1};
-            if s.capture { return link(State {..s,table:updated,arena:remember(s,row)},t.n); }
+            if s.arena.len == 1 { return link(State {..s,table:updated,arena:[remember(s,row)]},t.n); }
             return link(State {..s,table:updated},t.n);
         }
         if t.rows[id-1] == row { return link(s,id-1); }

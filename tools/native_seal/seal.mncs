@@ -311,7 +311,7 @@ fn typed(ctx:app.ApplicationContext) -> (result:io.PagedApplicationExit)
     let h:Header = parse_header(data.data[0..len],true);
     if h.n != 8 || h.start != len { return io.reject(72); }
     let init:dag.Parser = dag.start();
-    let parser:dag.Parser = dag.Parser {..init,tree:dag.State {..init.tree,capture:true}};
+    let parser:dag.Parser = dag.Parser {..init,tree:dag.State {..init.tree,arena:[stream.start().arena]}};
     iterate j up_to 512 carrying p:dag.Parser = parser {
         let offset:u64 = j*1024;
         let count:u64 = select(offset < size,select(size-%offset < 1024,size-%offset,1024),0);
@@ -321,7 +321,7 @@ fn typed(ctx:app.ApplicationContext) -> (result:io.PagedApplicationExit)
         if !q.tree.ok { return io.reject(71); }
         next p = q;
     }
-    let a:stream.Arena = p.tree.arena;
+    let a:stream.Arena = p.tree.arena[0];
     if a.count == 0 || a.count != p.tree.table.n || p.tree.depth != 0 || !json.strict_is_complete(p.cursor) { return io.reject(74); }
     let c:dag.Claims = p.tree.claims;
     if !c.schema || c.identity != h.rows[6] || c.count == 0 { return io.reject(67); }

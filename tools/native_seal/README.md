@@ -1,5 +1,7 @@
 # Bounded selected-SSA sealer
 
+Use the [selected package controller](../selected_package/README.md) to regenerate the typed fingerprint, seal and check canonical VM admission from a single disposable input directory.
+
 `seal.json` is an MNCS application with one read-only filesystem root. It takes a sorted expanded module and typed metadata. It builds a fresh, compacted DAG, writes the envelope in schema order for its SHA-256 identity, and writes a complete artifact in sorted file order. The native path has no old DAG, artifact identifier, process capability, or Python codec. Run the independent VM on the result before use.
 
 ## Input and invocation
