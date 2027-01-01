@@ -1,0 +1,8 @@
+flow	B	research-bytecode	CP-0024 breaks Cranelift retention; bytecode passes with identical digests
+decl	B	cranelift	native canary; bytecode parity already verified
+sem	B	cranelift	execution-dominated; native is ~3.5x faster than interpretation
+frontend	B	cranelift	executor-backed; stays native until the VM route covers the workload
+segment	B	cranelift	executor-backed; native anchor, with VM coverage via test_vm_segment.py	tools/test_vm_segment.py
+cp0001	B	cranelift	executor-backed; Cranelift retention assertions are a native canary
+profile-surface	B	cranelift	executor-backed; stays native until the VM route covers the workload
+project	B	cranelift	budget-bound: cannot fit the 8M interpreted-step budget; retention is the canary

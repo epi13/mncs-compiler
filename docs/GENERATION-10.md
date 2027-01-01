@@ -1,5 +1,7 @@
 # Generation 10 native compiler
 
+See the [directional comparison successor](../evidence/convergence/successor/README.md) for the isolated corrected producer, three-stage proof and owner review.
+
 See the [integrated succession ledger](../evidence/convergence/integrated/README.md)
 for the current local qualification, [native Test replay](../tools/qualification/README.md)
 and [versioned source constructor](../tools/native_image/successor/README.md).
