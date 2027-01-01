@@ -1,0 +1,60 @@
+mncs 0.19;
+module mncs.compiler.qualify;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.hex.v1 as hex;
+
+fn newline(data: [byte; up_to 1024], start: u64) -> (result: u64) {
+    iterate i up_to 128 carrying pos: u64 = start {
+        if pos >= data.len { return data.len; }
+        if data[pos] == 10 { return pos; }
+        next pos = pos+1;
+    }
+    return data.len;
+}
+
+// Sequential dispatch bounds the number of active compiler children to one.
+// The approved summary includes inventory, resolution closure, selection
+// count, verdict and the digest of the full Test receipt.
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability process_capability
+    effect process_run authorized_by process_capability
+{
+    let data: [byte; up_to 1024] = ctx.stdin;
+    if ctx.argv_count != 4 || sha.digest_standard(data) != [216,222,132,77,202,8,61,206,85,176,172,138,97,207,41,125,146,169,58,225,104,93,169,36,225,199,202,39,189,110,114,104] {
+        return app.failure([80],2);
+    }
+    let dir: [byte; up_to 1024] = ctx.argv[3];
+    if dir.len == 0 || dir.len > 1022 { return app.failure([65],2); }
+    let blank: [byte;1024] = [0;1024];
+    let prefix: [byte;1024] = replace(copy_span(blank,0,dir,0,dir.len),dir.len,47);
+    iterate i up_to 8 carrying start: u64 = 0 {
+        let end: u64 = newline(data,start+66);
+        if end >= data.len || end <= start+66 { return app.failure([70],2); }
+        let path: [byte;1024] = replace(prefix,dir.len+1,(48+i) as byte);
+        let suite: [byte; up_to 1024] = data[start+66..end];
+        let args: [[byte; up_to 1024]; up_to 256] = [
+            [114,117,110,45,108,97,117,110,99,104,101,114],ctx.argv[2],suite,
+            [45,45,108,105,98,114,97,114,121],[115,114,99],[45,45,102,111,114,109,97,116],
+            [114,101,99,101,105,112,116],[45,45,114,101,115,117,108,116],path[0..dir.len+2]];
+        let child: proc.ProcessResult = proc.run(proc.ProcessRequest {
+            program: ctx.argv[0], argv: args, argv_count: args.len, current_dir: ctx.argv[1],
+            environment: [], environment_count: 0,
+            resources: proc.ProcessResourceEnvelope { memory_high_bytes: 0, memory_max_bytes: 0,
+                swap_max_bytes: 0, has_swap_max: false, process_max: 0 },
+            stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+            stdout_limit: 1024, stderr_limit: 1024, deadline_ms: 300000 });
+        if !child.success || !child.has_exit_code || child.exit_code != 0 || child.timed_out
+            || child.stdout_truncated || child.stderr_truncated || child.stdout.len > 1024 {
+            return app.failure(suite,3);
+        }
+        let summary: [byte; up_to 1024] = child.stdout[0..child.stdout.len];
+        if data[start..start+64] != hex.encode_digest_64(sha.digest_standard(summary)) {
+            return app.failure(suite,4);
+        }
+        next start = end+1;
+    }
+    if start != data.len { return app.failure([84],5); }
+    return app.success([56,32,115,117,105,116,101,115,32,112,97,115,115,101,100,10]);
+}
