@@ -1,0 +1,62 @@
+mncs 0.19;
+module mncs.compiler.c11_fixture;
+use mncs.std.application.v1 as app;
+
+// Differential fixture only. The production controller never reads an
+// entire previous translation unit. The reviewed file offsets retain
+// only the independently lowered groups, never the generated wrappers.
+record Rows { buf: [byte;64], lf: bool }
+fn declarations(bytes: [byte;up_to 64], prior: bool) -> (result: Rows) {
+    iterate i over bytes carrying rows: Rows = Rows {buf:[0;64],lf:prior} {
+        let lf: bool = bytes[i] == 10;
+        let b: byte = select(lf && rows.lf,30 as byte,bytes[i]);
+        next rows = Rows {buf:replace(rows.buf,i,b),lf:lf};
+    }
+    return rows;
+}
+
+fn extract(src: u64, length: u64, name: [byte;up_to 64], ty: bool) -> (result: bool)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    let empty: [byte;up_to 64] = [];
+    let dest: u64 = fs_create_file(name,empty);
+    iterate j up_to 512 carrying prev: bool = false {
+        iterate i up_to 1024 carrying last: bool = prev {
+            let pos: u64 = 65536*j+64*i;
+            let n: u64 = select(length-pos < 64,length-pos,64);
+            let raw: [byte;up_to 64] = fs_read_bytes_at(0,src+pos,n);
+            if raw.len != n { return false; }
+            if ty {
+                let rows: Rows = declarations(raw,last);
+                if fs_append_bytes_at(dest,rows.buf[0..n]) != n { return false; }
+            } else {
+                if fs_append_bytes_at(dest,raw) != n { return false; }
+            }
+            if pos+n == length { return true; }
+            next last = raw[n-1] == 10;
+        }
+        next prev = last;
+    }
+    return false;
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability fs_root capability reference
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect host_read authorized_by reference
+{
+    let digest: [byte;up_to 4096] = host_read();
+    if ctx.stdin.len != 0 || ctx.argv_count != 0 || fs_list_count() != 1 { return app.failure([65],2); }
+    if fs_entry_kind_at(0) != 0 || fs_entry_name_at(0) != [48] || fs_entry_size_at(0) != 32149296 { return app.failure([70],3); }
+    if digest != [141,90,71,176,43,147,126,44,194,195,76,152,152,233,143,0,3,89,245,150,117,6,2,224,11,11,22,210,60,203,18,141] {
+        return app.failure([80],4);
+    }
+    let offsets: [u64;11] = [9050,19026,183653,184461,573026,622680,32141806,32143762,32144518,32144606,32145151];
+    let sizes: [u64;11] = [9974,164626,806,388563,49652,31517517,1905,707,37,439,4067];
+    let names: [[byte;2];11] = [[112,48],[112,49],[112,50],[112,51],[112,52],[112,53],[114,48],[114,49],[114,50],[114,51],[115,48]];
+    iterate i up_to 11 carrying ok: bool = true {
+        if !extract(offsets[i],sizes[i],names[i],i == 1) { return app.failure(names[i],5); }
+        next ok = ok;
+    }
+    return app.success([79,75,10]);
+}

@@ -1,0 +1,263 @@
+mncs 0.19;
+module mncs.compiler.c11_unit;
+use mncs.std.application.v1 as app;
+use mncs.std.sha256.v1 as sha;
+use mncs.compiler.c11_driver.v1 as driver;
+use mncs.compiler.c11_runtime.v1 as runtime;
+use mncs.compiler.c11_render.v1 as render;
+use mncs.compiler.construction.build as build;
+
+// Scalar copies remain bounded by the file provider, even for the >30 MiB
+// function group. No complete translation unit enters application memory.
+fn append(dst: u64, bytes: [byte;up_to 2048]) -> (result: bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    iterate i up_to 32 carrying pos: u64 = 0 {
+        if pos >= bytes.len { return true; }
+        let n: u64 = select(bytes.len-pos < 64,bytes.len-pos,64);
+        let part: [byte;up_to 64] = bytes[pos..pos+n];
+        if fs_append_bytes_at(dst,part) != n { return false; }
+        next pos = pos+n;
+    }
+    return true;
+}
+
+fn section(dst: u64, s: runtime.Section) -> (result: bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    iterate i over s.chunks carrying done: bool = true {
+        if !append(dst,s.chunks[i]) { return false; }
+        next done = done;
+    }
+    return s.chunks.len != 0;
+}
+
+fn normalize(bytes: [byte;up_to 64]) -> (result: [byte;64]) {
+    iterate j over bytes carrying buf: [byte;64] = [0;64] {
+        let b: byte = select(bytes[j] == 30,10 as byte,bytes[j]);
+        next buf = replace(buf,j,b);
+    }
+    return buf;
+}
+
+// Each upstream declaration ends with LF, with RS separating successive
+// declarations. Keep exactly two LF between rows and no terminal LF.
+fn declarations(src: u64, dst: u64, size: u64) -> (result: bool)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    if size < 2 || size > 1048576 { return false; }
+    iterate page up_to 16 carrying start: u64 = 0 {
+        iterate i up_to 1024 carrying at: u64 = start {
+            let n: u64 = select(size-at < 64,size-at,64);
+            let bytes: [byte;up_to 64] = fs_read_bytes_at(src,at,n);
+            if bytes.len != n { return false; }
+            let last: bool = at+n == size;
+            if last && bytes[n-1] != 10 { return false; }
+            let block: [byte;64] = normalize(bytes);
+            let count: u64 = select(last,n-1,n);
+            if count > 0 {
+                if fs_append_bytes_at(dst,block[0..count]) != count { return false; }
+            }
+            if last { return true; }
+            next at = at+n;
+        }
+        next start = start+65536;
+    }
+    return false;
+}
+
+fn group(src: u64, dst: u64) -> (result: bool)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root effect fs_list authorized_by fs_root
+{
+    let size: u64 = fs_entry_size_at(src);
+    if size == 0 || size > 67108864 { return false; }
+    if src == 1 { return declarations(src,dst,size); }
+    iterate page up_to 1024 carrying start: u64 = 0 {
+        iterate i up_to 1024 carrying at: u64 = start {
+            let n: u64 = select(size-at < 64,size-at,64);
+            let bytes: [byte;up_to 64] = fs_read_bytes_at(src,at,n);
+            if bytes.len != n { return false; }
+            if fs_append_bytes_at(dst,bytes) != n { return false; }
+            if at+n == size { return true; }
+            next at = at+n;
+        }
+        next start = start+65536;
+    }
+    return false;
+}
+
+record Signature { result_type: [byte;up_to 128], entry: [byte;up_to 128], args: [[byte;up_to 128];4], ok: bool }
+fn token(bytes: [byte;256], start: u64) -> (result: [byte;up_to 128]) {
+    if start >= 256 { return []; }
+    iterate k up_to 128 carrying pos: u64 = start {
+        if pos == 256 { return []; }
+        let b: byte = bytes[pos];
+        if !(b >= 97 && b <= 122) && !(b >= 65 && b <= 90) && b != 95 && !(pos > start && b >= 48 && b <= 57) {
+            return bytes[start..pos];
+        }
+        next pos = pos+1;
+    }
+    return [];
+}
+
+// Parse the upstream first prototype. Result, entry and argument types
+// feed the runtime templates without passing a rendered invocation.
+fn signature() -> (result: Signature)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    let none: [byte;up_to 128] = [];
+    let bad: Signature = Signature {result_type:[],entry:[],args:[none;4],ok:false};
+    iterate k up_to 4 carrying buf: [byte;256] = [0;256] {
+        let block: [byte;up_to 64] = fs_read_bytes_at(3,k*64,64);
+        if block.len != 64 { return bad; }
+        let data: [byte;256] = copy_span(buf,k*64,block,0,64);
+        if k == 3 {
+            if data[0..7] != [115,116,97,116,105,99,32] { return bad; }
+            let ty: [byte;up_to 128] = token(data,7);
+            let name: [byte;up_to 128] = token(data,8+ty.len);
+            let end: u64 = 8+ty.len+name.len;
+            if ty.len == 0 || name.len == 0 || end >= 256 { return bad; }
+            if data[7+ty.len] != 32 || data[end] != 40 { return bad; }
+            return arguments(data,end+1,Signature {..bad,result_type:ty,entry:name});
+        }
+        next buf = data;
+    }
+    return bad;
+}
+
+record Args { pos: u64, sig: Signature }
+fn arguments(data: [byte;256], at: u64, sig: Signature) -> (result: Signature) {
+    iterate i up_to 4 carrying a: Args = Args {pos:at,sig:sig} {
+        let ty: [byte;up_to 128] = token(data,a.pos);
+        let end: u64 = a.pos+ty.len;
+        if ty.len == 0 || end+8 > 256 { return sig; }
+        let suffix: [byte;6] = [32,97,114,103,95,(48+i) as byte];
+        if data[end..end+6] != suffix { return sig; }
+        let updated: Signature = Signature {..a.sig,args:replace(a.sig.args,i,ty)};
+        if i == 3 { return Signature {..updated,ok:data[end+6..end+8] == [41,59]}; }
+        if data[end+6..end+8] != [44,32] { return sig; }
+        next a = Args {pos:end+8,sig:updated};
+    }
+    return sig;
+}
+
+fn bind(text: [byte;up_to 1024], bindings: [render.Span;up_to 4]) -> (result: [byte;up_to 2048]) {
+    return render.render(render.Statement {part:7,text:text,indent:false,bindings:bindings,
+        spans:[],items:[],moves:[],out:[],ty:[],a:[],b:[]});
+}
+
+fn emit_driver(dst: u64, p: driver.Plan, c: runtime.Catalogue, s: Signature) -> (result: bool)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root effect fs_list authorized_by fs_root
+{
+    iterate j over p.driver carrying ready: bool = true {
+        if !section(dst,c.sections[p.driver[j]]) { return false; }
+        if !append(dst,[10]) { return false; }
+        next ready = ready;
+    }
+    iterate i up_to 4 carrying names: [byte;64] = [0;64] {
+        let key: render.Span = render.Span {key:[105],text:[(48+i) as byte]};
+        let line: [byte;up_to 2048] = bind(p.name,[key]);
+        if line.len != 4 { return false; }
+        if line[3] != 10 { return false; }
+        let name: [byte;up_to 256] = line[0..3];
+        let tags: [render.Span;up_to 4] = [render.Span {key:[116,121,112,101],text:s.args[i]},render.Span {key:[110,97,109,101],text:name}];
+        let arg: [byte;up_to 2048] = bind(c.sections[p.argument].chunks[0],tags);
+        if arg.len == 0 { return false; }
+        if !append(dst,arg) { return false; }
+        if !group(6+i,dst) { return false; }
+        if !append(dst,[10]) { return false; }
+        let list: [byte;64] = copy_span(names,5*i,name,0,3);
+        if i == 3 {
+            let call: [render.Span;up_to 4] = [render.Span {key:[116,121,112,101],text:s.result_type},
+                render.Span {key:[101,110,116,114,121],text:s.entry},render.Span {key:[97,114,103,115],text:list[0..18]}];
+            let invoke: [byte;up_to 2048] = bind(c.sections[p.invoke].chunks[0],call);
+            if invoke.len == 0 { return false; }
+            if !append(dst,invoke) { return false; }
+        }
+        next names = replace(replace(list,5*i+3,44),5*i+4,32);
+    }
+    iterate k over p.output carrying done: bool = true {
+        let item: u64 = p.output[k];
+        if item == 16 {
+            if !group(10,dst) { return false; }
+        } else {
+            if !section(dst,c.sections[item]) { return false; }
+        }
+        if !append(dst,[10]) { return false; }
+        next done = done;
+    }
+    return true;
+}
+
+fn assemble(dst: u64, s: Signature) -> (result: bool)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root effect fs_list authorized_by fs_root
+{
+    let plan: driver.Plan = driver.plan(true,false,false,false,true,true,false,false,false);
+    let cat: runtime.Catalogue = runtime.catalogue();
+    if plan.error != 0 || plan.order.len != 8 { return false; }
+    iterate i over plan.order carrying done: bool = true {
+        let index: u64 = plan.order[i];
+        if i > 0 {
+            if !append(dst,[10,10]) { return false; }
+        }
+        if index == 0 {
+            iterate j over plan.header carrying ok: bool = true {
+                if !section(dst,cat.sections[plan.header[j]]) { return false; }
+                next ok = ok;
+            }
+        } else {
+            if index == 7 {
+                if i != 7 { return false; }
+                return emit_driver(dst,plan,cat,s);
+            }
+            if !group(index-1,dst) { return false; }
+        }
+        next done = done;
+    }
+    return false;
+}
+
+fn file_name(i: u64) -> (result: [byte;up_to 64]) {
+    if i < 6 { return [112,(48+i) as byte]; }
+    if i < 10 { return [114,(42+i) as byte]; }
+    if i == 10 { return [115,48]; }
+    if i == 11 { return [115,116,97,103,101,51,46,99]; }
+    return [115,116,97,103,101,51,46,101,108,102];
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability reader capability compiler capability fs_root capability inputs
+    effect process_run authorized_by reader effect process_run authorized_by compiler
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect host_read authorized_by inputs
+{
+    let grants: [byte;up_to 4096] = host_read();
+    let count: u64 = fs_list_count();
+    if ctx.argv_count != 3 || ctx.stdin.len != 202 || count < 11 || count > 13 || grants.len != 448 { return app.failure([65],2); }
+    if sha.digest_standard(grants[0..448]) != [150,172,196,165,91,217,29,197,114,142,1,150,195,146,245,198,135,188,124,243,40,109,114,38,44,158,219,56,222,133,119,200] { return app.failure([73],3); }
+    if sha.digest_standard(ctx.stdin) != [254,148,165,190,125,125,71,27,112,226,1,241,170,243,117,80,8,94,230,72,143,22,94,227,119,247,6,232,203,199,33,61] { return app.failure([80],4); }
+    iterate i up_to 13 carrying done: bool = true {
+        if i < count {
+            if fs_entry_kind_at(i) != 0 || fs_entry_name_at(i) != file_name(i) { return app.failure([70],5); }
+        }
+        next done = done;
+    }
+    let s: Signature = signature();
+    if !s.ok { return app.failure([83],6); }
+    let c: [byte;up_to 64] = file_name(11);
+    let elf: [byte;up_to 64] = file_name(12);
+    if count == 11 {
+        let blank: [byte;up_to 64] = [];
+        let dst: u64 = fs_create_file(c,blank);
+        if dst != 11 { return app.failure([66],7); }
+        if !assemble(dst,s) { return app.failure([66],7); }
+    }
+    if !build.matches(ctx,c,ctx.stdin[72..136]) { return app.failure(c,8); }
+    if count < 13 {
+        if !build.compile_c([[45,115,116,100,61,99,49,49],[45,79,49],[45,87,97,108,108],[45,87,101,120,116,114,97],
+            [45,87,110,111,45,117,110,117,115,101,100,45,102,117,110,99,116,105,111,110],[45,87,101,114,114,111,114],
+            c,[45,111],elf,[45,108,109]]) { return app.failure(elf,9); }
+    }
+    if !build.matches(ctx,elf,ctx.stdin[137..201]) { return app.failure(elf,10); }
+    return app.success(ctx.stdin);
+}
