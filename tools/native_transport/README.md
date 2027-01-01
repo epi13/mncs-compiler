@@ -34,3 +34,29 @@ The existing bootstrap renderer accepts this module through its optional
 `module` argument. The default cold bootstrap still selects historical
 projections. Full compiler artifacts require external summary storage,
 larger string and object rows and a streaming output sink.
+
+## Decode the executable producer result before packaging
+
+The alternate descriptor `result.json` consumes a private `product` file
+and expected SHA-256 in the same way as `app.json`. Put the raw output of
+the native compiler executable there. Supply its independently recorded
+digest on stdin. The output is the VM emitter result object, ready for
+the packager. A successful decode can carry an emitter rejection. Always
+honor the inner `ok` field and original diagnostic information.
+
+```
+mncs-gen10 run-app tools/native_transport/result.json --no-cache --library src --library "$stdlib" --step-budget 128000000 --grant-fs fs_root="$stage" < expected-sha256 > decoded.json
+mncs-gen10 run-app tools/native_transport/result_control.json --no-cache --library src --library "$stdlib" --step-budget 128000000
+```
+
+This recognizes compact producer JSON with the exact status/value
+envelope, ASCII field names of up to 64 bytes, 32 fields per record,
+4,096 nested frames, integer words, booleans and arrays. It converts
+discriminants and payloads to ordinary nested $v/$p values. The reserved
+disc field must be first and may be followed only by an object payload.
+Ordinary arrays remain arrays. The downstream packager already knows how
+to read the nested list form. No private host list class is required.
+The bounded output is 1 MiB, with at most 512 KiB of input subject to
+the step budget. The remaining packager must still validate schema,
+identity, type, capability and instruction semantics and arrange sealing
+and independent admission.

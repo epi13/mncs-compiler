@@ -1,0 +1,129 @@
+mncs 0.19;
+module mncs.compiler.producer_stream.v1;
+use mncs.compiler.artifact_stream.v1 as stream;
+
+// VM emitter results have only records with ASCII identifiers,
+// numeric arrays, naturals, booleans and finite constructors. List tails
+// routinely exceed the generic JSON cursor depth. Retain the ordinary
+// nested constructor form accepted by the packager, never treat an array
+// as a linked list. Frame kind is 0 array, 1 record, 2 disc, 3 payload.
+record Frame { kind: u64, key: [byte; up_to 64], keys: [[byte; up_to 64];32], count: u64 }
+record Parser {
+    stack: [Frame;4096], depth: u64, mode: u64,
+    token: [byte;64], n: u64, out: stream.Buffer, has_ok: bool
+}
+fn start() -> (result: Parser) {
+    let blank: Frame = empty_frame(0);
+    let empty: [byte; up_to 4096] = [];
+    let out: stream.Buffer = stream.Buffer { pages: [empty;256], n: 0, data: [0;4096], used: 0 };
+    return Parser { stack: [blank;4096], depth: 0, mode: 0, token: [0;64], n: 0, out: out, has_ok: false };
+}
+fn bad(p: Parser) -> (result: Parser) { return Parser { ..p, mode: 99 }; }
+fn append(p: Parser, b: byte) -> (result: Parser) {
+    if p.n >= 64 { return bad(p); }
+    return Parser { ..p, token: replace(p.token,p.n,b), n: p.n+1 };
+}
+fn field(p: Parser) -> (result: Parser) {
+    let f: Frame = p.stack[p.depth-1];
+    let k: [byte; up_to 64] = p.token[0..p.n];
+    if p.n == 0 || duplicate(f,k) || f.kind == 3 { return bad(p); }
+    let disc: bool = k == [100,105,115,99];
+    let payload: bool = f.kind == 2;
+    if disc && f.key.len != 0 { return bad(p); }
+    if payload && k != [112,97,121,108,111,97,100] { return bad(p); }
+    let name: [byte; up_to 64] = select(disc,[36,118],select(payload,[36,112],k));
+    let next_frame: Frame = Frame { keys: replace(f.keys,f.count,k), count: f.count+1, key: k, kind: select(disc,2,select(payload,3,1)) };
+    let data: stream.Buffer = stream.put(stream.put(stream.put(p.out,[34]),name),[34,58]);
+    return Parser { ..p, out: data, mode: 3, n: 0, stack: replace(p.stack,p.depth-1,next_frame) };
+}
+fn delimiter(p: Parser, b: byte) -> (result: Parser) {
+    let f: Frame = p.stack[p.depth-1];
+    if b == 44 {
+        return Parser { ..p, out: stream.put(p.out,[44]), mode: select(f.kind == 0,1,2) };
+    }
+    if (f.kind == 0 && b != 93) || (f.kind != 0 && b != 125) { return bad(p); }
+    let raw: [byte; up_to 1024] = [b];
+    let nil: [byte; up_to 1024] = [44,34,36,112,34,58,123,125,125];
+    return Parser { ..p, out: stream.put(p.out,select(f.kind == 2,nil,raw)),
+        mode: select(p.depth == 1,8,5), depth: p.depth-1 };
+}
+fn atom(p: Parser, b: byte) -> (result: Parser) {
+    let text: [byte; up_to 64] = p.token[0..p.n];
+    let boolean: bool = text == [116,114,117,101] || text == [102,97,108,115,101];
+    if !boolean && !stream.integer(text) { return bad(p); }
+    if p.n > 1 && text[0] == 48 { return bad(p); }
+    let f: Frame = p.stack[p.depth-1];
+    if boolean && f.kind == 2 { return bad(p); }
+    let ok: bool = p.depth == 1 && f.key == [111,107] && boolean;
+    return delimiter(Parser { ..p, n: 0, out: stream.put(p.out,text), has_ok: p.has_ok || ok },b);
+}
+fn value(p: Parser, b: byte) -> (result: Parser) {
+    if b == 123 || b == 91 {
+        if p.depth >= 4096 { return bad(p); }
+        if p.depth != 0 {
+            let frame: Frame = p.stack[p.depth-1];
+            if frame.kind == 2 || (frame.kind == 3 && b != 123) { return bad(p); }
+        }
+        let f: Frame = empty_frame(select(b == 91,0,1));
+        return Parser { ..p, depth: p.depth+1, stack: replace(p.stack,p.depth,f),
+            mode: select(b == 91,6,7), out: stream.put(p.out,[b]) };
+    }
+    if p.stack[p.depth-1].kind == 3 { return bad(p); }
+    if (b >= 48 && b <= 57) || b == 116 || b == 102 { return append(Parser { ..p, mode: 4 },b); }
+    return bad(p);
+}
+fn feed(p: Parser, b: byte) -> (result: Parser) {
+    if p.mode == 0 {
+        let header: [byte;24] = [123,34,115,116,97,116,117,115,34,58,34,111,107,34,44,34,118,97,108,117,101,34,58,123];
+        if header[p.n] != b { return bad(p); }
+        if p.n == 23 { return value(Parser { ..p, n: 0 },b); }
+        return Parser { ..p, n: p.n+1 };
+    }
+    if p.mode == 8 && b == 125 { return Parser { ..p, mode: 9 }; }
+    if p.mode == 9 && b == 10 { return Parser { ..p, mode: 10 }; }
+    if p.mode >= 8 { return bad(p); }
+    if p.mode == 5 || (p.mode == 6 && b == 93) || (p.mode == 7 && b == 125) { return delimiter(p,b); }
+    if p.mode == 1 || p.mode == 6 { return value(p,b); }
+    if p.mode == 7 || p.mode == 2 {
+        if b != 34 { return bad(p); }
+        return Parser { ..p, mode: 11 };
+    }
+    if p.mode == 3 && b == 58 { return Parser { ..p, mode: 1 }; }
+    if p.mode == 4 {
+        if b == 44 || b == 125 || b == 93 { return atom(p,b); }
+        return append(p,b);
+    }
+    return bad(p);
+}
+fn step(p: Parser, b: byte) -> (result: Parser) {
+    if p.mode != 11 { return feed(p,b); }
+    if b == 34 { return field(p); }
+    if (b >= 97 && b <= 122) || b == 95 || (p.n != 0 && b >= 48 && b <= 57) { return append(p,b); }
+    return bad(p);
+}
+fn page(initial: Parser, data: [byte; up_to 1024]) -> (result: Parser) {
+    iterate i over data carrying p: Parser = initial {
+        if p.mode == 99 || p.out.n >= 256 { return bad(p); }
+        next p = step(p,data[i]);
+    }
+    return p;
+}
+fn finish(p: Parser) -> (result: [[byte; up_to 4096]; up_to 256]) {
+    if (p.mode != 9 && p.mode != 10) || !p.has_ok || p.out.n >= 256 { return []; }
+    let rows: [[byte; up_to 4096];256] = replace(p.out.pages,p.out.n,p.out.data[0..p.out.used]);
+    return rows[0..p.out.n+1];
+}
+
+fn empty_frame(kind: u64) -> (result: Frame) {
+    let nil: [byte; up_to 64] = [];
+    return Frame { kind: kind, key: [], keys: [nil;32], count: 0 };
+}
+fn duplicate(f: Frame, key: [byte; up_to 64]) -> (result: bool) {
+    if f.count >= 32 { return true; }
+    iterate i up_to 32 carrying matched: bool = false {
+        if i >= f.count { return false; }
+        if f.keys[i] == key { return true; }
+        next matched = matched;
+    }
+    return false;
+}

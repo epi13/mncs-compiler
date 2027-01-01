@@ -1,0 +1,32 @@
+mncs 0.19;
+module mncs.compiler.result_controls;
+use mncs.std.application.v1 as app;
+use mncs.compiler.producer_stream.v1 as producer;
+
+fn accept(p: producer.Parser, suffix: [byte; up_to 1024]) -> (result: bool) {
+    let pages: [[byte; up_to 4096]; up_to 256] = producer.finish(producer.page(p,suffix));
+    return pages.len > 0;
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
+    let header: [byte; up_to 1024] = [123,34,115,116,97,116,117,115,34,58,34,111,107,34,44,34,118,97,108,117,101,34,58,123];
+    let start: producer.Parser = producer.page(producer.start(),header);
+    let ok: producer.Parser = producer.page(start,[34,111,107,34,58,102,97,108,115,101]);
+    // Retain a diagnostic value and ordinary integer arrays. Split a finite
+    // constructor key across pages. A nullary finite gets an empty payload.
+    let first: producer.Parser = producer.page(ok,[44,34,120,34,58,91,50,44,49,93,44,34,121,34,58,123,34,100,105]);
+    let done: producer.Parser = producer.page(first,[115,99,34,58,51,125,125,125,10]);
+    let pages: [[byte; up_to 4096]; up_to 256] = producer.finish(done);
+    if pages.len != 1 { return app.failure([65],1); }
+    if pages[0] != [123,34,111,107,34,58,102,97,108,115,101,44,34,120,34,58,91,50,44,49,93,44,34,121,34,58,123,34,36,118,34,58,51,44,34,36,112,34,58,123,125,125,125] { return app.failure([66],1); }
+    if accept(start,[125,125]) || accept(ok,[125]) || accept(done,[10]) { return app.failure([67],1); }
+    // Duplicate field, wrong payload type, incomplete constructor.
+    if accept(ok,[44,34,111,107,34,58,116,114,117,101,125,125]) { return app.failure([68],1); }
+    if accept(first,[115,99,34,58,49,44,34,112,97,121,108,111,97,100,34,58,91,93,125,125,125]) { return app.failure([69],1); }
+    if accept(first,[115,99,34,58,49,44,125,125,125]) { return app.failure([70],1); }
+    // Boolean discriminant, leading zero, overflow of the emitter word.
+    if accept(first,[115,99,34,58,116,114,117,101,125,125,125]) { return app.failure([71],1); }
+    if accept(first,[115,99,34,58,48,49,125,125,125]) { return app.failure([72],1); }
+    if accept(first,[115,99,34,58,49,56,52,52,54,55,52,52,48,55,51,55,48,57,53,53,49,54,49,54,125,125,125]) { return app.failure([73],1); }
+    return app.success([79,75,10]);
+}

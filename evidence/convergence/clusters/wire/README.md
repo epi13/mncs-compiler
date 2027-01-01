@@ -47,3 +47,36 @@ lists and native_vm_artifact for schema, specialization, instruction
 planning, provenance, DAG construction and sealing. Default bootstrap
 materialization, Python C11 orchestration and GCC remain. No full compiler
 rebuild or compiler-scale claim follows from helper regeneration.
+
+## Live producer result normalization
+
+[Eight actual outputs](producer.tsv) from the integrated source probe run
+used producer SHA-256
+c4c797ec0d32fdd62114f13703a100c4503f4b2d47be540ab8f8a0aa4a603d7d.
+Indices follow the original probe order. Each application received the
+measured digest of the producer output, a fresh read-only file root and
+128M steps. These pins check transport integrity within this experiment.
+They do not independently authenticate the producer. Timings include
+the installed run-app path with caching enabled and overlapping runs.
+
+All eight outputs matched compact JSON serialization of the ordinary
+gen9.decode object-hook value byte for byte. The Control diagnostic
+preserved ok=false, error_code=1 and the complete error detail. All seven
+successful values went directly to the existing package_native_vm_artifact
+consumer with the original source and 00_ label, source digest, executable
+digest, producer and SSA entry names, multi-module enabled, no revision
+override. All seven sorted products passed canonical VM admission.
+Harness select_lane matched the independent gen9.py product byte for byte,
+14,396 bytes, file digest
+451e5ac99adb5a0d118d52c917fe1382421bbb88c94bfbf446ad3265adea26f9.
+The largest input, Fabric transition, covers 107 blocks and 235
+instructions. Its sealed product file digest is
+704809485bc36465b48040bf9bf8ff28f0495c04ce9777b51a44d5a332a5f9d3.
+
+The native result controls passed a split constructor, diagnostic and
+ordinary array and rejected missing ok, truncation, trailing data, duplicate
+field, wrong payload shape, incomplete constructor, boolean discriminant,
+leading zero and integer overflow. The new path bypasses read_wire and
+its private interning and reversed list storage on this cohort. These are
+still required in default compiler-scale host builds, where deeply nested
+normalized JSON cannot safely be reloaded by a generic host parser.
