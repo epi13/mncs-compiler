@@ -42,7 +42,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
-import backend_policy
+from probe_paths import select_backend
 import native_vm_artifact
 import test_native_lexer_next_token_global_vm_emit as ntg_mod
 import test_native_lexer_punctuation_vm_emit as punct
@@ -280,7 +280,7 @@ def _stage0_reverse_step_oracle(cases):
     env["MNCS_PROBE_MODULES"] = "source,lexer"
     env["MNCS_PROBE_LIBRARY_MODULES"] = "mncs.std.text_utf8.v1"
     env["MNCS_PROBE_EXECUTION_MODULES"] = "mncs.compiler.lexer.v1"
-    env["MNCS_PROBE_BACKEND"] = backend_policy.resolve("lexer")
+    env["MNCS_PROBE_BACKEND"] = select_backend(ROOT, "lexer")
     env["MNCS_PROBE_BACKEND_ROOTS"] = "reverse_token_step"
     env["MNCS_PROBE_CACHE_DIR"] = str(single_emit.CACHE_DIR)
     env["MNCS_PROBE_MAX_ADDRESS_SPACE_BYTES"] = str(single_emit.MAX_AS_BYTES)
@@ -327,7 +327,7 @@ def _stage0_lex_batch_oracle(cases, p_cap=4, n_cap=32):
     env["MNCS_PROBE_MODULES"] = "source,lexer,segment"
     env["MNCS_PROBE_LIBRARY_MODULES"] = "mncs.std.text_utf8.v1"
     env["MNCS_PROBE_EXECUTION_MODULES"] = "mncs.compiler.segment.v1"
-    env["MNCS_PROBE_BACKEND"] = backend_policy.resolve("segment")
+    env["MNCS_PROBE_BACKEND"] = select_backend(ROOT, "segment")
     env["MNCS_PROBE_BACKEND_ROOTS"] = "lex_batch_from"
     env["MNCS_PROBE_GENERIC_SEEDS"] = json.dumps([
         {

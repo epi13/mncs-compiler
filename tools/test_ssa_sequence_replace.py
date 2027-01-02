@@ -34,6 +34,7 @@ def _configure_env() -> None:
 
 _configure_env()
 
+from probe_paths import select_backend
 import test_project as project
 import test_sem as sem
 from test_ssa_sequence_length import (
@@ -673,7 +674,7 @@ def test_project_pipeline() -> dict:
     os.environ["MNCS_PROBE_GENERIC_SEEDS"] = project._filtered_seeds(
         os.environ["MNCS_PROBE_GENERIC_SEEDS"], project.PROJECT_MODULE)
     os.environ["MNCS_PROBE_BACKEND_ROOTS"] = "compile_project"
-    os.environ["MNCS_PROBE_BACKEND"] = project.backend_policy.resolve("project")
+    os.environ["MNCS_PROBE_BACKEND"] = select_backend(ROOT, "project")
     t0 = time.monotonic()
     probe = project.Probe()
     try:

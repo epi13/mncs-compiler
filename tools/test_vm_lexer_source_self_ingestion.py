@@ -12,6 +12,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 
+from probe_paths import select_backend
 import test_cp0001 as cp
 import test_vm_lexer_batch_frontier as batch_frontier
 import test_vm_segment
@@ -55,7 +56,7 @@ def main() -> dict:
     memory_before = cgroup_snapshot()
     started = time.monotonic()
     previous_backend = os.environ.get("MNCS_PROBE_BACKEND")
-    backend = cp.backend_policy.DEFAULTS["cp0001"]
+    backend = select_backend(ROOT, "cp0001", allow_override=False)
     os.environ["MNCS_PROBE_BACKEND"] = backend
     probe = cp.Probe("source,lexer", MODULE, [batch_frontier.SEED])
     cases: list[dict] = []

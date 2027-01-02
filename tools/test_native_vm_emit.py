@@ -31,7 +31,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-import backend_policy
+from probe_paths import select_backend
 import native_vm_artifact
 import test_sem as sem
 import test_project as project
@@ -176,7 +176,7 @@ class NativeEmitterProbe:
         env["MNCS_PROBE_MODULES"] = "source,lexer,parser,segment,decl,flow,ssa,project"
         env["MNCS_PROBE_LIBRARY_MODULES"] = "mncs.compiler.vm_emit.v1,mncs.std.text_utf8.v1"
         env["MNCS_PROBE_EXECUTION_MODULES"] = "mncs.compiler.vm_emit.v1"
-        env["MNCS_PROBE_BACKEND"] = backend_policy.resolve("project")
+        env["MNCS_PROBE_BACKEND"] = select_backend(ROOT, "project")
         env["MNCS_PROBE_BACKEND_ROOTS"] = (
             "compile_and_emit_vm_module,emit_verified_ssa,"
             "compile_and_emit_project_vm_module,emit_verified_project_ssa,"

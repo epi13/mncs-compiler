@@ -1,5 +1,7 @@
 """Shared paths for compiler probe caches and their provisioned Stage-0 toolchain."""
 
+from functools import lru_cache
+import os
 from pathlib import Path
 import subprocess
 
@@ -65,3 +67,61 @@ def bind_lexer_library(env: dict[str, str], root: Path) -> None:
             if (library / "std/text_utf8.mncs").is_file():
                 env["MNCS_LIBRARY_PATH"] = str(library)
                 return
+
+
+@lru_cache(maxsize=32)
+def _run_backend_selection(root_str: str, suite: str, explicit: str | None) -> tuple[int, str, str]:
+    root = Path(root_str)
+    stdlib_lib: Path | None = None
+    if os.environ.get("MNCS_STDLIB_ROOT"):
+        stdlib_lib = Path(os.environ["MNCS_STDLIB_ROOT"]) / "library"
+    else:
+        for checkout in (root, _git_common_worktree_root(root)):
+            if checkout:
+                candidate = checkout.parent / "mncs-stdlib" / "library"
+                if candidate.is_dir():
+                    stdlib_lib = candidate
+                    break
+    if stdlib_lib is None:
+        stdlib_lib = root.parent / "mncs-stdlib" / "library"
+    env = dict(os.environ)
+    if explicit is None:
+        env.pop("MNCS_PROBE_BACKEND", None)
+    else:
+        env["MNCS_PROBE_BACKEND"] = explicit
+    completed = subprocess.run(
+        [
+            os.environ.get("MNCS_GEN10_BIN", "mncs-gen10"),
+            "run-app",
+            str(root / "src" / "compiler" / "backend_selection.json"),
+            "--no-cache",
+            "--library",
+            str(root / "src"),
+            "--library",
+            str(stdlib_lib),
+            "--",
+            suite,
+        ],
+        cwd=root,
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    return completed.returncode, completed.stdout.strip(), completed.stderr.strip()
+
+
+def select_backend(root: Path, suite: str, *, allow_override: bool = True) -> str:
+    """Resolve a suite backend through the native MNCS backend_selection app."""
+    explicit = os.environ.get("MNCS_PROBE_BACKEND") if allow_override else None
+    code, stdout, stderr = _run_backend_selection(str(Path(root).resolve()), suite, explicit)
+    if code == 3:
+        raise LookupError(
+            f"suite {suite!r} has no backend classification (A/B/C/D): {stderr}"
+        )
+    if code != 0:
+        raise RuntimeError(
+            f"native backend_selection failed for {suite!r} (rc={code}): {stderr or stdout}"
+        )
+    return stdout

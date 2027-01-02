@@ -34,6 +34,7 @@ def _configure_env() -> None:
 
 _configure_env()
 
+from probe_paths import select_backend
 import test_project as project
 import test_sem as sem
 from test_ssa_sequence_length import (
@@ -653,7 +654,7 @@ def test_project_pipeline() -> dict:
     # Enforce single-session Cranelift project execution using the seeded compile_project entry.
     os.environ["MNCS_PROBE_MODULES"] = "source,lexer,parser,segment,decl,flow,ssa,project"
     os.environ["MNCS_PROBE_EXECUTION_MODULES"] = f"{project.PROJECT_MODULE},{project.SSA_MODULE}"
-    os.environ["MNCS_PROBE_BACKEND"] = project.backend_policy.resolve("project")
+    os.environ["MNCS_PROBE_BACKEND"] = select_backend(ROOT, "project")
     t0 = time.monotonic()
     probe = project.Probe()
     try:

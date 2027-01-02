@@ -7,7 +7,7 @@ Stage-0 oracle diagnostics (code, span) in order. UNKNOWN obligations
 (overflow, div-zero, contracts) must never surface as oracle diagnostics.
 Also checks sabotage/soundness verdicts and run-to-run determinism.
 """
-import backend_policy
+from probe_paths import select_backend
 import hashlib
 import json
 import os
@@ -998,7 +998,7 @@ class Probe:
         env['MNCS_PROBE_LIBRARY_MODULES'] = 'mncs.std.text_utf8.v1'
         env['MNCS_PROBE_EXECUTION_MODULES'] = 'mncs.compiler.decl.v1'
         if not reference_interpreter:
-            env.setdefault('MNCS_PROBE_BACKEND', backend_policy.resolve('sem'))
+            env.setdefault('MNCS_PROBE_BACKEND', select_backend(ROOT, 'sem'))
         env['MNCS_PROBE_GENERIC_SEEDS'] = json.dumps([
             {'module': 'mncs.compiler.decl.v1', 'function': function,
              'type_arguments': [nat_arg(PAGE_BOUND), nat_arg(STRIDE_BOUND)]}

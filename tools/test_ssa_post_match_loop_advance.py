@@ -32,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-import backend_policy
+from probe_paths import select_backend
 import test_sem as sem
 
 
@@ -103,7 +103,7 @@ class SingleModuleProbe:
         env["MNCS_PROBE_MODULES"] = modules_csv
         env["MNCS_PROBE_LIBRARY_MODULES"] = "mncs.std.text_utf8.v1"
         env["MNCS_PROBE_EXECUTION_MODULES"] = exec_module
-        env["MNCS_PROBE_BACKEND"] = backend_policy.resolve("project")
+        env["MNCS_PROBE_BACKEND"] = select_backend(ROOT, "project")
         env["MNCS_PROBE_BACKEND_ROOTS"] = ",".join(functions)
         env["MNCS_PROBE_BACKEND_ROOTS"] = ",".join(functions)
         env["MNCS_PROBE_CACHE_DIR"] = str(CACHE_DIR)

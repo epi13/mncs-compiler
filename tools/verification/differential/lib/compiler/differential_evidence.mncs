@@ -1,0 +1,435 @@
+mncs 0.19;
+
+// Pure MNCS differential parity aggregation and ambient compiler-investigation
+// extraction. Replaces tools/differential_evidence.py with fail-closed semantics:
+// missing, duplicated, unexpected, unnamed, or failed (matches_stage0 != true)
+// cases are never treated as passing.
+module mncs.compiler.differential_evidence.v1;
+
+use mncs.std.byte_writer.v1 as w;
+
+enum SummaryStatus { Passed, Failed, Incomplete }
+
+record ObservedCase {
+    named: bool,
+    name: [byte; up_to 64],
+    matches_stage0: bool
+}
+
+record CaseSummary {
+    status: SummaryStatus,
+    all_expected_match_stage0: bool,
+    expected_count: u64,
+    observed_count: u64,
+    passed_count: u64,
+    passed_cases: [[byte; up_to 64]; up_to 32],
+    failed_cases: [[byte; up_to 64]; up_to 32],
+    missing_cases: [[byte; up_to 64]; up_to 32],
+    duplicate_cases: [[byte; up_to 64]; up_to 64],
+    unexpected_cases: [[byte; up_to 64]; up_to 64]
+}
+
+record SeenTable {
+    keys: [[byte; up_to 64]; 64],
+    counts: [u64; 64],
+    matched: [bool; 64],
+    len: u64
+}
+
+record LookupResult {
+    found: bool,
+    index: u64
+}
+
+record NameList32 {
+    items: [[byte; up_to 64]; 32],
+    len: u64
+}
+
+record NameList64 {
+    items: [[byte; up_to 64]; 64],
+    len: u64
+}
+
+record ExpectedPartition {
+    passed: NameList32,
+    failed: NameList32,
+    missing: NameList32
+}
+
+record ObservedPartition {
+    duplicates: NameList64,
+    unexpected: NameList64
+}
+
+fn unnamed_key() -> (result: [byte; up_to 64]) {
+    return [60, 117, 110, 110, 97, 109, 101, 100, 62];
+}
+
+fn find_in_seen(table: SeenTable, needle: [byte; up_to 64]) -> (result: LookupResult) {
+    iterate i up_to 64 carrying acc: LookupResult = LookupResult { found: false, index: 0 } {
+        if i >= table.len {
+            return acc;
+        }
+        if !acc.found && table.keys[i] == needle {
+            return LookupResult { found: true, index: i };
+        }
+        next acc = acc;
+    }
+    return acc;
+}
+
+fn contains_expected(expected: [[byte; up_to 64]; up_to 32], needle: [byte; up_to 64]) -> (result: bool) {
+    iterate i over expected carrying hit: bool = false {
+        if expected[i] == needle {
+            return true;
+        }
+        next hit = hit;
+    }
+    return hit;
+}
+
+fn insert_seen(tbl: SeenTable, entry: ObservedCase) -> (result: SeenTable) {
+    let key: [byte; up_to 64] = select(entry.named, entry.name, unnamed_key());
+    let ok_flag: bool = entry.named && entry.matches_stage0;
+    let hit: LookupResult = find_in_seen(tbl, key);
+    if hit.found {
+        return SeenTable {
+            ..tbl,
+            counts: replace(tbl.counts, hit.index, tbl.counts[hit.index] + 1),
+            matched: replace(tbl.matched, hit.index, ok_flag)
+        };
+    }
+    return SeenTable {
+        keys: replace(tbl.keys, tbl.len, key),
+        counts: replace(tbl.counts, tbl.len, 1),
+        matched: replace(tbl.matched, tbl.len, ok_flag),
+        len: tbl.len + 1
+    };
+}
+
+fn collect_seen(observed: [ObservedCase; up_to 64]) -> (result: SeenTable) {
+    let empty_name: [byte; up_to 64] = [];
+    let init: SeenTable = SeenTable {
+        keys: [empty_name; 64],
+        counts: [0; 64],
+        matched: [false; 64],
+        len: 0
+    };
+    iterate i over observed carrying tbl: SeenTable = init {
+        next tbl = insert_seen(tbl, observed[i]);
+    }
+    return tbl;
+}
+
+fn maybe_push_name64(cond: bool, list: NameList64, name: [byte; up_to 64]) -> (result: NameList64) {
+    if !cond || list.len >= 64 {
+        return list;
+    }
+    return NameList64 {
+        items: replace(list.items, list.len, name),
+        len: list.len + 1
+    };
+}
+
+fn push_name32(list: NameList32, name: [byte; up_to 64]) -> (result: NameList32) {
+    if list.len >= 32 {
+        return list;
+    }
+    return NameList32 {
+        items: replace(list.items, list.len, name),
+        len: list.len + 1
+    };
+}
+
+fn step_observed_partition(
+    part: ObservedPartition,
+    seen: SeenTable,
+    expected: [[byte; up_to 64]; up_to 32],
+    i: u64
+) -> (result: ObservedPartition) {
+    if i >= seen.len {
+        return part;
+    }
+    let key: [byte; up_to 64] = seen.keys[i];
+    let dup: NameList64 = maybe_push_name64(seen.counts[i] > 1, part.duplicates, key);
+    let is_expected: bool = contains_expected(expected, key);
+    let unexp: NameList64 = maybe_push_name64(!is_expected, part.unexpected, key);
+    return ObservedPartition { duplicates: dup, unexpected: unexp };
+}
+
+fn step_expected_partition(
+    part: ExpectedPartition,
+    seen: SeenTable,
+    name: [byte; up_to 64]
+) -> (result: ExpectedPartition) {
+    let hit: LookupResult = find_in_seen(seen, name);
+    if !hit.found {
+        return ExpectedPartition { ..part, missing: push_name32(part.missing, name) };
+    }
+    if seen.matched[hit.index] {
+        return ExpectedPartition { ..part, passed: push_name32(part.passed, name) };
+    }
+    return ExpectedPartition { ..part, failed: push_name32(part.failed, name) };
+}
+
+fn summarize_differential_cases(
+    expected: [[byte; up_to 64]; up_to 32],
+    observed: [ObservedCase; up_to 64]
+) -> (result: CaseSummary) {
+    let empty_name: [byte; up_to 64] = [];
+    let seen: SeenTable = collect_seen(observed);
+
+    let init_obs: ObservedPartition = ObservedPartition {
+        duplicates: NameList64 { items: [empty_name; 64], len: 0 },
+        unexpected: NameList64 { items: [empty_name; 64], len: 0 }
+    };
+    iterate i up_to 64 carrying obs_part: ObservedPartition = init_obs {
+        next obs_part = step_observed_partition(obs_part, seen, expected, i);
+    }
+
+    let init_exp: ExpectedPartition = ExpectedPartition {
+        passed: NameList32 { items: [empty_name; 32], len: 0 },
+        failed: NameList32 { items: [empty_name; 32], len: 0 },
+        missing: NameList32 { items: [empty_name; 32], len: 0 }
+    };
+    iterate j over expected carrying exp_part: ExpectedPartition = init_exp {
+        next exp_part = step_expected_partition(exp_part, seen, expected[j]);
+    }
+
+    let all_ok: bool = expected.len > 0
+        && exp_part.missing.len == 0
+        && obs_part.duplicates.len == 0
+        && exp_part.failed.len == 0
+        && exp_part.passed.len == expected.len;
+    let status: SummaryStatus = select(
+        all_ok,
+        SummaryStatus.Passed,
+        select(
+            exp_part.failed.len > 0 || obs_part.duplicates.len > 0,
+            SummaryStatus.Failed,
+            SummaryStatus.Incomplete
+        )
+    );
+    return CaseSummary {
+        status: status,
+        all_expected_match_stage0: all_ok,
+        expected_count: expected.len,
+        observed_count: observed.len,
+        passed_count: exp_part.passed.len,
+        passed_cases: exp_part.passed.items[0..exp_part.passed.len],
+        failed_cases: exp_part.failed.items[0..exp_part.failed.len],
+        missing_cases: exp_part.missing.items[0..exp_part.missing.len],
+        duplicate_cases: obs_part.duplicates.items[0..obs_part.duplicates.len],
+        unexpected_cases: obs_part.unexpected.items[0..obs_part.unexpected.len]
+    };
+}
+
+fn status_bytes(status: SummaryStatus) -> (result: [byte; up_to 16]) {
+    return match status {
+        Passed => [112, 97, 115, 115, 101, 100],
+        Failed => [102, 97, 105, 108, 101, 100],
+        Incomplete => [105, 110, 99, 111, 109, 112, 108, 101, 116, 101]
+    };
+}
+
+fn put_json_byte(acc: w.ByteWriter, b: byte) -> (result: w.ByteWriter) {
+    if b == 34 || b == 92 {
+        return w.put(w.put(acc, 92), b);
+    }
+    if (b as u64) < 32 {
+        return w.ByteWriter { ..acc, ok: false };
+    }
+    return w.put(acc, b);
+}
+
+fn put_json_string(buf: w.ByteWriter, text: [byte; up_to 64]) -> (result: w.ByteWriter) {
+    let opened: w.ByteWriter = w.put(buf, 34);
+    iterate i over text carrying acc: w.ByteWriter = opened {
+        next acc = put_json_byte(acc, text[i]);
+    }
+    return w.put(acc, 34);
+}
+
+fn put_string_array32(buf: w.ByteWriter, items: [[byte; up_to 64]; up_to 32]) -> (result: w.ByteWriter) {
+    iterate i over items carrying acc: w.ByteWriter = buf {
+        let sep: w.ByteWriter = select(i == 0, acc, w.put(acc, 44));
+        next acc = put_json_string(sep, items[i]);
+    }
+    return acc;
+}
+
+fn put_string_array64(buf: w.ByteWriter, items: [[byte; up_to 64]; up_to 64]) -> (result: w.ByteWriter) {
+    iterate i over items carrying acc: w.ByteWriter = buf {
+        let sep: w.ByteWriter = select(i == 0, acc, w.put(acc, 44));
+        next acc = put_json_string(sep, items[i]);
+    }
+    return acc;
+}
+
+fn format_summary_json(summary: CaseSummary) -> (result: w.ByteWriter) {
+    let s0: w.ByteWriter = w.append(w.append(w.open(), [123, 34, 115, 116, 97, 116, 117, 115, 34, 58, 34]), status_bytes(summary.status));
+    let bool_bytes: [byte; up_to 8] = select(summary.all_expected_match_stage0, [116, 114, 117, 101], [102, 97, 108, 115, 101]);
+    let s1: w.ByteWriter = w.append(w.append(s0, [34, 44, 34, 97, 108, 108, 95, 101, 120, 112, 101, 99, 116, 101, 100, 95, 109, 97, 116, 99, 104, 95, 115, 116, 97, 103, 101, 48, 34, 58]), bool_bytes);
+    let s2: w.ByteWriter = w.put_u64(w.append(s1, [44, 34, 101, 120, 112, 101, 99, 116, 101, 100, 95, 99, 111, 117, 110, 116, 34, 58]), summary.expected_count);
+    let s3: w.ByteWriter = w.put_u64(w.append(s2, [44, 34, 111, 98, 115, 101, 114, 118, 101, 100, 95, 99, 111, 117, 110, 116, 34, 58]), summary.observed_count);
+    let s4: w.ByteWriter = w.put_u64(w.append(s3, [44, 34, 112, 97, 115, 115, 101, 100, 95, 99, 111, 117, 110, 116, 34, 58]), summary.passed_count);
+    let s5: w.ByteWriter = put_string_array32(w.append(s4, [44, 34, 112, 97, 115, 115, 101, 100, 95, 99, 97, 115, 101, 115, 34, 58, 91]), summary.passed_cases);
+    let s6: w.ByteWriter = put_string_array32(w.append(s5, [93, 44, 34, 102, 97, 105, 108, 101, 100, 95, 99, 97, 115, 101, 115, 34, 58, 91]), summary.failed_cases);
+    let s7: w.ByteWriter = put_string_array32(w.append(s6, [93, 44, 34, 109, 105, 115, 115, 105, 110, 103, 95, 99, 97, 115, 101, 115, 34, 58, 91]), summary.missing_cases);
+    let s8: w.ByteWriter = put_string_array64(w.append(s7, [93, 44, 34, 100, 117, 112, 108, 105, 99, 97, 116, 101, 95, 99, 97, 115, 101, 115, 34, 58, 91]), summary.duplicate_cases);
+    let s9: w.ByteWriter = put_string_array64(w.append(s8, [93, 44, 34, 117, 110, 101, 120, 112, 101, 99, 116, 101, 100, 95, 99, 97, 115, 101, 115, 34, 58, 91]), summary.unexpected_cases);
+    return w.append(s9, [93, 125]);
+}
+
+// Ambient compiler-investigation extraction from `mncs-env enter` entries.
+// Prefers `diagnostic.compiler_investigation`, falls back to top-level
+// `compiler_investigation`, and fails closed when `strict` is true and absent.
+
+enum InvestigationSource { Absent, DiagnosticBlock, TopLevel }
+
+record InvestigationProvenance {
+    target: [byte; up_to 128],
+    revision: [byte; up_to 64],
+    has_specialization: bool,
+    specialization: [u64; up_to 8],
+    last_completed_phase: [byte; up_to 64],
+    has_failing_phase: bool,
+    failing_phase: [byte; up_to 64],
+    artifact_id: [byte; up_to 128]
+}
+
+record InvestigationMeasurements {
+    present: bool,
+    heavyweight_compile_launched: bool,
+    provider_launches: u64
+}
+
+record CompilerInvestigationCapsule {
+    status: [byte; up_to 64],
+    freshness: [byte; up_to 64],
+    has_reused: bool,
+    reused: bool,
+    delivery_completeness: [byte; up_to 64],
+    provenance: InvestigationProvenance,
+    measurements: InvestigationMeasurements
+}
+
+record AmbientEntry {
+    has_diagnostic_investigation: bool,
+    diagnostic_investigation: CompilerInvestigationCapsule,
+    has_top_level_investigation: bool,
+    top_level_investigation: CompilerInvestigationCapsule
+}
+
+record AmbientInvestigationResult {
+    ok: bool,
+    present: bool,
+    source: InvestigationSource,
+    source_path: [byte; up_to 64],
+    status: [byte; up_to 64],
+    freshness: [byte; up_to 64],
+    has_reused: bool,
+    reused: bool,
+    delivery_completeness: [byte; up_to 64],
+    target: [byte; up_to 128],
+    revision: [byte; up_to 64],
+    has_specialization: bool,
+    specialization: [u64; up_to 8],
+    last_completed_phase: [byte; up_to 64],
+    has_failing_phase: bool,
+    failing_phase: [byte; up_to 64],
+    artifact_id: [byte; up_to 128],
+    measurements: InvestigationMeasurements
+}
+
+fn empty_provenance() -> (result: InvestigationProvenance) {
+    return InvestigationProvenance {
+        target: [],
+        revision: [],
+        has_specialization: false,
+        specialization: [],
+        last_completed_phase: [],
+        has_failing_phase: false,
+        failing_phase: [],
+        artifact_id: []
+    };
+}
+
+fn empty_measurements() -> (result: InvestigationMeasurements) {
+    return InvestigationMeasurements {
+        present: false,
+        heavyweight_compile_launched: false,
+        provider_launches: 0
+    };
+}
+
+fn empty_capsule() -> (result: CompilerInvestigationCapsule) {
+    return CompilerInvestigationCapsule {
+        status: [],
+        freshness: [],
+        has_reused: false,
+        reused: false,
+        delivery_completeness: [],
+        provenance: empty_provenance(),
+        measurements: empty_measurements()
+    };
+}
+
+fn project_capsule(
+    source: InvestigationSource,
+    source_path: [byte; up_to 64],
+    ci: CompilerInvestigationCapsule
+) -> (result: AmbientInvestigationResult) {
+    return AmbientInvestigationResult {
+        ok: true,
+        present: true,
+        source: source,
+        source_path: source_path,
+        status: ci.status,
+        freshness: ci.freshness,
+        has_reused: ci.has_reused,
+        reused: ci.reused,
+        delivery_completeness: ci.delivery_completeness,
+        target: ci.provenance.target,
+        revision: ci.provenance.revision,
+        has_specialization: ci.provenance.has_specialization,
+        specialization: ci.provenance.specialization,
+        last_completed_phase: ci.provenance.last_completed_phase,
+        has_failing_phase: ci.provenance.has_failing_phase,
+        failing_phase: ci.provenance.failing_phase,
+        artifact_id: ci.provenance.artifact_id,
+        measurements: ci.measurements
+    };
+}
+
+fn extract_ambient_compiler_investigation(entry: AmbientEntry, strict: bool) -> (result: AmbientInvestigationResult) {
+    if entry.has_diagnostic_investigation {
+        let diag_path: [byte; 33] = [100, 105, 97, 103, 110, 111, 115, 116, 105, 99, 46, 99, 111, 109, 112, 105, 108, 101, 114, 95, 105, 110, 118, 101, 115, 116, 105, 103, 97, 116, 105, 111, 110];
+        return project_capsule(InvestigationSource.DiagnosticBlock, diag_path, entry.diagnostic_investigation);
+    }
+    if entry.has_top_level_investigation {
+        let top_path: [byte; 22] = [99, 111, 109, 112, 105, 108, 101, 114, 95, 105, 110, 118, 101, 115, 116, 105, 103, 97, 116, 105, 111, 110];
+        return project_capsule(InvestigationSource.TopLevel, top_path, entry.top_level_investigation);
+    }
+    return AmbientInvestigationResult {
+        ok: !strict,
+        present: false,
+        source: InvestigationSource.Absent,
+        source_path: [],
+        status: [],
+        freshness: [],
+        has_reused: false,
+        reused: false,
+        delivery_completeness: [],
+        target: [],
+        revision: [],
+        has_specialization: false,
+        specialization: [],
+        last_completed_phase: [],
+        has_failing_phase: false,
+        failing_phase: [],
+        artifact_id: [],
+        measurements: empty_measurements()
+    };
+}

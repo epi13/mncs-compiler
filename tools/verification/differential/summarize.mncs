@@ -1,0 +1,122 @@
+mncs 0.19;
+
+// CLI application wrapper around mncs.compiler.differential_evidence.v1.
+// Arguments encode expected and observed differential cases:
+//   E:<name>       expected case name (<= 64 bytes, up to 32 expected cases)
+//   O:1:<name>     observed named case with matches_stage0 = true (up to 64 observed)
+//   O:0:<name>     observed named case with matches_stage0 = false
+//   U:0            observed unnamed/invalid case (mapped to "<unnamed>", matches_stage0 = false)
+// Emits canonical JSON matching differential_evidence.py::summarize_differential_cases.
+module mncs.compiler.differential_summarize.v1;
+
+use mncs.compiler.differential_evidence.v1 as de;
+use mncs.std.application.v1 as app;
+use mncs.std.byte_writer.v1 as w;
+
+record ParsedArgs {
+    ok: bool,
+    expected: [[byte; up_to 64]; 32],
+    expected_len: u64,
+    observed: [de.ObservedCase; 64],
+    observed_len: u64
+}
+
+fn copy_name(arg: [byte; up_to 1024], start: u64) -> (result: [byte; up_to 64]) {
+    let n: u64 = arg.len -% start;
+    let buf: [byte; 64] = [0; 64];
+    let filled: [byte; 64] = copy_span(buf, 0, arg, start, n);
+    return filled[0..n];
+}
+
+fn step_arg(st: ParsedArgs, arg: [byte; up_to 1024]) -> (result: ParsedArgs) {
+    if !st.ok || arg.len < 2 {
+        return ParsedArgs { ..st, ok: false };
+    }
+    let tag: byte = arg[0];
+    let sep: byte = arg[1];
+    if sep != 58 {
+        return ParsedArgs { ..st, ok: false };
+    }
+    if tag == 69 {
+        // E:<name>
+        let name_len: u64 = arg.len - 2;
+        if st.expected_len >= 32 || name_len > 64 {
+            return ParsedArgs { ..st, ok: false };
+        }
+        return ParsedArgs {
+            ..st,
+            expected: replace(st.expected, st.expected_len, copy_name(arg, 2)),
+            expected_len: st.expected_len + 1
+        };
+    }
+    if tag == 79 {
+        // O:1:<name> or O:0:<name>
+        if arg.len < 4 {
+            return ParsedArgs { ..st, ok: false };
+        }
+        if arg[3] != 58 || (arg[2] != 48 && arg[2] != 49) {
+            return ParsedArgs { ..st, ok: false };
+        }
+        let name_len: u64 = arg.len - 4;
+        if st.observed_len >= 64 || name_len > 64 {
+            return ParsedArgs { ..st, ok: false };
+        }
+        let obs: de.ObservedCase = de.ObservedCase {
+            named: true,
+            name: copy_name(arg, 4),
+            matches_stage0: arg[2] == 49
+        };
+        return ParsedArgs {
+            ..st,
+            observed: replace(st.observed, st.observed_len, obs),
+            observed_len: st.observed_len + 1
+        };
+    }
+    if tag == 85 && arg.len == 3 {
+        if arg[2] != 48 || st.observed_len >= 64 {
+            return ParsedArgs { ..st, ok: false };
+        }
+        let empty_obs: de.ObservedCase = de.ObservedCase { named: false, name: [], matches_stage0: false };
+        return ParsedArgs {
+            ..st,
+            observed: replace(st.observed, st.observed_len, empty_obs),
+            observed_len: st.observed_len + 1
+        };
+    }
+    return ParsedArgs { ..st, ok: false };
+}
+
+fn parse_argv(ctx: app.ApplicationContext) -> (result: ParsedArgs) {
+    let empty_name: [byte; up_to 64] = [];
+    let empty_obs: de.ObservedCase = de.ObservedCase { named: false, name: [], matches_stage0: false };
+    let init: ParsedArgs = ParsedArgs {
+        ok: true,
+        expected: [empty_name; 32],
+        expected_len: 0,
+        observed: [empty_obs; 64],
+        observed_len: 0
+    };
+    iterate i over ctx.argv carrying st: ParsedArgs = init {
+        next st = step_arg(st, ctx.argv[i]);
+    }
+    return st;
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
+    if !app.context_is_bounded(ctx) {
+        return app.failure([117, 115, 97, 103, 101], 2);
+    }
+    let parsed: ParsedArgs = parse_argv(ctx);
+    if !parsed.ok {
+        return app.failure([117, 115, 97, 103, 101], 2);
+    }
+    let summary: de.CaseSummary = de.summarize_differential_cases(
+        parsed.expected[0..parsed.expected_len],
+        parsed.observed[0..parsed.observed_len]
+    );
+    let rendered: w.ByteWriter = de.format_summary_json(summary);
+    if !rendered.ok {
+        return app.failure([111, 118, 101, 114, 102, 108, 111, 119], 4);
+    }
+    return app.success(w.finish(rendered));
+}

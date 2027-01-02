@@ -1,0 +1,195 @@
+mncs 0.19;
+module mncs.compiler.verify_pressure;
+use mncs.std.application.v1 as app;
+use mncs.std.byte_search.v1 as bs;
+use mncs.std.byte_writer.v1 as w;
+use mncs.std.process.v1 as proc;
+
+// Native verification controller for pinned profile-0.10 diagnostic pressure
+// reproductions plus the supported composite-type control and live verifier
+// negative self-checks. Replaces tools/test_pressure.py.
+
+record ProbeSpec {
+    name: [byte; up_to 32],
+    code: [byte; 6]
+}
+
+fn limits() -> (result: proc.ProcessResourceEnvelope) {
+    return proc.ProcessResourceEnvelope {
+        memory_high_bytes: 0,
+        memory_max_bytes: 0,
+        swap_max_bytes: 0,
+        has_swap_max: false,
+        process_max: 0
+    };
+}
+
+fn run_abi(program: [byte; up_to 1024], path: [byte; up_to 1024]) -> (result: proc.ProcessCapture)
+    capability compiler effect process_run authorized_by compiler
+{
+    let abi_cmd: [byte; up_to 1024] = [97, 98, 105];
+    let argv: [[byte; up_to 1024]; 2] = [abi_cmd, path];
+    return process_run(proc.ProcessRequest {
+        program: program,
+        argv: argv,
+        argv_count: 2,
+        current_dir: [46],
+        environment: [],
+        environment_count: 0,
+        resources: limits(),
+        stdin: [],
+        stdin_chunks: [],
+        stdin_chunk_count: 0,
+        stdout_limit: 262144,
+        stderr_limit: 8192,
+        deadline_ms: 30000
+    });
+}
+
+fn find_from(pages: [[byte; up_to 4096]; up_to 1024], min_offset: u64, needle: [byte; up_to 64]) -> (result: bs.SearchState) {
+    let pat: bs.BytePattern = bs.prepare(needle, false);
+    let zero: [byte; 1024] = [0; 1024];
+    iterate i over pages carrying st: bs.SearchState = bs.begin() {
+        let page: [byte; up_to 4096] = pages[i];
+        let base: u64 = i * 4096;
+        iterate q up_to 4 carrying chunk_st: bs.SearchState = st {
+            let c_start: u64 = q * 1024;
+            let c_end: u64 = select(c_start + 1024 <= page.len, c_start + 1024, page.len);
+            let abs_start: u64 = base + c_start;
+            let abs_end: u64 = base + c_end;
+            let lo: u64 = select(c_start >= page.len, page.len, select(min_offset <= abs_start, c_start, select(min_offset >= abs_end, c_end, min_offset -% base)));
+            let hi: u64 = select(c_start >= page.len, page.len, c_end);
+            let n: u64 = select(hi > lo, hi -% lo, 0);
+            let buf: [byte; 1024] = copy_span(zero, 0, page, lo, n);
+            next chunk_st = bs.feed<1024>(pat, chunk_st, buf[0..n]);
+        }
+        next st = chunk_st;
+    }
+    return st;
+}
+
+fn diagnostics_offset(pages: [[byte; up_to 4096]; up_to 1024]) -> (result: u64) {
+    let pretty: bs.SearchState = find_from(pages, 0, [34, 100, 105, 97, 103, 110, 111, 115, 116, 105, 99, 115, 34, 58, 32, 91]);
+    if pretty.valid && pretty.count > 0 {
+        return pretty.first + 16;
+    }
+    let compact: bs.SearchState = find_from(pages, 0, [34, 100, 105, 97, 103, 110, 111, 115, 116, 105, 99, 115, 34, 58, 91]);
+    if compact.valid && compact.count > 0 {
+        return compact.first + 15;
+    }
+    return 0;
+}
+
+fn has_diagnostic_code(pages: [[byte; up_to 4096]; up_to 1024], code: [byte; 6]) -> (result: bool) {
+    let start: u64 = diagnostics_offset(pages);
+    if start == 0 {
+        return false;
+    }
+    let p_prefix: [byte; 9] = [34, 99, 111, 100, 101, 34, 58, 32, 34];
+    let p_buf: [byte; 16] = [0; 16];
+    let p_a: [byte; 16] = copy_span(p_buf, 0, p_prefix, 0, 9);
+    let p_b: [byte; 16] = copy_span(p_a, 9, code, 0, 6);
+    let p_needle: [byte; 16] = replace(p_b, 15, 34);
+    let p_hit: bs.SearchState = find_from(pages, start, p_needle);
+    if p_hit.valid && p_hit.count > 0 {
+        return true;
+    }
+    let c_prefix: [byte; 8] = [34, 99, 111, 100, 101, 34, 58, 34];
+    let c_buf: [byte; 15] = [0; 15];
+    let c_a: [byte; 15] = copy_span(c_buf, 0, c_prefix, 0, 8);
+    let c_b: [byte; 15] = copy_span(c_a, 8, code, 0, 6);
+    let c_needle: [byte; 15] = replace(c_b, 14, 34);
+    let c_hit: bs.SearchState = find_from(pages, start, c_needle);
+    return c_hit.valid && c_hit.count > 0;
+}
+
+fn matches_rejection(r: proc.ProcessCapture, code: [byte; 6]) -> (result: bool) {
+    if r.success || !r.has_exit_code || r.exit_code != 1 || r.timed_out
+        || r.stdout_truncated || r.stderr_truncated || r.stdout.len == 0 {
+        return false;
+    }
+    return has_diagnostic_code(r.stdout, code);
+}
+
+fn matches_control(r: proc.ProcessCapture) -> (result: bool) {
+    if !r.success || !r.has_exit_code || r.exit_code != 0 || r.timed_out
+        || r.stdout_truncated || r.stderr_truncated || r.stdout.len == 0 {
+        return false;
+    }
+    if diagnostics_offset(r.stdout) != 0 {
+        return false;
+    }
+    let mod_p: bs.SearchState = find_from(r.stdout, 0, [34, 109, 111, 100, 117, 108, 101, 34, 58, 32, 34, 112, 114, 101, 115, 115, 117, 114, 101, 46, 116, 111, 107, 101, 110, 95, 115, 101, 113, 117, 101, 110, 99, 101, 34]);
+    let mod_c: bs.SearchState = find_from(r.stdout, 0, [34, 109, 111, 100, 117, 108, 101, 34, 58, 34, 112, 114, 101, 115, 115, 117, 114, 101, 46, 116, 111, 107, 101, 110, 95, 115, 101, 113, 117, 101, 110, 99, 101, 34]);
+    let abi_p: bs.SearchState = find_from(r.stdout, 0, [34, 104, 111, 115, 116, 95, 97, 98, 105, 95, 118, 101, 114, 115, 105, 111, 110, 34, 58, 32, 34, 49, 34]);
+    let abi_c: bs.SearchState = find_from(r.stdout, 0, [34, 104, 111, 115, 116, 95, 97, 98, 105, 95, 118, 101, 114, 115, 105, 111, 110, 34, 58, 34, 49, 34]);
+    let has_mod: bool = (mod_p.valid && mod_p.count > 0) || (mod_c.valid && mod_c.count > 0);
+    let has_abi: bool = (abi_p.valid && abi_p.count > 0) || (abi_c.valid && abi_c.count > 0);
+    return has_mod && has_abi;
+}
+
+fn repro_path(name: [byte; up_to 32]) -> (result: [byte; up_to 1024]) {
+    let prefix: [byte; 15] = [112, 114, 101, 115, 115, 117, 114, 101, 47, 114, 101, 112, 114, 111, 47];
+    let suffix: [byte; 5] = [46, 109, 110, 99, 115];
+    let out: w.ByteWriter = w.append(w.append(w.append(w.open(), prefix), name), suffix);
+    return w.finish(out);
+}
+
+fn probes() -> (result: [ProbeSpec; 9]) {
+    return [
+        // 4 canonical pinned probes from tools/test_pressure.py
+        ProbeSpec { name: [115, 111, 117, 114, 99, 101, 45, 54, 53], code: [77, 78, 69, 49, 48, 53] },
+        ProbeSpec { name: [98, 111, 111, 108, 45, 101, 113, 117, 97, 108, 105, 116, 121], code: [77, 78, 69, 49, 50, 49] },
+        ProbeSpec { name: [117, 110, 98, 111, 117, 110, 100, 101, 100, 45, 115, 99, 97, 110], code: [77, 78, 80, 49, 48, 54] },
+        ProbeSpec { name: [108, 101, 97, 100, 105, 110, 103, 45, 99, 111, 109, 109, 101, 110, 116, 45, 101, 110, 118, 101, 108, 111, 112, 101], code: [77, 78, 69, 48, 48, 50] },
+        // 5 additional standalone profile-0.10 pressure repros in pressure/repro/
+        ProbeSpec { name: [99, 111, 117, 110, 116, 101, 100, 45, 98, 111, 117, 110, 100, 45, 50, 53, 54], code: [77, 78, 69, 49, 52, 50] },
+        ProbeSpec { name: [105, 116, 101, 114, 97, 116, 105, 111, 110, 45, 105, 100, 101, 110, 116, 105, 116, 121, 45, 100, 117, 112], code: [77, 78, 69, 49, 57, 52] },
+        ProbeSpec { name: [107, 101, 121, 119, 111, 114, 100, 45, 102, 105, 101, 108, 100, 45, 110, 101, 120, 116], code: [77, 78, 80, 49, 50, 55] },
+        ProbeSpec { name: [109, 97, 116, 99, 104, 45, 117, 54, 52, 45, 112, 97, 116, 116, 101, 114, 110], code: [77, 78, 80, 48, 56, 52] },
+        ProbeSpec { name: [114, 101, 99, 117, 114, 115, 105, 118, 101, 45, 99, 97, 108, 108], code: [77, 78, 69, 49, 51, 48] }
+    ];
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability compiler effect process_run authorized_by compiler
+{
+    if !app.context_is_bounded(ctx) || ctx.argv_count != 1 {
+        return app.failure([117, 115, 97, 103, 101, 58, 32, 118, 101, 114, 105, 102, 121, 95, 112, 114, 101, 115, 115, 117, 114, 101, 32, 60, 99, 111, 109, 112, 105, 108, 101, 114, 45, 98, 105, 110, 62, 10], 2);
+    }
+    if ctx.argv[0].len == 0 {
+        return app.failure([117, 115, 97, 103, 101, 58, 32, 118, 101, 114, 105, 102, 121, 95, 112, 114, 101, 115, 115, 117, 114, 101, 32, 60, 99, 111, 109, 112, 105, 108, 101, 114, 45, 98, 105, 110, 62, 10], 2);
+    }
+    let compiler: [byte; up_to 1024] = ctx.argv[0];
+    let specs: [ProbeSpec; 9] = probes();
+    iterate i over specs carrying out: w.ByteWriter = w.open() {
+        let spec: ProbeSpec = specs[i];
+        let captured: proc.ProcessCapture = run_abi(compiler, repro_path(spec.name));
+        if !matches_rejection(captured, spec.code) {
+            let err: w.ByteWriter = w.put(w.append(w.append(w.open(), [112, 114, 101, 115, 115, 117, 114, 101, 45, 112, 114, 111, 98, 101, 45, 102, 97, 105, 108, 101, 100, 58, 32]), spec.name), 10);
+            return app.failure(w.finish(err), 3);
+        }
+        // Negative controls on live rejection capture (source-65 emits MNE105, not MNE121, and is not a passing control).
+        if i == 0 {
+            if matches_rejection(captured, [77, 78, 69, 49, 50, 49]) || matches_control(captured) {
+                return app.failure([110, 101, 103, 97, 116, 105, 118, 101, 45, 99, 111, 110, 116, 114, 111, 108, 45, 102, 97, 105, 108, 101, 100, 10], 6);
+            }
+        }
+        let line: w.ByteWriter = w.put(w.put(w.put(w.append(w.put(w.append(out, spec.name), 9), spec.code), 9), 43), 10);
+        next out = line;
+    }
+    let ctrl_path: [byte; 34] = [116, 101, 115, 116, 115, 47, 102, 105, 120, 116, 117, 114, 101, 115, 47, 116, 111, 107, 101, 110, 45, 115, 101, 113, 117, 101, 110, 99, 101, 46, 109, 110, 99, 115];
+    let control: proc.ProcessCapture = run_abi(compiler, ctrl_path);
+    if !matches_control(control) {
+        return app.failure([112, 111, 115, 105, 116, 105, 118, 101, 45, 99, 111, 110, 116, 114, 111, 108, 45, 102, 97, 105, 108, 101, 100, 10], 4);
+    }
+    // Negative control on live passing capture: must not match a rejection diagnostic.
+    if matches_rejection(control, [77, 78, 69, 49, 48, 53]) {
+        return app.failure([110, 101, 103, 97, 116, 105, 118, 101, 45, 99, 111, 110, 116, 114, 111, 108, 45, 102, 97, 105, 108, 101, 100, 10], 6);
+    }
+    let summary: w.ByteWriter = w.append(w.append(out, [99, 111, 110, 116, 114, 111, 108, 9, 116, 111, 107, 101, 110, 45, 115, 101, 113, 117, 101, 110, 99, 101, 9, 43, 10]), [110, 101, 103, 97, 116, 105, 118, 101, 45, 99, 111, 110, 116, 114, 111, 108, 115, 9, 51, 9, 43, 10]);
+    if !summary.ok {
+        return app.failure([79, 86, 69, 82, 70, 76, 79, 87, 10], 5);
+    }
+    return app.success(w.finish(summary));
+}

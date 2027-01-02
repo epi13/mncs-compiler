@@ -4,7 +4,7 @@
 The native flow module consumes the existing declaration tree and proof.
 Python only moves request values and compares emitted facts with the oracle.
 """
-import backend_policy
+from probe_paths import select_backend
 import hashlib
 import json
 import os
@@ -20,7 +20,7 @@ OUT.mkdir(exist_ok=True)
 
 os.environ["MNCS_PROBE_MODULES"] = "source,lexer,parser,segment,decl,flow"
 os.environ["MNCS_PROBE_EXECUTION_MODULES"] = "mncs.compiler.flow.v1"
-os.environ.setdefault("MNCS_PROBE_BACKEND", backend_policy.resolve("flow"))
+os.environ.setdefault("MNCS_PROBE_BACKEND", select_backend(ROOT, "flow"))
 
 
 def blob(data):

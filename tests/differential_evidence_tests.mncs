@@ -1,0 +1,210 @@
+mncs 0.19;
+module mncs.compiler.tests.differential_evidence;
+
+use mncs.compiler.differential_evidence.v1 as de;
+use mncs.std.byte_writer.v1 as w;
+use mncs.std.sha256.v1 as sha;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+fn expected_five() -> (result: [[byte; up_to 64]; up_to 32]) {
+    let c0: [byte; up_to 64] = [118, 97, 108, 105, 100, 95, 117, 110, 105, 116];
+    let c1: [byte; up_to 64] = [113, 117, 97, 108, 105, 102, 105, 101, 100, 95, 105, 109, 112, 111, 114, 116, 101, 100, 95, 116, 121, 112, 101];
+    let c2: [byte; up_to 64] = [112, 97, 103, 101, 95, 115, 112, 108, 105, 116, 95, 105, 110, 115, 105, 100, 101, 95, 100, 101, 99, 108];
+    let c3: [byte; up_to 64] = [109, 97, 108, 102, 111, 114, 109, 101, 100, 95, 100, 101, 99, 108, 97, 114, 97, 116, 105, 111, 110];
+    let c4: [byte; up_to 64] = [109, 97, 108, 102, 111, 114, 109, 101, 100, 95, 115, 112, 108, 105, 116, 95, 100, 101, 99, 108];
+    return [c0, c1, c2, c3, c4];
+}
+
+fn obs(name: [byte; up_to 64], matched: bool) -> (result: de.ObservedCase) {
+    return de.ObservedCase { named: true, name: name, matches_stage0: matched };
+}
+
+fn is_passed(s: de.SummaryStatus) -> (result: bool) {
+    return match s { Passed => true, Failed => false, Incomplete => false };
+}
+
+fn is_failed(s: de.SummaryStatus) -> (result: bool) {
+    return match s { Passed => false, Failed => true, Incomplete => false };
+}
+
+fn is_incomplete(s: de.SummaryStatus) -> (result: bool) {
+    return match s { Passed => false, Failed => false, Incomplete => true };
+}
+
+test all_expected_cases_pass() -> (result: TestResult) {
+    let exp: [[byte; up_to 64]; up_to 32] = expected_five();
+    let cases: [de.ObservedCase; up_to 64] = [
+        obs(exp[0], true), obs(exp[1], true), obs(exp[2], true), obs(exp[3], true), obs(exp[4], true)
+    ];
+    let s: de.CaseSummary = de.summarize_differential_cases(exp, cases);
+    let ok: bool = is_passed(s.status)
+        && s.all_expected_match_stage0
+        && s.expected_count == 5
+        && s.observed_count == 5
+        && s.passed_count == 5
+        && s.passed_cases.len == 5
+        && s.missing_cases.len == 0
+        && s.failed_cases.len == 0
+        && s.duplicate_cases.len == 0
+        && s.unexpected_cases.len == 0;
+    return from_assertion(equals_bool(true, ok, 19101));
+}
+
+test missing_case_is_incomplete() -> (result: TestResult) {
+    let exp: [[byte; up_to 64]; up_to 32] = expected_five();
+    let cases: [de.ObservedCase; up_to 64] = [
+        obs(exp[0], true), obs(exp[1], true), obs(exp[2], true), obs(exp[3], true)
+    ];
+    let s: de.CaseSummary = de.summarize_differential_cases(exp, cases);
+    let ok: bool = is_incomplete(s.status)
+        && !s.all_expected_match_stage0
+        && s.passed_count == 4
+        && s.missing_cases.len == 1
+        && s.failed_cases.len == 0
+        && s.duplicate_cases.len == 0;
+    let name_ok: bool = ok && s.missing_cases[0] == exp[4];
+    return from_assertion(equals_bool(true, name_ok, 19102));
+}
+
+test failed_case_fails_aggregate() -> (result: TestResult) {
+    let exp: [[byte; up_to 64]; up_to 32] = expected_five();
+    let cases: [de.ObservedCase; up_to 64] = [
+        obs(exp[0], true), obs(exp[1], true), obs(exp[2], true), obs(exp[3], false), obs(exp[4], true)
+    ];
+    let s: de.CaseSummary = de.summarize_differential_cases(exp, cases);
+    let ok: bool = is_failed(s.status)
+        && !s.all_expected_match_stage0
+        && s.passed_count == 4
+        && s.failed_cases.len == 1
+        && s.missing_cases.len == 0;
+    let name_ok: bool = ok && s.failed_cases[0] == exp[3];
+    return from_assertion(equals_bool(true, name_ok, 19103));
+}
+
+test duplicate_case_fails_aggregate() -> (result: TestResult) {
+    let exp: [[byte; up_to 64]; up_to 32] = expected_five();
+    let cases: [de.ObservedCase; up_to 64] = [
+        obs(exp[0], true), obs(exp[1], true), obs(exp[2], true), obs(exp[3], true), obs(exp[4], true),
+        obs(exp[0], true)
+    ];
+    let s: de.CaseSummary = de.summarize_differential_cases(exp, cases);
+    let ok: bool = is_failed(s.status)
+        && !s.all_expected_match_stage0
+        && s.observed_count == 6
+        && s.duplicate_cases.len == 1;
+    let name_ok: bool = ok && s.duplicate_cases[0] == exp[0];
+    return from_assertion(equals_bool(true, name_ok, 19104));
+}
+
+test empty_expected_and_unnamed_and_unexpected() -> (result: TestResult) {
+    let empty_exp: [[byte; up_to 64]; up_to 32] = [];
+    let empty_obs: [de.ObservedCase; up_to 64] = [];
+    let s_empty: de.CaseSummary = de.summarize_differential_cases(empty_exp, empty_obs);
+
+    let exp: [[byte; up_to 64]; up_to 32] = [[97]];
+    let extra: [byte; up_to 64] = [98];
+    let cases: [de.ObservedCase; up_to 64] = [
+        obs([97], true),
+        obs(extra, true),
+        de.ObservedCase { named: false, name: [], matches_stage0: true }
+    ];
+    let s: de.CaseSummary = de.summarize_differential_cases(exp, cases);
+    let unnamed: [byte; 9] = [60, 117, 110, 110, 97, 109, 101, 100, 62];
+    let ok: bool = is_incomplete(s_empty.status)
+        && !s_empty.all_expected_match_stage0
+        && is_passed(s.status)
+        && s.all_expected_match_stage0
+        && s.observed_count == 3
+        && s.unexpected_cases.len == 2;
+    let names_ok: bool = ok && s.unexpected_cases[0] == extra && s.unexpected_cases[1] == unnamed;
+    return from_assertion(equals_bool(true, names_ok, 19105));
+}
+
+test json_format_matches_schema() -> (result: TestResult) {
+    let exp: [[byte; up_to 64]; up_to 32] = [[97], [98]];
+    let cases: [de.ObservedCase; up_to 64] = [obs([97], true), obs([98], false)];
+    let s: de.CaseSummary = de.summarize_differential_cases(exp, cases);
+    let rendered: w.ByteWriter = de.format_summary_json(s);
+    let json_bytes: [byte; up_to 1024] = w.finish(rendered);
+    if !rendered.ok || json_bytes.len != 212 {
+        return from_assertion(equals_bool(true, false, 19106));
+    }
+    let expected_digest: [byte; 32] = [33, 40, 226, 26, 181, 29, 215, 188, 192, 193, 191, 221, 159, 250, 222, 230, 19, 46, 37, 51, 238, 56, 7, 18, 122, 152, 59, 171, 204, 76, 47, 93];
+    let ok: bool = sha.digest_standard(json_bytes) == expected_digest;
+    return from_assertion(equals_bool(true, ok, 19106));
+}
+
+test extracts_ambient_compiler_investigation() -> (result: TestResult) {
+    let prov: de.InvestigationProvenance = de.InvestigationProvenance {
+        target: [109, 110, 99, 115, 58, 48, 46, 50, 58, 102, 117, 110, 99, 116, 105, 111, 110, 58, 109, 110, 99, 115, 46, 116, 101, 115, 116, 46, 99, 104, 101, 99, 107, 95, 117, 110, 105, 116, 95, 99, 97, 108, 108, 101, 114, 46, 118, 49, 58, 58, 99, 97, 108, 108, 95, 99, 104, 101, 99, 107, 95, 117, 110, 105, 116],
+        revision: [55, 100, 99, 52, 57, 101, 52, 54, 50, 97, 50, 48],
+        has_specialization: true,
+        specialization: [4, 32],
+        last_completed_phase: [101, 120, 101, 99, 117, 116, 105, 111, 110],
+        has_failing_phase: false,
+        failing_phase: [],
+        artifact_id: [115, 104, 97, 50, 53, 54, 58, 97, 98, 99]
+    };
+    let meas: de.InvestigationMeasurements = de.InvestigationMeasurements {
+        present: true,
+        heavyweight_compile_launched: false,
+        provider_launches: 0
+    };
+    let capsule: de.CompilerInvestigationCapsule = de.CompilerInvestigationCapsule {
+        status: [101, 120, 101, 99, 117, 116, 101, 100],
+        freshness: [99, 117, 114, 114, 101, 110, 116],
+        has_reused: true,
+        reused: true,
+        delivery_completeness: [99, 111, 109, 112, 108, 101, 116, 101],
+        provenance: prov,
+        measurements: meas
+    };
+    let diag_entry: de.AmbientEntry = de.AmbientEntry {
+        has_diagnostic_investigation: true,
+        diagnostic_investigation: capsule,
+        has_top_level_investigation: false,
+        top_level_investigation: de.empty_capsule()
+    };
+    let extracted: de.AmbientInvestigationResult = de.extract_ambient_compiler_investigation(diag_entry, true);
+    let diag_path: [byte; 33] = [100, 105, 97, 103, 110, 111, 115, 116, 105, 99, 46, 99, 111, 109, 112, 105, 108, 101, 114, 95, 105, 110, 118, 101, 115, 116, 105, 103, 97, 116, 105, 111, 110];
+
+    let top_entry: de.AmbientEntry = de.AmbientEntry {
+        has_diagnostic_investigation: false,
+        diagnostic_investigation: de.empty_capsule(),
+        has_top_level_investigation: true,
+        top_level_investigation: capsule
+    };
+    let top_res: de.AmbientInvestigationResult = de.extract_ambient_compiler_investigation(top_entry, true);
+    let top_path: [byte; 22] = [99, 111, 109, 112, 105, 108, 101, 114, 95, 105, 110, 118, 101, 115, 116, 105, 103, 97, 116, 105, 111, 110];
+
+    let absent_entry: de.AmbientEntry = de.AmbientEntry {
+        has_diagnostic_investigation: false,
+        diagnostic_investigation: de.empty_capsule(),
+        has_top_level_investigation: false,
+        top_level_investigation: de.empty_capsule()
+    };
+    let strict_absent: de.AmbientInvestigationResult = de.extract_ambient_compiler_investigation(absent_entry, true);
+    let lenient_absent: de.AmbientInvestigationResult = de.extract_ambient_compiler_investigation(absent_entry, false);
+
+    let ok: bool = extracted.ok
+        && extracted.present
+        && extracted.source_path == diag_path
+        && extracted.status == capsule.status
+        && extracted.last_completed_phase == prov.last_completed_phase
+        && extracted.revision == prov.revision
+        && extracted.has_reused
+        && extracted.reused
+        && !extracted.has_failing_phase
+        && extracted.measurements.present
+        && !extracted.measurements.heavyweight_compile_launched
+        && extracted.measurements.provider_launches == 0
+        && top_res.ok
+        && top_res.present
+        && top_res.source_path == top_path
+        && !strict_absent.ok
+        && !strict_absent.present
+        && lenient_absent.ok
+        && !lenient_absent.present;
+    return from_assertion(equals_bool(true, ok, 19107));
+}

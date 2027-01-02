@@ -32,7 +32,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import backend_policy
+from probe_paths import select_backend
 import test_decl
 from test_decl import (decode, integer, nat_arg, source_bytes,
                        pages_value, logical_args, PAGE_BOUND, STRIDE_BOUND,
@@ -227,7 +227,7 @@ def main():
             check_case(case_item, wire)
             vm_wire.append(wire)
 
-        policy_backend = backend_policy.resolve('decl', {})
+        policy_backend = select_backend(ROOT, 'decl', allow_override=False)
         third = Probe(backend=policy_backend, cache_dir=cache_dir)
         process_count += 1
         t_third = time.monotonic()
