@@ -1,0 +1,301 @@
+mncs 0.19;
+module mncs.compiler.roadmap;
+use mncs.std.application.v1 as app;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.hex.v1 as hex;
+use mncs.std.json.v1 as json;
+
+// Project intent and evidence use objects, arrays and plain ASCII strings.
+// Offsets always refer to compact bytes. Reject unsupported encodings.
+record Buf { data:[byte;4096], n:u64 }
+fn empty() -> (result:Buf) { return Buf {data:[0;4096],n:0}; }
+fn bad() -> (result:Buf) { return Buf {data:[0;4096],n:4097}; }
+fn add(a:Buf,b:[byte;up_to 4096]) -> (result:Buf) {
+    if a.n+b.len > 4096 { return bad(); }
+    return Buf {data:copy_span(a.data,a.n,b,0,b.len),n:a.n+b.len};
+}
+fn oct(a:Buf,c:byte) -> (result:Buf) {
+    if a.n >= 4096 { return bad(); }
+    return Buf {data:replace(a.data,a.n,c),n:a.n+1};
+}
+fn valid(a:Buf) -> (result:bool) {
+    if a.n < 2 || a.n > 4096 { return false; }
+    iterate i up_to 64 carrying st:json.ScanState = json.init() {
+        let p:u64 = i*64;
+        let n:u64 = select(a.n-p>64,64,a.n-p);
+        let v:json.ScanState = json.feed_chunk(st,a.data[p..p+n]);
+        if p+n == a.n { return json.is_valid(v); }
+        next st = v;
+    }
+    return false;
+}
+record Fold { out:Buf, quote:bool }
+fn compact(a:Buf) -> (result:Buf) {
+    if !valid(a) { return bad(); }
+    iterate i over a.data carrying s:Fold = Fold {out:empty(),quote:false} {
+        if i >= a.n { return s.out; }
+        let c:byte = a.data[i];
+        let space:bool = !s.quote && (c == 32 || c == 10 || c == 13 || c == 9);
+        if !space && c != 34 {
+            if s.quote {
+                if c == 92 || c < 32 || c > 126 { return bad(); }
+            } else {
+                if c != 123 && c != 125 && c != 91 && c != 93 && c != 44 && c != 58 { return bad(); }
+            }
+        }
+        next s = Fold {out:select(space,s.out,oct(s.out,c)),quote:s.quote != (c == 34)};
+    }
+    return s.out;
+}
+record Field { start:u64, value:u64, end:u64 }
+record List { rows:[Field;64], n:u64 }
+fn none() -> (result:Field) { return Field {start:0,value:0,end:0}; }
+fn key(a:Buf,f:Field) -> (result:[byte;up_to 4096]) {
+    if f.value <= f.start+2 { return []; }
+    return a.data[f.start+1..f.value-2];
+}
+record Scan { list:List, begin:u64, val:u64, depth:u64, quote:bool }
+fn fields(a:Buf,p:u64) -> (result:List) {
+    let no:List = List {rows:[none();64],n:65};
+    if p >= a.n || a.n > 4096 { return no; }
+    if a.data[p] != 123 && a.data[p] != 91 { return no; }
+    let init:List = List {..no,n:0};
+    iterate i over a.data carrying s:Scan = Scan {list:init,begin:p+1,val:p+1,depth:0,quote:false} {
+        let j:u64 = p+1+i;
+        if j >= a.n { return no; }
+        let c:byte = a.data[j];
+        let open:bool = !s.quote && (c == 123 || c == 91);
+        let close:bool = !s.quote && (c == 125 || c == 93);
+        let top:bool = !s.quote && s.depth == 0;
+        let delim:bool = top && (close || c == 44);
+        if delim && j == p+1 { return init; }
+        if delim && s.list.n == 64 { return no; }
+        let row:Field = Field {start:s.begin,value:s.val,end:j};
+        let slot:u64 = s.list.n%64;
+        let list:List = select(delim,List {rows:replace(s.list.rows,slot,row),n:s.list.n+1},s.list);
+        if top && close { return list; }
+        next s = Scan {list:list,begin:select(delim,j+1,s.begin),val:select(delim || (top && c == 58),j+1,s.val),
+            depth:s.depth+select(open,1,0)-select(close,1,0),quote:s.quote != (c == 34)};
+    }
+    return no;
+}
+fn field(a:Buf,p:u64,k:[byte;up_to 64]) -> (result:Field) {
+    let list:List = fields(a,p);
+    if list.n > 64 { return none(); }
+    iterate i over list.rows carrying f:Field = none() {
+        if i >= list.n { return f; }
+        if key(a,list.rows[i]) == k { return list.rows[i]; }
+        next f = f;
+    }
+    return f;
+}
+fn before(a:[byte;up_to 4096],b:[byte;up_to 4096]) -> (result:bool) {
+    iterate i over a carrying less:bool = false {
+        if i >= b.len { return false; }
+        if a[i] != b[i] { return a[i] < b[i]; }
+        next less = less;
+    }
+    return a.len < b.len;
+}
+fn rank(a:Buf,list:List,j:u64) -> (result:u64) {
+    let k:[byte;up_to 4096] = key(a,list.rows[j]);
+    iterate m over list.rows carrying n:u64 = 0 {
+        if m >= list.n { return n; }
+        let other:[byte;up_to 4096] = key(a,list.rows[m]);
+        if m != j && k == other { return 65; }
+        next n = n+select(before(other,k),1,0);
+    }
+    return n;
+}
+fn order(a:Buf,p:u64) -> (result:Buf) {
+    let list:List = fields(a,p);
+    if list.n > 64 { return bad(); }
+    iterate j over list.rows carrying rows:[Field;64] = [none();64] {
+        if j >= list.n { return emit(a,p,rows,list.n); }
+        let n:u64 = rank(a,list,j);
+        if n >= list.n { return bad(); }
+        next rows = replace(rows,n,list.rows[j]);
+    }
+    return emit(a,p,rows,list.n);
+}
+fn emit(a:Buf,p:u64,rows:[Field;64],n:u64) -> (result:Buf) {
+    iterate i over rows carrying out:Buf = Buf {..a,n:p+1} {
+        if i >= n { return oct(out,125); }
+        let f:Field = rows[i];
+        next out = add(select(i == 0,out,oct(out,44)),a.data[f.start..f.end]);
+    }
+    return oct(out,125);
+}
+record Stack { pos:[u64;64], depth:u64, q:bool, out:Buf }
+fn canonical(a:Buf) -> (result:Buf) {
+    if a.n > 4096 { return bad(); }
+    iterate i over a.data carrying s:Stack = Stack {pos:[0;64],depth:0,q:false,out:a} {
+        if i >= a.n { return s.out; }
+        let c:byte = a.data[i];
+        let open:bool = !s.q && c == 123;
+        let close:bool = !s.q && c == 125;
+        if (open && s.depth == 64) || (close && s.depth == 0) { return bad(); }
+        let depth:u64 = s.depth+select(open,1,0)-select(close,1,0);
+        let pos:[u64;64] = select(open,replace(s.pos,s.depth%64,i),s.pos);
+        let out:Buf = finish_child(s.out,close,pos[depth%64],i);
+        if out.n != a.n { return bad(); }
+        next s = Stack {pos:pos,depth:depth,q:s.q != (c == 34),out:out};
+    }
+    return s.out;
+}
+fn finish_child(a:Buf,close:bool,p:u64,i:u64) -> (result:Buf) {
+    if !close { return a; }
+    let x:Buf = order(a,p);
+    if x.n != i+1 { return bad(); }
+    return Buf {..x,n:a.n};
+}
+fn digest(a:Buf) -> (result:[byte;64]) {
+    iterate i up_to 4 carrying st:sha.DigestState = sha.init() {
+        let p:u64 = i*1024;
+        let n:u64 = select(a.n-p>1024,1024,a.n-p);
+        let v:sha.DigestState = sha.update_blocks_standard(st,a.data[p..p+n]);
+        if p+n == a.n { return hex.encode_digest_64(sha.finalize_standard(v)); }
+        next st = v;
+    }
+    return [0;64];
+}
+record Layout { out:Buf, depth:u64, quote:bool }
+fn indent(a:Buf,n:u64) -> (result:Buf) {
+    let spaces:[byte;128] = [32;128];
+    return add(oct(a,10),spaces[0..n*2]);
+}
+fn pretty(a:Buf) -> (result:Buf) {
+    if !valid(a) { return bad(); }
+    iterate i over a.data carrying s:Layout = Layout {out:empty(),depth:0,quote:false} {
+        if i >= a.n { return oct(s.out,10); }
+        let c:byte = a.data[i];
+        let open:bool = !s.quote && (c == 123 || c == 91);
+        let close:bool = !s.quote && (c == 125 || c == 93);
+        let depth:u64 = s.depth+select(open,1,0)-select(close,1,0);
+        let prev:byte = a.data[(i+4095)%4096];
+        let nl:bool = !s.quote && (prev == 44 || ((prev == 91 || prev == 123) && !close) ||
+            (close && prev != 91 && prev != 123));
+        let b:Buf = select(nl,indent(s.out,depth-select(open,1,0)),s.out);
+        next s = Layout {out:oct(select(!s.quote && prev == 58,oct(b,32),b),c),depth:depth,quote:s.quote != (c == 34)};
+    }
+    return bad();
+}
+fn controls(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
+    let a:Buf = compact(add(empty(),[123,34,98,34,58,91,123,34,122,34,58,34,120,34,44,34,121,34,58,91,93,125,93,44,34,97,34,58,34,104,105,44,32,58,34,125]));
+    let v:Buf = canonical(a);
+    if v.n != a.n { return app.failure([65],2); }
+    if v.data[0..v.n] != [123,34,97,34,58,34,104,105,44,32,58,34,44,34,98,34,58,91,123,34,121,34,58,91,93,44,34,122,34,58,34,120,34,125,93,125] { return app.failure([66],3); }
+    let c:Buf = compact(pretty(a));
+    if c.n != a.n || c.data != a.data { return app.failure([67],4); }
+    if canonical(compact(add(empty(),[123,34,97,34,58,91,93,44,34,97,34,58,91,93,125]))).n != 4097 { return app.failure([68],5); }
+    return app.success([79,75,10]);
+}
+
+// Replace only the two owned milestones. All unrelated rows retain order.
+fn owned(k:[byte;up_to 4096]) -> (result:bool) {
+    return k == [103,101,110,56,45,102,105,120,101,100,45,112,111,105,110,116] || k == [103,101,110,56,45,113,117,97,108,105,102,105,99,97,116,105,111,110];
+}
+fn keep(a:Buf,f:Field,evidence:bool) -> (result:u64) {
+    if evidence { return select(owned(key(a,f)),0,1); }
+    if a.data[f.start] != 123 { return 2; }
+    let id:Field = field(a,f.start,[105,100]);
+    if id.end <= id.value+2 { return 2; }
+    if a.data[id.value] != 34 { return 2; }
+    let k:[byte;up_to 4096] = a.data[id.value+1..id.end-1];
+    if k == [109,110,99,115,45,99,111,109,112,105,108,101,114,58,103,101,110,56,45,102,105,120,101,100,45,112,111,105,110,116] || k == [109,110,99,115,45,99,111,109,112,105,108,101,114,58,103,101,110,56,45,113,117,97,108,105,102,105,99,97,116,105,111,110] { return 0; }
+    return 1;
+}
+fn prefix(a:Buf,p:u64,evidence:bool) -> (result:Buf) {
+    let list:List = fields(a,p);
+    if list.n > 64 { return bad(); }
+    iterate i over list.rows carrying x:Buf = Buf {..a,n:p+1} {
+        if i >= list.n { return x; }
+        let f:Field = list.rows[i];
+        let choice:u64 = keep(a,f,evidence);
+        if choice > 1 { return bad(); }
+        next x = select(choice == 1,oct(add(x,a.data[f.start..f.end]),44),x);
+    }
+    return x;
+}
+fn project(a:Buf) -> (result:Buf) {
+    if canonical(a).n > 4096 { return bad(); }
+    let schema:Field = field(a,0,[115,99,104,101,109,97,95,118,101,114,115,105,111,110]);
+    if a.data[schema.value..schema.end] != [34,109,110,99,115,46,112,114,111,106,101,99,116,45,105,110,116,101,110,116,47,49,34] { return bad(); }
+    let m:Field = field(a,0,[109,105,108,101,115,116,111,110,101,115]);
+    if m.end == 0 || a.data[m.value] != 91 { return bad(); }
+    let b:Buf = prefix(a,m.value,false);
+    // mncs-compiler:gen8-fixed-point
+    let fixed:Buf = add(b,[123,34,105,100,34,58,34,109,110,99,115,45,99,111,109,112,105,108,101,114,58,103,101,110,56,45,102,105,120,101,100,45,112,111,105,110,116,34,44,34,116,105,116,108,101,34,58,34,71,101,110,101,114,97,116,105,111,110,32,56,32,99,111,109,112,105,108,101,114,32,102,105,120,101,100,32,112,111,105,110,116,32,118,101,114,105,102,105,101,100,34,44,34,115,117,98,106,101,99,116,95,115,108,111,116,34,58,34,105,110,116,101,110,116,34,44,34,101,118,105,100,101,110,99,101,34,58,34,103,101,110,56,45,102,105,120,101,100,45,112,111,105,110,116,34,44,34,100,101,112,101,110,100,101,110,99,105,101,115,34,58,91,93,44,34,98,108,111,99,107,101,114,115,34,58,91,93,125,44]);
+    // mncs-compiler:gen8-qualification depends on the fixed point.
+    let qual:Buf = add(fixed,[123,34,105,100,34,58,34,109,110,99,115,45,99,111,109,112,105,108,101,114,58,103,101,110,56,45,113,117,97,108,105,102,105,99,97,116,105,111,110,34,44,34,116,105,116,108,101,34,58,34,71,101,110,101,114,97,116,105,111,110,32,56,32,112,114,111,100,117,99,116,105,111,110,32,113,117,97,108,105,102,105,99,97,116,105,111,110,32,118,101,114,105,102,105,101,100,34,44,34,115,117,98,106,101,99,116,95,115,108,111,116,34,58,34,105,110,116,101,110,116,34,44,34,101,118,105,100,101,110,99,101,34,58,34,103,101,110,56,45,113,117,97,108,105,102,105,99,97,116,105,111,110,34,44,34,100,101,112,101,110,100,101,110,99,105,101,115,34,58,91,34,109,110,99,115,45,99,111,109,112,105,108,101,114,58,103,101,110,56,45,102,105,120,101,100,45,112,111,105,110,116,34,93,44,34,98,108,111,99,107,101,114,115,34,58,91,93,125]);
+    return add(qual,a.data[m.end-1..a.n]);
+}
+fn receipt(out:Buf,subject:[byte;64],source:[byte;64],fixed:bool) -> (result:Buf) {
+    let first:Buf = add(empty(),[123,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,109,110,99,115,46,115,101,109,97,110,116,105,99,45,101,118,105,100,101,110,99,101,47,49,34,44,34,112,114,111,100,117,99,101,114,34,58]);
+    let producer:[byte;up_to 64] = select(fixed,[34,109,110,99,115,45,99,111,109,112,105,108,101,114,58,99,111,109,112,105,108,101,114,45,115,117,99,99,101,115,115,105,111,110,34],[34,109,110,99,115,45,99,111,109,112,105,108,101,114,58,112,114,111,100,117,99,116,105,111,110,45,113,117,97,108,105,102,105,99,97,116,105,111,110,34]);
+    let a:Buf = add(add(add(first,producer),[44,34,115,117,98,106,101,99,116,95,105,100,101,110,116,105,116,121,34,58,34,115,104,97,50,53,54,58]),subject);
+    let contract:[byte;up_to 64] = select(fixed,[34,109,110,99,115,46,99,111,109,112,105,108,101,114,46,115,117,99,99,101,115,115,105,111,110,45,102,105,120,101,100,45,112,111,105,110,116,47,49,34],[34,109,110,99,115,46,99,111,109,112,105,108,101,114,46,112,104,97,115,101,51,45,112,114,111,100,117,99,116,105,111,110,45,113,117,97,108,105,102,105,99,97,116,105,111,110,47,50,34]);
+    let b:Buf = add(add(a,[34,44,34,118,101,114,100,105,99,116,34,58,34,112,97,115,115,34,44,34,118,97,108,105,100,97,116,105,111,110,34,58,123,34,99,111,110,116,114,97,99,116,34,58]),contract);
+    let c:Buf = add(add(add(add(b,[44,34,105,100,101,110,116,105,116,121,34,58,34,115,104,97,50,53,54,58]),source),[34,44,34,110,97,116,105,118,101,95,114,101,99,101,105,112,116,34,58,34]),source);
+    let d:Buf = add(c,[34,125]);
+    let sorted:Buf = canonical(oct(d,125));
+    if sorted.n > 4096 { return bad(); }
+    let h:[byte;64] = digest(sorted);
+    let name:[byte;up_to 64] = select(fixed,[34,103,101,110,56,45,102,105,120,101,100,45,112,111,105,110,116,34,58],[34,103,101,110,56,45,113,117,97,108,105,102,105,99,97,116,105,111,110,34,58]);
+    let x:Buf = add(add(out,name),d.data[0..d.n]);
+    return add(add(add(x,[44,34,114,101,99,101,105,112,116,95,105,100,101,110,116,105,116,121,34,58,34,115,104,97,50,53,54,58]),h),[34,125]);
+}
+fn read(i:u64) -> (result:Buf)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    let n:u64 = fs_entry_size_at(i);
+    if n < 2 || n > 4096 || fs_entry_kind_at(i) != 0 { return bad(); }
+    iterate j up_to 64 carrying x:Buf = empty() {
+        let count:u64 = select(n-x.n>64,64,n-x.n);
+        let part:[byte;up_to 64] = fs_read_bytes_at(i,x.n,count);
+        if part.len != count { return bad(); }
+        let b:Buf = add(x,part);
+        if b.n == n { return compact(b); }
+        next x = b;
+    }
+    return bad();
+}
+fn write(i:u64,name:[byte;up_to 64],b:Buf) -> (result:bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    let blank:[byte;up_to 64] = [];
+    if fs_create_file(name,blank) != i { return false; }
+    iterate j up_to 64 carrying at:u64 = 0 {
+        let count:u64 = select(b.n-at>64,64,b.n-at);
+        if fs_append_bytes_at(i,b.data[at..at+count]) != count { return false; }
+        if at+count == b.n { return true; }
+        next at = at+count;
+    }
+    return false;
+}
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability inputs effect host_read authorized_by inputs
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    let h:[byte;up_to 4096] = host_read();
+    if ctx.stdin.len != 0 || ctx.argv_count != 0 || h.len != 64 || fs_list_count() != 2 { return app.failure([65],2); }
+    if fs_entry_name_at(0) != [97] || fs_entry_name_at(1) != [98] { return app.failure([70],3); }
+    let blank:[byte;32] = [0;32];
+    let fp:[byte;64] = hex.encode_digest_64(copy_span(blank,0,h,0,32));
+    let qual:[byte;64] = hex.encode_digest_64(copy_span(blank,0,h,32,32));
+    // Only the reviewed passing fixed point and qualification carry authority.
+    if fp != [99,97,97,53,102,53,49,55,53,97,48,56,49,48,97,54,56,99,54,101,53,49,99,50,48,53,55,100,50,57,102,57,102,51,57,101,49,100,100,48,55,101,97,50,55,99,99,57,52,48,48,52,99,102,51,55,52,97,52,102,101,101,99,48] ||
+       qual != [48,101,53,56,97,57,101,101,48,100,53,100,51,99,55,102,48,50,55,53,57,102,99,56,56,49,99,51,102,54,98,55,54,101,99,50,97,102,101,52,54,55,57,51,99,99,56,55,52,57,48,102,51,51,49,102,97,51,51,98,102,50,55,97] { return app.failure([73],4); }
+    let ev:Buf = read(0);
+    let state:Buf = project(read(1));
+    let sorted:Buf = canonical(state);
+    if ev.n > 4096 || ev.data[0] != 123 || canonical(ev).n > 4096 || sorted.n > 4096 { return app.failure([74],5); }
+    let subject:[byte;64] = digest(sorted);
+    let first:Buf = receipt(prefix(ev,0,true),subject,fp,true);
+    let proof:Buf = pretty(oct(receipt(oct(first,44),subject,qual,false),125));
+    let intent:Buf = pretty(state);
+    if intent.n > 4096 || proof.n > 4096 { return app.failure([66],6); }
+    if !write(2,[121],proof) { return app.failure([87],7); }
+    if !write(3,[122],intent) { return app.failure([87],7); }
+    return app.success(subject);
+}
