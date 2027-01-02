@@ -1,0 +1,110 @@
+mncs 0.19;
+module mncs.compiler.gen8_integrity;
+use mncs.std.application.v1 as app;
+use mncs.std.hex.v1 as hex;
+use mncs.std.sha256.v1 as sha;
+use mncs.compiler.check_successor as gate;
+
+// Each group covers the concatenation of its ordered 32-byte measurements.
+// Keep failures distinct so incomplete custody cannot look like a missing
+// source snapshot. Bound the complete vector before taking any slices.
+fn evidence(g:[byte;up_to 4096]) -> (result:u64) {
+    if g.len != 59*32 { return 2; }
+    // Qualification, original observation and generation matrix.
+    if sha.digest_standard(g[0..96]) != [18,94,145,44,64,91,244,130,53,64,172,233,111,113,235,165,233,72,73,179,149,171,150,168,169,48,129,231,171,7,211,200] { return 3; }
+    // Thirteen components, then eight fixed-point receipts.
+    if sha.digest_standard(g[96..512]) != [88,78,186,58,107,91,162,144,118,195,43,178,231,73,123,149,123,190,115,126,129,32,225,77,140,66,92,166,154,133,144,117] { return 4; }
+    if sha.digest_standard(g[512..768]) != [183,100,15,160,169,161,11,97,94,121,72,79,125,151,129,182,67,194,244,123,199,140,23,234,39,88,26,84,20,33,146,47] { return 5; }
+    // Eight ordered artifact and provenance pairs.
+    if sha.digest_standard(g[768..1280]) != [123,68,156,242,89,173,255,185,77,131,108,219,79,105,60,9,148,249,16,57,19,221,0,113,22,177,23,4,222,209,185,249] { return 6; }
+    // Manifest, compressed compiler and archived provenance.
+    if sha.digest_standard(g[1280..1376]) != [125,102,162,155,92,65,248,239,247,227,62,170,88,179,53,58,167,6,133,197,110,96,134,117,153,65,144,111,221,190,53,67] { return 7; }
+    if g[1248..1280] != g[1344..1376] || g[96..128] != g[736..768] { return 8; }
+    if g[1856..1888] != [148,221,223,109,16,210,12,116,55,34,153,68,121,149,148,133,224,191,238,166,75,245,198,211,152,139,165,128,47,16,34,51] { return 9; }
+    return 0;
+}
+
+fn stop(data:[byte;up_to 1024],start:u64,delim:byte) -> (result:u64) {
+    iterate i up_to 64 carrying p:u64 = start {
+        if p >= data.len { return data.len; }
+        if data[p] == delim { return p; }
+        next p = p+1;
+    }
+    return data.len;
+}
+
+// Rebuild the compact sorted source manifest with the fifteen measured
+// hashes. Only sizes, page counts and source labels come from the table.
+record State { p:u64, h:sha.DigestState }
+fn manifest(meta:[byte;up_to 1024],sources:[byte;up_to 480]) -> (result:[byte;32]) {
+    let bad:[byte;32] = [0;32];
+    if sources.len != 480 || sha.digest_standard(meta) != [93,243,250,35,213,4,84,152,124,176,178,223,18,39,252,66,111,253,51,37,75,103,185,143,160,87,146,154,190,26,183,7] { return bad; }
+    iterate i up_to 15 carrying s:State = State {p:0,h:sha.update_blocks_standard(sha.init(),[91])} {
+        let a:u64 = stop(meta,s.p,32);
+        let b:u64 = stop(meta,a+1,32);
+        let c:u64 = stop(meta,b+1,10);
+        if c >= meta.len { return bad; }
+        let h0:sha.DigestState = sha.update_blocks_standard(s.h,[123,34,98,121,116,101,115,34,58]);
+        let h1:sha.DigestState = sha.update_blocks_standard(h0,meta[s.p..a]);
+        let h2:sha.DigestState = sha.update_blocks_standard(h1,[44,34,112,97,103,101,115,34,58]);
+        let h3:sha.DigestState = sha.update_blocks_standard(h2,meta[a+1..b]);
+        let h4:sha.DigestState = sha.update_blocks_standard(h3,[44,34,115,104,97,50,53,54,34,58,34]);
+        let blank:[byte;32] = [0;32];
+        let sum:[byte;32] = copy_span(blank,0,sources,32*i,32);
+        let h5:sha.DigestState = sha.update_blocks_standard(h4,hex.encode_digest_64(sum));
+        let h6:sha.DigestState = sha.update_blocks_standard(h5,[34,44,34,115,111,117,114,99,101,95,105,100,34,58,34]);
+        let h7:sha.DigestState = sha.update_blocks_standard(h6,meta[b+1..c]);
+        let last:byte = select(i==14,93 as byte,44 as byte);
+        next s = State {p:c+1,h:sha.update_blocks_standard(h7,[34,125,last])};
+    }
+    return sha.finalize_standard(s.h);
+}
+
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability inputs capability process_capability
+    effect host_read authorized_by inputs effect process_run authorized_by process_capability
+{
+    let g:[byte;up_to 4096] = host_read();
+    if ctx.argv_count != 2 { return app.failure([65],1); }
+    let code:u64 = evidence(g);
+    if code != 0 { return app.failure([69],code as i64); }
+    let m:[byte;32] = manifest(ctx.stdin,g[1376..1856]);
+    if m != [131,154,24,231,17,25,82,45,197,202,40,134,171,96,145,232,41,153,7,77,28,169,2,99,51,144,208,53,101,208,132,46] { return app.failure([77],10); }
+    if !gate.admitted(ctx.argv[0],ctx.argv[1],hex.encode_digest_64([30,91,110,121,42,184,217,2,225,103,197,206,227,164,97,13,196,26,120,45,30,68,234,114,41,83,40,74,37,77,5,225])) { return app.failure([86],11); }
+    return app.success(hex.encode_digest_64(m));
+}
+
+// Exercise manifest reconstruction with fifteen zero digests. This is
+// deliberately separate from the application and cannot admit an artifact.
+fn exercise(index:u64) -> (result:bool)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    if fs_entry_kind_at(index) != 0 || fs_entry_size_at(index) != 399 { return false; }
+    iterate i up_to 7 carrying data:[byte;399] = [0;399] {
+        let n:u64 = select(i == 6,15,64);
+        let chunk:[byte;up_to 64] = fs_read_bytes_at(index,64*i,n);
+        if chunk.len != n { return false; }
+        next data = copy_span(data,i*64,chunk,0,n);
+    }
+    let known:[byte;32] = [241,108,47,251,92,38,75,219,124,88,252,117,39,18,251,249,163,79,238,79,53,59,182,9,229,189,206,59,62,172,194,121];
+    let zero:[byte;480] = [0;480];
+    return manifest(data,zero) == known && manifest(data,replace(zero,479,1)) != known
+        && manifest(data,zero[0..479]) == [0;32] && manifest(replace(data,398,0),zero) == [0;32];
+}
+
+fn controls(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    if ctx.argv_count != 0 || ctx.stdin.len != 0 { return app.failure([65],1); }
+    if evidence([0;1887]) != 2 || evidence([0;1888]) != 3 || evidence([0;1889]) != 2 { return app.failure([69],2); }
+    let count:u64 = fs_list_count();
+    iterate i up_to 32 carrying scanned:u64 = 0 {
+        if i >= count { return app.failure([70],3); }
+        if fs_entry_name_at(i) == [99,108,111,115,117,114,101] {
+            if !exercise(i) { return app.failure([77],4); }
+            return app.success([79,75,10]);
+        }
+        next scanned = scanned+1;
+    }
+    return app.failure([70],3);
+}

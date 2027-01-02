@@ -85,7 +85,7 @@ reports {len(ready["gates"])-ready["blocking_gate_count"]}/{len(ready["gates"])}
 canonical promotion gates; blocking gates: {", ".join(ready["blocking_gates"]) or "none"}.
 Canonical Stage-0 authority remains in place.
 
-## Restore
+## Restore and [verify the retained generations](../tools/gen8_integrity/README.md)
 
 Follow the [native custody guide](../tools/custody/README.md) for both the
 compiler artifact and Stage-0 corpus. Use a separate directory for each pair.
