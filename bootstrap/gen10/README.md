@@ -298,7 +298,10 @@ build output and extract it into a clean directory. From there run
 `sh install-unix.sh /usr/local` as administrator, or
 `sh install-unix.sh "$HOME/.local"` for a user whose ~/.local/bin is on
 PATH. Keep the prefix's bin directory on PATH. The installer runs the
-included MNCS test with both libraries before changing the active version.
+included MNCS test with both libraries and checks the compiler's static
+proof records before changing the active version. The Unix package includes
+the [MNCS proof checker](proof_gate.mncs). It needs the system timeout
+utility for the 60-second obligations command and no Python interpreter.
 The archive includes paged and incremental process observations in its
 private Stdlib. The installation probe type-checks both interfaces without
 launching a child. Live provider qualification below requires Linux and a
@@ -314,8 +317,28 @@ a fresh prefix. From the unpacked archive:
 ```sh
 prefix=$(mktemp -d "$HOME/.mncs-gen10.XXXXXXXX")
 sh install-unix.sh "$prefix"
-python3 -I check_static_proofs.py "$prefix/bin/mncs-gen10"
+cat "$prefix/lib/mncs-gen10/static-proofs.log"
 ```
+
+To repeat the check from the authenticated archive, use an empty private
+directory and the same immutable executable for both grants and execution.
+The JSON input is the CLI's own 0.2 report (up to 16 KiB with unescaped
+keys and values). The checker returns the ordered 15-record summary with
+the measured binary digest. A failed invocation has no valid receipt.
+
+```sh
+work=$(mktemp -d)
+cli="$prefix/lib/mncs-gen10/bin/mncs-gen10"
+timeout -s KILL 60 "$cli" obligations static_proofs.mncs >"$work/report" &&
+  "$cli" run-app proof_gate.json --no-cache --step-budget 128000000 \
+    --library "$prefix/lib/mncs-gen10/mncs-stdlib/library" \
+    --grant-fs fs_root="$work" --grant-sha256 binary="$cli" </dev/null
+```
+
+The staged executable hosts the checker, so the installation probe depends
+on authenticating the archive independently. For a separate implementation
+of the check use the source checkout's Python reference below. See the
+[private installation and refusal tests](../../evidence/convergence/pure/bootstrap/README.md).
 
 From the compiler checkout, use the absolute executable for each check.
 This leaves the current shell and other consumers on their existing PATH.
@@ -336,8 +359,8 @@ source and prefix. The Fabric worker sets the library environment for jobs.
 
 ## Rolling Gen-10 releases
 
-Both installers require Python 3 for the static-proof gate. Set MNCS_PYTHON
-on Unix to select a versioned interpreter. The expected 15 records include
+The Windows installer and Fabric rollout still require Python 3 for their
+independent static-proof gates. The expected 15 records include
 five UNKNOWN results where the compiler must decline to claim a proof.
 
 On the Fedora controller, run `sh install-rollout.sh` after installing the

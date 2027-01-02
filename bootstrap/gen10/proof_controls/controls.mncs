@@ -1,0 +1,32 @@
+mncs 0.19;
+module mncs.compiler.install_controls;
+use mncs.compiler.install_proofs as p;
+use mncs.std.application.v1 as app;
+
+fn expected(i:u64) -> (result:p.Row) {
+    return p.Row {name:p.owner(i),rule:p.method(i),state:p.status(i),
+        fresh:p.passed(i),fallback:!p.passed(i),fields:31};
+}
+fn controls(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
+    if ctx.stdin.len != 0 || ctx.argv_count != 0 { return app.failure([65],2); }
+    if p.subject([109,110,99,115,58,48,46,50,58,111,112,101,114,97,116,105,111,110,58,112,114,111,111,102,115,46,115,116,97,116,105,99,102,97,99,116,115,58,58,111,117,116,115,105,100,101,58,58,101,110,116,114,121]) != [111,117,116,115,105,100,101] ||
+        p.subject([109,110,99,115,58,48,46,50,58,111,112,101,114,97,116,105,111,110,58,112,114,111,111,102,115,46,111,116,104,101,114,58,58,111,117,116,115,105,100,101,58,58,101,110,116,114,121]).len != 0 ||
+        p.subject([109,110,99,115,58,48,46,50,58,111,112,101,114,97,116,105,111,110,58,112,114,111,111,102,115,46,115,116,97,116,105,99,102,97,99,116,115,58,58,111,117,116,115,105,100,101]).len != 0 { return app.failure([83],3); }
+    let zero:p.State = p.initial();
+    let one:p.State = p.accept(p.State {..zero,row:expected(2)});
+    let two:p.State = p.accept(p.State {..one,row:expected(2)});
+    if two.count != 2 || p.accept(p.State {..two,row:expected(2)}).section != 3 { return app.failure([68],4); }
+    let wrong:p.Row = p.Row {..expected(2),rule:p.method(4)};
+    if p.accept(p.State {..zero,row:wrong}).section != 3 { return app.failure([77],5); }
+    iterate n up_to 15 carrying state:p.State = zero {
+        let i:u64 = 14-n;
+        let row:p.Row = expected(i);
+        if p.valid(p.Row {..row,fields:15},i) || p.valid(p.Row {..row,fresh:!row.fresh},i) ||
+            p.valid(p.Row {..row,fallback:!row.fallback},i) { return app.failure([70],6); }
+        next state = p.accept(p.State {..state,row:row});
+    }
+    if state.count != 15 || state.section == 3 { return app.failure([67],7); }
+    let sample:app.ApplicationExit = p.receipt([0;32]);
+    if sample.exit_code != 0 || sample.stdout.len != 914 { return app.failure([82],8); }
+    return app.success([79,75,10]);
+}

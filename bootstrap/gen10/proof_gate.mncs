@@ -1,0 +1,210 @@
+mncs 0.19;
+module mncs.compiler.install_proofs;
+use mncs.std.json_cursor.v1 as json;
+use mncs.std.hex.v1 as hex;
+use mncs.std.byte_writer.v1 as w;
+use mncs.std.application.v1 as app;
+
+// Slots are ordered exactly as the release receipt. Two finite operations
+// and two trigonometric operations each require distinct slots.
+fn owner(i:u64) -> (result:[byte;up_to 16]) {
+    if i == 0 { return [99,111,109,112,97,114,101]; }
+    if i == 1 { return [101,120,99,101,115,115,105,118,101]; }
+    if i < 4 { return [102,105,110,105,116,101]; }
+    if i < 7 { return [105,110,115,105,100,101]; }
+    if i == 7 { return [111,112,97,113,117,101]; }
+    if i < 11 { return [111,117,116,115,105,100,101]; }
+    if i == 11 { return [115,105,110,103,117,108,97,114]; }
+    if i < 14 { return [116,114,105,103]; }
+    return [117,110,98,111,117,110,100,101,100];
+}
+fn method(i:u64) -> (result:[byte;up_to 64]) {
+    if i == 1 || i == 7 || i == 11 { return [115,121,109,98,111,108,105,99,45,102,108,111,97,116,45,102,105,110,105,116,101]; }
+    if i == 4 { return [108,97,110,103,117,97,103,101,45,101,120,97,99,116,45,115,101,113,117,101,110,99,101,45,114,97,110,103,101]; }
+    if i == 5 || i == 8 { return [108,97,110,103,117,97,103,101,45,101,120,112,108,105,99,105,116,45,87,114,97,112,112,105,110,103,45,115,101,109,97,110,116,105,99,115]; }
+    if i == 6 || i == 9 { return [108,97,110,103,117,97,103,101,45,114,97,110,103,101,45,97,114,105,116,104,109,101,116,105,99,45,115,111,117,110,100]; }
+    if i == 10 { return [114,117,110,116,105,109,101,45,99,104,101,99,107,101,100,45,115,101,113,117,101,110,99,101,45,105,110,100,101,120]; }
+    if i == 14 { return [115,121,109,98,111,108,105,99,45,67,104,101,99,107,101,100]; }
+    return [108,97,110,103,117,97,103,101,45,98,105,110,97,114,121,54,52,45,102,105,110,105,116,101];
+}
+fn passed(i:u64) -> (result:bool) {
+    return i != 1 && i != 7 && i != 10 && i != 11 && i != 14;
+}
+fn status(i:u64) -> (result:[byte;up_to 8]) {
+    if passed(i) { return [80,65,83,83]; }
+    return [85,78,75,78,79,87,78];
+}
+fn receipt(bin:[byte;32]) -> (result:app.ApplicationExit) {
+    let start:w.ByteWriter = w.append(w.open(),[49,53,32,115,116,97,116,105,99,32,112,114,111,111,102,32,114,101,99,111,114,100,115,32,118,101,114,105,102,105,101,100,10,123,34,99,104,101,99,107,115,34,58,32,49,53,44,32,34,114,101,115,117,108,116,115,34,58,32,91]);
+    iterate i up_to 15 carrying out:w.ByteWriter = start {
+        let part:w.ByteWriter = w.append(w.append(out,[91,34]),owner(i));
+        let item:w.ByteWriter = w.append(w.append(part,[34,44,32,34]),status(i));
+        let line:w.ByteWriter = w.append(w.append(item,[34,44,32,34]),method(i));
+        if i == 14 {
+            let done:w.ByteWriter = w.append(w.append(w.append(line,[34,93,93,44,32,34,115,104,97,50,53,54,34,58,32,34]),hex.encode_digest_64(bin)),[34,125,10]);
+            if !done.ok { return app.failure([87],7); }
+            return app.success(w.finish(done));
+        }
+        next out = w.append(line,[34,93,44,32]);
+    }
+    return app.failure([87],7);
+}
+
+record Row {
+    name:[byte;up_to 16], state:[byte;up_to 8], rule:[byte;up_to 64],
+    fresh:bool, fallback:bool, fields:u64
+}
+fn blank() -> (result:Row) {
+    return Row {name:[],state:[],rule:[],fresh:false,fallback:false,fields:0};
+}
+fn valid(row:Row,i:u64) -> (result:bool) {
+    return row.fields == 31 && row.name == owner(i) && row.state == status(i)
+        && row.rule == method(i) && row.fresh == passed(i) && row.fallback != passed(i);
+}
+record State { used:[bool;15], count:u64, section:u64, key:u64, row:Row }
+fn initial() -> (result:State) {
+    return State {used:[false;15],count:0,section:0,key:0,row:blank()};
+}
+fn reject(s:State) -> (result:State) { return State {..s,section:3}; }
+fn accept(s:State) -> (result:State) {
+    iterate i over s.used carrying checked:bool = true {
+        if !s.used[i] && valid(s.row,i) {
+            return State {..s,used:replace(s.used,i,true),count:s.count+1,key:0,row:blank()};
+        }
+        next checked = checked;
+    }
+    return reject(s);
+}
+fn key(text:[byte;up_to 128]) -> (result:u64) {
+    if text == [115,117,98,106,101,99,116] { return 1; }
+    if text == [115,116,97,116,117,115] { return 2; }
+    if text == [109,101,116,104,111,100] { return 4; }
+    if text == [102,114,101,115,104,110,101,115,115] { return 8; }
+    if text == [102,97,108,108,98,97,99,107] { return 16; }
+    return 0;
+}
+fn subject(text:[byte;up_to 128]) -> (result:[byte;up_to 16]) {
+    let prefix:[byte;up_to 64] = [109,110,99,115,58,48,46,50,58,111,112,101,114,97,116,105,111,110,58,112,114,111,111,102,115,46,115,116,97,116,105,99,102,97,99,116,115,58,58];
+    if text.len <= prefix.len+2 { return []; }
+    if text[0..prefix.len] != prefix { return []; }
+    iterate j up_to 17 carrying checked:bool = true {
+        let end:u64 = prefix.len+j;
+        if end+2 >= text.len { return []; }
+        if text[end] == 58 && text[end+1] == 58 { return text[prefix.len..end]; }
+        next checked = checked;
+    }
+    return [];
+}
+fn value(s:State,kind:byte,text:[byte;up_to 128]) -> (result:State) {
+    if s.key == 0 { return s; }
+    if (s.key & s.row.fields) != 0 { return reject(s); }
+    let r:Row = Row {..s.row,fields:s.row.fields+s.key};
+    if s.key == 16 {
+        if kind != 6 && (kind != 2 || text.len == 0) { return reject(s); }
+        return State {..s,key:0,row:Row {..r,fallback:kind == 2}};
+    }
+    if kind != 2 { return reject(s); }
+    if s.key == 1 { return State {..s,key:0,row:Row {..r,name:subject(text)}}; }
+    if s.key == 2 && text.len <= 8 { return State {..s,key:0,row:Row {..r,state:text[0..text.len]}}; }
+    if s.key == 4 && text.len <= 64 { return State {..s,key:0,row:Row {..r,rule:text[0..text.len]}}; }
+    if s.key == 8 && (text == [99,117,114,114,101,110,116] || text == [117,110,107,110,111,119,110]) {
+        return State {..s,key:0,row:Row {..r,fresh:text == [99,117,114,114,101,110,116]}};
+    }
+    return reject(s);
+}
+
+// The CLI's ASCII schema uses unescaped keys. StrictCursor enforces syntax
+// and UTF-8. Only immediate members of the top-level obligations array count.
+fn step(s:State,t:json.Cursor,buf:Buffer) -> (result:State) {
+    let depth:byte = t.token_depth;
+    let k:byte = t.token_kind;
+    if depth == 0 {
+        if k != 7 && k != 9 { return reject(s); }
+        return s;
+    }
+    if depth == 1 {
+        if s.section == 1 {
+            if k != 10 { return reject(s); }
+            return State {..s,section:2};
+        }
+        if k == 1 {
+            if span(buf,t.string_start,t.string_end) != [111,98,108,105,103,97,116,105,111,110,115] { return s; }
+            if s.section != 0 { return reject(s); }
+            return State {..s,key:32};
+        }
+        if s.key == 32 {
+            if k != 8 { return reject(s); }
+            return State {..s,key:0,section:1};
+        }
+        return s;
+    }
+    if s.section != 1 { return s; }
+    if depth == 2 {
+        if k == 7 { return s; }
+        if k == 9 { return accept(s); }
+        return reject(s);
+    }
+    if depth != 3 { return s; }
+    if k == 1 { return State {..s,key:key(span(buf,t.string_start,t.string_end))}; }
+    if k == 2 { return value(s,k,span(buf,t.string_start,t.string_end)); }
+    return value(s,k,[]);
+}
+record Buffer {pages:[[byte;64];256],len:u64}
+fn span(buf:Buffer,start:u64,end:u64) -> (result:[byte;up_to 128]) {
+    if start > end || end > buf.len { return []; }
+    if end-start > 128 { return []; }
+    iterate i up_to 128 carrying bytes:[byte;128] = [0;128] {
+        if start+i >= end { return bytes[0..i]; }
+        next bytes = replace(bytes,i,buf.pages[(start+i)/64][(start+i)%64]);
+    }
+    return bytes;
+}
+record Scan { cursor:json.StrictCursor, state:State }
+fn verify(buf:Buffer) -> (result:bool) {
+    let init:Scan = Scan {cursor:json.strict_init(),state:initial()};
+    iterate page up_to 256 carrying outer:Scan = init {
+      iterate j up_to 64 carrying scan:Scan = outer {
+        let i:u64 = page*64+j;
+        if i >= buf.len { return complete(scan); }
+        let c:json.StrictCursor = json.strict_feed_byte(scan.cursor,buf.pages[page][j]);
+        if !c.cursor.valid || !c.syntax.valid || buf.pages[page][j] == 92 { return false; }
+        let s:State = consume(scan.state,c.cursor,buf);
+        if s.section == 3 { return false; }
+        next scan = Scan {cursor:c,state:s};
+      }
+      next outer = scan;
+    }
+    return complete(outer);
+}
+fn complete(scan:Scan) -> (result:bool) {
+    return scan.state.section == 2 && scan.state.count == 15 && json.strict_is_complete(scan.cursor);
+}
+fn consume(s:State,t:json.Cursor,buf:Buffer) -> (result:State) {
+    if !t.token_event { return s; }
+    return step(s,t,buf);
+}
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability fs_root capability binary
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+    effect host_read authorized_by binary
+{
+    let hash:[byte;up_to 4096] = host_read();
+    if ctx.argv_count != 0 || ctx.stdin.len != 0 || hash.len != 32 || fs_list_count() != 1 { return app.failure([65],2); }
+    let size:u64 = fs_entry_size_at(0);
+    if fs_entry_kind_at(0) != 0 || fs_entry_name_at(0) != [114,101,112,111,114,116] || size == 0 || size > 16384 { return app.failure([70],3); }
+    let empty:[byte;32] = [0;32];
+    let zero:[byte;64] = [0;64];
+    iterate i up_to 256 carrying data:[[byte;64];256] = [zero;256] {
+        let at:u64 = 64*i;
+        if at >= size { return result_for(Buffer {pages:data,len:size},copy_span(empty,0,hash,0,32)); }
+        let n:u64 = select(size-at<64,size-at,64);
+        let chunk:[byte;up_to 64] = fs_read_bytes_at(0,at,n);
+        if chunk.len != n { return app.failure([82],4); }
+        next data = replace(data,i,copy_span(data[i],0,chunk,0,n));
+    }
+    return result_for(Buffer {pages:data,len:size},copy_span(empty,0,hash,0,32));
+}
+fn result_for(input:Buffer,hash:[byte;32]) -> (result:app.ApplicationExit) {
+    if !verify(input) { return app.failure([115,116,97,116,105,99,32,112,114,111,111,102,32,109,105,115,109,97,116,99,104,10],5); }
+    return receipt(hash);
+}
