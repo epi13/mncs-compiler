@@ -165,7 +165,7 @@ MNCS test with the pinned test and standard libraries before publishing
 bin\mncs-gen10.exe and updating this user's PATH and MNCS library roots.
 It leaves other developer checkouts alone. Reopen the shell and restart
 long-running workers to pick up the installation. The compiler snapshot is
-`38cc391`. Use `--library "$env:MNCS_GEN10_LIBRARY"` for the terminal module.
+`3fd93f6`. Use `--library "$env:MNCS_GEN10_LIBRARY"` for the terminal module.
 The optional `-PrepareOnly` switch fetches and patches the pinned sources
 under the build directory without compiling, publishing or setting user
 variables. Repeating preparation restores the managed source paths from
@@ -189,7 +189,10 @@ from the index before building.
 git apply ../compiler/bootstrap/gen10/static-proofs.patch
 cargo test --locked -p mncs-model --lib static_proofs
 cargo build --locked -p mncs-cli
-python3 ../compiler/bootstrap/gen10/check_static_proofs.py target/debug/mncs
+mkdir -p proofs && target/debug/mncs obligations ../compiler/bootstrap/gen10/static_proofs.mncs > proofs/report
+target/debug/mncs run-app ../compiler/bootstrap/gen10/proof_gate.json --no-cache \
+  --library ../mncs-stdlib/library --step-budget 128000000 \
+  --grant-fs fs_root=proofs --grant-sha256 binary=target/debug/mncs </dev/null && rm -rf proofs
 python3 ../compiler/bootstrap/gen10/check_proof_joins.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_interval_cases.py target/debug/mncs
 python3 ../compiler/bootstrap/gen10/check_loop_bounds.py target/debug/mncs

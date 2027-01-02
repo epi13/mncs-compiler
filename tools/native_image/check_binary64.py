@@ -5,15 +5,33 @@ import argparse
 import json
 import math
 import operator
+import os
 import random
+import shutil
 import struct
 import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+RAW_SOURCE_APP = ROOT / "tools/raw_source/app.json"
 SOURCE = ROOT / "tests/fixtures/native_binary64.mncs"
 TARGET = "mncs:0.2:function:mncs.compiler.live.native_binary64::"
+
+
+def resolve_stdlib_library():
+    sibling = ROOT.parent / "mncs-stdlib" / "library"
+    if sibling.is_dir():
+        return sibling
+    stdlib_root = os.environ.get("MNCS_STDLIB_ROOT")
+    if stdlib_root:
+        candidate = Path(stdlib_root) / "library"
+        if candidate.is_dir():
+            return candidate
+    for entry in os.environ.get("MNCS_LIBRARY_PATH", "").split(os.pathsep):
+        if entry and Path(entry).is_dir():
+            return Path(entry)
+    return sibling
 
 
 def eager(a):
@@ -173,19 +191,46 @@ def check_diamond(root, emit, rows):
 
 
 def run(root, compiler, emitter, direct):
+    compiler_pin = None if direct else sha256(compiler.read_bytes()).hexdigest()
+    stdlib_library = None if direct else resolve_stdlib_library()
+    mncs_cli = None if direct else (shutil.which("mncs-gen10") or "mncs-gen10")
+
     def compile_case(name, source=SOURCE):
-        path = root / (name + ".image")
-        command = [compiler, TARGET+name, path, source]
-        if not direct:
-            command[:0] = [ROOT / "tools/compile_sources.sh", "--binary64"]
-        result = subprocess.run(command, capture_output=True, timeout=120,
-                                env={"PATH": ""} if direct else None)
-        if source == SOURCE and name not in CASES:
-            if result.returncode != 1 or path.exists() or (not direct and b"image refused" not in result.stderr):
-                raise ValueError((name, result))
-            return None
-        result.check_returncode()
-        return path.read_bytes()
+        if direct:
+            path = root / (name + ".image")
+            command = [compiler, TARGET+name, path, source]
+            result = subprocess.run(command, capture_output=True, timeout=120,
+                                    env={"PATH": ""})
+            if source == SOURCE and name not in CASES:
+                if result.returncode != 1 or path.exists():
+                    raise ValueError((name, result))
+                return None
+            result.check_returncode()
+            return path.read_bytes()
+        with tempfile.TemporaryDirectory(dir=root) as stage_dir:
+            stage = Path(stage_dir)
+            (stage / "00").write_bytes(source.read_bytes())
+            path = stage / "image"
+            command = [
+                mncs_cli, "run-app", str(RAW_SOURCE_APP),
+                "--library", str(ROOT / "src"),
+                "--library", str(stdlib_library),
+                "--step-budget", "128000000",
+                "--grant-fs", "fs_root=.",
+                "--grant-process", f"process_capability={compiler}",
+                "--grant-process", "link_file=/usr/bin/ln",
+                "--grant-sha256", f"producer={compiler}",
+                "--",
+                str(compiler), compiler_pin, "fp", TARGET + name, source.name,
+            ]
+            result = subprocess.run(command, cwd=stage, stdin=subprocess.DEVNULL,
+                                    capture_output=True, timeout=120)
+            if source == SOURCE and name not in CASES:
+                if result.returncode != 1 or path.exists() or b"image refused" not in result.stderr:
+                    raise ValueError((name, result))
+                return None
+            result.check_returncode()
+            return path.read_bytes()
 
     def emit(image, pin):
         req = root / "request"

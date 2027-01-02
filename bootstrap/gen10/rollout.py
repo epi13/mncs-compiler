@@ -19,6 +19,31 @@ from mncs_fabric.receipts import verify_execution_receipt
 
 HERE = Path(__file__).resolve().parent
 
+PROOF_GATE_LAUNCHER = """\
+import os, pathlib, shutil, subprocess, sys
+cli = shutil.which(sys.argv[1])
+if not cli:
+    raise SystemExit("Gen-10 missing from PATH")
+proofs = pathlib.Path("proofs")
+proofs.mkdir(exist_ok=True)
+report = subprocess.check_output([cli, "obligations", "static_proofs.mncs"], timeout=60)
+(proofs / "report").write_bytes(report)
+lib = os.environ.get("MNCS_LIBRARY_PATH")
+if not lib:
+    raise SystemExit("MNCS_LIBRARY_PATH missing")
+proc = subprocess.run(
+    [
+        cli, "run-app", "proof_gate.json", "--no-cache",
+        "--library", lib, "--step-budget", "128000000",
+        "--grant-fs", "fs_root=proofs",
+        "--grant-sha256", f"binary={cli}",
+    ],
+    stdin=subprocess.DEVNULL,
+    timeout=90,
+)
+raise SystemExit(proc.returncode)
+"""
+
 
 def require(ok, message):
     if not ok:
@@ -45,8 +70,9 @@ def probe(client, worker, evidence):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "bundle"
         root.mkdir()
-        for name in ("static_proofs.mncs", "check_static_proofs.py"):
+        for name in ("static_proofs.mncs", "proof_gate.mncs", "proof_gate.json"):
             shutil.copyfile(HERE / name, root / name)
+        (root / "run_proof_gate.py").write_text(PROOF_GATE_LAUNCHER, encoding="utf-8")
         archive = Path(tmp) / "checks.zip"
         manifest = build_manifest(root)
         build_bundle_archive(root, archive)
@@ -58,9 +84,9 @@ def probe(client, worker, evidence):
                 "candidate_identity": identity,
                 "evaluator_identity": None,
                 "artifact_manifest_identity": identity,
-                "argv": ["@python", "check_static_proofs.py", "mncs-gen10"],
+                "argv": ["@python", "run_proof_gate.py", "mncs-gen10"],
                 "working_directory": ".",
-                "timeout_seconds": 70,
+                "timeout_seconds": 120,
                 "output_limit_bytes": 16384,
                 "environment": {},
                 "required_capabilities": ["python", "tool:mncs-gen10"],

@@ -716,7 +716,7 @@ python3 -B tools/native_image/check_binary64.py --direct "$WORK/files" exports/f
 `STD` points at Stdlib's `library/std`. The [native raw transport](../raw_source/README.md) accepts binary64 inputs.
 The direct source transport accepts
 `"$WORK/files" TARGET NEW_IMAGE SOURCE...`. Omitting `--direct` selects
-the historical raw compiler and shell serializer for independent replay.
+the raw compiler via [tools/raw_source/app.json](../raw_source/README.md).
 The emitter request contains a little-endian u64 image length, the image,
 a little-endian u64 equal to 32 and the expected digest. Empty output means
 refusal. Use an independently trusted pin for admission. The regression
