@@ -8,7 +8,14 @@ record Page {after:bool,blocks:[Rows;up_to 1024]}
 fn definitions(g:r.Graph) -> (result:Page) {
     let groups:[reg.Definition;up_to 1024] = reg.definitions(g);
     let blank:Rows = Rows {chunks:[]};
-    if groups.len == 0 { return Page {after:true,blocks:[]}; }
+    // A scalar-only module has a name table but no C declarations.
+    // Recheck the registry on the empty path because definitions also
+    // returns an empty sequence on an invalid graph.
+    if groups.len == 0 {
+        if !reg.ready(g) { return Page {after:true,blocks:[]}; }
+        let t:reg.Registry = reg.registry(g);
+        return Page {after:!reg.valid(t) || t.count != 0,blocks:[]};
+    }
     iterate i over groups carrying rows:[Rows;1024] = [blank;1024] {
         if groups[i].lines.len == 0 { return Page {after:true,blocks:[]}; }
         next rows = replace(rows,i,Rows {chunks:groups[i].lines});

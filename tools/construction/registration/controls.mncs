@@ -1,6 +1,7 @@
 mncs 0.19;
 module mncs.compiler.registration_controls;
 use mncs.compiler.registration.v1 as reg;
+use mncs.compiler.raw_types.v1 as raw_types;
 use mncs.compiler.reader.v1 as r;
 use mncs.std.application.v1 as app;
 
@@ -18,9 +19,32 @@ fn fixture(last:byte) -> (result:r.Graph) {
     let ix:[byte;up_to 4096] = [10,0,0,0,28,0,0,0,37,0,0,0,60,0,0,0,72,0,0,0,92,0,0,0];
     return r.Graph {data:[r.Block {pages:[raw]}],index:[r.Block {pages:[ix]}]};
 }
+// Compact registration fixture with one bool input and no aggregate types.
+fn scalar_graph() -> (result:r.Graph) {
+    let data:[byte;up_to 4096] = [
+        123,34,110,111,100,101,115,34,58,91,123,34,83,34,58,34,102,117,
+        110,99,116,105,111,110,115,34,125,44,123,34,65,34,58,91,93,125,
+        44,123,34,83,34,58,34,115,99,104,101,109,97,95,118,101,114,115,
+        105,111,110,34,125,44,123,34,83,34,58,34,48,46,53,34,125,44,
+        123,34,83,34,58,34,98,108,111,99,107,115,34,125,44,123,34,83,
+        34,58,34,105,110,112,117,116,115,34,125,44,123,34,83,34,58,34,
+        111,117,116,112,117,116,115,34,125,44,123,34,83,34,58,34,116,121,
+        34,125,44,123,34,83,34,58,34,98,111,111,108,34,125,44,123,34,
+        79,34,58,91,91,55,44,56,93,93,125,44,123,34,65,34,58,91,
+        57,93,125,44,123,34,79,34,58,91,91,52,44,49,93,44,91,53,
+        44,49,48,93,44,91,54,44,49,93,93,125,44,123,34,65,34,58,
+        91,49,49,93,125,44,123,34,79,34,58,91,91,48,44,49,50,93,
+        44,91,50,44,51,93,93,125,93,44,34,114,111,111,116,34,58,49,
+        51,125];
+    let index:[byte;up_to 4096] = [10,0,0,0,28,0,0,0,37,0,0,0,60,0,0,0,72,0,0,0,87,0,0,0,102,0,0,0,118,0,0,0,129,0,0,0,142,0,0,0,156,0,0,0,166,0,0,0,193,0,0,0,204,0,0,0,225,0,0,0];
+    return r.Graph {data:[r.Block {pages:[data]}],index:[r.Block {pages:[index]}]};
+}
 fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
     if ctx.argv_count != 0 || ctx.stdin.len != 0 { return app.failure([65],1); }
     let g:r.Graph = fixture(52);
+    let page:raw_types.Page = raw_types.definitions(scalar_graph());
+    if page.after || page.blocks.len != 0 || !raw_types.definitions(g).after ||
+       !raw_types.definitions(fixture(51)).after { return app.failure([69],7); }
     if !reg.ready(g) || reg.root(g) != 4 || reg.ready(fixture(51)) { return app.failure([82],5); }
     if reg.get(g,4,[102,117,110,99,116,105,111,110,115]) != 1 ||
        reg.get(g,4,[102,117,110,99,116,105,111,110]) != 2000000 { return app.failure([75],6); }
