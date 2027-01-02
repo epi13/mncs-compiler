@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 78,
+  "revision": 79,
   "obligations": [
     {
       "identity": "mncs-compiler.roadmap",
@@ -8364,6 +8364,109 @@
         ],
         "execution_fields": [
           "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.bootstrap-sources-controls",
+      "title": "Native unified-diff patcher and pinned bootstrap source closure controls",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.bootstrap_sources::apply_delta_mem"
+      ],
+      "invalidation_dependencies": [
+        "tools/bootstrap_sources/patch.mncs",
+        "tools/bootstrap_sources/app.json",
+        "tools/bootstrap_sources/controls.mncs",
+        "tools/bootstrap_sources/controls.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/bootstrap_sources/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/bootstrap_sources/controls.json",
+          "--no-cache",
+          "--library",
+          "tools/bootstrap_sources/lib",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 120
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.promotion-readiness-controls",
+      "title": "Native promotion readiness policy evaluation controls",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.promotion_readiness::main"
+      ],
+      "invalidation_dependencies": [
+        "src/compiler/qualification_policy.mncs",
+        "tools/promotion_readiness/evaluate.mncs",
+        "tools/promotion_readiness/app.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/promotion_readiness/app.json -- --controls",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/promotion_readiness/app.json",
+          "--no-cache",
+          "--library",
+          "src",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000",
+          "--",
+          "--controls"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 120
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
           "executor_identity",
           "verifier_identity",
           "invalidation_identity"
