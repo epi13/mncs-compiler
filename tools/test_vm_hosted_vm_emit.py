@@ -690,15 +690,6 @@ def _load_vm_batch_decoded_streaming(batch_out_path: Path) -> tuple[dict, str | 
     return res, (captured_tid[-1] if captured_tid else None), wire_sha
 
 
-def _stream_json_sha256(obj) -> str:
-    """Compute canonical sorted compact JSON SHA-256 with O(1) extra memory."""
-    h = hashlib.sha256()
-    enc = json.JSONEncoder(sort_keys=True, separators=(",", ":"))
-    for chunk in enc.iterencode(obj):
-        h.update(chunk.encode("utf-8"))
-    return h.hexdigest()
-
-
 def _stream_write_json_sha256(obj, dest: Path) -> tuple[str, int]:
     """Stream canonical sorted compact JSON to `dest` and return (sha256, byte_len)."""
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1062,6 +1053,24 @@ def run_stage0_imported_app_oracle() -> dict:
         }
 
 
+def _project_generation_provenance(report, reused):
+    if not reused:
+        return {
+            "source": "current emitter probe",
+            "compiler_revision": report["compiler_revision"],
+            "probe_sha256": report["emitter_probe_sha256"],
+            "locked_stage0_oracle_is_separate": report["probe_binding"]["distinct_binaries"],
+            "probe_status": "returned",
+        }
+    # Never attach historical timings or a cache hit to a different binary.
+    receipt = ROOT / "evidence/self-host-stage1-project-hosted-emission-20261129.json"
+    if receipt.is_file():
+        prior = json.loads(receipt.read_bytes())["compiler_artifact_generation_provenance"]
+        if prior["artifact_sha256"] == report["compiler_artifact"]["artifact_sha256"]:
+            return prior
+    return {"source": "reused artifact without matching generation receipt"}
+
+
 def run_project_harness(
     *,
     page_bound: int = 4096,
@@ -1142,20 +1151,7 @@ def run_project_harness(
         "bootstrap_cache_dir": str(BATCH.single_emit.CACHE_DIR),
         "emitter_step_budget": emitter_step_budget,
         "vm1_step_budget": vm1_step_budget,
-        "compiler_artifact_generation_provenance": {
-            "source": "successful prior candidate-probe generation; artifact re-used from shared custody",
-            "language_revision": "6a9f15ae6c406bb3b9e54863bdd2b09e8d3d4462",
-            "probe_sha256": PROJECT_COMPILER_PROBE_SHA256,
-            "locked_stage0_oracle_is_separate": True,
-            "probe_status": "returned",
-            "probe_execution_ms": 504750,
-            "request_bytes": 5022850,
-            "response_bytes": 180458979,
-            "child_peak_rss_bytes": 8256913408,
-            "address_space_guard_bytes": 8589934592,
-            "bootstrap_cache_key": PROJECT_COMPILER_PROBE_CACHE_KEY,
-            "bootstrap_cache_hit": True,
-        },
+        "compiler_artifact_generation_provenance": {},
     }
     if total_pages > page_bound:
         report.update({"status": "outer_emitter_capacity_refused", "required_pages": total_pages})
@@ -1241,8 +1237,9 @@ def run_project_harness(
             "artifact_bytes": len(artifact1_bytes),
             "compiler_function_count": len(artifact1.get("callables", [])),
         }
-        report["compiler_artifact_generation_provenance"].update({
-            "compiler_revision": report["compiler_revision"],
+        provenance = _project_generation_provenance(report, reused_custody_artifact)
+        report["compiler_artifact_generation_provenance"] = provenance
+        provenance.update({
             "artifact_id": artifact1["artifact_id"],
             "artifact_sha256": report["compiler_artifact"]["artifact_sha256"],
             "artifact_bytes": report["compiler_artifact"]["artifact_bytes"],

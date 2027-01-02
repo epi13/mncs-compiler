@@ -1,22 +1,13 @@
 #!/usr/bin/env python3
-"""Phase 3 production parity harness for the machine-native MNCS CLI (mncs-cli).
+"""CLI corpora and differential checks for the Stage 2 family conformance driver.
 
-Compiles unchanged mncs-cli production modules (with their authoritative
-mncs-stdlib closure: mncs.std.text_view.v1 and mncs.std.application.v1),
-seals the emitted executable IR via native_vm_artifact, admits it in a fresh
-canonical mncs-vm, verifies deterministic emission and tampered-artifact
-refusal, and compares complete return values (including CommandExit,
-has_outcome, Outcome, ExitClass, exit_code, exact stdout/stderr bytes, and
-canonical type identities) against the independent locked Stage-0 oracle
-(6a3f6907).
+Compare complete return values, canonical type identities and output bytes
+against the locked Stage-0 oracle. The caller owns emission and admission.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
-import os
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -26,11 +17,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 import compiler_diagnosis  # noqa: E402
-import native_vm_artifact  # noqa: E402
 import run_family_campaign as fam  # noqa: E402
 import test_native_decl_vm_emit as decl_vm  # noqa: E402
 import test_native_vm_emit as single_emit  # noqa: E402
-import test_project as project  # noqa: E402
 import test_vm_hosted_vm_emit as hosted  # noqa: E402
 import vm_production_parity as vm_prod  # noqa: E402
 
@@ -273,197 +262,6 @@ def run_cli_dispatch_differential(
         "vm_peak_rss_bytes": vm_gen.peak_rss_bytes,
         "vm_elapsed_seconds": round(vm_gen.elapsed_s, 4),
         "cases": results,
-    }
-
-
-def _emit_cli_via_candidate_cranelift(
-    worktree_root: Path,
-    std_repo: Path,
-    srcs: list[tuple[str, Path, bytes]],
-    target_idx: int,
-    target_callable: str,
-    *,
-    max_pages: int = 128,
-) -> dict:
-    targs = [SEM.nat_arg(max_pages), SEM.nat_arg(1024)]
-    env = dict(os.environ)
-    env["MNCS_PROBE_BACKEND"] = "cranelift"
-    env.pop("MNCS_PROBE_COMPACT_RESPONSE", None)
-    env["MNCS_LIBRARY_PATH"] = f"{worktree_root / 'src'}:{std_repo / 'library'}"
-    env["MNCS_PROBE_MODULES"] = ""
-    env["MNCS_PROBE_LIBRARY_MODULES"] = decl_vm.EMITTER
-    env["MNCS_PROBE_EXECUTION_MODULES"] = decl_vm.EMITTER
-    env["MNCS_PROBE_GENERIC_SEEDS"] = json.dumps([
-        {"module": decl_vm.EMITTER, "function": "compile_and_emit_project_vm_callable", "type_arguments": targs}
-    ])
-    env["MNCS_PROBE_CACHE_DIR"] = str(single_emit.CACHE_DIR)
-    env["MNCS_PROBE_MAX_ADDRESS_SPACE_BYTES"] = str(single_emit.MAX_AS_BYTES)
-    env["MNCS_PROBE_TOOLCHAIN_IDENTITY_ROOT"] = str(worktree_root)
-
-    t0 = time.monotonic()
-    proc = subprocess.Popen(
-        [str(single_emit.STAGE0_ORACLE_PROBE_BIN)],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        text=True,
-        cwd=worktree_root,
-        env=env,
-    )
-    try:
-        args = hosted._build_project_args(srcs, target_idx, stride=1024) + [
-            hosted._semantic_id_wire_value(target_callable),
-        ]
-        req = {
-            "schema_version": "0.1",
-            "target": {"module": decl_vm.EMITTER, "function": "compile_and_emit_project_vm_callable"},
-            "arguments": args,
-            "type_arguments": targs,
-            "step_budget": 8_000_000,
-        }
-        assert proc.stdin is not None and proc.stdout is not None
-        proc.stdin.write(json.dumps(req) + "\n")
-        proc.stdin.flush()
-        reply = json.loads(proc.stdout.readline())
-        elapsed = time.monotonic() - t0
-        ok_status = reply.get("status") == "returned"
-        wire_sha = None
-        emitted = None
-        if ok_status:
-            ret_wire = reply["returned"][0]
-            wire_sha = hashlib.sha256(
-                json.dumps(ret_wire, sort_keys=True, separators=(",", ":")).encode("utf-8")
-            ).hexdigest()
-            emitted = SEM.decode(ret_wire)
-        return {
-            "outcome": "completed" if ok_status else str(reply.get("status")),
-            "elapsed_seconds": round(elapsed, 4),
-            "wire_sha256": wire_sha,
-            "emitted": emitted,
-        }
-    finally:
-        if proc.stdin is not None:
-            proc.stdin.close()
-        proc.wait(timeout=60)
-
-
-def run_cli_candidate_parity(
-    *,
-    worktree_root: Path,
-    custody_dir: Path,
-    token_tid: str,
-    check_determinism: bool = True,
-) -> dict:
-    """Compile and independently verify mncs.cli.app.v1::dispatch via corrected candidate."""
-    ws = fam.resolve_workspace_root(worktree_root)
-    cli_repo = fam.resolve_workspace_repository(ws, "mncs-cli")
-    std_repo = fam.resolve_workspace_repository(ws, "mncs-stdlib")
-    srcs = build_cli_closure_sources(ws)
-    target_callable = "mncs:0.2:function:mncs.cli.app.v1::dispatch"
-
-    lock = json.loads((BATCH.single_emit.MAIN_ROOT / "mncs-language.lock.json").read_text())
-    stage0_rev = lock["revision"]
-    emitter_sha = compiler_diagnosis.file_sha256(worktree_root / "src/compiler/vm_emit.mncs")
-    decl_sha = compiler_diagnosis.file_sha256(worktree_root / "src/compiler/decl.mncs")
-    ssa_sha = compiler_diagnosis.file_sha256(worktree_root / "src/compiler/ssa.mncs")
-    digests = [(sid, hashlib.sha256(raw).hexdigest()) for sid, _, raw in srcs]
-
-    run1 = _emit_cli_via_candidate_cranelift(worktree_root, std_repo, srcs, 7, target_callable)
-    emitted1 = run1["emitted"]
-    assert run1["outcome"] == "completed" and emitted1 and emitted1["ok"], (
-        run1["outcome"], BATCH._emit_detail_summary(emitted1) if emitted1 else None
-    )
-
-    art1 = native_vm_artifact.package_native_vm_artifact(
-        emitted1,
-        srcs[7][2],
-        allow_multi_module=True,
-        closure_source_digests=digests,
-        producer_entry=f"{decl_vm.EMITTER}::compile_and_emit_project_vm_callable<128,1024>",
-        ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context",
-        emitter_source_sha256=emitter_sha,
-        compiler_revision=BATCH.single_emit._git_head(worktree_root),
-        stage0_revision=stage0_rev,
-    )
-    custody_dir.mkdir(parents=True, exist_ok=True)
-    art_path = custody_dir / "cli_app_dispatch.artifact.json"
-    art_bytes1 = json.dumps(art1, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    art_path.write_bytes(art_bytes1)
-    art_sha1 = hashlib.sha256(art_bytes1).hexdigest()
-    admit = BATCH._admit_artifact(art_path)
-    tampered_refused = vm_prod._check_tampered_refusal(art_path)
-
-    diff = run_cli_dispatch_differential(
-        generated_artifact_path=art_path,
-        cli_repo=cli_repo,
-        std_repo=std_repo,
-        token_tid=token_tid,
-    )
-
-    det = None
-    if check_determinism:
-        run2 = _emit_cli_via_candidate_cranelift(worktree_root, std_repo, srcs, 7, target_callable)
-        emitted2 = run2["emitted"]
-        assert run2["outcome"] == "completed" and emitted2 and emitted2["ok"], run2["outcome"]
-        art2 = native_vm_artifact.package_native_vm_artifact(
-            emitted2,
-            srcs[7][2],
-            allow_multi_module=True,
-            closure_source_digests=digests,
-            producer_entry=f"{decl_vm.EMITTER}::compile_and_emit_project_vm_callable<128,1024>",
-            ssa_producer_entry="mncs.compiler.project.v1::compile_project_target_with_context",
-            emitter_source_sha256=emitter_sha,
-            compiler_revision=BATCH.single_emit._git_head(worktree_root),
-            stage0_revision=stage0_rev,
-        )
-        art_bytes2 = json.dumps(art2, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        det = {
-            "wire_equal": run1["wire_sha256"] == run2["wire_sha256"],
-            "sealed_bytes_equal": art_bytes1 == art_bytes2,
-            "run1_wire_sha256": run1["wire_sha256"],
-            "run2_wire_sha256": run2["wire_sha256"],
-            "run1_sealed_sha256": art_sha1,
-            "run2_sealed_sha256": hashlib.sha256(art_bytes2).hexdigest(),
-        }
-
-    return {
-        "target": "cli-dispatch",
-        "compiler_role": "corrected_source_candidate_emitter_not_verified_successor",
-        "callable": target_callable,
-        "compiler_source_hashes": {
-            "decl.mncs": decl_sha,
-            "ssa.mncs": ssa_sha,
-            "vm_emit.mncs": emitter_sha,
-        },
-        "sources": [
-            {
-                "source_id": sid,
-                "path": str(p),
-                "sha256": hashlib.sha256(raw).hexdigest(),
-                "bytes": len(raw),
-                "pages_1024": len(project.chunk(raw, 1024)),
-            }
-            for sid, p, raw in srcs
-        ],
-        "compiler_run": {
-            "outcome": run1["outcome"],
-            "elapsed_seconds": run1["elapsed_seconds"],
-            "wire_sha256": run1["wire_sha256"],
-            "function_count": emitted1["function_count"],
-            "record_type_count": emitted1["record_type_count"],
-            "finite_type_count": emitted1["finite_type_count"],
-            "block_count": emitted1["block_count"],
-            "instruction_count": emitted1["instruction_count"],
-        },
-        "generated_artifact": {
-            "path": str(art_path),
-            "artifact_id": art1["artifact_id"],
-            "artifact_sha256": art_sha1,
-            "artifact_bytes": len(art_bytes1),
-            "admitted": bool(admit["ok"]),
-            "tampered_refused": tampered_refused,
-        },
-        "determinism": det,
-        "differential": diff,
     }
 
 

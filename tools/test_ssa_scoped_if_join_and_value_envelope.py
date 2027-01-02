@@ -159,16 +159,6 @@ def _wire_flist_len(node) -> int:
     return count
 
 
-def _find_join_jump_block(fn_wire, target_block_id):
-    for blk in _walk_wire_flist(_wire_field(fn_wire, "blocks")):
-        term = _wire_field(blk, "terminator")["finite"]
-        if term["discriminant"] == 1:  # Jump
-            payload = {k: v for k, v in term["payload"]}
-            if payload["target"]["integer"]["value"] == target_block_id:
-                return blk, payload
-    return None, None
-
-
 def _id_list_duplicate_head(id_list_wire):
     dup = copy.deepcopy(id_list_wire)
     for idx, (k, _) in enumerate(dup["finite"]["payload"]):
