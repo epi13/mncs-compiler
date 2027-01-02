@@ -75,9 +75,11 @@ fn get(d:Doc,p:u64,k:[byte;up_to 64]) -> (result:u64) {
     if p >= d.data.len { return 0; }
     if d.data.pages[(p)/1024][(p)%1024] != 123 { return 0; }
     iterate i up_to 32 carrying q:u64 = p+1 {
-        if q >= d.end[(p)/1024][(p)%1024] || d.data.pages[(q)/1024][(q)%1024] != 34 { return 0; }
+        if q >= d.end[(p)/1024][(p)%1024] { return 0; }
+        if d.data.pages[(q)/1024][(q)%1024] != 34 { return 0; }
         let e:u64 = stop(d,q+1,34);
-        if e <= q || e+2 >= d.end[(p)/1024][(p)%1024] || d.data.pages[(e+1)/1024][(e+1)%1024] != 58 { return 0; }
+        if e <= q || e+2 >= d.end[(p)/1024][(p)%1024] { return 0; }
+        if d.data.pages[(e+1)/1024][(e+1)%1024] != 58 { return 0; }
         if e-q == k.len+1 && slice(d,q+1,e) == k { return e+2; }
         let jump:u64 = d.end[(e+2)/1024][(e+2)%1024];
         next q = select(jump != 0,jump+1,stop(d,e+2,44)+1);
@@ -466,9 +468,10 @@ fn iterations(o:s.Buffer,c:Scope,list:u64) -> (result:s.Buffer) {
 }
 
 fn module_name(id:[byte;up_to 512]) -> (result:[byte;up_to 512]) {
-    if id.len <= 19 || id[0..18] != [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58] { return []; }
+    if id.len <= 19 { return []; }
+    if id[0..18] != [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58] { return []; }
     iterate i over id carrying empty:[byte;up_to 512] = [] {
-        if i+1 >= id.len { return []; }
+        if i+2 >= id.len { return []; }
         if i > 18 && id[i] == 58 && id[i+1] == 58 { return id[18..i]; }
         next empty = empty;
     }
@@ -533,6 +536,8 @@ fn controls(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
     if slice(d,1023,1025) != [120,121] || val(d,1021,[120,121]) != 9 { return app.failure([80],4); }
     if module_name([109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,101,120,97,109,112,108,101,46,118,49,58,58,115,97,109,112,108,101]) != [101,120,97,109,112,108,101,46,118,49] { return app.failure([77],5); }
     if module_name([109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,101,120,97,109,112,108,101,46,118,49]).len != 0 { return app.failure([78],6); }
+    if module_name([]).len != 0 || module_name([109]).len != 0 { return app.failure([83],9); }
+    if module_name([109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,97,58,58]).len != 0 { return app.failure([83],10); }
     let a:s.Buffer = integer(io.empty(),ty.WireType {bits:64,inner_mode:0,inner_size:0,kind:3,mode:0,negative:false,size:0,valid:true},4,1,0);
     if a.n != 0 || a.data[0..a.used] != [123,34,73,110,116,101,103,101,114,67,111,109,112,97,114,101,34,58,123,34,111,112,101,114,97,110,100,95,116,121,112,101,34,58,123,34,98,105,116,115,34,58,54,52,44,34,115,105,103,110,101,100,34,58,102,97,108,115,101,125,44,34,112,114,101,100,105,99,97,116,101,34,58,34,101,113,34,125,125] { return app.failure([84],7); }
     let wrong:[byte;up_to 1024] = [121,34,58,57,93,125,10];
