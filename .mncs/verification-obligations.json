@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 77,
+  "revision": 78,
   "obligations": [
     {
       "identity": "mncs-compiler.roadmap",
@@ -1050,22 +1050,49 @@
         "mncs:0.2:function:mncs.compiler.image_reply.v1::finish"
       ],
       "invalidation_dependencies": [
-        "tools/offline_image/lib/compiler/image_reply.mncs", "tools/offline_image/controls.json",
-        "tools/offline_image/controls.mncs", "tools/offline_image/emit.mncs",
-        "tools/offline_image/emit.json", "tools/construction/entry/entry.mncs",
-        "src/compiler/project_wire.mncs", "src/compiler/artifact_digest.mncs", "mncs-language.lock.json"
+        "tools/offline_image/lib/compiler/image_reply.mncs",
+        "tools/offline_image/controls.json",
+        "tools/offline_image/controls.mncs",
+        "tools/offline_image/emit.mncs",
+        "tools/offline_image/emit.json",
+        "tools/construction/entry/entry.mncs",
+        "src/compiler/project_wire.mncs",
+        "src/compiler/artifact_digest.mncs",
+        "mncs-language.lock.json"
       ],
       "executor": {
-        "provider":"mncs-compiler","kind":"external_integration",
-        "entrypoint":"mncs-gen10 run-app tools/offline_image/controls.json",
-        "argv":["mncs-gen10","run-app","tools/offline_image/controls.json","--no-cache",
-          "--library","src","--library","../mncs-stdlib/library","--step-budget","128000000"],
-        "working_directory":".","timeout_seconds":300
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/offline_image/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/offline_image/controls.json",
+          "--no-cache",
+          "--library",
+          "src",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
       },
-      "evidence_identity":{
-        "subject_fields":["subject_identity","subject_fingerprint"],
-        "definition_fields":["obligation_identity","definition_identity"],
-        "execution_fields":["executor_identity","verifier_identity","invalidation_identity"]
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
       }
     },
     {
@@ -1080,22 +1107,47 @@
         "mncs:0.2:function:mncs.compiler.backend_resolution.v1::valid"
       ],
       "invalidation_dependencies": [
-        "src/compiler/backend_policy.mncs", "src/compiler/backend_resolution.mncs",
-        "src/compiler/backend_selection.mncs", "tools/verification/backend/verify.mncs",
-        "tools/verification/backend/app.json", "tools/verification/backend/expected.tsv",
-        "tools/backend_policy.py", "tools/test_backend_policy.py", "mncs-language.lock.json"
+        "src/compiler/backend_policy.mncs",
+        "src/compiler/backend_resolution.mncs",
+        "src/compiler/backend_selection.mncs",
+        "tools/verification/backend/verify.mncs",
+        "tools/verification/backend/app.json",
+        "tools/verification/backend/expected.tsv",
+        "mncs-language.lock.json"
       ],
       "executor": {
-        "provider": "mncs-compiler", "kind": "external_integration",
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
         "entrypoint": "mncs-gen10 run-app tools/verification/backend/app.json",
-        "argv": ["mncs-gen10","run-app","tools/verification/backend/app.json","--no-cache",
-          "--library","src","--library","../mncs-stdlib/library","--step-budget","8000000"],
-        "working_directory": ".", "timeout_seconds": 120
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/verification/backend/app.json",
+          "--no-cache",
+          "--library",
+          "src",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "8000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 120
       },
       "evidence_identity": {
-        "subject_fields": ["subject_identity","subject_fingerprint"],
-        "definition_fields": ["obligation_identity","definition_identity"],
-        "execution_fields": ["executor_identity","verifier_identity","invalidation_identity"]
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
       }
     },
     {
@@ -1111,24 +1163,53 @@
         "mncs:0.2:function:mncs.compiler.producer_stream.v1::succeeded"
       ],
       "invalidation_dependencies": [
-        "src/compiler/producer_stream.mncs", "src/compiler/artifact_stream.mncs",
-        "src/compiler/artifact_graph.mncs", "src/compiler/artifact_graph_input.mncs",
-        "src/compiler/artifact_string.mncs", "src/compiler/artifact_admission.mncs",
-        "src/compiler/artifact_decode.mncs", "src/compiler/artifact_order.mncs",
-        "tools/native_transport/result_control.json", "tools/native_transport/result_control.mncs",
-        "tools/native_transport/result.json", "tools/native_transport/result.mncs", "mncs-language.lock.json"
+        "src/compiler/producer_stream.mncs",
+        "src/compiler/artifact_stream.mncs",
+        "src/compiler/artifact_graph.mncs",
+        "src/compiler/artifact_graph_input.mncs",
+        "src/compiler/artifact_string.mncs",
+        "src/compiler/artifact_admission.mncs",
+        "src/compiler/artifact_decode.mncs",
+        "src/compiler/artifact_order.mncs",
+        "tools/native_transport/result_control.json",
+        "tools/native_transport/result_control.mncs",
+        "tools/native_transport/result.json",
+        "tools/native_transport/result.mncs",
+        "mncs-language.lock.json"
       ],
       "executor": {
-        "provider": "mncs-compiler", "kind": "external_integration",
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
         "entrypoint": "mncs-gen10 run-app tools/native_transport/result_control.json",
-        "argv": ["mncs-gen10","run-app","tools/native_transport/result_control.json","--no-cache",
-          "--library","src","--library","../mncs-stdlib/library","--step-budget","128000000"],
-        "working_directory": ".", "timeout_seconds": 300
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/native_transport/result_control.json",
+          "--no-cache",
+          "--library",
+          "src",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
       },
       "evidence_identity": {
-        "subject_fields": ["subject_identity","subject_fingerprint"],
-        "definition_fields": ["obligation_identity","definition_identity"],
-        "execution_fields": ["executor_identity","verifier_identity","invalidation_identity"]
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
       }
     },
     {
@@ -1138,17 +1219,50 @@
       "evidence_role": "canonical_regression",
       "lifecycle": "permanent",
       "scope": "repository_canonical",
-      "subjects": ["mncs:0.2:function:mncs.compiler.decl.v1::parse_unit", "mncs:0.2:function:mncs.compiler.decl.v1::parse_unit_signatures", "mncs:0.2:function:mncs.compiler.project.v1::parse_project_unit"],
-      "invalidation_dependencies": ["tests/provider_retention_tests.mncs", "src/compiler/decl.mncs", "src/compiler/decl_lex.mncs", "src/compiler/project.mncs", "src/compiler/parser.mncs", "src/compiler/lexer.mncs", "src/compiler/source.mncs"],
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.decl.v1::parse_unit",
+        "mncs:0.2:function:mncs.compiler.decl.v1::parse_unit_signatures",
+        "mncs:0.2:function:mncs.compiler.project.v1::parse_project_unit"
+      ],
+      "invalidation_dependencies": [
+        "tests/provider_retention_tests.mncs",
+        "src/compiler/decl.mncs",
+        "src/compiler/decl_lex.mncs",
+        "src/compiler/project.mncs",
+        "src/compiler/parser.mncs",
+        "src/compiler/lexer.mncs",
+        "src/compiler/source.mncs"
+      ],
       "executor": {
-        "provider": "mncs-test", "kind": "native_first_class_test", "entrypoint": "mncs-test run",
-        "source_paths": ["tests/provider_retention_tests.mncs"], "library_paths": ["src"],
-        "declaration_identities": ["*"], "verifier_identity": "mncs-test-runner/0.2.1"
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/provider_retention_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
       },
       "evidence_identity": {
-        "subject_fields": ["repository_fingerprint", "subject_fingerprint"],
-        "definition_fields": ["obligation_identity", "definition_identity"],
-        "execution_fields": ["test_case_identity", "executor_identity", "verifier_identity", "invalidation_identity"]
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
       }
     },
     {
@@ -1158,17 +1272,49 @@
       "evidence_role": "canonical_regression",
       "lifecycle": "permanent",
       "scope": "repository_canonical",
-      "subjects": ["mncs:0.2:function:mncs.compiler.artifact_graph_input.v1::admit"],
-      "invalidation_dependencies": ["tests/artifact_graph_input_tests.mncs", "src/compiler/artifact_graph_input.mncs", "src/compiler/artifact_graph_input.json", "src/compiler/artifact_string.mncs", "src/compiler/artifact_graph.mncs", "src/compiler/artifact_decode.mncs", "src/compiler/artifact_admission.mncs", "src/compiler/artifact_order.mncs"],
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.artifact_graph_input.v1::admit"
+      ],
+      "invalidation_dependencies": [
+        "tests/artifact_graph_input_tests.mncs",
+        "src/compiler/artifact_graph_input.mncs",
+        "src/compiler/artifact_graph_input.json",
+        "src/compiler/artifact_string.mncs",
+        "src/compiler/artifact_graph.mncs",
+        "src/compiler/artifact_decode.mncs",
+        "src/compiler/artifact_admission.mncs",
+        "src/compiler/artifact_order.mncs"
+      ],
       "executor": {
-        "provider": "mncs-test", "kind": "native_first_class_test", "entrypoint": "mncs-test run",
-        "source_paths": ["tests/artifact_graph_input_tests.mncs"], "library_paths": ["src"],
-        "declaration_identities": ["*"], "verifier_identity": "mncs-test-runner/0.2.1"
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/artifact_graph_input_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
       },
       "evidence_identity": {
-        "subject_fields": ["repository_fingerprint", "subject_fingerprint"],
-        "definition_fields": ["obligation_identity", "definition_identity"],
-        "execution_fields": ["test_case_identity", "executor_identity", "verifier_identity", "invalidation_identity"]
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
       }
     },
     {
@@ -1178,17 +1324,43 @@
       "evidence_role": "canonical_regression",
       "lifecycle": "permanent",
       "scope": "repository_canonical",
-      "subjects": ["mncs:0.2:function:mncs.compiler.artifact_string.v1::unescape"],
-      "invalidation_dependencies": ["tests/artifact_string_tests.mncs", "src/compiler/artifact_string.mncs"],
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.artifact_string.v1::unescape"
+      ],
+      "invalidation_dependencies": [
+        "tests/artifact_string_tests.mncs",
+        "src/compiler/artifact_string.mncs"
+      ],
       "executor": {
-        "provider": "mncs-test", "kind": "native_first_class_test", "entrypoint": "mncs-test run",
-        "source_paths": ["tests/artifact_string_tests.mncs"], "library_paths": ["src"],
-        "declaration_identities": ["*"], "verifier_identity": "mncs-test-runner/0.2.1"
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/artifact_string_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
       },
       "evidence_identity": {
-        "subject_fields": ["repository_fingerprint", "subject_fingerprint"],
-        "definition_fields": ["obligation_identity", "definition_identity"],
-        "execution_fields": ["test_case_identity", "executor_identity", "verifier_identity", "invalidation_identity"]
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
       }
     },
     {
@@ -1198,17 +1370,46 @@
       "evidence_role": "canonical_regression",
       "lifecycle": "permanent",
       "scope": "repository_canonical",
-      "subjects": ["mncs:0.2:function:mncs.compiler.parameter_projection.v1::project", "mncs:0.2:function:mncs.compiler.parameter_projection.v1::filter_row", "mncs:0.2:function:mncs.compiler.parameter_projection.v1::rewrite"],
-      "invalidation_dependencies": ["tests/parameter_projection_tests.mncs", "src/compiler/parameter_projection.mncs", "src/compiler/parameter_liveness.mncs"],
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.parameter_projection.v1::project",
+        "mncs:0.2:function:mncs.compiler.parameter_projection.v1::filter_row",
+        "mncs:0.2:function:mncs.compiler.parameter_projection.v1::rewrite"
+      ],
+      "invalidation_dependencies": [
+        "tests/parameter_projection_tests.mncs",
+        "src/compiler/parameter_projection.mncs",
+        "src/compiler/parameter_liveness.mncs"
+      ],
       "executor": {
-        "provider": "mncs-test", "kind": "native_first_class_test", "entrypoint": "mncs-test run",
-        "source_paths": ["tests/parameter_projection_tests.mncs"], "library_paths": ["src"],
-        "declaration_identities": ["*"], "verifier_identity": "mncs-test-runner/0.2.1"
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/parameter_projection_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
       },
       "evidence_identity": {
-        "subject_fields": ["repository_fingerprint", "subject_fingerprint"],
-        "definition_fields": ["obligation_identity", "definition_identity"],
-        "execution_fields": ["test_case_identity", "executor_identity", "verifier_identity", "invalidation_identity"]
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
       }
     },
     {
@@ -1218,17 +1419,46 @@
       "evidence_role": "canonical_regression",
       "lifecycle": "permanent",
       "scope": "repository_canonical",
-      "subjects": ["mncs:0.2:function:mncs.compiler.artifact_graph.v1::admit"],
-      "invalidation_dependencies": ["tests/artifact_graph_tests.mncs", "src/compiler/artifact_graph.mncs", "src/compiler/artifact_decode.mncs", "src/compiler/artifact_admission.mncs", "src/compiler/artifact_order.mncs"],
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.artifact_graph.v1::admit"
+      ],
+      "invalidation_dependencies": [
+        "tests/artifact_graph_tests.mncs",
+        "src/compiler/artifact_graph.mncs",
+        "src/compiler/artifact_decode.mncs",
+        "src/compiler/artifact_admission.mncs",
+        "src/compiler/artifact_order.mncs"
+      ],
       "executor": {
-        "provider": "mncs-test", "kind": "native_first_class_test", "entrypoint": "mncs-test run",
-        "source_paths": ["tests/artifact_graph_tests.mncs"], "library_paths": ["src"],
-        "declaration_identities": ["*"], "verifier_identity": "mncs-test-runner/0.2.1"
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/artifact_graph_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
       },
       "evidence_identity": {
-        "subject_fields": ["repository_fingerprint", "subject_fingerprint"],
-        "definition_fields": ["obligation_identity", "definition_identity"],
-        "execution_fields": ["test_case_identity", "executor_identity", "verifier_identity", "invalidation_identity"]
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
       }
     },
     {
@@ -1238,17 +1468,46 @@
       "evidence_role": "canonical_regression",
       "lifecycle": "permanent",
       "scope": "repository_canonical",
-      "subjects": ["mncs:0.2:function:mncs.compiler.backend_selection.v1::choose", "mncs:0.2:function:mncs.compiler.backend_selection.v1::main"],
-      "invalidation_dependencies": ["tests/backend_selection_tests.mncs", "src/compiler/backend_selection.mncs", "src/compiler/backend_selection.json", "src/compiler/backend_policy.mncs"],
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.backend_selection.v1::choose",
+        "mncs:0.2:function:mncs.compiler.backend_selection.v1::main"
+      ],
+      "invalidation_dependencies": [
+        "tests/backend_selection_tests.mncs",
+        "src/compiler/backend_selection.mncs",
+        "src/compiler/backend_selection.json",
+        "src/compiler/backend_policy.mncs"
+      ],
       "executor": {
-        "provider": "mncs-test", "kind": "native_first_class_test", "entrypoint": "mncs-test run",
-        "source_paths": ["tests/backend_selection_tests.mncs"], "library_paths": ["src"],
-        "declaration_identities": ["*"], "verifier_identity": "mncs-test-runner/0.2.1"
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/backend_selection_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
       },
       "evidence_identity": {
-        "subject_fields": ["repository_fingerprint", "subject_fingerprint"],
-        "definition_fields": ["obligation_identity", "definition_identity"],
-        "execution_fields": ["test_case_identity", "executor_identity", "verifier_identity", "invalidation_identity"]
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
       }
     },
     {
@@ -1258,17 +1517,45 @@
       "evidence_role": "canonical_regression",
       "lifecycle": "permanent",
       "scope": "repository_canonical",
-      "subjects": ["mncs:0.2:function:mncs.compiler.lexer.v1::next_token_global", "mncs:0.2:function:mncs.compiler.lexer.v1::lex_tokens_from"],
-      "invalidation_dependencies": ["tests/global_lexer_suite.mncs", "src/compiler/lexer.mncs", "src/compiler/source.mncs"],
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.lexer.v1::next_token_global",
+        "mncs:0.2:function:mncs.compiler.lexer.v1::lex_tokens_from"
+      ],
+      "invalidation_dependencies": [
+        "tests/global_lexer_suite.mncs",
+        "src/compiler/lexer.mncs",
+        "src/compiler/source.mncs"
+      ],
       "executor": {
-        "provider": "mncs-test", "kind": "native_first_class_test", "entrypoint": "mncs-test run",
-        "source_paths": ["tests/global_lexer_suite.mncs"], "library_paths": ["src"],
-        "declaration_identities": ["*"], "verifier_identity": "mncs-test-runner/0.2.1"
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/global_lexer_suite.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
       },
       "evidence_identity": {
-        "subject_fields": ["repository_fingerprint", "subject_fingerprint"],
-        "definition_fields": ["obligation_identity", "definition_identity"],
-        "execution_fields": ["test_case_identity", "executor_identity", "verifier_identity", "invalidation_identity"]
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
       }
     },
     {
@@ -1851,12 +2138,14 @@
     },
     {
       "identity": "mncs-compiler.pressure-reproductions",
-      "title": "Pinned Stage-0 pressure probes retain reference outcomes",
+      "title": "Pinned Stage-0 pressure probes retain reference outcomes in pure MNCS",
       "guarantee_domain": "compiler",
       "evidence_role": "pressure_reproducer",
-      "lifecycle": "reference_only",
+      "lifecycle": "permanent",
       "scope": "repository_canonical",
-      "subjects": [],
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.verify_pressure::main"
+      ],
       "invalidation_dependencies": [
         "mncs-language.lock.json",
         "pressure/repro/source-65.mncs",
@@ -1864,19 +2153,29 @@
         "pressure/repro/unbounded-scan.mncs",
         "pressure/repro/leading-comment-envelope.mncs",
         "tests/fixtures/token-sequence.mncs",
-        "tools/test_pressure.py",
-        "evidence/campaign-20260926-pressure-suite-results.json"
+        "tools/verification/pressure/app.json",
+        "tools/verification/pressure/verify.mncs"
       ],
       "executor": {
         "provider": "mncs-compiler",
         "kind": "external_integration",
-        "entrypoint": "python3 tools/test_pressure.py",
+        "entrypoint": "mncs-gen10 run-app tools/verification/pressure/app.json",
         "argv": [
-          "python3",
-          "tools/test_pressure.py"
+          "mncs-gen10",
+          "run-app",
+          "tools/verification/pressure/app.json",
+          "--no-cache",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000",
+          "--grant-process",
+          "compiler=mncs-gen10",
+          "--",
+          "mncs-gen10"
         ],
         "working_directory": ".",
-        "timeout_seconds": 900
+        "timeout_seconds": 300
       },
       "evidence_identity": {
         "subject_fields": [
@@ -1929,11 +2228,22 @@
         "kind": "external_integration",
         "entrypoint": "mncs-gen10 run-app tools/profile_surface/app.json",
         "argv": [
-          "mncs-gen10", "run-app", "tools/profile_surface/app.json", "--no-cache",
-          "--library", "src", "--library", "../mncs-stdlib/library",
-          "--step-budget", "128000000", "--grant-fs", "fs_root=tools/profile_surface/fixtures",
-          "--grant-process", "process_capability=tools/stage0-probe/target/release/mncs-compiler-stage0-probe",
-          "--", "tools/stage0-probe/target/release/mncs-compiler-stage0-probe"
+          "mncs-gen10",
+          "run-app",
+          "tools/profile_surface/app.json",
+          "--no-cache",
+          "--library",
+          "src",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000",
+          "--grant-fs",
+          "fs_root=tools/profile_surface/fixtures",
+          "--grant-process",
+          "process_capability=tools/stage0-probe/target/release/mncs-compiler-stage0-probe",
+          "--",
+          "tools/stage0-probe/target/release/mncs-compiler-stage0-probe"
         ],
         "working_directory": ".",
         "timeout_seconds": 900
@@ -2286,7 +2596,8 @@
         "src/compiler/kernel.mncs",
         "src/compiler/segment.mncs",
         "tests/fixtures/frontend.json",
-        "tools/backend_policy.py",
+        "src/compiler/backend_selection.mncs",
+        "src/compiler/backend_policy.mncs",
         "tools/test_frontend.py",
         "tools/test_vm_emit.py",
         "tools/test_vm_segment.py",
@@ -2347,7 +2658,8 @@
         "src/compiler/kernel.mncs",
         "src/compiler/segment.mncs",
         "tests/fixtures/frontend.json",
-        "tools/backend_policy.py",
+        "src/compiler/backend_selection.mncs",
+        "src/compiler/backend_policy.mncs",
         "tools/test_frontend.py",
         "tools/test_vm_emit.py",
         "tools/test_vm_segment.py",
@@ -2409,7 +2721,8 @@
         "src/compiler/kernel.mncs",
         "src/compiler/segment.mncs",
         "tests/fixtures/frontend.json",
-        "tools/backend_policy.py",
+        "src/compiler/backend_selection.mncs",
+        "src/compiler/backend_policy.mncs",
         "tools/test_frontend.py",
         "tools/test_vm_emit.py",
         "tools/test_vm_segment.py",
@@ -2472,7 +2785,8 @@
         "src/compiler/lexer.mncs",
         "src/compiler/segment.mncs",
         "src/compiler/token-kinds.json",
-        "tools/backend_policy.py",
+        "src/compiler/backend_selection.mncs",
+        "src/compiler/backend_policy.mncs",
         "tools/test_segment.py",
         "tools/test_vm_segment.py",
         "tools/test_vm_emit.py",
@@ -3164,7 +3478,8 @@
         ".mncs/verification-obligations.json",
         "mncs-language.lock.json",
         "src/compiler/source.mncs",
-        "tools/backend_policy.py",
+        "src/compiler/backend_selection.mncs",
+        "src/compiler/backend_policy.mncs",
         "tools/test_cp0001.py",
         "tools/test_vm_emit.py",
         "tools/test_vm_segment.py",
@@ -3223,7 +3538,8 @@
         ".mncs/verification-obligations.json",
         "mncs-language.lock.json",
         "src/compiler/source.mncs",
-        "tools/backend_policy.py",
+        "src/compiler/backend_selection.mncs",
+        "src/compiler/backend_policy.mncs",
         "tools/test_cp0001.py",
         "tools/test_vm_emit.py",
         "tools/test_vm_segment.py",
@@ -3349,7 +3665,8 @@
         "tools/test_project_diagnostic_locations.py",
         "tools/test_project.py",
         "tools/probe_paths.py",
-        "tools/backend_policy.py",
+        "src/compiler/backend_selection.mncs",
+        "src/compiler/backend_policy.mncs",
         "tools/stage0-probe/src/main.rs",
         "tools/stage0-probe/Cargo.toml",
         "tools/stage0-probe/Cargo.lock"
@@ -3464,7 +3781,8 @@
         ".mncs/verification-obligations.json",
         "mncs-language.lock.json",
         "src/compiler/source.mncs",
-        "tools/backend_policy.py",
+        "src/compiler/backend_selection.mncs",
+        "src/compiler/backend_policy.mncs",
         "tools/test_cp0001.py",
         "tools/test_vm_emit.py",
         "tools/test_vm_segment.py",
@@ -3487,52 +3805,6 @@
         ],
         "ephemeral_roots": [
           ".build"
-        ]
-      },
-      "evidence_identity": {
-        "subject_fields": [
-          "subject_identity",
-          "subject_fingerprint"
-        ],
-        "definition_fields": [
-          "obligation_identity",
-          "definition_identity"
-        ],
-        "execution_fields": [
-          "executor_identity",
-          "verifier_identity",
-          "invalidation_identity"
-        ]
-      }
-    },
-    {
-      "identity": "mncs-compiler.backend-policy-native",
-      "title": "MNCS native backend policy matches independent suite expectations",
-      "guarantee_domain": "compiler",
-      "evidence_role": "differential_oracle",
-      "lifecycle": "permanent",
-      "scope": "repository_canonical",
-      "subjects": [
-        "mncs:0.2:function:mncs.compiler.backend_policy.v1::resolve",
-        "mncs:0.2:function:mncs.compiler.backend_policy.v1::catalogue"
-      ],
-      "invalidation_dependencies": [
-        "src/compiler/backend_policy.mncs",
-        "tools/backend_policy.py",
-        "tools/test_backend_policy.py"
-      ],
-      "executor": {
-        "provider": "mncs-compiler",
-        "kind": "external_integration",
-        "entrypoint": "python3 tools/test_backend_policy.py",
-        "argv": [
-          "python3",
-          "tools/test_backend_policy.py"
-        ],
-        "working_directory": ".",
-        "timeout_seconds": 60,
-        "effects": [
-          "verify"
         ]
       },
       "evidence_identity": {
@@ -5315,6 +5587,2766 @@
         ],
         "library_paths": [
           "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.differential-evidence-native",
+      "title": "Native differential evidence aggregation and fail-closed verdict checks",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.differential_evidence.v1::summarize"
+      ],
+      "invalidation_dependencies": [
+        "tests/differential_evidence_tests.mncs",
+        "tools/verification/differential/lib/compiler/differential_evidence.mncs",
+        "tools/verification/differential/summarize.mncs",
+        "tools/verification/differential/app.json"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/differential_evidence_tests.mncs"
+        ],
+        "library_paths": [
+          "src",
+          "tools/verification/differential/lib"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.artifact-admission-tests-native",
+      "title": "Native first-class suite tests/artifact_admission_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/artifact_admission_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/artifact_admission_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.artifact-compact-tests-native",
+      "title": "Native first-class suite tests/artifact_compact_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/artifact_compact_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/artifact_compact_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.artifact-dag-tests-native",
+      "title": "Native first-class suite tests/artifact_dag_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/artifact_dag_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/artifact_dag_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.artifact-decode-tests-native",
+      "title": "Native first-class suite tests/artifact_decode_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/artifact_decode_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/artifact_decode_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.artifact-digest-tests-native",
+      "title": "Native first-class suite tests/artifact_digest_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/artifact_digest_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/artifact_digest_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.artifact-identity-tests-native",
+      "title": "Native first-class suite tests/artifact_identity_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/artifact_identity_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/artifact_identity_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.artifact-instruction-tests-native",
+      "title": "Native first-class suite tests/artifact_instruction_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/artifact_instruction_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/artifact_instruction_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.artifact-json-tests-native",
+      "title": "Native first-class suite tests/artifact_json_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/artifact_json_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/artifact_json_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.artifact-layout-tests-native",
+      "title": "Native first-class suite tests/artifact_layout_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/artifact_layout_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/artifact_layout_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.artifact-order-tests-native",
+      "title": "Native first-class suite tests/artifact_order_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/artifact_order_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/artifact_order_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.artifact-schema-tests-native",
+      "title": "Native first-class suite tests/artifact_schema_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/artifact_schema_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/artifact_schema_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.artifact-symbol-tests-native",
+      "title": "Native first-class suite tests/artifact_symbol_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/artifact_symbol_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/artifact_symbol_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.artifact-walk-tests-native",
+      "title": "Native first-class suite tests/artifact_walk_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/artifact_walk_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/artifact_walk_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-argument-walk-tests-native",
+      "title": "Native first-class suite tests/c11_argument_walk_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_argument_walk_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_argument_walk_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-arguments-tests-native",
+      "title": "Native first-class suite tests/c11_arguments_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_arguments_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_arguments_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-backend-policy-tests-native",
+      "title": "Native first-class suite tests/c11_backend_policy_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_backend_policy_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_backend_policy_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-body-tests-native",
+      "title": "Native first-class suite tests/c11_body_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_body_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_body_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-codec-tests-native",
+      "title": "Native first-class suite tests/c11_codec_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_codec_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_codec_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-codec-visit-tests-native",
+      "title": "Native first-class suite tests/c11_codec_visit_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_codec_visit_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_codec_visit_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-codec-walk-tests-native",
+      "title": "Native first-class suite tests/c11_codec_walk_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_codec_walk_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_codec_walk_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-constant-tests-native",
+      "title": "Native first-class suite tests/c11_constant_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_constant_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_constant_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-conversions-tests-native",
+      "title": "Native first-class suite tests/c11_conversions_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_conversions_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_conversions_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-cycles-tests-native",
+      "title": "Native first-class suite tests/c11_cycles_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_cycles_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_cycles_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-declaration-tests-native",
+      "title": "Native first-class suite tests/c11_declaration_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_declaration_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_declaration_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-driver-tests-native",
+      "title": "Native first-class suite tests/c11_driver_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_driver_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_driver_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-flow-tests-native",
+      "title": "Native first-class suite tests/c11_flow_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_flow_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_flow_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-frame-tests-native",
+      "title": "Native first-class suite tests/c11_frame_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_frame_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_frame_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-integer-tests-native",
+      "title": "Native first-class suite tests/c11_integer_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_integer_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_integer_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-register-tests-native",
+      "title": "Native first-class suite tests/c11_register_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_register_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_register_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-render-tests-native",
+      "title": "Native first-class suite tests/c11_render_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_render_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_render_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-runtime-tests-native",
+      "title": "Native first-class suite tests/c11_runtime_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_runtime_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_runtime_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-scalar-tests-native",
+      "title": "Native first-class suite tests/c11_scalar_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_scalar_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_scalar_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-schedule-tests-native",
+      "title": "Native first-class suite tests/c11_schedule_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_schedule_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_schedule_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-schema-tests-native",
+      "title": "Native first-class suite tests/c11_schema_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_schema_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_schema_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-transfer-tests-native",
+      "title": "Native first-class suite tests/c11_transfer_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_transfer_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_transfer_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-types-tests-native",
+      "title": "Native first-class suite tests/c11_types_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_types_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_types_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-values-tests-native",
+      "title": "Native first-class suite tests/c11_values_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_values_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_values_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.c11-wire-tests-native",
+      "title": "Native first-class suite tests/c11_wire_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/c11_wire_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/c11_wire_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.convergence-inventory-tests-native",
+      "title": "Native first-class suite tests/convergence_inventory_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/convergence_inventory_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/convergence_inventory_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.function-span-tests-native",
+      "title": "Native first-class suite tests/function_span_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/function_span_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/function_span_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gen10-atlas-native",
+      "title": "Native first-class suite tests/gen10_atlas.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/gen10_atlas.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/gen10_atlas.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gen10-bounded-views-native",
+      "title": "Native first-class suite tests/gen10_bounded_views.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/gen10_bounded_views.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/gen10_bounded_views.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gen10-byte-comparison-native",
+      "title": "Native first-class suite tests/gen10_byte_comparison.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/gen10_byte_comparison.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/gen10_byte_comparison.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gen10-elf64-leaf-native",
+      "title": "Native first-class suite tests/gen10_elf64_leaf.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/gen10_elf64_leaf.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/gen10_elf64_leaf.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gen10-file-slots-native",
+      "title": "Native first-class suite tests/gen10_file_slots.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/gen10_file_slots.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/gen10_file_slots.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gen10-indexed-binding-native",
+      "title": "Native first-class suite tests/gen10_indexed_binding.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/gen10_indexed_binding.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/gen10_indexed_binding.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gen10-indexed-image-native",
+      "title": "Native first-class suite tests/gen10_indexed_image.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/gen10_indexed_image.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/gen10_indexed_image.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gen10-iteration-join-native",
+      "title": "Native first-class suite tests/gen10_iteration_join.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/gen10_iteration_join.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/gen10_iteration_join.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gen10-nested-rows-native",
+      "title": "Native first-class suite tests/gen10_nested_rows.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/gen10_nested_rows.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/gen10_nested_rows.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gen10-process-contracts-native",
+      "title": "Native first-class suite tests/gen10_process_contracts.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/gen10_process_contracts.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/gen10_process_contracts.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gen10-repeat-native",
+      "title": "Native first-class suite tests/gen10_repeat.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/gen10_repeat.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/gen10_repeat.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gen10-view-consumers-native",
+      "title": "Native first-class suite tests/gen10_view_consumers.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/gen10_view_consumers.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/gen10_view_consumers.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gpu-fold-tests-native",
+      "title": "Native first-class suite tests/gpu_fold_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/gpu_fold_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/gpu_fold_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gpu-ieee-tests-native",
+      "title": "Native first-class suite tests/gpu_ieee_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/gpu_ieee_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/gpu_ieee_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gpu-map-tests-native",
+      "title": "Native first-class suite tests/gpu_map_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/gpu_map_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/gpu_map_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.native-linux-elf-tests-native",
+      "title": "Native first-class suite tests/native/linux_elf_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/native/linux_elf_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/native/linux_elf_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.project-wire-tests-native",
+      "title": "Native first-class suite tests/project_wire_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/project_wire_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/project_wire_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.provider-product-tests-native",
+      "title": "Native first-class suite tests/provider_product_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/provider_product_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/provider_product_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.scalar-ops-tests-native",
+      "title": "Native first-class suite tests/scalar_ops_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/scalar_ops_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/scalar_ops_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.source-inventory-tests-native",
+      "title": "Native first-class suite tests/source_inventory_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/source_inventory_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/source_inventory_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.source-map-tests-native",
+      "title": "Native first-class suite tests/source_map_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/source_map_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/source_map_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.specialization-tests-native",
+      "title": "Native first-class suite tests/specialization_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/specialization_tests.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/specialization_tests.mncs"
+        ],
+        "library_paths": [
+          "src"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gen10-stream-tests-native",
+      "title": "Native first-class suite tests/gen10_stream_tests.mncs",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [],
+      "invalidation_dependencies": [
+        "tests/gen10_stream_tests.mncs",
+        "tests/fixtures/compiler/stream_frames.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/gen10_stream_tests.mncs"
+        ],
+        "library_paths": [
+          "src",
+          "tests/fixtures"
         ],
         "declaration_identities": [
           "*"
