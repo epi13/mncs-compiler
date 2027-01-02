@@ -226,10 +226,10 @@ jobs:
           python ../compiler/bootstrap/gen10/check_chain.py target/debug/mncs.exe crossing
       - name: Check typed application input and paged output
         working-directory: bootstrap
+        shell: bash
         run: |
           cargo test --locked -p mncs-cli --bin mncs application_stdin_tests
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python ../compiler/bootstrap/gen10/check_application_stdin.py target/debug/mncs.exe ../mncs-stdlib/library
+          bash ../compiler/bootstrap/gen10/inputs/capture.sh target/debug/mncs.exe ../mncs-stdlib/library application
       - name: Publish the specialist G2 record twice
         working-directory: lineage
         run: python ../compiler/bootstrap/gen10/verify.py ../bootstrap/target/debug/mncs.exe

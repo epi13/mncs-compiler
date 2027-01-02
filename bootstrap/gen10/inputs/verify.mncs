@@ -1,0 +1,89 @@
+mncs 0.19;
+module mncs.compiler.input_verify;
+use mncs.std.application.v1 as app;
+
+fn contains(file: u64, size: u64, message: [byte;up_to 64]) -> (result: bool)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    iterate i up_to 1024 carrying ok: bool = false {
+        if i + message.len > size { return false; }
+        if fs_read_bytes_at(file,i,message.len) == message { return true; }
+        next ok = ok;
+    }
+    return false;
+}
+
+fn diagnostic(file: u64, size: u64, process: bool, i: u64) -> (result: bool)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    if process && i == 0 { return contains(file,size,[109,105,115,115,105,110,103,32,101,120,112,108,105,99,105,116,32,103,114,97,110,116,115,32,102,111,114,58,32,99,111,112,105,101,114]); }
+    if i == 1 { return contains(file,size,[115,116,100,105,110,32,101,120,99,101,101,100,115,32,116,104,101,32,49,48,50,52,45,98,121,116,101,32,98,111,117,110,100]); }
+    if i == 4 { return contains(file,size,[115,116,100,105,110,32,101,120,99,101,101,100,115,32,116,104,101,32,52,48,57,54,45,98,121,116,101,32,98,111,117,110,100]); }
+    if i == 6 { return contains(file,size,[115,116,100,105,110,32,101,120,99,101,101,100,115,32,116,104,101,32,48,45,98,121,116,101,32,98,111,117,110,100]); }
+    return contains(file,size,[100,101,115,99,114,105,112,116,111,114]) || contains(file,size,[115,116,100,105,110,95,108,105,109,105,116]);
+}
+
+// Chunked echo must be packet, binary marker, then the same packet again.
+fn echo(file: u64, size: u64, length: u64, chunks: bool) -> (result: bool)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    if size != select(chunks,length*2+3,length) { return false; }
+    let marker: [byte;3] = [255,0,13];
+    iterate block up_to 129 carrying ok: bool = true {
+        let start: u64 = block*64;
+        if start >= size { return true; }
+        let n: u64 = select(size-start < 64,size-start,64);
+        let data: [byte;up_to 64] = fs_read_bytes_at(file,start,n);
+        if data.len != n { return false; }
+        iterate j over data carrying valid: bool = true {
+            let k: u64 = start+j;
+            if k < length {
+                if (data[j] as u64) != k % 256 { return false; }
+            } else {
+                let offset: u64 = k-length;
+                if offset < 3 {
+                    if data[j] != marker[offset] { return false; }
+                } else {
+                    if (data[j] as u64) != (offset-3) % 256 { return false; }
+                }
+            }
+            next valid = valid;
+        }
+        next ok = ok;
+    }
+    return true;
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    if ctx.argv_count != 1 { return app.failure([65],2); }
+    let process: bool = ctx.argv[0] == [112,114,111,99,101,115,115];
+    if !process && ctx.argv[0] != [97,112,112,108,105,99,97,116,105,111,110] { return app.failure([65],2); }
+    let count: u64 = select(process,5,9);
+    if fs_list_count() != count*2 { return app.failure([70],3); }
+    let lengths: [u64;9] = [1024,1025,1025,4096,4097,0,1,1,1];
+    iterate i up_to 9 carrying ok: bool = true {
+        if i >= count { return app.success([79,75,10]); }
+        let err: u64 = i*2;
+        let out: u64 = err+1;
+        let id: byte = (48+i) as byte;
+        let accepted: bool = select(process,i > 0 && i < 4,i == 0 || i == 2 || i == 3 || i == 5);
+        let status: byte = select(accepted,48,50);
+        let name: [byte;up_to 64] = fs_entry_name_at(out);
+        if fs_entry_kind_at(err) != 0 || fs_entry_kind_at(out) != 0
+            || fs_entry_name_at(err) != [id,46,101,114,114] || name != [id,46,111,117,116,46,status] {
+            return app.failure(name,4);
+        }
+        let errors: u64 = fs_entry_size_at(err);
+        let size: u64 = fs_entry_size_at(out);
+        if accepted {
+            let length: u64 = select(process && i < 3,1158,lengths[i]);
+            if errors != 0 || !echo(out,size,length,process && i >= 2) { return app.failure(name,5); }
+        } else {
+            if size != 0 || !diagnostic(err,errors,process,i) { return app.failure(name,6); }
+        }
+        next ok = ok;
+    }
+    return app.success([79,75,10]);
+}

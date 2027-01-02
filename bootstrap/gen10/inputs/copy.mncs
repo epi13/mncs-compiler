@@ -1,0 +1,18 @@
+mncs 0.19;
+module mncs.compiler.bootstrap.copy;
+use mncs.std.application.v1 as app;
+record ApplicationContext {
+    application_identity: [byte;32],
+    argv: [[byte; up_to 1024]; up_to 256],
+    argv_count: u64,
+    environment: [app.EnvironmentEntry; up_to 256],
+    environment_count: u64,
+    current_dir: [byte; up_to 1024],
+    stdin: [byte; up_to 4096]
+}
+record PagedApplicationExit {
+    exit_code: i64, stderr: [byte; up_to 1024], stdout: [[byte; up_to 4096]; up_to 1]
+}
+fn main(ctx: ApplicationContext) -> (result: PagedApplicationExit) {
+    return PagedApplicationExit { exit_code: 0, stderr: [], stdout: [ctx.stdin] };
+}

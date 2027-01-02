@@ -143,7 +143,7 @@ git apply --cached ../compiler/bootstrap/gen10/application-stdin.patch
 git show :crates/mncs-cli/src/main.rs > crates/mncs-cli/src/main.rs
 cargo test --locked -p mncs-cli --bin mncs application_stdin_tests
 cargo build --locked --release -p mncs-cli
-python3 ../compiler/bootstrap/gen10/check_application_stdin.py target/release/mncs ../mncs-stdlib/library
+bash ../compiler/bootstrap/gen10/inputs/capture.sh target/release/mncs ../mncs-stdlib/library application
 ```
 
 An application descriptor can select an integer `stdin_limit` from 0
@@ -1464,7 +1464,7 @@ the following from the compiler checkout on Linux with a user systemd
 session and cgroup v2.
 
 ```sh
-python3 bootstrap/gen10/check_process_input.py /path/to/mncs ../mncs-stdlib/library
+bash bootstrap/gen10/inputs/capture.sh /path/to/mncs ../mncs-stdlib/library process
 ```
 
 [The MNCS entry](process_input.mncs) takes a 4096-byte application input

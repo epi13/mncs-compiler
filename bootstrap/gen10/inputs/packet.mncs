@@ -1,0 +1,14 @@
+mncs 0.19;
+module mncs.compiler.input_packet;
+use mncs.std.application.v1 as app;
+
+record PagedApplicationExit {
+    exit_code: i64, stderr: [byte; up_to 1024], stdout: [[byte; up_to 1024]; up_to 5]
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: PagedApplicationExit) {
+    iterate i up_to 1024 carrying page: [byte;1024] = [0;1024] {
+        next page = replace(page,i,(i % 256) as byte);
+    }
+    return PagedApplicationExit { exit_code: 0, stderr: [], stdout: [page,page,page,page,[0]] };
+}
