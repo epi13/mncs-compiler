@@ -121,7 +121,8 @@ jobs:
         run: cargo build --locked -p mncs-cli
       - name: Sync staged and published files on creation and replacement
         working-directory: bootstrap
-        run: python ../compiler/bootstrap/gen10/check_file_sync.py target/debug/mncs.exe
+        shell: bash
+        run: bash ../compiler/bootstrap/gen10/barriers/capture.sh target/debug/mncs.exe ../mncs-stdlib/library
       - name: Exercise run-app raw console input, output and trap restoration
         working-directory: bootstrap
         timeout-minutes: 6

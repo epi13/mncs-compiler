@@ -1,0 +1,85 @@
+mncs 0.19;
+module mncs.compiler.input_barriers;
+use mncs.std.application.v1 as app;
+use mncs.std.json_cursor.v1 as json;
+
+record ApplicationContext {
+    application_identity: [byte;32],
+    argv: [[byte; up_to 1024]; up_to 256],
+    argv_count: u64,
+    environment: [app.EnvironmentEntry; up_to 256],
+    environment_count: u64,
+    current_dir: [byte; up_to 1024],
+    stdin: [byte; up_to 4096]
+}
+
+record State {
+    cursor: json.StrictCursor, field: u64, scope: u64, row: u64, target: bool, receipt: bool
+}
+
+// Match the ordered create, sync, rename, sync effects in call.effects.
+fn matches(input: [byte;up_to 4096], t: json.Cursor, row: u64, field: u64) -> (result: bool) {
+    let start: u64 = t.token_start+1;
+    let end: u64 = t.token_end-1;
+    if field == 3 {
+        if row == 0 { return input[start..end] == [102,105,108,101,95,99,114,101,97,116,101]; }
+        if row == 2 { return input[start..end] == [101,110,116,114,121,95,114,101,110,97,109,101]; }
+        return input[start..end] == [102,105,108,101,95,115,121,110,99];
+    }
+    if row == 0 || row == 2 { return true; }
+    let expected: [byte;up_to 64] = select(row == 1,[111,112,58,102,115,95,115,121,110,99,95,97,116,32,112,97,116,104,58,119,114,105,116,101,46,116,109,112,32],[111,112,58,102,115,95,115,121,110,99,95,97,116,32,112,97,116,104,58,110,111,116,101,46,116,120,116,32]);
+    iterate i up_to 1024 carrying found: bool = false {
+        let stop: u64 = start+i+expected.len;
+        if stop > end { return false; }
+        if input[start+i..stop] == expected { return true; }
+        next found = found;
+    }
+    return false;
+}
+
+fn key(t: json.Cursor, scope: u64) -> (result: u64) {
+    if t.key_length > 32 { return 0; }
+    let name: [byte;up_to 32] = t.key[0..t.key_length];
+    if scope == 0 && t.token_depth == 1 && name == [99,97,108,108] { return 1; }
+    if scope == 1 && t.token_depth == 2 && name == [101,102,102,101,99,116,115] { return 2; }
+    if scope == 2 && t.token_depth == 4 {
+        if name == [116,97,114,103,101,116] { return 3; }
+        if name == [112,114,111,118,101,110,97,110,99,101] { return 4; }
+    }
+    return 0;
+}
+
+fn main(ctx: ApplicationContext) -> (result: app.ApplicationExit)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    if fs_list_count() != 1 { return app.failure([70],2); }
+    if fs_entry_name_at(0) != [110,111,116,101,46,116,120,116] || fs_entry_kind_at(0) != 0 || fs_entry_size_at(0) != 11 {
+        return app.failure([78],3);
+    }
+    if fs_read_bytes_at(0,0,11) != [72,101,108,108,111,32,119,111,114,108,100] { return app.failure([66],4); }
+    iterate i over ctx.stdin carrying s: State = State {cursor:json.strict_init(),field:0,scope:0,row:0,target:false,receipt:false} {
+        let c: json.StrictCursor = json.strict_feed_byte(s.cursor,ctx.stdin[i]);
+        let t: json.Cursor = c.cursor;
+        if !t.valid || !c.syntax.valid { return app.failure([74],5); }
+        let event: bool = t.token_event;
+        let field: u64 = select(event,select(t.token_kind == 1,key(t,s.scope),0),s.field);
+        let call: bool = event && s.field == 1 && t.token_kind == 7;
+        let effects: bool = event && s.field == 2 && t.token_kind == 8;
+        if s.scope == 1 && t.event == 7 && t.depth == 1 { return app.failure([67],10); }
+        if s.scope == 2 && event && t.token_depth == 3 && t.token_kind != 7 && t.token_kind != 9 { return app.failure([65],11); }
+        let done: bool = s.scope == 2 && t.event == 8 && t.depth == 2;
+        let close: bool = s.scope == 2 && t.event == 7 && t.depth == 3;
+        if close && (!s.target || !s.receipt || s.row >= 4) { return app.failure([69],6); }
+        if done && s.row != 4 { return app.failure([82],7); }
+        let value: bool = event && t.token_kind == 2 && s.field >= 3;
+        if value {
+            if !matches(ctx.stdin,t,s.row,s.field) { return app.failure([80],8); }
+        }
+        let scope: u64 = select(call,1,select(effects,2,select(done,3,s.scope)));
+        let target: bool = !close && (s.target || (value && s.field == 3));
+        let receipt: bool = !close && (s.receipt || (value && s.field == 4));
+        next s = State {cursor:c,field:field,scope:scope,row:s.row+select(close,1,0),target:target,receipt:receipt};
+    }
+    if !json.strict_is_complete(s.cursor) || s.scope != 3 { return app.failure([83],9); }
+    return app.success([79,75,10]);
+}
