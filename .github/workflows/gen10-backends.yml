@@ -5,7 +5,7 @@ on:
     paths:
       - 'bootstrap/gen10/**'
       - 'tools/check_library_priority.py'
-      - 'tools/check_math_surface.py'
+      - 'tools/verification/math/**'
       - 'evidence/gen10-native/math-surface.json'
       - 'bootstrap/artifact_admission.json'
       - 'tools/vm-artifact-codec/**'
@@ -128,10 +128,20 @@ jobs:
             src/numerics
             tests/corpora
           persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-stdlib
+          ref: f04c01fb8b7729b1fd00b4419b462c411f2c4413
+          path: stdlib
+          sparse-checkout: library
+          persist-credentials: false
       - name: Replay Math P001 and compare the compiler evidence
+        working-directory: compiler
         run: |
-          python3 compiler/tools/check_math_surface.py bootstrap/target/debug/mncs > math-surface.json
-          diff -u compiler/evidence/gen10-native/math-surface.json math-surface.json
+          cli="$GITHUB_WORKSPACE/bootstrap/target/debug/mncs"
+          "$cli" run-app tools/verification/math/app.json --no-cache --library ../stdlib/library \
+            --step-budget 128000000 --grant-process "compiler=$cli" -- "$cli" </dev/null > "$RUNNER_TEMP/math-surface.json"
+          diff -u evidence/gen10-native/math-surface.json "$RUNNER_TEMP/math-surface.json"
       - name: Verify normal continuation proofs and binary64 traps on five backends
         run: python3 compiler/bootstrap/gen10/check_intrinsic_success.py bootstrap/target/debug/mncs
       - name: Verify binary64 real power and domain proofs on five backends
@@ -241,13 +251,6 @@ jobs:
           sparse-checkout: |
             mncs
             fixtures/backend
-          persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          repository: epi13/mncs-stdlib
-          ref: f04c01fb8b7729b1fd00b4419b462c411f2c4413
-          path: stdlib
-          sparse-checkout: library
           persist-credentials: false
       - uses: actions/checkout@v6
         with:

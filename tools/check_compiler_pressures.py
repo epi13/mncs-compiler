@@ -24,7 +24,7 @@ LINKS = (
     ("SVC-P-007", "bootstrap/gen10/finite_default.mncs", "MNCS-LANG-7EE649AA6711"),
     ("engine.neighborhood-query-grid", "bootstrap/gen10/library/spatial/grid.mncs", "MNCS-LANG-3B4301B2EFAF"),
     ("finite-match-default", "bootstrap/gen10/finite-default.patch", "MNCS-LANG-7EE649AA6711"),
-    ("math.float-transcendentals", "tools/check_math_surface.py", "MNCS-LANG-35EF41F1B6E5"),
+    ("math.float-transcendentals", "tools/verification/math/verify.mncs", "MNCS-LANG-35EF41F1B6E5"),
     ("module-level-const-declarations", "bootstrap/gen10/apply-unix.sh", "MNCS-LANG-CB28F5A4290B"),
     ("module-level-const-declarations", "bootstrap/gen10/module-constants.patch", "MNCS-LANG-CB28F5A4290B"),
     ("P-010", "bootstrap/gen10/check_float_vectors.py", "MNCS-LANG-5A9472D38CCB"),

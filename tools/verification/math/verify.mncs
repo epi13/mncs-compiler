@@ -1,0 +1,154 @@
+mncs 0.19;
+module mncs.compiler.verify_math;
+use mncs.std.application.v1 as app;
+use mncs.std.json_cursor.v1 as json;
+use mncs.std.byte_writer.v1 as w;
+use mncs.std.process.v1 as proc;
+
+fn limits() -> (result: proc.ProcessResourceEnvelope) {
+    return proc.ProcessResourceEnvelope {
+        memory_high_bytes: 0,
+        memory_max_bytes: 0,
+        swap_max_bytes: 0,
+        has_swap_max: false,
+        process_max: 0
+    };
+}
+
+fn canonicalize(program: [byte; up_to 1024], path: [byte; up_to 1024]) -> (result: proc.ProcessCapture)
+    capability compiler effect process_run authorized_by compiler
+{
+    let command: [byte; up_to 1024] = [99,97,110,111,110,105,99,97,108,105,122,101];
+    let argv: [[byte; up_to 1024]; 2] = [command, path];
+    return process_run(proc.ProcessRequest {
+        program: program,
+        argv: argv,
+        argv_count: 2,
+        current_dir: [46],
+        environment: [],
+        environment_count: 0,
+        resources: limits(),
+        stdin: [],
+        stdin_chunks: [],
+        stdin_chunk_count: 0,
+        stdout_limit: 8192,
+        stderr_limit: 8192,
+        deadline_ms: 60000
+    });
+}
+
+
+// Validate the envelope and inspect only the canonical JSON string.
+// These fixtures contain no source escapes other than quoted JSON keys
+// and values. Reject other escapes instead of guessing their meaning.
+record Scan {
+    outer: json.StrictCursor, inner: json.StrictCursor, found: bool,
+    in_json: bool, escaped: bool, active: bool, arrays: u64, operations: u64,
+    kinds: u64, kind_start: u64, matched: bool, bad: bool
+}
+fn matches(wire: [[byte; up_to 4096]; up_to 1024], start: u64, end: u64,
+           expected: [byte; up_to 1024]) -> (result: bool) {
+    if end - start != expected.len { return false; }
+    iterate i over expected carrying ok: bool = true {
+        let pos: u64 = start + i;
+        if wire[pos / 4096][pos % 4096] != expected[i] { return false; }
+        next ok = ok;
+    }
+    return ok;
+}
+fn token(s: Scan, t: json.Cursor, at: u64, wire: [[byte; up_to 4096]; up_to 1024],
+         expected: [byte; up_to 1024]) -> (result: Scan) {
+    if !t.token_event { return s; }
+    // functions[0].body.blocks[0].operations[0].kind
+    if t.token_kind == 1 {
+        if t.token_depth == 6 && t.key_length == 10 && t.key[0..10] == [111,112,101,114,97,116,105,111,110,115] {
+            return Scan { ..s, active: true, arrays: s.arrays + 1 };
+        }
+        if s.active && t.token_depth == 8 && t.key_length == 4 && t.key[0..4] == [107,105,110,100] {
+            return Scan { ..s, kinds: s.kinds + 1, kind_start: at + 2 };
+        }
+    }
+    if s.active && t.token_depth == 7 && t.token_kind != 7 && t.token_kind != 9 {
+        return Scan { ..s, bad: true };
+    }
+    if t.token_depth == 7 && t.token_kind == 7 && s.active {
+        return Scan { ..s, operations: s.operations + 1 };
+    }
+    if t.token_depth == 6 && t.token_kind == 10 { return Scan { ..s, active: false }; }
+    if t.token_depth == 8 && t.token_kind == 9 && s.kind_start != 0 {
+        if s.kind_start > at { return Scan { ..s, bad: true }; }
+        return Scan { ..s, matched: matches(wire, s.kind_start, at+1, expected), kind_start: 0 };
+    }
+    return s;
+}
+fn feed(s: Scan, wire: [[byte; up_to 4096]; up_to 1024], at: u64, expected: [byte; up_to 1024]) -> (result: Scan) {
+    let c: byte = wire[at / 4096][at % 4096];
+    let o: json.StrictCursor = json.strict_feed_byte(s.outer, c);
+    let state: Scan = Scan { ..s, outer: o };
+    if !o.cursor.valid || !o.syntax.valid { return Scan { ..state, bad: true }; }
+    if !s.in_json {
+        if o.cursor.token_event && o.cursor.token_kind == 1 && o.cursor.token_depth == 1
+            && o.cursor.key_length == 4 && o.cursor.key[0..4] == [106,115,111,110] {
+            return Scan { ..state, found: true, bad: s.found };
+        }
+        if s.found && !json.strict_is_complete(s.inner) && o.cursor.token_event {
+            return Scan { ..state, bad: true };
+        }
+        if s.found && o.cursor.event == 3 && !json.strict_is_complete(s.inner) {
+            return Scan { ..state, in_json: true };
+        }
+        return state;
+    }
+    if !s.escaped && c == 34 { return Scan { ..state, in_json: false, bad: !json.strict_is_complete(s.inner) }; }
+    if !s.escaped && c == 92 { return Scan { ..state, escaped: true }; }
+    if s.escaped && c != 34 { return Scan { ..state, bad: true }; }
+    let inner: json.StrictCursor = json.strict_feed_byte(s.inner, c);
+    if !inner.cursor.valid || !inner.syntax.valid { return Scan { ..state, bad: true }; }
+    return token(Scan { ..state, inner: inner, escaped: false }, inner.cursor, at, wire, expected);
+}
+fn verify(r: proc.ProcessCapture, expected: [byte; up_to 1024]) -> (result: bool) {
+    if !r.success || !r.has_exit_code || r.exit_code != 0 || r.timed_out || r.stdout_truncated
+        || r.stderr_truncated || r.stdout.len == 0 || r.stdout.len > 2 { return false; }
+    if r.stdout.len == 2 && r.stdout[0].len != 4096 { return false; }
+    return scan_reply(r.stdout,proc.captured_length(r.stdout),expected);
+}
+fn scan_reply(wire: [[byte; up_to 4096]; up_to 1024], n: u64, expected: [byte; up_to 1024]) -> (result: bool) {
+    let init: Scan = Scan { outer: json.strict_init(), inner: json.strict_init(), found: false,
+        in_json: false, escaped: false, active: false, arrays: 0, operations: 0, kinds: 0, kind_start: 0, matched: false, bad: false };
+    iterate page up_to 8 carrying outer: Scan = init {
+        iterate j up_to 1024 carrying state: Scan = outer {
+            let at: u64 = page * 1024 + j;
+            if state.bad { return false; }
+            if at >= n { return complete(state); }
+            next state = feed(state, wire, at, expected);
+        }
+        next outer = state;
+    }
+    return complete(outer);
+}
+fn complete(s: Scan) -> (result: bool) {
+    return !s.bad && s.matched && s.arrays == 1 && s.operations == 1 && s.kinds == 1
+        && json.strict_is_complete(s.outer) && json.strict_is_complete(s.inner);
+}
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability compiler effect process_run authorized_by compiler
+{
+    if ctx.argv_count != 1 || ctx.stdin.len != 0 { return app.failure([65],2); }
+    // sin, cos, exp, log, sqrt, floor, ceil, round, trunc, pow
+    let names: [[byte; up_to 5];10] = [[115,105,110],[99,111,115],[101,120,112],[108,111,103],[115,113,114,116],[102,108,111,111,114],[99,101,105,108],[114,111,117,110,100],[116,114,117,110,99],[112,111,119]];
+    iterate i over names carrying out: w.ByteWriter = w.append(w.open(), [123,10]) {
+        let name: [byte; up_to 5] = names[i];
+        let path: w.ByteWriter = w.append(w.append(w.append(w.open(), [116,111,111,108,115,47,118,101,114,105,102,105,99,97,116,105,111,110,47,109,97,116,104,47,102,105,120,116,117,114,101,115,47]), name), [46,109,110,99,115]);
+        let r: proc.ProcessCapture = canonicalize(ctx.argv[0], w.finish(path));
+        // Match the complete kind object, including the binary pow operator.
+        let prefix: w.ByteWriter = select(i == 9, w.append(w.open(), [123,92,34,102,108,111,97,116,92,34,58,123,92,34,111,112,101,114,97,116,111,114,92,34,58,92,34]), w.append(w.open(), [123,92,34,102,108,111,97,116,95,105,110,116,114,105,110,115,105,99,92,34,58,123,92,34,102,117,110,99,116,105,111,110,92,34,58,92,34]));
+        let expected: w.ByteWriter = w.append(w.append(prefix, name), [92,34,125,125]);
+        if !verify(r, w.finish(expected)) { return app.failure(w.finish(w.put(w.append(w.open(),name),10)),3); }
+        let row: w.ByteWriter = w.append(w.append(w.append(out, [32,32,34]),name), [34,58,32,91,10,32,32,32,32,123,10]);
+        let key: w.ByteWriter = select(i == 9, w.append(row, [32,32,32,32,32,32,34,102,108,111,97,116,34,58,32,123,10,32,32,32,32,32,32,32,32,34,111,112,101,114,97,116,111,114,34,58,32,34]), w.append(row, [32,32,32,32,32,32,34,102,108,111,97,116,95,105,110,116,114,105,110,115,105,99,34,58,32,123,10,32,32,32,32,32,32,32,32,34,102,117,110,99,116,105,111,110,34,58,32,34]));
+        let item: w.ByteWriter = w.append(w.append(key,name), [34,10,32,32,32,32,32,32,125,10,32,32,32,32,125,10,32,32,93]);
+        next out = select(i == 9, w.append(item,[10,125,10]), w.append(item,[44,10]));
+    }
+    if !out.ok { return app.failure([87],4); }
+    return app.success(w.finish(out));
+}

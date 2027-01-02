@@ -1860,7 +1860,10 @@ can justify the same ordered operands. Swapping them needs a new check.
 
 ```sh
 python3 bootstrap/gen10/check_binary64_power.py /path/to/mncs
-python3 tools/check_math_surface.py /path/to/mncs | diff -u evidence/gen10-native/math-surface.json -
+cli=/absolute/path/to/mncs
+"$cli" run-app tools/verification/math/app.json --no-cache --library ../mncs-stdlib/library \
+  --step-budget 128000000 --grant-process "compiler=$cli" -- "$cli" </dev/null |
+  diff -u evidence/gen10-native/math-surface.json -
 ```
 
 These Gen-10 fixtures address the named operations in Commons
