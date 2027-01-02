@@ -345,7 +345,11 @@ jobs:
       - name: Verify literal ranges and replay Store and Web operand orders
         run: python3 compiler/bootstrap/gen10/check_literal_ranges.py bootstrap/target/debug/mncs web/repro/literal-left-coercion.mncs
       - name: Verify imported proof roots and same-name call costs
-        run: python3 compiler/bootstrap/gen10/check_import_steps.py bootstrap/target/debug/mncs
+        working-directory: compiler
+        run: |
+          cli="$GITHUB_WORKSPACE/bootstrap/target/debug/mncs"
+          "$cli" run-app bootstrap/gen10/imports/app.json --no-cache --library ../stdlib/library \
+            --step-budget 128000000 --grant-process "compiler=$cli" -- "$cli" </dev/null
       - name: Exhaust early-return and repeated-call step ranges
         run: python3 compiler/bootstrap/gen10/check_return_steps.py bootstrap/target/debug/mncs
       - name: Replay all eight Web traversal budgets

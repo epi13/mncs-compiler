@@ -1,0 +1,219 @@
+mncs 0.19;
+module mncs.compiler.verify_imports;
+use mncs.std.application.v1 as app;
+use mncs.std.json_cursor.v1 as json;
+use mncs.std.process.v1 as proc;
+
+record Program { chunks:[[byte;up_to 4096];4], count:u64 }
+fn empty() -> (result:Program) {
+    return Program {chunks:[[],[],[],[]],count:0};
+}
+
+fn run(cli:[byte;up_to 1024],args:[[byte;up_to 1024];up_to 6],env:bool,input:Program) -> (result:proc.ProcessCapture)
+    capability compiler effect process_run authorized_by compiler
+{
+    let roots:[proc.EnvironmentEntry;1] = [proc.EnvironmentEntry {
+        key:[77,78,67,83,95,76,73,66,82,65,82,89,95,80,65,84,72],value:[111,110,101,58,116,119,111]
+    }];
+    let n:u64 = select(env,1,0);
+    let limits:proc.ProcessResourceEnvelope = proc.ProcessResourceEnvelope {
+        memory_high_bytes:0, memory_max_bytes:0, swap_max_bytes:0, has_swap_max:false, process_max:0
+    };
+    return process_run(proc.ProcessRequest {
+        program:cli, argv:args, argv_count:args.len, current_dir:[98,111,111,116,115,116,114,97,112,47,103,101,110,49,48,47,105,109,112,111,114,116,115],
+        environment:roots[0..n], environment_count:n, resources:limits, stdin:[],
+        stdin_chunks:input.chunks[0..input.count], stdin_chunk_count:input.count,
+        stdout_limit:16384, stderr_limit:8192, deadline_ms:90000
+    });
+}
+fn exited(r:proc.ProcessCapture,code:i64) -> (result:bool) {
+    return r.has_exit_code && r.exit_code == code && !r.timed_out && !r.stdout_truncated && !r.stderr_truncated;
+}
+
+// Decode the canonical envelope directly into process input. The fixture
+// has no string escapes beyond quotes. Keep escape state across pages.
+record Decode { cursor:json.StrictCursor, field:bool, active:bool, escape:bool, found:bool }
+record Page { state:Decode, bytes:[byte;4096], len:u64 }
+fn decode(s:Page,b:byte) -> (result:Page) {
+    let c:json.StrictCursor = json.strict_feed_byte(s.state.cursor,b);
+    let t:json.Cursor = c.cursor;
+    let d:Decode = Decode {..s.state,cursor:c};
+    if d.active {
+        if !d.escape && b == 34 { return Page {..s,state:Decode {..d,active:false,found:true}}; }
+        if !d.escape && b == 92 { return Page {..s,state:Decode {..d,escape:true}}; }
+        if d.escape && b != 34 { return Page {..s,len:4097}; }
+        return Page {state:Decode {..d,escape:false},bytes:replace(s.bytes,s.len,b),len:s.len+1};
+    }
+    if t.token_event && t.token_kind == 1 {
+        let wanted:bool = t.token_depth == 1 && t.key_length == 4 && t.key[0..4] == [106,115,111,110];
+        if wanted && d.found { return Page {..s,len:4097}; }
+        return Page {..s,state:Decode {..d,field:wanted}};
+    }
+    if d.field && t.event == 3 { return Page {..s,state:Decode {..d,field:false,active:true}}; }
+    return Page {..s,state:d};
+}
+record Packet { state:Decode, program:Program }
+fn canonical(r:proc.ProcessCapture) -> (result:Program) {
+    if !exited(r,0) || r.stdout.len > 4 { return empty(); }
+    let start:Decode = Decode {cursor:json.strict_init(),field:false,active:false,escape:false,found:false};
+    iterate p up_to 4 carrying packet:Packet = Packet {state:start,program:empty()} {
+        if p >= r.stdout.len { return finish(packet); }
+        let data:[byte;up_to 4096] = r.stdout[p];
+        iterate i over data carrying page:Page = Page {state:packet.state,bytes:[0;4096],len:0} {
+            let step:Page = decode(page,data[i]);
+            if step.len > 4096 || !step.state.cursor.cursor.valid || !step.state.cursor.syntax.valid { return empty(); }
+            next page = step;
+        }
+        let chunks:[[byte;up_to 4096];4] = replace(packet.program.chunks,p,page.bytes[0..page.len]);
+        next packet = Packet {state:page.state,program:Program {chunks:chunks,count:p+1}};
+    }
+    return finish(packet);
+}
+fn finish(packet:Packet) -> (result:Program) {
+    if !packet.state.found || !json.strict_is_complete(packet.state.cursor) { return empty(); }
+    return packet.program;
+}
+
+// Compare by qualified subject. Source and canonical programs enumerate
+// returningCalls in different orders. Each row must have exact bounds.
+record Costs {
+    cursor:json.StrictCursor, section:u64, field:u64, subject:u64, lower:u64,
+    upper:u64, exact:bool, used:[bool;3], count:u64
+}
+fn costs(r:proc.ProcessCapture) -> (result:bool) {
+    if !exited(r,0) || r.stdout.len != 1 { return false; }
+    let data:[byte;up_to 4096] = r.stdout[0];
+    let init:Costs = Costs {cursor:json.strict_init(),section:0,field:0,subject:3,lower:0,
+        upper:0,exact:false,used:[false;3],count:0};
+    iterate i over data carrying s:Costs = init {
+        let c:json.StrictCursor = json.strict_feed_byte(s.cursor,data[i]);
+        if !c.cursor.valid || !c.syntax.valid { return false; }
+        let updated:Costs = cost_token(Costs {..s,cursor:c},c.cursor,data);
+        if updated.section == 4 { return false; }
+        next s = updated;
+    }
+    return s.count == 3 && s.section == 3 && json.strict_is_complete(s.cursor);
+}
+
+fn cost_token(s:Costs,t:json.Cursor,data:[byte;up_to 4096]) -> (result:Costs) {
+    if !t.token_event { return s; }
+    let d:byte = t.token_depth;
+    let k:byte = t.token_kind;
+    if k == 1 {
+        let name:[byte;up_to 4096] = data[t.string_start..t.string_end];
+        if d == 1 && name == [114,101,116,117,114,110,105,110,103,67,97,108,108,115] {
+            if s.section != 0 { return Costs {..s,section:4}; }
+            return Costs {..s,section:1};
+        }
+        if d == 3 && s.section == 2 {
+            return Costs {..s,field:select(name == [98,111,117,110,100,115],1,select(name == [115,117,98,106,101,99,116],2,0))};
+        }
+        if d == 4 && s.field == 1 {
+            if name == [101,120,97,99,116] { return Costs {..s,field:3}; }
+            if name == [109,105,110,83,116,101,112,115] { return Costs {..s,field:4}; }
+            if name == [109,97,120,83,116,101,112,115] { return Costs {..s,field:5}; }
+        }
+    }
+    if d == 1 && s.section == 1 { return Costs {..s,section:select(k == 8,2,4)}; }
+    if s.section != 2 { return s; }
+    if d == 1 && k == 10 { return Costs {..s,section:3}; }
+    if d == 2 && k == 9 {
+        if s.subject >= 3 || !s.exact { return Costs {..s,section:4}; }
+        if s.used[s.subject] || s.lower != s.subject+1 || s.upper != s.lower { return Costs {..s,section:4}; }
+        return Costs {..s,subject:3,lower:0,upper:0,exact:false,field:0,
+            used:replace(s.used,s.subject,true),count:s.count+1};
+    }
+    if d == 2 && k != 7 { return Costs {..s,section:4}; }
+    if d == 3 && k == 2 && s.field == 2 {
+        let id:[byte;up_to 4096] = data[t.string_start..t.string_end];
+        if id == [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,109,110,99,115,46,115,116,100,46,102,97,115,116,46,118,49,58,58,99,111,115,116] { return Costs {..s,subject:0}; }
+        if id == [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,109,110,99,115,46,115,116,100,46,115,108,111,119,46,118,49,58,58,99,111,115,116] { return Costs {..s,subject:1}; }
+        if id == [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,112,114,111,111,102,115,46,105,109,112,111,114,116,115,58,58,116,111,116,97,108] { return Costs {..s,subject:2}; }
+        return Costs {..s,section:4};
+    }
+    if d == 4 && s.field == 3 { return Costs {..s,field:1,exact:k == 4}; }
+    if d == 4 && k == 3 && s.field >= 4 {
+        let number:[byte;up_to 4096] = data[t.token_start..t.token_end];
+        // The three golden costs are 1, 7 and 14.
+        let slot:u64 = select(number == [49],1,select(number == [55],2,select(number == [49,52],3,0)));
+        if s.field == 4 { return Costs {..s,field:1,lower:slot}; }
+        return Costs {..s,field:1,upper:slot};
+    }
+    return s;
+}
+
+record Result { cursor:json.StrictCursor, field:u64, status:bool, steps:bool, answer:bool }
+fn execution(r:proc.ProcessCapture) -> (result:bool) {
+    if !exited(r,0) || r.stdout.len != 1 { return false; }
+    let data:[byte;up_to 4096] = r.stdout[0];
+    let init:Result = Result {cursor:json.strict_init(),field:0,status:false,steps:false,answer:false};
+    iterate i over data carrying s:Result = init {
+        let c:json.StrictCursor = json.strict_feed_byte(s.cursor,data[i]);
+        if !c.cursor.valid || !c.syntax.valid { return false; }
+        next s = result_token(Result {..s,cursor:c},c.cursor,data);
+    }
+    return s.status && s.steps && s.answer && json.strict_is_complete(s.cursor);
+}
+fn result_token(s:Result,t:json.Cursor,data:[byte;up_to 4096]) -> (result:Result) {
+    if !t.token_event { return s; }
+    let d:byte = t.token_depth;
+    let k:byte = t.token_kind;
+    if k == 1 {
+        let name:[byte;up_to 4096] = data[t.string_start..t.string_end];
+        if d == 1 {
+            if name == [115,116,97,116,117,115] { return Result {..s,field:1}; }
+            if name == [115,116,101,112,115] { return Result {..s,field:2}; }
+            return Result {..s,field:select(name == [114,101,116,117,114,110,101,100],3,0)};
+        }
+        if d == 3 && s.field == 3 && name == [105,110,116,101,103,101,114] { return Result {..s,field:4}; }
+        if d == 4 && s.field == 4 && name == [118,97,108,117,101] { return Result {..s,field:5}; }
+    }
+    if d == 1 && k == 2 && s.field == 1 { return Result {..s,status:data[t.string_start..t.string_end] == [114,101,116,117,114,110,101,100]}; }
+    if d == 1 && k == 3 && s.field == 2 { return Result {..s,steps:data[t.token_start..t.token_end] == [49,52]}; }
+    if d == 4 && k == 3 && s.field == 5 { return Result {..s,answer:data[t.token_start..t.token_end] == [57],field:0}; }
+    if d == 2 && k == 9 { return Result {..s,field:0}; }
+    return s;
+}
+fn same(a:proc.ProcessCapture,b:proc.ProcessCapture) -> (result:bool) {
+    if a.stdout.len == 0 || a.stdout.len != b.stdout.len || a.stdout.len > 4 { return false; }
+    iterate p up_to 4 carrying cursor:json.StrictCursor = json.strict_init() {
+        if p >= a.stdout.len { return json.strict_is_complete(cursor); }
+        let page:[byte;up_to 4096] = a.stdout[p];
+        if page != b.stdout[p] { return false; }
+        iterate j over page carrying c:json.StrictCursor = cursor {
+            next c = json.strict_feed_byte(c,page[j]);
+        }
+        next cursor = c;
+    }
+    return json.strict_is_complete(cursor);
+}
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability compiler effect process_run authorized_by compiler
+{
+    if ctx.argv_count != 1 || ctx.stdin.len != 0 { return app.failure([65],2); }
+    let cli:[byte;up_to 1024] = ctx.argv[0];
+    let source:[byte;up_to 1024] = [109,97,105,110,46,109,110,99,115];
+    let program:Program = canonical(run(cli,[[99,97,110,111,110,105,99,97,108,105,122,101],source],true,empty()));
+    if program.count == 0 { return app.failure([67],3); }
+    let flag:[byte;up_to 1024] = [45,45,108,105,98,114,97,114,121];
+    let one:[byte;up_to 1024] = [111,110,101];
+    iterate i up_to 2 carrying ok:bool = true {
+        let cmd:[byte;up_to 1024] = select(i == 0,[105,116,101,114,97,116,105,111,110,45,115,116,101,112,115],[111,98,108,105,103,97,116,105,111,110,115]);
+        let explicit:proc.ProcessCapture = run(cli,[cmd,source,flag,one,flag,[116,119,111]],false,empty());
+        let inherited:proc.ProcessCapture = run(cli,[cmd,source],true,empty());
+        if !exited(explicit,0) || !exited(inherited,0) || explicit.stdout.len == 0
+            || !same(explicit,inherited) { return app.failure(cmd,5); }
+        if i == 0 {
+            if !costs(explicit) { return app.failure(cmd,6); }
+            if !costs(run(cli,[cmd,[47,100,101,118,47,115,116,100,105,110]],false,program)) { return app.failure(cmd,7); }
+        }
+        if !exited(run(cli,[cmd,source,flag,one],true,empty()),2) { return app.failure(cmd,8); }
+        if !exited(run(cli,[cmd,source,flag],false,empty()),2) { return app.failure(cmd,9); }
+        if !exited(run(cli,[cmd,source,[45,45,117,110,107,110,111,119,110]],false,empty()),2) { return app.failure(cmd,10); }
+        if !exited(run(cli,[cmd,source,flag,one,flag,[99,111,110,102,108,105,99,116]],false,empty()),2) { return app.failure(cmd,11); }
+        next ok = ok;
+    }
+    let r:proc.ProcessCapture = run(cli,[[101,120,101,99,117,116,101],[47,100,101,118,47,115,116,100,105,110],[114,101,113,117,101,115,116,46,106,115,111,110]],false,program);
+    if !execution(r) { return app.failure([69],4); }
+    return app.success([79,75,10]);
+}

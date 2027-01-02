@@ -1193,7 +1193,10 @@ duplicate-module rejection still apply. For example:
 
 ```bash
 mncs iteration-steps ../mncs-environment/src/environment/pressure_sync.mncs --library ../mncs-stdlib/library
-python3 bootstrap/gen10/check_import_steps.py mncs
+# From the compiler root on Linux with a user systemd session
+cli=$(command -v mncs-gen10)
+"$cli" run-app bootstrap/gen10/imports/app.json --no-cache --library ../mncs-stdlib/library \
+  --step-budget 128000000 --grant-process "compiler=$cli" -- "$cli" </dev/null
 ```
 
 The validator and cost analysis use the declaring semantic identity plus
