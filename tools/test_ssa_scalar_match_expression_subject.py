@@ -3,7 +3,6 @@
 
 import hashlib
 import json
-from pathlib import Path
 
 from test_ssa_sequence_length import (
     ROOT,

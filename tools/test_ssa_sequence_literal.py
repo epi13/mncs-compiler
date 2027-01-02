@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Differential, anti-tamper, project, and canonical-VM proof for SequenceLiteral SSA."""
 import copy
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -39,7 +38,7 @@ import test_project as project
 import test_sem as sem
 from test_ssa_sequence_length import (
     SSA_MODULE, TYPE_ARGS, STEP_BUDGET, Probe, call, decode, field,
-    integer, linked, run_batch, vm_to_wire, wire_linked,
+    integer, run_batch, vm_to_wire, wire_linked,
 )
 
 DECL_MODULE = "mncs.compiler.decl.v1"

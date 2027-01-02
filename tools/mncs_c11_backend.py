@@ -19,7 +19,6 @@ from contextvars import ContextVar
 from array import array
 import hashlib
 import json
-import math
 import os
 import shutil
 import struct

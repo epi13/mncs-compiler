@@ -6,9 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import subprocess
 import tempfile
-import time
 
 import test_cp0001 as cp0001
 import test_vm_emit

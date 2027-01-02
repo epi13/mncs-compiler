@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import re
 import subprocess
 import sys
 import tempfile
@@ -33,9 +32,7 @@ import compiler_diagnosis  # noqa: E402
 import compiler_generations  # noqa: E402
 import native_test_comparison_bridge as nt_bridge  # noqa: E402
 import native_vm_artifact  # noqa: E402
-import run_stage2_family_conformance as conf  # noqa: E402
 import test_native_decl_vm_emit as decl_vm  # noqa: E402
-import test_native_vm_emit as single_emit  # noqa: E402
 import test_vm_hosted_vm_emit as hosted  # noqa: E402
 import test_project as proj_probe  # noqa: E402
 import os  # noqa: E402

@@ -43,7 +43,6 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 from probe_paths import select_backend
 import native_vm_artifact
-import test_native_lexer_is_trivia_vm_emit as is_trivia_mod
 import test_native_lexer_punctuation_vm_emit as punct
 import test_native_project_vm_emit as proj_emit
 import test_native_vm_emit as single_emit

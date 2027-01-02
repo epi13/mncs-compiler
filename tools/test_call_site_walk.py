@@ -9,7 +9,6 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBE = Path(os.environ.get(

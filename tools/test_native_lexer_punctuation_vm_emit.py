@@ -35,7 +35,6 @@ from probe_paths import select_backend
 import native_vm_artifact
 import test_native_project_vm_emit as proj_emit
 import test_native_vm_emit as single_emit
-import test_project as project
 import test_sem as sem
 
 

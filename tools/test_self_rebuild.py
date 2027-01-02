@@ -2223,7 +2223,23 @@ class SelfRebuild(unittest.TestCase):
         self.assertIn("tools/build_full_image.py", combined["inputs"])
         current = json.loads(gen9.CHECKOUT.with_name("constructor-row-index.json").read_bytes())
         successor = json.loads(gen9.CHECKOUT.with_name("binary64-magnitude.json").read_bytes())
+
+        # Recover both inputs retired by the raw_source migration. They are
+        # historical data only and never run or installed by this test.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checker = "tools/native_image/check_binary64.py"
+            (root / checker).parent.mkdir(parents=True)
+            (root / checker).write_bytes((gen9.ROOT / checker).read_bytes())
+            subprocess.run(["git", "apply", "--unidiff-zero",
+                            gen9.CHECKOUT.with_name("binary64-check-parent.patch")],
+                           cwd=root, check=True)
+            historical = {path: (root / path).read_bytes()
+                          for path in (checker, "tools/compile_sources.sh")}
+
         def magnitude_input(path):
+            if path in historical:
+                return historical[path]
             data = (gen9.ROOT / path).read_bytes()
             if path == "tools/build_full_image.py":
                 # Restore the builder used by the entry-only and cold range receipts.

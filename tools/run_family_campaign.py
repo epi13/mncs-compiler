@@ -19,12 +19,10 @@ Writes evidence/campaign-<id>-family-results.json (CAMPAIGN_ID env or
 UTC date) and prints a one-line summary per slice.
 """
 
-import copy
 import datetime
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile

@@ -29,7 +29,6 @@ TOOLS_DIR = str(ROOT / "tools")
 if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
-import compiler_diagnosis  # noqa: E402
 import compiler_generations  # noqa: E402
 import ecosystem_inventory  # noqa: E402
 import self_hosted_build_comparison as shc  # noqa: E402

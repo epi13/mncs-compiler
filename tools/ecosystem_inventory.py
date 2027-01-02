@@ -2,7 +2,7 @@
 """Authoritative whole-ecosystem MNCS source discovery and production inventory.
 
 Reconciles:
-1. MNCS Environment workspace discovery (`mncs_env.workspace.discover_workspace`)
+1. MNCS Environment workspace discovery (`mncs-env workspace`)
 2. MNCS-Commons family registry (`MNCS-Commons/repositories.json`)
 3. Per-repository `.mncs/project.json` / `.mncs/project-environment.json` manifests
 4. Ground-truth Git-tracked `*.mncs` sources (`git ls-files '*.mncs'`)
@@ -22,7 +22,6 @@ import hashlib
 import json
 import re
 import subprocess
-import sys
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -125,16 +124,15 @@ def _load_commons_registry(ws: Path) -> tuple[list[dict[str, Any]], str | None]:
 
 
 def _discover_environment_repositories(ws: Path) -> tuple[dict[str, dict[str, Any]], str | None]:
-    env_repo = ws / "mncs-environment"
-    if not env_repo.is_dir():
-        return {}, "mncs-environment checkout not present"
-    added = False
-    if str(env_repo) not in sys.path:
-        sys.path.insert(0, str(env_repo))
-        added = True
     try:
-        from mncs_env import workspace as env_ws  # type: ignore[import-not-found]
-        snap = env_ws.discover_workspace(ws)
+        # The Environment checkout no longer ships an importable Python package.
+        result = subprocess.run(
+            ["mncs-env", "workspace", "--root", str(ws.resolve())],
+            capture_output=True, check=True, timeout=120,
+        )
+        snap = json.loads(result.stdout)
+        if not isinstance(snap, dict) or not isinstance(snap.get("repositories"), list):
+            return {}, "invalid environment workspace response"
         by_name: dict[str, dict[str, Any]] = {}
         for item in snap.get("repositories") or []:
             if not isinstance(item, dict):
@@ -145,11 +143,8 @@ def _discover_environment_repositories(ws: Path) -> tuple[dict[str, dict[str, An
             if name:
                 by_name[name] = item
         return by_name, None
-    except Exception as exc:  # noqa: BLE001
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         return {}, f"env_discover_failed:{exc}"
-    finally:
-        if added and str(env_repo) in sys.path:
-            sys.path.remove(str(env_repo))
 
 
 def _read_repo_manifest_info(repo_dir: Path) -> dict[str, Any]:
@@ -271,7 +266,7 @@ def discover_ecosystem_inventory(ws: Path) -> dict[str, Any]:
     if commons_err:
         discovery_errors.append({"source": "MNCS-Commons/repositories.json", "error": commons_err})
     if env_err:
-        discovery_errors.append({"source": "mncs_env.workspace", "error": env_err})
+        discovery_errors.append({"source": "mncs-env workspace", "error": env_err})
 
     # Map Commons registry entries to on-disk directories
     commons_by_dir: dict[str, dict[str, Any]] = {}
@@ -461,7 +456,7 @@ def discover_ecosystem_inventory(ws: Path) -> dict[str, Any]:
         "workspace_root": str(ws.resolve()),
         "inventory_sha256": inventory_sha256,
         "authorities_reconciled": [
-            "mncs_env.workspace.discover_workspace",
+            "mncs-env workspace",
             "MNCS-Commons/repositories.json",
             "per_repo_.mncs_manifests",
             "git_ls_files_mncs",

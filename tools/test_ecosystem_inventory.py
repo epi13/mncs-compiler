@@ -52,7 +52,16 @@ class EcosystemInventoryTest(unittest.TestCase):
         self.assertEqual(summary["discovery_errors_count"], 0)
         self.assertEqual(summary["historical_120_cohort_modules"], 120)
         self.assertGreater(summary["distinct_production_modules"], 400)
-        self.assertEqual(summary["distinct_production_modules"], summary["production_files_including_duplicates"])
+        # A production module can occur in multiple tracked checkouts. Each
+        # duplicate group must account for precisely one canonical owner.
+        extra = 0
+        for group in inv["duplicate_module_identities"]:
+            production = [row for row in group["occurrences"] if row["category"] in ei.PRODUCTION_CATEGORIES]
+            if production:
+                self.assertIn(group["canonical_owner"]["category"], ei.PRODUCTION_CATEGORIES)
+                extra += len(production) - 1
+        self.assertEqual(summary["distinct_production_modules"] + extra,
+                         summary["production_files_including_duplicates"])
 
         per_repo = inv["corrected_production_inventory"]["per_repository_counts"]
         for expected_repo in (

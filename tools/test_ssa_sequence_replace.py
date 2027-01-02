@@ -39,7 +39,7 @@ import test_project as project
 import test_sem as sem
 from test_ssa_sequence_length import (
     SSA_MODULE, TYPE_ARGS, STEP_BUDGET, Probe, call, decode, field,
-    integer, linked, logical_module_args, run_batch, vm_to_wire, wire_linked,
+    linked, logical_module_args, run_batch, vm_to_wire, wire_linked,
 )
 
 DECL_MODULE = "mncs.compiler.decl.v1"

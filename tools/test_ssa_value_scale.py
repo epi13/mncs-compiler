@@ -10,7 +10,6 @@ import time
 from test_ssa_sequence_length import (
     Probe,
     SSA_MODULE,
-    TYPE_ARGS,
     call,
     decode,
     field,
