@@ -9,7 +9,7 @@ data=$HOME/.local/share/mncs-gen10
 units=$HOME/.config/systemd/user
 "$HOME/.local/share/mncs-fabric/venv/bin/python" -I -c 'from mncs_fabric import FabricClient'
 mkdir -p "$config/hooks" "$data/releases" "$units"
-for file in check_static_proofs.py static_proofs.mncs rollout.py swap-unix.sh swap-windows.ps1; do
+for file in proof_gate.mncs proof_gate.json static_proofs.mncs rollout.py swap-unix.sh swap-windows.ps1; do
     install -m600 "$file" "$data/$file"
 done
 install -m600 gen10-rollout.service gen10-rollout.path "$units/"

@@ -1,0 +1,1049 @@
+mncs 0.19;
+module mncs.compiler.bootstrap_sources;
+
+use mncs.std.application.v1 as app;
+use mncs.std.sha256.v1 as sha;
+use mncs.std.hex.v1 as hex;
+use mncs.std.byte_writer.v1 as w;
+
+// Bounded exact unified-diff patch application and SHA-256 closure
+// verification for pinned compiler bootstrap source generations.
+// Matches tools/bootstrap_sources.py byte-for-byte.
+
+record DigestLookup { found: bool, digest: [byte; 32] }
+record NameResult { ok: bool, name: [byte; up_to 64] }
+record UIntParse { ok: bool, value: u64, next_pos: u64 }
+record HunkHeader { ok: bool, offset_err: bool, start: u64, removed: u64, target: u64, added: u64 }
+
+// Error codes matching tools/bootstrap_sources.py failure classes:
+// 0 = ok
+// 1 = invalid bootstrap source label
+// 2 = invalid bootstrap file header
+// 3 = unexpected bootstrap file
+// 4 = invalid bootstrap hunk
+// 5 = bootstrap hunk offset drift
+// 6 = bootstrap hunk content drift
+// 7 = buffer or step bound exceeded
+// 8 = bootstrap patch drift
+// 9 = source drift
+// 10 = filesystem read/write failure
+
+fn pinned_patch_digest(name: [byte; up_to 64]) -> (result: DigestLookup) {
+    let zero: [byte; 32] = [0; 32];
+    // provider-stack: 82a7e70080e411742639d03e281aeb6ca67dfb284ef658904679091363c30a43
+    if name == [112,114,111,118,105,100,101,114,45,115,116,97,99,107] {
+        return DigestLookup { found: true, digest: [130,167,231,0,128,228,17,116,38,57,208,62,40,26,235,108,166,125,251,40,78,246,88,144,70,121,9,19,99,195,10,67] };
+    }
+    // binary32: f504e6a0df2ba8d4f6515dcfc535f36cc07c66595f9a1a0a558df977a397d874
+    if name == [98,105,110,97,114,121,51,50] {
+        return DigestLookup { found: true, digest: [245,4,230,160,223,43,168,212,246,81,93,207,197,53,243,108,192,124,102,89,95,154,26,10,85,141,249,119,163,151,216,116] };
+    }
+    // divmod: 3cff28dfad4d9feedaec8a91dbbef72c7535f440f291c15a4d8a1f156d910bac
+    if name == [100,105,118,109,111,100] {
+        return DigestLookup { found: true, digest: [60,255,40,223,173,77,159,238,218,236,138,145,219,190,247,44,117,53,244,64,242,145,193,90,77,138,31,21,109,145,11,172] };
+    }
+    // original: a52c6bbd09ebf186dab92ff2c140ee1156ff03e05b37a4565d7f5580fa15746b
+    if name == [111,114,105,103,105,110,97,108] {
+        return DigestLookup { found: true, digest: [165,44,107,189,9,235,241,134,218,185,47,242,193,64,238,17,86,255,3,224,91,55,164,86,93,127,85,128,250,21,116,107] };
+    }
+    // gen9: 580976c47497f6623722247db484ffa35078baa847b5d04e8efe2f71e5bd2e04
+    if name == [103,101,110,57] {
+        return DigestLookup { found: true, digest: [88,9,118,196,116,151,246,98,55,34,36,125,180,132,255,163,80,120,186,168,71,181,208,78,142,254,47,113,229,189,46,4] };
+    }
+    return DigestLookup { found: false, digest: zero };
+}
+
+fn hex_nibble(c: byte) -> (result: u64) {
+    if c >= 48 && c <= 57 { return (c as u64) - 48; }
+    if c >= 97 && c <= 102 { return (c as u64) - 87; }
+    return 16;
+}
+
+fn parse_hex_digest(s: [byte; up_to 64]) -> (result: DigestLookup) {
+    let zero: [byte; 32] = [0; 32];
+    if s.len != 64 { return DigestLookup { found: false, digest: zero }; }
+    iterate i up_to 32 carrying out: [byte; 32] = zero {
+        let hi: u64 = hex_nibble(s[i * 2]);
+        let lo: u64 = hex_nibble(s[i * 2 + 1]);
+        if hi >= 16 || lo >= 16 { return DigestLookup { found: false, digest: zero }; }
+        next out = replace(out, i, (hi * 16 + lo) as byte);
+    }
+    return DigestLookup { found: true, digest: out };
+}
+
+fn is_label_char(c: byte) -> (result: bool) {
+    return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95 || c == 46;
+}
+
+fn valid_label(name: [byte; up_to 256]) -> (result: bool) {
+    if name.len == 0 || name.len > 60 { return false; }
+    if name == [46] || name == [46, 46] { return false; }
+    iterate i over name carrying ok: bool = true {
+        if !is_label_char(name[i]) { return false; }
+        next ok = ok;
+    }
+    return true;
+}
+
+fn parse_file_header(line: [byte; up_to 2048], is_plus: bool) -> (result: NameResult) {
+    let bad: NameResult = NameResult { ok: false, name: [] };
+    if line.len < 8 { return bad; }
+    if line[line.len - 1] != 10 { return bad; }
+    let expected_prefix: [byte; 6] = select(is_plus, [43,43,43,32,98,47], [45,45,45,32,97,47]);
+    if line[0..6] != expected_prefix { return bad; }
+    let name_len: u64 = line.len - 7;
+    if name_len == 0 || name_len > 60 { return bad; }
+    let body: [byte; up_to 64] = line[6..line.len - 1];
+    if !valid_label(body) { return bad; }
+    return NameResult { ok: true, name: body };
+}
+
+fn parse_u64_digits(line: [byte; up_to 2048], start: u64) -> (result: UIntParse) {
+    let bad: UIntParse = UIntParse { ok: false, value: 0, next_pos: start };
+    if start >= line.len { return bad; }
+    let first: byte = line[start];
+    if first < 48 || first > 57 { return bad; }
+    iterate k up_to 12 carrying st: UIntParse = UIntParse { ok: true, value: 0, next_pos: start } {
+        let p: u64 = start + k;
+        if p >= line.len { return st; }
+        let c: byte = line[p];
+        if c < 48 || c > 57 { return st; }
+        if st.value > 1000000000 { return bad; }
+        next st = UIntParse { ok: true, value: st.value * 10 + ((c as u64) - 48), next_pos: p + 1 };
+    }
+    if st.next_pos < line.len {
+        let tail_c: byte = line[st.next_pos];
+        if tail_c >= 48 && tail_c <= 57 { return bad; }
+    }
+    return st;
+}
+
+fn parse_hunk_header(line: [byte; up_to 2048]) -> (result: HunkHeader) {
+    let bad: HunkHeader = HunkHeader { ok: false, offset_err: false, start: 0, removed: 0, target: 0, added: 0 };
+    if line.len < 12 { return bad; }
+    if line[0..4] != [64,64,32,45] { return bad; }
+    let p1: UIntParse = parse_u64_digits(line, 4);
+    if !p1.ok { return bad; }
+    let p2: UIntParse = parse_optional_count(line, p1.next_pos);
+    if !p2.ok { return bad; }
+    if p2.next_pos + 2 >= line.len { return bad; }
+    if line[p2.next_pos] != 32 || line[p2.next_pos + 1] != 43 { return bad; }
+    let p3: UIntParse = parse_u64_digits(line, p2.next_pos + 2);
+    if !p3.ok { return bad; }
+    let p4: UIntParse = parse_optional_count(line, p3.next_pos);
+    if !p4.ok { return bad; }
+    if p4.next_pos + 4 != line.len { return bad; }
+    if line[p4.next_pos..line.len] != [32,64,64,10] { return bad; }
+    let removed: u64 = p2.value;
+    let added: u64 = p4.value;
+    if (removed != 0 && p1.value == 0) || (added != 0 && p3.value == 0) {
+        return HunkHeader { ok: false, offset_err: true, start: 0, removed: removed, target: 0, added: added };
+    }
+    let start: u64 = select(removed != 0, p1.value -% 1, p1.value);
+    let target: u64 = select(added != 0, p3.value -% 1, p3.value);
+    return HunkHeader { ok: true, offset_err: false, start: start, removed: removed, target: target, added: added };
+}
+
+fn parse_optional_count(line: [byte; up_to 2048], pos: u64) -> (result: UIntParse) {
+    if pos < line.len {
+        if line[pos] == 44 {
+            return parse_u64_digits(line, pos + 1);
+        }
+    }
+    return UIntParse { ok: true, value: 1, next_pos: pos };
+}
+
+fn starts_with_minus_a(line: [byte; up_to 2048]) -> (result: bool) {
+    if line.len < 6 { return false; }
+    return line[0..6] == [45,45,45,32,97,47];
+}
+
+fn starts_with_at_at(line: [byte; up_to 2048]) -> (result: bool) {
+    if line.len < 2 { return false; }
+    return line[0] == 64 && line[1] == 64;
+}
+
+// --- Pure in-memory bounded single-file apply_delta (zero capabilities) ---
+
+record MemLine { eof: bool, start: u64, end: u64 }
+fn mem_next_line(buf: [byte; up_to 4096], pos: u64) -> (result: MemLine) {
+    if pos >= buf.len { return MemLine { eof: true, start: pos, end: pos }; }
+    iterate o up_to 2 carrying at_out: u64 = pos {
+        iterate i up_to 1024 carrying at: u64 = at_out {
+            if at >= buf.len { return MemLine { eof: false, start: pos, end: buf.len }; }
+            if buf[at] == 10 { return MemLine { eof: false, start: pos, end: at + 1 }; }
+            next at = at + 1;
+        }
+        next at_out = at;
+    }
+    return MemLine { eof: false, start: pos, end: buf.len };
+}
+
+record MemBuf { ok: bool, data: [byte; 4096], len: u64 }
+fn mem_append(dst: MemBuf, src: [byte; up_to 4096], start: u64, end: u64) -> (result: MemBuf) {
+    if !dst.ok || start > end || end > src.len { return MemBuf { ..dst, ok: false }; }
+    let n: u64 = end - start;
+    if dst.len + n > 4096 { return MemBuf { ..dst, ok: false }; }
+    return MemBuf { ok: true, data: copy_span(dst.data, dst.len, src, start, n), len: dst.len + n };
+}
+
+fn mem_digest(buf: [byte; up_to 4096]) -> (result: [byte; 32]) {
+    let k: [u32; 64] = sha.standard_round_constants();
+    iterate i up_to 64 carrying st: sha.DigestState = sha.init() {
+        let pos: u64 = i * 64;
+        if pos >= buf.len { return sha.finalize(st, k); }
+        let n: u64 = select(buf.len - pos < 64, buf.len - pos, 64);
+        next st = sha.update(st, buf[pos..pos + n], n, k);
+    }
+    return sha.finalize(st, k);
+}
+
+record MemPatchResult { ok: bool, error: u64, out: [byte; up_to 4096], digest: [byte; 32] }
+record MemRun {
+    ok: bool,
+    error: u64,
+    orig_pos: u64,
+    orig_line: u64,
+    out_line: u64,
+    patch_pos: u64,
+    out: MemBuf,
+    done: bool
+}
+record MemHunkState {
+    ok: bool,
+    error: u64,
+    orig_pos: u64,
+    orig_line: u64,
+    out_line: u64,
+    patch_pos: u64,
+    out: MemBuf,
+    before_cnt: u64,
+    after_cnt: u64,
+    finished: bool
+}
+
+fn mem_copy_to_line(orig: [byte; up_to 4096], st: MemRun, target_line: u64) -> (result: MemRun) {
+    if st.orig_line > target_line { return MemRun { ..st, ok: false, error: 5 }; }
+    iterate k up_to 512 carrying cur: MemRun = st {
+        if cur.orig_line == target_line { return cur; }
+        let ln: MemLine = mem_next_line(orig, cur.orig_pos);
+        if ln.eof { return MemRun { ..cur, ok: false, error: 5 }; }
+        let next_out: MemBuf = mem_append(cur.out, orig, ln.start, ln.end);
+        if !next_out.ok { return MemRun { ..cur, ok: false, error: 7 }; }
+        next cur = MemRun { ..cur, orig_pos: ln.end, orig_line: cur.orig_line + 1, out_line: cur.out_line + 1, out: next_out };
+    }
+    if cur.orig_line != target_line { return MemRun { ..cur, ok: false, error: 7 }; }
+    return cur;
+}
+
+fn mem_hunk_step(orig: [byte; up_to 4096], patch: [byte; up_to 4096], st: MemHunkState, pl: MemLine, tag: byte) -> (result: MemHunkState) {
+    if tag == 43 {
+        let next_out: MemBuf = mem_append(st.out, patch, pl.start + 1, pl.end);
+        if !next_out.ok { return MemHunkState { ..st, ok: false, error: 7 }; }
+        return MemHunkState { ..st, patch_pos: pl.end, out_line: st.out_line + 1, out: next_out, after_cnt: st.after_cnt + 1 };
+    }
+    let ol: MemLine = mem_next_line(orig, st.orig_pos);
+    if ol.eof { return MemHunkState { ..st, ok: false, error: 6 }; }
+    if orig[ol.start..ol.end] != patch[pl.start + 1..pl.end] {
+        return MemHunkState { ..st, ok: false, error: 6 };
+    }
+    if tag == 32 {
+        let next_out: MemBuf = mem_append(st.out, patch, pl.start + 1, pl.end);
+        if !next_out.ok { return MemHunkState { ..st, ok: false, error: 7 }; }
+        return MemHunkState { ..st, orig_pos: ol.end, orig_line: st.orig_line + 1, out_line: st.out_line + 1, patch_pos: pl.end, out: next_out, before_cnt: st.before_cnt + 1, after_cnt: st.after_cnt + 1 };
+    }
+    return MemHunkState { ..st, orig_pos: ol.end, orig_line: st.orig_line + 1, patch_pos: pl.end, before_cnt: st.before_cnt + 1 };
+}
+
+fn mem_apply_hunk_body(orig: [byte; up_to 4096], patch: [byte; up_to 4096], init: MemHunkState) -> (result: MemHunkState) {
+    iterate k up_to 512 carrying st: MemHunkState = init {
+        let pl: MemLine = mem_next_line(patch, st.patch_pos);
+        if pl.eof { return MemHunkState { ..st, finished: true }; }
+        let plen: u64 = pl.end - pl.start;
+        if plen > 2048 { return MemHunkState { ..st, ok: false, error: 7 }; }
+        let line: [byte; up_to 2048] = patch[pl.start..pl.end];
+        let tag: byte = line[0];
+        let is_body: bool = (tag == 32 || tag == 43 || tag == 45) && !starts_with_minus_a(line);
+        if !is_body { return MemHunkState { ..st, finished: true }; }
+        let nxt: MemHunkState = mem_hunk_step(orig, patch, st, pl, tag);
+        if !nxt.ok { return nxt; }
+        next st = nxt;
+    }
+    return MemHunkState { ..st, ok: false, error: 7 };
+}
+
+fn apply_delta_mem(orig: [byte; up_to 4096], patch: [byte; up_to 4096], name: [byte; up_to 64]) -> (result: MemPatchResult) {
+    let zero: [byte; 32] = [0; 32];
+    if !valid_label(name) { return MemPatchResult { ok: false, error: 1, out: [], digest: zero }; }
+    if patch.len == 0 {
+        return MemPatchResult { ok: true, error: 0, out: orig, digest: mem_digest(orig) };
+    }
+    let h1: MemLine = mem_next_line(patch, 0);
+    if h1.eof || h1.end - h1.start > 2048 { return MemPatchResult { ok: false, error: 2, out: [], digest: zero }; }
+    let n1: NameResult = parse_file_header(patch[h1.start..h1.end], false);
+    if !n1.ok { return MemPatchResult { ok: false, error: 2, out: [], digest: zero }; }
+    let h2: MemLine = mem_next_line(patch, h1.end);
+    if h2.eof || h2.end - h2.start > 2048 { return MemPatchResult { ok: false, error: 2, out: [], digest: zero }; }
+    let n2: NameResult = parse_file_header(patch[h2.start..h2.end], true);
+    if !n2.ok || n1.name != n2.name { return MemPatchResult { ok: false, error: 2, out: [], digest: zero }; }
+    if n1.name != name { return MemPatchResult { ok: false, error: 3, out: [], digest: zero }; }
+    let init_run: MemRun = MemRun {
+        ok: true, error: 0, orig_pos: 0, orig_line: 0, out_line: 0, patch_pos: h2.end,
+        out: MemBuf { ok: true, data: [0; 4096], len: 0 }, done: false
+    };
+    iterate h_idx up_to 64 carrying run: MemRun = init_run {
+        let hl: MemLine = mem_next_line(patch, run.patch_pos);
+        if hl.eof || hl.end - hl.start > 2048 {
+            return MemPatchResult { ok: false, error: 4, out: [], digest: zero };
+        }
+        let hh: HunkHeader = parse_hunk_header(patch[hl.start..hl.end]);
+        if !hh.ok {
+            let err_code: u64 = select(hh.offset_err, 5, 4);
+            return MemPatchResult { ok: false, error: err_code, out: [], digest: zero };
+        }
+        let moved: MemRun = mem_copy_to_line(orig, MemRun { ..run, patch_pos: hl.end }, hh.start);
+        if !moved.ok { return MemPatchResult { ok: false, error: moved.error, out: [], digest: zero }; }
+        if hh.target != moved.out_line { return MemPatchResult { ok: false, error: 5, out: [], digest: zero }; }
+        let body: MemHunkState = mem_apply_hunk_body(orig, patch, MemHunkState {
+            ok: true, error: 0, orig_pos: moved.orig_pos, orig_line: moved.orig_line,
+            out_line: moved.out_line, patch_pos: moved.patch_pos, out: moved.out,
+            before_cnt: 0, after_cnt: 0, finished: false
+        });
+        if !body.ok { return MemPatchResult { ok: false, error: body.error, out: [], digest: zero }; }
+        if body.before_cnt != hh.removed || body.after_cnt != hh.added {
+            return MemPatchResult { ok: false, error: 6, out: [], digest: zero };
+        }
+        let peek: MemLine = mem_next_line(patch, body.patch_pos);
+        if peek.eof {
+            let tail: MemBuf = mem_append(body.out, orig, body.orig_pos, orig.len);
+            if !tail.ok { return MemPatchResult { ok: false, error: 7, out: [], digest: zero }; }
+            let res: [byte; up_to 4096] = tail.data[0..tail.len];
+            return MemPatchResult { ok: true, error: 0, out: res, digest: mem_digest(res) };
+        }
+        if peek.end - peek.start > 2048 {
+            return MemPatchResult { ok: false, error: 7, out: [], digest: zero };
+        }
+        if !starts_with_at_at(patch[peek.start..peek.end]) {
+            // Single-file helper rejects any second file header or trailing junk.
+            let is_hdr: NameResult = parse_file_header(patch[peek.start..peek.end], false);
+            let err_code: u64 = select(is_hdr.ok, 3, 2);
+            return MemPatchResult { ok: false, error: err_code, out: [], digest: zero };
+        }
+        next run = MemRun {
+            ok: true, error: 0, orig_pos: body.orig_pos, orig_line: body.orig_line,
+            out_line: body.out_line, patch_pos: body.patch_pos, out: body.out, done: false
+        };
+    }
+    return MemPatchResult { ok: false, error: 7, out: [], digest: zero };
+}
+
+// --- Streaming fs_root implementation (handles real multi-file >670KB closures) ---
+
+fn append_all(idx: u64, data: [byte; up_to 2048]) -> (result: bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    iterate j up_to 32 carrying pos: u64 = 0 {
+        if pos >= data.len { return true; }
+        let n: u64 = select(data.len - pos < 64, data.len - pos, 64);
+        let blank: [byte; 64] = [0; 64];
+        let chunk: [byte; 64] = copy_span(blank, 0, data, pos, n);
+        if fs_append_bytes_at(idx, chunk[0..n]) != n { return false; }
+        next pos = pos + n;
+    }
+    return true;
+}
+
+fn hash_update_all(st: sha.DigestState, data: [byte; up_to 2048], k: [u32; 64]) -> (result: sha.DigestState) {
+    iterate j up_to 32 carrying acc: sha.DigestState = st {
+        let pos: u64 = j * 64;
+        if pos >= data.len { return acc; }
+        let n: u64 = select(data.len - pos < 64, data.len - pos, 64);
+        next acc = sha.update(acc, data[pos..pos + n], n, k);
+    }
+    return acc;
+}
+
+record FileHash { ok: bool, digest: [byte; 32] }
+fn hash_file(idx: u64, k: [u32; 64]) -> (result: FileHash)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    let zero: [byte; 32] = [0; 32];
+    if fs_entry_kind_at(idx) != 0 { return FileHash { ok: false, digest: zero }; }
+    let size: u64 = fs_entry_size_at(idx);
+    if size > 1048576 { return FileHash { ok: false, digest: zero }; }
+    iterate outer up_to 256 carrying h_out: sha.DigestState = sha.init() {
+        iterate inner up_to 64 carrying h_in: sha.DigestState = h_out {
+            let pos: u64 = (outer * 64 + inner) * 64;
+            if pos >= size { return FileHash { ok: true, digest: sha.finalize(h_in, k) }; }
+            let n: u64 = select(size - pos < 64, size - pos, 64);
+            let chunk: [byte; up_to 64] = fs_read_bytes_at(idx, pos, n);
+            if chunk.len != n { return FileHash { ok: false, digest: zero }; }
+            next h_in = sha.update(h_in, chunk, n, k);
+        }
+        next h_out = h_in;
+    }
+    return FileHash { ok: true, digest: sha.finalize(h_out, k) };
+}
+
+record LineRead { ok: bool, eof: bool, too_long: bool, line: [byte; up_to 2048], next_pos: u64 }
+record LineAcc { buf: [byte; 2048], len: u64 }
+
+fn find_newline_in_chunk(chunk: [byte; up_to 64]) -> (result: u64) {
+    iterate j over chunk carrying found: u64 = 65 {
+        if chunk[j] == 10 { return j; }
+        next found = found;
+    }
+    return 65;
+}
+
+fn read_line_at(idx: u64, size: u64, pos: u64) -> (result: LineRead)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    if pos >= size {
+        return LineRead { ok: true, eof: true, too_long: false, line: [], next_pos: pos };
+    }
+    iterate step up_to 32 carrying acc: LineAcc = LineAcc { buf: [0; 2048], len: 0 } {
+        let cur: u64 = pos + acc.len;
+        if cur >= size {
+            return LineRead { ok: true, eof: false, too_long: false, line: acc.buf[0..acc.len], next_pos: cur };
+        }
+        let n: u64 = select(size - cur < 64, size - cur, 64);
+        let chunk: [byte; up_to 64] = fs_read_bytes_at(idx, cur, n);
+        if chunk.len != n {
+            return LineRead { ok: false, eof: false, too_long: false, line: [], next_pos: cur };
+        }
+        let nl: u64 = find_newline_in_chunk(chunk);
+        if nl < n {
+            let take: u64 = nl + 1;
+            let updated: [byte; 2048] = copy_span(acc.buf, acc.len, chunk, 0, take);
+            let total: u64 = acc.len + take;
+            return LineRead { ok: true, eof: false, too_long: false, line: updated[0..total], next_pos: cur + take };
+        }
+        let updated: [byte; 2048] = copy_span(acc.buf, acc.len, chunk, 0, n);
+        let total: u64 = acc.len + n;
+        if cur + n >= size {
+            return LineRead { ok: true, eof: false, too_long: false, line: updated[0..total], next_pos: cur + n };
+        }
+        next acc = LineAcc { buf: updated, len: total };
+    }
+    return LineRead { ok: false, eof: false, too_long: true, line: [], next_pos: pos + 2048 };
+}
+
+record ChunkScan { take: u64, lines: u64, reached: bool }
+fn scan_chunk_lines(chunk: [byte; up_to 64], need: u64) -> (result: ChunkScan) {
+    iterate j over chunk carrying seen: u64 = 0 {
+        let is_nl: bool = chunk[j] == 10;
+        if is_nl && seen + 1 == need {
+            return ChunkScan { take: j + 1, lines: need, reached: true };
+        }
+        next seen = seen + select(is_nl, 1, 0);
+    }
+    return ChunkScan { take: chunk.len, lines: seen, reached: false };
+}
+
+fn is_eof_without_newline(reached: bool, next_pos: u64, orig_size: u64, part: [byte; up_to 64], take: u64) -> (result: bool) {
+    if reached || next_pos != orig_size || take == 0 { return false; }
+    return part[take - 1] != 10;
+}
+
+record FileStream {
+    ok: bool,
+    error: u64,
+    orig_pos: u64,
+    orig_line: u64,
+    out_line: u64,
+    hasher: sha.DigestState
+}
+
+fn maybe_hash_chunk(h: sha.DigestState, chunk: [byte; up_to 64], n: u64, compute_hash: bool, k: [u32; 64]) -> (result: sha.DigestState) {
+    if !compute_hash { return h; }
+    return sha.update(h, chunk, n, k);
+}
+
+fn maybe_hash_all(h: sha.DigestState, data: [byte; up_to 2048], compute_hash: bool, k: [u32; 64]) -> (result: sha.DigestState) {
+    if !compute_hash { return h; }
+    return hash_update_all(h, data, k);
+}
+
+fn copy_lines_to(orig_idx: u64, orig_size: u64, out_idx: u64, st: FileStream, target_orig_line: u64, compute_hash: bool, k: [u32; 64]) -> (result: FileStream)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    if st.orig_line > target_orig_line { return FileStream { ..st, ok: false, error: 5 }; }
+    if st.orig_line == target_orig_line { return st; }
+    iterate outer up_to 256 carrying cur_out: FileStream = st {
+        iterate inner up_to 64 carrying cur: FileStream = cur_out {
+            if cur.orig_line == target_orig_line { return cur; }
+            if cur.orig_pos >= orig_size { return FileStream { ..cur, ok: false, error: 5 }; }
+            let n: u64 = select(orig_size - cur.orig_pos < 64, orig_size - cur.orig_pos, 64);
+            let chunk: [byte; up_to 64] = fs_read_bytes_at(orig_idx, cur.orig_pos, n);
+            if chunk.len != n { return FileStream { ..cur, ok: false, error: 10 }; }
+            let need: u64 = target_orig_line - cur.orig_line;
+            let sc: ChunkScan = scan_chunk_lines(chunk, need);
+            let take: u64 = sc.take;
+            let part: [byte; up_to 64] = chunk[0..take];
+            if fs_append_bytes_at(out_idx, part) != take { return FileStream { ..cur, ok: false, error: 10 }; }
+            let next_h: sha.DigestState = maybe_hash_chunk(cur.hasher, part, take, compute_hash, k);
+            let hit_eof_no_nl: bool = is_eof_without_newline(sc.reached, cur.orig_pos + take, orig_size, part, take);
+            let add_lines: u64 = sc.lines + select(hit_eof_no_nl, 1, 0);
+            let updated: FileStream = FileStream {
+                ok: true, error: 0, orig_pos: cur.orig_pos + take,
+                orig_line: cur.orig_line + add_lines, out_line: cur.out_line + add_lines,
+                hasher: next_h
+            };
+            if updated.orig_line == target_orig_line { return updated; }
+            next cur = updated;
+        }
+        next cur_out = cur;
+    }
+    return FileStream { ..cur_out, ok: false, error: 7 };
+}
+
+fn copy_tail(orig_idx: u64, orig_size: u64, out_idx: u64, st: FileStream, compute_hash: bool, k: [u32; 64]) -> (result: FileStream)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    iterate outer up_to 256 carrying cur_out: FileStream = st {
+        iterate inner up_to 64 carrying cur: FileStream = cur_out {
+            if cur.orig_pos >= orig_size { return cur; }
+            let n: u64 = select(orig_size - cur.orig_pos < 64, orig_size - cur.orig_pos, 64);
+            let chunk: [byte; up_to 64] = fs_read_bytes_at(orig_idx, cur.orig_pos, n);
+            if chunk.len != n { return FileStream { ..cur, ok: false, error: 10 }; }
+            if fs_append_bytes_at(out_idx, chunk) != n { return FileStream { ..cur, ok: false, error: 10 }; }
+            next cur = FileStream { ..cur, orig_pos: cur.orig_pos + n, hasher: maybe_hash_chunk(cur.hasher, chunk, n, compute_hash, k) };
+        }
+        next cur_out = cur;
+    }
+    if cur_out.orig_pos < orig_size { return FileStream { ..cur_out, ok: false, error: 7 }; }
+    return cur_out;
+}
+
+record FsHunkRun {
+    ok: bool,
+    error: u64,
+    stream: FileStream,
+    patch_pos: u64,
+    before_cnt: u64,
+    after_cnt: u64
+}
+
+fn fs_hunk_step(
+    orig_idx: u64, orig_size: u64, out_idx: u64,
+    st: FsHunkRun, pl: LineRead, tag: byte, compute_hash: bool, k: [u32; 64]
+) -> (result: FsHunkRun)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    let payload: [byte; up_to 2048] = pl.line[1..pl.line.len];
+    if tag == 43 {
+        if !append_all(out_idx, payload) { return FsHunkRun { ..st, ok: false, error: 10 }; }
+        let next_h: sha.DigestState = maybe_hash_all(st.stream.hasher, payload, compute_hash, k);
+        return FsHunkRun {
+            ok: true, error: 0,
+            stream: FileStream { ..st.stream, out_line: st.stream.out_line + 1, hasher: next_h },
+            patch_pos: pl.next_pos, before_cnt: st.before_cnt, after_cnt: st.after_cnt + 1
+        };
+    }
+    let ol: LineRead = read_line_at(orig_idx, orig_size, st.stream.orig_pos);
+    if !ol.ok { return FsHunkRun { ..st, ok: false, error: select(ol.too_long, 7, 10) }; }
+    if ol.eof || ol.line != payload {
+        return FsHunkRun { ..st, ok: false, error: 6 };
+    }
+    if tag == 32 {
+        if !append_all(out_idx, payload) { return FsHunkRun { ..st, ok: false, error: 10 }; }
+        let next_h: sha.DigestState = maybe_hash_all(st.stream.hasher, payload, compute_hash, k);
+        return FsHunkRun {
+            ok: true, error: 0,
+            stream: FileStream { ok: true, error: 0, orig_pos: ol.next_pos, orig_line: st.stream.orig_line + 1, out_line: st.stream.out_line + 1, hasher: next_h },
+            patch_pos: pl.next_pos, before_cnt: st.before_cnt + 1, after_cnt: st.after_cnt + 1
+        };
+    }
+    return FsHunkRun {
+        ok: true, error: 0,
+        stream: FileStream { ..st.stream, orig_pos: ol.next_pos, orig_line: st.stream.orig_line + 1 },
+        patch_pos: pl.next_pos, before_cnt: st.before_cnt + 1, after_cnt: st.after_cnt
+    };
+}
+
+fn apply_fs_hunk_body(
+    orig_idx: u64, orig_size: u64, out_idx: u64,
+    patch_idx: u64, patch_size: u64, init: FsHunkRun, compute_hash: bool, k: [u32; 64]
+) -> (result: FsHunkRun)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    iterate step up_to 1024 carrying st: FsHunkRun = init {
+        let pl: LineRead = read_line_at(patch_idx, patch_size, st.patch_pos);
+        if !pl.ok { return FsHunkRun { ..st, ok: false, error: select(pl.too_long, 7, 10) }; }
+        if pl.eof { return st; }
+        let tag: byte = pl.line[0];
+        let is_body: bool = (tag == 32 || tag == 43 || tag == 45) && !starts_with_minus_a(pl.line);
+        if !is_body { return st; }
+        let nxt: FsHunkRun = fs_hunk_step(orig_idx, orig_size, out_idx, st, pl, tag, compute_hash, k);
+        if !nxt.ok { return nxt; }
+        next st = nxt;
+    }
+    return FsHunkRun { ..st, ok: false, error: 7 };
+}
+
+record FsFilePatch {
+    ok: bool,
+    error: u64,
+    next_patch_pos: u64,
+    digest: [byte; 32]
+}
+
+fn apply_fs_file_hunks(
+    orig_idx: u64, orig_size: u64, out_idx: u64,
+    patch_idx: u64, patch_size: u64, start_patch_pos: u64, compute_hash: bool, k: [u32; 64]
+) -> (result: FsFilePatch)
+    capability fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    let zero: [byte; 32] = [0; 32];
+    let init_stream: FileStream = FileStream { ok: true, error: 0, orig_pos: 0, orig_line: 0, out_line: 0, hasher: sha.init() };
+    iterate h_idx up_to 256 carrying cur: FsHunkRun = FsHunkRun { ok: true, error: 0, stream: init_stream, patch_pos: start_patch_pos, before_cnt: 0, after_cnt: 0 } {
+        let hl: LineRead = read_line_at(patch_idx, patch_size, cur.patch_pos);
+        if !hl.ok { return FsFilePatch { ok: false, error: select(hl.too_long, 7, 10), next_patch_pos: cur.patch_pos, digest: zero }; }
+        if hl.eof { return FsFilePatch { ok: false, error: 4, next_patch_pos: cur.patch_pos, digest: zero }; }
+        let hh: HunkHeader = parse_hunk_header(hl.line);
+        if !hh.ok {
+            return FsFilePatch { ok: false, error: select(hh.offset_err, 5, 4), next_patch_pos: cur.patch_pos, digest: zero };
+        }
+        let moved: FileStream = copy_lines_to(orig_idx, orig_size, out_idx, cur.stream, hh.start, compute_hash, k);
+        if !moved.ok { return FsFilePatch { ok: false, error: moved.error, next_patch_pos: hl.next_pos, digest: zero }; }
+        if hh.target != moved.out_line { return FsFilePatch { ok: false, error: 5, next_patch_pos: hl.next_pos, digest: zero }; }
+        let body: FsHunkRun = apply_fs_hunk_body(orig_idx, orig_size, out_idx, patch_idx, patch_size, FsHunkRun {
+            ok: true, error: 0, stream: moved, patch_pos: hl.next_pos, before_cnt: 0, after_cnt: 0
+        }, compute_hash, k);
+        if !body.ok { return FsFilePatch { ok: false, error: body.error, next_patch_pos: body.patch_pos, digest: zero }; }
+        if body.before_cnt != hh.removed || body.after_cnt != hh.added {
+            return FsFilePatch { ok: false, error: 6, next_patch_pos: body.patch_pos, digest: zero };
+        }
+        let peek: LineRead = read_line_at(patch_idx, patch_size, body.patch_pos);
+        if !peek.ok { return FsFilePatch { ok: false, error: select(peek.too_long, 7, 10), next_patch_pos: body.patch_pos, digest: zero }; }
+        if peek.eof || !starts_with_at_at(peek.line) {
+            let tail: FileStream = copy_tail(orig_idx, orig_size, out_idx, body.stream, compute_hash, k);
+            if !tail.ok { return FsFilePatch { ok: false, error: tail.error, next_patch_pos: body.patch_pos, digest: zero }; }
+            let d: [byte; 32] = select(compute_hash, sha.finalize(tail.hasher, k), zero);
+            return FsFilePatch { ok: true, error: 0, next_patch_pos: body.patch_pos, digest: d };
+        }
+        next cur = body;
+    }
+    return FsFilePatch { ok: false, error: 7, next_patch_pos: start_patch_pos, digest: zero };
+}
+
+fn is_patch_file_name(name: [byte; up_to 256]) -> (result: bool) {
+    return name == [95,112,97,116,99,104]; // _patch
+}
+
+fn is_expected_file_name(name: [byte; up_to 256]) -> (result: bool) {
+    return name == [95,101,120,112,101,99,116,101,100]; // _expected
+}
+
+fn is_manifest_out_name(name: [byte; up_to 256]) -> (result: bool) {
+    return name == [95,109,97,110,105,102,101,115,116,95,111,117,116]; // _manifest_out
+}
+
+fn is_out_prefix(name: [byte; up_to 256]) -> (result: bool) {
+    if name.len < 4 { return false; }
+    return name[0..4] == [111,117,116,46]; // out.
+}
+
+fn make_out_name(name: [byte; up_to 64]) -> (result: [byte; up_to 64]) {
+    let buf: [byte; 64] = [0; 64];
+    let prefix: [byte; 4] = [111,117,116,46];
+    let with_prefix: [byte; 64] = copy_span(buf, 0, prefix, 0, 4);
+    let n: u64 = select(name.len <= 60, name.len, 60);
+    let full: [byte; 64] = copy_span(with_prefix, 4, name, 0, n);
+    return full[0..4 + n];
+}
+
+fn find_entry_by_name(name: [byte; up_to 64]) -> (result: u64)
+    capability fs_root effect fs_list authorized_by fs_root
+{
+    let count: u64 = fs_list_count();
+    iterate i up_to 128 carrying found: u64 = 129 {
+        if i >= count { return 129; }
+        let entry: [byte; up_to 64] = fs_entry_name_at(i);
+        if entry == name { return i; }
+        next found = found;
+    }
+    return 129;
+}
+
+fn find_source_slot(names: [[byte; up_to 64]; 64], count: u64, name: [byte; up_to 64]) -> (result: u64) {
+    iterate i up_to 64 carrying found: u64 = 65 {
+        if i >= count { return 65; }
+        if names[i] == name { return i; }
+        next found = found;
+    }
+    return 65;
+}
+
+record PatchAllState {
+    ok: bool,
+    error: u64,
+    patch_pos: u64,
+    patched_mask: [bool; 64],
+    digests: [[byte; 32]; 64],
+    patched_count: u64
+}
+
+fn apply_fs_patch_all(
+    source_names: [[byte; up_to 64]; 64], source_count: u64,
+    patch_size: u64, compute_hash: bool, k: [u32; 64]
+) -> (result: PatchAllState)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    let zero: [byte; 32] = [0; 32];
+    let patch_name: [byte; 6] = [95,112,97,116,99,104];
+    let init: PatchAllState = PatchAllState {
+        ok: true, error: 0, patch_pos: 0,
+        patched_mask: [false; 64], digests: [zero; 64], patched_count: 0
+    };
+    if patch_size == 0 { return init; }
+    iterate f_idx up_to 64 carrying st: PatchAllState = init {
+        let p_idx: u64 = find_entry_by_name(patch_name);
+        if p_idx >= 128 { return PatchAllState { ..st, ok: false, error: 10 }; }
+        let h1: LineRead = read_line_at(p_idx, patch_size, st.patch_pos);
+        if !h1.ok { return PatchAllState { ..st, ok: false, error: select(h1.too_long, 7, 10) }; }
+        if h1.eof { return st; }
+        let n1: NameResult = parse_file_header(h1.line, false);
+        if !n1.ok { return PatchAllState { ..st, ok: false, error: 2 }; }
+        let h2: LineRead = read_line_at(p_idx, patch_size, h1.next_pos);
+        if !h2.ok { return PatchAllState { ..st, ok: false, error: select(h2.too_long, 7, 10) }; }
+        if h2.eof { return PatchAllState { ..st, ok: false, error: 2 }; }
+        let n2: NameResult = parse_file_header(h2.line, true);
+        if !n2.ok || n1.name != n2.name { return PatchAllState { ..st, ok: false, error: 2 }; }
+        let slot: u64 = find_source_slot(source_names, source_count, n1.name);
+        if slot >= source_count || slot >= 64 {
+            return PatchAllState { ..st, ok: false, error: 3 };
+        }
+        if st.patched_mask[slot] {
+            return PatchAllState { ..st, ok: false, error: 3 };
+        }
+        let empty: [byte; up_to 64] = [];
+        let out_name: [byte; up_to 64] = make_out_name(n1.name);
+        let created: u64 = fs_create_file(out_name, empty);
+        if created >= 128 { return PatchAllState { ..st, ok: false, error: 10 }; }
+        // Re-resolve indices by name after fs_create_file because fs_root sorts entries.
+        let src_idx: u64 = find_entry_by_name(n1.name);
+        let out_idx: u64 = find_entry_by_name(out_name);
+        let p_idx2: u64 = find_entry_by_name(patch_name);
+        if src_idx >= 128 || out_idx >= 128 || p_idx2 >= 128 {
+            return PatchAllState { ..st, ok: false, error: 10 };
+        }
+        let orig_size: u64 = fs_entry_size_at(src_idx);
+        if orig_size > 1048576 { return PatchAllState { ..st, ok: false, error: 7 }; }
+        let fp: FsFilePatch = apply_fs_file_hunks(src_idx, orig_size, out_idx, p_idx2, patch_size, h2.next_pos, compute_hash, k);
+        if !fp.ok { return PatchAllState { ..st, ok: false, error: fp.error }; }
+        next st = PatchAllState {
+            ok: true, error: 0, patch_pos: fp.next_patch_pos,
+            patched_mask: replace(st.patched_mask, slot, true),
+            digests: replace(st.digests, slot, fp.digest),
+            patched_count: st.patched_count + 1
+        };
+    }
+    let p_end: u64 = find_entry_by_name(patch_name);
+    if p_end >= 128 { return PatchAllState { ..st, ok: false, error: 10 }; }
+    let tail_check: LineRead = read_line_at(p_end, patch_size, st.patch_pos);
+    if tail_check.ok && tail_check.eof { return st; }
+    return PatchAllState { ..st, ok: false, error: 7 };
+}
+
+record ScanDir {
+    ok: bool,
+    error: u64,
+    has_patch: bool,
+    has_expected: bool,
+    source_names: [[byte; up_to 64]; 64],
+    source_count: u64
+}
+
+fn scan_dir_step(st: ScanDir, name: [byte; up_to 64]) -> (result: ScanDir) {
+    if is_manifest_out_name(name) || is_out_prefix(name) {
+        return ScanDir { ..st, ok: false, error: 1 };
+    }
+    if is_patch_file_name(name) {
+        return ScanDir { ..st, has_patch: true };
+    }
+    if is_expected_file_name(name) {
+        return ScanDir { ..st, has_expected: true };
+    }
+    if !valid_label(name) || st.source_count >= 64 { return ScanDir { ..st, ok: false, error: 1 }; }
+    return ScanDir {
+        ..st,
+        source_names: replace(st.source_names, st.source_count, name),
+        source_count: st.source_count + 1
+    };
+}
+
+fn scan_directory(initial_count: u64) -> (result: ScanDir)
+    capability fs_root effect fs_list authorized_by fs_root
+{
+    let empty_name: [byte; up_to 64] = [];
+    let init: ScanDir = ScanDir {
+        ok: true, error: 0, has_patch: false, has_expected: false,
+        source_names: [empty_name; 64], source_count: 0
+    };
+    if initial_count == 0 || initial_count > 64 { return ScanDir { ..init, ok: false, error: 1 }; }
+    iterate i up_to 64 carrying st: ScanDir = init {
+        if i >= initial_count { return st; }
+        if fs_entry_kind_at(i) != 0 { return ScanDir { ..st, ok: false, error: 1 }; }
+        let name: [byte; up_to 64] = fs_entry_name_at(i);
+        let nxt: ScanDir = scan_dir_step(st, name);
+        if !nxt.ok { return nxt; }
+        next st = nxt;
+    }
+    return st;
+}
+
+record ExpectedLine { ok: bool, digest: [byte; 32], name: [byte; up_to 64] }
+fn parse_expected_line(line: [byte; up_to 2048]) -> (result: ExpectedLine) {
+    let zero: [byte; 32] = [0; 32];
+    let bad: ExpectedLine = ExpectedLine { ok: false, digest: zero, name: [] };
+    // Format: "<64-hex>  <name>\n"
+    if line.len < 68 { return bad; }
+    if line[line.len - 1] != 10 { return bad; }
+    if line[64] != 32 || line[65] != 32 { return bad; }
+    let d: DigestLookup = parse_hex_digest(line[0..64]);
+    if !d.found { return bad; }
+    let nlen: u64 = line.len - 67;
+    if nlen == 0 || nlen > 60 { return bad; }
+    let name: [byte; up_to 64] = line[66..line.len - 1];
+    if !valid_label(name) { return bad; }
+    return ExpectedLine { ok: true, digest: d.digest, name: name };
+}
+
+record VerifyExpected { ok: bool, error: u64, manifest_hash: [byte; 32] }
+record VerifyStep { pos: u64, count: u64, seen: [bool; 64], hasher: sha.DigestState }
+
+fn write_manifest_line(out_idx: u64, digest: [byte; 32], name: [byte; up_to 64], h: sha.DigestState, k: [u32; 64]) -> (result: FileHash)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    let zero: [byte; 32] = [0; 32];
+    let hex_d: [byte; 64] = hex.encode_digest_64(digest);
+    let sep: [byte; 2] = [32, 32];
+    let line_buf: [byte; 128] = [0; 128];
+    let b1: [byte; 128] = copy_span(line_buf, 0, hex_d, 0, 64);
+    let b2: [byte; 128] = copy_span(b1, 64, sep, 0, 2);
+    let n: u64 = select(name.len <= 60, name.len, 60);
+    let b3: [byte; 128] = copy_span(b2, 66, name, 0, n);
+    let b4: [byte; 128] = replace(b3, 66 + n, 10);
+    let full: [byte; up_to 128] = b4[0..67 + n];
+    if !append_all(out_idx, full) { return FileHash { ok: false, digest: zero }; }
+    return FileHash { ok: true, digest: zero };
+}
+
+fn hash_manifest_line(h: sha.DigestState, digest: [byte; 32], name: [byte; up_to 64], k: [u32; 64]) -> (result: sha.DigestState) {
+    let hex_d: [byte; 64] = hex.encode_digest_64(digest);
+    let sep: [byte; 2] = [32, 32];
+    let line_buf: [byte; 128] = [0; 128];
+    let b1: [byte; 128] = copy_span(line_buf, 0, hex_d, 0, 64);
+    let b2: [byte; 128] = copy_span(b1, 64, sep, 0, 2);
+    let n: u64 = select(name.len <= 60, name.len, 60);
+    let b3: [byte; 128] = copy_span(b2, 66, name, 0, n);
+    let b4: [byte; 128] = replace(b3, 66 + n, 10);
+    return hash_update_all(h, b4[0..67 + n], k);
+}
+
+fn verify_and_emit_expected(
+    source_names: [[byte; up_to 64]; 64], source_count: u64,
+    digests: [[byte; 32]; 64], out_idx: u64, k: [u32; 64]
+) -> (result: VerifyExpected)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    let zero: [byte; 32] = [0; 32];
+    let exp_name: [byte; 9] = [95,101,120,112,101,99,116,101,100];
+    let expected_idx: u64 = find_entry_by_name(exp_name);
+    if expected_idx >= 128 { return VerifyExpected { ok: false, error: 9, manifest_hash: zero }; }
+    let esize: u64 = fs_entry_size_at(expected_idx);
+    if esize > 16384 { return VerifyExpected { ok: false, error: 7, manifest_hash: zero }; }
+    iterate row up_to 64 carrying st: VerifyStep = VerifyStep { pos: 0, count: 0, seen: [false; 64], hasher: sha.init() } {
+        let ln: LineRead = read_line_at(expected_idx, esize, st.pos);
+        if !ln.ok { return VerifyExpected { ok: false, error: 10, manifest_hash: zero }; }
+        if ln.eof {
+            if st.count != source_count { return VerifyExpected { ok: false, error: 9, manifest_hash: zero }; }
+            return VerifyExpected { ok: true, error: 0, manifest_hash: sha.finalize(st.hasher, k) };
+        }
+        let exp: ExpectedLine = parse_expected_line(ln.line);
+        if !exp.ok { return VerifyExpected { ok: false, error: 9, manifest_hash: zero }; }
+        let slot: u64 = find_source_slot(source_names, source_count, exp.name);
+        if slot >= source_count || slot >= 64 {
+            return VerifyExpected { ok: false, error: 9, manifest_hash: zero };
+        }
+        if st.seen[slot] {
+            return VerifyExpected { ok: false, error: 9, manifest_hash: zero };
+        }
+        if digests[slot] != exp.digest {
+            return VerifyExpected { ok: false, error: 9, manifest_hash: zero };
+        }
+        let wr: FileHash = write_manifest_line(out_idx, digests[slot], exp.name, st.hasher, k);
+        if !wr.ok { return VerifyExpected { ok: false, error: 10, manifest_hash: zero }; }
+        let next_h: sha.DigestState = hash_manifest_line(st.hasher, digests[slot], exp.name, k);
+        next st = VerifyStep { pos: ln.next_pos, count: st.count + 1, seen: replace(st.seen, slot, true), hasher: next_h };
+    }
+    let tail: LineRead = read_line_at(expected_idx, esize, st.pos);
+    if !tail.ok || !tail.eof || st.count != source_count {
+        return VerifyExpected { ok: false, error: 9, manifest_hash: zero };
+    }
+    return VerifyExpected { ok: true, error: 0, manifest_hash: sha.finalize(st.hasher, k) };
+}
+
+fn emit_dir_manifest(
+    source_names: [[byte; up_to 64]; 64], source_count: u64, digests: [[byte; 32]; 64],
+    out_idx: u64, k: [u32; 64]
+) -> (result: VerifyExpected)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    let zero: [byte; 32] = [0; 32];
+    iterate i up_to 64 carrying h: sha.DigestState = sha.init() {
+        if i >= source_count { return VerifyExpected { ok: true, error: 0, manifest_hash: sha.finalize(h, k) }; }
+        let name: [byte; up_to 64] = source_names[i];
+        let wr: FileHash = write_manifest_line(out_idx, digests[i], name, h, k);
+        if !wr.ok { return VerifyExpected { ok: false, error: 10, manifest_hash: zero }; }
+        next h = hash_manifest_line(h, digests[i], name, k);
+    }
+    return VerifyExpected { ok: true, error: 0, manifest_hash: sha.finalize(h, k) };
+}
+
+fn finalize_manifest(
+    has_expected: bool, source_names: [[byte; up_to 64]; 64], source_count: u64,
+    digests: [[byte; 32]; 64], out_idx: u64, k: [u32; 64]
+) -> (result: VerifyExpected)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    if has_expected {
+        return verify_and_emit_expected(source_names, source_count, digests, out_idx, k);
+    }
+    return emit_dir_manifest(source_names, source_count, digests, out_idx, k);
+}
+
+fn error_exit(code: u64) -> (result: app.ApplicationExit) {
+    if code == 1 { return app.failure([105,110,118,97,108,105,100,32,98,111,111,116,115,116,114,97,112,32,115,111,117,114,99,101,32,108,97,98,101,108,10], 1); }
+    if code == 2 { return app.failure([105,110,118,97,108,105,100,32,98,111,111,116,115,116,114,97,112,32,102,105,108,101,32,104,101,97,100,101,114,10], 2); }
+    if code == 3 { return app.failure([117,110,101,120,112,101,99,116,101,100,32,98,111,111,116,115,116,114,97,112,32,102,105,108,101,10], 3); }
+    if code == 4 { return app.failure([105,110,118,97,108,105,100,32,98,111,111,116,115,116,114,97,112,32,104,117,110,107,10], 4); }
+    if code == 5 { return app.failure([98,111,111,116,115,116,114,97,112,32,104,117,110,107,32,111,102,102,115,101,116,32,100,114,105,102,116,10], 5); }
+    if code == 6 { return app.failure([98,111,111,116,115,116,114,97,112,32,104,117,110,107,32,99,111,110,116,101,110,116,32,100,114,105,102,116,10], 6); }
+    if code == 8 { return app.failure([98,111,111,116,115,116,114,97,112,32,112,97,116,99,104,32,100,114,105,102,116,10], 8); }
+    if code == 9 { return app.failure([115,111,117,114,99,101,32,100,114,105,102,116,10], 9); }
+    return app.failure([98,111,111,116,115,116,114,97,112,32,105,111,32,101,114,114,111,114,10], 10);
+}
+
+record HashOneStep { ok: bool, digests: [[byte; 32]; 64] }
+fn hash_one_if_needed(slot: u64, name: [byte; up_to 64], needed: bool, digests: [[byte; 32]; 64], k: [u32; 64]) -> (result: HashOneStep)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    if !needed { return HashOneStep { ok: true, digests: digests }; }
+    let idx: u64 = find_entry_by_name(name);
+    if idx >= 128 { return HashOneStep { ok: false, digests: digests }; }
+    let fh: FileHash = hash_file(idx, k);
+    if !fh.ok { return HashOneStep { ok: false, digests: digests }; }
+    return HashOneStep { ok: true, digests: replace(digests, slot, fh.digest) };
+}
+
+fn finish_all_hashes(source_names: [[byte; up_to 64]; 64], source_count: u64, patched_mask: [bool; 64], init_digests: [[byte; 32]; 64], k: [u32; 64]) -> (result: PatchAllState)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    iterate i up_to 64 carrying digests: [[byte; 32]; 64] = init_digests {
+        if i >= source_count {
+            return PatchAllState { ok: true, error: 0, patch_pos: 0, patched_mask: patched_mask, digests: digests, patched_count: 0 };
+        }
+        let step: HashOneStep = hash_one_if_needed(i, source_names[i], !patched_mask[i], digests, k);
+        if !step.ok {
+            return PatchAllState { ok: false, error: 10, patch_pos: 0, patched_mask: patched_mask, digests: digests, patched_count: 0 };
+        }
+        next digests = step.digests;
+    }
+    return PatchAllState { ok: true, error: 0, patch_pos: 0, patched_mask: patched_mask, digests: digests, patched_count: 0 };
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability fs_root
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+{
+    if ctx.stdin.len != 0 || ctx.argv_count < 1 || ctx.argv_count > 2 {
+        return app.failure([117,115,97,103,101,58,32,118,101,114,105,102,121,32,124,32,104,97,115,104,32,60,102,105,108,101,62,32,124,32,112,97,116,99,104,32,60,112,105,110,62,32,124,32,97,112,112,108,121,32,60,112,105,110,62,10], 2);
+    }
+    let is_verify: bool = ctx.argv[0] == [118,101,114,105,102,121] && ctx.argv_count == 1;
+    let is_hash: bool = ctx.argv[0] == [104,97,115,104] && ctx.argv_count == 2;
+    let is_patch: bool = ctx.argv[0] == [112,97,116,99,104] && ctx.argv_count == 2;
+    let is_apply: bool = ctx.argv[0] == [97,112,112,108,121] && ctx.argv_count == 2;
+    if !is_verify && !is_hash && !is_patch && !is_apply {
+        return app.failure([117,115,97,103,101,58,32,118,101,114,105,102,121,32,124,32,104,97,115,104,32,60,102,105,108,101,62,32,124,32,112,97,116,99,104,32,60,112,105,110,62,32,124,32,97,112,112,108,121,32,60,112,105,110,62,10], 2);
+    }
+    let k: [u32; 64] = sha.standard_round_constants();
+    if is_hash {
+        let fname_raw: [byte; up_to 1024] = ctx.argv[1];
+        if fname_raw.len == 0 || fname_raw.len > 64 { return error_exit(1); }
+        let fname: [byte; up_to 64] = fname_raw[0..fname_raw.len];
+        let idx: u64 = find_entry_by_name(fname);
+        if idx >= 128 { return error_exit(3); }
+        let fh: FileHash = hash_file(idx, k);
+        if !fh.ok { return error_exit(10); }
+        let o0: w.ByteWriter = w.append(w.open(), hex.encode_digest_64(fh.digest));
+        let o1: w.ByteWriter = w.append(w.append(w.append(o0, [32, 32]), fname), [10]);
+        if !o1.ok { return error_exit(10); }
+        return app.success(w.finish(o1));
+    }
+    let initial_count: u64 = fs_list_count();
+    let dir: ScanDir = scan_directory(initial_count);
+    if !dir.ok || dir.source_count == 0 { return error_exit(dir.error); }
+    let zero: [byte; 32] = [0; 32];
+    if is_verify {
+        if !dir.has_expected { return error_exit(9); }
+        let hashed: PatchAllState = finish_all_hashes(dir.source_names, dir.source_count, [false; 64], [zero; 64], k);
+        if !hashed.ok { return error_exit(hashed.error); }
+        let empty: [byte; up_to 64] = [];
+        let m_name: [byte; 13] = [95,109,97,110,105,102,101,115,116,95,111,117,116];
+        let created_m: u64 = fs_create_file(m_name, empty);
+        if created_m >= 128 { return error_exit(10); }
+        let m_idx: u64 = find_entry_by_name(m_name);
+        if m_idx >= 128 { return error_exit(10); }
+        let ver: VerifyExpected = verify_and_emit_expected(dir.source_names, dir.source_count, hashed.digests, m_idx, k);
+        if !ver.ok { return error_exit(ver.error); }
+        let o0: w.ByteWriter = w.append(w.open(), [123,34,109,111,100,101,34,58,34,118,101,114,105,102,121,34,44,34,102,105,108,101,115,34,58]);
+        let o1: w.ByteWriter = w.append(w.put_u64(o0, dir.source_count), [44,34,109,97,110,105,102,101,115,116,95,115,104,97,50,53,54,34,58,34]);
+        let o2: w.ByteWriter = w.append(w.append(o1, hex.encode_digest_64(ver.manifest_hash)), [34,125,10]);
+        if !o2.ok { return error_exit(10); }
+        return app.success(w.finish(o2));
+    }
+    // Patch or Apply mode
+    if !dir.has_patch { return error_exit(8); }
+    let arg_raw: [byte; up_to 1024] = ctx.argv[1];
+    if arg_raw.len == 0 || arg_raw.len > 64 { return error_exit(8); }
+    let arg: [byte; up_to 64] = arg_raw[0..arg_raw.len];
+    let pin_named: DigestLookup = pinned_patch_digest(arg);
+    let pin: DigestLookup = select(pin_named.found, pin_named, parse_hex_digest(arg));
+    if !pin.found { return error_exit(8); }
+    let patch_name: [byte; 6] = [95,112,97,116,99,104];
+    let p_idx: u64 = find_entry_by_name(patch_name);
+    if p_idx >= 128 { return error_exit(8); }
+    let actual_patch: FileHash = hash_file(p_idx, k);
+    if !actual_patch.ok || actual_patch.digest != pin.digest { return error_exit(8); }
+    let patch_size: u64 = fs_entry_size_at(p_idx);
+    let applied: PatchAllState = apply_fs_patch_all(dir.source_names, dir.source_count, patch_size, is_apply, k);
+    if !applied.ok { return error_exit(applied.error); }
+    if is_patch {
+        let o0: w.ByteWriter = w.append(w.open(), [123,34,109,111,100,101,34,58,34,112,97,116,99,104,34,44,34,112,97,116,99,104,95,115,104,97,50,53,54,34,58,34]);
+        let o1: w.ByteWriter = w.append(w.append(o0, hex.encode_digest_64(actual_patch.digest)), [34,44,34,102,105,108,101,115,34,58]);
+        let o2: w.ByteWriter = w.append(w.put_u64(o1, dir.source_count), [44,34,112,97,116,99,104,101,100,34,58]);
+        let o3: w.ByteWriter = w.append(w.put_u64(o2, applied.patched_count), [125,10]);
+        if !o3.ok { return error_exit(10); }
+        return app.success(w.finish(o3));
+    }
+    let full_hashes: PatchAllState = finish_all_hashes(dir.source_names, dir.source_count, applied.patched_mask, applied.digests, k);
+    if !full_hashes.ok { return error_exit(full_hashes.error); }
+    let empty: [byte; up_to 64] = [];
+    let m_name: [byte; 13] = [95,109,97,110,105,102,101,115,116,95,111,117,116];
+    let created_m: u64 = fs_create_file(m_name, empty);
+    if created_m >= 128 { return error_exit(10); }
+    let m_idx: u64 = find_entry_by_name(m_name);
+    if m_idx >= 128 { return error_exit(10); }
+    let ver: VerifyExpected = finalize_manifest(dir.has_expected, dir.source_names, dir.source_count, full_hashes.digests, m_idx, k);
+    if !ver.ok { return error_exit(ver.error); }
+    let o0: w.ByteWriter = w.append(w.open(), [123,34,109,111,100,101,34,58,34,97,112,112,108,121,34,44,34,112,97,116,99,104,95,115,104,97,50,53,54,34,58,34]);
+    let o1: w.ByteWriter = w.append(w.append(o0, hex.encode_digest_64(actual_patch.digest)), [34,44,34,102,105,108,101,115,34,58]);
+    let o2: w.ByteWriter = w.append(w.put_u64(o1, dir.source_count), [44,34,112,97,116,99,104,101,100,34,58]);
+    let o3: w.ByteWriter = w.append(w.put_u64(o2, applied.patched_count), [44,34,109,97,110,105,102,101,115,116,95,115,104,97,50,53,54,34,58,34]);
+    let o4: w.ByteWriter = w.append(w.append(o3, hex.encode_digest_64(ver.manifest_hash)), [34,125,10]);
+    if !o4.ok { return error_exit(10); }
+    return app.success(w.finish(o4));
+}

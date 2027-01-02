@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $env:GIT_TERMINAL_PROMPT='0'
 $root=Join-Path $env:LOCALAPPDATA 'MNCS-Gen10'
-$compilerRevision='38cc39111033484b9e2a1e49b1d8fe416ff2a948'
+$compilerRevision='3fd93f67f492369b8b4a33fcf27f379273ec5c45'
 $work=Join-Path $root ("build-" + $compilerRevision.Substring(0,7))
 New-Item -ItemType Directory -Force $work | Out-Null
 function Invoke-Checked([string]$Program,[string[]]$Arguments) {
@@ -86,7 +86,14 @@ $result=$report | ConvertFrom-Json
 if ($result.classification -ne 'passed' -or $result.execution.fallback -ne $false -or $result.tests.Count -ne 1) {throw 'Unexpected test evidence'}
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_inventory_closure.py", $build)
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_test_receipt.py", $build, "$env:MNCS_TEST_ROOT\native", "$env:MNCS_LIBRARY_PATH")
-Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_static_proofs.py", $build)
+$proofs=Join-Path $work 'proofs'
+if (Test-Path $proofs) { Remove-Item -Recurse -Force $proofs }
+New-Item -ItemType Directory -Force $proofs | Out-Null
+$obligations=& $build obligations "$work\mncs-compiler\bootstrap\gen10\static_proofs.mncs"
+if ($LASTEXITCODE -ne 0) { throw "Gen-10 obligations failed ($LASTEXITCODE)" }
+[IO.File]::WriteAllText("$proofs\report", (($obligations -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
+$proofLog=@() | & $build run-app "$work\mncs-compiler\bootstrap\gen10\proof_gate.json" --no-cache --library "$env:MNCS_LIBRARY_PATH" --step-budget 128000000 --grant-fs "fs_root=$proofs" --grant-sha256 "binary=$build"
+if ($LASTEXITCODE -ne 0) { throw "Gen-10 static proof gate failed ($LASTEXITCODE): $proofLog" }
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_signed_ranges.py", $build)
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_bit_ranges.py", $build)
 Invoke-Checked python @('-I', "$work\mncs-compiler\bootstrap\gen10\check_decoder.py", $build)

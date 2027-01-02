@@ -143,7 +143,14 @@ jobs:
         run: python ../compiler/bootstrap/gen10/check_bit_ranges.py target/debug/mncs.exe
       - name: Check generated proof records
         working-directory: bootstrap
-        run: python ../compiler/bootstrap/gen10/check_static_proofs.py target/debug/mncs.exe
+        shell: bash
+        run: |
+          rm -rf proofs && mkdir proofs
+          ./target/debug/mncs.exe obligations ../compiler/bootstrap/gen10/static_proofs.mncs > proofs/report
+          ./target/debug/mncs.exe run-app ../compiler/bootstrap/gen10/proof_gate.json --no-cache \
+            --library ../mncs-stdlib/library --step-budget 128000000 \
+            --grant-fs fs_root=proofs --grant-sha256 binary=target/debug/mncs.exe </dev/null
+          rm -rf proofs
       - name: Check module constants and typed rejection cases
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_module_constants.py target/debug/mncs.exe

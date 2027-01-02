@@ -1,0 +1,175 @@
+mncs 0.19;
+module mncs.compiler.promotion_readiness;
+
+use mncs.std.application.v1 as app;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.qualification_policy.v1 as qp;
+
+// Pure-MNCS CLI wrapper around mncs.compiler.qualification_policy.v1::evaluate_promotion_readiness.
+// Expects 15 ordered decimal/boolean arguments (or runs built-in self-controls when invoked with --controls):
+//   0: fixed_point_verified (0|1)
+//   1: verified_generations_count
+//   2: ecosystem_verified_modules
+//   3: ecosystem_denominator_modules
+//   4: min_ecosystem_coverage_bps
+//   5: genuine_discrepancies
+//   6: hosted_runtime_traps
+//   7: non_vm_backends_qualified
+//   8: required_non_vm_backends
+//   9: diagnostic_controls_verified
+//  10: min_diagnostic_controls
+//  11: max_module_page_percent
+//  12: max_allowed_module_page_percent
+//  13: rollback_verified (0|1)
+//  14: governance_approved (0|1)
+
+record ParseU64 { ok: bool, value: u64 }
+
+fn parse_u64(arg: [byte; up_to 1024]) -> (result: ParseU64) {
+    if arg.len == 0 || arg.len > 20 { return ParseU64 { ok: false, value: 0 }; }
+    iterate i over arg carrying acc: u64 = 0 {
+        let c: byte = arg[i];
+        if c < 48 || c > 57 { return ParseU64 { ok: false, value: 0 }; }
+        let d: u64 = (c as u64) - 48;
+        if acc > 1844674407370955161 { return ParseU64 { ok: false, value: 0 }; }
+        next acc = acc *% 10 +% d;
+    }
+    return ParseU64 { ok: true, value: acc };
+}
+
+fn parse_bool01(arg: [byte; up_to 1024]) -> (result: ParseU64) {
+    if arg.len != 1 { return ParseU64 { ok: false, value: 0 }; }
+    if arg[0] == 48 { return ParseU64 { ok: true, value: 0 }; }
+    if arg[0] == 49 { return ParseU64 { ok: true, value: 1 }; }
+    return ParseU64 { ok: false, value: 0 };
+}
+
+fn render_result(r: qp.PromotionGateResult) -> (result: [byte; up_to 1024]) {
+    // {"promotion_eligible":true|false,"blocking_gates":N,"coverage_bps":M}\n
+    let o0: w.ByteWriter = w.append(w.open(), [123,34,112,114,111,109,111,116,105,111,110,95,101,108,105,103,105,98,108,101,34,58]);
+    let o1: w.ByteWriter = select(
+        r.promotion_eligible,
+        w.append(o0, [116,114,117,101]),
+        w.append(o0, [102,97,108,115,101])
+    );
+    let o2: w.ByteWriter = w.append(o1, [44,34,98,108,111,99,107,105,110,103,95,103,97,116,101,115,34,58]);
+    let o3: w.ByteWriter = w.put_u64(o2, r.blocking_gates);
+    let o4: w.ByteWriter = w.append(o3, [44,34,99,111,118,101,114,97,103,101,95,98,112,115,34,58]);
+    let o5: w.ByteWriter = w.put_u64(o4, r.coverage_bps);
+    let o6: w.ByteWriter = w.append(o5, [125,10]);
+    return w.finish(o6);
+}
+
+fn run_controls() -> (result: bool) {
+    let all_pass: qp.PromotionGateResult = qp.evaluate_promotion_readiness(qp.PromotionReadinessInput {
+        fixed_point_verified: true,
+        verified_generations_count: 2,
+        ecosystem_verified_modules: 750,
+        ecosystem_denominator_modules: 1000,
+        min_ecosystem_coverage_bps: 7500,
+        genuine_discrepancies: 0,
+        hosted_runtime_traps: 0,
+        non_vm_backends_qualified: 1,
+        required_non_vm_backends: 1,
+        diagnostic_controls_verified: 10,
+        min_diagnostic_controls: 10,
+        max_module_page_percent: 65,
+        max_allowed_module_page_percent: 85,
+        rollback_verified: true,
+        governance_approved: true
+    });
+    if !all_pass.promotion_eligible || all_pass.blocking_gates != 0 || all_pass.coverage_bps != 7500 {
+        return false;
+    }
+
+    // Governance gate alone blocks promotion.
+    let no_gov: qp.PromotionGateResult = qp.evaluate_promotion_readiness(qp.PromotionReadinessInput {
+        fixed_point_verified: true,
+        verified_generations_count: 2,
+        ecosystem_verified_modules: 800,
+        ecosystem_denominator_modules: 1000,
+        min_ecosystem_coverage_bps: 7500,
+        genuine_discrepancies: 0,
+        hosted_runtime_traps: 0,
+        non_vm_backends_qualified: 1,
+        required_non_vm_backends: 1,
+        diagnostic_controls_verified: 12,
+        min_diagnostic_controls: 10,
+        max_module_page_percent: 65,
+        max_allowed_module_page_percent: 85,
+        rollback_verified: true,
+        governance_approved: false
+    });
+    if no_gov.promotion_eligible || no_gov.blocking_gates != 1 || no_gov.coverage_bps != 8000 {
+        return false;
+    }
+
+    // Zero denominator fails closed with 0 bps.
+    let zero_den: qp.PromotionGateResult = qp.evaluate_promotion_readiness(qp.PromotionReadinessInput {
+        fixed_point_verified: false,
+        verified_generations_count: 1,
+        ecosystem_verified_modules: 9,
+        ecosystem_denominator_modules: 0,
+        min_ecosystem_coverage_bps: 7500,
+        genuine_discrepancies: 1,
+        hosted_runtime_traps: 0,
+        non_vm_backends_qualified: 0,
+        required_non_vm_backends: 1,
+        diagnostic_controls_verified: 3,
+        min_diagnostic_controls: 10,
+        max_module_page_percent: 90,
+        max_allowed_module_page_percent: 85,
+        rollback_verified: false,
+        governance_approved: false
+    });
+    if zero_den.promotion_eligible || zero_den.blocking_gates != 8 || zero_den.coverage_bps != 0 {
+        return false;
+    }
+
+    return true;
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
+    if ctx.argv_count == 1 && ctx.argv[0] == [45,45,99,111,110,116,114,111,108,115] {
+        if !run_controls() { return app.failure([70,65,73,76,10], 5); }
+        return app.success([79,75,10]);
+    }
+    if ctx.argv_count != 15 { return app.failure([65], 2); }
+    let a0: ParseU64 = parse_bool01(ctx.argv[0]);
+    let a1: ParseU64 = parse_u64(ctx.argv[1]);
+    let a2: ParseU64 = parse_u64(ctx.argv[2]);
+    let a3: ParseU64 = parse_u64(ctx.argv[3]);
+    let a4: ParseU64 = parse_u64(ctx.argv[4]);
+    let a5: ParseU64 = parse_u64(ctx.argv[5]);
+    let a6: ParseU64 = parse_u64(ctx.argv[6]);
+    let a7: ParseU64 = parse_u64(ctx.argv[7]);
+    let a8: ParseU64 = parse_u64(ctx.argv[8]);
+    let a9: ParseU64 = parse_u64(ctx.argv[9]);
+    let a10: ParseU64 = parse_u64(ctx.argv[10]);
+    let a11: ParseU64 = parse_u64(ctx.argv[11]);
+    let a12: ParseU64 = parse_u64(ctx.argv[12]);
+    let a13: ParseU64 = parse_bool01(ctx.argv[13]);
+    let a14: ParseU64 = parse_bool01(ctx.argv[14]);
+    if !a0.ok || !a1.ok || !a2.ok || !a3.ok || !a4.ok || !a5.ok || !a6.ok || !a7.ok
+        || !a8.ok || !a9.ok || !a10.ok || !a11.ok || !a12.ok || !a13.ok || !a14.ok {
+        return app.failure([66], 3);
+    }
+    let res: qp.PromotionGateResult = qp.evaluate_promotion_readiness(qp.PromotionReadinessInput {
+        fixed_point_verified: a0.value == 1,
+        verified_generations_count: a1.value,
+        ecosystem_verified_modules: a2.value,
+        ecosystem_denominator_modules: a3.value,
+        min_ecosystem_coverage_bps: a4.value,
+        genuine_discrepancies: a5.value,
+        hosted_runtime_traps: a6.value,
+        non_vm_backends_qualified: a7.value,
+        required_non_vm_backends: a8.value,
+        diagnostic_controls_verified: a9.value,
+        min_diagnostic_controls: a10.value,
+        max_module_page_percent: a11.value,
+        max_allowed_module_page_percent: a12.value,
+        rollback_verified: a13.value == 1,
+        governance_approved: a14.value == 1
+    });
+    return app.success(render_result(res));
+}
