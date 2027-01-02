@@ -468,7 +468,8 @@ fn iterations(o:s.Buffer,c:Scope,list:u64) -> (result:s.Buffer) {
 fn module_name(id:[byte;up_to 512]) -> (result:[byte;up_to 512]) {
     if id.len <= 19 || id[0..18] != [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58] { return []; }
     iterate i over id carrying empty:[byte;up_to 512] = [] {
-        if i > 18 && i+1 < id.len && id[i] == 58 && id[i+1] == 58 { return id[18..i]; }
+        if i+1 >= id.len { return []; }
+        if i > 18 && id[i] == 58 && id[i+1] == 58 { return id[18..i]; }
         next empty = empty;
     }
     return empty;
@@ -507,4 +508,34 @@ fn render(d:Doc,p:u64,digest:[byte;up_to 64],owner:[byte;up_to 1024]) -> (result
     let rows:s.Buffer = records(s.put(id,[44,34,111,98,108,105,103,97,116,105,111,110,115,34,58,91,93]),c,val(d,p,[114,101,99,111,114,100,95,116,121,112,101,95,99,111,117,110,116]));
     let sem:s.Buffer = quote(s.put(rows,[44,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,48,46,53,34,44,34,115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121,34,58]),ids.semantic);
     return io.done(s.put(sem,[44,34,116,114,97,99,101,34,58,123,34,101,110,116,114,105,101,115,34,58,91,93,125,44,34,116,114,97,110,115,102,111,114,109,97,116,105,111,110,115,34,58,91,93,125]));
+}
+// A two-page producer fragment. Split in the middle of a key to exercise
+// page boundaries using whitespace before a nested object.
+fn fixture() -> (result:Data) {
+    let part:[byte;up_to 1024] = [123,34,108,105,115,116,34,58,123,34,100,105,115,99,34,58,49,44,34,112,97,121,108,111,97,100,34,58,123,34,104,101,97,100,34,58,123,34,118,97,108,117,101,34,58,49,55,125,44,34,116,97,105,108,34,58,123,34,100,105,115,99,34,58,48,125,125,125,44,34,102,108,97,103,34,58,116,114,117,101,44,34,114,101,109,97,105,110,100,101,114,34,58];
+    let blank:[byte;1024] = [32;1024];
+    let pad:[byte;1024] = copy_span(blank,0,part,0,part.len);
+    let key:[byte;3] = [123,34,120];
+    let first:[byte;1024] = copy_span(pad,1021,key,0,3);
+    let last:[byte;up_to 1024] = [121,34,58,57,125,125,10];
+    let z:[byte;up_to 1024] = [];
+    let head:[byte;up_to 1024] = first[0..1024];
+    let pages:[[byte;up_to 1024];512] = [z;512];
+    return Data {pages:replace(replace(pages,0,head),1,last),len:1031};
+}
+fn controls(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
+    if ctx.argv_count != 0 || ctx.stdin.len != 0 { return app.failure([65],1); }
+    let data:Data = fixture();
+    let d:Doc = index(data);
+    if d.data.len != 1031 || !flag(d,0,[102,108,97,103]) { return app.failure([68],2); }
+    let list:u64 = get(d,0,[108,105,115,116]);
+    if count(d,list) != 1 || val(d,head(d,list),[118,97,108,117,101]) != 17 { return app.failure([76],3); }
+    if slice(d,1023,1025) != [120,121] || val(d,1021,[120,121]) != 9 { return app.failure([80],4); }
+    if module_name([109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,101,120,97,109,112,108,101,46,118,49,58,58,115,97,109,112,108,101]) != [101,120,97,109,112,108,101,46,118,49] { return app.failure([77],5); }
+    if module_name([109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,101,120,97,109,112,108,101,46,118,49]).len != 0 { return app.failure([78],6); }
+    let a:s.Buffer = integer(io.empty(),ty.WireType {bits:64,inner_mode:0,inner_size:0,kind:3,mode:0,negative:false,size:0,valid:true},4,1,0);
+    if a.n != 0 || a.data[0..a.used] != [123,34,73,110,116,101,103,101,114,67,111,109,112,97,114,101,34,58,123,34,111,112,101,114,97,110,100,95,116,121,112,101,34,58,123,34,98,105,116,115,34,58,54,52,44,34,115,105,103,110,101,100,34,58,102,97,108,115,101,125,44,34,112,114,101,100,105,99,97,116,101,34,58,34,101,113,34,125,125] { return app.failure([84],7); }
+    let wrong:[byte;up_to 1024] = [121,34,58,57,93,125,10];
+    if index(Data {..data,pages:replace(data.pages,1,wrong)}).data.len != 0 { return app.failure([82],8); }
+    return app.success([79,75,10]);
 }
