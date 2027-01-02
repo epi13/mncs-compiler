@@ -1,7 +1,7 @@
 """Conformance checks for the optional scalar host emitter."""
 import unittest
 
-from emit_go import U64, emit
+from emit_go import U64, emit, find_function
 
 
 class Lowering(unittest.TestCase):
@@ -38,6 +38,18 @@ class Lowering(unittest.TestCase):
         })
         with self.assertRaisesRegex(ValueError, "effectful"):
             emit(self.fn)
+
+    def test_find_function_matches_identity_and_semantic_identity(self):
+        fn = dict(
+            self.fn,
+            identity="fn_local_0",
+            semantic_identity="mncs:0.2:function:demo::step",
+        )
+        mod = {"functions": [fn]}
+        self.assertIs(find_function(mod, "fn_local_0"), fn)
+        self.assertIs(find_function(mod, "mncs:0.2:function:demo::step"), fn)
+        with self.assertRaises(KeyError):
+            find_function(mod, "missing")
 
 
 if __name__ == "__main__":
