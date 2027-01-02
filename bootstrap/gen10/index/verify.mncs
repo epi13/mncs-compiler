@@ -1,0 +1,219 @@
+mncs 0.19;
+module mncs.compiler.verify_index;
+use mncs.std.application.v1 as app;
+use mncs.std.json_cursor.v1 as json;
+use mncs.std.process.v1 as proc;
+
+// The first five functions retain the checked arithmetic trap but prove
+// the subsequent index. The five controls must still check the index.
+fn owner(i:u64) -> (result:[byte;up_to 16]) {
+    let names:[[byte;up_to 16];10] = [[112,114,111,100,117,99,116],[114,101,118,101,114,115,101],[115,117,109],[100,105,102,102,101,114,101,110,99,101],[99,104,97,105,110],
+        [115,109,97,108,108,95,102,97,99,116,111,114],[122,101,114,111,95,112,111,115,115,105,98,108,101],[111,116,104,101,114],[119,114,111,110,103,95,115,105,100,101],[101,97,114,108,105,101,114]];
+    return names[i];
+}
+
+fn invoke(cli:[byte;up_to 1024], args:[[byte;up_to 1024];up_to 10]) -> (result:proc.ProcessCapture)
+    capability compiler effect process_run authorized_by compiler
+{
+    let limits:proc.ProcessResourceEnvelope = proc.ProcessResourceEnvelope {
+        memory_high_bytes:0, memory_max_bytes:0, swap_max_bytes:0, has_swap_max:false, process_max:0
+    };
+    return process_run(proc.ProcessRequest {
+        program:cli, argv:args, argv_count:args.len, current_dir:[46],
+        environment:[], environment_count:0, resources:limits, stdin:[], stdin_chunks:[],
+        stdin_chunk_count:0, stdout_limit:32768, stderr_limit:8192, deadline_ms:60000
+    });
+}
+
+fn captured(r:proc.ProcessCapture, code:i64) -> (result:bool) {
+    return r.has_exit_code && r.exit_code == code && !r.timed_out && !r.stdout_truncated
+        && !r.stderr_truncated && r.stdout.len > 0;
+}
+
+fn span(wire:[[byte;up_to 4096];up_to 1024], t:json.Cursor) -> (result:[byte;up_to 128]) {
+    if t.string_end-t.string_start > 128 { return []; }
+    iterate j up_to 128 carrying data:[byte;128] = [0;128] {
+        let pos:u64 = t.string_start+j;
+        if pos >= t.string_end { return data[0..j]; }
+        next data = replace(data,j,wire[pos/4096][pos%4096]);
+    }
+    return data;
+}
+
+fn subject(text:[byte;up_to 128]) -> (result:u64) {
+    let prefix:[byte;up_to 64] = [109,110,99,115,58,48,46,50,58,111,112,101,114,97,116,105,111,110,58,112,114,111,111,102,115,46,99,104,101,99,107,101,100,95,105,110,100,101,120,58,58];
+    if text.len < prefix.len+3 { return 10; }
+    if text[0..prefix.len] != prefix { return 10; }
+    iterate i up_to 10 carrying looking:bool = true {
+        let name:[byte;up_to 16] = owner(i);
+        let end:u64 = prefix.len+name.len;
+        if end+2 <= text.len {
+            if text[prefix.len..end] == name && text[end..end+2] == [58,58] { return i; }
+        }
+        next looking = looking;
+    }
+    return 10;
+}
+
+record Row { id:u64, kind:u64, status:u64, wrapping:bool, fallback:bool, fields:u64 }
+fn blank() -> (result:Row) {
+    return Row {id:10,kind:0,status:0,wrapping:false,fallback:false,fields:0};
+}
+record State { section:u64, key:u64, row:Row, used:[bool;15], count:u64 }
+fn reject(s:State) -> (result:State) { return State {..s,section:3}; }
+fn accept(s:State) -> (result:State) {
+    let r:Row = s.row;
+    if r.fields != 31 || r.id >= 10 { return reject(s); }
+    let cleared:State = State {..s,row:blank(),key:0};
+    if r.kind == 0 || (r.kind == 2 && (r.id >= 5 || r.wrapping)) { return cleared; }
+    let slot:u64 = select(r.kind == 1,r.id,10+r.id);
+    let proved:bool = slot < 5;
+    if s.used[slot] || r.status != select(proved,1,2) || r.fallback == proved { return reject(s); }
+    return State {..cleared,used:replace(s.used,slot,true),count:s.count+1};
+}
+fn key(text:[byte;up_to 128]) -> (result:u64) {
+    if text == [115,117,98,106,101,99,116] { return 1; }
+    if text == [105,100,101,110,116,105,116,121] { return 2; }
+    if text == [115,116,97,116,117,115] { return 4; }
+    if text == [109,101,116,104,111,100] { return 8; }
+    if text == [102,97,108,108,98,97,99,107] { return 16; }
+    return 0;
+}
+fn value(s:State,k:byte,text:[byte;up_to 128]) -> (result:State) {
+    if s.key == 0 { return s; }
+    if (s.key & s.row.fields) != 0 { return reject(s); }
+    let r:Row = Row {..s.row,fields:s.row.fields+s.key};
+    if s.key == 16 {
+        if k != 6 && (k != 2 || text.len == 0) { return reject(s); }
+        return State {..s,key:0,row:Row {..r,fallback:k == 2}};
+    }
+    if k != 2 { return reject(s); }
+    if s.key == 1 { return State {..s,key:0,row:Row {..r,id:subject(text)}}; }
+    if s.key == 2 {
+        let index:[byte;up_to 64] = [109,110,99,115,58,48,46,50,58,111,98,108,105,103,97,116,105,111,110,58,98,111,100,121,58,115,101,113,117,101,110,99,101,45,105,110,100,101,120,45,98,111,117,110,100,115,58];
+        let overflow:[byte;up_to 64] = [109,110,99,115,58,48,46,50,58,111,98,108,105,103,97,116,105,111,110,58,98,111,100,121,58,105,110,116,101,103,101,114,45,111,118,101,114,102,108,111,119,58];
+        if text.len < index.len { return reject(s); }
+        let kind:u64 = select(text[0..index.len] == index,1,select(text[0..overflow.len] == overflow,2,0));
+        return State {..s,key:0,row:Row {..r,kind:kind}};
+    }
+    if s.key == 4 {
+        let status:u64 = select(text == [80,65,83,83],1,select(text == [85,78,75,78,79,87,78],2,0));
+        return State {..s,key:0,row:Row {..r,status:status}};
+    }
+    return State {..s,key:0,row:Row {..r,wrapping:text == [108,97,110,103,117,97,103,101,45,101,120,112,108,105,99,105,116,45,87,114,97,112,112,105,110,103,45,115,101,109,97,110,116,105,99,115]}};
+}
+fn step(s:State,t:json.Cursor,buf:[[byte;up_to 4096];up_to 1024]) -> (result:State) {
+    let depth:byte = t.token_depth;
+    let k:byte = t.token_kind;
+    if depth == 0 {
+        if k != 7 && k != 9 { return reject(s); }
+        return s;
+    }
+    if depth == 1 {
+        if s.section == 1 {
+            if k != 10 { return reject(s); }
+            return State {..s,section:2};
+        }
+        if k == 1 {
+            if span(buf,t) != [111,98,108,105,103,97,116,105,111,110,115] { return s; }
+            if s.section != 0 { return reject(s); }
+            return State {..s,key:32};
+        }
+        if s.key == 32 {
+            if k != 8 { return reject(s); }
+            return State {..s,key:0,section:1};
+        }
+        return s;
+    }
+    if s.section != 1 { return s; }
+    if depth == 2 {
+        if k == 7 { return s; }
+        if k == 9 { return accept(s); }
+        return reject(s);
+    }
+    if depth != 3 { return s; }
+    if k == 1 { return State {..s,key:key(span(buf,t))}; }
+    if k == 2 { return value(s,k,span(buf,t)); }
+    return value(s,k,[]);
+}
+record Scan { cursor:json.StrictCursor, state:State }
+fn proofs(r:proc.ProcessCapture) -> (result:bool) {
+    if !captured(r,0) || r.stdout.len > 8 { return false; }
+    let initial:State = State {section:0,key:0,row:blank(),used:[false;15],count:0};
+    iterate p up_to 8 carrying outer:Scan = Scan {cursor:json.strict_init(),state:initial} {
+        if p >= r.stdout.len { return complete(outer); }
+        let page:[byte;up_to 4096] = r.stdout[p];
+        iterate j over page carrying inner:Scan = outer {
+            let c:json.StrictCursor = json.strict_feed_byte(inner.cursor,page[j]);
+            if !c.cursor.valid || !c.syntax.valid || page[j] == 92 { return false; }
+            let state:State = consume(inner.state,c.cursor,r);
+            if state.section == 3 { return false; }
+            next inner = Scan {cursor:c,state:state};
+        }
+        next outer = inner;
+    }
+    return complete(outer);
+}
+fn complete(outer:Scan) -> (result:bool) {
+    return outer.state.section == 2 && outer.state.count == 15 && json.strict_is_complete(outer.cursor);
+}
+fn consume(s:State,t:json.Cursor,r:proc.ProcessCapture) -> (result:State) {
+    if !t.token_event { return s; }
+    return step(s,t,r.stdout);
+}
+
+// Follow call.status and call.returned[0].integer.value only.
+record Call { cursor:json.StrictCursor, path:u64, status:bool, value:bool }
+fn check(r:proc.ProcessCapture,trap:bool) -> (result:bool) {
+    if !captured(r,select(trap,1,0)) || r.stdout.len != 1 { return false; }
+    let data:[byte;up_to 4096] = r.stdout[0];
+    let expected:[byte;up_to 16] = select(trap,[114,117,110,116,105,109,101,95,102,97,105,108,117,114,101],[114,101,116,117,114,110,101,100]);
+    iterate j over data carrying s:Call = Call {cursor:json.strict_init(),path:0,status:false,value:false} {
+        let c:json.StrictCursor = json.strict_feed_byte(s.cursor,data[j]);
+        let t:json.Cursor = c.cursor;
+        if !t.valid || !c.syntax.valid { return false; }
+        next s = call_step(Call {..s,cursor:c},t,data,expected);
+    }
+    return json.strict_is_complete(s.cursor) && s.status && (trap || s.value);
+}
+fn call_step(s:Call,t:json.Cursor,data:[byte;up_to 4096],expected:[byte;up_to 16]) -> (result:Call) {
+    if !t.token_event { return s; }
+    let k:byte = t.token_kind;
+    let d:byte = t.token_depth;
+    if k == 1 {
+        let name:[byte;up_to 4096] = data[t.string_start..t.string_end];
+        if d == 1 { return Call {..s,path:select(name == [99,97,108,108],1,0)}; }
+        if d == 2 && s.path > 0 {
+            return Call {..s,path:select(name == [115,116,97,116,117,115],2,select(name == [114,101,116,117,114,110,101,100],3,1))};
+        }
+        if d == 4 && (s.path == 3 || s.path == 4) { return Call {..s,path:select(name == [105,110,116,101,103,101,114],4,3)}; }
+        if d == 5 && (s.path == 4 || s.path == 5) { return Call {..s,path:select(name == [118,97,108,117,101],5,4)}; }
+    }
+    if d == 2 && k == 2 && s.path == 2 {
+        return Call {..s,path:1,status:data[t.string_start..t.string_end] == expected};
+    }
+    if d == 5 && k == 3 && s.path == 5 {
+        return Call {..s,path:4,value:data[t.token_start..t.token_end] == [49,55]};
+    }
+    if d == 3 && k != 7 { return Call {..s,path:1}; }
+    return s;
+}
+
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability compiler effect process_run authorized_by compiler
+{
+    if ctx.argv_count != 1 || ctx.stdin.len != 0 { return app.failure([65],2); }
+    let cli:[byte;up_to 1024] = ctx.argv[0];
+    let source:[byte;up_to 1024] = [98,111,111,116,115,116,114,97,112,47,103,101,110,49,48,47,99,104,101,99,107,101,100,95,105,110,100,101,120,46,109,110,99,115];
+    if !proofs(invoke(cli,[[111,98,108,105,103,97,116,105,111,110,115],source])) { return app.failure([112,114,111,111,102,115],3); }
+    iterate i up_to 20 carrying ok:bool = true {
+        let trap:bool = i % 2 == 1;
+        let args:[byte;up_to 1024] = select(trap,[98,111,111,116,115,116,114,97,112,47,103,101,110,49,48,47,105,110,100,101,120,47,116,114,97,112,46,106,115,111,110],[98,111,111,116,115,116,114,97,112,47,103,101,110,49,48,47,105,110,100,101,120,47,97,114,103,115,46,106,115,111,110]);
+        let name:[byte;up_to 16] = owner(i/2);
+        let command:[[byte;up_to 1024];9] = [[99,97,108,108],source,[45,45,109,111,100,117,108,101],[112,114,111,111,102,115,46,99,104,101,99,107,101,100,95,105,110,100,101,120],
+            [45,45,102,117,110,99,116,105,111,110],name,[45,45,97,114,103,115],args,[45,45,110,111,45,99,97,99,104,101]];
+        if !check(invoke(cli,command),trap) { return app.failure(name,select(trap,5,4)); }
+        next ok = ok;
+    }
+    return app.success([79,75,10]);
+}

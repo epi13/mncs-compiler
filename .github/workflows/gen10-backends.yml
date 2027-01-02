@@ -234,7 +234,11 @@ jobs:
       - name: Verify checked arithmetic and derived sequence offsets on five backends
         run: python3 compiler/bootstrap/gen10/check_checked_offsets.py bootstrap/target/debug/mncs
       - name: Verify exact bounds after checked unsigned arithmetic
-        run: python3 compiler/bootstrap/gen10/check_checked_index.py bootstrap/target/debug/mncs
+        working-directory: compiler
+        run: |
+          cli="$GITHUB_WORKSPACE/bootstrap/target/debug/mncs"
+          "$cli" run-app bootstrap/gen10/index/app.json --no-cache --library ../stdlib/library \
+            --step-budget 128000000 --grant-process "compiler=$cli" -- "$cli" </dev/null
       - name: Verify shared selection arithmetic and downstream bounds
         run: python3 compiler/bootstrap/gen10/check_proof_joins.py bootstrap/target/debug/mncs
       - name: Verify finite guards, subnormal arithmetic and square bounds

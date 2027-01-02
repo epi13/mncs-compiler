@@ -1030,8 +1030,14 @@ array access in the same block. For example, a successful `u64` product
 an eight-element array. Addition uses the remaining headroom and
 `limit - x` establishes `x <= limit`. The proof records the earlier
 operation and any intervening inequalities. It requires an exact array
-length and preserves the original arithmetic trap. Run
-`python3 check_checked_index.py /path/to/mncs` for the boundary cases.
+length and preserves the original arithmetic trap. Run the ten proof cases and twenty boundary calls from the compiler root
+on Linux with a user systemd session.
+
+```sh
+cli=$(command -v mncs-gen10)
+"$cli" run-app bootstrap/gen10/index/app.json --no-cache --library ../mncs-stdlib/library \
+  --step-budget 128000000 --grant-process "compiler=$cli" -- "$cli" </dev/null
+```
 
 [Derived offsets](checked-offsets.patch) retain these bounds through later
 expressions in the same block. After `3 - x` succeeds, `x * 2 + 1` lies
