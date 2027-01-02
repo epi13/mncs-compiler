@@ -93,17 +93,18 @@ test record_project_lowers_verified_schema_field() -> (result: TestResult) {
     let all_recs: vm_emit.VmRecordTypeList = vm_emit.VmRecordTypeList.VRTCons {
         head: tok_schema, tail: vm_emit.VmRecordTypeList.VRTNil
     };
+    let schemas: vm_emit.VmSchemas = vm_emit.build_vm_schemas_from_lists(all_recs, vm_emit.VmFiniteTypeList.VFTNil);
     let tok_ty: vm_emit.VmType = vm_emit.record_vm_type(tok_schema.identity);
     let val_types: vm_emit.VmValueList = vm_emit.VmValueList.VVCons {
         head: vm_emit.VmValue { id: 0, ty: tok_ty }, tail: vm_emit.VmValueList.VVNil
     };
 
     let inst_kind: ssa.Instruction = make_project_inst(tok_schema.identity, 0, 18, 22, 0);
-    let r_kind: vm_emit.InstLowerResult = vm_emit.lower_vm_record_project<1, 64>(pages, 64, 44, val_types, all_recs, inst_kind, u64_vm());
+    let r_kind: vm_emit.InstLowerResult = vm_emit.lower_vm_record_project<1, 64>(pages, 64, 44, val_types, schemas, inst_kind, u64_vm());
     let f_kind: decl.SemanticIdentity = vm_emit.span_to_ident<1, 64>(pages, 64, 44, 18, 22);
 
     let inst_diag: ssa.Instruction = make_project_inst(tok_schema.identity, 3, 33, 43, 0);
-    let r_diag: vm_emit.InstLowerResult = vm_emit.lower_vm_record_project<1, 64>(pages, 64, 44, val_types, all_recs, inst_diag, u64_vm());
+    let r_diag: vm_emit.InstLowerResult = vm_emit.lower_vm_record_project<1, 64>(pages, 64, 44, val_types, schemas, inst_diag, u64_vm());
     let f_diag: decl.SemanticIdentity = vm_emit.span_to_ident<1, 64>(pages, 64, 44, 33, 43);
 
     let ok: bool = r_kind.ok
@@ -130,6 +131,7 @@ test record_project_rejects_mismatched_owner_and_unknown_schema() -> (result: Te
         head: tok_schema,
         tail: vm_emit.VmRecordTypeList.VRTCons { head: other_schema, tail: vm_emit.VmRecordTypeList.VRTNil }
     };
+    let schemas: vm_emit.VmSchemas = vm_emit.build_vm_schemas_from_lists(all_recs, vm_emit.VmFiniteTypeList.VFTNil);
     let tok_ty: vm_emit.VmType = vm_emit.record_vm_type(tok_schema.identity);
     let ghost_ty: vm_emit.VmType = vm_emit.record_vm_type(ghost_id);
     let val_types: vm_emit.VmValueList = vm_emit.VmValueList.VVCons {
@@ -142,11 +144,11 @@ test record_project_rejects_mismatched_owner_and_unknown_schema() -> (result: Te
 
     // Operand is Token (id 0), but instruction names Other.
     let bad_owner: ssa.Instruction = make_project_inst(other_schema.identity, 0, 18, 22, 0);
-    let r_owner: vm_emit.InstLowerResult = vm_emit.lower_vm_record_project<1, 64>(pages, 64, 44, val_types, all_recs, bad_owner, u64_vm());
+    let r_owner: vm_emit.InstLowerResult = vm_emit.lower_vm_record_project<1, 64>(pages, 64, 44, val_types, schemas, bad_owner, u64_vm());
 
     // Operand and instruction both name Ghost, which has no verified schema in all_recs.
     let bad_schema: ssa.Instruction = make_project_inst(ghost_id, 0, 18, 22, 5);
-    let r_schema: vm_emit.InstLowerResult = vm_emit.lower_vm_record_project<1, 64>(pages, 64, 44, val_types, all_recs, bad_schema, u64_vm());
+    let r_schema: vm_emit.InstLowerResult = vm_emit.lower_vm_record_project<1, 64>(pages, 64, 44, val_types, schemas, bad_schema, u64_vm());
 
     let ok: bool = !(r_owner.ok) && r_owner.error_code == 7 && !(r_schema.ok) && r_schema.error_code == 4;
     return from_assertion(equals_bool(true, ok, 4002));
@@ -158,6 +160,7 @@ test record_project_rejects_mismatched_field_and_result_type() -> (result: TestR
     let all_recs: vm_emit.VmRecordTypeList = vm_emit.VmRecordTypeList.VRTCons {
         head: tok_schema, tail: vm_emit.VmRecordTypeList.VRTNil
     };
+    let schemas: vm_emit.VmSchemas = vm_emit.build_vm_schemas_from_lists(all_recs, vm_emit.VmFiniteTypeList.VFTNil);
     let tok_ty: vm_emit.VmType = vm_emit.record_vm_type(tok_schema.identity);
     let val_types: vm_emit.VmValueList = vm_emit.VmValueList.VVCons {
         head: vm_emit.VmValue { id: 0, ty: tok_ty }, tail: vm_emit.VmValueList.VVNil
@@ -165,15 +168,15 @@ test record_project_rejects_mismatched_field_and_result_type() -> (result: TestR
 
     // Field index 1 ("start") disagrees with span 18..22 ("kind").
     let bad_idx: ssa.Instruction = make_project_inst(tok_schema.identity, 1, 18, 22, 0);
-    let r_idx: vm_emit.InstLowerResult = vm_emit.lower_vm_record_project<1, 64>(pages, 64, 44, val_types, all_recs, bad_idx, u64_vm());
+    let r_idx: vm_emit.InstLowerResult = vm_emit.lower_vm_record_project<1, 64>(pages, 64, 44, val_types, schemas, bad_idx, u64_vm());
 
     // Field index 0 ("kind") disagrees with span 23..28 ("start").
     let bad_name: ssa.Instruction = make_project_inst(tok_schema.identity, 0, 23, 28, 0);
-    let r_name: vm_emit.InstLowerResult = vm_emit.lower_vm_record_project<1, 64>(pages, 64, 44, val_types, all_recs, bad_name, u64_vm());
+    let r_name: vm_emit.InstLowerResult = vm_emit.lower_vm_record_project<1, 64>(pages, 64, 44, val_types, schemas, bad_name, u64_vm());
 
     // Result type bool disagrees with schema field type u64.
     let ok_inst: ssa.Instruction = make_project_inst(tok_schema.identity, 0, 18, 22, 0);
-    let r_ty: vm_emit.InstLowerResult = vm_emit.lower_vm_record_project<1, 64>(pages, 64, 44, val_types, all_recs, ok_inst, vm_emit.bool_vm_type());
+    let r_ty: vm_emit.InstLowerResult = vm_emit.lower_vm_record_project<1, 64>(pages, 64, 44, val_types, schemas, ok_inst, vm_emit.bool_vm_type());
 
     let ok: bool = !(r_idx.ok) && r_idx.error_code == 7
         && !(r_name.ok) && r_name.error_code == 7

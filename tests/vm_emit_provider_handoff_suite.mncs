@@ -254,7 +254,7 @@ test provider_handoff_collects_reachable_record_schema_and_excludes_unrelated() 
     };
 
     // Pass full parsed_all with reachable=[0,2]: provider Token is collected, unrelated Unrel (index 1) is excluded.
-    let all_recs: vm_emit.VmRecordTypeList = vm_emit.collect_context_record_types<4, 64>(snap, pages, parsed_all, dep_noms, reachable);
+    let all_recs: vm_emit.VmRecordTypeList = vm_emit.collect_context_record_types<4, 64>(snap, pages, parsed_all, dep_noms, decl.NominalTypeIdentityList.NINil, reachable);
     let p0_pages: [[byte; up_to 64]; up_to 1] = [prov_page()];
     let tok_name: decl.SemanticIdentity = vm_emit.span_to_ident<1, 64>(p0_pages, 64, 49, 12, 17);
 
@@ -314,6 +314,7 @@ test record_update_and_exact_seq_construct_lower_and_fail_closed() -> (result: T
     let all_recs: vm_emit.VmRecordTypeList = vm_emit.VmRecordTypeList.VRTCons {
         head: tok_schema, tail: vm_emit.VmRecordTypeList.VRTNil
     };
+    let schemas: vm_emit.VmSchemas = vm_emit.build_vm_schemas_from_lists(all_recs, vm_emit.VmFiniteTypeList.VFTNil);
     let tok_ty: vm_emit.VmType = vm_emit.record_vm_type(tok_id);
     let val_types: vm_emit.VmValueList = vm_emit.VmValueList.VVCons {
         head: vm_emit.VmValue { id: 0, ty: tok_ty },
@@ -347,11 +348,11 @@ test record_update_and_exact_seq_construct_lower_and_fail_closed() -> (result: T
         effects: decl.EffectIdentityList.EINil, capabilities: decl.CapabilityIdentityList.CINil,
         start: 0, end: 49
     };
-    let r_upd_ok: vm_emit.SpecInstListWalk = vm_emit.lower_vm_record_update<1, 64>(p0_pages, 64, 49, all_recs, seed, upd_ok_inst, ssa.InstructionList.QNil, tok_ty);
+    let r_upd_ok: vm_emit.SpecInstListWalk = vm_emit.lower_vm_record_update<1, 64>(p0_pages, 64, 49, schemas, seed, upd_ok_inst, ssa.InstructionList.QNil, tok_ty);
 
     // Wrong nominal owner on RecordUpdate fails closed (error_code 4).
     let upd_bad_inst: ssa.Instruction = ssa.Instruction { ..upd_ok_inst, nominal_identity: bad_owner_id };
-    let r_upd_bad: vm_emit.SpecInstListWalk = vm_emit.lower_vm_record_update<1, 64>(p0_pages, 64, 49, all_recs, seed, upd_bad_inst, ssa.InstructionList.QNil, tok_ty);
+    let r_upd_bad: vm_emit.SpecInstListWalk = vm_emit.lower_vm_record_update<1, 64>(p0_pages, 64, 49, schemas, seed, upd_bad_inst, ssa.InstructionList.QNil, tok_ty);
 
     // Valid exact scalar SequenceConstruct ([u64; 2]) -> opcode 19.
     let seq_ty: vm_emit.VmType = vm_emit.exact_scalar_seq_vm_type(u64_ty, 2);

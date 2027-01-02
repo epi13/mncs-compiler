@@ -124,6 +124,7 @@ test finite_enum_construct_project_and_switch_lower_cleanly() -> (result: TestRe
     let tl_id: decl.SemanticIdentity = id_tl();
     let tl_schema: vm_emit.VmFiniteType = mk_token_list_schema(tok_id, tl_id);
     let all_fins: vm_emit.VmFiniteTypeList = vm_emit.VmFiniteTypeList.VFTCons { head: tl_schema, tail: vm_emit.VmFiniteTypeList.VFTNil };
+    let schemas: vm_emit.VmSchemas = vm_emit.build_vm_schemas_from_lists(vm_emit.VmRecordTypeList.VRTNil, all_fins);
 
     let tok_ty: vm_emit.VmType = vm_emit.record_vm_type(tok_id);
     let tl_ty: vm_emit.VmType = vm_emit.finite_vm_type(tl_id);
@@ -142,7 +143,7 @@ test finite_enum_construct_project_and_switch_lower_cleanly() -> (result: TestRe
 
     // 1. Construct unit variant TNil (opcode 20, discriminant 0)
     let nil_inst: ssa.Instruction = mk_finite_construct_inst(1, 2, tl_id, 0, 4, ssa.IdList.INil, 0, decl.BindList.BNil);
-    let r_nil: vm_emit.InstLowerResult = vm_emit.lower_vm_finite_construct<1, 64>(pages, 64, 31, val_types, all_fins, nil_inst, tl_ty);
+    let r_nil: vm_emit.InstLowerResult = vm_emit.lower_vm_finite_construct<1, 64>(pages, 64, 31, val_types, schemas, nil_inst, tl_ty);
 
     // 2. Construct payload variant TCons { head: v0, tail: v1 } (opcode 20, discriminant 1)
     let cons_inputs: ssa.IdList = ssa.IdList.ICons { head: ssa.Id { value: 0 }, tail: ssa.IdList.ICons { head: ssa.Id { value: 1 }, tail: ssa.IdList.INil } };
@@ -151,13 +152,13 @@ test finite_enum_construct_project_and_switch_lower_cleanly() -> (result: TestRe
         tail: decl.BindList.BCons { head: decl.Bind { start: 16, end: 20, ty: decl.SemType.TPoison }, tail: decl.BindList.BNil }
     };
     let cons_inst: ssa.Instruction = mk_finite_construct_inst(2, 3, tl_id, 5, 10, cons_inputs, 2, cons_params);
-    let r_cons: vm_emit.InstLowerResult = vm_emit.lower_vm_finite_construct<1, 64>(pages, 64, 31, val_types, all_fins, cons_inst, tl_ty);
+    let r_cons: vm_emit.InstLowerResult = vm_emit.lower_vm_finite_construct<1, 64>(pages, 64, 31, val_types, schemas, cons_inst, tl_ty);
 
     // 3. Project payload fields head (Token) and tail (TokenList) (opcode 21, discriminant 1)
     let proj_head: ssa.Instruction = mk_finite_project_inst(3, 4, tl_id, 1, 5, 10, 11, 15);
-    let r_phead: vm_emit.InstLowerResult = vm_emit.lower_vm_finite_payload_project<1, 64>(pages, 64, 31, val_types, all_fins, proj_head, tok_ty);
+    let r_phead: vm_emit.InstLowerResult = vm_emit.lower_vm_finite_payload_project<1, 64>(pages, 64, 31, val_types, schemas, proj_head, tok_ty);
     let proj_tail: ssa.Instruction = mk_finite_project_inst(4, 5, tl_id, 1, 5, 10, 16, 20);
-    let r_ptail: vm_emit.InstLowerResult = vm_emit.lower_vm_finite_payload_project<1, 64>(pages, 64, 31, val_types, all_fins, proj_tail, tl_ty);
+    let r_ptail: vm_emit.InstLowerResult = vm_emit.lower_vm_finite_payload_project<1, 64>(pages, 64, 31, val_types, schemas, proj_tail, tl_ty);
 
     // 4. Lower 2-arm FiniteSwitch into FiniteIsVariant (opcode 22) + CondBranch chain + isolated VmFailure block
     let blk_arm0: ssa.SsaBlock = ssa.SsaBlock { id: 1, parameters: ssa.ValueList.VNil, parameter_bindings: ssa.Environment.EnvNil, instructions: ssa.InstructionList.QNil, terminator: ssa.Terminator.Jump { target: 3, arguments: ssa.IdList.INil }, reachable: true, has_failure_target: false, failure_target: 0, lowering_ok: true, lowering_failure_kind: 0 };
@@ -177,7 +178,7 @@ test finite_enum_construct_project_and_switch_lower_cleanly() -> (result: TestRe
         }
     };
     let r_sw: vm_emit.ScalarSwitchLowerResult = vm_emit.lower_finite_switch_block<1, 64>(
-        pages, 64, 31, all_blks, all_fins, 0,
+        pages, 64, 31, all_blks, schemas, 0,
         vm_emit.VmValueList.VVNil, vm_emit.VmInstructionList.VINil, 0,
         false, 0, val_types, vm_emit.VmBlockList.VBNil, 0, 0,
         20, 20, 4, 1, tl_id, u64_ty, false, 2, 3, cases
@@ -203,6 +204,7 @@ test finite_enum_rejects_mismatched_owner_unknown_variant_and_wrong_payload() ->
     let other_fin_id: decl.SemanticIdentity = id_other_fin();
     let tl_schema: vm_emit.VmFiniteType = mk_token_list_schema(tok_id, tl_id);
     let all_fins: vm_emit.VmFiniteTypeList = vm_emit.VmFiniteTypeList.VFTCons { head: tl_schema, tail: vm_emit.VmFiniteTypeList.VFTNil };
+    let schemas: vm_emit.VmSchemas = vm_emit.build_vm_schemas_from_lists(vm_emit.VmRecordTypeList.VRTNil, all_fins);
 
     let tok_ty: vm_emit.VmType = vm_emit.record_vm_type(tok_id);
     let tl_ty: vm_emit.VmType = vm_emit.finite_vm_type(tl_id);
@@ -217,23 +219,23 @@ test finite_enum_rejects_mismatched_owner_unknown_variant_and_wrong_payload() ->
 
     // Wrong finite owner on FiniteConstruct -> error_code 4
     let bad_owner_inst: ssa.Instruction = mk_finite_construct_inst(1, 2, other_fin_id, 0, 4, ssa.IdList.INil, 0, decl.BindList.BNil);
-    let r_bad_owner: vm_emit.InstLowerResult = vm_emit.lower_vm_finite_construct<1, 64>(pages, 64, 31, val_types, all_fins, bad_owner_inst, tl_ty);
+    let r_bad_owner: vm_emit.InstLowerResult = vm_emit.lower_vm_finite_construct<1, 64>(pages, 64, 31, val_types, schemas, bad_owner_inst, tl_ty);
 
     // Unknown variant name ("Other", 21..26) on FiniteConstruct -> error_code 7
     let bad_var_inst: ssa.Instruction = mk_finite_construct_inst(2, 3, tl_id, 21, 26, ssa.IdList.INil, 0, decl.BindList.BNil);
-    let r_bad_var: vm_emit.InstLowerResult = vm_emit.lower_vm_finite_construct<1, 64>(pages, 64, 31, val_types, all_fins, bad_var_inst, tl_ty);
+    let r_bad_var: vm_emit.InstLowerResult = vm_emit.lower_vm_finite_construct<1, 64>(pages, 64, 31, val_types, schemas, bad_var_inst, tl_ty);
 
     // Unknown payload field ("kind", 27..31) on FinitePayloadProject -> error_code 7
     let bad_fld_inst: ssa.Instruction = mk_finite_project_inst(3, 4, tl_id, 1, 5, 10, 27, 31);
-    let r_bad_fld: vm_emit.InstLowerResult = vm_emit.lower_vm_finite_payload_project<1, 64>(pages, 64, 31, val_types, all_fins, bad_fld_inst, tok_ty);
+    let r_bad_fld: vm_emit.InstLowerResult = vm_emit.lower_vm_finite_payload_project<1, 64>(pages, 64, 31, val_types, schemas, bad_fld_inst, tok_ty);
 
     // Wrong result type (u64 instead of Token for `head`) on FinitePayloadProject -> error_code 7
     let bad_ty_inst: ssa.Instruction = mk_finite_project_inst(4, 5, tl_id, 1, 5, 10, 11, 15);
-    let r_bad_ty: vm_emit.InstLowerResult = vm_emit.lower_vm_finite_payload_project<1, 64>(pages, 64, 31, val_types, all_fins, bad_ty_inst, u64_ty);
+    let r_bad_ty: vm_emit.InstLowerResult = vm_emit.lower_vm_finite_payload_project<1, 64>(pages, 64, 31, val_types, schemas, bad_ty_inst, u64_ty);
 
     // Wrong finite owner on FiniteSwitch -> error_code 4
     let r_bad_sw: vm_emit.ScalarSwitchLowerResult = vm_emit.lower_finite_switch_block<1, 64>(
-        pages, 64, 31, ssa.SsaBlockList.LNil, all_fins, 0,
+        pages, 64, 31, ssa.SsaBlockList.LNil, schemas, 0,
         vm_emit.VmValueList.VVNil, vm_emit.VmInstructionList.VINil, 0,
         false, 0, val_types, vm_emit.VmBlockList.VBNil, 0, 0,
         20, 20, 4, 1, other_fin_id, u64_ty, false, 1, 3, ssa.FiniteMatchCaseList.MCNil

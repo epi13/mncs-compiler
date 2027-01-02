@@ -7,19 +7,21 @@ use mncs.compiler.vm_emit.v1 as vm_emit;
 use mncs.test.assertions;
 use mncs.test.suite;
 
-// Source bytes (len 45): "N:Nat s:[byte;up_to N] result:bool 8 [byte;N]"
+// Include the profile header used to resolve traversal limits.
+// Source bytes (len 64): "mncs 0.18;module m;N:Nat s:[byte;up_to N] result:bool 8 [byte;N]"
 // Spans:
-//   0..1  = "N"
-//   2..5  = "Nat"
-//   6..7  = "s"
-//   8..22 = "[byte;up_to N]"
-//  11..12 = "t"
-//  23..29 = "result"
-//  30..34 = "bool"
-//  35..36 = "8"
-//  37..45 = "[byte;N]"
+//   19..20  = "N"
+//   21..24  = "Nat"
+//   25..26  = "s"
+//   27..41 = "[byte;up_to N]"
+//  30..31 = "t"
+//  42..48 = "result"
+//  49..53 = "bool"
+//  54..55 = "8"
+//  56..64 = "[byte;N]"
 fn test_pages() -> (result: [[byte; up_to 64]; up_to 1]) {
     let p: [byte; up_to 64] = [
+        109, 110, 99, 115, 32, 48, 46, 49, 56, 59, 109, 111, 100, 117, 108, 101, 32, 109, 59,
         78, 58, 78, 97, 116, 32,
         115, 58, 91, 98, 121, 116, 101, 59, 117, 112, 95, 116, 111, 32, 78, 93, 32,
         114, 101, 115, 117, 108, 116, 58, 98, 111, 111, 108, 32,
@@ -57,10 +59,10 @@ fn make_blk(id: u64, params: ssa.ValueList, pbinds: ssa.Environment, insts: ssa.
 }
 
 fn make_fn_decl(params: decl.FieldList) -> (result: decl.FnDecl) {
-    let gp: decl.GenericParam = decl.GenericParam { name_start: 0, name_end: 1, bound_start: 2, bound_end: 5, has_bound: true };
-    let res_fld: decl.Field = decl.Field { name_start: 23, name_end: 29, type_start: 30, type_end: 34, type_kind: 3 };
+    let gp: decl.GenericParam = decl.GenericParam { name_start: 19, name_end: 20, bound_start: 21, bound_end: 24, has_bound: true };
+    let res_fld: decl.Field = decl.Field { name_start: 42, name_end: 48, type_start: 49, type_end: 53, type_kind: 3 };
     let sig: decl.FnSig = decl.FnSig {
-        name_start: 6, name_end: 7,
+        name_start: 25, name_end: 26,
         generics: decl.GenericParamList.GCons { head: gp, tail: decl.GenericParamList.GNil },
         params: params,
         results: decl.FieldList.FCons { head: res_fld, tail: decl.FieldList.FNil },
@@ -73,7 +75,7 @@ fn make_fn_decl(params: decl.FieldList) -> (result: decl.FnDecl) {
         ret: decl.Expr.Boolean { start: 0, end: 1, value: true },
         has_ret: false
     };
-    return decl.FnDecl { ok: true, err_start: 0, err_end: 0, sig: sig, body: body, fn_start: 0, fn_end: 45, cursor: 45 };
+    return decl.FnDecl { ok: true, err_start: 0, err_end: 0, sig: sig, body: body, fn_start: 19, fn_end: 64, cursor: 64 };
 }
 
 fn has_vm_opcode(insts: vm_emit.VmInstructionList, wanted: u64) -> (result: bool) {
@@ -115,8 +117,8 @@ fn find_vm_block(blocks: vm_emit.VmBlockList, id: u64) -> (result: vm_emit.VmBlo
 
 test over_sequence_loop_resolves_view_param_and_region() -> (result: TestResult) {
     let pages: [[byte; up_to 64]; up_to 1] = test_pages();
-    let fn_id: decl.SemanticIdentity = vm_emit.span_to_ident<1, 64>(pages, 64, 45, 6, 7);
-    let s_fld: decl.Field = decl.Field { name_start: 6, name_end: 7, type_start: 8, type_end: 22, type_kind: 8 };
+    let fn_id: decl.SemanticIdentity = vm_emit.span_to_ident<1, 64>(pages, 64, 64, 25, 26);
+    let s_fld: decl.Field = decl.Field { name_start: 25, name_end: 26, type_start: 27, type_end: 41, type_kind: 8 };
     let fn_decl: decl.FnDecl = make_fn_decl(decl.FieldList.FCons { head: s_fld, tail: decl.FieldList.FNil });
 
     let v_in_s: ssa.Value = ssa.Value { id: 0, ty: decl.SemType.TSeq, owner_block: 0, kind: 0, index: 0 };
@@ -175,7 +177,7 @@ test over_sequence_loop_resolves_view_param_and_region() -> (result: TestResult)
         values: all_vals, value_count: 31, supported: true, verified: true
     };
     let nats: vm_emit.VmNatArgList = vm_emit.VmNatArgList.NACons { head: vm_emit.VmNatArg { value: 16 }, tail: vm_emit.VmNatArgList.NANil };
-    let res: vm_emit.SingleFnLowerResult = vm_emit.lower_ssa_fn_specialized<1, 64>(pages, 64, 45, func, fn_decl, nats, vm_emit.VmRecordTypeList.VRTNil);
+    let res: vm_emit.SingleFnLowerResult = vm_emit.lower_ssa_fn_specialized<1, 64>(pages, 64, 64, func, fn_decl, nats, vm_emit.VmRecordTypeList.VRTNil);
     let vm_b0: vm_emit.VmBlock = find_vm_block(res.vm_fn.blocks, 0);
     let vm_b1: vm_emit.VmBlock = find_vm_block(res.vm_fn.blocks, 1);
     let vm_b2: vm_emit.VmBlock = find_vm_block(res.vm_fn.blocks, 2);
@@ -210,7 +212,7 @@ test over_sequence_loop_resolves_view_param_and_region() -> (result: TestResult)
 
 test counted_up_to_nat_bound_lowers_and_collects_region() -> (result: TestResult) {
     let pages: [[byte; up_to 64]; up_to 1] = test_pages();
-    let fn_id: decl.SemanticIdentity = vm_emit.span_to_ident<1, 64>(pages, 64, 45, 6, 7);
+    let fn_id: decl.SemanticIdentity = vm_emit.span_to_ident<1, 64>(pages, 64, 64, 25, 26);
     let fn_decl: decl.FnDecl = make_fn_decl(decl.FieldList.FNil);
 
     let v_acc0: ssa.Value = ssa.Value { id: 0, ty: decl.SemType.TBool, owner_block: 0, kind: 2, index: 0 };
@@ -229,8 +231,8 @@ test counted_up_to_nat_bound_lowers_and_collects_region() -> (result: TestResult
     let b0_args: ssa.IdList = ssa.IdList.ICons { head: ssa.Id { value: 0 }, tail: ssa.IdList.ICons { head: ssa.Id { value: 1 }, tail: ssa.IdList.INil } };
     let b0: ssa.SsaBlock = make_blk(0, ssa.ValueList.VNil, ssa.Environment.EnvNil, ssa.InstructionList.QCons { head: i_acc0, tail: ssa.InstructionList.QCons { head: i_init, tail: ssa.InstructionList.QNil } }, ssa.Terminator.Jump { target: 1, arguments: b0_args });
 
-    // `up_to N` with generic span 0..1 ("N") instantiated via <8>
-    let i_guard: ssa.Instruction = make_inst(2, 13, 1, 12, decl.SemType.TBool, ssa.IdList.ICons { head: ssa.Id { value: 11 }, tail: ssa.IdList.INil }, 1, 0, 1);
+    // `up_to N` with generic span 19..20 ("N") instantiated via <8>
+    let i_guard: ssa.Instruction = make_inst(2, 13, 1, 12, decl.SemType.TBool, ssa.IdList.ICons { head: ssa.Id { value: 11 }, tail: ssa.IdList.INil }, 1, 19, 20);
     let h_params: ssa.ValueList = ssa.ValueList.VCons { head: p_h_acc, tail: ssa.ValueList.VCons { head: p_h_idx, tail: ssa.ValueList.VNil } };
     let h_yes_args: ssa.IdList = ssa.IdList.ICons { head: ssa.Id { value: 10 }, tail: ssa.IdList.ICons { head: ssa.Id { value: 11 }, tail: ssa.IdList.INil } };
     let b1: ssa.SsaBlock = make_blk(1, h_params, ssa.Environment.EnvNil, ssa.InstructionList.QCons { head: i_guard, tail: ssa.InstructionList.QNil }, ssa.Terminator.Branch { condition: 12, yes: 2, no: 3, yes_args: h_yes_args, no_args: ssa.IdList.ICons { head: ssa.Id { value: 10 }, tail: ssa.IdList.INil } });
@@ -252,7 +254,7 @@ test counted_up_to_nat_bound_lowers_and_collects_region() -> (result: TestResult
         values: all_vals, value_count: 31, supported: true, verified: true
     };
     let nats: vm_emit.VmNatArgList = vm_emit.VmNatArgList.NACons { head: vm_emit.VmNatArg { value: 8 }, tail: vm_emit.VmNatArgList.NANil };
-    let res: vm_emit.SingleFnLowerResult = vm_emit.lower_ssa_fn_specialized<1, 64>(pages, 64, 45, func, fn_decl, nats, vm_emit.VmRecordTypeList.VRTNil);
+    let res: vm_emit.SingleFnLowerResult = vm_emit.lower_ssa_fn_specialized<1, 64>(pages, 64, 64, func, fn_decl, nats, vm_emit.VmRecordTypeList.VRTNil);
     let vm_b1: vm_emit.VmBlock = find_vm_block(res.vm_fn.blocks, 1);
     let iter_ok: bool = match res.vm_fn.bounded_iterations {
         vm_emit.VmBoundedIterationList.VBINil => false,
@@ -272,10 +274,10 @@ test counted_up_to_nat_bound_lowers_and_collects_region() -> (result: TestResult
 
 test propagate_seq_types_rejects_conflicting_sequence_bounds() -> (result: TestResult) {
     let pages: [[byte; up_to 64]; up_to 1] = test_pages();
-    let fn_id: decl.SemanticIdentity = vm_emit.span_to_ident<1, 64>(pages, 64, 45, 6, 7);
+    let fn_id: decl.SemanticIdentity = vm_emit.span_to_ident<1, 64>(pages, 64, 64, 25, 26);
     // Two inputs: s ([byte; up_to N]) and t ([byte; N]), merged at block 1 param 10 -> bound mismatch!
-    let s_fld: decl.Field = decl.Field { name_start: 6, name_end: 7, type_start: 8, type_end: 22, type_kind: 8 };
-    let t_fld: decl.Field = decl.Field { name_start: 11, name_end: 12, type_start: 37, type_end: 45, type_kind: 7 };
+    let s_fld: decl.Field = decl.Field { name_start: 25, name_end: 26, type_start: 27, type_end: 41, type_kind: 8 };
+    let t_fld: decl.Field = decl.Field { name_start: 30, name_end: 31, type_start: 56, type_end: 64, type_kind: 7 };
     let fn_decl: decl.FnDecl = make_fn_decl(decl.FieldList.FCons { head: s_fld, tail: decl.FieldList.FCons { head: t_fld, tail: decl.FieldList.FNil } });
 
     let v_in_s: ssa.Value = ssa.Value { id: 0, ty: decl.SemType.TSeq, owner_block: 0, kind: 0, index: 0 };
@@ -305,7 +307,7 @@ test propagate_seq_types_rejects_conflicting_sequence_bounds() -> (result: TestR
         values: all_vals, value_count: 12, supported: true, verified: true
     };
     let nats: vm_emit.VmNatArgList = vm_emit.VmNatArgList.NACons { head: vm_emit.VmNatArg { value: 16 }, tail: vm_emit.VmNatArgList.NANil };
-    let res: vm_emit.SingleFnLowerResult = vm_emit.lower_ssa_fn_specialized<1, 64>(pages, 64, 45, func, fn_decl, nats, vm_emit.VmRecordTypeList.VRTNil);
+    let res: vm_emit.SingleFnLowerResult = vm_emit.lower_ssa_fn_specialized<1, 64>(pages, 64, 64, func, fn_decl, nats, vm_emit.VmRecordTypeList.VRTNil);
     let ok: bool = !(res.ok) && res.error_code == 7;
     return from_assertion(equals_bool(true, ok, 2003));
 }
