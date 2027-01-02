@@ -36,8 +36,8 @@ def main():
             if not report["summary"]["promotion_gate_satisfied"]:
                 return 1
         else:
-            import verify_opt_in_rollback as rollback
-            return rollback.main(["--generation",GEN,"--rollback-generation","gen8_839a18e71119","--output",str(a.output)])
+            import candidate_rollback as rollback
+            return rollback.compare(GEN, "gen8_839a18e71119", a.output)
     return 0
 
 if __name__ == "__main__":

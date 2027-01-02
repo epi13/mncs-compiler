@@ -1,0 +1,267 @@
+mncs 0.19;
+module mncs.compiler.rollback;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.std.json_cursor.v1 as json;
+use mncs.std.byte_writer.v1 as w;
+
+// Fields 1..7 are objects, 8..26 are scalars. Ignore unrelated subtrees.
+// The provider owns the schema and emits ordinary unescaped ASCII keys.
+fn slot(parent:u64,name:[byte;up_to 32]) -> (result:u64) {
+    if parent == 1 {
+        if name == [115,116,97,116,117,115] { return 8; } // status
+        if name == [97,114,116,105,102,97,99,116] { return 2; } // artifact
+        if name == [115,101,108,102,95,104,111,115,116,101,100,95,99,111,109,112,97,114,105,115,111,110] { return 4; } // self_hosted_comparison
+    }
+    if parent == 2 {
+        if name == [105,100,101,110,116,105,116,121] { return 9; } // identity
+        if name == [118,97,108,117,101] { return 3; } // value
+    }
+    if parent == 3 {
+        if name == [97,114,116,105,102,97,99,116,95,105,100] { return 10; } // artifact_id
+    }
+    if parent == 4 {
+        if name == [115,116,97,116,117,115] { return 11; } // status
+        if name == [99,111,109,112,105,108,101,114,95,103,101,110,101,114,97,116,105,111,110,95,105,110,102,111] { return 5; } // compiler_generation_info
+        if name == [98,101,104,97,118,105,111,114,97,108,95,99,111,109,112,97,114,105,115,111,110] { return 6; } // behavioral_comparison
+        if name == [99,97,99,104,101,95,105,110,112,117,116,115] { return 7; } // cache_inputs
+        if name == [99,97,99,104,101,95,107,101,121] { return 12; } // cache_key
+        if name == [114,101,117,115,101,100] { return 13; } // reused
+        if name == [118,109,95,105,110,118,111,99,97,116,105,111,110,115] { return 14; } // vm_invocations
+    }
+    if parent == 5 {
+        if name == [103,101,110,101,114,97,116,105,111,110] { return 15; } // generation
+        if name == [97,114,116,105,102,97,99,116,95,115,104,97,50,53,54] { return 16; } // artifact_sha256
+        if name == [112,114,111,118,101,110,97,110,99,101,95,118,101,114,105,102,105,101,100] { return 17; } // provenance_verified
+        if name == [103,101,110,101,114,97,116,105,111,110,95,107,105,110,100] { return 18; } // generation_kind
+    }
+    if parent == 6 {
+        if name == [97,108,108,95,99,97,115,101,115,95,112,97,115,115,101,100] { return 19; } // all_cases_passed
+        if name == [101,120,112,101,99,116,101,100,95,99,97,115,101,115] { return 20; } // expected_cases
+        if name == [101,120,101,99,117,116,101,100,95,99,97,115,101,115] { return 21; } // executed_cases
+        if name == [99,97,115,101,115,95,112,97,115,115,101,100] { return 22; } // cases_passed
+    }
+    if parent == 7 {
+        if name == [99,111,109,112,105,108,101,114,95,103,101,110,101,114,97,116,105,111,110] { return 23; } // compiler_generation
+        if name == [99,111,109,112,105,108,101,114,95,97,114,116,105,102,97,99,116,95,115,104,97,50,53,54] { return 24; } // compiler_artifact_sha256
+        if name == [97,117,116,104,111,114,105,116,97,116,105,118,101,95,97,114,116,105,102,97,99,116,95,105,100,101,110,116,105,116,121] { return 25; } // authoritative_artifact_identity
+        if name == [118,101,114,105,102,105,99,97,116,105,111,110,95,99,97,108,108,115,95,115,104,97,50,53,54] { return 26; } // verification_calls_sha256
+    }
+    return 0;
+}
+
+record Fields {v:[[byte;up_to 96];32],ok:bool}
+record Parse {q:json.StrictCursor,parent:[u64;64],key:u64,f:Fields}
+fn blank() -> (result:Fields) {
+    let empty:[byte;up_to 96] = [];
+    return Fields {v:[empty;32],ok:true};
+}
+fn consume(p:Parse,b:byte,pages:[[byte;up_to 4096];up_to 1024]) -> (result:Parse) {
+    let q:json.StrictCursor = json.strict_feed_byte(p.q,b);
+    let c:json.Cursor = q.cursor;
+    let s:Parse = Parse {..p,q:q};
+    if !c.token_event { return s; }
+    let d:u64 = c.token_depth as u64;
+    if c.token_kind == 1 {
+        if c.key_length > 32 { return Parse {..s,key:0}; }
+        return Parse {..s,key:slot(p.parent[d],c.key[0..c.key_length])};
+    }
+    if c.token_kind >= 9 { return Parse {..s,key:0}; }
+    let k:u64 = select(d == 0,1,p.key);
+    if k == 0 {
+        if c.token_kind >= 7 && d < 63 { return Parse {..s,parent:replace(p.parent,d+1,0)}; }
+        return s;
+    }
+    let invalid:Parse = Parse {..s,f:Fields {..p.f,ok:false}};
+    if p.f.v[k].len != 0 { return invalid; }
+    if k <= 7 {
+        if c.token_kind != 7 || d >= 63 { return invalid; }
+        let mark:[byte;up_to 96] = [1];
+        return Parse {..s,key:0,parent:replace(p.parent,d+1,k),f:Fields {..p.f,v:replace(p.f.v,k,mark)}};
+    }
+    if c.token_kind >= 7 || c.token_end <= c.token_start || c.token_end-c.token_start > 96 { return invalid; }
+    let n:u64 = c.token_end-c.token_start;
+    iterate i up_to 96 carrying data:[byte;96] = [0;96] {
+        if i >= n {
+            let value:[byte;up_to 96] = data[0..n];
+            return Parse {..s,key:0,f:Fields {..p.f,v:replace(p.f.v,k,value)}};
+        }
+        let at:u64 = c.token_start+i;
+        next data = replace(data,i,pages[at/4096][at%4096]);
+    }
+    return invalid;
+}
+fn parse(pages:[[byte;up_to 4096];up_to 1024]) -> (result:Fields) {
+    let init:Parse = Parse {q:json.strict_init(),parent:[0;64],key:0,f:blank()};
+    let invalid:Fields = Fields {..init.f,ok:false};
+    if pages.len > 16 { return invalid; }
+    iterate i up_to 16 carrying a:Parse = init {
+        if i >= pages.len {
+            if !json.strict_is_complete(a.q) { return invalid; }
+            return a.f;
+        }
+        let page:[byte;up_to 4096] = pages[i];
+        if i+1 < pages.len && page.len != 4096 { return invalid; }
+        iterate j over page carrying s:Parse = a {
+            if !s.f.ok || !s.q.cursor.valid || !s.q.syntax.valid { return invalid; }
+            next s = consume(s,page[j],pages);
+        }
+        next a = s;
+    }
+    if !json.strict_is_complete(a.q) { return invalid; }
+    return a.f;
+}
+
+fn digest(raw:[byte;up_to 96],prefix:bool) -> (result:bool) {
+    let start:u64 = select(prefix,8,1);
+    if raw.len != start+65 { return false; }
+    if raw[0] != 34 || raw[start+64] != 34 { return false; }
+    if prefix && raw[1..8] != [115,104,97,50,53,54,58] { return false; }
+    iterate i up_to 64 carrying ok:bool = true {
+        let b:byte = raw[start+i];
+        if (b < 48 || b > 57) && (b < 97 || b > 102) { return false; }
+        next ok = ok;
+    }
+    return true;
+}
+fn named(raw:[byte;up_to 96],generation:[byte;up_to 1024]) -> (result:bool) {
+    // Resolve latest in the provider's verified catalog. Re-entry must
+    // return exactly the same resolved generation, key and artifact.
+    if generation == [108,97,116,101,115,116] {
+        if raw.len < 3 { return false; }
+        return raw[0] == 34 && raw[raw.len-1] == 34;
+    }
+    if raw.len < 3 || raw.len != generation.len+2 { return false; }
+    return raw[0] == 34 && raw[raw.len-1] == 34 && raw[1..raw.len-1] == generation;
+}
+fn baseline(f:Fields) -> (result:bool) {
+    return f.ok && f.v[8] == [34,118,101,114,105,102,105,101,100,34] && digest(f.v[9],true) && f.v[9] == f.v[10];
+}
+fn matched(f:Fields,id:[byte;up_to 96],gen:[byte;up_to 1024],hit:bool) -> (result:bool) {
+    if !baseline(f) || f.v[9] != id || f.v[25] != id { return false; }
+    if f.v[11] != [34,98,101,104,97,118,105,111,114,97,108,95,109,97,116,99,104,101,100,34] || !digest(f.v[12],false) { return false; }
+    if hit {
+        if f.v[13] != [116,114,117,101] || f.v[14] != [48] { return false; }
+    } else {
+        if f.v[13] != [102,97,108,115,101] || f.v[14] != [52] { return false; }
+    }
+    if !named(f.v[15],gen) || f.v[23] != f.v[15] || f.v[24] != f.v[16] || !digest(f.v[16],false) { return false; }
+    if f.v[17] != [116,114,117,101] || f.v[18] != [34,118,101,114,105,102,105,101,100,95,102,105,120,101,100,95,112,111,105,110,116,95,103,101,110,101,114,97,116,105,111,110,34] { return false; }
+    if f.v[19] != [116,114,117,101] || f.v[20] != [51] || f.v[21] != [51] || f.v[22] != [51] { return false; }
+    return f.v[26] == [34,50,57,55,55,98,51,101,100,49,51,98,50,57,100,49,97,99,56,55,55,57,101,53,49,53,49,97,53,98,102,52,54,99,53,56,97,99,101,99,100,102,54,54,97,102,57,101,101,97,56,48,56,100,51,55,50,57,48,48,51,97,99,52,102,34];
+}
+fn invoke(ctx:app.ApplicationContext,gen:[byte;up_to 1024]) -> (result:Fields)
+    capability process_capability effect process_run authorized_by process_capability
+{
+    let root:[byte;up_to 1024] = ctx.argv[0];
+    let tmp:[byte;up_to 1024] = ctx.argv[1];
+    let empty:[byte;1024] = [0;1024];
+    let tmpbuf:[byte;1024] = copy_span(empty,0,tmp,0,tmp.len);
+    let suffix:[byte;2] = [47,99];
+    let cache:[byte;1024] = copy_span(tmpbuf,tmp.len,suffix,0,2);
+    let args:[[byte;up_to 1024];up_to 256] = [
+        [45,66],[116,111,111,108,115,47,97,112,112,108,105,99,97,116,105,111,110,95,98,117,105,108,100,95,112,114,111,118,105,100,101,114,46,112,121],[98,117,105,108,100],
+        [45,45,114,101,113,117,101,115,116,45,102,105,108,101],[116,111,111,108,115,47,114,111,108,108,98,97,99,107,47,114,101,113,117,101,115,116,46,106,115,111,110],[45,45,99,97,99,104,101,45,100,105,114],tmp,
+        [45,45,115,101,108,102,45,104,111,115,116,101,100,45,99,111,109,112,97,114,105,115,111,110],[45,45,115,101,108,102,45,104,111,115,116,101,100,45,99,97,99,104,101],cache[0..tmp.len+2],
+        [45,45,115,101,108,102,45,104,111,115,116,101,100,45,103,101,110,101,114,97,116,105,111,110],gen,
+        [45,45,115,101,108,102,45,104,111,115,116,101,100,45,118,101,114,105,102,105,99,97,116,105,111,110,45,99,97,108,108,115],[116,111,111,108,115,47,114,111,108,108,98,97,99,107,47,99,97,108,108,115,46,106,115,111,110]];
+    let env:[proc.EnvironmentEntry;3] = [
+        proc.EnvironmentEntry {key:[80,65,84,72],value:[47,117,115,114,47,98,105,110]},
+        proc.EnvironmentEntry {key:[77,78,67,83,95,67,79,77,80,73,76,69,82,95,80,82,79,66,69],value:[46,98,111,111,116,115,116,114,97,112,47,116,97,114,103,101,116,47,114,101,108,101,97,115,101,47,109,110,99,115,45,99,111,109,112,105,108,101,114,45,115,116,97,103,101,48,45,112,114,111,98,101]},
+        proc.EnvironmentEntry {key:[77,78,67,83,95,80,79,76,73,67,89,95,66,73,78],value:ctx.argv[2]}];
+    let n:u64 = select(gen.len == 0,7,14);
+    let child:proc.ProcessCapture = proc.capture(proc.ProcessRequest {
+        program:[47,117,115,114,47,98,105,110,47,112,121,116,104,111,110,51],argv:args[0..n],argv_count:n,current_dir:root,
+        environment:env,environment_count:3,stdin:[],stdin_chunks:[],stdin_chunk_count:0,
+        resources:proc.ProcessResourceEnvelope {memory_high_bytes:0,memory_max_bytes:0,swap_max_bytes:0,has_swap_max:false,process_max:0},
+        stdout_limit:65536,stderr_limit:1024,deadline_ms:300000});
+    if !child.success || !child.has_exit_code || child.exit_code != 0 || child.timed_out ||
+       child.stdout_truncated || child.stderr_truncated || child.stderr.len != 0 { return Fields {..blank(),ok:false}; }
+    return parse(child.stdout);
+}
+fn report(id:[byte;up_to 96],a:Fields,b:Fields) -> (result:app.ApplicationExit) {
+    let x:w.ByteWriter = w.append(w.open(),[123,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,109,110,99,115,45,99,111,109,112,105,108,101,114,46,114,101,103,105,115,116,101,114,101,100,45,114,111,108,108,98,97,99,107,47,118,49,34,44,34,97,108,108,95,99,104,101,99,107,115,95,112,97,115,115,101,100,34,58,116,114,117,101,44,34,99,97,110,111,110,105,99,97,108,95,99,111,109,112,105,108,101,114,95,112,114,111,109,111,116,105,111,110,95,99,108,97,105,109,101,100,34,58,102,97,108,115,101,44,34,97,117,116,104,111,114,105,116,97,116,105,118,101,95,115,116,97,103,101,48,95,97,114,116,105,102,97,99,116,95,105,100,34,58]);
+    let y:w.ByteWriter = w.append(w.append(x,id),[44,34,110,101,119,95,103,101,110,101,114,97,116,105,111,110,34,58]);
+    let z:w.ByteWriter = w.append(w.append(y,a.v[15]),[44,34,110,101,119,95,103,101,110,101,114,97,116,105,111,110,95,97,114,116,105,102,97,99,116,95,115,104,97,50,53,54,34,58]);
+    let k:w.ByteWriter = w.append(w.append(z,a.v[16]),[44,34,114,111,108,108,98,97,99,107,95,103,101,110,101,114,97,116,105,111,110,34,58]);
+    let m:w.ByteWriter = w.append(w.append(k,b.v[15]),[44,34,114,111,108,108,98,97,99,107,95,103,101,110,101,114,97,116,105,111,110,95,97,114,116,105,102,97,99,116,95,115,104,97,50,53,54,34,58]);
+    let r:w.ByteWriter = w.append(w.append(m,b.v[16]),[44,34,99,97,115,101,115,95,112,101,114,95,103,101,110,101,114,97,116,105,111,110,34,58,51,44,34,114,101,101,110,116,114,121,95,114,101,117,115,101,100,34,58,116,114,117,101,44,34,114,101,101,110,116,114,121,95,118,109,95,105,110,118,111,99,97,116,105,111,110,115,34,58,48,125]);
+    if !r.ok { return app.failure([87],9); }
+    return app.success(w.finish(w.put(r,10)));
+}
+fn main(ctx:app.ApplicationContext) -> (result:app.ApplicationExit)
+    capability inputs capability fs_root capability process_capability
+    effect host_read authorized_by inputs effect fs_list authorized_by fs_root effect process_run authorized_by process_capability
+{
+    let grants:[byte;up_to 4096] = host_read();
+    if grants != [142,220,70,164,197,122,222,237,41,240,228,198,112,68,74,135,211,28,28,10,215,48,16,124,188,109,159,124,234,227,8,67,128,39,165,222,17,211,103,14,223,240,235,106,231,87,124,82,80,170,80,185,37,171,50,154,18,73,102,244,178,1,12,21] { return app.failure([73],2); }
+    if ctx.argv_count != 5 || ctx.stdin.len != 0 || fs_list_count() != 0 { return app.failure([65],2); }
+    let a:[byte;up_to 1024] = ctx.argv[3];
+    let b:[byte;up_to 1024] = ctx.argv[4];
+    if ctx.argv[1].len == 0 || ctx.argv[1].len > 1022 || a.len == 0 || b.len == 0 || a == b { return app.failure([65],2); }
+    let before:Fields = invoke(ctx,[]);
+    if !baseline(before) || before.v[4].len != 0 { return app.failure([66],3); }
+    let first:Fields = invoke(ctx,a);
+    if !matched(first,before.v[9],a,false) { return app.failure([78],4); }
+    let prior:Fields = invoke(ctx,b);
+    if !matched(prior,before.v[9],b,false) || first.v[12] == prior.v[12] || first.v[16] == prior.v[16] { return app.failure([80],5); }
+    let again:Fields = invoke(ctx,a);
+    if !matched(again,before.v[9],a,true) || again.v[12] != first.v[12] || again.v[15] != first.v[15] || again.v[16] != first.v[16] { return app.failure([82],6); }
+    let last:Fields = invoke(ctx,[]);
+    if !baseline(last) || last.v[4].len != 0 || last.v[9] != before.v[9] { return app.failure([76],7); }
+    return report(before.v[9],first,prior);
+}
+fn controls(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
+    if ctx.argv_count != 0 || ctx.stdin.len != 0 { return app.failure([65],1); }
+    let f:Fields = parse([[123,34,115,116,97,116,117,115,34,58,34,118,101,114,105,102,105,101,100,34,44,34,97,114,116,105,102,97,99,116,34,58,123,34,105,100,101,110,116,105,116,121,34,58,34,97,34,44,34,118,97,108,117,101,34,58,123,34,97,114,116,105,102,97,99,116,95,105,100,34,58,34,98,34,125,125,44,34,115,101,108,102,95,104,111,115,116,101,100,95,99,111,109,112,97,114,105,115,111,110,34,58,123,34,114,101,117,115,101,100,34,58,116,114,117,101,44,34,99,111,109,112,105,108,101,114,95,103,101,110,101,114,97,116,105,111,110,95,105,110,102,111,34,58,123,34,103,101,110,101,114,97,116,105,111,110,34,58,34,102,111,111,34,125,44,34,118,109,95,105,110,118,111,99,97,116,105,111,110,115,34,58,48,125,125]]);
+    if !f.ok || f.v[8] != [34,118,101,114,105,102,105,101,100,34] || f.v[9] != [34,97,34] || f.v[10] != [34,98,34] || baseline(f) { return app.failure([66],2); }
+    if f.v[13] != [116,114,117,101] || f.v[14] != [48] || f.v[15] != [34,102,111,111,34] { return app.failure([67],3); }
+    if parse([[123,34,115,116,97,116,117,115,34,58,34,118,101,114,105,102,105,101,100,34,44,34,115,116,97,116,117,115,34,58,34,98,97,100,34,125]]).ok || parse([[123,34,97,114,116,105,102,97,99,116,34,58]]).ok { return app.failure([68],4); }
+    // A cache hit requires the same generation, authority and artifact,
+    // all three cases, explicit reuse and no fresh VM executions.
+    let id:[byte;up_to 96] = [34,115,104,97,50,53,54,58,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,97,34];
+    let artifact:[byte;up_to 96] = [34,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,99,34];
+    let good:Fields = Fields {ok:true,v:[
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [34,118,101,114,105,102,105,101,100,34],
+        id,
+        id,
+        [34,98,101,104,97,118,105,111,114,97,108,95,109,97,116,99,104,101,100,34],
+        [34,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,98,34],
+        [116,114,117,101],
+        [48],
+        [34,102,111,111,34],
+        artifact,
+        [116,114,117,101],
+        [34,118,101,114,105,102,105,101,100,95,102,105,120,101,100,95,112,111,105,110,116,95,103,101,110,101,114,97,116,105,111,110,34],
+        [116,114,117,101],
+        [51],
+        [51],
+        [51],
+        [34,102,111,111,34],
+        artifact,
+        id,
+        [34,50,57,55,55,98,51,101,100,49,51,98,50,57,100,49,97,99,56,55,55,57,101,53,49,53,49,97,53,98,102,52,54,99,53,56,97,99,101,99,100,102,54,54,97,102,57,101,101,97,56,48,56,100,51,55,50,57,48,48,51,97,99,52,102,34],
+        [],
+        [],
+        [],
+        [],
+        []]};
+    let gen:[byte;up_to 1024] = [102,111,111];
+    if !matched(good,id,gen,true) || matched(good,id,gen,false) ||
+       matched(good,id,[98,97,114],true) { return app.failure([72],5); }
+    let wrong:[byte;up_to 96] = [49];
+    iterate j up_to 19 carrying tested:u64 = 0 {
+        let altered:Fields = Fields {..good,v:replace(good.v,8+j,wrong)};
+        if matched(altered,id,gen,true) { return app.failure([77],6); }
+        next tested = tested+1;
+    }
+    return app.success([79,75,10]);
+}
