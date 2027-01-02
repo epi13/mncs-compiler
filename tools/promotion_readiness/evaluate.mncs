@@ -44,7 +44,7 @@ fn parse_bool01(arg: [byte; up_to 1024]) -> (result: ParseU64) {
     return ParseU64 { ok: false, value: 0 };
 }
 
-fn render_result(r: qp.PromotionGateResult) -> (result: [byte; up_to 1024]) {
+fn render_result(r: qp.PromotionGateResult, detailed: bool) -> (result: [byte; up_to 1024]) {
     // {"promotion_eligible":true|false,"blocking_gates":N,"coverage_bps":M}\n
     let o0: w.ByteWriter = w.append(w.open(), [123,34,112,114,111,109,111,116,105,111,110,95,101,108,105,103,105,98,108,101,34,58]);
     let o1: w.ByteWriter = select(
@@ -56,15 +56,21 @@ fn render_result(r: qp.PromotionGateResult) -> (result: [byte; up_to 1024]) {
     let o3: w.ByteWriter = w.put_u64(o2, r.blocking_gates);
     let o4: w.ByteWriter = w.append(o3, [44,34,99,111,118,101,114,97,103,101,95,98,112,115,34,58]);
     let o5: w.ByteWriter = w.put_u64(o4, r.coverage_bps);
-    let o6: w.ByteWriter = w.append(o5, [125,10]);
-    return w.finish(o6);
+    if !detailed { return w.finish(w.append(o5, [125,10])); }
+    // Append "passed" in report gate order.
+    let start: w.ByteWriter = w.append(o5, [44,34,112,97,115,115,101,100,34,58,91]);
+    iterate i up_to 8 carrying out: w.ByteWriter = start {
+        let prefix: w.ByteWriter = select(i == 0, out, w.put(out, 44));
+        next out = select(r.passed[i], w.append(prefix, [116,114,117,101]), w.append(prefix, [102,97,108,115,101]));
+    }
+    return w.finish(w.append(out, [93,125,10]));
 }
 
 fn run_controls() -> (result: bool) {
     let largest: ParseU64 = parse_u64([49,56,52,52,54,55,52,52,48,55,51,55,48,57,53,53,49,54,49,53]);
     let overflow: ParseU64 = parse_u64([49,56,52,52,54,55,52,52,48,55,51,55,48,57,53,53,49,54,49,54]);
     if !largest.ok || largest.value != 18446744073709551615 || overflow.ok { return false; }
-    let all_pass: qp.PromotionGateResult = qp.evaluate_promotion_readiness(qp.PromotionReadinessInput {
+    let baseline: qp.PromotionReadinessInput = qp.PromotionReadinessInput {
         fixed_point_verified: true,
         verified_generations_count: 2,
         ecosystem_verified_modules: 750,
@@ -80,7 +86,20 @@ fn run_controls() -> (result: bool) {
         max_allowed_module_page_percent: 85,
         rollback_verified: true,
         governance_approved: true
-    });
+    };
+    let evidence: qp.PromotionEvidence = qp.PromotionEvidence {
+        qualification_present: true, min_generations: 2, total_page_bps: 8500,
+        max_total_page_bps: 8500, step_bps: 8500, max_step_bps: 8500
+    };
+    let missing: qp.PromotionGateResult = qp.evaluate_with_evidence(baseline,
+        qp.PromotionEvidence { ..evidence, qualification_present: false, min_generations: 3 });
+    let pages: qp.PromotionGateResult = qp.evaluate_with_evidence(baseline,
+        qp.PromotionEvidence { ..evidence, total_page_bps: 8501 });
+    let steps: qp.PromotionGateResult = qp.evaluate_with_evidence(baseline,
+        qp.PromotionEvidence { ..evidence, step_bps: 8501 });
+    if missing.blocking_gates != 2 || missing.passed[0] || missing.passed[2] { return false; }
+    if pages.blocking_gates != 1 || pages.passed[5] || steps.blocking_gates != 1 || steps.passed[5] { return false; }
+    let all_pass: qp.PromotionGateResult = qp.evaluate_with_evidence(baseline, evidence);
     if !all_pass.promotion_eligible || all_pass.blocking_gates != 0 || all_pass.coverage_bps != 7500 {
         return false;
     }
@@ -138,7 +157,10 @@ fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
         if !run_controls() { return app.failure([70,65,73,76,10], 5); }
         return app.success([79,75,10]);
     }
-    if ctx.argv_count != 15 { return app.failure([65], 2); }
+    // Extended report form uses basis points for all resource percentages.
+    // Append qualification presence, minimum generations, total usage/limit,
+    // and step usage/limit. An unavailable optional step measurement uses zero.
+    if ctx.argv_count != 15 && ctx.argv_count != 21 { return app.failure([65], 2); }
     let a0: ParseU64 = parse_bool01(ctx.argv[0]);
     let a1: ParseU64 = parse_u64(ctx.argv[1]);
     let a2: ParseU64 = parse_u64(ctx.argv[2]);
@@ -158,7 +180,7 @@ fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
         || !a8.ok || !a9.ok || !a10.ok || !a11.ok || !a12.ok || !a13.ok || !a14.ok {
         return app.failure([66], 3);
     }
-    let res: qp.PromotionGateResult = qp.evaluate_promotion_readiness(qp.PromotionReadinessInput {
+    let input: qp.PromotionReadinessInput = qp.PromotionReadinessInput {
         fixed_point_verified: a0.value == 1,
         verified_generations_count: a1.value,
         ecosystem_verified_modules: a2.value,
@@ -174,6 +196,23 @@ fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
         max_allowed_module_page_percent: a12.value,
         rollback_verified: a13.value == 1,
         governance_approved: a14.value == 1
-    });
-    return app.success(render_result(res));
+    };
+    if ctx.argv_count == 15 {
+        return app.success(render_result(qp.evaluate_promotion_readiness(input), false));
+    }
+    let present: ParseU64 = parse_bool01(ctx.argv[15]);
+    let generations: ParseU64 = parse_u64(ctx.argv[16]);
+    let total: ParseU64 = parse_u64(ctx.argv[17]);
+    let total_limit: ParseU64 = parse_u64(ctx.argv[18]);
+    let steps: ParseU64 = parse_u64(ctx.argv[19]);
+    let step_limit: ParseU64 = parse_u64(ctx.argv[20]);
+    if !present.ok || !generations.ok || !total.ok || !total_limit.ok || !steps.ok || !step_limit.ok {
+        return app.failure([66], 3);
+    }
+    let evidence: qp.PromotionEvidence = qp.PromotionEvidence {
+        qualification_present: present.value == 1, min_generations: generations.value,
+        total_page_bps: total.value, max_total_page_bps: total_limit.value,
+        step_bps: steps.value, max_step_bps: step_limit.value
+    };
+    return app.success(render_result(qp.evaluate_with_evidence(input, evidence), true));
 }

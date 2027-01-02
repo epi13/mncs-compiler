@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
 """Machine-readable canonical compiler promotion readiness evaluation.
 
-Mirrors the machine-native semantic law in
-`src/compiler/qualification_policy.mncs::evaluate_promotion_readiness` and
-evaluates every explicit gate required before canonical compiler promotion
-may ever be claimed. Preserves `canonical_compiler_promotion_claimed: false`
-until all technical and governance gates pass with executable evidence.
+Collect receipts and render the eight decisions returned by the native policy.
+This report never promotes a compiler.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,7 +21,6 @@ TOOLS_DIR = str(ROOT / "tools")
 if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
-import compiler_diagnosis  # noqa: E402
 import compiler_generations  # noqa: E402
 import compiler_succession  # noqa: E402
 import ecosystem_inventory  # noqa: E402
@@ -106,7 +104,6 @@ def evaluate_promotion_readiness(
         or qsum.get("cumulative_behaviorally_verified_modules")
         or 0
     )
-    cov_bps = int((eco_verified * 10000) // eco_denom) if eco_denom > 0 else 0
     discrepancies = int(qacc.get("genuine_discrepancies", qsum.get("genuine_compiler_discrepancies", 0)))
     traps = int(qacc.get("hosted_compiler_runtime_traps", qsum.get("hosted_compiler_runtime_traps", 0)))
     diag_controls = int(
@@ -156,6 +153,30 @@ def evaluate_promotion_readiness(
                 fp_step_pct = round(100.0 * candidate / 100_000_000_000, 2)
                 break
 
+    criteria = DEFAULT_CRITERIA
+    stdlib = Path(os.environ.get("MNCS_STDLIB_ROOT", ws / "mncs-stdlib")) / "library"
+    # The report already records percentages rounded to two decimal places.
+    def bps(percent):
+        return round(percent * 100)
+
+    inputs = [
+        int(bool(latest["provenance_verified"])), len(all_gens), eco_verified, eco_denom,
+        criteria["min_ecosystem_coverage_bps"], discrepancies, traps, non_vm_backends_qualified,
+        criteria["required_non_vm_backends_qualified"], diag_controls,
+        criteria["min_diagnostic_and_recovery_controls"], bps(max_mod_pct),
+        bps(criteria["max_allowed_module_page_percent"]), int(rollback_verified),
+        int(governance_approved), int(bool(qual_doc)), criteria["min_verified_fixed_point_generations"],
+        bps(total_page_pct), bps(criteria["max_allowed_total_page_percent"]),
+        bps(fp_step_pct or 0), bps(criteria["max_allowed_step_budget_percent"]),
+    ]
+    result = subprocess.run(
+        [os.environ.get("MNCS_GEN10_BIN", "mncs-gen10"), "run-app",
+         ROOT / "tools/promotion_readiness/app.json", "--no-cache",
+         "--library", ROOT / "src", "--library", stdlib, "--", *map(str, inputs)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True, timeout=60,
+    )
+    decision = json.loads(result.stdout)
+    cov_bps = decision["coverage_bps"]
     gates: list[dict[str, Any]] = [
         {
             "gate": "fixed_point_reproducibility",
@@ -165,7 +186,6 @@ def evaluate_promotion_readiness(
                 "provenance_verified": latest["provenance_verified"],
                 "verified_generations_count": len(all_gens),
             },
-            "passed": bool(latest["provenance_verified"]) and len(all_gens) >= DEFAULT_CRITERIA["min_verified_fixed_point_generations"],
         },
         {
             "gate": "production_ecosystem_coverage",
@@ -176,7 +196,6 @@ def evaluate_promotion_readiness(
                 "coverage_bps": cov_bps,
                 "coverage_pct": round(cov_bps / 100.0, 2),
             },
-            "passed": cov_bps >= DEFAULT_CRITERIA["min_ecosystem_coverage_bps"],
         },
         {
             "gate": "zero_discrepancies_and_runtime_traps",
@@ -186,21 +205,16 @@ def evaluate_promotion_readiness(
                 "genuine_discrepancies": discrepancies,
                 "hosted_runtime_traps": traps,
             },
-            "passed": bool(qual_doc)
-            and discrepancies <= DEFAULT_CRITERIA["max_genuine_discrepancies"]
-            and traps <= DEFAULT_CRITERIA["max_hosted_runtime_traps"],
         },
         {
             "gate": "non_vm_backend_qualification",
             "required": f">= {DEFAULT_CRITERIA['required_non_vm_backends_qualified']} non-VM backend qualified with parity evidence",
             "observed": {"non_vm_backends_qualified": non_vm_backends_qualified},
-            "passed": non_vm_backends_qualified >= DEFAULT_CRITERIA["required_non_vm_backends_qualified"],
         },
         {
             "gate": "diagnostic_and_recovery_coverage",
             "required": f">= {DEFAULT_CRITERIA['min_diagnostic_and_recovery_controls']} negative/diagnostic/recovery controls with exact span parity",
             "observed": {"diagnostic_controls_verified": diag_controls},
-            "passed": diag_controls >= DEFAULT_CRITERIA["min_diagnostic_and_recovery_controls"],
         },
         {
             "gate": "module_capacity_and_resource_headroom",
@@ -218,34 +232,33 @@ def evaluate_promotion_readiness(
                 "latest_self_rebuild_steps": fp_steps,
                 "latest_self_rebuild_step_pct": fp_step_pct,
             },
-            "passed": (
-                max_mod_pct <= DEFAULT_CRITERIA["max_allowed_module_page_percent"]
-                and total_page_pct <= DEFAULT_CRITERIA["max_allowed_total_page_percent"]
-                and (fp_step_pct is None or fp_step_pct <= DEFAULT_CRITERIA["max_allowed_step_budget_percent"])
-            ),
         },
         {
             "gate": "safe_opt_in_and_rollback",
             "required": "opt-in self-hosted comparison preserves independent Stage-0 authority and clean rollback",
             "observed": {"rollback_verified": rollback_verified},
-            "passed": bool(rollback_verified),
         },
         {
             "gate": "explicit_governance_approval",
             "required": "explicit human/family governance approval for canonical compiler promotion",
             "observed": {"governance_approved": governance_approved},
-            "passed": bool(governance_approved),
         },
     ]
 
+    for gate, passed in zip(gates, decision["passed"], strict=True):
+        if type(passed) is not bool:
+            raise ValueError("invalid native gate result")
+        gate["passed"] = passed
     blocking_gates = [g["gate"] for g in gates if not g["passed"]]
+    if decision["blocking_gates"] != len(blocking_gates) or decision["promotion_eligible"] is not (not blocking_gates):
+        raise ValueError("inconsistent native promotion verdict")
     return {
         "schema_version": PROMOTION_SCHEMA,
         "observed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "policy_module": "mncs.compiler.qualification_policy.v1::evaluate_promotion_readiness",
         "canonical_compiler_promotion_claimed": False,
-        "promotion_eligible": len(blocking_gates) == 0,
-        "blocking_gate_count": len(blocking_gates),
+        "promotion_eligible": decision["promotion_eligible"],
+        "blocking_gate_count": decision["blocking_gates"],
         "blocking_gates": blocking_gates,
         "criteria": DEFAULT_CRITERIA,
         "evaluated_generation": latest["generation"],
