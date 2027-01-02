@@ -1,0 +1,677 @@
+mncs 0.19;
+module mncs.compiler.c11_unit_general;
+use mncs.std.application.v1 as app;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.reader.v1 as r;
+use mncs.compiler.registration.v1 as reg;
+use mncs.compiler.body_stream.v1 as strm;
+use mncs.compiler.body_layout.v1 as l;
+use mncs.compiler.body_instruction.v1 as ins;
+use mncs.compiler.bodies.v1 as body;
+use mncs.compiler.c11_groups_general.v1 as grp;
+use mncs.compiler.c11_driver.v1 as driver;
+use mncs.compiler.c11_runtime.v1 as runtime;
+use mncs.compiler.c11_render.v1 as render;
+use mncs.compiler.construction.build as build;
+
+// Generalized unpinned C11 translation unit lowerer & driver assembler.
+// Accepts any valid compact SSA 0.5 module graph + entry_semantic_id +
+// driver mode flags (frozen, strict_input, embedded, require_arena_free,
+// raw_bytes, byte_page), enforces c11_backend_policy, lowers types,
+// prototypes, bodies, recursive read/print codecs, and assembles a complete
+// ISO C11 translation unit without pre-pinned digests or host Python code.
+
+record Options {
+    entry_id: [byte; up_to 128],
+    frozen: bool,
+    strict_input: bool,
+    embedded: bool,
+    require_arena_free: bool,
+    raw_bytes: bool,
+    byte_page: bool
+}
+record UnitResult {
+    error: u64,
+    out: strm.Out
+}
+
+fn names_from_reg(t: reg.Registry) -> (result: l.Names) {
+    let nil: [byte; up_to 96] = [];
+    let empty: l.Names = l.Names { ids: [0; 1024], names: [nil; 1024], n: 0 };
+    iterate i up_to 1024 carrying a: l.Names = empty {
+        if i == t.seen.count { return a; }
+        let raw: reg.Line = reg.cname(reg.line(), t.ids[i], true);
+        if raw.len == 0 || raw.len > 96 { return empty; }
+        let text: [byte; up_to 96] = raw.buf[0..raw.len];
+        next a = l.Names { ids: replace(a.ids, i, t.seen.ids[i]), names: replace(a.names, i, text), n: i + 1 };
+    }
+    return a;
+}
+fn out_row(o: strm.Out, k: u64) -> (result: [byte; up_to 256]) {
+    if k >= o.count { return []; }
+    let bi: u64 = k >> 9;
+    let pi: u64 = (k >> 4) & 31;
+    let ri: u64 = k & 15;
+    if (k >> 4) == (o.count >> 4) { return o.page.rows[ri]; }
+    if bi == (o.count >> 9) { return o.batch.pages[pi].rows[ri]; }
+    return o.batches[bi].pages[pi].rows[ri];
+}
+fn copy_out(dst: strm.Out, src: strm.Out) -> (result: strm.Out) {
+    if dst.error != 0 { return dst; }
+    if src.error != 0 { return strm.error(dst, src.error); }
+    if src.count == 0 { return dst; }
+    iterate p up_to 512 carrying cur: strm.Out = dst {
+        if p * 1024 >= src.count || cur.error != 0 { return cur; }
+        iterate i up_to 1024 carrying inner: strm.Out = cur {
+            let k: u64 = p * 1024 + i;
+            if k >= src.count || inner.error != 0 { return inner; }
+            next inner = strm.append(inner, out_row(src, k), false);
+        }
+        next cur = inner;
+    }
+    return cur;
+}
+fn append_section(dst: strm.Out, sec: runtime.Section) -> (result: strm.Out) {
+    iterate i over sec.chunks carrying cur: strm.Out = dst {
+        if cur.error != 0 { return cur; }
+        next cur = strm.emit_raw_part(cur, sec.chunks[i]);
+    }
+    return cur;
+}
+fn bind_named(text: [byte; up_to 1024], bindings: [render.Span; up_to 16]) -> (result: [byte; up_to 2048]) {
+    return render.render(render.Statement {
+        part: 7, text: text, indent: false, bindings: bindings,
+        spans: [], items: [], moves: [], out: [], ty: [], a: [], b: []
+    });
+}
+fn to_256(v: [byte; up_to 128]) -> (result: [byte; up_to 256]) {
+    let blank: [byte; 256] = [0; 256];
+    let b: [byte; 256] = copy_span(blank, 0, v, 0, v.len);
+    return b[0..v.len];
+}
+fn num_256(n: u64) -> (result: [byte; up_to 256]) {
+    let num: [byte; up_to 1024] = w.finish(w.put_u64(w.open(), n));
+    return num[0..num.len];
+}
+
+// Sliding-window substring scan across stream rows (handles chunk boundaries).
+record MatchScan { tail: [byte; 32], tlen: u64, found: bool }
+fn scan_window(buf: [byte; 288], total: u64, needle: [byte; up_to 32]) -> (result: bool) {
+    if total < needle.len || needle.len == 0 { return false; }
+    let limit: u64 = total - needle.len + 1;
+    iterate i up_to 288 carrying hit: bool = false {
+        if i >= limit { return hit; }
+        if buf[i..i + needle.len] == needle { return true; }
+        next hit = hit;
+    }
+    return hit;
+}
+fn step_substr(st: MatchScan, row: [byte; up_to 256], needle: [byte; up_to 32]) -> (result: MatchScan) {
+    if st.found || row.len == 0 { return st; }
+    let blank: [byte; 288] = [0; 288];
+    let b0: [byte; 288] = copy_span(blank, 0, st.tail, 0, st.tlen);
+    let b1: [byte; 288] = copy_span(b0, st.tlen, row, 0, row.len);
+    let total: u64 = st.tlen + row.len;
+    if scan_window(b1, total, needle) { return MatchScan { ..st, found: true }; }
+    let keep: u64 = select(needle.len > 1, needle.len - 1, 0);
+    let nlen: u64 = select(total < keep, total, keep);
+    let start: u64 = total - nlen;
+    let zero32: [byte; 32] = [0; 32];
+    let nt: [byte; 32] = copy_span(zero32, 0, b1, start, nlen);
+    return MatchScan { tail: nt, tlen: nlen, found: false };
+}
+fn has_substr_page(o: strm.Out, p: u64, st: MatchScan, needle: [byte; up_to 32]) -> (result: MatchScan) {
+    iterate i up_to 1024 carrying cur: MatchScan = st {
+        let k: u64 = p * 1024 + i;
+        if cur.found || k >= o.count { return cur; }
+        next cur = step_substr(cur, out_row(o, k), needle);
+    }
+    return cur;
+}
+fn has_substr(o: strm.Out, needle: [byte; up_to 32]) -> (result: bool) {
+    if needle.len == 0 || o.count == 0 { return false; }
+    let init: MatchScan = MatchScan { tail: [0; 32], tlen: 0, found: false };
+    iterate p up_to 512 carrying st: MatchScan = init {
+        if st.found || p * 1024 >= o.count { return st.found; }
+        next st = has_substr_page(o, p, st, needle);
+    }
+    return st.found;
+}
+
+// Byte-page contract inspection: record with after:bool and blocks:seq<record{chunks:seq<seq<byte>>}>.
+fn is_byte_page_record(g: r.Graph, cat: reg.Catalog, t: reg.Registry, ty_node: u64) -> (result: bool) {
+    let m: reg.TypeMeta = reg.type_meta(g, cat, t, ty_node);
+    if m.kind != 7 { return false; }
+    let fl: reg.FieldList = reg.collect_fields(g, m.members_node, true);
+    if !fl.ok || fl.count != 2 { return false; }
+    if !reg.named(g, fl.keys[0], [97,102,116,101,114]) { return false; }
+    if !reg.named(g, fl.keys[1], [98,108,111,99,107,115]) { return false; }
+    let m_after: reg.TypeMeta = reg.type_meta(g, cat, t, fl.tys[0]);
+    let m_blocks: reg.TypeMeta = reg.type_meta(g, cat, t, fl.tys[1]);
+    if m_after.kind != 1 || m_blocks.kind != 9 { return false; }
+    let m_blk: reg.TypeMeta = reg.type_meta(g, cat, t, m_blocks.elem_node);
+    if m_blk.kind != 7 { return false; }
+    let bfl: reg.FieldList = reg.collect_fields(g, m_blk.members_node, true);
+    if !bfl.ok || bfl.count != 1 || !reg.named(g, bfl.keys[0], [99,104,117,110,107,115]) { return false; }
+    let m_chunks: reg.TypeMeta = reg.type_meta(g, cat, t, bfl.tys[0]);
+    if m_chunks.kind != 9 { return false; }
+    let m_chunk: reg.TypeMeta = reg.type_meta(g, cat, t, m_chunks.elem_node);
+    if m_chunk.kind != 9 { return false; }
+    return reg.type_meta(g, cat, t, m_chunk.elem_node).kind == 2;
+}
+
+// Lower all function prototypes (p3) and bodies (p5).
+fn lower_all_protos(c: l.Context) -> (result: strm.Out) {
+    iterate p up_to 4 carrying outer: strm.Out = strm.empty_plain() {
+        iterate i up_to 1024 carrying o: strm.Out = outer {
+            let idx: u64 = p * 1024 + i;
+            if idx >= c.f.n || o.error != 0 { return o; }
+            next o = body.proto(c, idx, o);
+        }
+        next outer = o;
+    }
+    return outer;
+}
+fn lower_all_bodies(c: l.Context) -> (result: strm.Out) {
+    iterate p up_to 4 carrying outer: strm.Out = strm.empty_plain() {
+        iterate i up_to 1024 carrying o: strm.Out = outer {
+            let idx: u64 = p * 1024 + i;
+            if idx >= c.f.n || o.error != 0 { return o; }
+            next o = body.body(c, idx, o);
+        }
+        next outer = o;
+    }
+    return outer;
+}
+
+// Collect entry argument type nodes (up to 1024 arguments).
+record ArgTypes { nodes: [u64; 1024], n: u64 }
+record ArgWalk { acc: ArgTypes, t: r.Token }
+fn collect_entry_args(g: r.Graph, fn_node: u64) -> (result: ArgTypes) {
+    let tok: r.Token = l.field_opt(g, fn_node, [105,110,112,117,116,115]);
+    let init: ArgTypes = ArgTypes { nodes: [0; 1024], n: 0 };
+    if tok.pos == 0 { return init; }
+    iterate i up_to 1024 carrying st: ArgWalk = ArgWalk { acc: init, t: l.first_node(g, tok.val) } {
+        if st.t.pos == 0 { return st.acc; }
+        let ty: u64 = l.field(g, st.t.val, [116,121]);
+        next st = ArgWalk {
+            acc: ArgTypes { nodes: replace(st.acc.nodes, i, ty), n: i + 1 },
+            t: l.advance(g, st.t)
+        };
+    }
+    return st.acc;
+}
+
+// Emit embedded C11 wrapper (supports arbitrary arity 0..N, scalar & byte-sequence args).
+record EmbParts { aliases: strm.Out, params: strm.Out, checks: strm.Out, args: strm.Out, error: u64 }
+fn is_byte_elem(g: r.Graph, cat: reg.Catalog, t: reg.Registry, is_seq: bool, elem: u64) -> (result: bool) {
+    if !is_seq || elem >= 2000000 { return false; }
+    return reg.type_meta(g, cat, t, elem).kind == 2;
+}
+fn step_emb_arg(g: r.Graph, cat: reg.Catalog, t: reg.Registry, frozen: bool,
+                i: u64, ty_node: u64, ep: EmbParts) -> (result: EmbParts) {
+    let m: reg.TypeMeta = reg.type_meta(g, cat, t, ty_node);
+    let is_scalar: bool = m.kind >= 1 && m.kind <= 6;
+    let is_seq: bool = m.kind == 9;
+    let is_octets: bool = is_byte_elem(g, cat, t, is_seq, m.elem_node);
+    let item: driver.Plan = driver.plan(frozen, true, false, false, true, is_scalar, is_seq, is_octets, m.seq_exact);
+    if item.error != 0 { return EmbParts { ..ep, error: 3000 + item.error }; }
+    let ct_ln: reg.Line = reg.cname(reg.line(), m.code, true);
+    let ct_256: [byte; up_to 256] = to_256(ct_ln.buf[0..ct_ln.len]);
+    let idx_256: [byte; up_to 256] = num_256(i);
+    let arg_raw: [byte; up_to 2048] = bind_named(item.name, [render.Span { key: [105], text: idx_256 }]);
+    if arg_raw.len < 2 { return EmbParts { ..ep, error: 3010 }; }
+    let arg_name: [byte; up_to 256] = arg_raw[0..arg_raw.len - 1];
+    let alias_raw: [byte; up_to 2048] = bind_named(item.alias, [
+        render.Span { key: [116,121,112,101], text: ct_256 },
+        render.Span { key: [105], text: idx_256 }
+    ]);
+    let param_raw: [byte; up_to 2048] = bind_named(item.parameter, [
+        render.Span { key: [105], text: idx_256 },
+        render.Span { key: [97,114,103], text: arg_name }
+    ]);
+    if alias_raw.len < 2 || param_raw.len < 2 { return EmbParts { ..ep, error: 3011 }; }
+    let next_aliases: strm.Out = strm.emit_raw_part(ep.aliases, alias_raw[0..alias_raw.len - 1]);
+    let p_pre: strm.Out = select(i > 0, strm.emit_raw_part(ep.params, [44, 32]), ep.params);
+    let next_params: strm.Out = strm.emit_raw_part(p_pre, param_raw[0..param_raw.len - 1]);
+    let a_pre: strm.Out = select(i > 0, strm.emit_raw_part(ep.args, [44, 32]), ep.args);
+    let next_args: strm.Out = strm.emit_raw_part(a_pre, arg_name);
+    if item.check.len == 0 {
+        return EmbParts { aliases: next_aliases, params: next_params, checks: ep.checks, args: next_args, error: 0 };
+    }
+    let chk_raw: [byte; up_to 2048] = bind_named(item.check, [
+        render.Span { key: [97,114,103], text: arg_name },
+        render.Span { key: [98,111,117,110,100], text: num_256(m.seq_bound) }
+    ]);
+    if chk_raw.len < 2 { return EmbParts { ..ep, error: 3012 }; }
+    let next_checks: strm.Out = strm.emit_raw_part(ep.checks, chk_raw[0..chk_raw.len - 1]);
+    return EmbParts { aliases: next_aliases, params: next_params, checks: next_checks, args: next_args, error: 0 };
+}
+fn emit_embedded_wrapper(g: r.Graph, cat: reg.Catalog, t: reg.Registry, frozen: bool,
+                         entry_idx: u64, ret_ct: [byte; up_to 128], entry_args: ArgTypes) -> (result: UnitResult) {
+    let init: EmbParts = EmbParts {
+        aliases: strm.empty_plain(), params: strm.empty_plain(),
+        checks: strm.empty_plain(), args: strm.empty_plain(), error: 0
+    };
+    iterate i up_to 1024 carrying ep: EmbParts = init {
+        if i >= entry_args.n || ep.error != 0 { return finish_embedded(ep, entry_idx, ret_ct, entry_args.n); }
+        next ep = step_emb_arg(g, cat, t, frozen, i, entry_args.nodes[i], ep);
+    }
+    return finish_embedded(ep, entry_idx, ret_ct, entry_args.n);
+}
+fn finish_embedded(ep: EmbParts, entry_idx: u64, ret_ct: [byte; up_to 128], arg_n: u64) -> (result: UnitResult) {
+    if ep.error != 0 { return UnitResult { error: ep.error, out: strm.empty_plain() }; }
+    // typedef <ret_ct> mncs_result;\n
+    let o0: strm.Out = strm.emit_raw_part(strm.empty_plain(), [116,121,112,101,100,101,102,32]);
+    let o1: strm.Out = strm.emit_raw_part(strm.emit_raw_part(o0, ret_ct), [32,109,110,99,115,95,114,101,115,117,108,116,59,10]);
+    let o2: strm.Out = copy_out(o1, ep.aliases);
+    // static mncs_result mncs_entry(
+    let o3: strm.Out = strm.emit_raw_part(o2, [115,116,97,116,105,99,32,109,110,99,115,95,114,101,115,117,108,116,32,109,110,99,115,95,101,110,116,114,121,40]);
+    let o4: strm.Out = select(arg_n == 0, strm.emit_raw_part(o3, [118,111,105,100]), copy_out(o3, ep.params));
+    // ) {\n
+    let o5: strm.Out = strm.emit_raw_part(o4, [41,32,123,10]);
+    let o6: strm.Out = copy_out(o5, ep.checks);
+    //     return mncs_fn_<entry_idx>(
+    let o7: strm.Out = strm.emit_raw_part(o6, [32,32,32,32,114,101,116,117,114,110,32,109,110,99,115,95,102,110,95]);
+    let o8: strm.Out = strm.emit_raw_part(strm.emit_raw_part(o7, num_256(entry_idx)), [40]);
+    let o9: strm.Out = copy_out(o8, ep.args);
+    // );\n}
+    let o10: strm.Out = strm.emit_raw_part(o9, [41,59,10,125]);
+    return UnitResult { error: o10.error, out: o10 };
+}
+
+// Build runtime binary driver (JSON, raw_bytes, or byte_page) for arbitrary entry arity 0..N.
+record ReadArgsState {
+    body: strm.Out,
+    call_args: strm.Out,
+    codec: grp.CodecOut,
+    line_no: u64,
+    error: u64
+}
+fn step_read_arg(g: r.Graph, cat: reg.Catalog, t: reg.Registry, rcat: runtime.Catalogue,
+                 plan: driver.Plan, i: u64, ty_node: u64, st: ReadArgsState) -> (result: ReadArgsState) {
+    let m: reg.TypeMeta = reg.type_meta(g, cat, t, ty_node);
+    let ct_ln: reg.Line = reg.cname(reg.line(), m.code, true);
+    let ct_256: [byte; up_to 256] = to_256(ct_ln.buf[0..ct_ln.len]);
+    let idx_256: [byte; up_to 256] = num_256(i);
+    let aname_raw: [byte; up_to 2048] = bind_named(plan.name, [render.Span { key: [105], text: idx_256 }]);
+    if aname_raw.len < 2 { return ReadArgsState { ..st, error: 3020 }; }
+    let aname: [byte; up_to 256] = aname_raw[0..aname_raw.len - 1];
+    let decl_raw: [byte; up_to 2048] = bind_named(rcat.sections[plan.argument].chunks[0], [
+        render.Span { key: [116,121,112,101], text: ct_256 },
+        render.Span { key: [110,97,109,101], text: aname }
+    ]);
+    if decl_raw.len == 0 { return ReadArgsState { ..st, error: 3021 }; }
+    let b1: strm.Out = strm.emit_raw_part(st.body, decl_raw);
+    let co: grp.CodecOut = grp.emit_codec(g, cat, t, ty_node, aname, st.line_no + 1, true, st.codec);
+    if !co.ok { return ReadArgsState { ..st, error: 3022 }; }
+    let b2: strm.Out = copy_out(b1, co.inline_out);
+    let c_pre: strm.Out = select(i > 0, strm.emit_raw_part(st.call_args, [44, 32]), st.call_args);
+    let c_next: strm.Out = strm.emit_raw_part(c_pre, aname);
+    return ReadArgsState {
+        body: b2, call_args: c_next, codec: co,
+        line_no: st.line_no + 1 + co.lines_added, error: b2.error
+    };
+}
+record BinDriver {
+    driver_out: strm.Out,
+    p2: strm.Out,
+    p4: strm.Out,
+    error: u64
+}
+fn emit_binary_driver(g: r.Graph, cat: reg.Catalog, t: reg.Registry, rcat: runtime.Catalogue,
+                      plan: driver.Plan, opts: Options, entry_idx: u64,
+                      ret_ty_node: u64, ret_ct: [byte; up_to 128], entry_args: ArgTypes) -> (result: BinDriver) {
+    let init: ReadArgsState = ReadArgsState {
+        body: strm.empty_plain(), call_args: strm.empty_plain(),
+        codec: grp.codec_init(), line_no: 18, error: 0
+    };
+    iterate i up_to 1024 carrying st: ReadArgsState = init {
+        if i >= entry_args.n || st.error != 0 {
+            return finish_binary_driver(g, cat, t, rcat, plan, opts, entry_idx, ret_ty_node, ret_ct, st);
+        }
+        next st = step_read_arg(g, cat, t, rcat, plan, i, entry_args.nodes[i], st);
+    }
+    return finish_binary_driver(g, cat, t, rcat, plan, opts, entry_idx, ret_ty_node, ret_ct, st);
+}
+fn finish_binary_driver(g: r.Graph, cat: reg.Catalog, t: reg.Registry, rcat: runtime.Catalogue,
+                        plan: driver.Plan, opts: Options, entry_idx: u64,
+                        ret_ty_node: u64, ret_ct: [byte; up_to 128], st: ReadArgsState) -> (result: BinDriver) {
+    if st.error != 0 {
+        return BinDriver { driver_out: strm.empty_plain(), p2: strm.empty_plain(), p4: strm.empty_plain(), error: st.error };
+    }
+    // Order: reader + "\n" + read_protos (if any) + read_bodies (if any) + main + "\n" + arg readers + strict + invoke + output
+    let d0: strm.Out = strm.emit_raw_part(append_section(strm.empty_plain(), rcat.sections[7]), [10]);
+    let d1: strm.Out = select(st.codec.protos.count > 0,
+        strm.emit_raw_part(copy_out(d0, st.codec.protos), [10]), d0);
+    let d2: strm.Out = select(st.codec.helpers.count > 0,
+        strm.emit_raw_part(copy_out(d1, st.codec.helpers), [10]), d1);
+    let d3: strm.Out = strm.emit_raw_part(append_section(d2, rcat.sections[8]), [10]);
+    let d4: strm.Out = copy_out(d3, st.body);
+    let need_strict: bool = !opts.frozen || opts.strict_input || opts.raw_bytes;
+    let d5: strm.Out = select(need_strict,
+        strm.emit_raw_part(append_section(d4, rcat.sections[9]), [10]), d4);
+    //     <ret_ct> res = mncs_fn_<entry_idx>(<call_args>);\n
+    let inv0: strm.Out = strm.emit_raw_part(strm.emit_raw_part(d5, [32,32,32,32]), ret_ct);
+    let inv1: strm.Out = strm.emit_raw_part(inv0, [32,114,101,115,32,61,32,109,110,99,115,95,102,110,95]);
+    let inv2: strm.Out = strm.emit_raw_part(strm.emit_raw_part(inv1, num_256(entry_idx)), [40]);
+    let inv3: strm.Out = strm.emit_raw_part(copy_out(inv2, st.call_args), [41,59,10]);
+
+    if opts.raw_bytes {
+        //     size_t n = (size_t)res.len;\n
+        //     int failed = n && fwrite(res.data, 1, n, stdout) != n;\n
+        //     free(raw);\n
+        //     return failed || fflush(stdout) == EOF || ferror(stdout);\n}
+        let r0: strm.Out = strm.emit_raw_part(inv3, [32,32,32,32,115,105,122,101,95,116,32,110,32,61,32,40,115,105,122,101,95,116,41,114,101,115,46,108,101,110,59,10]);
+        let r1: strm.Out = strm.emit_raw_part(r0, [32,32,32,32,105,110,116,32,102,97,105,108,101,100,32,61,32,110,32,38,38,32,102,119,114,105,116,101,40,114,101,115,46,100,97,116,97,44,32,49,44,32,110,44,32,115,116,100,111,117,116,41,32,33,61,32,110,59,10]);
+        let r2: strm.Out = strm.emit_raw_part(r1, [32,32,32,32,102,114,101,101,40,114,97,119,41,59,10]);
+        let r3: strm.Out = strm.emit_raw_part(r2, [32,32,32,32,114,101,116,117,114,110,32,102,97,105,108,101,100,32,124,124,32,102,102,108,117,115,104,40,115,116,100,111,117,116,41,32,61,61,32,69,79,70,32,124,124,32,102,101,114,114,111,114,40,115,116,100,111,117,116,41,59,10,125]);
+        return BinDriver { driver_out: r3, p2: strm.empty_plain(), p4: strm.empty_plain(), error: r3.error };
+    }
+    if opts.byte_page {
+        let bp_chunk: [byte; up_to 512] = rcat.sections[12].chunks[0];
+        let bp_len: u64 = bp_chunk.len;
+        if bp_len > 0 && bp_chunk[bp_len - 1] == 10 {
+            let d_bp: strm.Out = strm.emit_raw_part(inv3, bp_chunk[0..bp_len - 1]);
+            return BinDriver { driver_out: d_bp, p2: strm.empty_plain(), p4: strm.empty_plain(), error: d_bp.error };
+        }
+        let d_bp: strm.Out = strm.emit_raw_part(inv3, bp_chunk[0..bp_len]);
+        return BinDriver { driver_out: d_bp, p2: strm.empty_plain(), p4: strm.empty_plain(), error: d_bp.error };
+    }
+    // JSON printer output: start + inline printer + end
+    let extra_lines: u64 = st.codec.proto_count + st.codec.helper_count + select(need_strict, 1, 0) + 2;
+    let print_start: u64 = st.line_no + extra_lines;
+    let p_codec: grp.CodecOut = grp.emit_codec(g, cat, t, ret_ty_node, [114,101,115], print_start, false, grp.codec_init());
+    if !p_codec.ok {
+        return BinDriver { driver_out: strm.empty_plain(), p2: strm.empty_plain(), p4: strm.empty_plain(), error: 3023 };
+    }
+    let j0: strm.Out = strm.emit_raw_part(append_section(inv3, rcat.sections[plan.output[0]]), [10]);
+    let j1: strm.Out = copy_out(j0, p_codec.inline_out);
+    let j2: strm.Out = append_section(j1, rcat.sections[plan.output[2]]);
+    return BinDriver { driver_out: j2, p2: p_codec.protos, p4: p_codec.helpers, error: j2.error };
+}
+
+// Assemble non-empty groups in plan.order separated by "\n\n", ending with "\n".
+record AsmState { out: strm.Out, emitted: u64 }
+fn append_group(st: AsmState, grp_out: strm.Out) -> (result: AsmState) {
+    if grp_out.count == 0 { return st; }
+    let pre: strm.Out = select(st.emitted > 0, strm.emit_raw_part(st.out, [10, 10]), st.out);
+    return AsmState { out: copy_out(pre, grp_out), emitted: st.emitted + 1 };
+}
+fn emit_header(plan: driver.Plan, rcat: runtime.Catalogue) -> (result: strm.Out) {
+    iterate j over plan.header carrying o: strm.Out = strm.empty_plain() {
+        next o = append_section(o, rcat.sections[plan.header[j]]);
+    }
+    return o;
+}
+fn assemble_groups(plan: driver.Plan, rcat: runtime.Catalogue,
+                   p0: strm.Out, p1: strm.Out, p2: strm.Out, p3: strm.Out,
+                   p4: strm.Out, p5: strm.Out, drv: strm.Out) -> (result: UnitResult) {
+    let hdr: strm.Out = emit_header(plan, rcat);
+    iterate i over plan.order carrying st: AsmState = AsmState { out: strm.empty_plain(), emitted: 0 } {
+        if st.out.error != 0 { return UnitResult { error: st.out.error, out: strm.empty_plain() }; }
+        let idx: u64 = plan.order[i];
+        next st = step_group(st, idx, hdr, p0, p1, p2, p3, p4, p5, drv);
+    }
+    let done: strm.Out = strm.emit_raw_part(st.out, [10]);
+    return UnitResult { error: done.error, out: done };
+}
+fn step_group(st: AsmState, idx: u64, hdr: strm.Out, p0: strm.Out, p1: strm.Out,
+              p2: strm.Out, p3: strm.Out, p4: strm.Out, p5: strm.Out, drv: strm.Out) -> (result: AsmState) {
+    if idx == 0 { return append_group(st, hdr); }
+    if idx == 1 { return append_group(st, p0); }
+    if idx == 2 { return append_group(st, p1); }
+    if idx == 3 { return append_group(st, p2); }
+    if idx == 4 { return append_group(st, p3); }
+    if idx == 5 { return append_group(st, p4); }
+    if idx == 6 { return append_group(st, p5); }
+    return append_group(st, drv);
+}
+
+fn lower_unit(g: r.Graph, opts: Options) -> (result: UnitResult) {
+    let bad_out: strm.Out = strm.empty_plain();
+    if !reg.ready(g) { return UnitResult { error: 10, out: bad_out }; }
+    let t: reg.Registry = reg.registry(g);
+    if !reg.valid_module(g, t) { return UnitResult { error: 10, out: bad_out }; }
+    let fns: l.Functions = l.functions(g);
+    if fns.n == 0 || fns.t.pos != 0 { return UnitResult { error: 10, out: bad_out }; }
+    let pol: u64 = ins.check_policy(g, fns);
+    if pol != 0 { return UnitResult { error: pol, out: bad_out }; }
+
+    let entry_idx: u64 = select(opts.entry_id.len == 0, 0, l.callee_bytes(g, fns, opts.entry_id));
+    if entry_idx >= fns.n { return UnitResult { error: 11, out: bad_out }; }
+
+    let cat: reg.Catalog = reg.catalog(g);
+    let ctx: l.Context = l.Context { g: g, types: names_from_reg(t), f: fns, frozen: opts.frozen, direct_checked_add: false };
+    let p3: strm.Out = lower_all_protos(ctx);
+    if p3.error != 0 { return UnitResult { error: p3.error, out: bad_out }; }
+    let p5: strm.Out = lower_all_bodies(ctx);
+    if p5.error != 0 { return UnitResult { error: p5.error, out: bad_out }; }
+
+    if opts.embedded && opts.require_arena_free {
+        // mncs_arena_
+        if has_substr(p5, [109,110,99,115,95,97,114,101,110,97,95]) {
+            return UnitResult { error: 2010, out: bad_out };
+        }
+    }
+
+    let entry_node: u64 = fns.nodes[entry_idx];
+    let outs_tok: r.Token = l.field_opt(g, entry_node, [111,117,116,112,117,116,115]);
+    let one_result: bool = l.list_len_opt(g, outs_tok) == 1;
+    if !one_result { return UnitResult { error: 3002, out: bad_out }; }
+    let ret_ty_node: u64 = l.field(g, l.first_node(g, outs_tok.val).val, [116,121]);
+    let ret_meta: reg.TypeMeta = reg.type_meta(g, cat, t, ret_ty_node);
+    let ret_ln: reg.Line = reg.cname(reg.line(), ret_meta.code, true);
+    let ret_ct: [byte; up_to 128] = ret_ln.buf[0..ret_ln.len];
+    let entry_args: ArgTypes = collect_entry_args(g, entry_node);
+
+    let p0: strm.Out = grp.emit_forwards(t);
+    if p0.error != 0 { return UnitResult { error: p0.error, out: bad_out }; }
+    let p1: strm.Out = grp.emit_typedefs(g, cat, t);
+    if p1.error != 0 { return UnitResult { error: p1.error, out: bad_out }; }
+    let rcat: runtime.Catalogue = runtime.catalogue();
+
+    if opts.embedded {
+        if opts.byte_page || opts.raw_bytes { return UnitResult { error: 3001, out: bad_out }; }
+        let plan: driver.Plan = driver.plan(opts.frozen, true, false, false, true, true, false, false, false);
+        if plan.error != 0 { return UnitResult { error: 3000 + plan.error, out: bad_out }; }
+        let wrap: UnitResult = emit_embedded_wrapper(g, cat, t, opts.frozen, entry_idx, ret_ct, entry_args);
+        if wrap.error != 0 { return wrap; }
+        return assemble_groups(plan, rcat, p0, p1, bad_out, p3, bad_out, p5, wrap.out);
+    }
+
+    if opts.raw_bytes {
+        if opts.byte_page || !is_byte_elem(g, cat, t, ret_meta.kind == 9, ret_meta.elem_node) {
+            return UnitResult { error: 3005, out: bad_out };
+        }
+    }
+    let writer_ok: bool = opts.byte_page && is_byte_page_record(g, cat, t, ret_ty_node);
+    let plan: driver.Plan = driver.plan(opts.frozen, false, opts.byte_page, writer_ok, true, true, false, false, false);
+    if plan.error != 0 { return UnitResult { error: 3000 + plan.error, out: bad_out }; }
+
+    let drv: BinDriver = emit_binary_driver(g, cat, t, rcat, plan, opts, entry_idx, ret_ty_node, ret_ct, entry_args);
+    if drv.error != 0 { return UnitResult { error: drv.error, out: bad_out }; }
+    return assemble_groups(plan, rcat, p0, p1, drv.p2, p3, drv.p4, p5, drv.driver_out);
+}
+
+// Standalone unpinned application entrypoint: reads b & i from fs_root,
+// lowers to <out.c>, and optionally compiles to <elf> with granted cc.
+fn find_fs_entry(name: [byte; up_to 64]) -> (result: u64)
+    capability fs_root effect fs_list authorized_by fs_root
+{
+    let n: u64 = fs_list_count();
+    iterate i up_to 128 carrying miss: u64 = 1024 {
+        if i >= n { return miss; }
+        if fs_entry_kind_at(i) == 0 && fs_entry_name_at(i) == name { return i; }
+        next miss = miss;
+    }
+    return miss;
+}
+fn read_page(entry: u64, base: u64, plen: u64) -> (result: [byte; up_to 4096])
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    iterate k up_to 64 carrying buf: [byte; 4096] = [0; 4096] {
+        let off: u64 = k * 64;
+        if off >= plen { return buf[0..plen]; }
+        let rem: u64 = plen - off;
+        let sz: u64 = select(rem > 64, 64, rem);
+        let chunk: [byte; up_to 64] = fs_read_bytes_at(entry, base + off, sz);
+        if chunk.len != sz { return []; }
+        next buf = copy_span(buf, off, chunk, 0, sz);
+    }
+    return buf[0..plen];
+}
+record BlockBuild { pages: [[byte; up_to 4096]; 256], n: u64, ok: bool }
+fn read_file_block(entry: u64) -> (result: r.Block)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    let sz: u64 = fs_entry_size_at(entry);
+    let empty_p: [byte; up_to 4096] = [];
+    if sz == 0 || sz > 1048576 { return r.Block { pages: [] }; }
+    iterate p up_to 256 carrying st: BlockBuild = BlockBuild { pages: [empty_p; 256], n: 0, ok: true } {
+        let base: u64 = p * 4096;
+        if base >= sz { return r.Block { pages: st.pages[0..st.n] }; }
+        let rem: u64 = sz - base;
+        let plen: u64 = select(rem > 4096, 4096, rem);
+        let pg: [byte; up_to 4096] = read_page(entry, base, plen);
+        if pg.len != plen { return r.Block { pages: [] }; }
+        next st = BlockBuild { pages: replace(st.pages, p, pg), n: p + 1, ok: true };
+    }
+    return r.Block { pages: st.pages[0..st.n] };
+}
+fn write_bytes(dst: u64, data: [byte; up_to 256]) -> (result: bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    iterate k up_to 4 carrying pos: u64 = 0 {
+        if pos >= data.len { return true; }
+        let rem: u64 = data.len - pos;
+        let n: u64 = select(rem > 64, 64, rem);
+        if fs_append_bytes_at(dst, data[pos..pos + n]) != n { return false; }
+        next pos = pos + n;
+    }
+    return true;
+}
+fn write_stream(dst: u64, o: strm.Out) -> (result: bool)
+    capability fs_root effect fs_write authorized_by fs_root
+{
+    iterate p up_to 512 carrying ok: bool = true {
+        if !ok || p * 1024 >= o.count { return ok; }
+        iterate i up_to 1024 carrying inner: bool = ok {
+            let k: u64 = p * 1024 + i;
+            if !inner || k >= o.count { return inner; }
+            next inner = write_bytes(dst, out_row(o, k));
+        }
+        next ok = inner;
+    }
+    return ok;
+}
+record Cli {
+    opts: Options,
+    out_file: [byte; up_to 64],
+    elf_file: [byte; up_to 64],
+    compile: bool,
+    skip: bool,
+    bad: bool
+}
+fn to_128_arg(a: [byte; up_to 1024]) -> (result: [byte; up_to 128]) {
+    if a.len > 128 { return []; }
+    let z: [byte; 128] = [0; 128];
+    let b: [byte; 128] = copy_span(z, 0, a, 0, a.len);
+    return b[0..a.len];
+}
+fn to_64_arg(a: [byte; up_to 1024]) -> (result: [byte; up_to 64]) {
+    if a.len > 64 { return []; }
+    let z: [byte; 64] = [0; 64];
+    let b: [byte; 64] = copy_span(z, 0, a, 0, a.len);
+    return b[0..a.len];
+}
+fn parse_one_arg(ctx: app.ApplicationContext, i: u64, c: Cli) -> (result: Cli) {
+    if c.bad { return c; }
+    if c.skip { return Cli { ..c, skip: false }; }
+    let a: [byte; up_to 1024] = ctx.argv[i];
+    // --frozen
+    if a == [45,45,102,114,111,122,101,110] { return Cli { ..c, opts: Options { ..c.opts, frozen: true } }; }
+    // --strict-input
+    if a == [45,45,115,116,114,105,99,116,45,105,110,112,117,116] { return Cli { ..c, opts: Options { ..c.opts, strict_input: true } }; }
+    // --embedded
+    if a == [45,45,101,109,98,101,100,100,101,100] { return Cli { ..c, opts: Options { ..c.opts, embedded: true } }; }
+    // --require-arena-free
+    if a == [45,45,114,101,113,117,105,114,101,45,97,114,101,110,97,45,102,114,101,101] {
+        return Cli { ..c, opts: Options { ..c.opts, require_arena_free: true } };
+    }
+    // --raw-bytes
+    if a == [45,45,114,97,119,45,98,121,116,101,115] { return Cli { ..c, opts: Options { ..c.opts, raw_bytes: true } }; }
+    // --byte-page
+    if a == [45,45,98,121,116,101,45,112,97,103,101] { return Cli { ..c, opts: Options { ..c.opts, byte_page: true } }; }
+    // --entry <id>
+    if a == [45,45,101,110,116,114,121] {
+        if i + 1 >= ctx.argv_count { return Cli { ..c, bad: true }; }
+        let v: [byte; up_to 128] = to_128_arg(ctx.argv[i + 1]);
+        if v.len == 0 { return Cli { ..c, bad: true }; }
+        return Cli { ..c, opts: Options { ..c.opts, entry_id: v }, skip: true };
+    }
+    // --out <file>
+    if a == [45,45,111,117,116] {
+        if i + 1 >= ctx.argv_count { return Cli { ..c, bad: true }; }
+        let v: [byte; up_to 64] = to_64_arg(ctx.argv[i + 1]);
+        if v.len == 0 { return Cli { ..c, bad: true }; }
+        return Cli { ..c, out_file: v, skip: true };
+    }
+    // --compile <elf>
+    if a == [45,45,99,111,109,112,105,108,101] {
+        if i + 1 >= ctx.argv_count { return Cli { ..c, bad: true }; }
+        let v: [byte; up_to 64] = to_64_arg(ctx.argv[i + 1]);
+        if v.len == 0 { return Cli { ..c, bad: true }; }
+        return Cli { ..c, elf_file: v, compile: true, skip: true };
+    }
+    return Cli { ..c, bad: true };
+}
+fn parse_cli(ctx: app.ApplicationContext) -> (result: Cli) {
+    let init: Cli = Cli {
+        opts: Options { entry_id: [], frozen: false, strict_input: false, embedded: false,
+            require_arena_free: false, raw_bytes: false, byte_page: false },
+        out_file: [111,117,116,46,99], elf_file: [], compile: false, skip: false, bad: false
+    };
+    iterate i up_to 32 carrying c: Cli = init {
+        if i >= ctx.argv_count || c.bad { return c; }
+        next c = parse_one_arg(ctx, i, c);
+    }
+    return c;
+}
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability fs_root capability compiler
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root effect fs_write authorized_by fs_root
+    effect process_run authorized_by compiler
+{
+    let cli: Cli = parse_cli(ctx);
+    if cli.bad { return app.failure([65], 2); }
+    let b_idx: u64 = find_fs_entry([98]);
+    let i_idx: u64 = find_fs_entry([105]);
+    if b_idx >= 1024 || i_idx >= 1024 { return app.failure([70], 3); }
+    let b_blk: r.Block = read_file_block(b_idx);
+    let i_blk: r.Block = read_file_block(i_idx);
+    if b_blk.pages.len == 0 || i_blk.pages.len == 0 { return app.failure([82], 4); }
+    let g: r.Graph = r.Graph { data: [b_blk], index: [i_blk] };
+    let res: UnitResult = lower_unit(g, cli.opts);
+    if res.error != 0 {
+        let code_b: [byte; up_to 1024] = w.finish(w.put_u64(w.open(), res.error));
+        return app.failure(code_b, 5);
+    }
+    let blank: [byte; up_to 64] = [];
+    let dst: u64 = fs_create_file(cli.out_file, blank);
+    if !write_stream(dst, res.out) { return app.failure([87], 6); }
+    if cli.compile {
+        if !build.compile_c([
+            [45,115,116,100,61,99,49,49],
+            [45,79,49],
+            [45,87,97,108,108],
+            [45,87,101,120,116,114,97],
+            [45,87,110,111,45,117,110,117,115,101,100,45,102,117,110,99,116,105,111,110],
+            [45,87,101,114,114,111,114],
+            cli.out_file, [45,111], cli.elf_file, [45,108,109]
+        ]) {
+            return app.failure([67], 7);
+        }
+    }
+    return app.success([79, 75]);
+}

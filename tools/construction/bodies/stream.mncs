@@ -114,3 +114,42 @@ fn extra(raw:[[byte;up_to 256];128]) -> (result:[[byte;up_to 256];128]) {
     let more:[[byte;up_to 256];128] = replace(replace(raw,67,u16),68,count);
     return replace(replace(replace(more,69,cmp),70,result_row),71,empty);
 }
+// Emit an arbitrary pre-rendered C line (up to 2048 bytes, already ending in LF)
+// across bounded 256-byte stream fragments while incrementing logical line count once.
+record ChunkState { out: Out, pos: u64 }
+fn emit_raw(o: Out, bytes: [byte; up_to 2048]) -> (result: Out) {
+    if o.error != 0 { return o; }
+    if bytes.len == 0 { return error(o, 1500); }
+    iterate k up_to 8 carrying st: ChunkState = ChunkState { out: o, pos: 0 } {
+        if st.pos >= bytes.len { return st.out; }
+        let rem: u64 = bytes.len - st.pos;
+        let n: u64 = select(rem > 256, 256, rem);
+        let is_last: bool = st.pos + n == bytes.len;
+        let part: [byte; up_to 256] = bytes[st.pos..st.pos + n];
+        next st = ChunkState { out: append(st.out, part, is_last), pos: st.pos + n };
+    }
+    return st.out;
+}
+fn emit_raw_part(o: Out, bytes: [byte; up_to 2048]) -> (result: Out) {
+    if o.error != 0 { return o; }
+    if bytes.len == 0 { return o; }
+    iterate k up_to 8 carrying st: ChunkState = ChunkState { out: o, pos: 0 } {
+        if st.pos >= bytes.len { return st.out; }
+        let rem: u64 = bytes.len - st.pos;
+        let n: u64 = select(rem > 256, 256, rem);
+        let part: [byte; up_to 256] = bytes[st.pos..st.pos + n];
+        next st = ChunkState { out: append(st.out, part, false), pos: st.pos + n };
+    }
+    return st.out;
+}
+fn emit_line_no_lf(o: Out, bytes: [byte; up_to 2048]) -> (result: Out) {
+    if o.error != 0 { return o; }
+    if bytes.len >= 2048 { return error(o, 1501); }
+    let blank: [byte; 2048] = [0; 2048];
+    let buf: [byte; 2048] = replace(copy_span(blank, 0, bytes, 0, bytes.len), bytes.len, 10);
+    return emit_raw(o, buf[0..bytes.len + 1]);
+}
+fn empty_plain() -> (result: Out) {
+    let nil: [byte; up_to 256] = [];
+    return empty([nil; 128]);
+}
