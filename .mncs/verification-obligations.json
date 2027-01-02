@@ -1,8 +1,176 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 75,
+  "revision": 76,
   "obligations": [
+    {
+      "identity": "mncs-compiler.standframe",
+      "title": "Standalone expanded SSA framing executable and layout refusals",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.standframe::image"
+      ],
+      "invalidation_dependencies": [
+        "tools/construction/standframe/controls.json",
+        "tools/construction/standframe/frame.mncs",
+        "tools/construction/standframe/app.json",
+        "src/compiler/elf64_leaf.mncs",
+        "src/compiler/scalar_ops.mncs",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/construction/standframe/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/construction/standframe/controls.json",
+          "--no-cache",
+          "--library",
+          "src",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.custody",
+      "title": "Archived compiler and Stage-0 corpus recovery manifest checks",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.custody::profile"
+      ],
+      "invalidation_dependencies": [
+        "tools/custody/controls.json",
+        "tools/custody/controls.mncs",
+        "tools/custody/restore.json",
+        "tools/custody/restore.mncs",
+        "tools/construction/controller/build.mncs",
+        "tools/construction/controller/digest.mncs",
+        "tools/construction/controller/digest.json",
+        "artifacts/gen8/manifest.json",
+        "artifacts/gen8/stage0-corpus.manifest.json",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/custody/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/custody/controls.json",
+          "--no-cache",
+          "--grant-fs",
+          "fs_root=artifacts/gen8",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.export-ssa",
+      "title": "Selected compiler reply indexing and expanded SSA export",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.export_ssa::render"
+      ],
+      "invalidation_dependencies": [
+        "tools/construction/export/controls.json",
+        "tools/construction/export/app.json",
+        "tools/construction/export/export.mncs",
+        "src/compiler/scalar_ops.mncs",
+        "src/compiler/artifact_stream.mncs",
+        "src/compiler/artifact_type.mncs",
+        "src/compiler/artifact_provenance.mncs",
+        "src/compiler/artifact_order.mncs",
+        "src/compiler/artifact_symbol.mncs",
+        "tools/native_seal/lib/compiler/seal_io.mncs",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/construction/export/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/construction/export/controls.json",
+          "--no-cache",
+          "--library",
+          "src",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
     {
       "identity": "mncs-compiler.construction-bodies",
       "title": "C11 body keys, opcodes and stream bounds",
@@ -279,6 +447,8 @@
         "tools/construction/registration/registration.mncs",
         "tools/construction/registration/reader.mncs",
         "tools/construction/registration/controls.mncs",
+        "tools/construction/portable/raw_types.mncs",
+        "tools/construction/registration/lib/compiler/raw_types.mncs",
         "tools/construction/registration/frame.mncs",
         "tools/construction/registration/frame.json",
         "tools/construction/registration/suffix.json",

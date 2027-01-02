@@ -1,6 +1,8 @@
 # Generation 10 native compiler
 
-See [standalone graph and C11 lowering](../tools/construction/portable/README.md) for execution and [four-graph qualification](../evidence/convergence/onward/README.md) for current results and remaining dependencies.
+See the [native handoff and release runner checks](../evidence/convergence/sprint/README.md) for direct selected SSA export, standalone Linux framing, alternate LLVM assembly and archive recovery.
+
+See [standalone graph and C11 lowering](../tools/construction/portable/README.md) for execution and [four-graph qualification](../evidence/convergence/onward/README.md) for the earlier registration and body comparisons.
 
 The [full compiler DAG generation, native type and body lowering and host retirements](../evidence/convergence/scale/README.md) report documents the earlier range-based construction.
 
