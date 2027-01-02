@@ -5,7 +5,7 @@ The suite exercises the compiler-owned segment adapters and shared lexer over
 one exact bounded source sequence. Rust/Python only transport bytes and
 compare observations; they do not implement tokenization.
 """
-import backend_policy
+from probe_paths import select_backend
 import hashlib
 import json
 import os
@@ -65,7 +65,7 @@ class Probe:
         env['MNCS_PROBE_MODULES'] = PROBE_MODULES
         env['MNCS_PROBE_EXECUTION_MODULES'] = 'mncs.compiler.segment.v1'
         if not reference_interpreter:
-            env.setdefault('MNCS_PROBE_BACKEND', backend_policy.resolve('segment'))
+            env.setdefault('MNCS_PROBE_BACKEND', select_backend(ROOT, 'segment'))
         env['MNCS_PROBE_GENERIC_SEEDS'] = json.dumps([
             {'module': 'mncs.compiler.segment.v1', 'function': function,
              'type_arguments': [nat_arg(SOURCE_BOUND)]}

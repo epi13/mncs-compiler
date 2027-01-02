@@ -19,7 +19,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 
-import backend_policy
+from probe_paths import select_backend
 import test_vm_decl as decl
 from test_vm_segment import run_batch, vm_to_wire, test_vm_emit
 
@@ -120,7 +120,7 @@ def main() -> None:
     reference_wall = time.monotonic() - reference_started
     reference_stderr = reference.close()
 
-    policy_backend = backend_policy.resolve("decl", {})
+    policy_backend = select_backend(ROOT, "decl", allow_override=False)
     native = decl.Probe(backend=policy_backend, cache_dir=cache)
     native_values, native_steps = [], []
     native_started = time.monotonic()

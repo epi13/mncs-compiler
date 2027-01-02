@@ -35,7 +35,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import backend_policy
+from probe_paths import select_backend
 import test_segment
 from test_segment import (SOURCE_BOUND, blob, decode, integer, nat_arg,
                           utf8_scalar_end)
@@ -301,7 +301,7 @@ def main():
             check_expected(case_item, wire)
             vm_wire.append(wire)
 
-        cranelift_backend = backend_policy.resolve('segment', {})
+        cranelift_backend = select_backend(ROOT, 'segment', allow_override=False)
         assert cranelift_backend == 'cranelift'
         cran = Probe(backend=cranelift_backend, cache_dir=cache_dir)
         process_count += 1

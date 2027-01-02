@@ -2,7 +2,7 @@
 """Temporary test transport; lexical/parser decisions execute in MNCS or Stage-0.
 No source implementation, tokenization, parsing, or production hashing lives here.
 """
-import backend_policy
+from probe_paths import select_backend
 import hashlib
 import json
 import os
@@ -67,7 +67,7 @@ class Probe:
             f'mncs.compiler.{unit}.v1' for unit in ['source', 'lexer', 'kernel']
         )
         if not reference_interpreter:
-            env.setdefault('MNCS_PROBE_BACKEND', backend_policy.resolve('frontend'))
+            env.setdefault('MNCS_PROBE_BACKEND', select_backend(ROOT, 'frontend'))
         env['MNCS_PROBE_GENERIC_SEEDS'] = json.dumps([
             {'module': f'mncs.compiler.{unit}.v1', 'function': function,
              'type_arguments': [nat_arg(bound)]}

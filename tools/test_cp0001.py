@@ -31,8 +31,7 @@ Evidence: evidence/cp0001-results.json (compact) and
 evidence/cp0001-matrix.json (executable matrix input). No full token traces
 are retained; digests plus the deterministic suite reproduce them.
 """
-import backend_policy
-from probe_paths import PROJECT_MODULES, bind_lexer_library
+from probe_paths import PROJECT_MODULES, bind_lexer_library, select_backend
 import hashlib
 import json
 import os
@@ -155,7 +154,7 @@ class Probe:
         bind_lexer_library(env, ROOT)
         env["MNCS_PROBE_EXECUTION_MODULES"] = execution_modules
         if not reference_interpreter:
-            env.setdefault("MNCS_PROBE_BACKEND", backend_policy.resolve("cp0001"))
+            env.setdefault("MNCS_PROBE_BACKEND", select_backend(ROOT, "cp0001"))
         env["MNCS_PROBE_GENERIC_SEEDS"] = json.dumps(seeds)
         env.setdefault('MNCS_PROBE_CACHE_DIR', str(ROOT / '.build' / 'probe-cache'))
         self.proc = subprocess.Popen(
@@ -1507,7 +1506,7 @@ def run_suite():
     probe = lex_probe()
     try:
         status = probe.send({"execution_status": True})
-        if backend_policy.resolve("cp0001") == "cranelift":
+        if select_backend(ROOT, "cp0001") == "cranelift":
             assert status["retained_sessions"] == 3, status
         stats["execution_status"] = status
         kinds = json.loads(Path("src/compiler/token-kinds.json").read_text())

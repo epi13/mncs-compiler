@@ -41,7 +41,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
-import backend_policy
+from probe_paths import select_backend
 import native_vm_artifact
 import test_native_lexer_is_trivia_vm_emit as is_trivia_mod
 import test_native_lexer_punctuation_vm_emit as punct
@@ -244,7 +244,7 @@ def _stage0_byte_at_global_oracle(cases, p_cap, n_cap):
     env["MNCS_PROBE_MODULES"] = "source"
     env["MNCS_PROBE_LIBRARY_MODULES"] = "mncs.std.text_utf8.v1"
     env["MNCS_PROBE_EXECUTION_MODULES"] = "mncs.compiler.source.v1"
-    env["MNCS_PROBE_BACKEND"] = backend_policy.resolve("source")
+    env["MNCS_PROBE_BACKEND"] = select_backend(ROOT, "source")
     env["MNCS_PROBE_BACKEND_ROOTS"] = "byte_at_global"
     env["MNCS_PROBE_GENERIC_SEEDS"] = json.dumps([
         {
@@ -291,7 +291,7 @@ def _stage0_lexer_global_oracle(cases, stream_layouts):
     env["MNCS_PROBE_MODULES"] = "source,lexer"
     env["MNCS_PROBE_LIBRARY_MODULES"] = "mncs.std.text_utf8.v1"
     env["MNCS_PROBE_EXECUTION_MODULES"] = "mncs.compiler.lexer.v1"
-    env["MNCS_PROBE_BACKEND"] = backend_policy.resolve("lexer")
+    env["MNCS_PROBE_BACKEND"] = select_backend(ROOT, "lexer")
     env["MNCS_PROBE_BACKEND_ROOTS"] = "next_token_global,significant_global"
     env["MNCS_PROBE_GENERIC_SEEDS"] = json.dumps([
         {"module": "mncs.compiler.lexer.v1", "function": fn, "type_arguments": [sem.nat_arg(4), sem.nat_arg(32)]}

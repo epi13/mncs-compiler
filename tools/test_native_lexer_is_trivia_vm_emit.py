@@ -31,7 +31,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-import backend_policy
+from probe_paths import select_backend
 import native_vm_artifact
 import test_native_lexer_punctuation_vm_emit as punct
 import test_native_project_vm_emit as proj_emit
@@ -116,7 +116,7 @@ def _stage0_is_trivia_oracle(cases):
     env["MNCS_PROBE_MODULES"] = "source,lexer"
     env["MNCS_PROBE_LIBRARY_MODULES"] = "mncs.std.text_utf8.v1"
     env["MNCS_PROBE_EXECUTION_MODULES"] = "mncs.compiler.lexer.v1"
-    env["MNCS_PROBE_BACKEND"] = backend_policy.resolve("lexer")
+    env["MNCS_PROBE_BACKEND"] = select_backend(ROOT, "lexer")
     env["MNCS_PROBE_BACKEND_ROOTS"] = "is_trivia"
     env["MNCS_PROBE_CACHE_DIR"] = str(single_emit.CACHE_DIR)
     env["MNCS_PROBE_MAX_ADDRESS_SPACE_BYTES"] = str(single_emit.MAX_AS_BYTES)

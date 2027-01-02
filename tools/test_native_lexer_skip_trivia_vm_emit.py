@@ -37,7 +37,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-import backend_policy
+from probe_paths import select_backend
 import native_vm_artifact
 import test_native_lexer_is_trivia_vm_emit as is_trivia_mod
 import test_native_lexer_punctuation_vm_emit as punct
@@ -229,7 +229,7 @@ def _stage0_skip_trivia_oracle(cases):
     env["MNCS_PROBE_MODULES"] = "source,lexer"
     env["MNCS_PROBE_LIBRARY_MODULES"] = "mncs.std.text_utf8.v1"
     env["MNCS_PROBE_EXECUTION_MODULES"] = "mncs.compiler.lexer.v1"
-    env["MNCS_PROBE_BACKEND"] = backend_policy.resolve("lexer")
+    env["MNCS_PROBE_BACKEND"] = select_backend(ROOT, "lexer")
     env["MNCS_PROBE_BACKEND_ROOTS"] = "skip_trivia"
     env["MNCS_PROBE_GENERIC_SEEDS"] = json.dumps([
         {

@@ -8,7 +8,6 @@ Kept small on purpose: this focused corpus guards key properties with a
 twin determinism run. The retained backend is the normal fast path when
 available; the reference interpreter remains an independent fallback.
 """
-import backend_policy
 import hashlib
 import json
 import os
@@ -16,7 +15,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from probe_paths import probe_cache_directory, probe_toolchain_identity_root
+from probe_paths import probe_cache_directory, probe_toolchain_identity_root, select_backend
 
 ROOT = Path(__file__).resolve().parents[1]
 _DEFAULT_TOOLCHAIN_ROOT = Path(
@@ -687,7 +686,7 @@ class Probe:
         env['MNCS_PROBE_MODULES'] = 'source,lexer,parser,segment,decl'
         env['MNCS_PROBE_EXECUTION_MODULES'] = 'mncs.compiler.decl.v1'
         if not reference_interpreter:
-            env.setdefault('MNCS_PROBE_BACKEND', backend_policy.resolve('decl'))
+            env.setdefault('MNCS_PROBE_BACKEND', select_backend(ROOT, 'decl'))
         env['MNCS_PROBE_GENERIC_SEEDS'] = json.dumps([
             {'module': 'mncs.compiler.decl.v1', 'function': function,
              'type_arguments': [nat_arg(page_bound), nat_arg(STRIDE_BOUND)]}

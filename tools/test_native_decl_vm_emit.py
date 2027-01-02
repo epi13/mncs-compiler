@@ -7,14 +7,15 @@ import json
 import os
 from pathlib import Path
 import resource
+import subprocess
 import tempfile
 import time
 from unittest.mock import patch
 
 import compiler_diagnosis
-import differential_evidence
 import native_vm_artifact
 import probe_compiler_module_frontier as frontier
+from probe_paths import select_backend
 import test_native_segment_lex_batch_vm_emit as batch
 import test_project as project
 import test_sem as sem
@@ -418,6 +419,36 @@ def _decoded_ssa_loop_counts(value):
     return counts
 
 
+def _summarize_differential_cases(expected_labels, results):
+    argv = [f"E:{label}" for label in expected_labels]
+    for name, entry in results.items():
+        matched = 1 if (isinstance(entry, dict) and entry.get("matches_stage0") is True) else 0
+        argv.append(f"O:{matched}:{name}")
+    completed = subprocess.run(
+        [
+            os.environ.get("MNCS_GEN10_BIN", "mncs-gen10"),
+            "run-app",
+            str(ROOT / "tools" / "verification" / "differential" / "app.json"),
+            "--no-cache",
+            "--library",
+            str(batch.single_emit.STDLIB_ROOT / "library"),
+            "--",
+            *argv,
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(
+            f"native differential_summarize failed (rc={completed.returncode}): "
+            f"{(completed.stderr or completed.stdout).strip()}"
+        )
+    return json.loads(completed.stdout)
+
+
 def run_execution(case, target, artifact_path):
     oracle = stage0_results(case)
     module, function = target.removeprefix("mncs:0.2:function:").split("::")
@@ -483,7 +514,7 @@ def run_execution(case, target, artifact_path):
             )
     finally:
         vm.close()
-    case_summary = differential_evidence.summarize_differential_cases(expected_labels, results)
+    case_summary = _summarize_differential_cases(expected_labels, results)
     assert case_summary["all_expected_match_stage0"], case_summary
     return {
         "status": "returned",
@@ -577,7 +608,7 @@ def source_manifest(sources):
 
 def run_request(target, sources, page_bound, step_budget):
     targs = [sem.nat_arg(page_bound), sem.nat_arg(PROJECT_STRIDE)]
-    selected_backend = batch.backend_policy.resolve("project")
+    selected_backend = select_backend(ROOT, "project")
     env = {
         "MNCS_LIBRARY_PATH": f"{ROOT / 'src'}:{batch.single_emit.STDLIB_ROOT / 'library'}",
         "MNCS_PROBE_BIN": str(batch.single_emit.PROBE_BIN),

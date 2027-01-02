@@ -17,6 +17,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 
+from probe_paths import select_backend
 import test_vm_global_segment_frontier as frontier
 import test_vm_segment as bounded_vm
 
@@ -166,7 +167,7 @@ def main() -> None:
     finally:
         reference_stderr = reference.close()
 
-    backend = bounded_vm.backend_policy.resolve("segment", {})
+    backend = select_backend(ROOT, "segment", allow_override=False)
     if backend != "cranelift":
         raise AssertionError(f"expected Cranelift segment backend, got {backend}")
     cranelift = frontier.Probe(backend)

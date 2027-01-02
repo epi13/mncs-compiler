@@ -11,7 +11,6 @@ closure. Verification obligations bind one mode each. The `route`
 meta-mode selects affected modes from the obligation inventory and runs
 them on one resident probe; an empty selection runs nothing.
 """
-import backend_policy
 import contextlib
 import hashlib
 import copy
@@ -24,7 +23,7 @@ from datetime import datetime, timezone
 import subprocess
 import tempfile
 import time
-from probe_paths import PROJECT_MODULES, bind_lexer_library, probe_cache_directory, probe_toolchain_identity_root
+from probe_paths import PROJECT_MODULES, bind_lexer_library, probe_cache_directory, probe_toolchain_identity_root, select_backend
 
 try:
     import resource
@@ -49,7 +48,7 @@ BOOTSTRAP_TARGET = Path(
 os.chdir(ROOT)
 os.environ.setdefault("MNCS_PROBE_MODULES", PROJECT_MODULES)
 os.environ.setdefault("MNCS_PROBE_EXECUTION_MODULES", "mncs.compiler.project.v1,mncs.compiler.ssa.v1")
-os.environ.setdefault("MNCS_PROBE_BACKEND", backend_policy.resolve("project"))
+os.environ.setdefault("MNCS_PROBE_BACKEND", select_backend(ROOT, "project"))
 os.environ.setdefault("MNCS_PROBE_GENERIC_SEEDS", json.dumps([
     {"module": "mncs.compiler.project.v1", "function": "compile_project",
      "type_arguments": [
