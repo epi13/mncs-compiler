@@ -1,0 +1,103 @@
+mncs 0.19;
+module mncs.compiler.verify_constants;
+use mncs.std.application.v1 as app;
+use mncs.std.json_cursor.v1 as json;
+
+// Entries 00..19 are sorted before module_constants. The suffix is the
+// actual compiler exit status, retained even for rejected declarations.
+fn expected(i: u64) -> (result: [byte;6]) {
+    if i <= 12 { return [77,78,69,51,48,54]; } // MNE306
+    if i <= 14 { return [77,78,69,51,48,53]; } // MNE305
+    if i == 15 { return [77,78,69,49,49,55]; } // MNE117
+    if i == 16 { return [77,78,80,48,48,54]; } // MNP006
+    if i <= 18 { return [77,78,69,49,57,50]; } // MNE192
+    return [77,78,69,50,55,49]; // MNE271
+}
+
+record Scan { cursor: json.StrictCursor, wanted: bool, found: bool }
+
+fn inspect(scan: Scan, c: byte, code: [byte;6], entry: u64) -> (result: Scan)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    let cursor: json.StrictCursor = json.strict_feed_byte(scan.cursor,c);
+    let t: json.Cursor = cursor.cursor;
+    let s: Scan = Scan { ..scan, cursor: cursor };
+    if !t.token_event { return s; }
+    if t.token_kind == 1 {
+        let key: bool = t.token_depth == 2 && t.key_length == 4 && t.key[0..4] == [99,111,100,101];
+        return Scan { ..s, wanted: key };
+    }
+    if !s.wanted { return s; }
+    let hit: bool = t.token_kind == 2 && t.token_depth == 2 && t.string_length == 6;
+    if !hit { return Scan { ..s, wanted: false }; }
+    let value: [byte;up_to 64] = fs_read_bytes_at(entry,t.string_start,6);
+    return Scan { ..s, wanted: false, found: s.found || value == code };
+}
+
+fn report(entry: u64, size: u64, code: [byte;6]) -> (result: bool)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    let start: Scan = Scan { cursor: json.strict_init(), wanted: false, found: false };
+    iterate p up_to 128 carrying outer: Scan = start {
+        let base: u64 = p * 64;
+        if base >= size { return outer.found && json.strict_is_complete(outer.cursor); }
+        let len: u64 = select(size-base < 64,size-base,64);
+        let part: [byte;up_to 64] = fs_read_bytes_at(entry,base,len);
+        if part.len != len { return false; }
+        iterate j over part carrying s: Scan = outer {
+            let step: Scan = inspect(s,part[j],code,entry);
+            if !step.cursor.cursor.valid || !step.cursor.syntax.valid { return false; }
+            next s = step;
+        }
+        next outer = s;
+    }
+    return outer.found && json.strict_is_complete(outer.cursor);
+}
+
+// Compare the entire envelope, including the canonical program and fingerprint.
+fn equivalent(size: u64) -> (result: bool)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    if size == 0 || size > 65536 { return false; }
+    iterate p up_to 1024 carrying scan: Scan = Scan {cursor: json.strict_init(), wanted: false, found: false} {
+        let base: u64 = p * 64;
+        if base >= size { return scan.found && json.strict_is_complete(scan.cursor); }
+        let n: u64 = select(size-base < 64,size-base,64);
+        let lhs: [byte;up_to 64] = fs_read_bytes_at(0,base,n);
+        if lhs.len != n || lhs != fs_read_bytes_at(20,base,n) { return false; }
+        iterate j over lhs carrying s: Scan = scan {
+            let c: json.StrictCursor = json.strict_feed_byte(s.cursor,lhs[j]);
+            let t: json.Cursor = c.cursor;
+            if !t.valid || !c.syntax.valid { return false; }
+            let key: bool = t.token_kind == 1 && t.token_depth == 1 && t.key_length == 4 && t.key[0..4] == [106,115,111,110];
+            let found: bool = s.wanted && t.token_event && t.token_kind == 2 && t.string_length > 0;
+            next s = Scan {cursor:c,wanted:select(t.token_event,key,s.wanted),found:s.found || found};
+        }
+        next scan = s;
+    }
+    return scan.found && json.strict_is_complete(scan.cursor);
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability fs_root effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    if ctx.argv_count != 0 || ctx.stdin.len != 0 || fs_list_count() != 21 { return app.failure([65],2); }
+    let named: [byte;up_to 64] = [109,111,100,117,108,101,95,99,111,110,115,116,97,110,116,115,46,48];
+    if fs_entry_name_at(20) != named || fs_entry_kind_at(20) != 0 { return app.failure([78],3); }
+    iterate i up_to 20 carrying ok: bool = true {
+        let name: [byte;up_to 64] = fs_entry_name_at(i);
+        if name.len < 6 || fs_entry_kind_at(i) != 0 { return app.failure([70],4); }
+        if (name[0] as u64) != 48 + i / 10 || (name[1] as u64) != 48 + i % 10 || name[2] != 95
+            || name[name.len-2] != 46 || name[name.len-1] != select(i == 0,48,50) { return app.failure(name,5); }
+        let size: u64 = fs_entry_size_at(i);
+        if i == 0 {
+            if size != fs_entry_size_at(20) { return app.failure(name,6); }
+            if !equivalent(size) { return app.failure(name,6); }
+        } else {
+            if size == 0 || size > 8192 { return app.failure(name,7); }
+            if !report(i,size,expected(i)) { return app.failure(name,8); }
+        }
+        next ok = ok;
+    }
+    return app.success([79,75,10]);
+}

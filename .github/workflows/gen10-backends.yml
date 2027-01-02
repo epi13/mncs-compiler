@@ -171,7 +171,7 @@ jobs:
       - name: Verify Numerics P-019 and exact dimensions inferred from literals
         run: python3 compiler/bootstrap/gen10/check_literal_dimensions.py bootstrap/target/debug/mncs numerics
       - name: Check module constants and typed rejection cases
-        run: python3 compiler/bootstrap/gen10/check_module_constants.py bootstrap/target/debug/mncs
+        run: bash compiler/bootstrap/gen10/constants/capture.sh bootstrap/target/debug/mncs stdlib/library
       - uses: actions/checkout@v6
         with:
           repository: epi13/mncs-rights-provenance

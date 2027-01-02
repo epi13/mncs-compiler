@@ -153,7 +153,8 @@ jobs:
           rm -rf proofs
       - name: Check module constants and typed rejection cases
         working-directory: bootstrap
-        run: python ../compiler/bootstrap/gen10/check_module_constants.py target/debug/mncs.exe
+        shell: bash
+        run: bash ../compiler/bootstrap/gen10/constants/capture.sh target/debug/mncs.exe ../mncs-stdlib/library
       - name: Check finite default arm diagnostics and dispatch
         working-directory: bootstrap
         run: python ../compiler/bootstrap/gen10/check_finite_default.py target/debug/mncs.exe

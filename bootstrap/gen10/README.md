@@ -1921,8 +1921,12 @@ are outside this implementation. Parameters and local bindings shadow
 module constants. Uses lower to the same literals as inline source, with
 no initializer function or additional runtime storage.
 
-Run `python3 check_module_constants.py /path/to/mncs` for scope, canonical
-equivalence, bounds and rejection tests. Run
+From the compiler root, run
+`bash bootstrap/gen10/constants/capture.sh /path/to/mncs ../mncs-stdlib/library`
+for scope, canonical equivalence, bounds and 19 diagnostic checks. The
+launcher captures exit codes and raw replies in a private temporary directory.
+The MNCS verifier compares both complete canonical envelopes and checks
+diagnostic codes on the top-level diagnostic objects. Run
 `python3 check_rights_constants.py CLI RIGHTS BASELINE` with Rights
 `989033b` and the independent `1aaad66` checkout. This compares the published
 Gen-10 policy against its literal form after canonicalization. It also checks

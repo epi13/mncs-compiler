@@ -1,0 +1,14 @@
+mncs 0.19;
+module pressure.constants;
+
+
+fn probe() -> (result: u64) { return 7; }
+fn ratio() -> (result: f64) { return 1.5; }
+fn enabled() -> (result: bool) { return true; }
+fn floor_value() -> (result: i32) { return -2147483648; }
+fn shadow(ALLOW: u64) -> (result: u64) { return ALLOW; }
+fn local() -> (result: u64) { let LOW: u64 = 4; return LOW; }
+fn budget(xs: [u64; 8]) -> (result: u64) { return xs[7]; }
+fn swap(xs: [u64; 8]) -> (result: [u64; 8]) { return replace(xs, 7, 0); }
+fn copy(xs: [u64; 8]) -> (result: [u64; 8]) { return copy_span(xs, 0, xs, 7, 1); }
+fn dynamic(xs: [u64; 8], ALLOW: u64) -> (result: u64) { return xs[ALLOW]; }
