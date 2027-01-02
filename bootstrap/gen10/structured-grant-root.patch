@@ -1,5 +1,5 @@
 diff --git a/crates/mncs-cli/src/digest_grants.rs b/crates/mncs-cli/src/digest_grants.rs
-index 50ccd4c..3a88dd7 100644
+index 50ccd4c..2cf1532 100644
 --- a/crates/mncs-cli/src/digest_grants.rs
 +++ b/crates/mncs-cli/src/digest_grants.rs
 @@ -39,7 +39,7 @@ pub(super) fn load(
@@ -11,6 +11,11 @@ index 50ccd4c..3a88dd7 100644
              || options.time_grants.contains(capability)
          {
              return Err(format!("conflicting grant for {capability:?}"));
+@@ -113,3 +113,3 @@
+         let mut options = inputs(&["-"]);
+-        options.structured_grants.push("hash".into());
++        options.structured_grants.push(("hash".into(), ".".into()));
+         assert!(load(&options, &mut io::empty()).is_err());
 diff --git a/crates/mncs-cli/src/launcher.rs b/crates/mncs-cli/src/launcher.rs
 index fe7ac61..7971c15 100644
 --- a/crates/mncs-cli/src/launcher.rs

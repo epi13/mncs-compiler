@@ -1,66 +1,8 @@
 diff --git a/crates/mncs-cli/src/main.rs b/crates/mncs-cli/src/main.rs
-index a22f083..e6cad50 100644
+index a22f083..d0827af 100644
 --- a/crates/mncs-cli/src/main.rs
 +++ b/crates/mncs-cli/src/main.rs
-@@ -1607,32 +1607,6 @@ fn run_native_application(options: &NativeApplicationOptions) -> ExitCode {
-                 return ExitCode::from(4);
-             }
-         };
--    let build_time_library = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../library");
--    let (standard_library, identity_hash_source) = match resolve_application_identity_hash_library(
--        &libraries,
--        &build_time_library,
--    ) {
--        Ok(paths) => paths,
--        Err(error) => {
--            eprintln!("error: native SHA-256 standard library source is unavailable in the selected runtime or build-time libraries: {error}");
--            return ExitCode::from(4);
--        }
--    };
--    let identity_hash_source = identity_hash_source.to_string_lossy().into_owned();
--    let identity_hash_session = match open_native_session(
--        &identity_hash_source,
--        &[standard_library],
--        APPLICATION_IDENTITY_HASH_PROFILE,
--        None,
--        cache.as_ref(),
--        "mncs-application-context-sha256-v1",
--    ) {
--        Ok(session) => session,
--        Err(error) => {
--            eprintln!("error: native application identity hasher could not be admitted: {error}");
--            return ExitCode::from(4);
--        }
--    };
-     let mut accepted = None;
-     let request = if let Some(grant) = options.tcp.filter(|g| g.role == "tcp_listen") {
-         let limit = descriptor.stdin_limit.unwrap_or(APPLICATION_CONTEXT_DEFAULT_STDIN);
-@@ -1655,7 +1629,6 @@ fn run_native_application(options: &NativeApplicationOptions) -> ExitCode {
-         request,
-         options.launcher.is_none(),
-         descriptor.stdin_limit.unwrap_or(APPLICATION_CONTEXT_DEFAULT_STDIN),
--        &identity_hash_session,
-     ) {
-         Ok(context) => context,
-         Err(error) => {
-@@ -1852,7 +1825,6 @@ fn application_context_host_value(
-     request: Option<Vec<u8>>,
-     consume_stdin: bool,
-     stdin_limit: usize,
--    identity_hash_session: &EmbedSession,
- ) -> Result<HostExecutionValue, String> {
-     if application_arguments.len() > APPLICATION_CONTEXT_MAX_ARGV {
-         return Err(format!(
-@@ -1907,7 +1879,7 @@ fn application_context_host_value(
-     } else {
-         Vec::new()
-     };
--    let identity = native_application_identity_digest(identity_hash_session, application_identity)?;
-+    let identity = <sha2::Sha256 as sha2::Digest>::digest(application_identity.as_bytes()).to_vec();
-     let mut fields = BTreeMap::new();
-     fields.insert("application_identity".to_owned(), host_byte_view(&identity));
-     fields.insert(
-@@ -2284,19 +2256,28 @@ fn open_native_session(
+@@ -2284,19 +2284,28 @@ fn open_native_session(
      );
      if let Some(cache) = cache {
          let cache_lookup_started = Instant::now();
@@ -93,7 +35,7 @@ index a22f083..e6cad50 100644
                  trace_application_timing("native-app-session-open", &session_started);
                  trace_application_timing("native-app-admission-total", &admission_started);
                  return session;
-@@ -2359,18 +2340,20 @@ fn open_native_session(
+@@ -2359,18 +2368,20 @@ fn open_native_session(
          })?
      };
      let artifact = EmbedArtifact::from_backend(backend).map_err(|error| error.to_string())?;
