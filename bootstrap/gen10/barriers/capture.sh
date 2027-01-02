@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
-here=$(dirname "$0")
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
+source "$(dirname "$0")/../capture-common.sh"
 mkdir "$work/files"
 echo '[]' > "$work/args.json"
 for mode in create replace; do

@@ -1,18 +1,15 @@
 #!/usr/bin/env bash
 # Forward raw streams and status to MNCS, including on Windows without process_run.
-set -euo pipefail
-here=$(dirname "$0")
+source "$(dirname "$0")/../capture-common.sh"
 cli=$1
 library=$2
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/results"
 "$cli" run-app "$here/packet.json" --no-cache --library "$library" </dev/null >"$work/packet"
 capture() {
     local base="$work/results/$1" descriptor=$2 size=$3 status=0
     shift 3
     head -c "$size" "$work/packet" >"$work/input"
-    timeout 300 "$cli" run-app "$here/$descriptor.json" --library "$library" --cache-dir "$work/cache" "$@" \
+    /usr/bin/timeout 300 "$cli" run-app "$here/$descriptor.json" --library "$library" --cache-dir "$work/cache" "$@" \
         <"$work/input" >"$work/output" 2>"$base.err" || status=$?
     mv "$work/output" "$base.out.$status"
 }
