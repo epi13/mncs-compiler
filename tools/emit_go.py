@@ -3,7 +3,7 @@
 from pathlib import Path
 import argparse, json, tempfile
 import gen9
-from mncs_c11_backend import decode_dag_ssa_module, C11Emitter
+from mncs_c11_backend import decode_dag_ssa_module
 
 U64 = {"integer": {"bits": {"I": 64}, "signed": False}}
 
@@ -100,6 +100,16 @@ def emit(fn):
     return "\n".join(lines + ["}", ""])
 
 
+def find_function(mod, target):
+    fn_by_id = {}
+    for fn in mod.get("functions", []):
+        if "identity" in fn:
+            fn_by_id[fn["identity"]] = fn
+        if "semantic_identity" in fn:
+            fn_by_id[fn["semantic_identity"]] = fn
+    return fn_by_id[target]
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vm", required=True, type=Path)
@@ -122,6 +132,6 @@ if __name__ == "__main__":
             artifact,
         )
         mod = decode_dag_ssa_module(json.loads(artifact.read_bytes()))
-        code = emit(C11Emitter(mod).fn_by_id[a.target])
+        code = emit(find_function(mod, a.target))
         with a.output.open("x") as f:
             f.write(code)
