@@ -127,6 +127,23 @@ test promotion_gate_remains_blocked_without_full_criteria() -> (result: TestResu
         governance_approved: false
     };
     let gate: qp.PromotionGateResult = qp.evaluate_promotion_readiness(current);
-    let ok: bool = !gate.promotion_eligible && gate.blocking_gates == 5 && gate.coverage_bps == 1383;
+    // A zero threshold must not make inconsistent or overflowing counts valid.
+    let ready: qp.PromotionReadinessInput = qp.PromotionReadinessInput {
+        ..current, min_ecosystem_coverage_bps: 0, non_vm_backends_qualified: 1,
+        diagnostic_controls_verified: 10, max_module_page_percent: 80, governance_approved: true
+    };
+    let empty: qp.PromotionGateResult = qp.evaluate_promotion_readiness(qp.PromotionReadinessInput {
+        ..ready, ecosystem_verified_modules: 0, ecosystem_denominator_modules: 0
+    });
+    let excess: qp.PromotionGateResult = qp.evaluate_promotion_readiness(qp.PromotionReadinessInput {
+        ..ready, ecosystem_verified_modules: 478
+    });
+    let large: qp.PromotionGateResult = qp.evaluate_promotion_readiness(qp.PromotionReadinessInput {
+        ..ready, ecosystem_verified_modules: 1844674407370956, ecosystem_denominator_modules: 1844674407370956
+    });
+    let valid: qp.PromotionGateResult = qp.evaluate_promotion_readiness(ready);
+    let ok: bool = !gate.promotion_eligible && gate.blocking_gates == 5 && gate.coverage_bps == 1383
+        && valid.promotion_eligible && !empty.promotion_eligible && !excess.promotion_eligible
+        && !large.promotion_eligible;
     return from_assertion(equals_bool(true, ok, 6105));
 }

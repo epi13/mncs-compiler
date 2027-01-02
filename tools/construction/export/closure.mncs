@@ -19,7 +19,7 @@ fn parse_u64(arg: [byte; up_to 1024]) -> (result: ParseU64) {
         let c: byte = arg[i];
         if c < 48 || c > 57 { return ParseU64 { ok: false, value: 0 }; }
         let d: u64 = (c as u64) - 48;
-        if acc > 1844674407370955161 { return ParseU64 { ok: false, value: 0 }; }
+        if acc > 1844674407370955161 || (acc == 1844674407370955161 && d > 5) { return ParseU64 { ok: false, value: 0 }; }
         next acc = acc *% 10 +% d;
     }
     return ParseU64 { ok: true, value: acc };
@@ -43,6 +43,9 @@ fn valid_closure_label(label: [byte; up_to 64]) -> (result: bool) {
 }
 
 fn run_controls() -> (result: bool) {
+    let largest: ParseU64 = parse_u64([49,56,52,52,54,55,52,52,48,55,51,55,48,57,53,53,49,54,49,53]);
+    let overflow: ParseU64 = parse_u64([49,56,52,52,54,55,52,52,48,55,51,55,48,57,53,53,49,54,49,54]);
+    if !largest.ok || largest.value != 18446744073709551615 || overflow.ok { return false; }
     // 1. Multi-source closure label checks (00_..63_ valid; 64_, traversal, short invalid)
     if !valid_closure_label([48,48,95,117,116,102,56,46,109,110,99,115]) { return false; }
     if !valid_closure_label([54,51,95,109,97,105,110,46,109,110,99,115]) { return false; }
@@ -76,9 +79,30 @@ fn run_controls() -> (result: bool) {
 }
 
 fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
+    if ctx.argv_count == 0 { return app.failure([65], 2); }
     if ctx.argv_count == 1 && ctx.argv[0] == [45,45,99,111,110,116,114,111,108,115] {
         if !run_controls() { return app.failure([70,65,73,76,10], 5); }
         return app.success([79,75,10]);
     }
-    return app.failure([65], 2);
+    // --callable prints the fully specialized semantic identity on one line.
+    if ctx.argv_count < 2 || ctx.argv_count > 66 || ctx.argv[0] != [45,45,99,97,108,108,97,98,108,101] {
+        return app.failure([65], 2);
+    }
+    let raw: [byte; up_to 1024] = ctx.argv[1];
+    if raw.len > 512 { return app.failure([65], 2); }
+    iterate j over raw carrying clean: bool = true {
+        if raw[j] < 33 || raw[j] == 127 { return app.failure([65], 2); }
+        next clean = clean;
+    }
+    let count: u64 = ctx.argv_count - 2;
+    let values: [[byte; up_to 1024]; up_to 64] = ctx.argv[2..ctx.argv_count];
+    iterate i over values carrying args: [u64; 64] = [0; 64] {
+        let arg: ParseU64 = parse_u64(values[i]);
+        if !arg.ok { return app.failure([66], 3); }
+        next args = replace(args, i, arg.value);
+    }
+    let sp: spec.Identity = spec.identify(args[0..count]);
+    let names: ident.Names = ident.identify(raw[0..raw.len], sp.suffix, [], false);
+    if names.error != 0 { return app.failure([67], 4); }
+    return app.success(w.finish(w.put(w.append(w.open(), names.semantic), 10)));
 }

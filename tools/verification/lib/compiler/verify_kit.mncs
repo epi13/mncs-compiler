@@ -1,5 +1,6 @@
 mncs 0.19;
 module mncs.compiler.verify_kit.v1;
+use mncs.std.json_cursor.v1 as json;
 
 // Shared native verification primitives for Cluster E test migrations:
 // 1. Typed canonical mncs-vm outcome & failure classification (VmVerdict).
@@ -35,56 +36,71 @@ record BatchVerdict {
     all_passed: bool
 }
 
-fn contains_chunk(haystack: [byte; up_to 4096], needle: [byte; up_to 64], base: u64, limit: u64) -> (result: bool) {
-    iterate i up_to 1024 carrying hit: bool = false {
-        let idx: u64 = base + i;
-        if idx >= limit { return hit; }
-        if haystack[idx..idx + needle.len] == needle { return true; }
-        next hit = hit;
-    }
-    return hit;
+// Only top-level fields can establish a verdict. Ignore strings in payloads.
+record ReplyScan {
+    cursor: json.StrictCursor, key: [byte; up_to 32],
+    success: bool, failure: VmOutcomeKind
 }
 
-fn contains_bytes(haystack: [byte; up_to 4096], needle: [byte; up_to 64]) -> (result: bool) {
-    if needle.len == 0 || haystack.len < needle.len { return false; }
-    let limit: u64 = haystack.len - needle.len + 1;
-    iterate p up_to 4 carrying hit: bool = false {
-        if hit || p * 1024 >= limit { return hit; }
-        next hit = contains_chunk(haystack, needle, p * 1024, limit);
+fn inspect_token(s: ReplyScan, reply: [byte; up_to 4096]) -> (result: ReplyScan) {
+    let t: json.Cursor = s.cursor.cursor;
+    if !t.token_event || t.token_depth != 1 { return s; }
+    if t.token_kind == 1 {
+        if t.string_end - t.string_start > 32 { return ReplyScan { ..s, key: [] }; }
+        return ReplyScan { ..s, key: reply[t.string_start..t.string_end] };
     }
-    return hit;
+    if t.token_kind == 5 && s.key == [111,107] {
+        return ReplyScan { ..s, failure: VmOutcomeKind.SESSION_REJECTION };
+    }
+    if t.token_kind != 2 { return s; }
+    let value: [byte; up_to 4096] = reply[t.string_start..t.string_end];
+    let status: bool = s.key == [115,116,97,116,117,115];
+    let kind: bool = s.key == [107,105,110,100];
+    if (status && value == [111,107]) || (kind && value == [99,111,109,112,108,101,116,101,100]) {
+        return ReplyScan { ..s, success: true };
+    }
+    if !status && !kind && s.key != [101,114,114,111,114] && s.key != [99,111,100,101] { return s; }
+    if value == [98,117,100,103,101,116,95,101,120,104,97,117,115,116,101,100] {
+        return ReplyScan { ..s, failure: VmOutcomeKind.BUDGET_EXHAUSTED };
+    }
+    if value == [99,97,112,97,98,105,108,105,116,121,95,100,101,110,105,101,100] {
+        return ReplyScan { ..s, failure: VmOutcomeKind.CAPABILITY_DENIED };
+    }
+    if value == [114,117,110,116,105,109,101,95,116,114,97,112]
+        || value == [114,117,110,116,105,109,101,95,102,97,105,108,117,114,101] {
+        return ReplyScan { ..s, failure: VmOutcomeKind.RUNTIME_TRAP };
+    }
+    if value == [114,101,106,101,99,116,101,100] {
+        return ReplyScan { ..s, failure: VmOutcomeKind.SESSION_REJECTION };
+    }
+    return s;
 }
 
 fn classify_vm_reply(exit_code: u64, ok_process: bool, timed_out: bool,
                      reply: [byte; up_to 4096]) -> (result: VmOutcomeKind) {
     if timed_out { return VmOutcomeKind.BUDGET_EXHAUSTED; }
-    // "budget_exhausted"
-    if contains_bytes(reply, [98,117,100,103,101,116,95,101,120,104,97,117,115,116,101,100]) {
-        return VmOutcomeKind.BUDGET_EXHAUSTED;
+    let fallback: VmOutcomeKind = select(ok_process && exit_code == 0,
+        VmOutcomeKind.MALFORMED_REPLY, VmOutcomeKind.PROCESS_FAILURE);
+    let init: ReplyScan = ReplyScan { cursor: json.strict_init(), key: [],
+        success: false, failure: VmOutcomeKind.MALFORMED_REPLY };
+    iterate page up_to 4 carrying outer: ReplyScan = init {
+        iterate j up_to 1024 carrying scan: ReplyScan = outer {
+            let i: u64 = page * 1024 + j;
+            if i >= reply.len { return finish_reply(scan, fallback); }
+            let c: json.StrictCursor = json.strict_feed_byte(scan.cursor, reply[i]);
+            if !c.cursor.valid || !c.syntax.valid { return fallback; }
+            next scan = inspect_token(ReplyScan { ..scan, cursor: c }, reply);
+        }
+        next outer = scan;
     }
-    // "capability_denied"
-    if contains_bytes(reply, [99,97,112,97,98,105,108,105,116,121,95,100,101,110,105,101,100]) {
-        return VmOutcomeKind.CAPABILITY_DENIED;
-    }
-    // "runtime_trap" or "runtime_failure"
-    if contains_bytes(reply, [114,117,110,116,105,109,101,95,116,114,97,112])
-        || contains_bytes(reply, [114,117,110,116,105,109,101,95,102,97,105,108,117,114,101]) {
-        return VmOutcomeKind.RUNTIME_TRAP;
-    }
-    // "rejected" or "\"ok\":false"
-    if contains_bytes(reply, [34,111,107,34,58,102,97,108,115,101])
-        || contains_bytes(reply, [114,101,106,101,99,116,101,100]) {
-        return VmOutcomeKind.SESSION_REJECTION;
-    }
-    if !ok_process || exit_code != 0 {
-        return VmOutcomeKind.PROCESS_FAILURE;
-    }
-    // "\"status\":\"ok\"" or "\"kind\":\"completed\""
-    if contains_bytes(reply, [34,115,116,97,116,117,115,34,58,34,111,107,34])
-        || contains_bytes(reply, [34,107,105,110,100,34,58,34,99,111,109,112,108,101,116,101,100,34]) {
-        return VmOutcomeKind.RETURNED;
-    }
-    return VmOutcomeKind.MALFORMED_REPLY;
+    return finish_reply(outer, fallback);
+}
+
+fn finish_reply(s: ReplyScan, fallback: VmOutcomeKind) -> (result: VmOutcomeKind) {
+    if !json.strict_is_complete(s.cursor) { return fallback; }
+    if outcome_code(s.failure) != 6 { return s.failure; }
+    if s.success && outcome_code(fallback) == 6 { return VmOutcomeKind.RETURNED; }
+    return fallback;
 }
 
 fn outcome_code(k: VmOutcomeKind) -> (code: u64) {

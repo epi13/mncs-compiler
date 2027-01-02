@@ -53,3 +53,12 @@ test jsonl_line_framing_and_batch_fold() -> (result: TestResult) {
         && !b2.all_passed && b2.failed == 1;
     return from_assertion(equals_bool(true, all_ok, 19102));
 }
+
+test vm_verdict_requires_complete_top_level_fields() -> (result: TestResult) {
+    let v0: vk.VmVerdict = vk.evaluate_vm_outcome(0, true, false, [123, 34, 115, 116, 97, 116, 117, 115, 34, 58, 34, 111, 107, 34], vk.VmOutcomeKind.MALFORMED_REPLY);
+    let v1: vk.VmVerdict = vk.evaluate_vm_outcome(0, true, false, [123, 34, 100, 97, 116, 97, 34, 58, 123, 34, 115, 116, 97, 116, 117, 115, 34, 58, 34, 111, 107, 34, 125, 125], vk.VmOutcomeKind.MALFORMED_REPLY);
+    let v2: vk.VmVerdict = vk.evaluate_vm_outcome(0, true, false, [123, 34, 115, 116, 97, 116, 117, 115, 34, 58, 32, 34, 111, 107, 34, 44, 34, 118, 97, 108, 117, 101, 34, 58, 34, 114, 117, 110, 116, 105, 109, 101, 95, 116, 114, 97, 112, 34, 125], vk.VmOutcomeKind.RETURNED);
+    let v3: vk.VmVerdict = vk.evaluate_vm_outcome(0, true, false, [123, 34, 111, 107, 34, 58, 32, 102, 97, 108, 115, 101, 44, 32, 34, 115, 116, 97, 116, 117, 115, 34, 58, 34, 111, 107, 34, 125], vk.VmOutcomeKind.SESSION_REJECTION);
+    return from_assertion(equals_bool(true, v0.matched_expected && v1.matched_expected
+        && v2.matched_expected && v3.matched_expected, 19103));
+}

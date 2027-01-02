@@ -1,6 +1,5 @@
 """Shared paths for compiler probe caches and their provisioned Stage-0 toolchain."""
 
-from functools import lru_cache
 import os
 from pathlib import Path
 import subprocess
@@ -69,9 +68,10 @@ def bind_lexer_library(env: dict[str, str], root: Path) -> None:
                 return
 
 
-@lru_cache(maxsize=32)
-def _run_backend_selection(root_str: str, suite: str, explicit: str | None) -> tuple[int, str, str]:
-    root = Path(root_str)
+def select_backend(root: Path, suite: str, *, allow_override: bool = True) -> str:
+    """Run the current native policy with the selected toolchain and override."""
+    root = Path(root).resolve()
+    explicit = os.environ.get("MNCS_PROBE_BACKEND") if allow_override else None
     stdlib_lib: Path | None = None
     if os.environ.get("MNCS_STDLIB_ROOT"):
         stdlib_lib = Path(os.environ["MNCS_STDLIB_ROOT"]) / "library"
@@ -109,13 +109,8 @@ def _run_backend_selection(root_str: str, suite: str, explicit: str | None) -> t
         timeout=30,
         check=False,
     )
-    return completed.returncode, completed.stdout.strip(), completed.stderr.strip()
-
-
-def select_backend(root: Path, suite: str, *, allow_override: bool = True) -> str:
-    """Resolve a suite backend through the native MNCS backend_selection app."""
-    explicit = os.environ.get("MNCS_PROBE_BACKEND") if allow_override else None
-    code, stdout, stderr = _run_backend_selection(str(Path(root).resolve()), suite, explicit)
+    code = completed.returncode
+    stdout, stderr = completed.stdout, completed.stderr.strip()
     if code == 3:
         raise LookupError(
             f"suite {suite!r} has no backend classification (A/B/C/D): {stderr}"

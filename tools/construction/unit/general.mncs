@@ -632,7 +632,7 @@ fn parse_cli(ctx: app.ApplicationContext) -> (result: Cli) {
             require_arena_free: false, raw_bytes: false, byte_page: false },
         out_file: [111,117,116,46,99], elf_file: [], compile: false, skip: false, bad: false
     };
-    iterate i up_to 32 carrying c: Cli = init {
+    iterate i up_to 256 carrying c: Cli = init {
         if i >= ctx.argv_count || c.bad { return c; }
         next c = parse_one_arg(ctx, i, c);
     }

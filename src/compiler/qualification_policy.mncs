@@ -129,13 +129,17 @@ fn entrypoint_invariant_holds(acc: EntrypointAccounting) -> (valid: bool) {
 }
 
 fn evaluate_promotion_readiness(input: PromotionReadinessInput) -> (result: PromotionGateResult) {
+    // Reject inconsistent counts and inputs that would wrap when scaled.
+    let valid_counts: bool = input.ecosystem_denominator_modules > 0
+        && input.ecosystem_verified_modules <= input.ecosystem_denominator_modules
+        && input.ecosystem_verified_modules <= 1844674407370955;
     let cov_bps: u64 = select(
-        input.ecosystem_denominator_modules > 0,
+        valid_counts,
         (input.ecosystem_verified_modules *% 10000) / select(input.ecosystem_denominator_modules > 0, input.ecosystem_denominator_modules, 1),
         0
     );
     let b0: u64 = select(!input.fixed_point_verified || input.verified_generations_count < 2, 1, 0);
-    let b1: u64 = select(cov_bps < input.min_ecosystem_coverage_bps, 1, 0);
+    let b1: u64 = select(!valid_counts || cov_bps < input.min_ecosystem_coverage_bps, 1, 0);
     let b2: u64 = select(input.genuine_discrepancies > 0 || input.hosted_runtime_traps > 0, 1, 0);
     let b3: u64 = select(input.non_vm_backends_qualified < input.required_non_vm_backends, 1, 0);
     let b4: u64 = select(input.diagnostic_controls_verified < input.min_diagnostic_controls, 1, 0);

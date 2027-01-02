@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 80,
+  "revision": 81,
   "obligations": [
     {
       "identity": "mncs-compiler.roadmap",
@@ -2161,18 +2161,9 @@
         "kind": "external_integration",
         "entrypoint": "mncs-gen10 run-app tools/verification/pressure/app.json",
         "argv": [
-          "mncs-gen10",
-          "run-app",
-          "tools/verification/pressure/app.json",
-          "--no-cache",
-          "--library",
-          "../mncs-stdlib/library",
-          "--step-budget",
-          "128000000",
-          "--grant-process",
-          "compiler=mncs-gen10",
-          "--",
-          "mncs-gen10"
+          "sh",
+          "-ec",
+          "compiler=$(command -v mncs-gen10) && exec \"$compiler\" run-app tools/verification/pressure/app.json --no-cache --library ../mncs-stdlib/library --step-budget 128000000 --grant-process \"compiler=$compiler\" -- \"$compiler\""
         ],
         "working_directory": ".",
         "timeout_seconds": 300

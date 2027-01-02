@@ -31,7 +31,7 @@ fn parse_u64(arg: [byte; up_to 1024]) -> (result: ParseU64) {
         let c: byte = arg[i];
         if c < 48 || c > 57 { return ParseU64 { ok: false, value: 0 }; }
         let d: u64 = (c as u64) - 48;
-        if acc > 1844674407370955161 { return ParseU64 { ok: false, value: 0 }; }
+        if acc > 1844674407370955161 || (acc == 1844674407370955161 && d > 5) { return ParseU64 { ok: false, value: 0 }; }
         next acc = acc *% 10 +% d;
     }
     return ParseU64 { ok: true, value: acc };
@@ -61,6 +61,9 @@ fn render_result(r: qp.PromotionGateResult) -> (result: [byte; up_to 1024]) {
 }
 
 fn run_controls() -> (result: bool) {
+    let largest: ParseU64 = parse_u64([49,56,52,52,54,55,52,52,48,55,51,55,48,57,53,53,49,54,49,53]);
+    let overflow: ParseU64 = parse_u64([49,56,52,52,54,55,52,52,48,55,51,55,48,57,53,53,49,54,49,54]);
+    if !largest.ok || largest.value != 18446744073709551615 || overflow.ok { return false; }
     let all_pass: qp.PromotionGateResult = qp.evaluate_promotion_readiness(qp.PromotionReadinessInput {
         fixed_point_verified: true,
         verified_generations_count: 2,
@@ -130,6 +133,7 @@ fn run_controls() -> (result: bool) {
 }
 
 fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
+    if ctx.argv_count == 0 { return app.failure([65], 2); }
     if ctx.argv_count == 1 && ctx.argv[0] == [45,45,99,111,110,116,114,111,108,115] {
         if !run_controls() { return app.failure([70,65,73,76,10], 5); }
         return app.success([79,75,10]);
