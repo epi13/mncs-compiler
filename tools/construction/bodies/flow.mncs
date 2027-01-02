@@ -4,65 +4,150 @@ use mncs.compiler.reader.v1 as r;
 use mncs.compiler.body_stream.v1 as s;
 use mncs.compiler.body_layout.v1 as l;
 
-record Frame {args:l.Layout,blocks:l.Layout,regions:l.Layout,vars:l.Layout,live:[bool;1024]}
-fn marks(g:r.Graph,b:l.Layout) -> (result:[bool;1024]) {
-    let none:[bool;1024] = [false;1024];
-    iterate i up_to 1024 carrying a:[bool;1024] = replace(none,0,true) {
-        if i >= b.n { return a; }
-        let k:r.Token = l.pair(g,l.field(g,l.slot(b,i).ty,[116,101,114,109,105,110,97,116,111,114]));
-        next a = mark(g,b,a,k);
-    }
-    return a;
+record MarkState { live:[bool;1024], bad:bool }
+record Frame {
+    args:l.Layout, blocks:l.Layout, regions:l.Layout, vars:l.Layout,
+    live:[bool;1024], has_result:bool, result_ty:u64, bad:bool
 }
-fn mark(g:r.Graph,b:l.Layout,a:[bool;1024],k:r.Token) -> (result:[bool;1024]) {
-    if l.matches(g,k.val,[66,114,97,110,99,104]) { return replace(a,l.find(b,l.field(g,k.pos,[116,97,114,103,101,116])),true); }
-    if !l.matches(g,k.val,[67,111,110,100,105,116,105,111,110,97,108,66,114,97,110,99,104]) { return a; }
-    let x:[bool;1024] = replace(a,l.find(b,l.field(g,k.pos,[116,104,101,110,95,116,97,114,103,101,116])),true);
-    return replace(x,l.find(b,l.field(g,k.pos,[101,108,115,101,95,116,97,114,103,101,116])),true);
+fn mark_target(b:l.Layout,st:MarkState,tgt:u64) -> (result:MarkState) {
+    let idx:u64 = l.find(b,tgt);
+    if idx >= b.n || idx >= 1024 { return MarkState {..st,bad:true}; }
+    return MarkState {..st,live:replace(st.live,idx,true)};
+}
+fn mark(g:r.Graph,b:l.Layout,st:MarkState,k:r.Token) -> (result:MarkState) {
+    if l.matches(g,k.val,[66,114,97,110,99,104]) {
+        return mark_target(b,st,l.field(g,k.pos,[116,97,114,103,101,116]));
+    }
+    if !l.matches(g,k.val,[67,111,110,100,105,116,105,111,110,97,108,66,114,97,110,99,104]) { return st; }
+    let s1:MarkState = mark_target(b,st,l.field(g,k.pos,[116,104,101,110,95,116,97,114,103,101,116]));
+    return mark_target(b,s1,l.field(g,k.pos,[101,108,115,101,95,116,97,114,103,101,116]));
+}
+fn marks(g:r.Graph,b:l.Layout) -> (result:MarkState) {
+    let none:[bool;1024] = [false;1024];
+    if b.n == 0 || b.n > 1024 { return MarkState {live:none,bad:true}; }
+    iterate i up_to 1024 carrying st:MarkState = MarkState {live:replace(none,0,true),bad:false} {
+        if i >= b.n || st.bad { return st; }
+        let term:r.Token = l.field_opt(g,l.slot(b,i).ty,[116,101,114,109,105,110,97,116,111,114]);
+        if term.pos == 0 || l.node_tag(g,term.val) != 79 { return MarkState {..st,bad:true}; }
+        let k:r.Token = l.pair(g,term.val);
+        next st = mark(g,b,st,k);
+    }
+    return st;
+}
+fn first_result_ty(g:r.Graph,outs_tok:r.Token,has_result:bool) -> (result:u64) {
+    if !has_result || outs_tok.pos == 0 { return 0; }
+    return l.field(g,l.first_node(g,outs_tok.val).val,[116,121]);
 }
 fn frame(g:r.Graph,id:u64) -> (result:Frame) {
-    let blocks:l.Layout = l.labels(g,l.field(g,id,[98,108,111,99,107,115]));
-    return Frame {args:l.collect(g,l.blank(),l.field(g,id,[105,110,112,117,116,115])),blocks:blocks,
-        regions:l.labels(g,l.field(g,id,[98,111,117,110,100,101,100,95,105,116,101,114,97,116,105,111,110,115])),vars:l.locals(g,id,blocks),live:marks(g,blocks)};
+    let blocks:l.Layout = l.labels_opt(g,l.field_opt(g,id,[98,108,111,99,107,115]));
+    let outs_tok:r.Token = l.field_opt(g,id,[111,117,116,112,117,116,115]);
+    let out_count:u64 = l.list_len_opt(g,outs_tok);
+    let has_result:bool = out_count == 1;
+    let result_ty:u64 = first_result_ty(g,outs_tok,has_result);
+    let ms:MarkState = marks(g,blocks);
+    return Frame {
+        args:l.collect_opt(g,l.blank(),l.field_opt(g,id,[105,110,112,117,116,115])),
+        blocks:blocks,
+        regions:l.labels_opt(g,l.field_opt(g,id,[98,111,117,110,100,101,100,95,105,116,101,114,97,116,105,111,110,115])),
+        vars:l.locals(g,id,blocks),
+        live:ms.live,
+        has_result:has_result,
+        result_ty:result_ty,
+        bad:ms.bad || out_count > 1 || blocks.n == 0
+    };
+}
+
+record Buf { data:[byte;2048], len:u64, ok:bool }
+fn buf_new() -> (result:Buf) { return Buf {data:[0;2048],len:0,ok:true}; }
+fn buf_put(b:Buf,v:[byte;up_to 256]) -> (result:Buf) {
+    if !b.ok || b.len + v.len > 2048 { return Buf {..b,ok:false}; }
+    return Buf {data:copy_span(b.data,b.len,v,0,v.len),len:b.len+v.len,ok:true};
+}
+fn buf_emit(o:s.Out,b:Buf,end:bool) -> (result:s.Out) {
+    if !b.ok { return s.error(o,1410); }
+    if end { return s.emit_raw(o,b.data[0..b.len]); }
+    return s.emit_raw_part(o,b.data[0..b.len]);
 }
 fn comma(i:u64) -> (result:[byte;up_to 96]) {
     if i == 0 { return []; }
     return [44,32];
 }
+fn ret_type_bytes(c:l.Context,f:Frame) -> (result:[byte;up_to 96]) {
+    if !f.has_result { return [118,111,105,100]; }
+    return l.name(c.types,f.result_ty);
+}
 fn params(c:l.Context,f:Frame,o:s.Out) -> (result:s.Out) {
-    if f.args.n == 0 { return s.emit(o,2,[]); }
+    if f.args.n == 0 { return s.emit_raw_part(o,[118,111,105,100]); }
     iterate i up_to 1024 carrying a:s.Out = o {
-        if i >= f.args.n { return a; }
-        next a = s.emit(a,1,[comma(i),l.name(c.types,l.slot(f.args,i).ty),s.decimal(i)]);
+        if i >= f.args.n || a.error != 0 { return a; }
+        let ty:[byte;up_to 96] = l.name(c.types,l.slot(f.args,i).ty);
+        if ty == [63] { return s.error(a,1411); }
+        let b0:Buf = buf_put(buf_put(buf_new(),comma(i)),ty);
+        let b1:Buf = buf_put(buf_put(b0,[32,97,114,103,95]),s.decimal(i));
+        next a = buf_emit(a,b1,false);
     }
     return a;
+}
+fn signature_open(c:l.Context,f:Frame,i:u64,o:s.Out,proto:bool) -> (result:s.Out) {
+    if f.bad { return s.error(o,1401); }
+    let ty:[byte;up_to 96] = ret_type_bytes(c,f);
+    if ty == [63] { return s.error(o,1412); }
+    let b0:Buf = buf_put(buf_put(buf_new(),[115,116,97,116,105,99,32]),ty);
+    let b1:Buf = buf_put(buf_put(buf_put(b0,[32,109,110,99,115,95,102,110,95]),s.decimal(i)),[40]);
+    let head:s.Out = buf_emit(s.Out {..o,line:0},b1,false);
+    let body_params:s.Out = params(c,f,head);
+    if proto { return s.emit_raw_part(body_params,[41,59]); }
+    return s.emit_raw(body_params,[41,32,123,10]);
+}
+fn prototype(c:l.Context,f:Frame,i:u64,o:s.Out) -> (result:s.Out) {
+    let pre:s.Out = select(i == 0,o,s.emit_raw_part(o,[10,10]));
+    return signature_open(c,f,i,pre,true);
 }
 fn declarations(c:l.Context,f:Frame,o:s.Out) -> (result:s.Out) {
     iterate j up_to 8 carrying start:s.Out = o {
         iterate i up_to 1024 carrying a:s.Out = start {
             let n:u64 = j*1024+i;
-            if n >= f.vars.n { return a; }
-            next a = s.emit(a,4,[l.name(c.types,l.slot(f.vars,n).ty),s.decimal(n)]);
+            if n >= f.vars.n || a.error != 0 { return a; }
+            let ty:[byte;up_to 96] = l.name(c.types,l.slot(f.vars,n).ty);
+            if ty == [63] { return s.error(a,1413); }
+            let idx:[byte;up_to 96] = s.decimal(n);
+            let b0:Buf = buf_put(buf_put(buf_new(),[32,32,32,32]),ty);
+            let b1:Buf = buf_put(buf_put(buf_put(b0,[32,118,95]),idx),[59,32,109,101,109,115,101,116,40,38,118,95]);
+            let b2:Buf = buf_put(buf_put(buf_put(b1,idx),[44,32,48,44,32,115,105,122,101,111,102,40,118,95]),idx);
+            let b3:Buf = buf_put(b2,[41,41,59,10]);
+            next a = buf_emit(a,b3,true);
         }
         next start = a;
     }
     return start;
 }
-fn init(o:s.Out,n:u64,k:u64) -> (result:s.Out) {
+fn init_args(f:Frame,o:s.Out) -> (result:s.Out) {
     iterate i up_to 1024 carrying a:s.Out = o {
-        if i >= n { return a; }
-        next a = s.emit(a,k,[s.decimal(i)]);
+        if i >= f.args.n || a.error != 0 { return a; }
+        let slot:u64 = l.find(f.vars,l.slot(f.args,i).id);
+        if slot >= 8192 { return s.error(a,1414); }
+        let b0:Buf = buf_put(buf_put(buf_new(),[32,32,32,32,118,95]),s.decimal(slot));
+        let b1:Buf = buf_put(buf_put(buf_put(b0,[32,61,32,97,114,103,95]),s.decimal(i)),[59,10]);
+        next a = buf_emit(a,b1,true);
+    }
+    return a;
+}
+fn init_iters(n:u64,o:s.Out) -> (result:s.Out) {
+    iterate i up_to 1024 carrying a:s.Out = o {
+        if i >= n || a.error != 0 { return a; }
+        let idx:[byte;up_to 96] = s.decimal(i);
+        let b0:Buf = buf_put(buf_put(buf_new(),[32,32,32,32,117,105,110,116,54,52,95,116,32,105,116,101,114,95]),idx);
+        let b1:Buf = buf_put(buf_put(buf_put(b0,[32,61,32,48,59,32,40,118,111,105,100,41,105,116,101,114,95]),idx),[59,10]);
+        next a = buf_emit(a,b1,true);
     }
     return a;
 }
 fn open(c:l.Context,f:Frame,i:u64,o:s.Out) -> (result:s.Out) {
-    let result_id:u64 = l.first(c.g,l.field(c.g,c.f.nodes[i],[111,117,116,112,117,116,115])).val;
-    let ty:[byte;up_to 96] = l.name(c.types,l.field(c.g,result_id,[116,121]));
-    let start:s.Out = s.emit(s.Out {..o,line:0},0,[ty,s.decimal(i)]);
-    let sign:s.Out = s.emit(params(c,f,start),3,[]);
+    let sign:s.Out = signature_open(c,f,i,o,false);
     let store:s.Out = declarations(c,f,sign);
-    let args:s.Out = init(store,f.args.n,5);
-    return s.emit(init(args,f.regions.n,6),7,[]);
+    let args:s.Out = init_args(f,store);
+    let iters:s.Out = init_iters(f.regions.n,args);
+    return s.emit_raw(iters,[32,32,32,32,103,111,116,111,32,98,108,107,95,48,59,10]);
 }
 fn contains(g:r.Graph,id:u64,v:u64) -> (result:bool) {
     iterate i up_to 1024 carrying t:r.Token = l.first(g,id) {
@@ -75,21 +160,32 @@ fn contains(g:r.Graph,id:u64,v:u64) -> (result:bool) {
 fn reset(g:r.Graph,f:Frame,i:u64,j:u64,body:u64,o:s.Out) -> (result:s.Out) {
     if i == j { return o; }
     if !contains(g,body,l.field(g,l.slot(f.regions,j).ty,[98,111,100,121,95,101,110,116,114,121])) { return o; }
-    return s.emit(o,9,[s.decimal(j)]);
+    let b0:Buf = buf_put(buf_put(buf_put(buf_new(),[32,32,32,32,105,116,101,114,95]),s.decimal(j)),[32,61,32,48,59,10]);
+    return buf_emit(o,b0,true);
 }
 fn region(g:r.Graph,f:Frame,i:u64,block:u64,o:s.Out) -> (result:s.Out) {
     let id:u64 = l.slot(f.regions,i).ty;
     if l.field(g,id,[98,111,100,121,95,101,110,116,114,121]) != block { return o; }
     let body:u64 = l.field(g,id,[98,111,100,121,95,98,108,111,99,107,115]);
     iterate j up_to 1024 carrying a:s.Out = o {
-        if j >= f.regions.n { return s.emit(a,10,[s.decimal(i),l.integer(g,l.field(g,id,[98,111,117,110,100]))]); }
+        if j >= f.regions.n {
+            let bnd:l.IntVal = l.parse_int(g,l.field(g,id,[98,111,117,110,100]));
+            if !bnd.ok || bnd.neg { return s.error(a,1415); }
+            let idx:[byte;up_to 96] = s.decimal(i);
+            let b0:Buf = buf_put(buf_put(buf_new(),[32,32,32,32,105,116,101,114,95]),idx);
+            let b1:Buf = buf_put(buf_put(b0,[32,43,61,32,49,59,32,105,102,32,40,105,116,101,114,95]),idx);
+            let b2:Buf = buf_put(buf_put(b1,[32,62,32]),s.decimal(bnd.mag));
+            let b3:Buf = buf_put(b2,[85,76,76,41,32,109,110,99,115,95,116,114,97,112,40,34,105,116,101,114,97,116,105,111,110,32,98,111,117,110,100,32,101,120,99,101,101,100,101,100,34,41,59,10]);
+            return buf_emit(a,b3,true);
+        }
         next a = reset(g,f,i,j,body,a);
     }
     return s.error(a,1);
 }
 fn begin(g:r.Graph,f:Frame,b:u64,o:s.Out) -> (result:s.Out) {
-    iterate i up_to 1024 carrying a:s.Out = s.emit(o,8,[s.decimal(b)]) {
-        if i >= f.regions.n { return a; }
+    let lbl:Buf = buf_put(buf_put(buf_put(buf_new(),[98,108,107,95]),s.decimal(b)),[58,59,10]);
+    iterate i up_to 1024 carrying a:s.Out = buf_emit(o,lbl,true) {
+        if i >= f.regions.n || a.error != 0 { return a; }
         next a = region(g,f,i,l.slot(f.blocks,b).id,a);
     }
     return a;
@@ -97,40 +193,87 @@ fn begin(g:r.Graph,f:Frame,b:u64,o:s.Out) -> (result:s.Out) {
 record Move {out:s.Out,src:r.Token,dst:r.Token}
 fn transfer(c:l.Context,f:Frame,pad:[byte;up_to 96],src:u64,dst:u64,o:s.Out,read:bool) -> (result:s.Out) {
     let g:r.Graph = c.g;
-    iterate i up_to 1024 carrying a:Move = Move {out:o,src:l.first(g,src),dst:l.first(g,dst)} {
-        if a.src.pos == 0 { return a.out; }
+    iterate i up_to 1024 carrying a:Move = Move {out:o,src:l.first_node(g,src),dst:l.first_node(g,dst)} {
+        if a.src.pos == 0 {
+            if a.dst.pos != 0 { return s.error(a.out,1402); }
+            return a.out;
+        }
+        if a.dst.pos == 0 { return s.error(a.out,1402); }
         let dest:u64 = l.field(g,a.dst.val,[105,100,101,110,116,105,116,121]);
         let ty:u64 = l.field(g,a.dst.val,[116,121]);
         let n:u64 = l.find(f.vars,select(read,a.src.val,dest));
+        if n >= 8192 { return s.error(a.out,1404); }
         next a = Move {out:move_line(c,pad,a.out,i,ty,n,read),src:l.advance(g,a.src),dst:l.advance(g,a.dst)};
     }
     return s.error(a.out,2);
 }
 fn move_line(c:l.Context,pad:[byte;up_to 96],o:s.Out,i:u64,ty:u64,n:u64,read:bool) -> (result:s.Out) {
-    if read { return s.emit(o,17,[pad,l.name(c.types,ty),s.decimal(i),s.decimal(n)]); }
-    return s.emit(o,18,[pad,s.decimal(n),s.decimal(i)]);
+    if read {
+        let ct:[byte;up_to 96] = l.name(c.types,ty);
+        if ct == [63] { return s.error(o,1416); }
+        let b0:Buf = buf_put(buf_put(buf_new(),pad),[32,32,32,32,32,32,32,32]);
+        let b1:Buf = buf_put(buf_put(buf_put(b0,ct),[32,95,98,95]),s.decimal(i));
+        let b2:Buf = buf_put(buf_put(buf_put(b1,[32,61,32,118,95]),s.decimal(n)),[59,10]);
+        return buf_emit(o,b2,true);
+    }
+    let b0:Buf = buf_put(buf_put(buf_new(),pad),[32,32,32,32,32,32,32,32,118,95]);
+    let b1:Buf = buf_put(buf_put(buf_put(b0,s.decimal(n)),[32,61,32,95,98,95]),s.decimal(i));
+    return buf_emit(o,buf_put(b1,[59,10]),true);
 }
-fn edge(c:l.Context,f:Frame,x:u64,args:u64,pad:[byte;up_to 96],o:s.Out) -> (result:s.Out) {
+fn edge(c:l.Context,f:Frame,x:u64,args_tok:r.Token,pad:[byte;up_to 96],o:s.Out) -> (result:s.Out) {
     let target:u64 = l.find(f.blocks,x);
+    if target >= f.blocks.n { return s.error(o,1401); }
     let label:[byte;up_to 96] = s.decimal(target);
-    if l.first(c.g,args).pos == 0 { return s.emit(o,20,[pad,label]); }
-    let dst:u64 = l.field(c.g,l.slot(f.blocks,target).ty,[112,97,114,97,109,101,116,101,114,115]);
-    let opened:s.Out = s.emit(o,16,[pad]);
-    let capture:s.Out = transfer(c,f,pad,args,dst,opened,true);
-    let write:s.Out = transfer(c,f,pad,args,dst,capture,false);
-    return s.emit(s.emit(write,19,[pad]),20,[pad,label]);
+    let dst_tok:r.Token = l.field_opt(c.g,l.slot(f.blocks,target).ty,[112,97,114,97,109,101,116,101,114,115]);
+    let arg_n:u64 = l.list_len_opt(c.g,args_tok);
+    let param_n:u64 = l.list_len_opt(c.g,dst_tok);
+    if arg_n != param_n { return s.error(o,1402); }
+    if arg_n == 0 {
+        let g0:Buf = buf_put(buf_put(buf_new(),pad),[32,32,32,32,103,111,116,111,32,98,108,107,95]);
+        return buf_emit(o,buf_put(buf_put(g0,label),[59,10]),true);
+    }
+    let open_b:Buf = buf_put(buf_put(buf_new(),pad),[32,32,32,32,123,10]);
+    let opened:s.Out = buf_emit(o,open_b,true);
+    let capture:s.Out = transfer(c,f,pad,args_tok.val,dst_tok.val,opened,true);
+    let write:s.Out = transfer(c,f,pad,args_tok.val,dst_tok.val,capture,false);
+    let close_b:Buf = buf_put(buf_put(buf_new(),pad),[32,32,32,32,125,10]);
+    let closed:s.Out = buf_emit(write,close_b,true);
+    let jmp:Buf = buf_put(buf_put(buf_new(),pad),[32,32,32,32,103,111,116,111,32,98,108,107,95]);
+    return buf_emit(closed,buf_put(buf_put(jmp,label),[59,10]),true);
 }
 fn end(c:l.Context,f:Frame,b:u64,o:s.Out) -> (result:s.Out) {
     let g:r.Graph = c.g;
-    let k:r.Token = l.pair(g,l.field(g,b,[116,101,114,109,105,110,97,116,111,114]));
+    let term:r.Token = l.field_opt(g,b,[116,101,114,109,105,110,97,116,111,114]);
+    if term.pos == 0 || l.node_tag(g,term.val) != 79 { return s.error(o,1406); }
+    let k:r.Token = l.pair(g,term.val);
     let id:u64 = k.pos;
-    if l.matches(g,k.val,[82,101,116,117,114,110]) { return s.emit(o,11,[s.decimal(l.find(f.vars,l.first(g,l.field(g,id,[118,97,108,117,101,115])).val))]); }
-    if l.matches(g,k.val,[70,97,105,108,117,114,101]) { return s.emit(o,12,[]); }
-    if l.matches(g,k.val,[66,114,97,110,99,104]) { return edge(c,f,l.field(g,id,[116,97,114,103,101,116]),l.field(g,id,[97,114,103,117,109,101,110,116,115]),[],o); }
+    if l.matches(g,k.val,[82,101,116,117,114,110]) {
+        let vals_tok:r.Token = l.field_opt(g,id,[118,97,108,117,101,115]);
+        let val_n:u64 = l.list_len_opt(g,vals_tok);
+        if !f.has_result {
+            if val_n != 0 { return s.error(o,1403); }
+            return s.emit_raw(o,[32,32,32,32,114,101,116,117,114,110,59,10]);
+        }
+        if val_n != 1 { return s.error(o,1403); }
+        let slot:u64 = l.find(f.vars,l.first_node(g,vals_tok.val).val);
+        if slot >= 8192 { return s.error(o,1404); }
+        let r0:Buf = buf_put(buf_put(buf_put(buf_new(),[32,32,32,32,114,101,116,117,114,110,32,118,95]),s.decimal(slot)),[59,10]);
+        return buf_emit(o,r0,true);
+    }
+    if l.matches(g,k.val,[70,97,105,108,117,114,101]) {
+        return s.emit_raw(o,[32,32,32,32,109,110,99,115,95,116,114,97,112,40,34,102,97,105,108,117,114,101,32,116,101,114,109,105,110,97,116,111,114,32,114,101,97,99,104,101,100,34,41,59,10]);
+    }
+    if l.matches(g,k.val,[66,114,97,110,99,104]) {
+        return edge(c,f,l.field(g,id,[116,97,114,103,101,116]),l.field_opt(g,id,[97,114,103,117,109,101,110,116,115]),[],o);
+    }
     if !l.matches(g,k.val,[67,111,110,100,105,116,105,111,110,97,108,66,114,97,110,99,104]) { return s.error(o,k.val); }
-    let test:s.Out = s.emit(o,13,[s.decimal(l.find(f.vars,l.field(g,id,[99,111,110,100,105,116,105,111,110])))]);
+    let cond_slot:u64 = l.find(f.vars,l.field(g,id,[99,111,110,100,105,116,105,111,110]));
+    if cond_slot >= 8192 { return s.error(o,1405); }
+    let test_b:Buf = buf_put(buf_put(buf_put(buf_new(),[32,32,32,32,105,102,32,40,118,95]),s.decimal(cond_slot)),[41,32,123,10]);
+    let test:s.Out = buf_emit(o,test_b,true);
     let indent:[byte;up_to 96] = [32,32,32,32];
-    let yes:s.Out = edge(c,f,l.field(g,id,[116,104,101,110,95,116,97,114,103,101,116]),l.field(g,id,[116,104,101,110,95,97,114,103,117,109,101,110,116,115]),indent,test);
-    let no:s.Out = edge(c,f,l.field(g,id,[101,108,115,101,95,116,97,114,103,101,116]),l.field(g,id,[101,108,115,101,95,97,114,103,117,109,101,110,116,115]),indent,s.emit(yes,14,[]));
-    return s.emit(no,15,[]);
+    let yes:s.Out = edge(c,f,l.field(g,id,[116,104,101,110,95,116,97,114,103,101,116]),l.field_opt(g,id,[116,104,101,110,95,97,114,103,117,109,101,110,116,115]),indent,test);
+    let mid:s.Out = s.emit_raw(yes,[32,32,32,32,125,32,101,108,115,101,32,123,10]);
+    let no:s.Out = edge(c,f,l.field(g,id,[101,108,115,101,95,116,97,114,103,101,116]),l.field_opt(g,id,[101,108,115,101,95,97,114,103,117,109,101,110,116,115]),indent,mid);
+    return s.emit_raw(no,[32,32,32,32,125,10]);
 }

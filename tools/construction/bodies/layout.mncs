@@ -20,15 +20,106 @@ fn matches(g:r.Graph,id:u64,key:[byte;up_to 32]) -> (result:bool) {
     }
     return same;
 }
-fn field(g:r.Graph,id:u64,key:[byte;up_to 32]) -> (result:u64) {
+fn field_opt(g:r.Graph,id:u64,key:[byte;up_to 32]) -> (result:r.Token) {
+    if r.oct(g,r.offset(g,id)+2) != 79 { return r.Token {val:0,pos:0}; }
     iterate i up_to 32 carrying p:u64 = r.offset(g,id)+6 {
-        if r.oct(g,p) != 91 { return 0; }
+        if r.oct(g,p) != 91 { return r.Token {val:0,pos:0}; }
         let k:r.Token = r.num(g,p+1);
         let v:r.Token = r.num(g,k.pos+1);
-        if matches(g,k.val,key) { return v.val; }
+        if matches(g,k.val,key) { return r.Token {val:v.val,pos:1}; }
         next p = v.pos+2;
     }
-    return 0;
+    return r.Token {val:0,pos:0};
+}
+fn field(g:r.Graph,id:u64,key:[byte;up_to 32]) -> (result:u64) {
+    return field_opt(g,id,key).val;
+}
+fn node_tag(g:r.Graph,id:u64) -> (result:u64) {
+    return r.oct(g,r.offset(g,id)+2);
+}
+fn starts_with(g:r.Graph,id:u64,prefix:[byte;up_to 32]) -> (result:bool) {
+    let p:u64 = r.offset(g,id);
+    if r.oct(g,p+2) != 83 || r.offset(g,id+1) < p + 9 + prefix.len { return false; }
+    iterate i over prefix carrying ok:bool = true {
+        if r.oct(g,p+6+i) != (prefix[i] as u64) { return false; }
+        next ok = ok;
+    }
+    return ok;
+}
+fn bool_val(g:r.Graph,id:u64) -> (result:bool) {
+    let p:u64 = r.offset(g,id);
+    if r.oct(g,p+2) != 66 { return false; }
+    return r.oct(g,p+5) == 116;
+}
+record IntVal { mag:u64, neg:bool, ok:bool }
+fn parse_digits_int(g:r.Graph,start:u64,stop:u64,neg:bool) -> (result:IntVal) {
+    let bad:IntVal = IntVal {mag:0,neg:false,ok:false};
+    if stop <= start || stop - start > 20 { return bad; }
+    iterate i up_to 20 carrying acc:u64 = 0 {
+        if start + i >= stop { return IntVal {mag:acc,neg:neg,ok:true}; }
+        let ch:u64 = r.oct(g,start+i);
+        if ch < 48 || ch > 57 { return bad; }
+        let d:u64 = ch - 48;
+        if acc > (18446744073709551615 - d) / 10 { return bad; }
+        next acc = acc * 10 + d;
+    }
+    return IntVal {mag:acc,neg:neg,ok:true};
+}
+fn parse_int(g:r.Graph,id:u64) -> (result:IntVal) {
+    let bad:IntVal = IntVal {mag:0,neg:false,ok:false};
+    let p:u64 = r.offset(g,id);
+    let end:u64 = r.offset(g,id+1);
+    let tag:u64 = r.oct(g,p+2);
+    if tag == 66 {
+        return IntVal {mag:select(r.oct(g,p+5) == 116,1,0),neg:false,ok:true};
+    }
+    if tag == 79 {
+        let inner:r.Token = field_opt(g,id,[73]);
+        if inner.pos == 0 { return bad; }
+        let ip:u64 = r.offset(g,inner.val);
+        let iend:u64 = r.offset(g,inner.val+1);
+        let itag:u64 = r.oct(g,ip+2);
+        if itag != 73 && itag != 83 { return bad; }
+        let s0:u64 = ip + select(itag == 83,6,5);
+        let stop:u64 = iend - select(itag == 83,3,2);
+        if s0 >= stop { return bad; }
+        let neg:bool = r.oct(g,s0) == 45;
+        return parse_digits_int(g,s0 + select(neg,1,0),stop,neg);
+    }
+    if tag != 73 { return bad; }
+    let s0:u64 = p + 5;
+    let stop:u64 = end - 2;
+    if s0 >= stop { return bad; }
+    let neg:bool = r.oct(g,s0) == 45;
+    return parse_digits_int(g,s0 + select(neg,1,0),stop,neg);
+}
+fn bound_ceiling(g:r.Graph,id:u64) -> (result:IntVal) {
+    let bad:IntVal = IntVal {mag:0,neg:false,ok:false};
+    if node_tag(g,id) != 79 { return bad; }
+    let e1:r.Token = field_opt(g,id,[69,120,97,99,116]);
+    if e1.pos != 0 { return parse_int(g,e1.val); }
+    let u1:r.Token = field_opt(g,id,[85,112,84,111]);
+    if u1.pos != 0 { return parse_int(g,u1.val); }
+    let e2:r.Token = field_opt(g,id,[101,120,97,99,116]);
+    if e2.pos != 0 { return parse_int(g,e2.val); }
+    let u2:r.Token = field_opt(g,id,[117,112,95,116,111]);
+    if u2.pos != 0 { return parse_int(g,u2.val); }
+    return bad;
+}
+fn list_len_opt(g:r.Graph,tok:r.Token) -> (result:u64) {
+    if tok.pos == 0 { return 0; }
+    return list_len(g,tok.val);
+}
+fn list_len(g:r.Graph,id:u64) -> (result:u64) {
+    if node_tag(g,id) != 65 { return 0; }
+    iterate i up_to 1024 carrying t:r.Token = first_node(g,id) {
+        if t.pos == 0 { return i; }
+        next t = advance(g,t);
+    }
+    return 1025;
+}
+fn first_node(g:r.Graph,id:u64) -> (result:r.Token) {
+    return at(g,r.offset(g,id)+6);
 }
 // Zero cursor marks the end of an array. Zero can also be a string
 // node used as a value, such as a key in a record constructor.
@@ -93,24 +184,48 @@ fn name(m:Names,ty:u64) -> (result:[byte;up_to 96]) {
     }
     return missing;
 }
-record Functions {ids:[u64;4096],nodes:[u64;4096],n:u64,t:r.Token}
+record Functions {ids:[u64;4096],fn_ids:[u64;4096],nodes:[u64;4096],n:u64,t:r.Token}
 fn functions(g:r.Graph) -> (result:Functions) {
-    let start:Functions = Functions {ids:[0;4096],nodes:[0;4096],n:0,t:first(g,field(g,root(g),[102,117,110,99,116,105,111,110,115]))};
+    let fns_opt:r.Token = field_opt(g,root(g),[102,117,110,99,116,105,111,110,115]);
+    let head:r.Token = select(fns_opt.pos == 0,r.Token {val:0,pos:0},first_node(g,fns_opt.val));
+    let start:Functions = Functions {ids:[2000000;4096],fn_ids:[2000000;4096],nodes:[0;4096],n:0,t:head};
     iterate i over start.ids carrying f:Functions = start {
         if f.t.pos == 0 { return f; }
-        next f = Functions {ids:replace(f.ids,i,field(g,f.t.val,[115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121])),nodes:replace(f.nodes,i,f.t.val),n:i+1,t:advance(g,f.t)};
+        let sem:r.Token = field_opt(g,f.t.val,[115,101,109,97,110,116,105,99,95,105,100,101,110,116,105,116,121]);
+        let fid:r.Token = field_opt(g,f.t.val,[105,100,101,110,116,105,116,121]);
+        let sem_val:u64 = select(sem.pos == 0,2000000,sem.val);
+        let fid_val:u64 = select(fid.pos == 0,2000000,fid.val);
+        next f = Functions {ids:replace(f.ids,i,sem_val),fn_ids:replace(f.fn_ids,i,fid_val),nodes:replace(f.nodes,i,f.t.val),n:i+1,t:advance(g,f.t)};
     }
     return f;
 }
 fn callee(f:Functions,id:u64) -> (result:u64) {
     iterate i over f.ids carrying miss:u64 = 4096 {
         if i >= f.n { return miss; }
-        if f.ids[i] == id { return i; }
+        if f.ids[i] == id || f.fn_ids[i] == id { return i; }
         next miss = miss;
     }
     return miss;
 }
-record Context {g:r.Graph,types:Names,f:Functions}
+fn callee_bytes(g:r.Graph,f:Functions,id_bytes:[byte;up_to 128]) -> (result:u64) {
+    iterate i over f.ids carrying miss:u64 = 4096 {
+        if i >= f.n { return miss; }
+        if f.ids[i] < 2000000 && matches_long(g,f.ids[i],id_bytes) { return i; }
+        if f.fn_ids[i] < 2000000 && matches_long(g,f.fn_ids[i],id_bytes) { return i; }
+        next miss = miss;
+    }
+    return miss;
+}
+fn matches_long(g:r.Graph,id:u64,key:[byte;up_to 128]) -> (result:bool) {
+    let p:u64 = r.offset(g,id);
+    if r.offset(g,id+1) != p + 9 + key.len || r.oct(g,p+2) != 83 { return false; }
+    iterate i over key carrying same:bool = true {
+        if r.oct(g,p+6+i) != (key[i] as u64) { return false; }
+        next same = same;
+    }
+    return same;
+}
+record Context {g:r.Graph,types:Names,f:Functions,frozen:bool,direct_checked_add:bool}
 record Slot {id:u64,ty:u64}
 record Group {slots:[Slot;32]}
 record Layout {groups:[Group;256],tail:Group,n:u64}
@@ -138,41 +253,61 @@ fn find(a:Layout,id:u64) -> (result:u64) {
     return miss;
 }
 fn add(a:Layout,id:u64,ty:u64) -> (result:Layout) {
+    if a.n >= 8192 { return a; }
     let row:Slot = Slot {id:id,ty:ty};
     let tail:Group = Group {slots:replace(a.tail.slots,a.n&31,row)};
     if (a.n&31) != 31 { return Layout {..a,tail:tail,n:a.n+1}; }
     return Layout {..a,groups:replace(a.groups,a.n>>5,tail),n:a.n+1};
 }
+fn add_unique(a:Layout,id:u64,ty:u64) -> (result:Layout) {
+    if find(a,id) < 8192 { return a; }
+    return add(a,id,ty);
+}
 record Scan {a:Layout,t:r.Token}
-fn collect(g:r.Graph,a:Layout,id:u64) -> (result:Layout) {
-    iterate i up_to 1024 carrying z:Scan = Scan {a:a,t:first(g,id)} {
+fn collect_opt(g:r.Graph,a:Layout,tok:r.Token) -> (result:Layout) {
+    if tok.pos == 0 { return a; }
+    iterate i up_to 1024 carrying z:Scan = Scan {a:a,t:first_node(g,tok.val)} {
         if z.t.pos == 0 { return z.a; }
         let v:u64 = z.t.val;
-        next z = Scan {a:add(z.a,field(g,v,[105,100,101,110,116,105,116,121]),field(g,v,[116,121])),t:advance(g,z.t)};
+        next z = Scan {a:add_unique(z.a,field(g,v,[105,100,101,110,116,105,116,121]),field(g,v,[116,121])),t:advance(g,z.t)};
     }
     return z.a;
 }
+fn collect(g:r.Graph,a:Layout,id:u64) -> (result:Layout) {
+    if id == 0 { return a; }
+    return collect_opt(g,a,r.Token {val:id,pos:1});
+}
 fn locals(g:r.Graph,id:u64,blocks:Layout) -> (result:Layout) {
-    let args:Layout = collect(g,blank(),field(g,id,[105,110,112,117,116,115]));
+    let args:Layout = collect_opt(g,blank(),field_opt(g,id,[105,110,112,117,116,115]));
     iterate i up_to 1024 carrying a:Layout = args {
         if i >= blocks.n { return a; }
         let b:u64 = slot(blocks,i).ty;
-        let pars:Layout = collect(g,a,field(g,b,[112,97,114,97,109,101,116,101,114,115]));
-        next a = outputs(g,pars,field(g,b,[105,110,115,116,114,117,99,116,105,111,110,115]));
+        let pars:Layout = collect_opt(g,a,field_opt(g,b,[112,97,114,97,109,101,116,101,114,115]));
+        next a = outputs_opt(g,pars,field_opt(g,b,[105,110,115,116,114,117,99,116,105,111,110,115]));
     }
     return a;
 }
-fn labels(g:r.Graph,id:u64) -> (result:Layout) {
-    iterate i up_to 1024 carrying z:Scan = Scan {a:blank(),t:first(g,id)} {
+fn labels_opt(g:r.Graph,tok:r.Token) -> (result:Layout) {
+    if tok.pos == 0 { return blank(); }
+    iterate i up_to 1024 carrying z:Scan = Scan {a:blank(),t:first_node(g,tok.val)} {
         if z.t.pos == 0 { return z.a; }
         next z = Scan {a:add(z.a,field(g,z.t.val,[105,100,101,110,116,105,116,121]),z.t.val),t:advance(g,z.t)};
     }
     return z.a;
 }
-fn outputs(g:r.Graph,a:Layout,id:u64) -> (result:Layout) {
-    iterate j up_to 1024 carrying z:Scan = Scan {a:a,t:first(g,id)} {
+fn labels(g:r.Graph,id:u64) -> (result:Layout) {
+    if id == 0 { return blank(); }
+    return labels_opt(g,r.Token {val:id,pos:1});
+}
+fn outputs_opt(g:r.Graph,a:Layout,tok:r.Token) -> (result:Layout) {
+    if tok.pos == 0 { return a; }
+    iterate j up_to 1024 carrying z:Scan = Scan {a:a,t:first_node(g,tok.val)} {
         if z.t.pos == 0 { return z.a; }
-        next z = Scan {a:collect(g,z.a,field(g,z.t.val,[111,117,116,112,117,116,115])),t:advance(g,z.t)};
+        next z = Scan {a:collect_opt(g,z.a,field_opt(g,z.t.val,[111,117,116,112,117,116,115])),t:advance(g,z.t)};
     }
     return z.a;
+}
+fn outputs(g:r.Graph,a:Layout,id:u64) -> (result:Layout) {
+    if id == 0 { return a; }
+    return outputs_opt(g,a,r.Token {val:id,pos:1});
 }

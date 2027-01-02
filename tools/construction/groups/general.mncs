@@ -1,0 +1,520 @@
+mncs 0.19;
+module mncs.compiler.c11_groups_general.v1;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.reader.v1 as r;
+use mncs.compiler.registration.v1 as reg;
+use mncs.compiler.body_stream.v1 as strm;
+use mncs.compiler.c11_types.v1 as types;
+use mncs.compiler.c11_render.v1 as render;
+use mncs.compiler.c11_codec_visit.v1 as visit;
+
+// Generalized unpinned C11 group & codec generator.
+// Consumes structured type metadata directly from registration.v1 (no regex
+// parsing of C typedef text) and supports arbitrary entry arity, all scalar
+// types (bool, byte, i8..i64, u8..u64, f32, f64), empty groups, and both
+// mncs_read_* and mncs_print_* recursive finite helpers.
+
+fn bind(text: [byte; up_to 1024], bindings: [render.Span; up_to 16]) -> (result: [byte; up_to 2048]) {
+    return render.render(render.Statement {
+        part: 7, text: text, indent: false, bindings: bindings,
+        spans: [], items: [], moves: [], out: [], ty: [], a: [], b: []
+    });
+}
+fn small(text: [byte; up_to 2048]) -> (result: [byte; up_to 256]) {
+    if text.len == 0 || text.len > 257 { return []; }
+    return text[0..text.len - 1];
+}
+fn number(i: u64) -> (result: [byte; up_to 256]) {
+    let num: [byte; up_to 1024] = w.finish(w.put_u64(w.open(), i));
+    return num[0..num.len];
+}
+fn to_64(v: [byte; up_to 128]) -> (result: [byte; up_to 64]) {
+    if v.len > 64 { return []; }
+    let blank: [byte; 64] = [0; 64];
+    let b: [byte; 64] = copy_span(blank, 0, v, 0, v.len);
+    return b[0..v.len];
+}
+fn to_256(v: [byte; up_to 64]) -> (result: [byte; up_to 256]) {
+    let blank: [byte; 256] = [0; 256];
+    let b: [byte; 256] = copy_span(blank, 0, v, 0, v.len);
+    return b[0..v.len];
+}
+fn reg_cname_64(code: u64, ptr: bool) -> (result: [byte; up_to 64]) {
+    let ln: reg.Line = reg.cname(reg.line(), code, ptr);
+    return to_64(ln.buf[0..ln.len]);
+}
+fn symbol_64(g: r.Graph, id: u64) -> (result: [byte; up_to 64]) {
+    let ln: reg.Line = reg.symbol(g, reg.line(), id);
+    return to_64(ln.buf[0..ln.len]);
+}
+
+// Emit p0: forward declarations for all boxed finite types in discovery order.
+// Returns an empty Out (count == 0) when there are no boxed finite types.
+record FwdState { out: strm.Out, count: u64 }
+fn step_forward(cat: types.Catalogue, s: reg.Registry, i: u64, st: FwdState) -> (result: FwdState) {
+    let id: u64 = s.definitions.ids[i];
+    let k: u64 = reg.code(s, id);
+    if k < 4096 { return st; }
+    let name_b: [byte; up_to 64] = reg_cname_64(k, false);
+    let ptr_b: [byte; up_to 64] = reg_cname_64(k, true);
+    let line: [byte; up_to 256] = small(bind(cat.forms[4].text, [
+        render.Span { key: [110,97,109,101], text: to_256(name_b) },
+        render.Span { key: [112,116,114], text: to_256(ptr_b) }
+    ]));
+    let pre: strm.Out = select(st.count > 0, strm.emit_raw_part(st.out, [10, 10]), st.out);
+    if line.len == 0 { return FwdState { out: strm.error(pre, 1701), count: st.count + 1 }; }
+    return FwdState { out: strm.emit_raw_part(pre, line), count: st.count + 1 };
+}
+fn emit_forwards(s: reg.Registry) -> (result: strm.Out) {
+    let cat: types.Catalogue = types.catalogue();
+    iterate i up_to 1024 carrying st: FwdState = FwdState { out: strm.empty_plain(), count: 0 } {
+        if i >= s.definitions.count || st.out.error != 0 { return st.out; }
+        next st = step_forward(cat, s, i, st);
+    }
+    return st.out;
+}
+
+// Emit p1: normalized type definitions (RS -> LF, no trailing LF).
+// Returns an empty Out (count == 0) for scalar-only modules.
+fn emit_one_def_line(raw: [byte; up_to 128], is_very_last: bool, cur: strm.Out) -> (result: strm.Out) {
+    if raw.len == 0 { return cur; }
+    let has_rs: bool = raw[0] == 30;
+    let drop_lf: bool = is_very_last && raw[raw.len - 1] == 10;
+    let start: u64 = select(has_rs, 1, 0);
+    let stop: u64 = select(drop_lf, raw.len - 1, raw.len);
+    let pre: strm.Out = select(has_rs, strm.emit_raw_part(cur, [10]), cur);
+    if stop <= start { return pre; }
+    return strm.emit_raw_part(pre, raw[start..stop]);
+}
+fn emit_def_lines(lines: [[byte; up_to 128]; up_to 1024], is_last_def: bool, o: strm.Out) -> (result: strm.Out) {
+    iterate j up_to 1024 carrying cur: strm.Out = o {
+        if j >= lines.len || cur.error != 0 { return cur; }
+        next cur = emit_one_def_line(lines[j], is_last_def && (j + 1 == lines.len), cur);
+    }
+    return cur;
+}
+fn emit_typedefs(g: r.Graph, c: reg.Catalog, s: reg.Registry) -> (result: strm.Out) {
+    iterate i up_to 1024 carrying o: strm.Out = strm.empty_plain() {
+        if i >= s.count || o.error != 0 { return o; }
+        let def_lines: [[byte; up_to 128]; up_to 1024] = reg.definition(g, s, c, i);
+        next o = emit_def_lines(def_lines, i + 1 == s.count, o);
+    }
+    return o;
+}
+
+// Structured codec graph built directly from registration metadata.
+record Graph {
+    rows: [visit.Node; 512],
+    names: [[byte; up_to 64]; 512],
+    structs: [[byte; up_to 64]; 512],
+    f32_flags: [bool; 512],
+    type_nodes: [u64; 512],
+    type_slots: [u64; 512],
+    type_count: u64,
+    pending: [u64; 512],
+    pend_nodes: [u64; 512],
+    pend_count: u64,
+    size: u64,
+    ok: bool
+}
+fn blank_node(kind: [byte; up_to 24]) -> (result: visit.Node) {
+    return visit.Node { kind: kind, base: 0, count: 0, target: 0, boxed: false, published: false };
+}
+fn empty_graph() -> (result: Graph) {
+    let nil: [byte; up_to 64] = [];
+    return Graph {
+        rows: [blank_node([]); 512], names: [nil; 512], structs: [nil; 512],
+        f32_flags: [false; 512], type_nodes: [0; 512], type_slots: [0; 512],
+        type_count: 0, pending: [0; 512], pend_nodes: [0; 512], pend_count: 0,
+        size: 0, ok: true
+    };
+}
+fn find_type_slot(gr: Graph, ty_node: u64) -> (result: u64) {
+    iterate i up_to 512 carrying miss: u64 = 512 {
+        if i >= gr.type_count { return miss; }
+        if gr.type_nodes[i] == ty_node { return gr.type_slots[i]; }
+        next miss = miss;
+    }
+    return miss;
+}
+fn is_published(pub_arr: [u64; 512], pub_n: u64, code: u64) -> (result: bool) {
+    iterate i up_to 512 carrying found: bool = false {
+        if i >= pub_n { return found; }
+        if pub_arr[i] == code { return true; }
+        next found = found;
+    }
+    return found;
+}
+record RegResult { gr: Graph, slot: u64 }
+fn register_type(gr: Graph, ty_node: u64) -> (result: RegResult) {
+    if !gr.ok { return RegResult { gr: gr, slot: 0 }; }
+    let existing: u64 = find_type_slot(gr, ty_node);
+    if existing < 512 { return RegResult { gr: gr, slot: existing }; }
+    if gr.size >= 512 || gr.type_count >= 512 || gr.pend_count >= 512 {
+        return RegResult { gr: Graph { ..gr, ok: false }, slot: 0 };
+    }
+    let idx: u64 = gr.size;
+    let updated: Graph = Graph {
+        ..gr,
+        type_nodes: replace(gr.type_nodes, gr.type_count, ty_node),
+        type_slots: replace(gr.type_slots, gr.type_count, idx),
+        type_count: gr.type_count + 1,
+        pending: replace(gr.pending, gr.pend_count, idx),
+        pend_nodes: replace(gr.pend_nodes, gr.pend_count, ty_node),
+        pend_count: gr.pend_count + 1,
+        size: idx + 1
+    };
+    return RegResult { gr: updated, slot: idx };
+}
+fn meta_kind_name(k: u64) -> (result: [byte; up_to 24]) {
+    if k == 1 { return [98,111,111,108]; }                     // bool
+    if k == 2 { return [98,121,116,101]; }                     // byte
+    if k == 3 { return [117,110,115,105,103,110,101,100]; }    // unsigned
+    if k == 4 { return [115,105,103,110,101,100]; }            // signed
+    if k == 5 || k == 6 { return [102,108,111,97,116]; }       // float
+    if k == 7 { return [114,101,99,111,114,100]; }             // record
+    if k == 8 { return [102,105,110,105,116,101]; }            // finite
+    if k == 9 { return [115,101,113,117,101,110,99,101]; }     // sequence
+    return [];
+}
+fn expand_record_fields(g: r.Graph, gr: Graph, owner_idx: u64, members_node: u64) -> (result: Graph) {
+    let fl: reg.FieldList = reg.collect_fields(g, members_node, true);
+    if !fl.ok || gr.size + fl.count > 512 { return Graph { ..gr, ok: false }; }
+    let base: u64 = gr.size;
+    let owner: visit.Node = visit.Node { ..gr.rows[owner_idx], base: base, count: fl.count };
+    let reserved: Graph = Graph { ..gr, rows: replace(gr.rows, owner_idx, owner), size: base + fl.count };
+    iterate j up_to 512 carrying cur: Graph = reserved {
+        if j >= fl.count || !cur.ok { return cur; }
+        let reg_r: RegResult = register_type(cur, fl.tys[j]);
+        let g1: Graph = reg_r.gr;
+        let edge: visit.Node = visit.Node { ..blank_node([102,105,101,108,100]), target: reg_r.slot };
+        let fname: [byte; up_to 64] = symbol_64(g, fl.keys[j]);
+        next cur = Graph {
+            ..g1,
+            rows: replace(g1.rows, base + j, edge),
+            names: replace(g1.names, base + j, fname)
+        };
+    }
+    return cur;
+}
+fn expand_variant_payload(g: r.Graph, gr: Graph, var_idx: u64, var_node: u64) -> (result: Graph) {
+    let p_node: u64 = reg.get(g, var_node, [112,97,121,108,111,97,100]);
+    if p_node >= 2000000 { return gr; }
+    let pl: reg.FieldList = reg.collect_fields(g, p_node, false);
+    if !pl.ok || gr.size + pl.count > 512 { return Graph { ..gr, ok: false }; }
+    let start: u64 = gr.size;
+    let vrow: visit.Node = visit.Node { ..gr.rows[var_idx], base: start, count: pl.count };
+    let reserved: Graph = Graph { ..gr, rows: replace(gr.rows, var_idx, vrow), size: start + pl.count };
+    iterate k up_to 512 carrying cur: Graph = reserved {
+        if k >= pl.count || !cur.ok { return cur; }
+        let reg_r: RegResult = register_type(cur, pl.tys[k]);
+        let g1: Graph = reg_r.gr;
+        let edge: visit.Node = visit.Node { ..blank_node([112,97,121,108,111,97,100]), target: reg_r.slot };
+        let pname: [byte; up_to 64] = symbol_64(g, pl.keys[k]);
+        next cur = Graph {
+            ..g1,
+            rows: replace(g1.rows, start + k, edge),
+            names: replace(g1.names, start + k, pname)
+        };
+    }
+    return cur;
+}
+fn expand_finite_variants(g: r.Graph, gr: Graph, owner_idx: u64, members_node: u64) -> (result: Graph) {
+    let vl: reg.VariantList = reg.collect_variants(g, members_node);
+    if !vl.ok || gr.size + vl.count > 512 { return Graph { ..gr, ok: false }; }
+    let base: u64 = gr.size;
+    let owner: visit.Node = visit.Node { ..gr.rows[owner_idx], base: base, count: vl.count };
+    let reserved: Graph = Graph { ..gr, rows: replace(gr.rows, owner_idx, owner), size: base + vl.count };
+    iterate j up_to 512 carrying cur: Graph = reserved {
+        if j >= vl.count || !cur.ok { return cur; }
+        let d_ln: reg.Line = reg.decimal(reg.line(), vl.discs[j]);
+        let d_name: [byte; up_to 64] = to_64(d_ln.buf[0..d_ln.len]);
+        let vrow: visit.Node = blank_node([118,97,114,105,97,110,116]);
+        let g1: Graph = Graph {
+            ..cur,
+            rows: replace(cur.rows, base + j, vrow),
+            names: replace(cur.names, base + j, d_name)
+        };
+        next cur = expand_variant_payload(g, g1, base + j, vl.nodes[j]);
+    }
+    return cur;
+}
+fn expand_one(g: r.Graph, c: reg.Catalog, s: reg.Registry, gr: Graph,
+              idx: u64, ty_node: u64, pub_arr: [u64; 512], pub_n: u64) -> (result: Graph) {
+    let m: reg.TypeMeta = reg.type_meta(g, c, s, ty_node);
+    let kind_b: [byte; up_to 24] = meta_kind_name(m.kind);
+    if kind_b.len == 0 { return Graph { ..gr, ok: false }; }
+    let ct_name: [byte; up_to 64] = reg_cname_64(m.code, true);
+    let st_name: [byte; up_to 64] = reg_cname_64(m.code, false);
+    let already_pub: bool = m.boxed && is_published(pub_arr, pub_n, m.code);
+    let base_node: visit.Node = visit.Node {
+        kind: kind_b, base: 0, count: 0, target: 0, boxed: m.boxed, published: already_pub
+    };
+    let g0: Graph = Graph {
+        ..gr,
+        rows: replace(gr.rows, idx, base_node),
+        names: replace(gr.names, idx, ct_name),
+        structs: replace(gr.structs, idx, st_name),
+        f32_flags: replace(gr.f32_flags, idx, m.kind == 5)
+    };
+    if m.kind == 9 {
+        let elem_r: RegResult = register_type(g0, m.elem_node);
+        let g1: Graph = elem_r.gr;
+        let elem_ct: [byte; up_to 64] = reg_cname_64(reg.code(s, m.elem_node), true);
+        let snode: visit.Node = visit.Node { ..g1.rows[idx], target: elem_r.slot };
+        return Graph { ..g1, rows: replace(g1.rows, idx, snode), names: replace(g1.names, idx, elem_ct) };
+    }
+    if m.kind == 7 { return expand_record_fields(g, g0, idx, m.members_node); }
+    if m.kind == 8 { return expand_finite_variants(g, g0, idx, m.members_node); }
+    return g0;
+}
+fn build_codec_graph(g: r.Graph, c: reg.Catalog, s: reg.Registry, root_ty: u64,
+                     pub_arr: [u64; 512], pub_n: u64) -> (result: Graph) {
+    let r0: RegResult = register_type(empty_graph(), root_ty);
+    iterate i up_to 512 carrying gr: Graph = r0.gr {
+        if !gr.ok || i >= gr.pend_count { return gr; }
+        next gr = expand_one(g, c, s, gr, gr.pending[i], gr.pend_nodes[i], pub_arr, pub_n);
+    }
+    return gr;
+}
+
+// Codec emitter with dynamic active-body slots (supports arbitrary type indices 0..511).
+record Body { lines: [[byte; up_to 256]; 256], size: u64, start: u64, bad: bool }
+record Slot { text: [byte; up_to 256], index: u64 }
+record CodecOut {
+    inline_out: strm.Out,
+    protos: strm.Out,
+    helpers: strm.Out,
+    published: [u64; 512],
+    pub_count: u64,
+    proto_count: u64,
+    helper_count: u64,
+    lines_added: u64,
+    ok: bool
+}
+fn codec_init() -> (result: CodecOut) {
+    return CodecOut {
+        inline_out: strm.empty_plain(), protos: strm.empty_plain(), helpers: strm.empty_plain(),
+        published: [0; 512], pub_count: 0, proto_count: 0, helper_count: 0, lines_added: 0, ok: true
+    };
+}
+record Emit {
+    body_ids: [u64; 32],
+    bodies: [Body; 32],
+    active: [bool; 32],
+    slots: [Slot; 32],
+    rows: [visit.Node; 512],
+    protos: strm.Out,
+    helpers: strm.Out,
+    published: [u64; 512],
+    pub_count: u64,
+    proto_count: u64,
+    helper_count: u64,
+    read: bool,
+    bad: bool,
+    frames: [visit.Frame; up_to 256]
+}
+fn blank_body(start: u64) -> (result: Body) {
+    let nil: [byte; up_to 256] = [];
+    return Body { lines: [nil; 256], size: 0, start: start, bad: false };
+}
+fn find_body_slot(s: Emit, bid: u64) -> (result: u64) {
+    iterate i up_to 32 carrying miss: u64 = 32 {
+        if s.active[i] && s.body_ids[i] == bid { return i; }
+        next miss = miss;
+    }
+    return miss;
+}
+fn alloc_body_slot(s: Emit) -> (result: u64) {
+    iterate i up_to 32 carrying miss: u64 = 32 {
+        if !s.active[i] { return i; }
+        next miss = miss;
+    }
+    return miss;
+}
+record Lines { body: Body, pos: u64 }
+fn append_lines(b: Body, raw: [byte; up_to 2048], margin: u64) -> (result: Body) {
+    if raw.len == 0 { return Body { ..b, bad: true }; }
+    iterate i over raw carrying s: Lines = Lines { body: b, pos: 0 } {
+        let end: bool = raw[i] == 10;
+        let n: u64 = select(end, i - s.pos, 0);
+        if margin + n > 256 || s.body.size >= 256 { return Body { ..b, bad: true }; }
+        let blank: [byte; 256] = [32; 256];
+        let text: [byte; 256] = copy_span(blank, margin, raw, s.pos, n);
+        let line: [byte; up_to 256] = text[0..margin + n];
+        let added: Body = Body { ..s.body, lines: replace(s.body.lines, s.body.size, line), size: s.body.size + 1 };
+        next s = Lines { body: select(end, added, s.body), pos: select(end, i + 1, s.pos) };
+    }
+    return s.body;
+}
+fn flush_body(o: strm.Out, b: Body, prior: u64, sep: [byte; up_to 4]) -> (result: strm.Out) {
+    if b.bad || b.size == 0 { return strm.error(o, 1710); }
+    let p0: strm.Out = select(prior > 0, strm.emit_raw_part(o, sep), o);
+    iterate i up_to 256 carrying cur: strm.Out = p0 {
+        if i >= b.size || cur.error != 0 { return cur; }
+        let pre: strm.Out = select(i > 0, strm.emit_raw_part(cur, [10]), cur);
+        next cur = strm.emit_raw_part(pre, b.lines[i]);
+    }
+    return cur;
+}
+fn flush_inline_lines(o: strm.Out, b: Body) -> (result: strm.Out) {
+    if b.bad || b.size == 0 { return strm.error(o, 1711); }
+    iterate i up_to 256 carrying cur: strm.Out = o {
+        if i >= b.size || cur.error != 0 { return cur; }
+        let with_nl: [byte; up_to 256] = b.lines[i];
+        let p1: strm.Out = strm.emit_raw_part(cur, with_nl);
+        next cur = strm.emit_raw(p1, [10]);
+    }
+    return cur;
+}
+fn f32_override(read: bool, is_f32: bool, op: u64, orig: [byte; up_to 256]) -> (result: [byte; up_to 256]) {
+    if !is_f32 || op != 1 { return orig; }
+    if read {
+        // {x} = (float)mncs_f64_from_bits(mncs_rb_u64(&rb));\nif (!isfinite({x})) mncs_trap("non-finite float");
+        return [123,120,125,32,61,32,40,102,108,111,97,116,41,109,110,99,115,95,102,54,52,95,102,114,111,109,95,98,105,116,115,40,109,110,99,115,95,114,98,95,117,54,52,40,38,114,98,41,41,59,10,105,102,32,40,33,105,115,102,105,110,105,116,101,40,123,120,125,41,41,32,109,110,99,115,95,116,114,97,112,40,34,110,111,110,45,102,105,110,105,116,101,32,102,108,111,97,116,34,41,59];
+    }
+    // printf("%" PRIu64, mncs_f64_to_bits((double)({x})));
+    return [112,114,105,110,116,102,40,34,37,34,32,80,82,73,117,54,52,44,32,109,110,99,115,95,102,54,52,95,116,111,95,98,105,116,115,40,40,100,111,117,98,108,101,41,40,123,120,125,41,41,41,59];
+}
+fn type_code_for_slot(gr: Graph, reg_s: reg.Registry, owner: u64) -> (result: u64) {
+    iterate i up_to 512 carrying code: u64 = 0 {
+        if i >= gr.type_count { return code; }
+        if gr.type_slots[i] == owner { return reg.code(reg_s, gr.type_nodes[i]); }
+        next code = code;
+    }
+    return code;
+}
+fn step_event(s: Emit, gr: Graph, reg_s: reg.Registry, e: visit.Event) -> (result: Emit) {
+    let c: visit.Context = e.context;
+    let bad: Emit = Emit { ..s, bad: true };
+    let sep: [byte; up_to 4] = select(s.read, [10], [10, 10]);
+    if e.op == 7 {
+        let bslot: u64 = find_body_slot(s, c.body);
+        if bslot >= 32 { return bad; }
+        let flushed: strm.Out = flush_body(s.helpers, s.bodies[bslot], s.helper_count, sep);
+        if flushed.error != 0 { return bad; }
+        return Emit {
+            ..s,
+            active: replace(s.active, bslot, false),
+            helpers: flushed,
+            helper_count: s.helper_count + 1
+        };
+    }
+    let existing_slot: u64 = find_body_slot(s, c.body);
+    let bslot: u64 = select(e.op == 6 && existing_slot >= 32, alloc_body_slot(s), existing_slot);
+    if bslot >= 32 { return bad; }
+    let b: Body = select(e.op == 6 && existing_slot >= 32, blank_body(0), s.bodies[bslot]);
+    let slot: Slot = s.slots[c.slot];
+    let x: render.Span = render.Span { key: [120], text: slot.text };
+    let box: bool = s.rows[c.owner].boxed;
+    let tag: render.Span = render.Span { key: [115], text: to_256(gr.structs[c.owner]) };
+    let helper_tmpl: [byte; up_to 1024] = select(s.read,
+        [109,110,99,115,95,114,101,97,100,95,123,115,125],
+        [109,110,99,115,95,112,114,105,110,116,95,123,115,125]);
+    let helper: [byte; up_to 256] = small(bind(helper_tmpl, [tag]));
+    let base: [byte; up_to 256] = select(box, [118,97,108,45,62], small(bind([40,123,120,125,41,46], [x])));
+    let ct: [byte; up_to 256] = to_256(gr.names[c.owner]);
+    let vars: [render.Span; 9] = [
+        x, tag,
+        render.Span { key: [105], text: number(slot.index) },
+        render.Span { key: [98,97,115,101], text: base },
+        render.Span { key: [99,116], text: ct },
+        render.Span { key: [104,101,108,112,101,114], text: helper },
+        render.Span { key: [100], text: to_256(gr.names[c.variant]) },
+        render.Span { key: [102,105,101,108,100], text: to_256(gr.names[c.field]) },
+        render.Span { key: [99,104,105,108,100], text: [] }
+    ];
+    if e.op == 2 {
+        let child: Slot = Slot { text: small(bind(e.text, vars)), index: b.start + b.size };
+        if child.text.len == 0 { return bad; }
+        return Emit { ..s, slots: replace(s.slots, c.slot + 1, child) };
+    }
+    let extra: [byte; up_to 256] = select(e.auxiliary.len > 0, small(bind(e.auxiliary, vars)), []);
+    let args: [render.Span; up_to 16] = replace(vars, 8, render.Span { key: [99,104,105,108,100], text: extra });
+    let tmpl_text: [byte; up_to 256] = f32_override(s.read, gr.f32_flags[c.owner], e.op, e.text);
+    let updated: Body = append_lines(b, bind(tmpl_text, args), c.margin + select(c.absolute, 0, 4));
+    if updated.bad { return bad; }
+    let out: Emit = Emit {
+        ..s,
+        body_ids: replace(s.body_ids, bslot, c.body),
+        bodies: replace(s.bodies, bslot, updated),
+        active: replace(s.active, bslot, true)
+    };
+    if e.op == 6 {
+        if extra.len == 0 { return bad; }
+        let p0: strm.Out = select(s.proto_count > 0, strm.emit_raw_part(s.protos, sep), s.protos);
+        let p1: strm.Out = strm.emit_raw_part(p0, extra);
+        if p1.error != 0 { return bad; }
+        let published: visit.Node = visit.Node { ..s.rows[c.owner], published: true };
+        let local: Slot = Slot { ..slot, index: updated.size };
+        let code: u64 = type_code_for_slot(gr, reg_s, c.owner);
+        if s.pub_count >= 512 { return bad; }
+        let next_pub: [u64; 512] = replace(s.published, s.pub_count, code);
+        let next_pub_n: u64 = s.pub_count + 1;
+        return Emit {
+            ..out,
+            protos: p1,
+            proto_count: s.proto_count + 1,
+            published: next_pub,
+            pub_count: next_pub_n,
+            slots: replace(s.slots, c.slot, local),
+            rows: replace(s.rows, c.owner, published)
+        };
+    }
+    return out;
+}
+fn emit_codec(g: r.Graph, c: reg.Catalog, reg_s: reg.Registry, ty_node: u64,
+              expr: [byte; up_to 256], start_line: u64, read: bool, prev: CodecOut) -> (result: CodecOut) {
+    let bad: CodecOut = CodecOut { ..prev, ok: false };
+    if !prev.ok { return bad; }
+    let gr: Graph = build_codec_graph(g, c, reg_s, ty_node, prev.published, prev.pub_count);
+    if !gr.ok { return bad; }
+    let b0: Body = blank_body(start_line);
+    let empty_b: Body = blank_body(0);
+    let b_arr: [Body; 32] = [empty_b; 32];
+    let a_arr: [bool; 32] = [false; 32];
+    let slot0: Slot = Slot { text: expr, index: start_line };
+    let init: Emit = Emit {
+        body_ids: [0; 32],
+        bodies: replace(b_arr, 0, b0),
+        active: replace(a_arr, 0, true),
+        slots: [slot0; 32],
+        rows: gr.rows,
+        protos: prev.protos,
+        helpers: prev.helpers,
+        published: prev.published,
+        pub_count: prev.pub_count,
+        proto_count: prev.proto_count,
+        helper_count: prev.helper_count,
+        read: read,
+        bad: false,
+        frames: [visit.root(0, read)]
+    };
+    iterate p up_to 128 carrying state: Emit = init {
+        let page: visit.Page = visit.emit([state.rows], state.frames);
+        if page.error { return bad; }
+        iterate i over page.events carrying cur: Emit = state {
+            if cur.bad { return bad; }
+            next cur = step_event(cur, gr, reg_s, page.events[i]);
+        }
+        if cur.bad { return bad; }
+        if page.frames.len == 0 {
+            if cur.helper_count != cur.proto_count { return bad; }
+            let flushed: strm.Out = flush_inline_lines(strm.empty_plain(), cur.bodies[0]);
+            if flushed.error != 0 { return bad; }
+            return CodecOut {
+                inline_out: flushed,
+                protos: cur.protos,
+                helpers: cur.helpers,
+                published: cur.published,
+                pub_count: cur.pub_count,
+                proto_count: cur.proto_count,
+                helper_count: cur.helper_count,
+                lines_added: cur.bodies[0].size,
+                ok: true
+            };
+        }
+        next state = Emit { ..cur, frames: page.frames };
+    }
+    return bad;
+}

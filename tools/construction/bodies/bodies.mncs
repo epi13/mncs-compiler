@@ -8,12 +8,21 @@ use mncs.compiler.body_instruction.v1 as ins;
 
 record Run {next_id:u64,error:u64,batches:[s.Batch;up_to 1024]}
 record Block {t:r.Token,out:s.Out}
+fn first_opt(g:r.Graph,tok:r.Token) -> (result:r.Token) {
+    if tok.pos == 0 { return r.Token {val:0,pos:0}; }
+    return l.first_node(g,tok.val);
+}
+fn init_stream(forms:[r.Block;up_to 128]) -> (result:s.Out) {
+    if forms.len > 0 { return s.empty(s.catalogue(forms)); }
+    return s.empty_plain();
+}
 fn block(c:l.Context,frame:f.Frame,b:u64,o:s.Out) -> (result:s.Out) {
     if !frame.live[b] { return o; }
     let g:r.Graph = c.g;
     let id:u64 = l.slot(frame.blocks,b).ty;
     let start:s.Out = f.begin(g,frame,b,o);
-    let first:r.Token = l.first(g,l.field(g,id,[105,110,115,116,114,117,99,116,105,111,110,115]));
+    let insts_tok:r.Token = l.field_opt(g,id,[105,110,115,116,114,117,99,116,105,111,110,115]);
+    let first:r.Token = first_opt(g,insts_tok);
     iterate i up_to 1024 carrying z:Block = Block {t:first,out:start} {
         if z.t.pos == 0 { return f.end(c,frame,id,z.out); }
         if z.out.error != 0 { return z.out; }
@@ -24,24 +33,33 @@ fn block(c:l.Context,frame:f.Frame,b:u64,o:s.Out) -> (result:s.Out) {
 }
 fn gap(i:u64,o:s.Out) -> (result:s.Out) {
     if i == 0 { return o; }
-    return s.emit(s.emit(o,22,[[]]),22,[[]]);
+    return s.emit_raw_part(o,[10,10]);
 }
 fn body(c:l.Context,i:u64,o:s.Out) -> (result:s.Out) {
     let frame:f.Frame = f.frame(c.g,c.f.nodes[i]);
+    if frame.bad { return s.error(o,1401); }
     let start:s.Out = f.open(c,frame,i,gap(i,o));
     iterate j up_to 1024 carrying a:s.Out = start {
         if a.error != 0 { return a; }
-        if j == frame.blocks.n { return s.emit(a,21,[]); }
+        if j == frame.blocks.n { return s.emit_raw_part(a,[125]); }
         next a = block(c,frame,j,a);
     }
     return s.error(a,1026);
 }
-fn main(g:r.Graph,t:[r.Block;up_to 128],forms:[r.Block;up_to 128],start:u64,stop:u64) -> (result:Run) {
+fn proto(c:l.Context,i:u64,o:s.Out) -> (result:s.Out) {
+    let frame:f.Frame = f.frame(c.g,c.f.nodes[i]);
+    if frame.bad { return s.error(o,1401); }
+    return f.prototype(c,frame,i,o);
+}
+fn lower(g:r.Graph,t:[r.Block;up_to 128],forms:[r.Block;up_to 128],start:u64,stop:u64,frozen:bool) -> (result:Run) {
     if start >= stop || stop > 4096 || stop-start > 1024 { return Run {next_id:start,error:3,batches:[]}; }
-    let c:l.Context = l.Context {g:g,types:l.types(t),f:l.functions(g)};
+    let fns:l.Functions = l.functions(g);
+    let pol:u64 = ins.check_policy(g,fns);
+    if pol != 0 { return Run {next_id:start,error:pol,batches:[]}; }
+    let c:l.Context = l.Context {g:g,types:l.types(t),f:fns,frozen:frozen,direct_checked_add:false};
     if stop > c.f.n || c.f.t.pos != 0 { return Run {next_id:start,error:3,batches:[]}; }
-    if c.types.n == 0 { return Run {next_id:start,error:4,batches:[]}; }
-    iterate k up_to 1024 carrying o:s.Out = s.empty(s.catalogue(forms)) {
+    let init_out:s.Out = init_stream(forms);
+    iterate k up_to 1024 carrying o:s.Out = init_out {
         let i:u64 = start+k;
         if i == stop { return Run {next_id:i,error:0,batches:s.finish(o)}; }
         let a:s.Out = body(c,i,o);
@@ -49,4 +67,23 @@ fn main(g:r.Graph,t:[r.Block;up_to 128],forms:[r.Block;up_to 128],start:u64,stop
         next o = a;
     }
     return Run {next_id:stop,error:0,batches:s.finish(o)};
+}
+fn prototypes(g:r.Graph,t:[r.Block;up_to 128],start:u64,stop:u64) -> (result:Run) {
+    if start >= stop || stop > 4096 || stop-start > 1024 { return Run {next_id:start,error:3,batches:[]}; }
+    let fns:l.Functions = l.functions(g);
+    let pol:u64 = ins.check_policy(g,fns);
+    if pol != 0 { return Run {next_id:start,error:pol,batches:[]}; }
+    let c:l.Context = l.Context {g:g,types:l.types(t),f:fns,frozen:false,direct_checked_add:false};
+    if stop > c.f.n || c.f.t.pos != 0 { return Run {next_id:start,error:3,batches:[]}; }
+    iterate k up_to 1024 carrying o:s.Out = s.empty_plain() {
+        let i:u64 = start+k;
+        if i == stop { return Run {next_id:i,error:0,batches:s.finish(o)}; }
+        let a:s.Out = proto(c,i,o);
+        if a.error != 0 { return Run {next_id:i,error:a.error,batches:[]}; }
+        next o = a;
+    }
+    return Run {next_id:stop,error:0,batches:s.finish(o)};
+}
+fn main(g:r.Graph,t:[r.Block;up_to 128],forms:[r.Block;up_to 128],start:u64,stop:u64) -> (result:Run) {
+    return lower(g,t,forms,start,stop,true);
 }

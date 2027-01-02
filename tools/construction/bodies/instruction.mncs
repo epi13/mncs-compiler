@@ -3,154 +3,674 @@ module mncs.compiler.body_instruction.v1;
 use mncs.compiler.reader.v1 as r;
 use mncs.compiler.body_stream.v1 as s;
 use mncs.compiler.body_layout.v1 as l;
-use mncs.compiler.body_flow.v1 as f;
+use mncs.compiler.c11_backend_policy.v1 as policy;
+use mncs.compiler.c11_integer.v1 as c11_int;
+use mncs.compiler.c11_scalar.v1 as c11_scalar;
+use mncs.compiler.c11_constant.v1 as c11_const;
+use mncs.compiler.c11_rule_gen10.v1 as c11_rule;
+use mncs.compiler.c11_bind_gen10.v1 as c11_bind;
+use mncs.compiler.c11_render.v1 as render;
 
-fn op(g:r.Graph,k:u64) -> (result:[byte;up_to 96]) {
-    if l.matches(g,k,[108,116]) { return [60]; }
-    if l.matches(g,k,[101,113]) { return [61,61]; }
-    if l.matches(g,k,[110,101]) { return [33,61]; }
-    if l.matches(g,k,[103,101]) { return [62,61]; }
-    if l.matches(g,k,[103,116]) { return [62]; }
-    if l.matches(g,k,[108,101]) { return [60,61]; }
-    if l.matches(g,k,[97,110,100]) { return [38,38]; }
-    if l.matches(g,k,[111,114]) { return [124,124]; }
-    return [63];
+// Fail-closed target capability admission across the entire module graph.
+record PolicyAcc {
+    host: bool, eff: bool, simd: bool, unsup: bool
 }
-fn predicate(g:r.Graph,id:u64,tag:u64) -> (result:u64) {
-    if l.matches(g,tag,[66,111,111,108,101,97,110,79,112]) { return l.field(g,id,[111,112,101,114,97,116,111,114]); }
-    return l.field(g,id,[112,114,101,100,105,99,97,116,101]);
+fn is_known_float_intrinsic(g: r.Graph, id: u64) -> (result: bool) {
+    let ftok: r.Token = l.field_opt(g, id, [102,117,110,99,116,105,111,110]);
+    if ftok.pos == 0 { return false; }
+    return l.matches(g, ftok.val, [115,105,110]) ||
+           l.matches(g, ftok.val, [99,111,115]) ||
+           l.matches(g, ftok.val, [110,101,103]);
 }
-fn boxed(ty:[byte;up_to 96]) -> (result:bool) {
-    if ty.len < 4 { return false; }
-    return ty[ty.len-4..ty.len] == [95,112,116,114];
-}
-fn convert(o:s.Out,x:[byte;up_to 96],a:[byte;up_to 96],ty:[byte;up_to 96],src:[byte;up_to 96]) -> (result:s.Out) {
-    let u:[byte;up_to 96] = [40,117,105,110,116,54,52,95,116,41];
-    let both:[byte;up_to 96] = [40,117,105,110,116,54,52,95,116,41,40,105,110,116,54,52,95,116,41];
-    if ty == [117,105,110,116,56,95,116] { return s.emit(s.emit(o,select(src[0]==105,61,62),[a]),66,[x,ty,[],a]); }
-    if ty[0] == 105 { return s.emit(s.emit(o,64,[a]),66,[x,ty,u,a]); }
-    if ty == [117,105,110,116,49,54,95,116] { return s.emit(s.emit(o,67,[a]),66,[x,ty,u,a]); }
-    if ty[4] == 51 { return s.emit(s.emit(o,63,[a]),66,[x,ty,u,a]); }
-    if src[0] == 105 { return s.emit(s.emit(o,65,[a]),66,[x,ty,both,a]); }
-    return s.emit(o,66,[x,ty,u,a]);
-}
-record Items {src:r.Token,key:r.Token,out:s.Out}
-fn item(o:s.Out,rule:u64,i:u64,x:[byte;up_to 96],d:[byte;up_to 96],key:[byte;up_to 96],v:[byte;up_to 96]) -> (result:s.Out) {
-    if rule == 24 { return s.emit(o,24,[f.comma(i),v]); }
-    if rule == 35 { return s.emit(o,35,[x,key,v]); }
-    if rule == 54 { return s.emit(o,54,[x,s.decimal(i),v]); }
-    return s.emit(o,rule,[x,d,key,v]);
-}
-fn key_name(g:r.Graph,key:r.Token) -> (result:[byte;up_to 96]) {
-    if key.pos == 0 { return []; }
-    return l.word(g,key.val);
-}
-fn items(g:r.Graph,v:l.Layout,rule:u64,x:[byte;up_to 96],d:[byte;up_to 96],src:r.Token,keys:u64,o:s.Out) -> (result:s.Out) {
-    iterate i up_to 1024 carrying z:Items = Items {src:src,key:l.first(g,keys),out:o} {
-        if z.src.pos == 0 { return z.out; }
-        if (rule == 35 || rule == 37 || rule == 40) && z.key.pos == 0 { return s.error(z.out,1100); }
-        let arg:[byte;up_to 96] = s.decimal(l.find(v,z.src.val));
-        let line:s.Out = item(z.out,rule,i,x,d,key_name(g,z.key),arg);
-        next z = Items {src:l.advance(g,z.src),key:l.advance(g,z.key),out:line};
-    }
-    if z.src.pos != 0 { return s.error(z.out,1024); }
-    return z.out;
-}
-fn construct(c:l.Context,v:l.Layout,id:u64,tag:u64,x:[byte;up_to 96],ty:[byte;up_to 96],src:r.Token,o:s.Out) -> (result:s.Out) {
-    let g:r.Graph = c.g;
-    let line:[byte;up_to 96] = s.decimal(o.line);
-    if l.matches(g,tag,[67,97,108,108]) {
-        let call:u64 = l.callee(c.f,l.field(g,id,[102,117,110,99,116,105,111,110]));
-        if call >= c.f.n { return s.error(o,1200); }
-        let start:s.Out = s.emit(o,23,[x,s.decimal(call)]);
-        return s.emit(items(g,v,24,x,[],src,0,start),25,[]);
-    }
-    if l.matches(g,tag,[82,101,99,111,114,100,67,111,110,115,116,114,117,99,116]) { return items(g,v,35,x,[],src,l.field(g,id,[102,105,101,108,100,95,110,97,109,101,115]),s.emit(o,34,[x])); }
-    if l.matches(g,tag,[83,101,113,117,101,110,99,101,67,111,110,115,116,114,117,99,116]) {
-        let n:[byte;up_to 96] = l.integer(g,l.field(g,id,[108,101,110,103,116,104]));
-        let elem:[byte;up_to 96] = l.name(c.types,l.field(g,id,[101,108,101,109,101,110,116,95,116,121,112,101]));
-        if n == [48] {
-            if src.pos != 0 { return s.error(o,1201); }
-            return s.emit(s.emit(o,52,[x,n]),71,[x]);
+fn observe_inst(g: r.Graph, ins: u64, acc: PolicyAcc) -> (result: PolicyAcc) {
+    let ktok: r.Token = l.field_opt(g, ins, [107,105,110,100]);
+    if ktok.pos == 0 { return PolicyAcc { ..acc, unsup: true }; }
+    let k: u64 = ktok.val;
+    let ntag: u64 = l.node_tag(g, k);
+    if ntag == 83 {
+        if l.matches(g, k, [72,111,115,116,67,97,108,108]) { return PolicyAcc { ..acc, host: true }; }
+        if l.matches(g, k, [69,102,102,101,99,116]) { return PolicyAcc { ..acc, eff: true }; }
+        if l.starts_with(g, k, [86,101,99,116,111,114]) || l.starts_with(g, k, [77,97,115,107]) {
+            return PolicyAcc { ..acc, simd: true };
         }
-        let start:s.Out = s.emit(s.emit(o,52,[x,n]),53,[elem,line,n]);
-        return s.emit(items(g,v,54,line,[],src,0,start),55,[x,line]);
+        if l.matches(g, k, [82,117,110,116,105,109,101,67,104,101,99,107]) {
+            return PolicyAcc { ..acc, unsup: true };
+        }
+        return acc;
     }
-    let disc:[byte;up_to 96] = l.integer(g,l.field(g,id,[100,105,115,99,114,105,109,105,110,97,110,116]));
-    let fields:u64 = l.field(g,id,[112,97,121,108,111,97,100,95,102,105,101,108,100,115]);
-    if boxed(ty) {
-        let start:s.Out = s.emit(s.emit(o,38,[ty[0..ty.len-4],line]),39,[line,disc]);
-        return s.emit(items(g,v,40,line,disc,src,fields,start),41,[x,line]);
+    if ntag != 79 { return PolicyAcc { ..acc, unsup: true }; }
+    let pair: r.Token = l.pair(g, k);
+    let tag: u64 = pair.val;
+    let body: u64 = pair.pos;
+    if l.matches(g, tag, [72,111,115,116,67,97,108,108]) { return PolicyAcc { ..acc, host: true }; }
+    if l.matches(g, tag, [69,102,102,101,99,116]) { return PolicyAcc { ..acc, eff: true }; }
+    if l.matches(g, tag, [67,97,108,108]) {
+        let caps: r.Token = l.field_opt(g, body, [114,101,113,117,105,114,101,100,95,99,97,112,97,98,105,108,105,116,105,101,115]);
+        if l.list_len_opt(g, caps) > 0 { return PolicyAcc { ..acc, eff: true }; }
+        return acc;
     }
-    return items(g,v,37,x,disc,src,fields,s.emit(s.emit(o,34,[x]),36,[x,disc]));
+    if l.starts_with(g, tag, [86,101,99,116,111,114]) || l.starts_with(g, tag, [77,97,115,107]) {
+        return PolicyAcc { ..acc, simd: true };
+    }
+    if l.matches(g, tag, [82,117,110,116,105,109,101,67,104,101,99,107]) {
+        return PolicyAcc { ..acc, unsup: true };
+    }
+    if l.matches(g, tag, [70,108,111,97,116,73,110,116,114,105,110,115,105,99]) {
+        if !is_known_float_intrinsic(g, body) { return PolicyAcc { ..acc, unsup: true }; }
+    }
+    return acc;
 }
-fn eval(c:l.Context,v:l.Layout,ins:u64,o:s.Out) -> (result:s.Out) {
-    let g:r.Graph = c.g;
-    let k:u64 = l.field(g,ins,[107,105,110,100]);
-    let dst:u64 = l.first(g,l.field(g,ins,[111,117,116,112,117,116,115])).val;
-    let x:[byte;up_to 96] = s.decimal(l.find(v,l.field(g,dst,[105,100,101,110,116,105,116,121])));
-    let src:r.Token = l.first(g,l.field(g,ins,[105,110,112,117,116,115]));
-    let slot:u64 = l.find(v,src.val);
-    let a:[byte;up_to 96] = s.decimal(slot);
-    if l.matches(g,k,[66,111,111,108,101,97,110,78,111,116]) { return s.emit(o,28,[x,a]); }
-    let pair:r.Token = l.pair(g,k);
-    let tag:u64 = pair.val;
-    let id:u64 = pair.pos;
-    let ty:[byte;up_to 96] = l.name(c.types,l.field(g,dst,[116,121]));
-    if l.matches(g,tag,[67,97,108,108]) || l.matches(g,tag,[82,101,99,111,114,100,67,111,110,115,116,114,117,99,116]) || l.matches(g,tag,[83,101,113,117,101,110,99,101,67,111,110,115,116,114,117,99,116]) || l.matches(g,tag,[70,105,110,105,116,101,67,111,110,115,116,114,117,99,116]) { return construct(c,v,id,tag,x,ty,src,o); }
-    if l.matches(g,tag,[82,101,99,111,114,100,80,114,111,106,101,99,116]) { return s.emit(o,26,[x,a,l.word(g,l.field(g,id,[102,105,101,108,100]))]); }
-    if l.matches(g,tag,[83,101,113,117,101,110,99,101,76,101,110,103,116,104]) { return s.emit(o,27,[x,a]); }
-    if l.matches(g,tag,[67,111,110,115,116,97,110,116]) {
-        let num:[byte;up_to 96] = l.integer(g,l.field(g,id,[118,97,108,117,101]));
-        let signed:[byte;up_to 96] = [76,76];
-        let unsigned:[byte;up_to 96] = [85,76,76];
-        if ty[0] == 98 { return s.emit(o,31,[x,num]); }
-        return s.emit(o,32,[x,ty,num,select(ty[0]==105,signed,unsigned)]);
+record PolWalk { t: r.Token, acc: PolicyAcc }
+fn policy_block(g: r.Graph, blk: u64, acc: PolicyAcc) -> (result: PolicyAcc) {
+    let itok: r.Token = l.field_opt(g, blk, [105,110,115,116,114,117,99,116,105,111,110,115]);
+    if itok.pos == 0 { return acc; }
+    iterate i up_to 1024 carrying st: PolWalk = PolWalk { t: l.first_node(g, itok.val), acc: acc } {
+        if st.t.pos == 0 { return st.acc; }
+        next st = PolWalk { t: l.advance(g, st.t), acc: observe_inst(g, st.t.val, st.acc) };
     }
-    let source:[byte;up_to 96] = l.name(c.types,l.slot(v,slot).ty);
-    if l.matches(g,tag,[67,111,110,118,101,114,116]) { return convert(o,x,a,ty,source); }
-    if l.matches(g,tag,[70,105,110,105,116,101,73,115,86,97,114,105,97,110,116]) || l.matches(g,tag,[70,105,110,105,116,101,80,97,121,108,111,97,100,80,114,111,106,101,99,116]) {
-        let disc:[byte;up_to 96] = l.integer(g,l.field(g,id,[100,105,115,99,114,105,109,105,110,97,110,116]));
-        let ptr:bool = boxed(source);
-        if l.matches(g,tag,[70,105,110,105,116,101,73,115,86,97,114,105,97,110,116]) { return s.emit(o,select(ptr,43,42),[x,a,disc]); }
-        let arrow:[byte;up_to 96] = [45,62];
-        let dot:[byte;up_to 96] = [46];
-        let check:s.Out = s.emit(o,select(ptr,45,44),[a,disc]);
-        return s.emit(check,46,[x,a,select(ptr,arrow,dot),disc,l.word(g,l.field(g,id,[102,105,101,108,100]))]);
+    return st.acc;
+}
+fn policy_fn(g: r.Graph, fn_node: u64, acc: PolicyAcc) -> (result: PolicyAcc) {
+    let btok: r.Token = l.field_opt(g, fn_node, [98,108,111,99,107,115]);
+    if btok.pos == 0 { return acc; }
+    iterate i up_to 1024 carrying st: PolWalk = PolWalk { t: l.first_node(g, btok.val), acc: acc } {
+        if st.t.pos == 0 { return st.acc; }
+        next st = PolWalk { t: l.advance(g, st.t), acc: policy_block(g, st.t.val, st.acc) };
     }
-    let arg:r.Token = l.advance(g,src);
-    let b:[byte;up_to 96] = s.decimal(l.find(v,arg.val));
-    if l.matches(g,tag,[66,121,116,101,83,101,113,117,101,110,99,101,67,111,109,112,97,114,101]) {
-        let cmp:[byte;up_to 96] = op(g,predicate(g,id,tag));
-        let head:s.Out = s.emit(o,68,[a,b]);
-        let tail:s.Out = s.emit(head,69,[a,b]);
-        return s.emit(tail,70,[x,cmp,a,b]);
+    return st.acc;
+}
+fn check_policy_acc(g: r.Graph, fns: l.Functions) -> (result: PolicyAcc) {
+    let init: PolicyAcc = PolicyAcc { host: false, eff: false, simd: false, unsup: false };
+    iterate p up_to 4 carrying outer: PolicyAcc = init {
+        iterate i up_to 1024 carrying cur: PolicyAcc = outer {
+            let idx: u64 = p * 1024 + i;
+            if idx >= fns.n { return cur; }
+            next cur = policy_fn(g, fns.nodes[idx], cur);
+        }
+        next outer = cur;
     }
-    if l.matches(g,tag,[66,111,111,108,101,97,110,79,112]) || l.matches(g,tag,[73,110,116,101,103,101,114,67,111,109,112,97,114,101]) || l.matches(g,tag,[66,121,116,101,67,111,109,112,97,114,101]) || l.matches(g,tag,[66,111,111,108,101,97,110,67,111,109,112,97,114,101]) {
-        let symbol:u64 = predicate(g,id,tag);
-        return s.emit(o,29,[x,a,op(g,symbol),b]);
+    return outer;
+}
+fn check_policy(g: r.Graph, fns: l.Functions) -> (result: u64) {
+    let outer: PolicyAcc = check_policy_acc(g, fns);
+    let req: policy.C11LoweringRequest = policy.C11LoweringRequest {
+        uses_host_call: outer.host, uses_effects: outer.eff, uses_simd: outer.simd,
+        uses_unsupported_op: outer.unsup, max_observed_sequence_cap: 0, max_integer_bits: 0
+    };
+    let code: u64 = policy.c11_decision_code(policy.evaluate_c11_admission(req));
+    if code == 0 { return 0; }
+    return 2000 + code;
+}
+
+fn boxed(ty: [byte; up_to 96]) -> (result: bool) {
+    if ty.len < 4 { return false; }
+    return ty[ty.len - 4..ty.len] == [95,112,116,114];
+}
+fn var_name(slot: u64) -> (result: [byte; up_to 128]) {
+    let d: [byte; up_to 96] = s.decimal(slot);
+    let blank: [byte; 128] = [0; 128];
+    let b0: [byte; 128] = replace(replace(blank, 0, 118 as byte), 1, 95 as byte);
+    let b1: [byte; 128] = copy_span(b0, 2, d, 0, d.len);
+    return b1[0..2 + d.len];
+}
+fn to_128(v: [byte; up_to 96]) -> (result: [byte; up_to 128]) {
+    let blank: [byte; 128] = [0; 128];
+    let b: [byte; 128] = copy_span(blank, 0, v, 0, v.len);
+    return b[0..v.len];
+}
+fn to_256(v: [byte; up_to 128]) -> (result: [byte; up_to 256]) {
+    let blank: [byte; 256] = [0; 256];
+    let b: [byte; 256] = copy_span(blank, 0, v, 0, v.len);
+    return b[0..v.len];
+}
+fn to_32(v: [byte; up_to 96]) -> (result: [byte; up_to 32]) {
+    if v.len > 32 { return []; }
+    let blank: [byte; 32] = [0; 32];
+    let b: [byte; 32] = copy_span(blank, 0, v, 0, v.len);
+    return b[0..v.len];
+}
+fn to_12(v: [byte; up_to 96]) -> (result: [byte; up_to 12]) {
+    if v.len > 12 { return []; }
+    let blank: [byte; 12] = [0; 12];
+    let b: [byte; 12] = copy_span(blank, 0, v, 0, v.len);
+    return b[0..v.len];
+}
+fn to_24(v: [byte; up_to 96]) -> (result: [byte; up_to 24]) {
+    if v.len > 24 { return []; }
+    let blank: [byte; 24] = [0; 24];
+    let b: [byte; 24] = copy_span(blank, 0, v, 0, v.len);
+    return b[0..v.len];
+}
+fn lower_ascii_12(v: [byte; up_to 96]) -> (result: [byte; up_to 12]) {
+    if v.len > 12 { return []; }
+    iterate i over v carrying buf: [byte; 12] = [0; 12] {
+        let ch: byte = v[i];
+        let lo: byte = select(ch >= 65 && ch <= 90, ((ch as u64) + 32) as byte, ch);
+        next buf = replace(buf, i, lo);
     }
-    if l.matches(g,tag,[73,110,116,101,103,101,114]) {
-        let mode:[byte;up_to 96] = l.word(g,l.field(g,id,[105,110,116,101,110,116]));
-        let operator:[byte;up_to 96] = l.word(g,l.field(g,id,[111,112,101,114,97,116,111,114]));
-        return s.emit(o,33,[x,ty,ty[0..1],mode,operator,a,b]);
+    return buf[0..v.len];
+}
+
+// Render a (possibly multi-line) statement template via c11_render.v1.
+record LineScan { out: s.Out, start: u64 }
+fn render_one(o: s.Out, line: [byte; up_to 1024], indent: bool,
+              out_v: [byte; up_to 128], ty: [byte; up_to 128],
+              a: [byte; up_to 128], b: [byte; up_to 128]) -> (result: s.Out) {
+    let row: render.Statement = render.Statement {
+        spans: [], bindings: [], items: [], moves: [], part: 0,
+        text: line, indent: indent, out: out_v, ty: ty, a: a, b: b
+    };
+    let rendered: [byte; up_to 2048] = render.render(row);
+    if rendered.len == 0 { return s.error(o, 1510); }
+    return s.emit_raw(o, rendered);
+}
+fn step_render_line(st: LineScan, tmpl: [byte; up_to 1024], i: u64, indent: bool,
+                    out_v: [byte; up_to 128], ty: [byte; up_to 128],
+                    a: [byte; up_to 128], b: [byte; up_to 128]) -> (result: LineScan) {
+    if tmpl[i] != 10 { return st; }
+    return LineScan { out: render_one(st.out, tmpl[st.start..i], indent, out_v, ty, a, b), start: i + 1 };
+}
+fn render_lines(o: s.Out, tmpl: [byte; up_to 1024], indent: bool,
+                out_v: [byte; up_to 128], ty: [byte; up_to 128],
+                a: [byte; up_to 128], b: [byte; up_to 128]) -> (result: s.Out) {
+    if tmpl.len == 0 { return s.error(o, 1511); }
+    iterate i over tmpl carrying st: LineScan = LineScan { out: o, start: 0 } {
+        if st.out.error != 0 { return st.out; }
+        next st = step_render_line(st, tmpl, i, indent, out_v, ty, a, b);
     }
-    if l.matches(g,tag,[83,101,113,117,101,110,99,101,80,114,111,106,101,99,116]) { return s.emit(s.emit(o,47,[b,a]),48,[x,a,b]); }
-    let d:[byte;up_to 96] = s.decimal(l.find(v,l.advance(g,arg).val));
-    if l.matches(g,tag,[83,101,108,101,99,116]) { return s.emit(o,30,[x,a,b,d]); }
-    if l.matches(g,tag,[86,105,101,119,67,111,110,115,116,114,117,99,116]) {
-        let cap:[byte;up_to 96] = l.integer(g,l.pair(g,l.field(g,id,[118,105,101,119,95,98,111,117,110,100])).pos);
-        let guard:s.Out = s.emit(o,49,[b,d,a,cap]);
-        return s.emit(s.emit(guard,50,[x,d,b]),51,[x,a,b]);
+    if st.out.error != 0 { return st.out; }
+    if st.start < tmpl.len {
+        return render_one(st.out, tmpl[st.start..tmpl.len], indent, out_v, ty, a, b);
     }
-    if l.matches(g,tag,[83,101,113,117,101,110,99,101,82,101,112,108,97,99,101]) {
-        let line:[byte;up_to 96] = s.decimal(o.line);
-        let cap:[byte;up_to 96] = l.integer(g,l.pair(g,l.field(g,id,[98,111,117,110,100])).pos);
-        let elem:[byte;up_to 96] = l.name(c.types,l.field(g,id,[101,108,101,109,101,110,116,95,116,121,112,101]));
-        let guard:s.Out = s.emit(o,56,[b,a,cap]);
-        let alloc:s.Out = s.emit(guard,57,[elem,line,a]);
-        let copy:s.Out = s.emit(alloc,58,[elem,line,a]);
-        return s.emit(s.emit(copy,59,[line,b,d]),60,[x,a,line]);
+    return st.out;
+}
+
+// Type inspection helpers for Convert, ByteSequenceCompare, and FloatConstant.
+fn conv_class(g: r.Graph, ty_node: u64) -> (result: u64) {
+    if l.matches(g, ty_node, [98,121,116,101]) || l.matches(g, ty_node, [66,121,116,101]) { return 1; }
+    if l.node_tag(g, ty_node) != 79 { return 0; }
+    let p: r.Token = l.pair(g, ty_node);
+    if l.matches(g, p.val, [102,108,111,97,116]) { return 4; }
+    if l.matches(g, p.val, [105,110,116,101,103,101,114]) {
+        let sign: r.Token = l.field_opt(g, p.pos, [115,105,103,110,101,100]);
+        if sign.pos == 0 { return 0; }
+        return select(l.bool_val(g, sign.val), 3, 2);
     }
-    return s.error(o,10000000+k);
+    return 0;
+}
+fn conv_bits(g: r.Graph, ty_node: u64, cls: u64) -> (result: u64) {
+    if cls != 2 && cls != 3 { return 8; }
+    let p: r.Token = l.pair(g, ty_node);
+    let btok: r.Token = l.field_opt(g, p.pos, [98,105,116,115]);
+    if btok.pos == 0 { return 0; }
+    let iv: l.IntVal = l.parse_int(g, btok.val);
+    if !iv.ok || iv.neg { return 0; }
+    return iv.mag;
+}
+fn is_byte_sequence(g: r.Graph, ty_node: u64) -> (result: bool) {
+    if l.node_tag(g, ty_node) != 79 { return false; }
+    let p: r.Token = l.pair(g, ty_node);
+    if !l.matches(g, p.val, [115,101,113,117,101,110,99,101]) { return false; }
+    let etok: r.Token = l.field_opt(g, p.pos, [101,108,101,109,101,110,116]);
+    if etok.pos == 0 { return false; }
+    return l.matches(g, etok.val, [98,121,116,101]) || l.matches(g, etok.val, [66,121,116,101]);
+}
+fn seq_elem_node(g: r.Graph, ty_node: u64) -> (result: r.Token) {
+    if l.node_tag(g, ty_node) != 79 { return r.Token { val: 0, pos: 0 }; }
+    let p: r.Token = l.pair(g, ty_node);
+    if !l.matches(g, p.val, [115,101,113,117,101,110,99,101]) { return r.Token { val: 0, pos: 0 }; }
+    return l.field_opt(g, p.pos, [101,108,101,109,101,110,116]);
+}
+
+// Constant and FloatConstant (including f32 IEEE memcpy bit-cast and INT64_MIN).
+fn emit_float32_const(o: s.Out, out_v: [byte; up_to 128], mag: u64) -> (result: s.Out) {
+    if mag > 4294967295 { return s.error(o, 1520); }
+    let ln: [byte; up_to 128] = to_128(s.decimal(o.line));
+    let bits_s: [byte; up_to 128] = to_128(s.decimal(mag));
+    let spans: [render.Span; up_to 16] = [
+        render.Span { key: [111,117,116], text: to_256(out_v) },
+        render.Span { key: [108,105,110,101], text: to_256(ln) },
+        render.Span { key: [98,105,116,115], text: to_256(bits_s) }
+    ];
+    //     {{ uint32_t _fb_{line} = (uint32_t){bits}U; float _fv_{line} = 0.0f; memcpy(&_fv_{line}, &_fb_{line}, sizeof(_fv_{line})); if (!isfinite(_fv_{line})) mncs_trap("non-finite float constant"); {out} = _fv_{line}; }}
+    let text: [byte; up_to 1024] = [
+        32,32,32,32,123,123,32,117,105,110,116,51,50,95,116,32,95,102,98,95,123,108,105,110,101,125,32,61,32,40,117,105,110,116,51,50,95,116,41,123,98,105,116,115,125,85,59,32,
+        102,108,111,97,116,32,95,102,118,95,123,108,105,110,101,125,32,61,32,48,46,48,102,59,32,
+        109,101,109,99,112,121,40,38,95,102,118,95,123,108,105,110,101,125,44,32,38,95,102,98,95,123,108,105,110,101,125,44,32,115,105,122,101,111,102,40,95,102,118,95,123,108,105,110,101,125,41,41,59,32,
+        105,102,32,40,33,105,115,102,105,110,105,116,101,40,95,102,118,95,123,108,105,110,101,125,41,41,32,109,110,99,115,95,116,114,97,112,40,34,110,111,110,45,102,105,110,105,116,101,32,102,108,111,97,116,32,99,111,110,115,116,97,110,116,34,41,59,32,
+        123,111,117,116,125,32,61,32,95,102,118,95,123,108,105,110,101,125,59,32,125,125
+    ];
+    let row: render.Statement = render.Statement {
+        spans: [], bindings: spans, items: [], moves: [], part: 7,
+        text: text, indent: false, out: [], ty: [], a: [], b: []
+    };
+    let rendered: [byte; up_to 2048] = render.render(row);
+    if rendered.len == 0 { return s.error(o, 1521); }
+    return s.emit_raw(o, rendered);
+}
+fn emit_constant(g: r.Graph, id: u64, floating: bool, out_v: [byte; up_to 128],
+                 out_ct: [byte; up_to 96], o: s.Out) -> (result: s.Out) {
+    let key: [byte; up_to 32] = select(floating, [98,105,116,115], [118,97,108,117,101]);
+    let vtok: r.Token = l.field_opt(g, id, key);
+    if vtok.pos == 0 { return s.error(o, 1522); }
+    let iv: l.IntVal = l.parse_int(g, vtok.val);
+    if !iv.ok { return s.error(o, 1523); }
+    if floating {
+        if iv.neg { return s.error(o, 1524); }
+        if out_ct == [102,108,111,97,116] { return emit_float32_const(o, out_v, iv.mag); }
+        if out_ct != [100,111,117,98,108,101] { return s.error(o, 1525); }
+    }
+    let cst: c11_const.Constant = c11_const.emit(to_32(out_ct), iv.mag, iv.neg, floating);
+    if cst.text.len == 0 { return s.error(o, 1526); }
+    return render_lines(o, cst.text, false, out_v, to_128(out_ct), [], []);
+}
+
+fn intent_tag_node(g: r.Graph, node: u64) -> (result: u64) {
+    if l.node_tag(g, node) == 79 { return l.pair(g, node).val; }
+    return node;
+}
+fn emit_integer(c: l.Context, id: u64, inp_n: u64, out_n: u64,
+                out_v: [byte; up_to 128], out_ct: [byte; up_to 96],
+                va: [byte; up_to 128], vb: [byte; up_to 128], o: s.Out) -> (result: s.Out) {
+    if inp_n != 2 || out_n != 1 { return s.error(o, 1530); }
+    let g: r.Graph = c.g;
+    let otok: r.Token = l.field_opt(g, id, [111,112,101,114,97,110,100,95,116,121,112,101]);
+    let itok: r.Token = l.field_opt(g, id, [105,110,116,101,110,116]);
+    let optok: r.Token = l.field_opt(g, id, [111,112,101,114,97,116,111,114]);
+    if otok.pos == 0 || itok.pos == 0 || optok.pos == 0 { return s.error(o, 1531); }
+    let btok: r.Token = l.field_opt(g, otok.val, [98,105,116,115]);
+    let stok: r.Token = l.field_opt(g, otok.val, [115,105,103,110,101,100]);
+    if btok.pos == 0 || stok.pos == 0 { return s.error(o, 1532); }
+    let bits: l.IntVal = l.parse_int(g, btok.val);
+    if !bits.ok || bits.neg || bits.mag == 0 || bits.mag > 64 { return s.error(o, 1533); }
+    let signed: bool = l.bool_val(g, stok.val);
+    let intent_node: u64 = intent_tag_node(g, itok.val);
+    let intent_b: [byte; up_to 12] = lower_ascii_12(l.word(g, intent_node));
+    let op_b: [byte; up_to 12] = to_12(l.word(g, optok.val));
+    let stmt: [byte; up_to 1024] = c11_int.emit(op_b, intent_b, bits.mag, signed, c.direct_checked_add, c.frozen);
+    if stmt.len == 0 { return s.error(o, 1534); }
+    return render_lines(o, stmt, false, out_v, to_128(out_ct), va, vb);
+}
+
+fn emit_convert(c: l.Context, id: u64, inp_n: u64, out_n: u64,
+                out_v: [byte; up_to 128], out_ct: [byte; up_to 96],
+                va: [byte; up_to 128], o: s.Out) -> (result: s.Out) {
+    if inp_n != 1 || out_n != 1 { return s.error(o, 1540); }
+    let g: r.Graph = c.g;
+    let ftok: r.Token = l.field_opt(g, id, [102,114,111,109]);
+    let ttok: r.Token = l.field_opt(g, id, [116,111]);
+    if ftok.pos == 0 || ttok.pos == 0 { return s.error(o, 1541); }
+    let src_cls: u64 = conv_class(g, ftok.val);
+    let dst_cls: u64 = conv_class(g, ttok.val);
+    let bits: u64 = conv_bits(g, ttok.val, dst_cls);
+    if dst_cls == 4 && out_ct == [102,108,111,97,116] {
+        // {out} = (float){x};
+        return render_lines(o, [123,111,117,116,125,32,61,32,40,102,108,111,97,116,41,123,120,125,59], true, out_v, to_128(out_ct), va, []);
+    }
+    let tmpl: [byte; up_to 1024] = c11_scalar.emit(
+        [67,111,110,118,101,114,116], [], 1, 1, false, false, src_cls, dst_cls, bits, c.frozen);
+    if tmpl.len == 0 { return s.error(o, 1542); }
+    return render_lines(o, tmpl, true, out_v, to_128(out_ct), va, []);
+}
+
+fn scalar_field_key(g: r.Graph, tag: u64) -> (result: [byte; up_to 32]) {
+    if l.matches(g, tag, [73,110,116,101,103,101,114,67,111,109,112,97,114,101]) ||
+       l.matches(g, tag, [66,121,116,101,67,111,109,112,97,114,101]) ||
+       l.matches(g, tag, [66,111,111,108,101,97,110,67,111,109,112,97,114,101]) ||
+       l.matches(g, tag, [70,108,111,97,116,67,111,109,112,97,114,101]) ||
+       l.matches(g, tag, [66,121,116,101,83,101,113,117,101,110,99,101,67,111,109,112,97,114,101]) {
+        return [112,114,101,100,105,99,97,116,101];
+    }
+    if l.matches(g, tag, [66,121,116,101,66,105,116,119,105,115,101]) ||
+       l.matches(g, tag, [66,121,116,101,83,104,105,102,116]) ||
+       l.matches(g, tag, [66,111,111,108,101,97,110,79,112]) ||
+       l.matches(g, tag, [70,108,111,97,116]) {
+        return [111,112,101,114,97,116,111,114];
+    }
+    if l.matches(g, tag, [70,108,111,97,116,73,110,116,114,105,110,115,105,99]) {
+        return [102,117,110,99,116,105,111,110];
+    }
+    return [];
+}
+fn is_scalar_tag(g: r.Graph, tag: u64) -> (result: bool) {
+    return scalar_field_key(g, tag).len > 0;
+}
+fn emit_scalar(c: l.Context, v: l.Layout, tag: u64, id: u64, inp_n: u64, out_n: u64,
+               s0: u64, s1: u64, out_v: [byte; up_to 128], out_ct: [byte; up_to 96],
+               va: [byte; up_to 128], vb: [byte; up_to 128], o: s.Out) -> (result: s.Out) {
+    let g: r.Graph = c.g;
+    let fkey: [byte; up_to 32] = scalar_field_key(g, tag);
+    let ntok: r.Token = l.field_opt(g, id, fkey);
+    if ntok.pos == 0 { return s.error(o, 1550); }
+    let op_name: [byte; up_to 12] = to_12(l.word(g, ntok.val));
+    let tag_b: [byte; up_to 24] = to_24(l.word(g, tag));
+    let is_bseq: bool = l.matches(g, tag, [66,121,116,101,83,101,113,117,101,110,99,101,67,111,109,112,97,114,101]);
+    let byte_in: bool = !is_bseq || (inp_n == 2 && s0 < 8192 && s1 < 8192 &&
+        is_byte_sequence(g, l.slot(v, s0).ty) && is_byte_sequence(g, l.slot(v, s1).ty));
+    let bool_out: bool = out_ct == [98,111,111,108];
+    let tmpl: [byte; up_to 1024] = c11_scalar.emit(tag_b, op_name, inp_n, out_n, byte_in, bool_out, 0, 0, 0, c.frozen);
+    if tmpl.len == 0 { return s.error(o, 1551); }
+    return render_lines(o, tmpl, true, out_v, to_128(out_ct), va, vb);
+}
+
+// Aggregate / memory / call rendering via c11_rule + c11_bind + c11_render.
+fn parts_to_spans(line: c11_bind.Line) -> (result: [render.Span; up_to 32]) {
+    let empty: render.Span = render.Span { key: [], text: [] };
+    iterate i up_to 32 carrying arr: [render.Span; 32] = [empty; 32] {
+        if i >= line.parts.len { return arr[0..i]; }
+        let p: c11_bind.Part = line.parts[i];
+        next arr = replace(arr, i, render.Span { key: p.key, text: p.text });
+    }
+    return arr;
+}
+fn line_stream_kind(line: c11_bind.Line) -> (result: u64) {
+    // 0 none, 1 args, 2 field
+    let args_k: [byte; up_to 16] = [97,114,103,115];
+    let field_k: [byte; up_to 16] = [102,105,101,108,100];
+    iterate i over line.parts carrying k: u64 = 0 {
+        if line.parts[i].key == args_k { return 1; }
+        if line.parts[i].key == field_k { return 2; }
+        next k = k;
+    }
+    return k;
+}
+record BindTable { rows: [render.Span; 16], n: u64 }
+fn bt_new() -> (result: BindTable) {
+    let e: render.Span = render.Span { key: [], text: [] };
+    return BindTable { rows: [e; 16], n: 0 };
+}
+fn bt_put(bt: BindTable, key: [byte; up_to 16], text: [byte; up_to 256]) -> (result: BindTable) {
+    if bt.n >= 16 { return bt; }
+    return BindTable { rows: replace(bt.rows, bt.n, render.Span { key: key, text: text }), n: bt.n + 1 };
+}
+fn render_plan_simple(o: s.Out, line: c11_bind.Line, bt: BindTable,
+                      items: [[byte; up_to 128]; up_to 8], part: u64) -> (result: s.Out) {
+    let row: render.Statement = render.Statement {
+        spans: parts_to_spans(line), bindings: bt.rows[0..bt.n], items: items, moves: [],
+        part: part, text: [], indent: false, out: [], ty: [], a: [], b: []
+    };
+    let rendered: [byte; up_to 2048] = render.render(row);
+    if rendered.len == 0 { return s.error(o, 1560); }
+    if part == 4 || part == 5 {
+        return s.emit_raw_part(o, rendered[0..rendered.len - 1]);
+    }
+    return s.emit_raw(o, rendered);
+}
+record ArgChunk { items: [[byte; up_to 128]; 8], count: u64, t: r.Token, ok: bool }
+fn read_arg_chunk(g: r.Graph, v: l.Layout, tok: r.Token) -> (result: ArgChunk) {
+    let nil: [byte; up_to 128] = [];
+    iterate j up_to 8 carrying st: ArgChunk = ArgChunk { items: [nil; 8], count: 0, t: tok, ok: true } {
+        if st.t.pos == 0 || !st.ok { return st; }
+        let slot: u64 = l.find(v, st.t.val);
+        if slot >= 8192 { return ArgChunk { ..st, ok: false }; }
+        next st = ArgChunk {
+            items: replace(st.items, j, var_name(slot)),
+            count: j + 1, t: l.advance(g, st.t), ok: true
+        };
+    }
+    return st;
+}
+record StreamArgs { out: s.Out, t: r.Token }
+fn render_call_line(g: r.Graph, v: l.Layout, o: s.Out, line: c11_bind.Line,
+                    bt: BindTable, src: r.Token, inp_n: u64) -> (result: s.Out) {
+    if inp_n <= 8 {
+        let ch: ArgChunk = read_arg_chunk(g, v, src);
+        if !ch.ok { return s.error(o, 1561); }
+        return render_plan_simple(o, line, bt, ch.items[0..ch.count], 3);
+    }
+    iterate k up_to 128 carrying st: StreamArgs = StreamArgs { out: o, t: src } {
+        if st.out.error != 0 || st.t.pos == 0 { return st.out; }
+        let ch: ArgChunk = read_arg_chunk(g, v, st.t);
+        if !ch.ok { return s.error(st.out, 1562); }
+        let is_first: bool = k == 0;
+        let is_last: bool = ch.t.pos == 0;
+        let part: u64 = select(is_first, 4, select(is_last, 6, 5));
+        next st = StreamArgs { out: render_plan_simple(st.out, line, bt, ch.items[0..ch.count], part), t: ch.t };
+    }
+    return st.out;
+}
+fn render_plan_line(g: r.Graph, v: l.Layout, o: s.Out, line: c11_bind.Line,
+                    bt: BindTable, src: r.Token, inp_n: u64, field_b: [byte; up_to 128]) -> (result: s.Out) {
+    if !line.valid { return s.error(o, 1563); }
+    if line.parts.len == 0 { return o; }
+    let sk: u64 = line_stream_kind(line);
+    if sk == 1 { return render_call_line(g, v, o, line, bt, src, inp_n); }
+    if sk == 2 { return render_plan_simple(o, line, bt, [field_b], 3); }
+    return render_plan_simple(o, line, bt, [], 3);
+}
+record InpSlots { arr: [u64; 5], n: u64, ok: bool }
+record InpScan { acc: InpSlots, t: r.Token }
+fn collect_first5(g: r.Graph, v: l.Layout, src: r.Token) -> (result: InpSlots) {
+    let init: InpSlots = InpSlots { arr: [0; 5], n: 0, ok: true };
+    iterate i up_to 5 carrying st: InpScan = InpScan { acc: init, t: src } {
+        if st.t.pos == 0 { return st.acc; }
+        let slot: u64 = l.find(v, st.t.val);
+        if slot >= 8192 { return InpSlots { ..st.acc, ok: false }; }
+        next st = InpScan {
+            acc: InpSlots { arr: replace(st.acc.arr, i, slot), n: i + 1, ok: true },
+            t: l.advance(g, st.t)
+        };
+    }
+    return st.acc;
+}
+fn first_opt(g: r.Graph, tok: r.Token) -> (result: r.Token) {
+    if tok.pos == 0 { return r.Token { val: 0, pos: 0 }; }
+    return l.first_node(g, tok.val);
+}
+fn field_word_opt(g: r.Graph, has_fields: bool, tok: r.Token) -> (result: [byte; up_to 128]) {
+    if !has_fields || tok.pos == 0 { return []; }
+    return to_128(l.word(g, tok.val));
+}
+fn struct_binding(bt: BindTable, active: bool, out_ct: [byte; up_to 96]) -> (result: BindTable) {
+    if !active || out_ct.len < 5 { return bt; }
+    return bt_put(bt, [115,116,114,117,99,116,117,114,101], to_256(to_128(out_ct[0..out_ct.len - 4])));
+}
+record ItemLoop { out: s.Out, src: r.Token, key: r.Token }
+fn emit_items(g: r.Graph, v: l.Layout, o: s.Out, item_line: c11_bind.Line,
+              bt: BindTable, src: r.Token, has_fields: bool, ftok: r.Token) -> (result: s.Out) {
+    if item_line.parts.len == 0 { return o; }
+    let fk0: r.Token = select(has_fields, first_opt(g, ftok), r.Token { val: 0, pos: 0 });
+    iterate i up_to 1024 carrying st: ItemLoop = ItemLoop { out: o, src: src, key: fk0 } {
+        if st.out.error != 0 || st.src.pos == 0 { return st.out; }
+        let slot: u64 = l.find(v, st.src.val);
+        if slot >= 8192 { return s.error(st.out, 1564); }
+        let b1: BindTable = bt_put(bt, [105,100,120], to_256(to_128(s.decimal(i))));
+        let b2: BindTable = bt_put(b1, [118,97,108,117,101], to_256(var_name(slot)));
+        let fb: [byte; up_to 128] = field_word_opt(g, has_fields, st.key);
+        let next_o: s.Out = render_plan_line(g, v, st.out, item_line, b2, st.src, 0, fb);
+        next st = ItemLoop { out: next_o, src: l.advance(g, st.src), key: select(has_fields, l.advance(g, st.key), st.key) };
+    }
+    return st.out;
+}
+fn to_32_tag(v: [byte; up_to 96]) -> (result: [byte; up_to 32]) {
+    if v.len > 32 { return []; }
+    let blank: [byte; 32] = [0; 32];
+    let b: [byte; 32] = copy_span(blank, 0, v, 0, v.len);
+    return b[0..v.len];
+}
+fn to_32_from_16(v: [byte; up_to 16]) -> (result: [byte; up_to 32]) {
+    let blank: [byte; 32] = [0; 32];
+    let b: [byte; 32] = copy_span(blank, 0, v, 0, v.len);
+    return b[0..v.len];
+}
+fn find_plan_by_tag(plans: [c11_bind.Plan; 22], tag_b: [byte; up_to 32]) -> (result: u64) {
+    iterate i up_to 22 carrying miss: u64 = 22 {
+        if plans[i].tag == tag_b { return i; }
+        next miss = miss;
+    }
+    return miss;
+}
+fn emit_aggregate(c: l.Context, v: l.Layout, tag: u64, id: u64,
+                  src: r.Token, inp_n: u64, discard: bool,
+                  out_v: [byte; up_to 128], out_ty_node: u64, out_ct: [byte; up_to 96],
+                  o: s.Out) -> (result: s.Out) {
+    let g: r.Graph = c.g;
+    let tag_b: [byte; up_to 32] = to_32_tag(l.word(g, tag));
+    let plans: [c11_bind.Plan; 22] = c11_bind.catalogue();
+    let probe: u64 = find_plan_by_tag(plans, tag_b);
+    if probe >= 22 { return s.error(o, 1570); }
+    let p0: c11_bind.Plan = plans[probe];
+    let fkey_present: bool = p0.fields.len > 0;
+    let ftok: r.Token = select(fkey_present, l.field_opt(g, id, to_32_from_16(p0.fields)), r.Token { val: 0, pos: 0 });
+    if fkey_present && !p0.optional_fields && ftok.pos == 0 { return s.error(o, 1571); }
+    let declared_f: u64 = select(fkey_present, l.list_len_opt(g, ftok), inp_n);
+    let len_tok: r.Token = select(p0.length, l.field_opt(g, id, [108,101,110,103,116,104]), r.Token { val: 0, pos: 0 });
+    let len_val: l.IntVal = select(p0.length && len_tok.pos != 0, l.parse_int(g, len_tok.val), l.IntVal { mag: declared_f, neg: false, ok: !p0.length });
+    if !len_val.ok || len_val.neg { return s.error(o, 1572); }
+    let declared: u64 = select(p0.length, len_val.mag, declared_f);
+    let f5: InpSlots = collect_first5(g, v, src);
+    if !f5.ok { return s.error(o, 1573); }
+    let in0_ct: [byte; up_to 96] = select(f5.n > 0, l.name(c.types, l.slot(v, f5.arr[0]).ty), []);
+    let is_boxed: bool = (p0.boxed == 2 && !discard && boxed(out_ct)) ||
+                         (p0.boxed == 1 && f5.n > 0 && boxed(in0_ct));
+    let ridx: u64 = c11_rule.choose(tag_b, inp_n, declared, is_boxed, false, discard, c.frozen);
+    if ridx >= 22 { return s.error(o, 1600 + ridx); }
+    let plan: c11_bind.Plan = plans[ridx];
+
+    let b0: BindTable = select(!discard, bt_put(bt_new(), [111,117,116], to_256(out_v)), bt_new());
+    let b1: BindTable = bt_put(b0, [108,105,110,101], to_256(to_128(s.decimal(o.line))));
+    let b2: BindTable = select(plan.length, bt_put(b1, [108,101,110,103,116,104], to_256(to_128(s.decimal(declared)))), b1);
+    let b3: BindTable = add_call_binding(c, id, plan.call, b2);
+    if plan.call && b3.n == b2.n { return s.error(o, 1574); }
+    let b4: BindTable = add_disc_binding(g, id, plan.disc, b3);
+    if plan.disc && b4.n == b3.n { return s.error(o, 1575); }
+    let b5: BindTable = struct_binding(b4, plan.boxed == 2 && is_boxed, out_ct);
+    let b6: BindTable = add_cap_binding(g, id, plan.capacity, plan.raw_capacity, b5);
+    if plan.capacity.len > 0 && b6.n == b5.n { return s.error(o, 1576); }
+    let b7: BindTable = add_elem_binding(c, id, out_ty_node, plan.element, b6);
+    if plan.element && b7.n == b6.n { return s.error(o, 1577); }
+    let b8: BindTable = add_arity_bindings(plan.arity, f5, b7);
+
+    let field_b: [byte; up_to 128] = read_single_field(g, id, plan.field);
+    if plan.field && field_b.len == 0 { return s.error(o, 1578); }
+
+    iterate i over plan.prefix carrying cur: s.Out = o {
+        if cur.error != 0 { return cur; }
+        next cur = render_plan_line(g, v, cur, plan.prefix[i], b8, src, inp_n, field_b);
+    }
+    let mid: s.Out = emit_items(g, v, cur, plan.item, b8, src, fkey_present, ftok);
+    return render_plan_line(g, v, mid, plan.suffix, b8, src, inp_n, field_b);
+}
+fn add_call_binding(c: l.Context, id: u64, is_call: bool, bt: BindTable) -> (result: BindTable) {
+    if !is_call { return bt; }
+    let ftok: r.Token = l.field_opt(c.g, id, [102,117,110,99,116,105,111,110]);
+    if ftok.pos == 0 { return bt; }
+    let idx: u64 = l.callee(c.f, ftok.val);
+    if idx >= c.f.n { return bt; }
+    let d: [byte; up_to 96] = s.decimal(idx);
+    let pfx: [byte; 8] = [109,110,99,115,95,102,110,95];
+    let blank: [byte; 256] = [0; 256];
+    let buf: [byte; 256] = copy_span(copy_span(blank, 0, pfx, 0, 8), 8, d, 0, d.len);
+    return bt_put(bt, [99,97,108,108,101,101], buf[0..8 + d.len]);
+}
+fn add_disc_binding(g: r.Graph, id: u64, has_disc: bool, bt: BindTable) -> (result: BindTable) {
+    if !has_disc { return bt; }
+    let dtok: r.Token = l.field_opt(g, id, [100,105,115,99,114,105,109,105,110,97,110,116]);
+    if dtok.pos == 0 { return bt; }
+    let iv: l.IntVal = l.parse_int(g, dtok.val);
+    if !iv.ok || iv.neg { return bt; }
+    return bt_put(bt, [100,105,115,99], to_256(to_128(s.decimal(iv.mag))));
+}
+fn add_cap_binding(g: r.Graph, id: u64, cap_key: [byte; up_to 16], raw_cap: bool, bt: BindTable) -> (result: BindTable) {
+    if cap_key.len == 0 { return bt; }
+    let ctok: r.Token = l.field_opt(g, id, to_32_from_16(cap_key));
+    if ctok.pos == 0 { return bt; }
+    let iv: l.IntVal = select(raw_cap, l.parse_int(g, ctok.val), l.bound_ceiling(g, ctok.val));
+    if !iv.ok || iv.neg { return bt; }
+    return bt_put(bt, [99,97,112], to_256(to_128(s.decimal(iv.mag))));
+}
+fn add_elem_binding(c: l.Context, id: u64, out_ty_node: u64, need_elem: bool, bt: BindTable) -> (result: BindTable) {
+    if !need_elem { return bt; }
+    let etok: r.Token = l.field_opt(c.g, id, [101,108,101,109,101,110,116,95,116,121,112,101]);
+    let alt: r.Token = select(etok.pos != 0, etok, seq_elem_node(c.g, out_ty_node));
+    if alt.pos == 0 { return bt; }
+    let ct: [byte; up_to 96] = l.name(c.types, alt.val);
+    if ct == [63] { return bt; }
+    return bt_put(bt, [101,108,101,109,101,110,116], to_256(to_128(ct)));
+}
+fn add_arity_bindings(arity: u64, f5: InpSlots, bt: BindTable) -> (result: BindTable) {
+    if arity == 0 { return bt; }
+    iterate i up_to 5 carrying cur: BindTable = bt {
+        if i >= arity || i >= f5.n { return cur; }
+        let k: [byte; up_to 16] = [97, (48 + i) as byte];
+        next cur = bt_put(cur, k, to_256(var_name(f5.arr[i])));
+    }
+    return cur;
+}
+fn read_single_field(g: r.Graph, id: u64, need: bool) -> (result: [byte; up_to 128]) {
+    if !need { return []; }
+    let ftok: r.Token = l.field_opt(g, id, [102,105,101,108,100]);
+    if ftok.pos == 0 { return []; }
+    return to_128(l.word(g, ftok.val));
+}
+
+fn eval(c: l.Context, v: l.Layout, ins: u64, o: s.Out) -> (result: s.Out) {
+    if o.error != 0 { return o; }
+    let g: r.Graph = c.g;
+    let pcheck: PolicyAcc = observe_inst(g, ins, PolicyAcc { host: false, eff: false, simd: false, unsup: false });
+    if pcheck.host || pcheck.eff || pcheck.simd || pcheck.unsup {
+        let req: policy.C11LoweringRequest = policy.C11LoweringRequest {
+            uses_host_call: pcheck.host, uses_effects: pcheck.eff, uses_simd: pcheck.simd,
+            uses_unsupported_op: pcheck.unsup, max_observed_sequence_cap: 0, max_integer_bits: 0
+        };
+        return s.error(o, 2000 + policy.c11_decision_code(policy.evaluate_c11_admission(req)));
+    }
+    let ktok: r.Token = l.field_opt(g, ins, [107,105,110,100]);
+    if ktok.pos == 0 { return s.error(o, 1501); }
+    let k: u64 = ktok.val;
+    let outs_tok: r.Token = l.field_opt(g, ins, [111,117,116,112,117,116,115]);
+    let out_n: u64 = l.list_len_opt(g, outs_tok);
+    if out_n > 1 { return s.error(o, 1502); }
+    let discard: bool = out_n == 0;
+    let dst: u64 = select(discard, 0, first_opt(g, outs_tok).val);
+    let out_slot: u64 = select(discard, 0, l.find(v, l.field(g, dst, [105,100,101,110,116,105,116,121])));
+    if !discard && out_slot >= 8192 { return s.error(o, 1503); }
+    let out_v: [byte; up_to 128] = select(discard, [], var_name(out_slot));
+    let out_ty_node: u64 = select(discard, 0, l.field(g, dst, [116,121]));
+    let out_ct: [byte; up_to 96] = select(discard, [], l.name(c.types, out_ty_node));
+    if !discard && out_ct == [63] { return s.error(o, 1504); }
+
+    let inps_tok: r.Token = l.field_opt(g, ins, [105,110,112,117,116,115]);
+    let inp_n: u64 = l.list_len_opt(g, inps_tok);
+    let src: r.Token = first_opt(g, inps_tok);
+    let s0: u64 = select(src.pos == 0, 8192, l.find(v, src.val));
+    let arg1: r.Token = select(src.pos == 0, r.Token { val: 0, pos: 0 }, l.advance(g, src));
+    let s1: u64 = select(arg1.pos == 0, 8192, l.find(v, arg1.val));
+    let va: [byte; up_to 128] = select(s0 < 8192, var_name(s0), []);
+    let vb: [byte; up_to 128] = select(s1 < 8192, var_name(s1), []);
+
+    if l.node_tag(g, k) == 83 {
+        if l.matches(g, k, [66,111,111,108,101,97,110,78,111,116]) {
+            if inp_n != 1 || out_n != 1 || s0 >= 8192 { return s.error(o, 1505); }
+            let tmpl: [byte; up_to 1024] = c11_scalar.emit([66,111,111,108,101,97,110,78,111,116], [], 1, 1, false, false, 0, 0, 0, c.frozen);
+            return render_lines(o, tmpl, true, out_v, to_128(out_ct), va, []);
+        }
+        return s.error(o, 1506);
+    }
+    if l.node_tag(g, k) != 79 { return s.error(o, 1507); }
+    let pair: r.Token = l.pair(g, k);
+    let tag: u64 = pair.val;
+    let id: u64 = pair.pos;
+
+    if l.matches(g, tag, [67,111,110,115,116,97,110,116]) {
+        if discard { return s.error(o, 1508); }
+        return emit_constant(g, id, false, out_v, out_ct, o);
+    }
+    if l.matches(g, tag, [70,108,111,97,116,67,111,110,115,116,97,110,116]) {
+        if discard { return s.error(o, 1508); }
+        return emit_constant(g, id, true, out_v, out_ct, o);
+    }
+    if l.matches(g, tag, [73,110,116,101,103,101,114]) {
+        if s0 >= 8192 || s1 >= 8192 { return s.error(o, 1509); }
+        return emit_integer(c, id, inp_n, out_n, out_v, out_ct, va, vb, o);
+    }
+    if l.matches(g, tag, [67,111,110,118,101,114,116]) {
+        if s0 >= 8192 { return s.error(o, 1509); }
+        return emit_convert(c, id, inp_n, out_n, out_v, out_ct, va, o);
+    }
+    if is_scalar_tag(g, tag) {
+        if discard || s0 >= 8192 || (inp_n >= 2 && s1 >= 8192) { return s.error(o, 1509); }
+        return emit_scalar(c, v, tag, id, inp_n, out_n, s0, s1, out_v, out_ct, va, vb, o);
+    }
+    return emit_aggregate(c, v, tag, id, src, inp_n, discard, out_v, out_ty_node, out_ct, o);
 }

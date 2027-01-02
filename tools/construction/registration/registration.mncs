@@ -1,6 +1,7 @@
 mncs 0.19;
 module mncs.compiler.registration.v1;
 use mncs.compiler.reader.v1 as r;
+use mncs.compiler.c11_backend_policy.v1 as policy;
 
 // The common reader uses a paged offset sequence with one trailing sentinel.
 // 2,000,000 is always outside the admitted DAG node range. Node zero is valid.
@@ -153,19 +154,87 @@ fn catalog(g:r.Graph) -> (result:Catalog) {
 record Type { kind:u64, members:u64 }
 // Type tags are private to this traversal. Scalar storage codes are
 // independent of the compact module's node numbering.
+fn parse_u64(g:r.Graph,id:u64) -> (result:u64) {
+    let invalid_u64:u64 = 18446744073709551615;
+    if id >= 2000000 { return invalid_u64; }
+    let p:u64 = r.offset(g,id);
+    let end:u64 = r.offset(g,id+1);
+    let tag:u64 = r.oct(g,p+2);
+    if tag == 79 {
+        let inner:u64 = get(g,id,[73]);
+        if inner >= 2000000 { return invalid_u64; }
+        let ip:u64 = r.offset(g,inner);
+        let iend:u64 = r.offset(g,inner+1);
+        let itag:u64 = r.oct(g,ip+2);
+        if itag != 73 && itag != 83 { return invalid_u64; }
+        let start:u64 = ip + select(itag == 83,6,5);
+        let stop:u64 = iend - select(itag == 83,3,2);
+        return parse_digits(g,start,stop);
+    }
+    if tag != 73 { return invalid_u64; }
+    return parse_digits(g,p+5,end-2);
+}
+fn parse_digits(g:r.Graph,start:u64,stop:u64) -> (result:u64) {
+    let invalid_u64:u64 = 18446744073709551615;
+    if stop <= start || stop - start > 20 { return invalid_u64; }
+    iterate i up_to 20 carrying acc:u64 = 0 {
+        if start + i >= stop { return acc; }
+        let ch:u64 = r.oct(g,start+i);
+        if ch < 48 || ch > 57 { return invalid_u64; }
+        let d:u64 = ch - 48;
+        if acc > (18446744073709551614 - d) / 10 { return invalid_u64; }
+        next acc = acc * 10 + d;
+    }
+    return acc;
+}
+fn bound_ceiling(g:r.Graph,id:u64) -> (result:u64) {
+    let invalid_u64:u64 = 18446744073709551615;
+    if id >= 2000000 { return invalid_u64; }
+    let e1:u64 = get(g,id,[69,120,97,99,116]);
+    if e1 < 2000000 { return parse_u64(g,e1); }
+    let u1:u64 = get(g,id,[85,112,84,111]);
+    if u1 < 2000000 { return parse_u64(g,u1); }
+    let e2:u64 = get(g,id,[101,120,97,99,116]);
+    if e2 < 2000000 { return parse_u64(g,e2); }
+    let u2:u64 = get(g,id,[117,112,95,116,111]);
+    if u2 < 2000000 { return parse_u64(g,u2); }
+    return invalid_u64;
+}
+fn bound_is_exact(g:r.Graph,id:u64) -> (result:bool) {
+    if id >= 2000000 { return false; }
+    return get(g,id,[69,120,97,99,116]) < 2000000 || get(g,id,[101,120,97,99,116]) < 2000000;
+}
+fn policy_ok(simd:bool,unsupported:bool,cap:u64,bits:u64) -> (result:bool) {
+    let req:policy.C11LoweringRequest = policy.C11LoweringRequest {
+        uses_host_call:false,uses_effects:false,uses_simd:simd,uses_unsupported_op:unsupported,
+        max_observed_sequence_cap:cap,max_integer_bits:bits
+    };
+    return policy.c11_decision_code(policy.evaluate_c11_admission(req)) == 0;
+}
 fn integer(g:r.Graph,id:u64) -> (result:u64) {
     let width:u64 = get(g,id,[98,105,116,115]);
     let sign:u64 = get(g,id,[115,105,103,110,101,100]);
     if width == 2000000 || sign == 2000000 { return 0; }
-    let p:u64 = r.offset(g,width);
+    let bits:u64 = parse_u64(g,width);
+    if bits == 0 || bits == 18446744073709551615 { return 0; }
+    if !policy_ok(false,false,0,bits) { return 0; }
     let q:u64 = r.offset(g,sign);
-    if r.oct(g,p+2) != 73 || r.oct(g,q+2) != 66 { return 0; }
+    if r.oct(g,q+2) != 66 { return 0; }
     let neg:bool = same(g,q+5,[116,114,117,101,125]);
     if !neg && !same(g,q+5,[102,97,108,115,101,125]) { return 0; }
-    return storage(r.num(g,p+5).val,neg);
+    return storage(bits,neg);
+}
+fn float_storage(g:r.Graph,id:u64) -> (result:u64) {
+    let width:u64 = get(g,id,[98,105,116,115]);
+    if width == 2000000 { return 0; }
+    let bits:u64 = parse_u64(g,width);
+    if bits == 32 { return 10; }
+    if bits == 64 { return 11; }
+    return 0;
 }
 fn storage(bits:u64,neg:bool) -> (result:u64) {
     if bits == 0 { return 0; }
+    if !policy_ok(false,false,0,bits) { return 0; }
     if bits <= 8 { return select(neg,9,2); }
     if bits <= 16 { return select(neg,8,7); }
     if bits <= 32 { return select(neg,6,5); }
@@ -173,14 +242,35 @@ fn storage(bits:u64,neg:bool) -> (result:u64) {
     return 0;
 }
 fn info(g:r.Graph,c:Catalog,id:u64) -> (result:Type) {
-    if named(g,id,[98,111,111,108]) { return Type {kind:1,members:1}; }
-    if named(g,id,[98,121,116,101]) { return Type {kind:1,members:2}; }
+    if id >= 2000000 { return Type {kind:1,members:0}; }
+    if named(g,id,[98,111,111,108]) || named(g,id,[66,111,111,108]) { return Type {kind:1,members:1}; }
+    if named(g,id,[98,121,116,101]) || named(g,id,[66,121,116,101]) { return Type {kind:1,members:2}; }
+    if r.oct(g,r.offset(g,id)+2) != 79 { return Type {kind:1,members:0}; }
     let k: r.Token = r.num(g,begin(g,id)+1);
     let v: u64 = r.num(g,k.pos+1).val;
-    if named(g,k.val,[115,101,113,117,101,110,99,101]) { return Type {kind:8,members:get(g,v,[101,108,101,109,101,110,116])}; }
+    if named(g,k.val,[110,97,109,101,100]) {
+        if named(g,v,[98,111,111,108]) { return Type {kind:1,members:1}; }
+        return Type {kind:1,members:0};
+    }
+    if named(g,k.val,[118,101,99,116,111,114]) || named(g,k.val,[109,97,115,107]) {
+        let _ok:bool = policy_ok(true,false,0,0);
+        return Type {kind:1,members:0};
+    }
+    if named(g,k.val,[115,101,113,117,101,110,99,101]) {
+        let elem:u64 = get(g,v,[101,108,101,109,101,110,116]);
+        let bound:u64 = get(g,v,[98,111,117,110,100]);
+        let cap:u64 = bound_ceiling(g,bound);
+        if elem == 2000000 || cap == 18446744073709551615 || !policy_ok(false,false,cap,0) {
+            return Type {kind:1,members:0};
+        }
+        return Type {kind:8,members:elem};
+    }
     if named(g,k.val,[105,110,116,101,103,101,114]) { return Type {kind:1,members:integer(g,v)}; }
+    if named(g,k.val,[102,108,111,97,116]) { return Type {kind:1,members:float_storage(g,v)}; }
     let rec:bool = named(g,k.val,[114,101,99,111,114,100]);
     if !rec && !named(g,k.val,[102,105,110,105,116,101]) { return Type {kind:1,members:0}; }
+    let inline:u64 = select(rec,get(g,v,[102,105,101,108,100,115]),get(g,v,[118,97,114,105,97,110,116,115]));
+    if inline != 2000000 { return Type {kind:select(rec,6,7),members:inline}; }
     let identity:u64 = get(g,v,[105,100,101,110,116,105,116,121]);
     let slot:u64 = find(c.identities,identity);
     if slot == 2048 { return Type {kind:1,members:0}; }
@@ -188,18 +278,158 @@ fn info(g:r.Graph,c:Catalog,id:u64) -> (result:Type) {
 }
 record Edges { rows:[u64;512],count:u64 }
 record Parts {pos:u64,edges:Edges}
-fn children(g:r.Graph,id:u64,prev:Edges) -> (result:Edges) {
-    if id == 2000000 { return Edges {..prev,count:513}; }
-    iterate i up_to 512 carrying s:Parts = Parts {pos:begin(g,id),edges:prev} {
-        if done(g,s.pos) { return s.edges; }
-        let pair:r.Token = r.num(g,s.pos);
-        let key:r.Token = r.num(g,begin(g,pair.val));
-        if s.edges.count >= 512 || r.offset(g,key.val+1)-r.offset(g,key.val) > 105 { return Edges {..prev,count:513}; }
-        let ty:u64 = r.num(g,key.pos+1).val;
-        next s = Parts {pos:pair.pos+1,edges:Edges {rows:replace(s.edges.rows,s.edges.count,ty),count:s.edges.count+1}};
+fn field_entry(g:r.Graph,node_id:u64) -> (result:r.Token) {
+    if node_id >= 2000000 { return r.Token {val:2000000,pos:2000000}; }
+    let tag:u64 = r.oct(g,r.offset(g,node_id)+2);
+    if tag == 79 {
+        return r.Token {val:get(g,node_id,[110,97,109,101]),pos:get(g,node_id,[116,121])};
     }
-    if !done(g,s.pos) { return Edges {..prev,count:513}; }
-    return s.edges;
+    if tag == 65 {
+        let key:r.Token = r.num(g,begin(g,node_id));
+        let ty:u64 = r.num(g,key.pos+1).val;
+        return r.Token {val:key.val,pos:ty};
+    }
+    return r.Token {val:2000000,pos:2000000};
+}
+fn str_lt(g:r.Graph,a:u64,b:u64) -> (result:bool) {
+    if a == b { return false; }
+    let pa:u64 = begin(g,a);
+    let pb:u64 = begin(g,b);
+    let la:u64 = r.offset(g,a+1) - pa - 3;
+    let lb:u64 = r.offset(g,b+1) - pb - 3;
+    iterate i up_to 96 carrying eq:bool = true {
+        if i >= la || i >= lb { return la < lb; }
+        let ca:u64 = r.oct(g,pa+i);
+        let cb:u64 = r.oct(g,pb+i);
+        if ca != cb { return ca < cb; }
+        next eq = eq;
+    }
+    return la < lb;
+}
+record FieldList { keys:[u64;512],tys:[u64;512],count:u64,ok:bool }
+record FieldScan { list:FieldList,pos:u64,sorted:bool }
+fn field_ordered(g:r.Graph,sorted:bool,list:FieldList,key:u64) -> (result:bool) {
+    if !sorted { return false; }
+    if list.count == 0 { return true; }
+    return !str_lt(g,key,list.keys[list.count-1]);
+}
+fn collect_fields(g:r.Graph,id:u64,sort_names:bool) -> (result:FieldList) {
+    let bad:FieldList = FieldList {keys:[0;512],tys:[0;512],count:0,ok:false};
+    if id >= 2000000 { return bad; }
+    let init:FieldList = FieldList {keys:[0;512],tys:[0;512],count:0,ok:true};
+    iterate i up_to 512 carrying s:FieldScan = FieldScan {list:init,pos:begin(g,id),sorted:true} {
+        if done(g,s.pos) {
+            if !sort_names || s.sorted || s.list.count < 2 { return s.list; }
+            return sort_fields(g,s.list);
+        }
+        let pair:r.Token = r.num(g,s.pos);
+        let entry:r.Token = field_entry(g,pair.val);
+        if entry.val >= 2000000 || entry.pos >= 2000000 || s.list.count >= 512 { return bad; }
+        if r.offset(g,entry.val+1)-r.offset(g,entry.val) > 105 { return bad; }
+        let ordered:bool = field_ordered(g,s.sorted,s.list,entry.val);
+        let next_list:FieldList = FieldList {
+            keys:replace(s.list.keys,s.list.count,entry.val),
+            tys:replace(s.list.tys,s.list.count,entry.pos),
+            count:s.list.count+1,ok:true
+        };
+        next s = FieldScan {list:next_list,pos:pair.pos+1,sorted:ordered};
+    }
+    if !done(g,s.pos) { return bad; }
+    if !sort_names || s.sorted || s.list.count < 2 { return s.list; }
+    return sort_fields(g,s.list);
+}
+fn min_field(g:r.Graph,cur:FieldList,i:u64) -> (result:u64) {
+    iterate j up_to 512 carrying best:u64 = i {
+        let k:u64 = i + j;
+        if k >= cur.count { return best; }
+        next best = select(str_lt(g,cur.keys[k],cur.keys[best]),k,best);
+    }
+    return best;
+}
+fn sort_fields(g:r.Graph,list:FieldList) -> (result:FieldList) {
+    iterate i up_to 512 carrying cur:FieldList = list {
+        if i >= cur.count { return cur; }
+        let best:u64 = min_field(g,cur,i);
+        let ki:u64 = cur.keys[i];
+        let ti:u64 = cur.tys[i];
+        let kb:u64 = cur.keys[best];
+        let tb:u64 = cur.tys[best];
+        let ks:[u64;512] = replace(replace(cur.keys,i,kb),best,ki);
+        let ts:[u64;512] = replace(replace(cur.tys,i,tb),best,ti);
+        next cur = FieldList {..cur,keys:ks,tys:ts};
+    }
+    return cur;
+}
+record VariantList { nodes:[u64;512],discs:[u64;512],count:u64,ok:bool }
+record VariantScan { list:VariantList,pos:u64,sorted:bool }
+fn variant_ordered(sorted:bool,list:VariantList,disc:u64) -> (result:bool) {
+    if !sorted { return false; }
+    if list.count == 0 { return true; }
+    return disc >= list.discs[list.count-1];
+}
+fn collect_variants(g:r.Graph,id:u64) -> (result:VariantList) {
+    let bad:VariantList = VariantList {nodes:[0;512],discs:[0;512],count:0,ok:false};
+    if id >= 2000000 { return bad; }
+    let init:VariantList = VariantList {nodes:[0;512],discs:[0;512],count:0,ok:true};
+    iterate i up_to 512 carrying s:VariantScan = VariantScan {list:init,pos:begin(g,id),sorted:true} {
+        if done(g,s.pos) {
+            if s.sorted || s.list.count < 2 { return s.list; }
+            return sort_variants(s.list);
+        }
+        let v:r.Token = r.num(g,s.pos);
+        let disc_node:u64 = get(g,v.val,[100,105,115,99,114,105,109,105,110,97,110,116]);
+        let disc:u64 = parse_u64(g,disc_node);
+        if disc > 9999 || s.list.count >= 512 { return bad; }
+        let ordered:bool = variant_ordered(s.sorted,s.list,disc);
+        let next_list:VariantList = VariantList {
+            nodes:replace(s.list.nodes,s.list.count,v.val),
+            discs:replace(s.list.discs,s.list.count,disc),
+            count:s.list.count+1,ok:true
+        };
+        next s = VariantScan {list:next_list,pos:v.pos+1,sorted:ordered};
+    }
+    if !done(g,s.pos) { return bad; }
+    if s.sorted || s.list.count < 2 { return s.list; }
+    return sort_variants(s.list);
+}
+fn min_variant(cur:VariantList,i:u64) -> (result:u64) {
+    iterate j up_to 512 carrying best:u64 = i {
+        let k:u64 = i + j;
+        if k >= cur.count { return best; }
+        next best = select(cur.discs[k] < cur.discs[best],k,best);
+    }
+    return best;
+}
+fn sort_variants(list:VariantList) -> (result:VariantList) {
+    iterate i up_to 512 carrying cur:VariantList = list {
+        if i >= cur.count { return cur; }
+        let best:u64 = min_variant(cur,i);
+        let ni:u64 = cur.nodes[i];
+        let di:u64 = cur.discs[i];
+        let nb:u64 = cur.nodes[best];
+        let db:u64 = cur.discs[best];
+        let ns:[u64;512] = replace(replace(cur.nodes,i,nb),best,ni);
+        let ds:[u64;512] = replace(replace(cur.discs,i,db),best,di);
+        next cur = VariantList {..cur,nodes:ns,discs:ds};
+    }
+    return cur;
+}
+fn children(g:r.Graph,id:u64,prev:Edges) -> (result:Edges) {
+    return children_ordered(g,id,prev,false);
+}
+fn children_ordered(g:r.Graph,id:u64,prev:Edges,sort_names:bool) -> (result:Edges) {
+    let list:FieldList = collect_fields(g,id,sort_names);
+    if !list.ok || prev.count + list.count > 512 { return Edges {..prev,count:513}; }
+    iterate i up_to 512 carrying e:Edges = prev {
+        if i >= list.count { return e; }
+        next e = Edges {rows:replace(e.rows,e.count,list.tys[i]),count:e.count+1};
+    }
+    return e;
+}
+fn variant_edges(g:r.Graph,v_node:u64,e:Edges) -> (result:Edges) {
+    let p:u64 = get(g,v_node,[112,97,121,108,111,97,100]);
+    if p >= 2000000 { return e; }
+    return children_ordered(g,p,e,false);
 }
 fn deps(g:r.Graph,t:Type) -> (result:Edges) {
     let empty:Edges = Edges {rows:[0;512],count:0};
@@ -207,17 +437,30 @@ fn deps(g:r.Graph,t:Type) -> (result:Edges) {
         if t.members == 2000000 { return Edges {..empty,count:513}; }
         return Edges {rows:replace(empty.rows,0,t.members),count:1};
     }
-    if t.kind == 6 { return children(g,t.members,empty); }
+    if t.kind == 6 { return children_ordered(g,t.members,empty,true); }
     if t.kind != 7 { return empty; }
-    iterate i up_to 512 carrying s:Parts = Parts {pos:begin(g,t.members),edges:empty} {
-        if done(g,s.pos) { return s.edges; }
-        let v:r.Token = r.num(g,s.pos);
-        let disc:u64 = get(g,v.val,[100,105,115,99,114,105,109,105,110,97,110,116]);
-        if disc == 2000000 || r.num(g,r.offset(g,disc)+5).val > 9999 { return Edges {..empty,count:513}; }
-        next s = Parts {pos:v.pos+1,edges:children(g,get(g,v.val,[112,97,121,108,111,97,100]),s.edges)};
+    let vars:VariantList = collect_variants(g,t.members);
+    if !vars.ok { return Edges {..empty,count:513}; }
+    iterate i up_to 512 carrying e:Edges = empty {
+        if i >= vars.count { return e; }
+        let next_e:Edges = variant_edges(g,vars.nodes[i],e);
+        if next_e.count > 512 { return next_e; }
+        next e = next_e;
     }
-    if !done(g,s.pos) { return Edges {..empty,count:513}; }
-    return s.edges;
+    return e;
+}
+fn finite_identity(g:r.Graph,id:u64) -> (result:u64) {
+    if id >= 2000000 || r.oct(g,r.offset(g,id)+2) != 79 { return 2000000; }
+    let k:r.Token = r.num(g,begin(g,id)+1);
+    if !named(g,k.val,[102,105,110,105,116,101]) { return 2000000; }
+    let v:u64 = r.num(g,k.pos+1).val;
+    return get(g,v,[105,100,101,110,116,105,116,121]);
+}
+fn same_finite(g:r.Graph,a:u64,b:u64) -> (result:bool) {
+    if a == b { return true; }
+    let fa:u64 = finite_identity(g,a);
+    if fa == 2000000 { return false; }
+    return fa == finite_identity(g,b);
 }
 fn cyclic(g:r.Graph,c:Catalog,id:u64) -> (result:bool) {
     iterate i up_to 1024 carrying q:Order = add(blank(),id) {
@@ -225,7 +468,7 @@ fn cyclic(g:r.Graph,c:Catalog,id:u64) -> (result:bool) {
         let e:Edges = deps(g,info(g,c,q.ids[i]));
         iterate j over e.rows carrying a:Order = q {
             if j < e.count {
-                if e.rows[j] == id { return true; }
+                if same_finite(g,e.rows[j],id) { return true; }
             }
             next a = extend(a,e,j);
         }
@@ -355,6 +598,8 @@ fn cname(a:Line,k:u64,ptr:bool) -> (result:Line) {
     if k == 7 { return append(a,[117,105,110,116,49,54,95,116]); }
     if k == 8 { return append(a,[105,110,116,49,54,95,116]); }
     if k == 9 { return append(a,[105,110,116,56,95,116]); }
+    if k == 10 { return append(a,[102,108,111,97,116]); }
+    if k == 11 { return append(a,[100,111,117,98,108,101]); }
     let p:Line = append(a,[109,110,99,115,95]);
     if k/1024 == 1 { return decimal(append(p,[114,101,99,95]),k%1024); }
     if k/1024 == 3 { return decimal(append(p,[115,101,113,95]),k%1024); }
@@ -395,23 +640,20 @@ fn symbol(g:r.Graph,a:Line,id:u64) -> (result:Line) {
     return s;
 }
 fn fields(g:r.Graph,s:Registry,b:Body,id:u64,payload:bool) -> (result:Body) {
-    iterate i up_to 512 carrying cur:Body = Body {..b,pos:begin(g,id)} {
-        if done(g,cur.pos) { return cur; }
-        let v:r.Token = r.num(g,cur.pos);
-        let key:r.Token = r.num(g,begin(g,v.val));
-        let ty:u64 = r.num(g,key.pos+1).val;
-        let indent:Line = append(line(),[32,32,32,32]);
-        let wide:Line = append(indent,[32,32,32,32,32,32,32,32]);
-        let name:Line = cname(select(payload,wide,indent),code(s,ty),true);
-        let text:Line = symbol(g,append(name,[32,102,95]),key.val);
-        next cur = emit(Body {..cur,pos:v.pos+1},single(text,59));
+    let list:FieldList = collect_fields(g,id,!payload);
+    let indent:Line = append(line(),[32,32,32,32]);
+    let wide:Line = append(indent,[32,32,32,32,32,32,32,32]);
+    iterate i up_to 512 carrying cur:Body = b {
+        if i >= list.count { return cur; }
+        let name:Line = cname(select(payload,wide,indent),code(s,list.tys[i]),true);
+        let text:Line = symbol(g,append(name,[32,102,95]),list.keys[i]);
+        next cur = emit(cur,single(text,59));
     }
     return cur;
 }
-fn variant(g:r.Graph,s:Registry,b:Body,id:u64) -> (result:Body) {
+fn variant(g:r.Graph,s:Registry,b:Body,id:u64,disc:u64) -> (result:Body) {
     let p:u64 = get(g,id,[112,97,121,108,111,97,100]);
-    if done(g,begin(g,p)) { return b; }
-    let disc:u64 = r.num(g,r.offset(g,get(g,id,[100,105,115,99,114,105,109,105,110,97,110,116]))+5).val;
+    if p == 2000000 || done(g,begin(g,p)) { return b; }
     let opened:Body = emit(b,append(line(),[32,32,32,32,32,32,32,32,115,116,114,117,99,116,32,123]));
     let inside:Body = fields(g,s,opened,p,true);
     let member:Line = append(line(),[32,32,32,32,32,32,32,32,125,32,118,95]);
@@ -420,14 +662,13 @@ fn variant(g:r.Graph,s:Registry,b:Body,id:u64) -> (result:Body) {
 fn finite_body(g:r.Graph,s:Registry,b:Body,id:u64) -> (result:Body) {
     let tag:Body = emit(b,append(line(),[32,32,32,32,117,105,110,116,51,50,95,116,32,116,97,103,59]));
     let start:Body = emit(tag,append(line(),[32,32,32,32,117,110,105,111,110,32,123]));
-    iterate i up_to 512 carrying cur:Body = Body {..start,pos:begin(g,id)} {
-        if done(g,cur.pos) {
+    let vars:VariantList = collect_variants(g,id);
+    iterate i up_to 512 carrying cur:Body = start {
+        if i >= vars.count {
             if cur.n == start.n { return tag; }
             return emit(cur,append(line(),[32,32,32,32,125,32,117,59]));
         }
-        let v:r.Token = r.num(g,cur.pos);
-        let emitted:Body = variant(g,s,cur,v.val);
-        next cur = Body {..emitted,pos:v.pos+1};
+        next cur = variant(g,s,cur,vars.nodes[i],vars.discs[i]);
     }
     if cur.n == start.n { return tag; }
     return emit(cur,append(line(),[32,32,32,32,125,32,117,59]));
@@ -478,4 +719,102 @@ fn valid(s:Registry) -> (result:bool) {
         next ok = ok;
     }
     return ok;
+}
+fn has_functions(g:r.Graph) -> (result:bool) {
+    let fns:u64 = get(g,root(g),[102,117,110,99,116,105,111,110,115]);
+    if fns >= 2000000 { return false; }
+    return !done(g,begin(g,fns));
+}
+fn valid_module(g:r.Graph,s:Registry) -> (result:bool) {
+    if !ready(g) || !has_functions(g) { return false; }
+    if s.seen.count > 1024 || s.count > 1024 || s.definitions.count != s.count { return false; }
+    iterate i over s.ids carrying ok:bool = true {
+        if i >= s.seen.count { return true; }
+        if s.ids[i] == 0 { return false; }
+        next ok = ok;
+    }
+    return ok;
+}
+
+// Structured type metadata emitted alongside p1 so downstream group/codec
+// lowering inspects schema facts directly without parsing C typedef text.
+// kind: 1=bool, 2=byte, 3=unsigned, 4=signed, 5=float32, 6=float64,
+//       7=record, 8=finite, 9=sequence
+record TypeMeta {
+    node_id: u64, code: u64, kind: u64, bits: u64,
+    signed: bool, boxed: bool, elem_node: u64,
+    seq_bound: u64, seq_exact: bool, members_node: u64, edge_count: u64
+}
+fn type_meta(g:r.Graph,c:Catalog,s:Registry,id:u64) -> (result:TypeMeta) {
+    let k:u64 = code(s,id);
+    let base:TypeMeta = TypeMeta {
+        node_id:id,code:k,kind:0,bits:0,signed:false,boxed:k >= 4096,
+        elem_node:2000000,seq_bound:0,seq_exact:false,members_node:2000000,edge_count:0
+    };
+    if named(g,id,[98,111,111,108]) || named(g,id,[66,111,111,108]) {
+        return TypeMeta {..base,kind:1,bits:1};
+    }
+    if named(g,id,[98,121,116,101]) || named(g,id,[66,121,116,101]) {
+        return TypeMeta {..base,kind:2,bits:8};
+    }
+    if r.oct(g,r.offset(g,id)+2) != 79 { return base; }
+    let key:r.Token = r.num(g,begin(g,id)+1);
+    let v:u64 = r.num(g,key.pos+1).val;
+    if named(g,key.val,[110,97,109,101,100]) { return TypeMeta {..base,kind:1,bits:1}; }
+    if named(g,key.val,[105,110,116,101,103,101,114]) {
+        let bits:u64 = parse_u64(g,get(g,v,[98,105,116,115]));
+        let sign_id:u64 = get(g,v,[115,105,103,110,101,100]);
+        let neg:bool = same(g,r.offset(g,sign_id)+5,[116,114,117,101,125]);
+        return TypeMeta {..base,kind:select(neg,4,3),bits:bits,signed:neg};
+    }
+    if named(g,key.val,[102,108,111,97,116]) {
+        let bits:u64 = parse_u64(g,get(g,v,[98,105,116,115]));
+        return TypeMeta {..base,kind:select(bits == 32,5,6),bits:bits};
+    }
+    if named(g,key.val,[115,101,113,117,101,110,99,101]) {
+        let elem:u64 = get(g,v,[101,108,101,109,101,110,116]);
+        let bound:u64 = get(g,v,[98,111,117,110,100]);
+        return TypeMeta {..base,kind:9,elem_node:elem,seq_bound:bound_ceiling(g,bound),
+            seq_exact:bound_is_exact(g,bound),edge_count:1};
+    }
+    let t:Type = info(g,c,id);
+    if t.kind == 6 {
+        let fl:FieldList = collect_fields(g,t.members,true);
+        return TypeMeta {..base,kind:7,members_node:t.members,edge_count:fl.count};
+    }
+    if t.kind == 7 {
+        let vl:VariantList = collect_variants(g,t.members);
+        return TypeMeta {..base,kind:8,members_node:t.members,edge_count:vl.count};
+    }
+    return base;
+}
+fn put_u16(a:Line,v:u64) -> (result:Line) {
+    return append(a,[(v&255) as byte,((v>>8)&255) as byte]);
+}
+fn put_u32(a:Line,v:u64) -> (result:Line) {
+    return append(a,[(v&255) as byte,((v>>8)&255) as byte,((v>>16)&255) as byte,((v>>24)&255) as byte]);
+}
+fn meta_row(g:r.Graph,c:Catalog,s:Registry,id:u64) -> (result:[byte;up_to 128]) {
+    let m:TypeMeta = type_meta(g,c,s,id);
+    let flags:u64 = select(m.signed,1,0) | select(m.boxed,2,0) | select(m.seq_exact,4,0);
+    let name:Line = cname(line(),m.code,true);
+    let b0:Line = put_u32(line(),m.node_id);
+    let b1:Line = put_u16(b0,m.code);
+    let b2:Line = append(b1,[m.kind as byte,m.bits as byte,flags as byte]);
+    let b3:Line = put_u32(put_u32(put_u32(b2,m.elem_node),m.seq_bound),m.members_node);
+    let b4:Line = append(put_u16(b3,m.edge_count),[name.len as byte]);
+    let row:Line = append(b4,name.buf[0..name.len]);
+    return row.buf[0..row.len];
+}
+fn metadata(g:r.Graph) -> (result:[[byte;up_to 128];up_to 1024]) {
+    if !ready(g) { return []; }
+    let s:Registry = registry(g);
+    let c:Catalog = catalog(g);
+    if !valid_module(g,s) { return []; }
+    let empty:[byte;up_to 128] = [];
+    iterate i up_to 1024 carrying rows:[[byte;up_to 128];1024] = [empty;1024] {
+        if i >= s.seen.count { return rows[0..i]; }
+        next rows = replace(rows,i,meta_row(g,c,s,s.seen.ids[i]));
+    }
+    return rows;
 }

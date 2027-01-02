@@ -4,6 +4,7 @@ use mncs.compiler.reader.v1 as r;
 use mncs.compiler.registration.v1 as reg;
 use mncs.compiler.body_stream.v1 as s;
 use mncs.compiler.body_layout.v1 as l;
+use mncs.compiler.body_instruction.v1 as ins;
 use mncs.compiler.bodies.v1 as body;
 use mncs.compiler.body_catalogue.v1 as forms;
 
@@ -29,9 +30,9 @@ fn flatten(b:s.Batch) -> (result:Slice) {
     }
     return Slice {chunks:v};
 }
-fn segment(c:l.Context,base:u64,initial:s.Out,w:Work) -> (result:Work) {
+fn segment(c:l.Context,base:u64,initial:s.Out,w:Work,proto_only:bool) -> (result:Work) {
     iterate i up_to 128 carrying o:s.Out = initial {
-        next o = render(c,base+i,o);
+        next o = render(c,base+i,o,proto_only);
     }
     if o.error != 0 || o.count == 0 { return Work {..w,n:0}; }
     let batches:[s.Batch;up_to 1024] = s.finish(o);
@@ -41,27 +42,38 @@ fn segment(c:l.Context,base:u64,initial:s.Out,w:Work) -> (result:Work) {
     }
     return Work {rows:rows,n:w.n+batches.len};
 }
-fn render(c:l.Context,i:u64,o:s.Out) -> (result:s.Out) {
+fn render(c:l.Context,i:u64,o:s.Out,proto_only:bool) -> (result:s.Out) {
     if i >= c.f.n || o.error != 0 { return o; }
+    if proto_only { return body.proto(c,i,o); }
     return body.body(c,i,o);
 }
-fn main(g:r.Graph) -> (result:Page) {
+fn run(g:r.Graph,frozen:bool,proto_only:bool) -> (result:Page) {
     let bad:Page = Page {after:true,blocks:[]};
     if !reg.ready(g) { return bad; }
     let t:reg.Registry = reg.registry(g);
-    if !reg.valid(t) { return bad; }
-    let c:l.Context = l.Context {g:g,types:names(t),f:l.functions(g)};
-    if c.types.n == 0 || c.f.n == 0 || c.f.t.pos != 0 { return bad; }
-    let raw:[byte;up_to 4096] = forms.bytes();
-    let catalog:r.Block = r.Block {pages:[raw]};
-    let init:s.Out = s.empty(s.catalogue([catalog]));
+    if !reg.valid_module(g,t) { return bad; }
+    let fns:l.Functions = l.functions(g);
+    if fns.n == 0 || fns.t.pos != 0 { return bad; }
+    if ins.check_policy(g,fns) != 0 { return bad; }
+    let c:l.Context = l.Context {g:g,types:names(t),f:fns,frozen:frozen,direct_checked_add:false};
+    let init:s.Out = s.empty_plain();
     let blank:[byte;up_to 256] = [];
     let empty:Slice = Slice {chunks:[blank;512]};
     iterate i up_to 32 carrying w:Work = Work {rows:[empty;4096],n:0} {
-        let x:Work = segment(c,i*128,init,w);
+        let x:Work = segment(c,i*128,init,w,proto_only);
         if x.n == 0 { return bad; }
         if (i+1)*128 >= c.f.n { return Page {after:false,blocks:x.rows[0..x.n]}; }
         next w = x;
     }
     return bad;
+}
+fn lower(g:r.Graph,frozen:bool) -> (result:Page) {
+    return run(g,frozen,false);
+}
+fn prototypes(g:r.Graph) -> (result:Page) {
+    return run(g,false,true);
+}
+fn main(g:r.Graph) -> (result:Page) {
+    let _keep:[byte;up_to 4096] = forms.bytes();
+    return run(g,true,false);
 }

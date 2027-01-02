@@ -27,3 +27,11 @@ fn table(g:r.Graph) -> (result:Page) {
     if names.len == 0 { return Page {after:true,blocks:[]}; }
     return Page {after:false,blocks:[Rows {chunks:names}]};
 }
+fn metadata(g:r.Graph) -> (result:Page) {
+    if !reg.ready(g) { return Page {after:true,blocks:[]}; }
+    let t:reg.Registry = reg.registry(g);
+    if !reg.valid_module(g,t) { return Page {after:true,blocks:[]}; }
+    let rows:[[byte;up_to 128];up_to 1024] = reg.metadata(g);
+    if rows.len == 0 { return Page {after:false,blocks:[]}; }
+    return Page {after:false,blocks:[Rows {chunks:rows}]};
+}
