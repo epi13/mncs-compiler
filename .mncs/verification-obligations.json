@@ -1,8 +1,272 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 76,
+  "revision": 77,
   "obligations": [
+    {
+      "identity": "mncs-compiler.roadmap",
+      "title": "Project intent canonicalization and duplicate-key refusal",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.roadmap::canonical"
+      ],
+      "invalidation_dependencies": [
+        "tools/roadmap/controls.json",
+        "tools/roadmap/project.mncs",
+        "tools/roadmap/app.json",
+        "evidence/stage2-gen8-839a18e71119-fixed-point-20261224.json",
+        "evidence/phase3-gen8-production-qualification-20261224.json",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/roadmap/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/roadmap/controls.json",
+          "--no-cache",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.gen8-integrity",
+      "title": "Gen 8 source manifest and custody measurements",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.gen8_integrity::manifest"
+      ],
+      "invalidation_dependencies": [
+        "tools/gen8_integrity/controls.json",
+        "tools/gen8_integrity/app.json",
+        "tools/gen8_integrity/integrity.mncs",
+        "tools/gen8_integrity/closure",
+        "tools/gen8_integrity/lib/compiler/check_successor.mncs",
+        "tools/successor_admission/check.mncs",
+        "tools/successor_admission/lib/compiler/successor.mncs",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/gen8_integrity/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/gen8_integrity/controls.json",
+          "--no-cache",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000",
+          "--grant-fs",
+          "fs_root=tools/gen8_integrity"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.unix-install-proofs",
+      "title": "Unix static proof report multiplicities and verdicts",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.install_proofs::accept"
+      ],
+      "invalidation_dependencies": [
+        "bootstrap/gen10/proof_controls/controls.json",
+        "bootstrap/gen10/proof_controls/controls.mncs",
+        "bootstrap/gen10/proof_controls/lib/compiler/install_proofs.mncs",
+        "bootstrap/gen10/proof_gate.mncs",
+        "bootstrap/gen10/proof_gate.json",
+        "bootstrap/gen10/install-unix.sh",
+        "bootstrap/gen10/build-unix.sh",
+        "bootstrap/gen10/static_proofs.mncs",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app bootstrap/gen10/proof_controls/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "bootstrap/gen10/proof_controls/controls.json",
+          "--no-cache",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.registered-rollback",
+      "title": "Registered generation rollback and comparison cache reentry",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.rollback::matched"
+      ],
+      "invalidation_dependencies": [
+        "tools/rollback/controls.json",
+        "tools/rollback/app.json",
+        "tools/rollback/rollback.mncs",
+        "tools/rollback/calls.json",
+        "tools/rollback/request.json",
+        "tools/application_build_provider.py",
+        "tools/self_hosted_build_comparison.py",
+        "tools/compiler_generations.py",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/rollback/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/rollback/controls.json",
+          "--no-cache",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.payload-parity",
+      "title": "Native artifact source-reference framing and timestamp checks",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.payload_parity::refs"
+      ],
+      "invalidation_dependencies": [
+        "tools/parity/controls.json",
+        "tools/parity/app.json",
+        "tools/parity/check.mncs",
+        "evidence/gen8-native-payload-parity-20261224.json",
+        "mncs-language.lock.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/parity/controls.json",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/parity/controls.json",
+          "--no-cache",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 300
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
     {
       "identity": "mncs-compiler.standframe",
       "title": "Standalone expanded SSA framing executable and layout refusals",

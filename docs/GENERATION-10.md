@@ -1,5 +1,7 @@
 # Generation 10 native compiler
 
+See [native installer and recovery checks](../evidence/convergence/pure/README.md) for the Unix proof gate, registered rollback, roadmap projection, integrity and payload parity.
+
 See the [native handoff and release runner checks](../evidence/convergence/sprint/README.md) for direct selected SSA export, standalone Linux framing, alternate LLVM assembly and archive recovery.
 
 See [standalone graph and C11 lowering](../tools/construction/portable/README.md) for execution and [four-graph qualification](../evidence/convergence/onward/README.md) for the earlier registration and body comparisons.

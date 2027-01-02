@@ -1,0 +1,188 @@
+mncs 0.19;
+module mncs.compiler.payload_parity;
+use mncs.std.application.v1 as app;
+use mncs.std.hex.v1 as hex;
+
+// Compare the complete immutable ranges without allocating a DOM for either
+// artifact. Refuse short reads even when both providers return the same prefix.
+fn slab(a:u64,b:u64,n:u64) -> (result:bool)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    if n == 0 { return true; }
+    iterate i up_to 1024 carrying done:bool = true {
+        iterate j up_to 1024 carrying matched:bool = done {
+            let p:u64 = (i*1024+j)*64;
+            let size:u64 = select(n-p<64,n-p,64);
+            let x:[byte;up_to 64] = fs_read_bytes_at(0,a+p,size);
+            if x.len != size || x != fs_read_bytes_at(1,b+p,size) { return false; }
+            if p+size == n { return true; }
+            next matched = matched;
+        }
+        next done = matched;
+    }
+    return false;
+}
+fn same(a:u64,b:u64,n:u64) -> (result:bool)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    iterate k up_to 4 carrying ok:bool = true {
+        let p:u64 = k*67108864;
+        let size:u64 = select(n-p<67108864,n-p,67108864);
+        if !slab(a+p,b+p,size) { return false; }
+        if p+size == n { return true; }
+        next ok = ok;
+    }
+    return false;
+}
+
+// Only the payload of the lowering_refs string array may be skipped.
+// 0 first quote or end, 1 in string, 2 comma or end, 3 next quote.
+fn refs(b:[byte;up_to 64],state:u64) -> (result:u64) {
+    iterate i over b carrying s:u64 = state {
+        let c:byte = b[i];
+        if s == 1 && (c == 92 || c < 32 || c > 126) { return 4; }
+        if (s == 0 || s == 3) && c != 34 { return 4; }
+        if s == 2 && c != 44 { return 4; }
+        next s = select(s == 1,select(c == 34,2,1),select(s == 2,3,1));
+    }
+    return s;
+}
+fn array(file:u64,start:u64,end:u64) -> (result:bool)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    if end < start { return false; }
+    if start == end { return true; }
+    iterate i up_to 16 carrying state:u64 = 0 {
+        iterate j up_to 1024 carrying s:u64 = state {
+            let p:u64 = start+(i*1024+j)*64;
+            let n:u64 = select(end-p<64,end-p,64);
+            let chunk:[byte;up_to 64] = fs_read_bytes_at(file,p,n);
+            let v:u64 = refs(chunk,s);
+            if v == 4 || chunk.len != n { return false; }
+            if p+n == end { return v == 2; }
+            next s = v;
+        }
+        next state = s;
+    }
+    return false;
+}
+fn locate(b:[byte;up_to 64],key:[byte;up_to 32]) -> (result:u64) {
+    iterate i over b carrying found:u64 = 64 {
+        if i+key.len > b.len { return found; }
+        if b[i..i+key.len] == key { return i; }
+        next found = found;
+    }
+    return found;
+}
+fn find(file:u64,n:u64,key:[byte;up_to 32]) -> (result:u64)
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    iterate i up_to 32 carrying ok:bool = true {
+        iterate j up_to 1024 carrying k:bool = ok {
+            let p:u64 = (i*1024+j)*32+64;
+            if p > n { return 0; }
+            let window:[byte;up_to 64] = fs_read_bytes_at(file,n-p,64);
+            if window.len != 64 { return 0; }
+            let at:u64 = locate(window,key);
+            if at < 64 { return n-p+at; }
+            next k = k;
+        }
+        next ok = ok;
+    }
+    return 0;
+}
+fn id(file:u64) -> (result:[byte;up_to 64])
+    capability fs_root effect fs_read authorized_by fs_root
+{
+    if fs_read_bytes_at(file,0,23) != [123,34,97,114,116,105,102,97,99,116,95,105,100,34,58,34,115,104,97,50,53,54,58] || fs_read_bytes_at(file,87,2) != [34,44] { return []; }
+    let h:[byte;up_to 64] = fs_read_bytes_at(file,23,64);
+    iterate i over h carrying ok:bool = true {
+        if (h[i] < 48 || h[i] > 57) && (h[i] < 97 || h[i] > 102) { return []; }
+        next ok = ok;
+    }
+    return h;
+}
+record PagedApplicationExit { exit_code:i64,stderr:[byte;up_to 1024],stdout:[[byte;up_to 4096];up_to 256] }
+fn reject(c:byte) -> (result:PagedApplicationExit) { return PagedApplicationExit {exit_code:1,stderr:[c],stdout:[]}; }
+fn flag(v:bool) -> (result:[byte;up_to 4096]) {
+    if v { return [116,114,117,101]; }
+    return [102,97,108,115,101];
+}
+fn timestamp(t:[byte;up_to 1024]) -> (result:bool) {
+    if t.len != 32 { return false; }
+    if t[26..32] != [43,48,48,58,48,48] { return false; }
+    iterate i up_to 26 carrying ok:bool = true {
+        let c:byte = t[i];
+        let sep:u64 = select(i==4 || i==7,45,select(i==10,84,select(i==13 || i==16,58,select(i==19,46,0))));
+        if (sep == 0 && (c < 48 || c > 57)) || (sep != 0 && (c as u64) != sep) { return false; }
+        next ok = ok;
+    }
+    return true;
+}
+fn main(ctx:app.ApplicationContext) -> (result:PagedApplicationExit)
+    capability fs_root capability inputs effect host_read authorized_by inputs
+    effect fs_list authorized_by fs_root effect fs_read authorized_by fs_root
+{
+    let h:[byte;up_to 4096] = host_read();
+    if h.len != 64 || fs_list_count() != 2 || ctx.argv_count != 0 || !timestamp(ctx.stdin) { return reject(65); }
+    if fs_entry_kind_at(0) != 0 || fs_entry_kind_at(1) != 0 || fs_entry_name_at(0) != [97] || fs_entry_name_at(1) != [98] { return reject(70); }
+    let a:[byte;up_to 64] = id(0);
+    let b:[byte;up_to 64] = id(1);
+    if a.len != 64 || b.len != 64 { return reject(73); }
+    let n:u64 = fs_entry_size_at(0);
+    let m:u64 = fs_entry_size_at(1);
+    let start:[byte;up_to 32] = [44,34,108,111,119,101,114,105,110,103,95,114,101,102,115,34,58,91];
+    let end:[byte;up_to 32] = [93,44,34,115,101,108,101,99,116,101,100,95,115,115,97,95,102,105,110,103,101,114,112,114,105,110,116,34,58,34];
+    let p:u64 = find(0,n,start);
+    if p < 128 || p != find(1,m,start) { return reject(76); }
+    // Require the canonical native VM source object adjacent to the exclusion.
+    if fs_read_bytes_at(0,p-117,60) != [34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,109,110,99,115,46,118,109,46,97,114,116,105,102,97,99,116,47,49,34,44,34,115,111,117,114,99,101,34,58,123,34,98,97,99,107,101,110,100,95,110,97,109] ||
+       fs_read_bytes_at(0,p-57,57) != [101,34,58,34,109,110,99,115,45,99,111,109,112,105,108,101,114,45,110,97,116,105,118,101,45,118,109,45,101,109,105,116,34,44,34,98,97,99,107,101,110,100,95,118,101,114,115,105,111,110,34,58,34,48,46,49,34] { return reject(86); }
+    let x:u64 = find(0,n,end);
+    let y:u64 = find(1,m,end);
+    let r:u64 = p+start.len;
+    if x < r || y < r || n-x != m-y { return reject(83); }
+    if !array(0,r,x) || !array(1,r,y) { return reject(82); }
+    if !same(x,y,n-x) || !same(87,87,r-87) { return reject(80); }
+    let equal:bool = x == y && same(r,r,x-r);
+    let blank:[byte;32] = [0;32];
+    let left:[byte;64] = hex.encode_digest_64(copy_span(blank,0,h,0,32));
+    let right:[byte;64] = hex.encode_digest_64(copy_span(blank,0,h,32,32));
+    return report(ctx.stdin,left,right,a,b,equal);
+}
+
+// Every field outside the two exclusions has already compared byte-for-byte.
+// Preserve the retained parity receipt's field order and spelling.
+fn report(time:[byte;up_to 1024],left:[byte;64],right:[byte;64],a:[byte;up_to 64],b:[byte;up_to 64],equal:bool) -> (result:PagedApplicationExit) {
+    return PagedApplicationExit {exit_code:0,stderr:[],stdout:[
+        [123,10,32,32,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,32,34,109,110,99,115,45,99,111,109,112,105,108,101,114,46,103,101,110,56,45,110,97,116,105,118,101,45,112,97,121,108,111,97,100,45,112,97,114,105,116,121,47,49,34,44,10,32,32,34,103,101,110,101,114,97,116,101,100,95,97,116,95,117,116,99,34,58,32],
+        [34],
+        time,
+        [34,44,10,32,32,34,118,109,95,97,114,116,105,102,97,99,116,95,115,104,97,50,53,54,34,58,32,34],
+        left,
+        [34,44,10,32,32,34,110,97,116,105,118,101,95,97,114,116,105,102,97,99,116,95,115,104,97,50,53,54,34,58,32,34],
+        right,
+        [34,44,10,32,32,34,118,109,95,97,114,116,105,102,97,99,116,95,105,100,34,58,32,34,115,104,97,50,53,54,58],
+        a,
+        [34,44,10,32,32,34,110,97,116,105,118,101,95,97,114,116,105,102,97,99,116,95,105,100,34,58,32,34,115,104,97,50,53,54,58],
+        b,
+        [34,44,10,32,32,34,116,111,112,95,108,101,118,101,108,95,101,113,117,97,108,34,58,32,123,10,32,32,32,32,34,97,114,116,105,102,97,99,116,95,105,100,34,58,32],
+        flag(a == b),
+        [44,10,32,32,32,32,34,97,115,115,117,109,112,116,105,111,110,115,34,58,32,116,114,117,101,44,10,32,32,32,32,34,99,97,108,108,97,98,108,101,115,34,58,32,116,114,117,101,44,10,32,32,32,32,34,99,111,100,101,34,58,32,116,114,117,101,44,10,32,32,32,32,34,101,120,112,111,114,116,115,34,58,32,116,114,117,101,44,10,32],
+        [32,32,32,34,103,101,110,101,114,105,99,95,101,110,116,114,121,112,111,105,110,116,115,34,58,32,116,114,117,101,44,10,32,32,32,32,34,114,101,113,117,105,114,101,109,101,110,116,115,34,58,32,116,114,117,101,44,10,32,32,32,32,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,32,116,114,117,101,44,10,32,32,32,32],
+        [34,115,111,117,114,99,101,34,58,32],
+        flag(equal),
+        [44,10,32,32,32,32,34,117,110,115,117,112,112,111,114,116,101,100,34,58,32,116,114,117,101,10,32,32,125,44,10,32,32,34,115,111,117,114,99,101,95,102,105,101,108,100,115,95,101,113,117,97,108,34,58,32,123,10,32,32,32,32,34,98,97,99,107,101,110,100,95,110,97,109,101,34,58,32,116,114,117,101,44,10,32,32,32,32,34,98],
+        [97,99,107,101,110,100,95,118,101,114,115,105,111,110,34,58,32,116,114,117,101,44,10,32,32,32,32,34,108,111,119,101,114,105,110,103,95,114,101,102,115,34,58,32],
+        flag(equal),
+        [44,10,32,32,32,32,34,115,101,108,101,99,116,101,100,95,115,115,97,95,102,105,110,103,101,114,112,114,105,110,116,34,58,32,116,114,117,101,44,10,32,32,32,32,34,115,101,108,101,99,116,101,100,95,115,115,97,95,105,100,101,110,116,105,116,121,34,58,32,116,114,117,101,44,10,32,32,32,32,34,116,97,114,103,101,116,34,58,32,116],
+        [114,117,101,10,32,32,125,44,10,32,32,34,112,97,121,108,111,97,100,95,101,113,117,97,108,34,58,32,116,114,117,101,44,10,32,32,34,112,97,115,115,101,100,34,58,32,116,114,117,101,10,125,10]]};
+}
+fn controls(ctx:app.ApplicationContext) -> (result:app.ApplicationExit) {
+    if locate([120,120,120,44,34,108,111,119,101,114,105,110,103,95,114,101,102,115,34,58,91],[44,34,108,111,119,101,114,105,110,103,95,114,101,102,115,34,58,91]) != 3 ||
+       locate([120,120,120,44,34,108,111,119,101,114,105,110,103,95,114,101,102,115,34,58],[44,34,108,111,119,101,114,105,110,103,95,114,101,102,115,34,58,91]) != 64 { return app.failure([76],2); }
+    if refs([34,97,98,99,34,44,34,100,101,34],0) != 2 || refs([101,34],refs([34,97,98,99,34,44,34,100],0)) != 2 ||
+        refs([34,97,98,99,34,93,44,34,99,111,100,101,34,58,91],0) != 4 || refs([34,97,98,99,34,44],0) != 3 { return app.failure([82],3); }
+    if !timestamp([50,48,50,54,45,49,50,45,50,52,84,48,53,58,52,57,58,51,57,46,49,55,57,50,50,50,43,48,48,58,48,48]) || timestamp([]) { return app.failure([84],4); }
+    return app.success([79,75,10]);
+}
