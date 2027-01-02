@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-compiler",
-  "revision": 79,
+  "revision": 80,
   "obligations": [
     {
       "identity": "mncs-compiler.roadmap",
@@ -8444,6 +8444,106 @@
           "mncs-gen10",
           "run-app",
           "tools/promotion_readiness/app.json",
+          "--no-cache",
+          "--library",
+          "src",
+          "--library",
+          "../mncs-stdlib/library",
+          "--step-budget",
+          "128000000",
+          "--",
+          "--controls"
+        ],
+        "working_directory": ".",
+        "timeout_seconds": 120
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "subject_identity",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.verify-kit-native",
+      "title": "Shared native verification kit (typed VM verdicts, JSONL capture framing, batch folding)",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.verify_kit.v1::evaluate_vm_outcome"
+      ],
+      "invalidation_dependencies": [
+        "tests/verify_kit_tests.mncs",
+        "tools/verification/lib/compiler/verify_kit.mncs"
+      ],
+      "executor": {
+        "provider": "mncs-test",
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/verify_kit_tests.mncs"
+        ],
+        "library_paths": [
+          "src",
+          "tools/verification/lib"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
+      },
+      "evidence_identity": {
+        "subject_fields": [
+          "repository_fingerprint",
+          "subject_fingerprint"
+        ],
+        "definition_fields": [
+          "obligation_identity",
+          "definition_identity"
+        ],
+        "execution_fields": [
+          "test_case_identity",
+          "executor_identity",
+          "verifier_identity",
+          "invalidation_identity"
+        ]
+      }
+    },
+    {
+      "identity": "mncs-compiler.export-closure-controls",
+      "title": "Multi-source export closure labels and generic callable identity derivation controls",
+      "guarantee_domain": "compiler",
+      "evidence_role": "canonical_regression",
+      "lifecycle": "permanent",
+      "scope": "repository_canonical",
+      "subjects": [
+        "mncs:0.2:function:mncs.compiler.export_closure_meta::main"
+      ],
+      "invalidation_dependencies": [
+        "src/compiler/artifact_identity.mncs",
+        "src/compiler/specialization.mncs",
+        "tools/construction/export/closure.mncs",
+        "tools/construction/export/closure.json"
+      ],
+      "executor": {
+        "provider": "mncs-compiler",
+        "kind": "external_integration",
+        "entrypoint": "mncs-gen10 run-app tools/construction/export/closure.json -- --controls",
+        "argv": [
+          "mncs-gen10",
+          "run-app",
+          "tools/construction/export/closure.json",
           "--no-cache",
           "--library",
           "src",

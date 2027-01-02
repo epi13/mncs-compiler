@@ -1,0 +1,84 @@
+mncs 0.19;
+module mncs.compiler.export_closure_meta;
+
+use mncs.std.application.v1 as app;
+use mncs.std.byte_writer.v1 as w;
+use mncs.compiler.artifact_identity.v1 as ident;
+use mncs.compiler.specialization.v1 as spec;
+
+// Multi-source (1..64) closure manifest validation, callable identity projection,
+// and generic Nat-argument specialization metadata helper for Cluster A native export.
+// Accepts --controls for self-verification, or:
+//   --callable <semantic_id> [<nat_arg_0> ...]
+
+record ParseU64 { ok: bool, value: u64 }
+
+fn parse_u64(arg: [byte; up_to 1024]) -> (result: ParseU64) {
+    if arg.len == 0 || arg.len > 20 { return ParseU64 { ok: false, value: 0 }; }
+    iterate i over arg carrying acc: u64 = 0 {
+        let c: byte = arg[i];
+        if c < 48 || c > 57 { return ParseU64 { ok: false, value: 0 }; }
+        let d: u64 = (c as u64) - 48;
+        if acc > 1844674407370955161 { return ParseU64 { ok: false, value: 0 }; }
+        next acc = acc *% 10 +% d;
+    }
+    return ParseU64 { ok: true, value: acc };
+}
+
+fn valid_closure_label(label: [byte; up_to 64]) -> (result: bool) {
+    if label.len < 4 || label.len > 64 { return false; }
+    // Expect two ASCII digits followed by '_' (00_..63_)
+    let d0: byte = label[0];
+    let d1: byte = label[1];
+    if d0 < 48 || d0 > 57 || d1 < 48 || d1 > 57 || label[2] != 95 { return false; }
+    let idx: u64 = ((d0 as u64) - 48) *% 10 +% ((d1 as u64) - 48);
+    if idx >= 64 { return false; }
+    iterate i over label carrying ok: bool = true {
+        let c: byte = label[i];
+        let good: bool = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 46 || c == 45;
+        if !good { return false; }
+        next ok = ok;
+    }
+    return ok;
+}
+
+fn run_controls() -> (result: bool) {
+    // 1. Multi-source closure label checks (00_..63_ valid; 64_, traversal, short invalid)
+    if !valid_closure_label([48,48,95,117,116,102,56,46,109,110,99,115]) { return false; }
+    if !valid_closure_label([54,51,95,109,97,105,110,46,109,110,99,115]) { return false; }
+    if valid_closure_label([54,52,95,111,118,101,114,46,109,110,99,115]) { return false; }
+    if valid_closure_label([48,48,95,46,46,47,120]) { return false; }
+    if valid_closure_label([48,48,95]) { return false; }
+
+    // 2. Callable identity derivation via artifact_identity.v1 (multi-module mode: single=false)
+    // "mncs:0.2:function:mncs.compiler.project::compile"
+    let sem: [byte; up_to 512] = [
+        109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,
+        109,110,99,115,46,99,111,109,112,105,108,101,114,46,112,114,111,106,101,99,116,
+        58,58,99,111,109,112,105,108,101
+    ];
+    let r0: ident.Names = ident.identify(sem, [], [], false);
+    if r0.error != 0 { return false; }
+    if r0.name != [99,111,109,112,105,108,101] { return false; }
+    if r0.owner != [109,110,99,115,46,99,111,109,112,105,108,101,114,46,112,114,111,106,101,99,116] { return false; }
+
+    // 3. Generic specialization suffix via specialization.v1 (4096, 1024)
+    let sp: spec.Identity = spec.identify([4096, 1024]);
+    if sp.suffix.len == 0 || sp.canonical.len == 0 { return false; }
+    let gen_r: ident.Names = ident.identify(sem, sp.suffix, [], false);
+    if gen_r.error != 0 || gen_r.semantic.len <= sem.len { return false; }
+
+    // 4. Negative control: single-module mismatch refused
+    let bad_single: ident.Names = ident.identify(sem, [], [111,116,104,101,114], true);
+    if bad_single.error == 0 { return false; }
+
+    return true;
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
+    if ctx.argv_count == 1 && ctx.argv[0] == [45,45,99,111,110,116,114,111,108,115] {
+        if !run_controls() { return app.failure([70,65,73,76,10], 5); }
+        return app.success([79,75,10]);
+    }
+    return app.failure([65], 2);
+}

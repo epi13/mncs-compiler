@@ -1,0 +1,49 @@
+{
+  "schema_version": "mncs.compiler.convergence-ledger/1",
+  "campaign": "gen10-host-capability-succession-20270101",
+  "environment_session": "ses_3b7e87ef0fab388f",
+  "claim_id": "clm_22888e8d2a2e8d42",
+  "baseline_commit": "b748659ec60705aa3e085c96c2f05ffcccdc9a5d",
+  "gen10_pin_changed": false,
+  "host_inventory_before": {
+    "files": 422,
+    "lines": 146673
+  },
+  "host_inventory_after": {
+    "files": 375,
+    "lines": 138191
+  },
+  "delta": {
+    "host_files_removed": 47,
+    "host_lines_removed": 8482,
+    "python_obligations_retired": 2,
+    "native_obligations_added": 69,
+    "obligations_revision_before": 77,
+    "obligations_revision_after": 80
+  },
+  "batches": [
+    {
+      "id": "batch-1",
+      "commits": ["768e89e", "bee4eeb", "346e524", "6a5555b", "15e5f57"],
+      "summary": "Retired backend_policy.py, test_backend_policy.py, test_pressure.py, differential_evidence.py, test_differential_evidence.py, and 40 verified dead/superseded host Python scripts; decoupled emit_go.py from C11Emitter; registered 64 verified native .mncs test suites (obligations rev 78)."
+    },
+    {
+      "id": "batch-2",
+      "commits": ["b17cb82", "234291f", "cfdcd57"],
+      "summary": "Retired tools/compile_sources.sh and bootstrap/gen10/check_static_proofs.py; added pure-MNCS tools/bootstrap_sources/ and tools/promotion_readiness/ (obligations rev 79)."
+    },
+    {
+      "id": "batch-3",
+      "commits": ["725e741", "3867240"],
+      "summary": "Generalized native C11 lowering (registration, bodies, groups, unit, portable) beyond checkout pins; verified non-frozen, frozen, embedded+require-arena-free, and negative controls through GCC -Werror and live ELF execution on mncs.test.assertions."
+    },
+    {
+      "id": "batch-4",
+      "summary": "Added shared native verification kit (tools/verification/lib/compiler/verify_kit.mncs + tests/verify_kit_tests.mncs), multi-source export closure metadata controls (tools/construction/export/closure.mncs), durable convergence ledger, and obligations rev 80."
+    }
+  ],
+  "compiler_reconstructions": 0,
+  "environment_event_publication_status": "bounded-39-slot-disposable-only-at-fd069c1; installed-provider-f20c5337dcfd-unchanged",
+  "fabric_worker_status": "controller-active-local; worker-execute.go-python-only",
+  "pin_readiness_recommendation": "DO_NOT_PIN"
+}

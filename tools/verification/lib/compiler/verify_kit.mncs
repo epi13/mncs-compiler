@@ -1,0 +1,158 @@
+mncs 0.19;
+module mncs.compiler.verify_kit.v1;
+
+// Shared native verification primitives for Cluster E test migrations:
+// 1. Typed canonical mncs-vm outcome & failure classification (VmVerdict).
+// 2. Paged capture line splitting and bounded field/substring inspection.
+// 3. Deterministic byte-sequence equality and fail-closed batch accounting.
+
+enum VmOutcomeKind {
+    RETURNED,
+    RUNTIME_TRAP,
+    SESSION_REJECTION,
+    CAPABILITY_DENIED,
+    BUDGET_EXHAUSTED,
+    PROCESS_FAILURE,
+    MALFORMED_REPLY
+}
+
+record VmVerdict {
+    kind: VmOutcomeKind,
+    exit_code: u64,
+    matched_expected: bool
+}
+
+record CaptureSlice {
+    found: bool,
+    start: u64,
+    end: u64
+}
+
+record BatchVerdict {
+    total: u64,
+    passed: u64,
+    failed: u64,
+    all_passed: bool
+}
+
+fn contains_chunk(haystack: [byte; up_to 4096], needle: [byte; up_to 64], base: u64, limit: u64) -> (result: bool) {
+    iterate i up_to 1024 carrying hit: bool = false {
+        let idx: u64 = base + i;
+        if idx >= limit { return hit; }
+        if haystack[idx..idx + needle.len] == needle { return true; }
+        next hit = hit;
+    }
+    return hit;
+}
+
+fn contains_bytes(haystack: [byte; up_to 4096], needle: [byte; up_to 64]) -> (result: bool) {
+    if needle.len == 0 || haystack.len < needle.len { return false; }
+    let limit: u64 = haystack.len - needle.len + 1;
+    iterate p up_to 4 carrying hit: bool = false {
+        if hit || p * 1024 >= limit { return hit; }
+        next hit = contains_chunk(haystack, needle, p * 1024, limit);
+    }
+    return hit;
+}
+
+fn classify_vm_reply(exit_code: u64, ok_process: bool, timed_out: bool,
+                     reply: [byte; up_to 4096]) -> (result: VmOutcomeKind) {
+    if timed_out { return VmOutcomeKind.BUDGET_EXHAUSTED; }
+    // "budget_exhausted"
+    if contains_bytes(reply, [98,117,100,103,101,116,95,101,120,104,97,117,115,116,101,100]) {
+        return VmOutcomeKind.BUDGET_EXHAUSTED;
+    }
+    // "capability_denied"
+    if contains_bytes(reply, [99,97,112,97,98,105,108,105,116,121,95,100,101,110,105,101,100]) {
+        return VmOutcomeKind.CAPABILITY_DENIED;
+    }
+    // "runtime_trap" or "runtime_failure"
+    if contains_bytes(reply, [114,117,110,116,105,109,101,95,116,114,97,112])
+        || contains_bytes(reply, [114,117,110,116,105,109,101,95,102,97,105,108,117,114,101]) {
+        return VmOutcomeKind.RUNTIME_TRAP;
+    }
+    // "rejected" or "\"ok\":false"
+    if contains_bytes(reply, [34,111,107,34,58,102,97,108,115,101])
+        || contains_bytes(reply, [114,101,106,101,99,116,101,100]) {
+        return VmOutcomeKind.SESSION_REJECTION;
+    }
+    if !ok_process || exit_code != 0 {
+        return VmOutcomeKind.PROCESS_FAILURE;
+    }
+    // "\"status\":\"ok\"" or "\"kind\":\"completed\""
+    if contains_bytes(reply, [34,115,116,97,116,117,115,34,58,34,111,107,34])
+        || contains_bytes(reply, [34,107,105,110,100,34,58,34,99,111,109,112,108,101,116,101,100,34]) {
+        return VmOutcomeKind.RETURNED;
+    }
+    return VmOutcomeKind.MALFORMED_REPLY;
+}
+
+fn outcome_code(k: VmOutcomeKind) -> (code: u64) {
+    return match k {
+        VmOutcomeKind.RETURNED => 0,
+        VmOutcomeKind.RUNTIME_TRAP => 1,
+        VmOutcomeKind.SESSION_REJECTION => 2,
+        VmOutcomeKind.CAPABILITY_DENIED => 3,
+        VmOutcomeKind.BUDGET_EXHAUSTED => 4,
+        VmOutcomeKind.PROCESS_FAILURE => 5,
+        VmOutcomeKind.MALFORMED_REPLY => 6
+    };
+}
+
+fn evaluate_vm_outcome(exit_code: u64, ok_process: bool, timed_out: bool,
+                       reply: [byte; up_to 4096], expected: VmOutcomeKind) -> (result: VmVerdict) {
+    let actual: VmOutcomeKind = classify_vm_reply(exit_code, ok_process, timed_out, reply);
+    return VmVerdict {
+        kind: actual,
+        exit_code: exit_code,
+        matched_expected: outcome_code(actual) == outcome_code(expected)
+    };
+}
+
+// Extract the n-th newline-delimited JSONL record from a 4 KiB capture page.
+fn jsonl_line(page: [byte; up_to 4096], target_line: u64) -> (result: CaptureSlice) {
+    if page.len == 0 { return CaptureSlice { found: false, start: 0, end: 0 }; }
+    iterate line_idx up_to 64 carrying pos: u64 = 0 {
+        if pos >= page.len { return CaptureSlice { found: false, start: 0, end: 0 }; }
+        let end_pos: u64 = find_lf(page, pos);
+        if line_idx == target_line {
+            return CaptureSlice { found: true, start: pos, end: end_pos };
+        }
+        if end_pos >= page.len { return CaptureSlice { found: false, start: 0, end: 0 }; }
+        next pos = end_pos + 1;
+    }
+    return CaptureSlice { found: false, start: 0, end: 0 };
+}
+
+fn find_lf_chunk(page: [byte; up_to 4096], base: u64) -> (result: u64) {
+    iterate off up_to 1024 carrying cur: u64 = base {
+        if cur >= page.len { return page.len; }
+        if page[cur] == 10 { return cur; }
+        next cur = cur + 1;
+    }
+    return cur;
+}
+
+fn find_lf(page: [byte; up_to 4096], start: u64) -> (result: u64) {
+    iterate p up_to 4 carrying cur: u64 = start {
+        if cur >= page.len { return page.len; }
+        let hit: u64 = find_lf_chunk(page, cur);
+        if hit < page.len {
+            if page[hit] == 10 { return hit; }
+        }
+        next cur = hit;
+    }
+    return page.len;
+}
+
+fn fold_batch(prev: BatchVerdict, ok: bool) -> (result: BatchVerdict) {
+    let next_passed: u64 = prev.passed +% select(ok, 1, 0);
+    let next_failed: u64 = prev.failed +% select(ok, 0, 1);
+    let next_total: u64 = prev.total +% 1;
+    return BatchVerdict {
+        total: next_total,
+        passed: next_passed,
+        failed: next_failed,
+        all_passed: next_total > 0 && next_failed == 0
+    };
+}

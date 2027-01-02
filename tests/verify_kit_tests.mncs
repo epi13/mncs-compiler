@@ -1,0 +1,55 @@
+mncs 0.19;
+module mncs.compiler.tests.verify_kit;
+
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.compiler.verify_kit.v1 as vk;
+
+test classify_returned_and_traps() -> (result: TestResult) {
+    // {"status":"ok","value":42}
+    let ok_msg: [byte; up_to 4096] = [123,34,115,116,97,116,117,115,34,58,34,111,107,34,44,34,118,97,108,117,101,34,58,52,50,125];
+    let v0: vk.VmVerdict = vk.evaluate_vm_outcome(0, true, false, ok_msg, vk.VmOutcomeKind.RETURNED);
+
+    // {"error":"runtime_trap"}
+    let trap_msg: [byte; up_to 4096] = [123,34,101,114,114,111,114,34,58,34,114,117,110,116,105,109,101,95,116,114,97,112,34,125];
+    let v1: vk.VmVerdict = vk.evaluate_vm_outcome(3, false, false, trap_msg, vk.VmOutcomeKind.RUNTIME_TRAP);
+
+    // {"error":"capability_denied"}
+    let cap_msg: [byte; up_to 4096] = [123,34,101,114,114,111,114,34,58,34,99,97,112,97,98,105,108,105,116,121,95,100,101,110,105,101,100,34,125];
+    let v2: vk.VmVerdict = vk.evaluate_vm_outcome(4, false, false, cap_msg, vk.VmOutcomeKind.CAPABILITY_DENIED);
+
+    // {"ok":false,"reason":"tampered"}
+    let rej_msg: [byte; up_to 4096] = [123,34,111,107,34,58,102,97,108,115,101,44,34,114,101,97,115,111,110,34,58,34,116,97,109,112,101,114,101,100,34,125];
+    let v3: vk.VmVerdict = vk.evaluate_vm_outcome(1, false, false, rej_msg, vk.VmOutcomeKind.SESSION_REJECTION);
+
+    // timeout -> BUDGET_EXHAUSTED
+    let v4: vk.VmVerdict = vk.evaluate_vm_outcome(124, false, true, [], vk.VmOutcomeKind.BUDGET_EXHAUSTED);
+
+    // malformed reply with exit 0 -> MALFORMED_REPLY (fail closed)
+    let v5: vk.VmVerdict = vk.evaluate_vm_outcome(0, true, false, [123,125], vk.VmOutcomeKind.MALFORMED_REPLY);
+
+    let all_ok: bool = v0.matched_expected && v1.matched_expected && v2.matched_expected
+        && v3.matched_expected && v4.matched_expected && v5.matched_expected;
+    return from_assertion(equals_bool(true, all_ok, 19101));
+}
+
+test jsonl_line_framing_and_batch_fold() -> (result: TestResult) {
+    // "a\nbb\nccc"
+    let page: [byte; up_to 4096] = [97,10,98,98,10,99,99,99];
+    let l0: vk.CaptureSlice = vk.jsonl_line(page, 0);
+    let l1: vk.CaptureSlice = vk.jsonl_line(page, 1);
+    let l2: vk.CaptureSlice = vk.jsonl_line(page, 2);
+    let l3: vk.CaptureSlice = vk.jsonl_line(page, 3);
+
+    let b0: vk.BatchVerdict = vk.BatchVerdict { total: 0, passed: 0, failed: 0, all_passed: false };
+    let b1: vk.BatchVerdict = vk.fold_batch(vk.fold_batch(b0, true), true);
+    let b2: vk.BatchVerdict = vk.fold_batch(b1, false);
+
+    let all_ok: bool = l0.found && l0.start == 0 && l0.end == 1
+        && l1.found && l1.start == 2 && l1.end == 4
+        && l2.found && l2.start == 5 && l2.end == 8
+        && !l3.found
+        && b1.all_passed && b1.passed == 2
+        && !b2.all_passed && b2.failed == 1;
+    return from_assertion(equals_bool(true, all_ok, 19102));
+}
